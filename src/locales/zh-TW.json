@@ -3067,6 +3067,23 @@
       "empty": "目前沒有符合規則的預警。",
       "readLabel": "已讀",
       "unreadLabel": "未讀",
+      "details": "詳情",
+      "detailLabels": {
+        "depth": "深度",
+        "coordinates": "座標",
+        "concernLevel": "關注等級",
+        "concernScore": "關注評分",
+        "name": "名稱",
+        "price": "價格",
+        "rate": "匯率",
+        "date": "日期",
+        "category": "類別",
+        "description": "描述",
+        "location": "地點",
+        "threat": "威脅等級",
+        "corroboration": "交叉印證",
+        "snippet": "摘要"
+      },
       "severity": {
         "critical": "嚴重",
         "high": "高",

@@ -46,7 +46,72 @@ describe('OpenWatch feed adapters', () => {
       { pair: 'USD/EUR', rate: 1.1, change1d: 0.1, date: '2026-11-27' },
       { pair: 'BAD/EUR', rate: 0.1, change1d: 0.2 },
       { pair: '', rate: 2, change1d: 0.1 },
-    ]), [{ pair: 'USD/EUR', changePercent: 10, date: '2026-11-27', source: 'ECB' }]);
+    ]), [{ pair: 'USD/EUR', changePercent: 10, rate: 1.1, date: '2026-11-27', source: 'ECB' }]);
+  });
+
+  it('maps optional detail fields without filling missing ones', () => {
+    assert.deepEqual(adaptEarthquakes([{
+      id: 'q1',
+      magnitude: 6.2,
+      depthKm: 12.5,
+      location: { latitude: 35.5, longitude: 139.25 },
+      concernLevel: 'elevated',
+      concernScore: 72,
+    }]), [{
+      id: 'q1',
+      magnitude: 6.2,
+      depthKm: 12.5,
+      latitude: 35.5,
+      longitude: 139.25,
+      concernLevel: 'elevated',
+      concernScore: 72,
+    }]);
+    assert.deepEqual(
+      adaptCrypto([{ symbol: 'BTC', change: 7, name: 'Bitcoin', price: 91_234.5 }]),
+      [{ symbol: 'BTC', changePercent24h: 7, name: 'Bitcoin', price: 91_234.5 }],
+    );
+    assert.deepEqual(adaptEcbFxRates([
+      { pair: 'USD/EUR', rate: 1.1, change1d: 0.1, date: '2026-11-27' },
+    ]), [{ pair: 'USD/EUR', changePercent: 10, rate: 1.1, date: '2026-11-27', source: 'ECB' }]);
+    assert.deepEqual(adaptServiceStatuses([
+      { id: 'api', status: 'outage', category: 'cloud', description: 'Control plane down' },
+    ]), [{ id: 'api', status: 'outage', category: 'cloud', description: 'Control plane down' }]);
+    assert.deepEqual(adaptNewsItems([{
+      title: 'Port outage',
+      link: 'https://example.test/port',
+      locationName: 'Kaohsiung',
+      threat: { level: 'high' },
+      corroborationCount: 3,
+      storyMeta: { sourceCount: 9 },
+      snippet: 'Terminals were suspended.',
+    }]), [{
+      title: 'Port outage',
+      url: 'https://example.test/port',
+      locationName: 'Kaohsiung',
+      threatLevel: 'high',
+      corroborationCount: 3,
+      snippet: 'Terminals were suspended.',
+    }]);
+  });
+
+  it('skips unusable detail shapes and falls back to storyMeta.sourceCount', () => {
+    assert.deepEqual(adaptEarthquakes([{
+      id: 'q2',
+      magnitude: 6,
+      depthKm: Number.NaN,
+      location: null,
+      concernLevel: '   ',
+      concernScore: '72',
+    }]), [{ id: 'q2', magnitude: 6 }]);
+    assert.deepEqual(adaptNewsItems([{
+      title: 'Outage',
+      link: '/story',
+      locationName: '   ',
+      threat: 'high',
+      corroborationCount: Number.NaN,
+      storyMeta: { sourceCount: 4 },
+      snippet: '   ',
+    }]), [{ title: 'Outage', url: '/story', corroborationCount: 4 }]);
   });
 
   it('composes source arrays and ignores malformed rows', () => {
@@ -110,5 +175,39 @@ describe('OpenWatch panel registration', () => {
     assert.equal(zhTW.panels.openwatchAlerts, 'OpenWatch 警示');
     assert.notEqual(zh.components.openwatchAlerts.empty, en.components.openwatchAlerts.empty);
     assert.notEqual(zhTW.components.openwatchAlerts.empty, en.components.openwatchAlerts.empty);
+
+    assert.equal(en.components.openwatchAlerts.details, 'Details');
+    assert.notEqual(zh.components.openwatchAlerts.details, en.components.openwatchAlerts.details);
+    assert.notEqual(zhTW.components.openwatchAlerts.details, en.components.openwatchAlerts.details);
+    assert.deepEqual(
+      Object.keys(zh.components.openwatchAlerts.detailLabels).sort(),
+      Object.keys(en.components.openwatchAlerts.detailLabels).sort(),
+    );
+    assert.deepEqual(
+      Object.keys(zhTW.components.openwatchAlerts.detailLabels).sort(),
+      Object.keys(en.components.openwatchAlerts.detailLabels).sort(),
+    );
+    for (const [key, value] of Object.entries(en.components.openwatchAlerts.detailLabels)) {
+      assert.notEqual(zh.components.openwatchAlerts.detailLabels[key], value, `zh.${key}`);
+      assert.notEqual(zhTW.components.openwatchAlerts.detailLabels[key], value, `zh-TW.${key}`);
+    }
+  });
+
+  it('renders optional details as native expandable rows and restores open state', () => {
+    const panel = source('../src/components/OpenWatchAlertsPanel.ts');
+
+    assert.match(panel, /normalizeOpenWatchSignalDetails\(entry\.details\)/);
+    assert.match(panel, /private readonly openEventDetails = new Set<string>\(\)/);
+    assert.match(panel, /<details class="openwatch-event-details" data-event-key="\$\{entry\.key\}"/);
+    assert.match(panel, /this\.openEventDetails\.add\(eventKey\)/);
+    assert.match(panel, /this\.openEventDetails\.delete\(eventKey\)/);
+    assert.match(panel, /t\('components\.openwatchAlerts\.details'\)/);
+    assert.match(panel, /detailLabels\.\$\{detail\.key\}/);
+    // The expanded row must not replace the external story link.
+    assert.match(panel, /safeUrlAttr\(entry\.url\)/);
+
+    const css = source('../src/styles/panels.css');
+    assert.match(css, /\.openwatch-alerts-panel \.openwatch-event-details \{[\s\S]*?grid-column: 1 \/ -1;/);
+    assert.match(css, /\.openwatch-alerts-panel \.openwatch-detail dt \{/);
   });
 });

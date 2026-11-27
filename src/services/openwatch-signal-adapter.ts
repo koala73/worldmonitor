@@ -11,10 +11,15 @@
  * default would report a number the source never published.
  *
  * Field names are the source ones, not the evaluator's:
- *   earthquakes  occurredAt → time, sourceUrl → url
+ *   earthquakes  occurredAt → time, sourceUrl → url, location.latitude/longitude → latitude/longitude
  *   crypto       change     → changePercent24h
  *   ECB FX       change1d   → percent (derived, see deriveEcbChangePercent)
- *   news         link       → url, pubDate → time
+ *   news         link       → url, pubDate → time, threat.level → threatLevel,
+ *                storyMeta.sourceCount → corroborationCount (only when the item has no count)
+ *
+ * Detail-only fields (depth, price, description, …) are copied when the row has
+ * them and omitted otherwise; a missing number stays missing rather than
+ * defaulting to zero.
  */
 
 import type {
@@ -95,11 +100,22 @@ export function adaptEarthquakes(
     const url = text(row.sourceUrl);
     const attribution = text(row.source);
     const time = timestampOf(row.occurredAt);
+    const depthKm = finiteNumber(row.depthKm);
+    const location = isRecord(row.location) ? row.location : {};
+    const latitude = finiteNumber(location.latitude);
+    const longitude = finiteNumber(location.longitude);
+    const concernLevel = text(row.concernLevel);
+    const concernScore = finiteNumber(row.concernScore);
 
     out.push({
       id,
       magnitude,
       ...(place.length > 0 ? { place } : {}),
+      ...(depthKm !== null ? { depthKm } : {}),
+      ...(latitude !== null ? { latitude } : {}),
+      ...(longitude !== null ? { longitude } : {}),
+      ...(concernLevel.length > 0 ? { concernLevel } : {}),
+      ...(concernScore !== null ? { concernScore } : {}),
       ...(time !== undefined ? { time } : {}),
       ...(url.length > 0 ? { url } : {}),
       ...(attribution.length > 0 ? { source: attribution } : {}),
@@ -119,10 +135,14 @@ export function adaptCrypto(source: readonly unknown[] | undefined): OpenWatchCr
     const attribution = text(row.source);
     const url = text(row.url);
     const time = timestampOf(row.time);
+    const name = text(row.name);
+    const price = finiteNumber(row.price);
 
     out.push({
       symbol,
       changePercent24h: change,
+      ...(name.length > 0 ? { name } : {}),
+      ...(price !== null ? { price } : {}),
       ...(time !== undefined ? { time } : {}),
       ...(url.length > 0 ? { url } : {}),
       ...(attribution.length > 0 ? { source: attribution } : {}),
@@ -142,9 +162,11 @@ export function adaptEcbFxRates(source: readonly unknown[] | undefined): OpenWat
     if (changePercent === null) continue;
 
     const date = text(row.date);
+    const rate = finiteNumber(row.rate);
     out.push({
       pair,
       changePercent,
+      ...(rate !== null ? { rate } : {}),
       ...(date.length > 0 ? { date } : {}),
       source: 'ECB',
     });
@@ -163,10 +185,14 @@ export function adaptServiceStatuses(
     if (id.length === 0 || status.length === 0) continue;
 
     const name = text(row.name);
+    const category = text(row.category);
+    const description = text(row.description);
     out.push({
       id,
       status,
       ...(name.length > 0 ? { name } : {}),
+      ...(category.length > 0 ? { category } : {}),
+      ...(description.length > 0 ? { description } : {}),
     });
   }
   return out;
@@ -182,10 +208,22 @@ export function adaptNewsItems(source: readonly unknown[] | undefined): OpenWatc
 
     const attribution = text(row.source);
     const time = timestampOf(row.pubDate);
+    const locationName = text(row.locationName);
+    const threat = isRecord(row.threat) ? text(row.threat.level) : '';
+    // `corroborationCount` is the item's own count; `storyMeta.sourceCount` is
+    // the cluster's. Prefer the explicit field and never substitute a zero.
+    const storyMeta = isRecord(row.storyMeta) ? row.storyMeta : {};
+    const corroborationCount = finiteNumber(row.corroborationCount)
+      ?? finiteNumber(storyMeta.sourceCount);
+    const snippet = text(row.snippet);
 
     out.push({
       title,
       url,
+      ...(locationName.length > 0 ? { locationName } : {}),
+      ...(threat.length > 0 ? { threatLevel: threat } : {}),
+      ...(corroborationCount !== null ? { corroborationCount } : {}),
+      ...(snippet.length > 0 ? { snippet } : {}),
       ...(time !== undefined ? { time } : {}),
       ...(attribution.length > 0 ? { source: attribution } : {}),
     });

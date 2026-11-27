@@ -4739,3 +4739,36 @@ td.fx-inverse {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
   text-align: center;
 }
+
+.openwatch-alerts-panel .openwatch-event-details {
+  grid-column: 1 / -1;
+  margin: 1px 0 0 14px;
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+}
+
+.openwatch-alerts-panel .openwatch-event-details > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.openwatch-alerts-panel .openwatch-details {
+  display: grid;
+  gap: 2px;
+  margin: 3px 0 1px;
+}
+
+.openwatch-alerts-panel .openwatch-detail {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) 1fr;
+  gap: 8px;
+}
+
+.openwatch-alerts-panel .openwatch-detail dt {
+  color: var(--text-muted);
+}
+
+.openwatch-alerts-panel .openwatch-detail dd {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

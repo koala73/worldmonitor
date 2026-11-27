@@ -12,6 +12,8 @@ import {
   evaluateOpenWatchSignals,
   mergeOpenWatchSignalEvents,
   normalizeOpenWatchRules,
+  normalizeOpenWatchSignalDetails,
+  type OpenWatchSignalDetail,
   type OpenWatchSignalEvent,
   type OpenWatchSignalInput,
   type OpenWatchSignalRuleId,
@@ -81,6 +83,7 @@ function loadStoredEvents(): OpenWatchSignalEvent[] {
     const url = typeof entry.url === 'string' && entry.url.trim().length > 0
       ? entry.url.trim()
       : undefined;
+    const details = normalizeOpenWatchSignalDetails(entry.details);
 
     events.push({
       key,
@@ -90,6 +93,7 @@ function loadStoredEvents(): OpenWatchSignalEvent[] {
       text,
       timestamp,
       ...(url ? { url } : {}),
+      ...(details.length > 0 ? { details } : {}),
       read: entry.read === true,
     });
     if (events.length >= MAX_EVENTS) break;
@@ -122,6 +126,8 @@ export class OpenWatchAlertsPanel extends Panel {
   private _hasData = false;
   /** `<details>` open state, kept across re-renders so a rule edit does not collapse the form. */
   private rulesOpen = false;
+  /** Event keys whose detail row is expanded; re-renders replace the DOM. */
+  private readonly openEventDetails = new Set<string>();
 
   constructor(getNews: () => NewsItem[]) {
     super({
@@ -137,12 +143,21 @@ export class OpenWatchAlertsPanel extends Panel {
     this.content.addEventListener('click', (event) => this.handleClick(event));
     this.content.addEventListener('change', (event) => this.handleChange(event));
     // `toggle` does not bubble, so listen in the capture phase. Recording the
-    // state here keeps the form open when a rule change re-renders the body.
+    // state here keeps both the rules form and an expanded event row open when
+    // a rule change re-renders the body.
     this.content.addEventListener('toggle', (event) => {
       const target = event.target;
-      if (target instanceof HTMLDetailsElement && target.classList.contains('openwatch-rules')) {
+      if (!(target instanceof HTMLDetailsElement)) return;
+      if (target.classList.contains('openwatch-rules')) {
         this.rulesOpen = target.open;
+        return;
       }
+      const eventKey = target.dataset.eventKey;
+      if (!target.classList.contains('openwatch-event-details') || !eventKey) return;
+      // Re-renders recreate every row, so the open rows live here, keyed by the
+      // event's stable dedupe key rather than by DOM position.
+      if (target.open) this.openEventDetails.add(eventKey);
+      else this.openEventDetails.delete(eventKey);
     }, true);
 
     // Persisted events are real data: show them immediately instead of a
@@ -426,11 +441,37 @@ export class OpenWatchAlertsPanel extends Panel {
       entry.read ? 'openwatch-event-read' : 'openwatch-event-unread',
     ].join(' ');
 
+    const details = entry.details && entry.details.length > 0
+      ? this.renderEventDetails(entry)
+      : safeHtml``;
+
     return safeHtml`<li class="${rowClass}" aria-label="${label}">
       <span class="openwatch-dot" aria-hidden="true"></span>
       <span class="openwatch-event-severity">${severityLabel}</span>
       ${text}
       <span class="openwatch-event-meta">${entry.source}${when.length > 0 ? ` · ${when}` : ''}</span>
+      ${details}
     </li>`;
+  }
+
+  /**
+   * Native `<details>` row for the feed fields the event was built from.
+   *
+   * The `open` attribute comes from `openEventDetails`, because `setSafeContent`
+   * rebuilds the list on every rule change and the browser's own open state
+   * dies with the replaced node. Values are feed text and are escaped by
+   * `safeHtml`; only the labels are translated.
+   */
+  private renderEventDetails(entry: OpenWatchSignalEvent): SafeHtml {
+    const open = this.openEventDetails.has(entry.key) ? safeHtml` open` : safeHtml``;
+    const rows = (entry.details ?? []).map((detail: OpenWatchSignalDetail) => safeHtml`<div class="openwatch-detail">
+      <dt>${t(`components.openwatchAlerts.detailLabels.${detail.key}`)}</dt>
+      <dd>${detail.value}</dd>
+    </div>`);
+
+    return safeHtml`<details class="openwatch-event-details" data-event-key="${entry.key}"${open}>
+      <summary>${t('components.openwatchAlerts.details')}</summary>
+      <dl class="openwatch-details">${joinSafeHtml(rows)}</dl>
+    </details>`;
   }
 }

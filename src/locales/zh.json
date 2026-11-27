@@ -3067,6 +3067,23 @@
       "empty": "暂无符合规则的预警。",
       "readLabel": "已读",
       "unreadLabel": "未读",
+      "details": "详情",
+      "detailLabels": {
+        "depth": "深度",
+        "coordinates": "坐标",
+        "concernLevel": "关注等级",
+        "concernScore": "关注评分",
+        "name": "名称",
+        "price": "价格",
+        "rate": "汇率",
+        "date": "日期",
+        "category": "类别",
+        "description": "描述",
+        "location": "地点",
+        "threat": "威胁等级",
+        "corroboration": "交叉印证",
+        "snippet": "摘要"
+      },
       "severity": {
         "critical": "严重",
         "high": "高",

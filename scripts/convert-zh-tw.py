@@ -115,6 +115,19 @@ KEY_OVERRIDES = {
         "popups.techEvent.days.inDays": {
             "天后": "天後",
         },
+        # OpenWatch uses 警示 for dashboard alerts in Taiwan phrasing, not
+        # OpenCC's direct conversion of Simplified 警报.
+        "panels.openwatchAlerts": {
+            "OpenWatch 警報": "OpenWatch 警示",
+        },
+        # Taiwanese UI counts alert items with 則; 條 is acceptable Chinese but
+        # not the phrasing this catalogue already standardized on.
+        "components.openwatchAlerts.unreadCount": {
+            "{{unread}} 條未讀": "{{unread}} 則未讀",
+        },
+        "components.openwatchAlerts.empty": {
+            "暫無符合規則的預警。": "目前沒有符合規則的預警。",
+        },
     },
     "pro-test": {
         # "Is this only for conflict monitoring?" — 只 as "only", not a measure word.

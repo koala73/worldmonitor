@@ -3486,6 +3486,23 @@
         "critical": "Critical",
         "high": "High",
         "info": "Info"
+      },
+      "details": "Details",
+      "detailLabels": {
+        "depth": "Depth",
+        "coordinates": "Coordinates",
+        "concernLevel": "Concern level",
+        "concernScore": "Concern score",
+        "name": "Name",
+        "price": "Price",
+        "rate": "Rate",
+        "date": "Date",
+        "category": "Category",
+        "description": "Description",
+        "location": "Location",
+        "threat": "Threat level",
+        "corroboration": "Corroboration",
+        "snippet": "Excerpt"
       }
     }
   },

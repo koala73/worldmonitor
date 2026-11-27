@@ -6,6 +6,7 @@ import {
   evaluateOpenWatchSignals,
   mergeOpenWatchSignalEvents,
   normalizeOpenWatchRules,
+  normalizeOpenWatchSignalDetails,
   type OpenWatchSignalEvent,
   type OpenWatchSignalInput,
   type OpenWatchSignalRules,
@@ -412,6 +413,247 @@ describe('evaluation ordering and dedupe', () => {
   });
 });
 
+describe('event details', () => {
+  it('maps earthquake depth, coordinates and concern fields', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        earthquakes: [{
+          id: 'q1',
+          magnitude: 6.6,
+          depthKm: 12.34,
+          latitude: 35.1234,
+          longitude: 139.5678,
+          concernLevel: 'elevated',
+          concernScore: 72,
+          time: NOW,
+        }],
+      },
+      rules(),
+      NOW,
+    );
+
+    assert.deepEqual(events[0]?.details, [
+      { key: 'depth', value: '12.3 km' },
+      { key: 'coordinates', value: '35.12, 139.57' },
+      { key: 'concernLevel', value: 'elevated' },
+      { key: 'concernScore', value: '72' },
+    ]);
+  });
+
+  it('maps crypto name and price, including sub-cent prices', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        crypto: [
+          { symbol: 'BTC', name: 'Bitcoin', price: 91234.5, changePercent24h: 8, time: NOW },
+          { symbol: 'PEPE', name: 'Pepe', price: 0.000012345, changePercent24h: -9, time: NOW },
+        ],
+      },
+      rules(),
+      NOW,
+    );
+
+    const byKey = new Map(events.map((event) => [event.key, event]));
+    assert.deepEqual(byKey.get(`crypto:BTC:${DAY}`)?.details, [
+      { key: 'name', value: 'Bitcoin' },
+      { key: 'price', value: '91234.5' },
+    ]);
+    assert.deepEqual(byKey.get(`crypto:PEPE:${DAY}`)?.details, [
+      { key: 'name', value: 'Pepe' },
+      { key: 'price', value: '0.00001234' },
+    ]);
+  });
+
+  it('maps FX rate and date', () => {
+    const events = evaluateOpenWatchSignals(
+      { fx: [{ pair: 'EUR/USD', changePercent: 1.4, rate: 1.0856, date: '2026-11-26', time: NOW }] },
+      rules(),
+      NOW,
+    );
+
+    assert.deepEqual(events[0]?.details, [
+      { key: 'rate', value: '1.0856' },
+      { key: 'date', value: '2026-11-26' },
+    ]);
+  });
+
+  it('maps service category and description', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        services: [{
+          id: 'aws',
+          name: 'AWS',
+          status: 'degraded',
+          category: 'cloud',
+          description: 'Elevated error rates in us-east-1',
+          time: NOW,
+        }],
+      },
+      rules(),
+      NOW,
+    );
+
+    assert.deepEqual(events[0]?.details, [
+      { key: 'category', value: 'cloud' },
+      { key: 'description', value: 'Elevated error rates in us-east-1' },
+    ]);
+  });
+
+  it('maps news location, threat, corroboration and snippet', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        news: [{
+          title: 'Port outage reported',
+          url: 'https://example.test/port',
+          locationName: 'Kaohsiung',
+          threatLevel: 'high',
+          corroborationCount: 3,
+          snippet: 'Terminal operations were suspended after a fire.',
+          time: NOW,
+        }],
+      },
+      rules({ news: { keywords: 'outage' } }),
+      NOW,
+    );
+
+    assert.deepEqual(events[0]?.details, [
+      { key: 'location', value: 'Kaohsiung' },
+      { key: 'threat', value: 'high' },
+      { key: 'corroboration', value: '3' },
+      { key: 'snippet', value: 'Terminal operations were suspended after a fire.' },
+    ]);
+  });
+
+  it('keeps a real zero corroboration count', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        news: [{
+          title: 'Outage reported',
+          url: 'https://example.test/zero',
+          corroborationCount: 0,
+          time: NOW,
+        }],
+      },
+      rules({ news: { keywords: 'outage' } }),
+      NOW,
+    );
+
+    assert.deepEqual(events[0]?.details, [{ key: 'corroboration', value: '0' }]);
+  });
+
+  it('never invents details the feed did not supply', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        earthquakes: [{ id: 'q1', magnitude: 6.5, time: NOW }],
+        crypto: [{ symbol: 'BTC', changePercent24h: 8, time: NOW }],
+        fx: [{ pair: 'EUR/USD', changePercent: 2, time: NOW }],
+        services: [{ id: 'aws', status: 'outage', time: NOW }],
+        news: [{ title: 'Outage', url: 'https://example.test/n', time: NOW }],
+      },
+      rules({ news: { keywords: 'outage' } }),
+      NOW,
+    );
+
+    assert.equal(events.length, 5);
+    for (const event of events) assert.equal(event.details, undefined);
+  });
+
+  it('drops blank and unusable detail values', () => {
+    const events = evaluateOpenWatchSignals(
+      {
+        earthquakes: [{
+          id: 'q1',
+          magnitude: 6.5,
+          depthKm: Number.NaN,
+          latitude: 10,
+          longitude: Number.POSITIVE_INFINITY,
+          concernLevel: '   ',
+          concernScore: Number.NaN,
+          time: NOW,
+        }],
+      },
+      rules(),
+      NOW,
+    );
+
+    assert.equal(events[0]?.details, undefined);
+  });
+});
+
+describe('normalizeOpenWatchSignalDetails', () => {
+  it('keeps known keys with trimmed values', () => {
+    assert.deepEqual(
+      normalizeOpenWatchSignalDetails([
+        { key: 'depth', value: '  12 km ' },
+        { key: 'price', value: '91234.5' },
+      ]),
+      [{ key: 'depth', value: '12 km' }, { key: 'price', value: '91234.5' }],
+    );
+  });
+
+  it('drops unknown keys, empty values, duplicates and junk entries', () => {
+    const normalized = normalizeOpenWatchSignalDetails([
+      { key: 'notAKey', value: 'x' },
+      { key: 'price', value: '   ' },
+      { key: 'price', value: '1' },
+      { key: 'price', value: '2' },
+      { key: 7, value: 'y' },
+      { key: 'depth', value: 12 },
+      null,
+      'junk',
+      ['depth', '1 km'],
+    ]);
+
+    assert.deepEqual(normalized, [{ key: 'price', value: '1' }]);
+  });
+
+  it('ignores non-array and missing input', () => {
+    assert.deepEqual(normalizeOpenWatchSignalDetails(undefined), []);
+    assert.deepEqual(normalizeOpenWatchSignalDetails(null), []);
+    assert.deepEqual(normalizeOpenWatchSignalDetails({ key: 'depth', value: '1 km' }), []);
+    assert.deepEqual(normalizeOpenWatchSignalDetails('depth'), []);
+  });
+
+  it('caps detail values instead of persisting an unbounded feed string', () => {
+    const long = 'x'.repeat(600);
+    const normalized = normalizeOpenWatchSignalDetails([{ key: 'description', value: long }]);
+
+    assert.equal(normalized[0]?.value.length, 500);
+
+    const events = evaluateOpenWatchSignals(
+      {
+        services: [{
+          id: 'svc',
+          status: 'degraded',
+          description: long,
+          time: NOW,
+        }],
+      },
+      rules(),
+      NOW,
+    );
+    assert.equal(events[0]?.details?.find((detail) => detail.key === 'description')?.value.length, 500);
+  });
+
+  it('caps the list so a hand-edited array cannot grow a row without bound', () => {
+    const mixed = [
+      { key: 'depth', value: '1' },
+      { key: 'coordinates', value: '2' },
+      { key: 'concernLevel', value: '3' },
+      { key: 'concernScore', value: '4' },
+      { key: 'name', value: '5' },
+      { key: 'price', value: '6' },
+      { key: 'rate', value: '7' },
+      { key: 'date', value: '8' },
+      { key: 'category', value: '9' },
+      { key: 'description', value: '10' },
+    ];
+
+    const normalized = normalizeOpenWatchSignalDetails(mixed);
+    assert.equal(normalized.length, 8);
+    assert.equal(normalized[7]?.key, 'date');
+  });
+});
+
 describe('mergeOpenWatchSignalEvents', () => {
   function event(key: string, read: boolean, timestamp: number): OpenWatchSignalEvent {
     return {
@@ -440,6 +682,45 @@ describe('mergeOpenWatchSignalEvents', () => {
 
     assert.equal(merged[1], kept);
     assert.equal(merged[1]?.read, true);
+  });
+
+  it('fills missing details and url on an existing event without changing read state or timestamp', () => {
+    const kept = event('news:a', true, NOW - 60_000);
+    const incomingEvent = {
+      ...event('news:a', false, NOW),
+      url: 'https://example.test/a',
+      details: [{ key: 'snippet' as const, value: 'Context from the feed' }],
+    };
+
+    const merged = mergeOpenWatchSignalEvents([kept], [incomingEvent]);
+
+    assert.equal(merged.length, 1);
+    assert.notEqual(merged[0], kept);
+    assert.equal(merged[0]?.read, true);
+    assert.equal(merged[0]?.timestamp, NOW - 60_000);
+    assert.equal(merged[0]?.url, 'https://example.test/a');
+    assert.deepEqual(merged[0]?.details, [{ key: 'snippet', value: 'Context from the feed' }]);
+  });
+
+  it('keeps an existing detail value while adding keys the first evaluation did not have', () => {
+    const kept = {
+      ...event('news:a', false, NOW - 60_000),
+      details: [{ key: 'snippet' as const, value: 'first' }],
+    };
+    const incomingEvent = {
+      ...event('news:a', false, NOW),
+      details: [
+        { key: 'snippet' as const, value: 'second' },
+        { key: 'location' as const, value: 'Taipei' },
+      ],
+    };
+
+    const merged = mergeOpenWatchSignalEvents([kept], [incomingEvent]);
+
+    assert.deepEqual(merged[0]?.details, [
+      { key: 'snippet', value: 'first' },
+      { key: 'location', value: 'Taipei' },
+    ]);
   });
 
   it('dedupes repeated keys inside the evaluated batch', () => {
