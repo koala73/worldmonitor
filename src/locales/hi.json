@@ -597,7 +597,8 @@
     "fx": "विदेशी मुद्रा दरें",
     "ukmtoIncidents": "UKMTO घटनाएँ",
     "reservoirLevels": "रणनीतिक जल स्तर",
-    "gridDisruptionClock": "अमेरिकी राज्यों में बिजली कटौती की घड़ी"
+    "gridDisruptionClock": "अमेरिकी राज्यों में बिजली कटौती की घड़ी",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3435,6 +3436,29 @@
     "externalNavigation": {
       "blocked": "आपके ब्राउज़र ने नए टैब को ब्लॉक कर दिया।",
       "openLink": "{{host}} खोलें"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

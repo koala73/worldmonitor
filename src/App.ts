@@ -95,6 +95,7 @@ import type { GroceryBasketPanel } from '@/components/GroceryBasketPanel';
 import type { BigMacPanel } from '@/components/BigMacPanel';
 import type { FuelPricesPanel } from '@/components/FuelPricesPanel';
 import type { FxPanel } from '@/components/FxPanel';
+import type { OpenWatchAlertsPanel } from '@/components/OpenWatchAlertsPanel';
 import type { FaoFoodPriceIndexPanel } from '@/components/FaoFoodPriceIndexPanel';
 import type { OilInventoriesPanel } from '@/components/OilInventoriesPanel';
 import type { PipelineStatusPanel } from '@/components/PipelineStatusPanel';
@@ -870,6 +871,10 @@ export class App {
     if (shouldPrime('fx')) {
       const panel = this.state.panels['fx'] as FxPanel | undefined;
       if (panel) primeTask('fx', () => panel.fetchData());
+    }
+    if (shouldPrime('openwatch-alerts')) {
+      const panel = this.state.panels['openwatch-alerts'] as OpenWatchAlertsPanel | undefined;
+      if (panel) primeTask('openwatch-alerts', () => panel.fetchData());
     }
     if (shouldPrime('fao-food-price-index')) {
       const panel = this.state.panels['fao-food-price-index'] as FaoFoodPriceIndexPanel | undefined;
@@ -4424,6 +4429,13 @@ export class App {
       () => (this.state.panels['fx'] as FxPanel).fetchData(),
       REFRESH_INTERVALS.fx,
       () => this.isPanelNearViewport('fx')
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'openwatch-alerts',
+      () => (this.state.panels['openwatch-alerts'] as OpenWatchAlertsPanel).fetchData(),
+      REFRESH_INTERVALS.openwatchAlerts,
+      () => this.isPanelNearViewport('openwatch-alerts')
     );
 
     this.refreshScheduler.scheduleRefresh(

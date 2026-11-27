@@ -32,6 +32,7 @@
   "nq-news": "Lists Nasdaq futures and tech headlines from news feeds including Reuters Nasdaq Futures, Nasdaq-100 & QQQ, Federal Reserve and Semiconductors.",
   "nq-pulse": "Shows quotes for Nasdaq-100 futures, the QQQ fund, the VXN volatility index and the 10-year Treasury yield as context, not execution-grade data.",
   "other-tokens": "Lists prices and 24-hour and 7-day performance for alternative crypto tokens outside the major-cap tiers, using CoinGecko data.",
+  "openwatch-alerts": "Shows local alerts for significant earthquakes, crypto and ECB FX moves, service outages and matching news, with editable thresholds and read state.",
   "pipeline-status": "Lists oil and gas pipelines from a curated registry, each badged flowing, reduced or offline, with a detail drawer of disruption events.",
   "polymarket": "Lists prediction markets from Polymarket and Kalshi with the yes/no probability, trading volume and closing date of each question.",
   "positive-feed": "Lists positive news as image cards with category filters, from feeds such as Good News Network, Positive.News and Reasons to be Cheerful, plus GDELT.",

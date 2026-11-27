@@ -617,6 +617,7 @@
     "marketBreadth": "Market Breadth",
     "climateNews": "Climate News",
     "fx": "Foreign exchange rates",
+    "openwatchAlerts": "OpenWatch Alerts",
     "ukmtoIncidents": "UKMTO Incidents",
     "reservoirLevels": "Strategic Water Levels",
     "gridDisruptionClock": "US States Grid Disruption Clock"
@@ -3325,6 +3326,29 @@
       "rubBase": "Bank of Russia — RUB per 1 unit",
       "rubPerUnit": "RUB per unit",
       "sourceCbr": "Source: Bank of Russia"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     },
     "githubStarPrompt": {
       "title": "Enjoying World Monitor?",

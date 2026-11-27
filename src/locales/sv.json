@@ -110,7 +110,8 @@
     "fx": "Valutakurser",
     "ukmtoIncidents": "UKMTO-incidenter",
     "reservoirLevels": "Strategiska vattennivåer",
-    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater"
+    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -2948,6 +2949,29 @@
     "externalNavigation": {
       "blocked": "Din webbläsare blockerade den nya fliken.",
       "openLink": "Öppna {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

@@ -526,7 +526,8 @@
     "fx": "외환 환율",
     "ukmtoIncidents": "UKMTO 사건",
     "reservoirLevels": "전략 수위",
-    "gridDisruptionClock": "미국 주별 전력망 정전 현황"
+    "gridDisruptionClock": "미국 주별 전력망 정전 현황",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3344,6 +3345,29 @@
     "externalNavigation": {
       "blocked": "브라우저가 새 탭을 차단했습니다.",
       "openLink": "{{host}} 열기"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

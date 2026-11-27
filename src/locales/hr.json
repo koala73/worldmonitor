@@ -599,7 +599,8 @@
     "fx": "Tečajevi deviza",
     "ukmtoIncidents": "Incidenti UKMTO-a",
     "reservoirLevels": "Strateški vodostaji",
-    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a"
+    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3463,6 +3464,29 @@
     "externalNavigation": {
       "blocked": "Vaš preglednik je blokirao novu karticu.",
       "openLink": "Otvori {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

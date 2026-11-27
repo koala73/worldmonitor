@@ -528,7 +528,8 @@
     "fx": "Валутни курсове",
     "ukmtoIncidents": "Инциденти на UKMTO",
     "reservoirLevels": "Стратегически водни нива",
-    "gridDisruptionClock": "Часовник на прекъсванията в електрозахранването в щатите на САЩ"
+    "gridDisruptionClock": "Часовник на прекъсванията в електрозахранването в щатите на САЩ",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3366,6 +3367,29 @@
     "externalNavigation": {
       "blocked": "Вашият браузър блокира новия раздел.",
       "openLink": "Отворете {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

@@ -536,7 +536,8 @@
     "fx": "أسعار الصرف الأجنبي",
     "ukmtoIncidents": "حوادث UKMTO",
     "reservoirLevels": "مستويات المياه الاستراتيجية",
-    "gridDisruptionClock": "ساعة انقطاعات الكهرباء في الولايات الأمريكية"
+    "gridDisruptionClock": "ساعة انقطاعات الكهرباء في الولايات الأمريكية",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3454,6 +3455,29 @@
     "externalNavigation": {
       "blocked": "منع متصفحك فتح علامة التبويب الجديدة.",
       "openLink": "فتح {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

@@ -530,7 +530,8 @@
     "fx": "Taux de change",
     "ukmtoIncidents": "Incidents UKMTO",
     "reservoirLevels": "Niveaux d’eau stratégiques",
-    "gridDisruptionClock": "Horloge des coupures de courant dans les États américains"
+    "gridDisruptionClock": "Horloge des coupures de courant dans les États américains",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3388,6 +3389,29 @@
     "externalNavigation": {
       "blocked": "Votre navigateur a bloqué le nouvel onglet.",
       "openLink": "Ouvrir {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {

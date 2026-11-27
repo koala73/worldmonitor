@@ -3847,6 +3847,9 @@ export class PanelLayoutManager implements AppModule {
     this.lazyPanel('fx', () =>
       this.importPanel('fx', () => import('@/components/FxPanel'), 'FxPanel', (FxPanel) => new FxPanel()),
     );
+    this.lazyPanel('openwatch-alerts', () =>
+      this.importPanel('openwatch-alerts', () => import('@/components/OpenWatchAlertsPanel'), 'OpenWatchAlertsPanel', (OpenWatchAlertsPanel) => new OpenWatchAlertsPanel(() => this.ctx.allNews)),
+    );
     this.lazyPanel('fuel-prices', () =>
       this.importPanel('fuel-prices', () => import('@/components/FuelPricesPanel'), 'FuelPricesPanel', (FuelPricesPanel) => new FuelPricesPanel()),
     );

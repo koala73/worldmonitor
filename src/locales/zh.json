@@ -526,7 +526,8 @@
     "fx": "外汇汇率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "战略水位",
-    "gridDisruptionClock": "美国各州电网停电时钟"
+    "gridDisruptionClock": "美国各州电网停电时钟",
+    "openwatchAlerts": "OpenWatch 警报"
   },
   "commands": {
     "prefixes": {
@@ -3048,6 +3049,29 @@
       "rubBase": "俄罗斯央行 — 每 1 单位卢布",
       "rubPerUnit": "每单位卢布",
       "sourceCbr": "来源：俄罗斯央行"
+    },
+    "openwatchAlerts": {
+      "loadError": "预警数据源暂不可用，正在重试。",
+      "rules": "预警规则",
+      "earthquake": "地震",
+      "crypto": "加密货币 24 小时波动",
+      "fx": "外汇日波动",
+      "service": "服务状态",
+      "news": "新闻关键词",
+      "minMagnitude": "最低震级",
+      "minPercent": "最低百分比",
+      "keywords": "关键词",
+      "keywordsPlaceholder": "制裁，网络攻击",
+      "markAllRead": "全部标为已读",
+      "unreadCount": "{{unread}} 条未读",
+      "empty": "暂无符合规则的预警。",
+      "readLabel": "已读",
+      "unreadLabel": "未读",
+      "severity": {
+        "critical": "严重",
+        "high": "高",
+        "info": "提示"
+      }
     },
     "passkeyOffer": {
       "title": "保存通行密钥？",

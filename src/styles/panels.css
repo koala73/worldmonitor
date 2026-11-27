@@ -4580,3 +4580,162 @@ td.fx-inverse {
   font-size: calc(8px * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
+.openwatch-alerts-panel .openwatch-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.openwatch-alerts-panel .openwatch-chip {
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+}
+
+.openwatch-alerts-panel .openwatch-severity-critical { color: var(--negative, #f87171); }
+.openwatch-alerts-panel .openwatch-severity-high { color: var(--warning, #fbbf24); }
+.openwatch-alerts-panel .openwatch-severity-info { color: var(--text-dim); }
+
+.openwatch-alerts-panel .openwatch-unread {
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+
+.openwatch-alerts-panel .openwatch-action {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--overlay-subtle);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+}
+
+.openwatch-alerts-panel .openwatch-action:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.openwatch-alerts-panel .openwatch-rules {
+  margin: 0 0 8px;
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+}
+
+.openwatch-alerts-panel .openwatch-rules > summary {
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.openwatch-alerts-panel .openwatch-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 0 0 10px;
+}
+
+.openwatch-alerts-panel .openwatch-rule-toggle,
+.openwatch-alerts-panel .openwatch-rule-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+}
+
+.openwatch-alerts-panel .openwatch-rule-field > span {
+  color: var(--text-muted);
+}
+
+.openwatch-alerts-panel .openwatch-rule input[type='number'] {
+  width: 68px;
+}
+
+.openwatch-alerts-panel .openwatch-rule input[type='text'] {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.openwatch-alerts-panel .openwatch-rule input {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.openwatch-alerts-panel .openwatch-events {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.openwatch-alerts-panel .openwatch-event {
+  display: grid;
+  grid-template-columns: 8px auto 1fr;
+  gap: 0 6px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+}
+
+.openwatch-alerts-panel .openwatch-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.openwatch-alerts-panel .openwatch-event.openwatch-severity-critical .openwatch-dot { background: var(--negative, #f87171); }
+.openwatch-alerts-panel .openwatch-event.openwatch-severity-high .openwatch-dot { background: var(--warning, #fbbf24); }
+
+.openwatch-alerts-panel .openwatch-event-severity {
+  color: var(--text-muted);
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.openwatch-alerts-panel .openwatch-event-text {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.openwatch-alerts-panel a.openwatch-event-text {
+  text-decoration: none;
+}
+
+.openwatch-alerts-panel a.openwatch-event-text:hover {
+  text-decoration: underline;
+}
+
+.openwatch-alerts-panel .openwatch-event-meta {
+  grid-column: 3;
+  margin-top: 1px;
+  color: var(--text-dim);
+  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+}
+
+.openwatch-alerts-panel .openwatch-event-unread .openwatch-event-text {
+  font-weight: 600;
+}
+
+.openwatch-alerts-panel .openwatch-event-read {
+  opacity: 0.7;
+}
+
+.openwatch-alerts-panel .openwatch-empty {
+  padding: 12px;
+  color: var(--text-dim);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  text-align: center;
+}

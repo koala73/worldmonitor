@@ -77,6 +77,7 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'stock-backtest': 'global', // Backtesting
   'daily-market-brief': 'global', // Daily Market Brief
   fx: 'global', // FX Rates
+  'openwatch-alerts': 'global', // OpenWatch Alerts
   bonds: 'global', // Fixed Income
   'crypto-heatmap': 'global', // Crypto Sectors
   'defi-tokens': 'global', // DeFi Tokens

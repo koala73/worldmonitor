@@ -526,7 +526,8 @@
     "fx": "อัตราแลกเปลี่ยนเงินตราต่างประเทศ",
     "ukmtoIncidents": "เหตุการณ์ UKMTO",
     "reservoirLevels": "ระดับน้ำเชิงยุทธศาสตร์",
-    "gridDisruptionClock": "นาฬิกาติดตามไฟฟ้าดับในรัฐต่าง ๆ ของสหรัฐฯ"
+    "gridDisruptionClock": "นาฬิกาติดตามไฟฟ้าดับในรัฐต่าง ๆ ของสหรัฐฯ",
+    "openwatchAlerts": "OpenWatch Alerts"
   },
   "commands": {
     "prefixes": {
@@ -3344,6 +3345,29 @@
     "externalNavigation": {
       "blocked": "เบราว์เซอร์ของคุณบล็อกแท็บใหม่",
       "openLink": "เปิด {{host}}"
+    },
+    "openwatchAlerts": {
+      "loadError": "Alert sources are unavailable. Retrying.",
+      "rules": "Alert rules",
+      "earthquake": "Earthquakes",
+      "crypto": "Crypto 24h move",
+      "fx": "FX daily move",
+      "service": "Service status",
+      "news": "News keywords",
+      "minMagnitude": "Min magnitude",
+      "minPercent": "Min %",
+      "keywords": "Keywords",
+      "keywordsPlaceholder": "sanctions, cyber attack",
+      "markAllRead": "Mark all read",
+      "unreadCount": "{{unread}} unread",
+      "empty": "No alerts match your rules yet.",
+      "readLabel": "Read",
+      "unreadLabel": "Unread",
+      "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "info": "Info"
+      }
     }
   },
   "popups": {
