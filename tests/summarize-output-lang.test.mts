@@ -1,5 +1,5 @@
 // summarize-article interpolates `lang` into the brief/analysis system prompt
-// ("IMPORTANT: Output the summary in <LANG> language."), so it is a closed set:
+// ("IMPORTANT: Write the summary in <language name>."), so it is a closed set:
 // the dashboard UI languages. Unknown values are refused before any provider
 // call, and the prompt builder emits the instruction only for allowlisted codes.
 import assert from 'node:assert/strict';
@@ -71,7 +71,22 @@ describe('summarize-article output language', () => {
 
   it('still instructs a supported output language', () => {
     const { systemPrompt } = buildArticlePrompts(['A'], ['A'], { mode: 'brief', geoContext: '', variant: 'full', lang: 'fr' });
-    assert.match(systemPrompt, /Output the summary in FR language/);
+    assert.match(systemPrompt, /Write the summary in French\./);
+  });
+
+  // A bare code is ambiguous to the model: "CS" produced Croatian and Latvian
+  // text for a Czech brief, and "UK" reads as the United Kingdom.
+  it('names every non-English output language instead of its code', () => {
+    for (const lang of SUMMARY_OUTPUT_LANGUAGES) {
+      if (lang === 'en') continue;
+      for (const mode of ['brief', 'article']) {
+        const { systemPrompt } = buildArticlePrompts(['A'], ['A'], { mode, geoContext: '', variant: 'full', lang });
+        const name = TRANSLATE_LANGUAGE_NAMES[lang];
+        assert.ok(name, `no language name for ${lang}`);
+        assert.ok(systemPrompt.includes(`Write the summary in ${name}.`), `${mode}/${lang}: ${systemPrompt}`);
+        assert.ok(!systemPrompt.includes(`${lang.toUpperCase()} language`), `${mode}/${lang} still names the code`);
+      }
+    }
   });
 });
 
