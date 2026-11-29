@@ -2081,7 +2081,7 @@
     },
     {
       "host": "arabnews.com",
-      "provider": "arabnews.com",
+      "provider": "Arab News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3152,7 +3152,7 @@
     },
     {
       "host": "citinewsroom.com",
-      "provider": "citinewsroom.com",
+      "provider": "Citi Newsroom",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3595,7 +3595,7 @@
     },
     {
       "host": "cp24.com",
-      "provider": "cp24.com",
+      "provider": "CP24",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3716,7 +3716,7 @@
     },
     {
       "host": "ctvnews.ca",
-      "provider": "ctvnews.ca",
+      "provider": "CTV News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -6975,7 +6975,7 @@
     },
     {
       "host": "haaretz.com",
-      "provider": "haaretz.com",
+      "provider": "Haaretz",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -7997,7 +7997,7 @@
     },
     {
       "host": "kathimerini.gr",
-      "provider": "kathimerini.gr",
+      "provider": "Kathimerini",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -14287,7 +14287,7 @@
     },
     {
       "host": "thejakartapost.com",
-      "provider": "thejakartapost.com",
+      "provider": "Jakarta Post",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -16370,7 +16370,7 @@
     },
     {
       "host": "www.arabnews.com",
-      "provider": "www.arabnews.com",
+      "provider": "Arab News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -17035,7 +17035,7 @@
     },
     {
       "host": "www.citinewsroom.com",
-      "provider": "www.citinewsroom.com",
+      "provider": "Citi Newsroom",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -17243,7 +17243,7 @@
     },
     {
       "host": "www.cp24.com",
-      "provider": "www.cp24.com",
+      "provider": "CP24",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -17285,7 +17285,7 @@
     },
     {
       "host": "www.ctvnews.ca",
-      "provider": "www.ctvnews.ca",
+      "provider": "CTV News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -18669,7 +18669,7 @@
     },
     {
       "host": "www.haaretz.com",
-      "provider": "www.haaretz.com",
+      "provider": "Haaretz",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -19294,7 +19294,7 @@
     },
     {
       "host": "www.kathimerini.gr",
-      "provider": "www.kathimerini.gr",
+      "provider": "Kathimerini",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -22127,7 +22127,7 @@
     },
     {
       "host": "www.thejakartapost.com",
-      "provider": "www.thejakartapost.com",
+      "provider": "Jakarta Post",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",

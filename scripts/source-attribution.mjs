@@ -128,6 +128,48 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
     reviewReference: 'Issue #10937',
   }),
+  'arab-news': Object.freeze({
+    provider: 'Arab News',
+    memberHosts: Object.freeze(['arabnews.com', 'www.arabnews.com']),
+    reason: 'The publisher supplies the direct RSS feed and the articles indexed by its GCC Google News query.',
+    reviewReference: 'PR #11522',
+  }),
+  'citi-newsroom': Object.freeze({
+    provider: 'Citi Newsroom',
+    memberHosts: Object.freeze(['citinewsroom.com', 'www.citinewsroom.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  cp24: Object.freeze({
+    provider: 'CP24',
+    memberHosts: Object.freeze(['cp24.com', 'www.cp24.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'ctv-news': Object.freeze({
+    provider: 'CTV News',
+    memberHosts: Object.freeze(['ctvnews.ca', 'www.ctvnews.ca']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  haaretz: Object.freeze({
+    provider: 'Haaretz',
+    memberHosts: Object.freeze(['haaretz.com', 'www.haaretz.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'jakarta-post': Object.freeze({
+    provider: 'Jakarta Post',
+    memberHosts: Object.freeze(['thejakartapost.com', 'www.thejakartapost.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  kathimerini: Object.freeze({
+    provider: 'Kathimerini',
+    memberHosts: Object.freeze(['kathimerini.gr', 'www.kathimerini.gr']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
   'world-bank-open-data': Object.freeze({
     provider: 'World Bank Open Data',
     memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
@@ -542,6 +584,21 @@ const PROVIDER_OVERRIDES = {
   'madamasr.com': publisherMetadataFeed('Mada Masr'),
   'thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
   'www.thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  // PR #11522: deduplicate direct www. feed/sitemap hosts with surviving apex Google News fallback/query hosts; terms-review stays.
+  'arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'www.arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'www.citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'www.cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'www.ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'www.haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'www.thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
+  'www.kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
   'www.dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
   // Major publishers after the 2026-10-16 Google News World audit; Google News site: feeds.
   'cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
@@ -1276,7 +1333,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
   // to direct publisher RSS feeds and news sitemaps.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: '2c79179ada5e7a994d0448d7dec3cdb897e199de144bd605ea41d83f2824b8fe',
+  sha256: '765a7531a149987eeb4520c42ae846d535b4c290cdc9aa6d57d8a7bd06e1bf93',
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
   // one Brazil food-price publisher; its licence stays under terms review.
   // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price
