@@ -37,6 +37,15 @@ const JOINING_RE = /[\p{L}\p{M}\u{0640}\u{200C}\u{200D}]/u;
 // script right to left, so each is drawn alone.
 const ARABIC_SCRIPT_RE = /[\u{0600}-\u{06FF}\u{0750}-\u{077F}\u{08A0}-\u{08FF}\u{FB50}-\u{FDFF}\u{FE70}-\u{FEFF}]/u;
 const SPACE_RE = /\s/u;
+// Bidi control marks (ALM, LRM, RLM, embeddings, overrides, isolates). They
+// have no glyph, and a font request for one could fail the render, so they
+// are removed before the algorithm runs.
+const BIDI_CONTROL_RE = /[\u{061C}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
+
+/** `text` without bidi control marks. */
+function stripBidiControls(text: string): string {
+  return text.replace(BIDI_CONTROL_RE, '');
+}
 
 /** True when `text` holds right-to-left letters, so it is laid out right to left. */
 export function hasRtl(text: string): boolean {
@@ -70,7 +79,8 @@ function ltrPieces(run: string): string[] {
  * rightmost). Each piece's own characters are in the order Satori must draw
  * them. Exported for tests.
  */
-export function rtlWords(text: string): string[][] {
+export function rtlWords(input: string): string[][] {
+  const text = stripBidiControls(input);
   const { levels } = bidi().getEmbeddingLevels(text, 'rtl');
   const mirrored = bidi().getMirroredCharactersMap(text, levels);
   const words: string[][] = [];
@@ -119,7 +129,20 @@ export function rtlWords(text: string): string[][] {
   // WORD_SPACE piece is a space inside the run and stays.
   return words
     .map((w) => w.map((p) => (p === WORD_SPACE ? p : p.trim())).filter(Boolean))
-    .filter((w) => w.length > 0);
+    .filter((w) => w.length > 0)
+    .map(foldLtrRun);
+}
+
+/**
+ * A word made of a multi-word left-to-right run and the punctuation around
+ * it, with no right-to-left script, as one piece in visual order. A run wider
+ * than the line wraps inside its own box; as one text, the punctuation stays
+ * at the run's ends and Satori wraps it like any left-to-right text.
+ */
+function foldLtrRun(word: string[]): string[] {
+  if (word.length < 2 || !word.some((p) => p !== WORD_SPACE && SPACE_RE.test(p))) return word;
+  const visual = [...word].reverse().join('');
+  return STRONG_RTL_RE.test(visual) || ARABIC_SCRIPT_RE.test(visual) ? word : [visual];
 }
 
 type CarouselStyle = Record<string, unknown>;
@@ -149,7 +172,8 @@ const WORD_GAP = '0.28em';
 export function rtlTextElement(text: string, wrap = true, lineHeight?: number): CarouselNode {
   const piece = (p: string): CarouselNode => (p === WORD_SPACE
     ? { type: 'div', props: { style: { width: WORD_GAP } } }
-    : { type: 'div', props: { children: p } });
+    // A multi-word left-to-right run that wraps keeps its lines on the right edge.
+    : { type: 'div', props: { ...(SPACE_RE.test(p) ? { style: { textAlign: 'right' } } : {}), children: p } });
   const words = rtlWords(text).map((pieces) => (pieces.length === 1
     ? piece(pieces[0]!)
     : box(pieces.map(piece), { flexDirection: 'row-reverse' })));
@@ -182,7 +206,7 @@ export function layoutRtl(node: CarouselChild, rowItem = false, inheritedLineHei
   const list = Array.isArray(children) ? children : [children];
   const mapped = list.map((c) => {
     if (typeof c === 'string') {
-      if (!hasRtl(c)) return c;
+      if (!hasRtl(c)) return stripBidiControls(c);
       // Satori refuses a text block whose child has several children; as a
       // column the block also stretches the words to its full width.
       if (node.props.style?.display === undefined) node.props.style = { ...node.props.style, display: 'flex', flexDirection: 'column' };
