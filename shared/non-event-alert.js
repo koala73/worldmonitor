@@ -47,28 +47,30 @@ const OPINION_URL_SEGMENTS = [
 
 // Mirrors the title-level retrospective markers in
 // server/worldmonitor/news/v1/_classifier.ts (hasHistoricalMarker), but only
-// flags explicit retrospective framing. Bare "on [war] anniversary" is
-// intentionally NOT matched so live attacks timed to an anniversary are never
-// suppressed regardless of verb choice.
+// flags explicit retrospective framing. Editorial slot prefixes ("Throwback:",
+// "On this day in 1986") are unconditional; commemorative and temporal phrases
+// ("Remembering...", "10 years after...", "Nth anniversary of...") yield to
+// LIVE_EVENT_CONTEXT_RE so a live attack wrapped in commemorative framing is
+// never suppressed. Bare "on [war] anniversary" is not matched at all.
 const HISTORICAL_ALWAYS_RE = [
-  /^\s*(?:science history|throwback|flashback|in memoriam|retrospective)\s*:?/i,
-  /^\s*(?:remembering|commemorating)\b/i,
+  /^\s*(?:science history|throwback|flashback|in memoriam|retrospective)\s*:/i,
   /^\s*(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/,
   /^\s*on this day in\s+(?:19|20)\d{2}\b/i,
   /^\s*this day in history\b/i,
-  /^\s*(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth|25th|50th)\s+anniversary\s+of\b/i,
-  /^\s*\d+\s+(?:years?|decades?)\s+(?:after|later)\b/i,
-  /\b(?:in memoriam|retrospective)\b/i,
-  /\b(?:remembering|commemorating)\s+(?:the\s+)?(?:victims?|dead|fallen|lost|lives|heroes|martyrs)\b/i,
 ];
 
 const HISTORICAL_CONTEXTUAL_RE = [
+  /^\s*(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth|25th|50th)\s+anniversary\s+of\b/i,
+  /^\s*\d+\s+(?:years?|decades?)\s+(?:after|later)\b/i,
+  /^\s*(?:remembering|commemorating)\b/i,
+  /\b(?:in memoriam|retrospective)\b/i,
+  /\b(?:remembering|commemorating)\s+(?:the\s+)?(?:victims?|dead|fallen|lost|lives|heroes|martyrs)\b/i,
   /\b\d+\s+(?:years?|decades?)\s+ago\b/i,
   /\b(?:marks?|marking|marked|commemorat(?:e|es|ed|ing)|observ(?:e|es|ed|ing)|reflect(?:s|ing)?\s+on)\s+(?:the\s+)?(?:\d+(?:st|nd|rd|th)\s+)?anniversary\b/i,
 ];
 
 const LIVE_EVENT_CONTEXT_RE =
-  /\b(?:kill(?:s|ed|ing)|wound(?:s|ed|ing)|injur(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|hit(?:s|ting)?|struck|seiz(?:es?|ed|ing)|clos(?:es?|ed|ing)|shell(?:s|ed|ing)?|bombard(?:s|ed|ing|ment)?|pound(?:s|ed|ing)?|destroy(?:s|ed|ing)?|storm(?:s|ed|ing)?|invad(?:es?|ed|ing)|ceasefire|coup)\b/i;
+  /\b(?:kill(?:s|ed|ing)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|hit(?:s|ting)?|struck|seiz(?:es?|ed|ing)|clos(?:es?|ed|ing)|shell(?:s|ed|ing)?|bombard(?:s|ed|ing|ment)?|pound(?:s|ed|ing)?|destroy(?:s|ed|ing)?|storm(?:s|ed|ing)?|invad(?:es?|ed|ing)|ceasefire|coup)\b/i;
 
 function hasOpinionUrlSegment(link) {
   if (typeof link !== 'string' || link.length === 0) return false;

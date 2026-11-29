@@ -21,7 +21,11 @@ const MAX_TITLE_CHARS = 300;
 const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
 const THOUSANDS = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
 const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several)`;
-const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault|shelling|bombardment|barrage|ambush|shooting)`;
+// Countable singular attack nouns only — uncountable mass-action nouns
+// ("shelling", "bombardment") can describe month-long cumulative totals
+// ("Israeli shelling kills 200 in Gaza so far this month") and must not
+// bypass the running-tally guard without other discrete-event evidence.
+const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault|barrage|ambush|shooting)`;
 // Modifiers preceding a single-attack noun ("overnight missile strike",
 // "Israeli airstrike"), explicitly excluding purpose/preposition words so
 // "in a bid to attack" is not mistaken for a single attack.

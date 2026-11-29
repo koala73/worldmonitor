@@ -42,6 +42,8 @@ const BREAKING_EVENTS = [
   ['Russia shells Kherson on anniversary of liberation, killing 4', 'https://www.reuters.com/world/europe/kherson-shelling'],
   ['Gunmen storm church in Kaduna, killing 30, on anniversary of massacre', 'https://www.reuters.com/world/africa/kaduna-church'],
   ['Ukraine marks 4th anniversary of invasion as Russia pounds Kharkiv', 'https://www.reuters.com/world/europe/ukraine-anniversary-kharkiv'],
+  ['Remembering the victims as Russian strikes kill 20 in Kyiv', 'https://www.reuters.com/world/europe/kyiv-remembrance-strike'],
+  ['10 years after Paris attacks, gunmen kill 20 in a new assault', 'https://www.reuters.com/world/europe/paris-new-assault'],
   ['Israel launches strikes on Beirut on war anniversary', 'https://www.reuters.com/world/middle-east/beirut-strike'],
   ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
   ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],

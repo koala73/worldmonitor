@@ -22,6 +22,8 @@ const RUNNING_TOTALS = [
   'Leaked data suggests 500,000 Russian soldiers killed since start of Ukraine invasion',
   'Iran fires 500 missiles this month in a bid to attack Israel',
   'Iran launches 200 drones this week in an effort to strike bases',
+  'Israeli shelling kills 200 in Gaza so far this month',
+  'Russian bombardment kills 150 civilians this month',
 ];
 
 const NEW_EVENTS = [
