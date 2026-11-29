@@ -1748,7 +1748,7 @@ export function chokepointAnswerHead({ displayName, pulse }) {
 }
 
 // Browser half of replaceChokepointAnswerHead, with the same all-or-nothing
-// rule: when a tag is missing or repeated, the head stays as built.
+// rule. Returns the update to run, or null when a tag is missing or repeated.
 const ANSWER_HEAD_META = [
   ['meta[name="description"]', 'description'],
   ['meta[property="og:title"]', 'title'],
@@ -1757,13 +1757,13 @@ const ANSWER_HEAD_META = [
   ['meta[name="twitter:description"]', 'description'],
 ];
 
-function applyChokepointAnswerHead(document, { title, description, dateModified }) {
+function prepareChokepointAnswerHead(document, { title, description, dateModified }) {
   const head = document.head;
-  if (!head || head.querySelectorAll('title').length !== 1) return;
+  if (!head || head.querySelectorAll('title').length !== 1) return null;
   const metas = [];
   for (const [selector, field] of ANSWER_HEAD_META) {
     const nodes = head.querySelectorAll(selector);
-    if (nodes.length !== 1) return;
+    if (nodes.length !== 1) return null;
     metas.push([nodes[0], field === 'title' ? title : description]);
   }
   const webPages = [];
@@ -1776,11 +1776,13 @@ function applyChokepointAnswerHead(document, { title, description, dateModified 
     }
     if (String(data?.['@id'] ?? '').endsWith('#webpage') && 'dateModified' in data) webPages.push([node, data]);
   }
-  if (webPages.length !== 1) return;
-  document.title = title;
-  for (const [node, value] of metas) node.setAttribute('content', value);
-  const [node, data] = webPages[0];
-  node.textContent = JSON.stringify({ ...data, dateModified, ...('description' in data ? { description } : {}) });
+  if (webPages.length !== 1) return null;
+  return () => {
+    document.title = title;
+    for (const [node, value] of metas) node.setAttribute('content', value);
+    const [node, data] = webPages[0];
+    node.textContent = JSON.stringify({ ...data, dateModified, ...('description' in data ? { description } : {}) });
+  };
 }
 
 export async function loadChokepoint(tool) {
@@ -1794,6 +1796,20 @@ export async function loadChokepoint(tool) {
     });
     const view = chokepointStatusViewModel(payload, id);
     if (!isCurrentRequest(tool, state)) return;
+    let updateAnswerHead = null;
+    if (tool.hasAttribute(CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE)) {
+      const answerHead = chokepointAnswerHead({ displayName: tool.dataset.chokepointName || '', pulse: view });
+      updateAnswerHead = answerHead === null ? null : prepareChokepointAnswerHead(tool.ownerDocument, {
+        ...answerHead,
+        dateModified: new Date(view.fetchedAt).toISOString().slice(0, 10),
+      });
+      // The head states the published reading. Showing a reading it cannot
+      // state would split the page, so both keep the published one.
+      if (updateAnswerHead === null && hasPublishedLivePulse(tool)) {
+        setToolState(tool, 'error', 'Live refresh unavailable — showing published pulse');
+        return;
+      }
+    }
     setText(tool, '[data-chokepoint-score]', view.disruptionScore);
     setText(tool, '[data-chokepoint-band]', view.status);
     const narrative = chokepointEvidenceNarrative({
@@ -1818,15 +1834,7 @@ export async function loadChokepoint(tool) {
     const openStatus = tool.querySelector('[data-chokepoint-open-status]')
       ?? (tool.previousElementSibling?.matches('[data-chokepoint-open-status]') ? tool.previousElementSibling : null);
     if (openStatus && narrative !== null) openStatus.textContent = narrative.passage;
-    if (tool.hasAttribute(CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE)) {
-      const answerHead = chokepointAnswerHead({ displayName: tool.dataset.chokepointName || '', pulse: view });
-      if (answerHead !== null) {
-        applyChokepointAnswerHead(tool.ownerDocument, {
-          ...answerHead,
-          dateModified: new Date(view.fetchedAt).toISOString().slice(0, 10),
-        });
-      }
-    }
+    updateAnswerHead?.();
     const scoreDriver = tool.querySelector('[data-chokepoint-score-driver]');
     if (scoreDriver && narrative !== null) {
       scoreDriver.hidden = false;

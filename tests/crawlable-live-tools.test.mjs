@@ -383,7 +383,14 @@ describe('crawlable live intelligence view models', () => {
     const BUILT_TITLE = 'Strait of Hormuz (Oct 4): Restricted, Ships 40% of Normal';
     const BUILT_DESCRIPTION = 'Built description from the weekly pulse.';
 
-    function answerHeadPage({ withOgTitle = true, answerHead = true } = {}) {
+    // The reading the built page was served with: the same PortWatch week,
+    // taken a day earlier.
+    function publishedPulse() {
+      const servedAt = readingAt - 24 * 60 * 60 * 1_000;
+      return chokepointPulseRecord(chokepointStatusViewModel({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(servedAt).toISOString() }, 'hormuz_strait', servedAt));
+    }
+
+    function answerHeadPage({ withOgTitle = true, answerHead = true, pulse = null } = {}) {
       const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/' });
       document.head.innerHTML = [
         `<title>${BUILT_TITLE}</title>`,
@@ -397,17 +404,17 @@ describe('crawlable live intelligence view models', () => {
       ].join('');
       document.body.innerHTML = renderChokepointLiveSection({
         chokepoint: { id: 'hormuz_strait', displayName: 'Strait of Hormuz' },
-        pulse: null,
+        pulse,
         answerHead,
       });
       return document;
     }
 
-    async function refresh(document) {
+    async function refresh(document, payload = HORMUZ_PORTWATCH_PAYLOAD) {
       const tool = document.querySelector('[data-live-chokepoint]');
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
-        ? { ok: true, status: 200, json: async () => ({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(readingAt - 60_000).toISOString() }) }
+        ? { ok: true, status: 200, json: async () => ({ ...payload, fetchedAt: new Date(readingAt - 60_000).toISOString() }) }
         : anonymousSessionResponse());
       try {
         await loadChokepoint(tool);
@@ -459,6 +466,45 @@ describe('crawlable live intelligence view models', () => {
       const before = headState(document);
       await refresh(document);
       assert.deepEqual(headState(document), before);
+    });
+
+    function answerState(document) {
+      return {
+        answer: document.querySelector('[data-chokepoint-open-status]')?.textContent ?? null,
+        score: document.querySelector('[data-chokepoint-score]')?.textContent ?? null,
+        updated: document.querySelector('[data-live-updated]')?.outerHTML ?? null,
+      };
+    }
+
+    it('keeps the published answer and head together when the new reading cannot fill the head', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const noBaseline = structuredClone(HORMUZ_PORTWATCH_PAYLOAD);
+      Object.assign(noBaseline.chokepoints[0].transitSummary, { baselineAvgDaily: 0, baselineFrom: '', baselineTo: '' });
+      const tool = await refresh(document, noBaseline);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('keeps the published answer and head together when a head tag is missing', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ withOgTitle: false, pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const tool = await refresh(document);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('updates the answer and head together over a published reading', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = answerState(document);
+      const tool = await refresh(document);
+      assert.equal(tool.dataset.state, 'ready');
+      assert.notEqual(answerState(document).updated, before.updated, 'the refresh shows the newer reading');
+      assert.match(headState(document).title, /^Strait of Hormuz \(Oct 18\): Severely Restricted, Ships 4% of Normal$/);
+      assert.equal(headState(document).ld[0].dateModified, '2026-11-02');
     });
 
     it('leaves the head alone on a page without the answer head', async (t) => {
