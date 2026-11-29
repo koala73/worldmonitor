@@ -1338,6 +1338,58 @@ function assertHowManyWarsAnswer(outDir, snapshot) {
   return 'counted';
 }
 
+// Asserts /tools/live-military-flights/ against the snapshot the corpus was
+// built from, and returns which branch the page rendered.
+function assertMilitaryFlightsAnswer(outDir, snapshot) {
+  const page = read(outDir, 'tools/live-military-flights/index.html');
+  const title = page.match(/<title>([^<]*)<\/title>/)[1];
+  const description = decodeHtmlAttribute(page.match(/<meta name="description" content="([^"]*)">/)[1]);
+  const lede = decodeHtmlAttribute(page.match(/<p class="lede answer" data-military-flights-answer>([^<]*)<\/p>/)[1]);
+  const lastmod = page.match(/<meta name="lastmod" content="([^"]+)">/)[1];
+  const ld = jsonLdObjects(page);
+  const webPage = ld.find((entry) => entry['@type'] === 'WebPage');
+  assert.match(page, /<h1>Where can I see live military flights\?<\/h1>/);
+  assert.ok([...title].length <= 60, title);
+  assert.ok(description.length <= 160, description);
+  assert.equal(webPage.dateModified, lastmod);
+  assert.deepEqual(ld.filter((entry) => entry.dateModified && entry.dateModified !== lastmod), []);
+  const faq = ld.find((entry) => entry['@type'] === 'FAQPage');
+  const shownFaq = [...page.matchAll(/<details data-answer-faq><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+    .map(([, question, answer]) => [decodeHtmlAttribute(question), decodeHtmlAttribute(answer)]);
+  assert.deepEqual(faq.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]), shownFaq);
+  assert.equal(shownFaq[0][0], 'Where can I see live military flights?');
+  assert.ok(shownFaq.some(([question, answer]) => question === 'Can I see every military aircraft?' && answer.startsWith('No.')));
+  // The answer names where to look before any figure, on both branches.
+  assert.match(lede, /^You can watch military flights live on the World Monitor map/);
+  const where = page.match(/<ul data-military-flights-where>([\s\S]*?)<\/ul>/)[1];
+  const dashboard = new URL(decodeHtmlAttribute(where.match(/href="([^"]*\/dashboard[^"]*)"/)[1]));
+  assert.equal(dashboard.pathname, '/dashboard');
+  assert.deepEqual(dashboard.searchParams.get('layers').split(','), ['military']);
+  assert.match(where, /href="\/tools\/airspace-disruption-checker\/"/);
+  assert.match(where, /<code>get_global_air_activity<\/code>/);
+  // adsb.lol data is ODbL: every rendering credits it with the licence and link.
+  assert.match(page, /<a href="https:\/\/adsb\.lol\/">adsb\.lol<\/a>, made available under the <a href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/">Open Database License \(ODbL\) 1\.0<\/a>/);
+  assert.match(page, /href="\/tools\/"/, 'the page links back to the tools hub');
+  const reading = snapshot.militaryAir;
+  const shownTimes = [...page.matchAll(/<time datetime="([^"]+)"/g)].map((match) => match[1]);
+  if (!(reading?.coverage === 'global' && reading.total > 0
+    && snapshot.capturedAtMs - Date.parse(reading.capturedAt) <= 14 * 86_400_000)) {
+    assert.match(lede, /World Monitor withholds its worldwide count this week\./);
+    assert.doesNotMatch(page, /data-military-count/);
+    assert.equal(title, 'Where to See Live Military Flights | World Monitor');
+    assert.deepEqual([...new Set(shownTimes)], [lastmod]);
+    return 'withheld';
+  }
+  assert.ok(title.includes(`${reading.total} Tracked`), title);
+  assert.ok(description.includes(`${reading.total} military aircraft`), description);
+  assert.match(page, new RegExp(`<data data-military-count value="${reading.total}">`));
+  assert.deepEqual([...new Set(shownTimes)].sort(), [lastmod, reading.capturedAt].sort());
+  assert.equal([...page.matchAll(/<tr data-military-type>/g)].length, Object.keys(reading.byType).length);
+  assert.equal([...page.matchAll(/<tr data-military-theater>/g)].length, reading.theaters.length);
+  assert.match(page, /Regions overlap/, 'the page says theater rows do not add up to the total');
+  return 'stated';
+}
+
 describe('crawlable corpus generator', () => {
   it('rejects an invalid authored topic target before replacing generated pages', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'wm-invalid-topic-'));
@@ -2511,7 +2563,8 @@ describe('crawlable corpus generator', () => {
         manifest.sections.crises.count,
         JSON.parse(read(repoRoot, 'shared/crawlable-crises.json')).length,
       );
-      assert.equal(manifest.sections.tools.count, 3 + LIVE_TOPIC_PAGES.length);
+      // The three live tools, the military flights answer page and the topic pages.
+      assert.equal(manifest.sections.tools.count, 4 + LIVE_TOPIC_PAGES.length);
       assert.equal(manifest.sections.research.count, 1);
       assert.equal(manifest.sections.useCases.count, 12);
       assert.equal(manifest.sections.accuracy.count, 1);
@@ -6069,6 +6122,18 @@ describe('crawlable corpus generator', () => {
     assertHowManyWarsAnswer(outDir, snapshot);
   });
 
+  it('answers where to see live military flights, linked from the tools hub and the airspace checker (#11509)', async () => {
+    const { outDir, manifest } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
+    assertMilitaryFlightsAnswer(outDir, snapshot);
+    assert.ok(manifest.sections.tools.routes.includes('/tools/live-military-flights/'), 'the sitemap inventory lists the page');
+    assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/live-military-flights\/">/);
+    const airspace = read(outDir, 'tools/airspace-disruption-checker/index.html');
+    assert.match(airspace, /href="\/tools\/live-military-flights\/"/);
+    assert.match(airspace, /adsb\.lol and Wingbits/);
+    assert.doesNotMatch(airspace, /OpenSky\/Wingbits/);
+  });
+
 
   it('keeps source category titles within 60 characters and unique', async () => {
     const { outDir, manifest } = await defaultCorpusBuild();
@@ -6328,6 +6393,54 @@ describe('live-pulse snapshot injection (#7533)', () => {
       assert.equal(assertHowManyWarsAnswer(outDir, fixture), 'counted');
     } finally {
       rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('states the frozen military air count with its exact time, and dates a carried one by its own (#11509)', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-military-air-corpus-'));
+    const pulseDir = mkdtempSync(join(tmpdir(), 'wm-military-air-pulse-'));
+    try {
+      const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
+      // Instants derived from the fixture's capture, so its dates stay owned
+      // by the fixture (#7533). It was captured at 08:21:30 UTC.
+      const instant = (offsetMs) => new Date(fixture.capturedAtMs + offsetMs).toISOString();
+      const captured = instant(90_000);
+      const militaryAir = {
+        attemptedAt: instant(95_000),
+        capturedAt: captured,
+        coverage: 'global',
+        total: 52,
+        byType: { transport: 20, unknown: 14, tanker: 8, special_ops: 6, fighter: 4 },
+        theaters: [{ id: 'baltic-theater', name: 'Baltic Theater', total: 14 }, { id: 'iran-theater', name: 'Iran Theater', total: 9 }],
+        failureCode: '',
+        retained: false,
+      };
+      const pulsePath = join(pulseDir, 'crawlable-live-pulse-fixture.json');
+      const build = async (reading) => {
+        const snapshot = { ...fixture, militaryAir: reading };
+        writeFileSync(pulsePath, JSON.stringify(snapshot));
+        await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
+        assertPulseFixtureShape(snapshot, JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot))));
+        return snapshot;
+      };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(militaryAir)), 'stated');
+      const page = read(outDir, 'tools/live-military-flights/index.html');
+      assert.equal(page.match(/<title>([^<]*)<\/title>/)[1], 'Live Military Flights: 52 Tracked on January 15, 2026');
+      const lede = decodeHtmlAttribute(page.match(/data-military-flights-answer>([^<]*)</)[1]);
+      assert.ok(lede.includes('At 08:23 UTC on January 15, 2026, World Monitor tracked 52 military aircraft worldwide in adsb.lol and Wingbits flight-tracking data, leaving out any reported on the ground.'), lede);
+      assert.ok(page.includes(`<time datetime="${captured}">08:23 UTC on January 15, 2026</time>`));
+      assert.match(page, /<td>Special operations<\/td><td><data value="6">6<\/data><\/td>/);
+      assert.doesNotMatch(page, /carried forward/);
+
+      const carried = { ...militaryAir, capturedAt: instant(-7 * 86_400_000), retained: true, failureCode: 'not-global' };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(carried)), 'stated');
+      assert.match(read(outDir, 'tools/live-military-flights/index.html'), /carried forward/);
+
+      const old = { ...carried, capturedAt: instant(-14 * 86_400_000 - 1) };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(old)), 'withheld');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(pulseDir, { recursive: true, force: true });
     }
   });
 
@@ -6634,6 +6747,14 @@ describe('live-pulse snapshot injection (#7533)', () => {
               ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
             ),
             pageFor(manifest.sections.howManyWars.index),
+          ]],
+          ['militaryFlights', [
+            laterDate(
+              pulseDate,
+              ANSWER_PAGE_CONTENT_VERSION,
+              ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+            ),
+            'tools/live-military-flights/index.html',
           ]],
           ['tools', [
             laterDate(

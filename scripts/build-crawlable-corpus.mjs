@@ -64,7 +64,15 @@ import {
   writeSituationPage,
 } from './build-situation-page.mjs';
 import { slugify } from './slugify.mjs';
-import { HOW_MANY_WARS_PATH, activeWarConflicts, answerFact, listPhrase, plural } from './answer-facts.mjs';
+import {
+  HOW_MANY_WARS_PATH,
+  MILITARY_FLIGHTS_PATH,
+  activeWarConflicts,
+  answerFact,
+  listPhrase,
+  militaryAirReading,
+  plural,
+} from './answer-facts.mjs';
 import { sourceOriginFilterValue } from './source-origin.mjs';
 import {
   attachCoverageToCatalog,
@@ -271,7 +279,7 @@ export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze(['scripts/answer-facts.mj
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
-export const TOOLS_PAGE_CONTENT_VERSION = '2026-11-17';
+export const TOOLS_PAGE_CONTENT_VERSION = '2026-11-29';
 export const RESEARCH_PAGE_CONTENT_VERSION = '2026-09-10';
 const DATASET_LICENSE = {
   '@type': 'CreativeWork',
@@ -2212,7 +2220,8 @@ export async function loadCorpusData({
     ...crises.map((crisis) => crisis.editorial.lastReviewed),
     CRISIS_PAGE_CONTENT_VERSION,
   );
-  const howManyWarsLastmod = laterDate(
+  // The answer pages state figures from the pulse, read by answer-facts.
+  const answerPageLastmod = laterDate(
     livePulse.capturedAt,
     ANSWER_PAGE_CONTENT_VERSION,
     ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(rootDir, path)),
@@ -2326,7 +2335,8 @@ export async function loadCorpusData({
       toolsIndex: toolsIndexLastmod,
       liveTopics: liveTopicsLastmod,
       crises: crisesLastmod,
-      howManyWars: howManyWarsLastmod,
+      howManyWars: answerPageLastmod,
+      militaryFlights: answerPageLastmod,
       research: researchLastmod,
       useCases: useCasesLastmod,
       coverage: coverageLastmod,
@@ -5153,6 +5163,11 @@ ${trackers}`;
 }
 
 const HOW_MANY_WARS_QUESTION = 'How many wars are there right now?';
+const ANSWER_FAQ_STYLES = `
+      details[data-answer-faq] { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel); }
+      details[data-answer-faq] summary { cursor: pointer; color: var(--text); font-weight: 600; }
+      details[data-answer-faq] p { margin: 8px 0 0; }
+`;
 
 function howManyWarsTitle(activeWars, conflicts) {
   if (!activeWars) return 'How Many Wars Are There Right Now? | World Monitor';
@@ -5274,11 +5289,7 @@ ${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.
     title,
     description,
     lastmod,
-    extraStyles: `
-      details[data-answer-faq] { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel); }
-      details[data-answer-faq] summary { cursor: pointer; color: var(--text); font-weight: 600; }
-      details[data-answer-faq] p { margin: 8px 0 0; }
-`,
+    extraStyles: ANSWER_FAQ_STYLES,
     jsonLd: [
       {
         '@context': SCHEMA_ORG_CONTEXT_URL,
@@ -5309,6 +5320,147 @@ ${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.
       { name: 'Home', path: '/' },
       { name: 'Crises', path: '/crises/' },
       { name: 'How many wars', path },
+    ]),
+    body,
+  });
+}
+
+const MILITARY_FLIGHTS_QUESTION = 'Where can I see live military flights?';
+const MILITARY_FLIGHTS_DASHBOARD_PATH = '/dashboard?layers=military&timeRange=24h';
+// The seeder's aircraft types (MilitaryAircraftType in src/types/index.ts).
+const MILITARY_AIRCRAFT_TYPE_LABELS = Object.freeze({
+  fighter: 'Fighter',
+  bomber: 'Bomber',
+  transport: 'Transport',
+  tanker: 'Tanker',
+  awacs: 'Airborne early warning (AWACS)',
+  reconnaissance: 'Reconnaissance',
+  helicopter: 'Helicopter',
+  drone: 'Drone',
+  patrol: 'Maritime patrol',
+  special_ops: 'Special operations',
+  vip: 'Government and VIP transport',
+  unknown: 'Type not identified',
+});
+const MILITARY_FLIGHTS_WHERE = 'You can watch military flights live on the World Monitor map with the Military Activity layer on, check one country with the airspace-disruption checker, or ask an AI agent to call the get_global_air_activity MCP tool.';
+
+function militaryAircraftTypeLabel(type) {
+  return MILITARY_AIRCRAFT_TYPE_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function militaryFlightsDescription(reading) {
+  const candidates = reading
+    ? [
+      `${reading.total} military aircraft tracked worldwide at ${reading.time} on ${reading.dayLabel} (adsb.lol, Wingbits). Watch them live on the World Monitor map, by country or via MCP.`,
+      `${reading.total} military aircraft tracked worldwide at ${reading.time} on ${reading.dayLabel} (adsb.lol, Wingbits). Watch them live on the World Monitor map.`,
+    ]
+    : ['Where to see live military flights: the World Monitor map layer, a per-country airspace check and an MCP tool, with what public flight tracking cannot show.'];
+  const description = candidates.find((candidate) => candidate.length <= META_DESCRIPTION_MAX);
+  if (!description) throw new Error(`${MILITARY_FLIGHTS_PATH} description exceeds the meta description limit`);
+  return description;
+}
+
+function militaryFlightsFaqs(fact, lede) {
+  return [
+    { question: MILITARY_FLIGHTS_QUESTION, answer: lede },
+    {
+      question: 'Can I see every military aircraft?',
+      answer: 'No. Many military aircraft fly with their transponders off or set to stop broadcasting their position, and ground receivers miss aircraft over oceans and remote areas. The map shows what public flight-tracking networks can see, and an empty patch of sky is not proof that nothing is flying there.',
+    },
+    {
+      question: 'Why does the count change through the day?',
+      answer: `Flying follows the working day in each region, so the worldwide count rises and falls as the day moves around the globe: across a day of five-minute readings in November 2026, the lowest counts came around 04:00 UTC and the highest in the afternoon UTC. ${fact ? 'The figure on this page is one reading from the weekly snapshot, taken early on a Monday UTC, so read it as one moment, not a daily average.' : 'The weekly snapshot takes one reading early on a Monday UTC, so read any count it states as one moment, not a daily average.'}`,
+    },
+    {
+      question: 'Does a military aircraft on the map mean an operation is under way?',
+      answer: 'No. Many tracked military flights are transport and refuelling sorties, and the map records where an aircraft is, not why it is flying. Presence alone does not establish a mission, a target or a threat.',
+    },
+  ];
+}
+
+function renderLiveMilitaryFlightsPage({ livePulse, baseUrl, lastmod }) {
+  const path = MILITARY_FLIGHTS_PATH;
+  const fact = answerFact('military-air', { livePulse });
+  const reading = fact ? militaryAirReading(livePulse) : null;
+  const title = reading
+    ? `Live Military Flights: ${reading.total} Tracked on ${reading.dayLabel}`
+    : 'Where to See Live Military Flights | World Monitor';
+  const description = militaryFlightsDescription(reading);
+  const lede = fact
+    ? `${MILITARY_FLIGHTS_WHERE} ${fact.sentence} ${fact.definition}`
+    : `${MILITARY_FLIGHTS_WHERE} World Monitor withholds its worldwide count this week. The weekly snapshot holds no worldwide reading from the last 14 days, and an older count would not describe the sky now.`;
+  const faqs = militaryFlightsFaqs(fact, lede);
+  const dashboardHref = withToolDashboardAttribution(baseUrl, MILITARY_FLIGHTS_DASHBOARD_PATH, 'live-military-flights');
+  const instant = reading
+    ? `<time datetime="${escapeHtml(reading.capturedAt)}">${escapeHtml(`${reading.time} on ${reading.dayLabel}`)}</time>`
+    : '';
+  const dated = reading
+    ? `      <p data-answer-dates><data data-military-count value="${reading.total}">${reading.total}</data> military aircraft tracked worldwide. Reading taken ${instant}${reading.retained ? ', carried forward from an earlier weekly snapshot because this week\'s capture found no worldwide reading' : ' by World Monitor\'s weekly snapshot'}. Page updated ${timeMarkup(lastmod)}.</p>`
+    : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
+  const tables = reading
+    ? `      <div class="table-scroll"><table data-military-types>
+          <caption>Military aircraft by type at ${instant}. Types come from World Monitor's aircraft and call-sign tables; an aircraft neither identifies is counted as type not identified.</caption>
+          <thead><tr><th scope="col">Type</th><th scope="col">Aircraft</th></tr></thead>
+          <tbody>
+${Object.entries(reading.byType).map(([type, count]) => `            <tr data-military-type><td>${escapeHtml(militaryAircraftTypeLabel(type))}</td><td><data value="${count}">${count}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table></div>
+${reading.theaters.length > 0 ? `      <div class="table-scroll"><table data-military-theaters>
+          <caption>Aircraft in World Monitor's military posture regions at the same moment. Regions overlap and leave many aircraft outside every region, so the rows do not add up to the total.</caption>
+          <thead><tr><th scope="col">Region</th><th scope="col">Aircraft</th></tr></thead>
+          <tbody>
+${reading.theaters.map((theater) => `            <tr data-military-theater><td>${escapeHtml(theater.name)}</td><td><data value="${theater.total}">${theater.total}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table></div>` : ''}`
+    : '';
+  const body = `      <p class="eyebrow">${reading ? `Military air activity, ${escapeHtml(reading.dayLabel)}` : 'Military air activity'}</p>
+      <h1>${escapeHtml(MILITARY_FLIGHTS_QUESTION)}</h1>
+      <p class="lede answer" data-military-flights-answer>${escapeHtml(lede)}</p>
+      <ul data-military-flights-where>
+        <li><a href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
+        <li><a href="/tools/airspace-disruption-checker/">Check one country</a>: military flights returned for a country's airspace, beside monitored airport disruption.</li>
+        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool <code>get_global_air_activity</code> returns the worldwide count by aircraft type and region.</li>
+      </ul>
+${dated}
+${tables}
+      <h2>How World Monitor counts</h2>
+      <ol>
+        <li>Every five minutes, World Monitor reads adsb.lol's worldwide list of aircraft its database marks as military, and Wingbits tracks for a set of regions.</li>
+        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block or call sign, and drops any aircraft reported on the ground.</li>
+        <li>It counts only tracks from providers whose terms allow republishing them, so OpenSky tracks are left out.</li>
+        <li>Once a week the snapshot reads that count through the <code>get_global_air_activity</code> tool. It keeps the reading only when it covers the whole world and is less than 30 minutes old, and tries three times, five and a half minutes apart, so each try lands on a new five-minute snapshot.</li>
+        <li>When every try fails, the page states the newest earlier worldwide reading up to 14 days old, with its own time, or withholds the count.</li>
+      </ol>
+      <h2>What the count leaves out</h2>
+      <p>The count is what public receivers can see. Aircraft with their transponders off, flying where no receiver hears them, or missing from adsb.lol's military list are not in it. When adsb.lol cannot be read, World Monitor falls back to its Wingbits regions alone; such a reading covers part of the world, so this page never states it as a worldwide count. And it is one instant: the same sky an hour later holds a different number.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For one country's airspace, with monitored airport disruption beside the military returns, use the <a href="/tools/airspace-disruption-checker/">airspace-disruption checker</a>. More live checks are on the <a href="/tools/">tools page</a>.</p>
+      <p class="source">Aircraft data: <a href="https://adsb.lol/">adsb.lol</a>, made available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a>, and Wingbits, read through the World Monitor MCP tool <code>get_global_air_activity</code>. The count is World Monitor's tally of that data.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title,
+    description,
+    lastmod,
+    extraStyles: ANSWER_FAQ_STYLES,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: MILITARY_FLIGHTS_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Live tools', path: '/tools/' },
+      { name: 'Live military flights', path },
     ]),
     body,
   });
@@ -5700,6 +5852,7 @@ function renderToolsIndex({ baseUrl, lastmod, crisisCount, chokepointCount }) {
       <div class="grid">
         <a class="card" href="/tools/natural-hazard-pulse/"><strong>Natural-hazard pulse</strong><br><span>Worldwide or approximate country filter</span></a>
         <a class="card" href="/tools/airspace-disruption-checker/"><strong>Airspace-disruption checker</strong><br><span>Commercial airport disruption and observed military flights</span></a>
+        <a class="card" href="${MILITARY_FLIGHTS_PATH}"><strong>Live military flights</strong><br><span>Where to watch them, with a dated worldwide count</span></a>
         <a class="card" href="/tools/signal-convergence/"><strong>Geographic signal convergence</strong><br><span>Named multi-domain correlation score</span></a>
         <a class="card" href="/chokepoints/"><strong>Maritime chokepoint status</strong><br><span>${chokepointCount} canonical waterways</span></a>
         <a class="card" href="/crises/"><strong>Bounded crisis trackers</strong><br><span>${crisisCount} curated geographic scopes</span></a>
@@ -5977,7 +6130,7 @@ ${countrySelectOptions(countryBounds, { defaultCode: 'JP' })}
       </section>
       <a class="cta" data-dashboard-link href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard?country=JP&expanded=1', 'airspace-disruption-checker'))}">Investigate the selected country in World Monitor →</a>
       <h2>How to read the result</h2>
-      <p>“Normal” applies only to monitored airports with current source coverage. “Unknown” means telemetry was not available and is not counted as normal. Military-flight results are bounded observations from OpenSky/Wingbits-compatible ingestion and are not exhaustive.</p>
+      <p>“Normal” applies only to monitored airports with current source coverage. “Unknown” means telemetry was not available and is not counted as normal. Military-flight results are bounded observations, not an exhaustive count. They come from World Monitor’s five-minute snapshot of adsb.lol and Wingbits tracks, and from a direct OpenSky query only when that snapshot does not cover the selected box. For the worldwide count and other ways to watch, see <a href="${MILITARY_FLIGHTS_PATH}">live military flights</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/aviation/v1/list-airport-delays</code> and <code>/api/military/v1/list-military-flights</code>.</p>`;
   return pageDocument({
     baseUrl,
@@ -6088,6 +6241,7 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
     '/tools/natural-hazard-pulse/',
     '/tools/airspace-disruption-checker/',
     '/tools/signal-convergence/',
+    MILITARY_FLIGHTS_PATH,
     ...LIVE_TOPIC_PAGES.map((page) => page.path),
   ];
   const changelogRoutes = Array.from({ length: changelogPageCount }, (_, index) => changelogPagePath(index));
@@ -6548,6 +6702,15 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
       countryBounds: data.countryBounds,
       baseUrl,
       lastmod: data.lastmod.tools,
+    }),
+  );
+  writeGeneratedFile(
+    outDir,
+    routeFile(MILITARY_FLIGHTS_PATH),
+    renderLiveMilitaryFlightsPage({
+      livePulse: data.livePulse,
+      baseUrl,
+      lastmod: data.lastmod.militaryFlights,
     }),
   );
   writeGeneratedFile(
