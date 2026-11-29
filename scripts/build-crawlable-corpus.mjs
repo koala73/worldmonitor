@@ -277,7 +277,12 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
 };
 export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
 export const ANSWER_PAGE_CONTENT_VERSION = '2026-11-29';
-export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze(['scripts/answer-facts.mjs']);
+// The free OSINT page also states FREE_ACCOUNT_CALLS_PER_DAY, so a change to
+// that allowance must move the answer pages' date too.
+export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze([
+  'scripts/answer-facts.mjs',
+  'api/mcp/upgrade-constants.ts',
+]);
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.

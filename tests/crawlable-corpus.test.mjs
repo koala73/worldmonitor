@@ -6194,6 +6194,12 @@ describe('crawlable corpus generator', () => {
     assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the committed snapshot states the war count');
     assert.ok(manifest.sections.tools.routes.includes('/tools/free-osint-tool/'), 'the sitemap inventory lists the page');
     assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/free-osint-tool\/">/);
+    // The page states the free-account allowance, so the file that sets it
+    // must move the page's date.
+    assert.ok(
+      ANSWER_PAGE_LASTMOD_PATHS.includes('api/mcp/upgrade-constants.ts'),
+      'the allowance source is a date input for the answer pages',
+    );
   });
 
   it('answers where to see live military flights, linked from the tools hub and the airspace checker (#11509)', async () => {
