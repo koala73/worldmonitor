@@ -21,7 +21,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Items published late in the day are labelled after midnight; the capture
 // keeps updating the day's records through this window.
 const SETTLE_MS = 6 * 60 * 60 * 1000;
-const READ_VERBS = new Set(['HSCAN', 'ZRANGEBYSCORE']);
+const READ_VERBS = new Set(['HGETALL', 'ZRANGEBYSCORE']);
 
 function parseDay(argv) {
   const date = argv.length === 1 && argv[0].startsWith('--date=') ? argv[0].slice(7) : argv.length === 2 && argv[0] === '--date' ? argv[1] : null;
@@ -56,16 +56,6 @@ const parseRows = (members) => (members ?? []).flatMap((m) => {
   try { return [JSON.parse(m)]; } catch { return []; }
 });
 
-async function dayItems(url, token, day) {
-  const items = [];
-  let cursor = '0';
-  do {
-    const [[next, flat]] = await redis(url, token, [['HSCAN', dayKey(day), cursor, 'COUNT', '1000']]);
-    cursor = next;
-    items.push(...parseRows(flat.filter((_, i) => i % 2 === 1)));
-  } while (cursor !== '0');
-  return items;
-}
 
 async function main() {
   const { day, from, to } = parseDay(process.argv.slice(2));
@@ -75,11 +65,14 @@ async function main() {
   if (!url || !token) throw new Error('Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN');
 
   const scoreLogChecked = from >= Date.now() - SCORE_LOG_RETENTION_DAYS * DAY_MS;
-  const [tickMembers, scoreMembers] = await redis(url, token, [
+  // One day's hash is a few thousand records, well under Upstash's per-command
+  // size limit, and HGETALL is a command the self-host Redis proxy accepts.
+  const [tickMembers, scoreMembers, dayHash] = await redis(url, token, [
     ['ZRANGEBYSCORE', TICKS_KEY, String(from), String(to + SETTLE_MS)],
     ['ZRANGEBYSCORE', SCORE_LOG_KEY, String(from - SETTLE_MS), String(to + SETTLE_MS)],
+    ['HGETALL', dayKey(day)],
   ]);
-  const items = await dayItems(url, token, day);
+  const items = parseRows((dayHash ?? []).filter((_, i) => i % 2 === 1));
   const audit = auditLosses({
     from,
     to,
