@@ -20432,6 +20432,19 @@ paths:
                   example: "next-page-token"
                   schema:
                     type: string
+                - name: region
+                  in: query
+                  description: |-
+                    Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+                     western-africa, middle-africa/central-africa, northern-africa) or a macro
+                     region id (e.g. mena). Merges the member countries' events newest-first.
+                     Satisfies the scope requirement; cannot be combined with `country` or
+                     `cursor`, and regions over 25 countries must be narrowed to a sub-region.
+                  required: false
+                  example: "example"
+                  schema:
+                    type: string
+                    pattern: '^([a-z]+(-[a-z]+)*)?$'
                 - name: jmespath
                   in: query
                   description: |-
@@ -54684,6 +54697,16 @@ components:
                     description: |-
                         Opaque next_cursor from the preceding response. Omit for the first page.
                          Keep domain, country, from and to unchanged between pages.
+                region:
+                    type: string
+                    maxLength: 40
+                    pattern: ^([a-z]+(-[a-z]+)*)?$
+                    description: |-
+                        Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+                         western-africa, middle-africa/central-africa, northern-africa) or a macro
+                         region id (e.g. mena). Merges the member countries' events newest-first.
+                         Satisfies the scope requirement; cannot be combined with `country` or
+                         `cursor`, and regions over 25 countries must be narrowed to a sub-region.
             description: |-
                 GetIntelTimelineRequest asks for stored historical intelligence events in
                  reverse-chronological order. Unlike SearchIntelHistory this is a pure
