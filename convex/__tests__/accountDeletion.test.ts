@@ -445,6 +445,13 @@ const PERSONAL_ROW_SEEDERS: Record<
   userPreferenceWriteRateLimits: (ctx, userId, _email, now) => ctx.db.insert("userPreferenceWriteRateLimits", {
     userId, windowStart: now, count: 1, updatedAt: now,
   }),
+  userDashboardTabs: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabs", {
+    userId, variant: "coverage", tabId: "tab-cov-erage", version: 1, deleted: false,
+    record: { name: "Coverage", panels: [{ key: "markets", on: true }] }, createdAt: now, updatedAt: now,
+  }),
+  userDashboardTabVersionFloors: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabVersionFloors", {
+    userId, variant: "coverage", version: 1, updatedAt: now,
+  }),
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
   }),
