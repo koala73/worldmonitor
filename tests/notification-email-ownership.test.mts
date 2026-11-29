@@ -11,7 +11,7 @@ import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared
 import { truncateForDisplay } from '../shared/brief-text.js';
 
 const require = createRequire(import.meta.url);
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, trackingNoticeFor, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 const originalFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
 afterEach(() => {
@@ -123,7 +123,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
     const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
       Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {} }, console: { log() {}, warn() {} },
-      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor,
+      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, trackingNoticeFor, engagementTagsFor,
       appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
