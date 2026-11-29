@@ -149,6 +149,7 @@ const LLM_PROVIDERS = [
  * @param {string} [opts.stage] - llm_call telemetry surface tag (#4944 U5)
  * @param {(attempt: { provider: string, ok: boolean, reason?: string }) => void} [opts.onAttempt] - Called
  *   after each provider attempt; a failed one carries the telemetry reason (`http_402`, `timeout`, ...).
+ *   `deadline` marks an attempt cut off at `deadlineAt`; no provider starts after it.
  * @returns {Promise<string|null>} Generated text, or null if all providers fail
  */
 async function callLLM(systemPrompt, userPrompt, opts = {}) {
@@ -281,7 +282,11 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       console.warn(`[llm-chain] ${provider.name} failed: ${err.message}`);
       const status = typeof err?.status === 'number' ? err.status : null;
       const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.name === 'APIConnectionTimeoutError';
-      record(false, { reason: status ? `http_${status}` : timedOut ? 'timeout' : 'fetch_error' });
+      // A timeout capped at the deadline means the deadline has passed, even
+      // when Date.now() still trails the timer that fired it.
+      const cutAtDeadline = timedOut && timeout === leftMs;
+      record(false, { reason: status ? `http_${status}` : cutAtDeadline ? 'deadline' : timedOut ? 'timeout' : 'fetch_error' });
+      if (cutAtDeadline) break;
     }
   }
 

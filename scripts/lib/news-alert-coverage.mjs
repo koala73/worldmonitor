@@ -225,7 +225,8 @@ export function parseRewriteVerdict(text, candidateCount) {
 /** The production judge call; tests/helpers/record-alert-replay-matches.mts records its replies. */
 export async function defaultRewriteJudge(systemPrompt, userPrompt, { deadlineAt } = {}) {
   const { default: chain } = await import('./llm-chain.cjs');
-  return chain.callLLM(systemPrompt, userPrompt, {
+  let cutAtDeadline = false;
+  const reply = await chain.callLLM(systemPrompt, userPrompt, {
     maxTokens: JUDGE_MAX_TOKENS, temperature: 0, timeoutMs: JUDGE_TIMEOUT_MS,
     // A failed OpenRouter call (402, 5xx) returns at once, which leaves the
     // direct call most of the check's 10 s deadline. Past the deadline no
@@ -234,7 +235,12 @@ export async function defaultRewriteJudge(systemPrompt, userPrompt, { deadlineAt
     allowedProviders: ['openrouter', 'anthropic'],
     modelOverrides: { openrouter: REWRITE_JUDGE_MODEL, anthropic: REWRITE_JUDGE_DIRECT_MODEL },
     extraBody: JUDGE_REQUEST, jsonSchema: VERDICT_SCHEMA, stage: 'news-alert-rewrite',
+    onAttempt: ({ reason }) => { if (reason === 'deadline') cutAtDeadline = true; },
   });
+  // The chain can stop at the deadline a moment before Date.now() reaches it,
+  // so the check's clock comparison would call this empty reply the judge's.
+  if (reply == null && cutAtDeadline) throw new Error('deadline');
+  return reply;
 }
 
 /**
