@@ -263,7 +263,7 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   crisis: '2026-09-03',
   tools: '2026-09-03',
 };
-export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-17';
+export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
@@ -4948,10 +4948,10 @@ function listPhrase(items) {
 }
 
 const UCDP_ACTOR_LABELS = Object.freeze({
-  SFA: 'Rapid Support Forces (SFA)',
-  EPFAS: 'Fano / Amhara militias (EPFAS)',
+  SFA: 'Sudan Founding Alliance (SFA)',
+  EPFAS: 'Ethiopian Peoples’ Forces Alliance for Survival (EPFAS)',
   SCEF: 'Resistance coalition (SCEF)',
-  FRN: 'Armed groups (FRN)',
+  FRN: 'Front for the Refoundation of the Nation (FRN)',
   JNIM: 'JNIM (al-Qaeda affiliate)',
   TTP: 'Tehrik-i-Taliban Pakistan (TTP)',
   IS: 'Islamic State (IS)',
@@ -5002,10 +5002,12 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, cris
   const belowSentence = below > 0
     ? `${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month. `
     : '';
-  const liveTrackers = crises.slice(0, 6).map((crisis) => crisis.shortTitle);
+  const liveTrackers = crises.slice(0, 6).map(
+    (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`,
+  );
   const updatedClause = lastmod ? ` Page updated ${timeMarkup(lastmod)}.` : '';
   return `      <p class="lede" data-active-wars-answer>${escapeHtml(activeWarsAnswer(activeWars))}</p>
-      <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${escapeHtml(listPhrase(liveTrackers))} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
+      <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${listPhrase(liveTrackers)} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
       <p>${hubDashboardCta('crises', baseUrl)}</p>
       <div class="table-scroll"><table data-active-wars>
           <caption>Countries with at least ${activeWars.threshold} deaths in state-based armed conflict, ${escapeHtml(activeWars.monthLabel)}. Deaths are UCDP best estimates. Main sides are the pair with the most deaths in that country.</caption>
