@@ -20,6 +20,17 @@ const OTHER_LANGUAGE_FEEDS = (() => {
   return new Set([...other].filter(name => !english.has(name)));
 })();
 
+/**
+ * True for a candidate that must not alert: the feed is tagged with another
+ * language or the headline reads as one. The pre-classifier loss audit
+ * (scripts/audit-alert-preclassifier-loss.mjs) applies the same rule.
+ * @param {string} source the feed name the digest stamps on its items
+ * @param {string} title
+ */
+function isOtherLanguageCandidate(source, title) {
+  return OTHER_LANGUAGE_FEEDS.has(source) || headlineInOtherLanguage(title);
+}
+
 // #7084: should the relay's digest-derived candidates participate in this
 // classification pass?
 //
@@ -90,7 +101,7 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
       // A copy that can alert replaces one that cannot. A served headline
       // stays served, so it keeps its label key and its place in the summary.
       // The feed tag can be missing or wrong, and a wire feed mixes languages.
-      const otherLanguage = OTHER_LANGUAGE_FEEDS.has(item.source) || headlineInOtherLanguage(item.title);
+      const otherLanguage = isOtherLanguageCandidate(item.source, item.title);
       const prior = candidates.get(item.title);
       if (!prior || (prior.otherLanguage && !otherLanguage)) {
         candidates.set(item.title, {
@@ -133,4 +144,4 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
   return candidates;
 }
 
-module.exports = { buildClassifyCandidateMap, isStaleDigestReplay, candidateLinkFor };
+module.exports = { buildClassifyCandidateMap, isStaleDigestReplay, candidateLinkFor, isOtherLanguageCandidate };

@@ -12,7 +12,7 @@ export const REALTIME_CRITICAL_SCORE = 82;
 export const STORY_MATCH_MIN = 0.4;
 export const BREAKING_WIRES = ['Reuters', 'AP News', 'Associated Press', 'AFP', 'Bloomberg', 'BBC World', 'BBC News'];
 
-const stems = (title) => new Set([...extractTitleWords(title)].map((word) => word.slice(0, 5)));
+export const stems = (title) => new Set([...extractTitleWords(title)].map((word) => word.slice(0, 5)));
 const namesWire = (text) => BREAKING_WIRES.some((wire) => text.toLowerCase().startsWith(wire.toLowerCase()));
 // Topic feeds carry the publisher only as a title suffix: "... - Reuters".
 const isWire = (row) => namesWire(String(row.source ?? '')) || namesWire(String(row.title ?? '').match(/\s[-–—|]\s*([^-–—|]+)$/u)?.[1] ?? '');

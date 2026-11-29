@@ -1861,7 +1861,9 @@ function isReferencePageTitle(title: string, originPublisher: string): boolean {
 // HTML-escaped text inside CDATA: "Sudan&apos;s capital". Left encoded, it took
 // a different story key from the plain wording, and an alert already sent went
 // out again on 2026-11-23. A bare `&` is not an entity and stays as it is.
-function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
+// scripts/lib/alert-reference-capture.mjs (#11492) reads feed tags through it,
+// so the recorder shares these linear scanners instead of a regex copy.
+export function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
   const cdata = matchCdataTag(xml, lower, tag);
   if (cdata !== null) return decodeXmlEntities(cdata.trim());
   return extractTag(xml, tag, lower);
@@ -4577,4 +4579,8 @@ export const __testing__ = {
   MIN_DESCRIPTION_LEN,
   FUTURE_DATE_TOLERANCE_MS,
   normalizeTitle,
+  ITEMS_PER_FEED,
+  COUNTRY_ITEMS_PER_FEED,
+  hasHeadlineText,
+  isReferencePageTitle,
 };
