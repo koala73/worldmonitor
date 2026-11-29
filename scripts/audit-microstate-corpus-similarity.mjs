@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 
 import { Window } from 'happy-dom';
 import { isMainModule } from './lib/main-module.mjs';
+import { ANSWER_PAGE_ROUTES } from './answer-facts.mjs';
 
 const DEFAULT_FLOOR_PAIR = Object.freeze([
   { code: 'JP', slug: 'japan', names: ['Japan'] },
@@ -179,13 +180,16 @@ function median(values) {
 
 // Per-page main-text word counts and pairwise 5-shingle Jaccard for every
 // detail page of one generated family (`<family>/<slug>/index.html`). The hub
-// page at `<family>/index.html` is excluded: it is a list, not a peer.
+// page at `<family>/index.html` is excluded: it is a list, not a peer. So is
+// an answer page filed under the family (ANSWER_PAGE_ROUTES), which answers
+// one question about the family rather than covering one of its subjects.
 export function auditCorpusFamily({ corpusDir, family }) {
   if (!corpusDir) throw new Error('corpusDir is required');
   if (!/^[a-z0-9-]+$/.test(String(family || ''))) throw new Error('family must be a corpus directory name');
   const familyDir = resolve(corpusDir, family);
   const pages = readdirSync(familyDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(familyDir, entry.name, 'index.html')))
+    .filter((entry) => !ANSWER_PAGE_ROUTES.includes(`/${family}/${entry.name}/`))
     .map((entry) => entry.name)
     .sort()
     .map((slug) => {

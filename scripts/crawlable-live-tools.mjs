@@ -245,17 +245,23 @@ function officialCountSentences(official, name, { through }) {
 // cite the trackers that lead with a status; the 2026-11-05 AI visibility
 // audit found 0 of 10 Hormuz answers naming World Monitor while straits.live
 // ranked #1 with the same PortWatch figure and a verdict.
-const TRAFFIC_STATUS_BANDS = [
-  { below: 10, label: 'Severely restricted' },
-  { below: 50, label: 'Restricted' },
-  { below: 80, label: 'Reduced' },
-  { below: Infinity, label: 'Steady' },
-];
+export const TRAFFIC_STATUS_BANDS = Object.freeze([
+  Object.freeze({ below: 10, label: 'Severely restricted' }),
+  Object.freeze({ below: 50, label: 'Restricted' }),
+  Object.freeze({ below: 80, label: 'Reduced' }),
+  Object.freeze({ below: Infinity, label: 'Steady' }),
+]);
 
 // The band is read from the printed share, not the unrounded ratio, so the
 // label and the figure beside it always agree (9.9% prints "10%" and reads
 // Restricted, not Severely restricted).
-//
+export function trafficStatusLabel(baselineShare) {
+  if (typeof baselineShare !== 'string') return null;
+  const pct = Number(baselineShare.replace(/[,%]/g, ''));
+  if (!Number.isFinite(pct)) return null;
+  return TRAFFIC_STATUS_BANDS.find((band) => pct < band.below).label;
+}
+
 // PortWatch publishes each day about a week after it ends (the latest day was
 // 8-9 days old on 2026-11-09/10), so the attribution states that age: a reader
 // asking about "right now" must see that the traffic share is not live. The
@@ -263,10 +269,9 @@ const TRAFFIC_STATUS_BANDS = [
 // caveat, and "published today" would be a claim about PortWatch's release
 // time that the record does not carry).
 function trafficStatusSentence(official, name, lagDays = null) {
-  if (official.baselineShare === null || official.latestDate === null) return null;
-  const pct = Number(official.baselineShare.replace(/[,%]/g, ''));
-  if (!Number.isFinite(pct)) return null;
-  const { label } = TRAFFIC_STATUS_BANDS.find((band) => pct < band.below);
+  if (official.latestDate === null) return null;
+  const label = trafficStatusLabel(official.baselineShare);
+  if (label === null) return null;
   const age = Number.isInteger(lagDays) && lagDays > 0
     ? `, latest day ${lagDays} ${lagDays === 1 ? 'day' : 'days'} old`
     : '';
