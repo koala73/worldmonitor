@@ -404,6 +404,18 @@ describe("Pro welcome email", () => {
     expect(html).not.toContain("Renews at");
   });
 
+  test("a missing renewal date keeps the price and drops only the date", async () => {
+    const html = await welcomeFor({ next_billing_date: undefined });
+    expect(html).toContain("Renews at $39.99 USD / month (pre-tax). Cancel any time");
+    expect(html).not.toMatch(/Renews at [^<]* on /);
+  });
+
+  test("an unparsable renewal date is not replaced by a guessed one", async () => {
+    const html = await welcomeFor({ next_billing_date: "not-a-date" });
+    expect(html).toContain("Renews at $39.99 USD / month (pre-tax). Cancel any time");
+    expect(html).not.toMatch(/Renews at [^<]* on /);
+  });
+
   test("links the World Monitor X account, not a personal one", async () => {
     const html = await welcomeFor({});
     expect(html).toContain('href="https://x.com/worldmonitorai"');
