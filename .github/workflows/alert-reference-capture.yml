@@ -1,0 +1,47 @@
+name: Alert Reference Capture
+
+# Temporary, for #11492: measures critical stories the digest drops before the
+# relay's classifier. Every 10 minutes it reads the reference feeds (breaking
+# wires and tier-1 sources) directly and records how far each item got through
+# the digest: stored feed copy, alert pool, served digest, label rows. That
+# evidence expires within hours, so it is captured as the day runs;
+# scripts/audit-alert-losses.mjs reads it afterwards.
+#
+# Writes only alerts:loss-capture:v1:* keys, each with a 9-day TTL.
+#
+# Not triggered by pull_request: a PR could rewrite the feed catalog and make
+# the runner fetch arbitrary URLs (see feed-validation.yml). Scheduled runs are
+# often late or dropped; the audit measures the gaps and marks a day INCOMPLETE
+# when one exceeds 60 minutes.
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alert-reference-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Capture one tick
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: node --import tsx scripts/capture-alert-reference.mjs
