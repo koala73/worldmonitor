@@ -14,13 +14,15 @@
 // derives a capture from the committed one: re-dated to today, every
 // methodology version bumped, CII scores rotated across the scored countries,
 // chokepoint readings rotated across chokepoints, and PortWatch days all
-// published or all withheld, and the optional Pizza Index reading present
-// when the capture has none and absent when it has one. Every record keeps its
-// shape, so the build accepts it the way it accepts a real capture. It then
-// runs the refresh workflow's own "Rebuild published artifacts" and "Verify
-// published artifacts" steps, read from the workflow file so the two cannot
-// drift apart. A test that reads the pulse it is given passes; a test that
-// pinned last week's values fails here, on the PR that added the pin.
+// published or all withheld, the optional Pizza Index reading present
+// when the capture has none and absent when it has one, and the military air
+// reading stated when the capture states none and failed when it states one.
+// Every record keeps its shape, so the build accepts it the way it accepts a
+// real capture. It then runs the refresh workflow's own "Rebuild published
+// artifacts" and "Verify published artifacts" steps, read from the workflow
+// file so the two cannot drift apart. A test that reads the pulse it is given
+// passes; a test that pinned last week's values fails here, on the PR that
+// added the pin.
 //
 // Usage: node scripts/rehearse-crawlable-pulse-refresh.mjs [--keep]
 // Locally it needs a clean tree and restores it afterwards; --keep leaves the
@@ -148,6 +150,27 @@ export function driftLivePulseCapture(capture, { targetDate }) {
       retained: false,
     };
   }
+  // The freeze writes militaryAir every week, but only some weeks hold a
+  // worldwide reading the answer page states. Flip between the two, read two
+  // minutes after the freeze started, as the freeze reads it.
+  if (drifted.militaryAir?.coverage === 'global') {
+    drifted.militaryAir = {
+      attemptedAt: drifted.militaryAir.attemptedAt, capturedAt: null, coverage: null, total: null,
+      byType: null, theaters: null, failureCode: 'not-global', retained: false,
+    };
+  } else {
+    const capturedAt = new Date(drifted.capturedAtMs + 120_000).toISOString();
+    drifted.militaryAir = {
+      attemptedAt: capturedAt,
+      capturedAt,
+      coverage: 'global',
+      total: 57,
+      byType: { transport: 25, unknown: 18, tanker: 9, reconnaissance: 5 },
+      theaters: [{ id: 'baltic-theater', name: 'Baltic Theater', total: 11 }],
+      failureCode: '',
+      retained: false,
+    };
+  }
   return drifted;
 }
 
@@ -197,7 +220,7 @@ function main() {
   try {
     for (const filename of snapshots) rmSync(join(REPO_ROOT, SNAPSHOT_DIR, filename));
     writeFileSync(join(REPO_ROOT, SNAPSHOT_DIR, driftedName), `${JSON.stringify(drifted, null, 2)}\n`);
-    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'})`);
+    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'})`);
     for (const step of steps) {
       console.log(`[rehearse-pulse] ${step.name}`);
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', step.run], {
