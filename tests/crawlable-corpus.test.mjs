@@ -37,6 +37,8 @@ import {
   resolveDevelopmentsCoverageRatioOverride,
   snapshotAttemptedCountryIndex,
   CHOKEPOINT_PAGE_CONTENT_VERSION,
+  ANSWER_PAGE_CONTENT_VERSION,
+  ANSWER_PAGE_LASTMOD_PATHS,
   CHOKEPOINT_PAGE_LASTMOD_PATHS,
   COMPARISON_PAGE_LASTMOD_PATHS,
   comparisonPageLastmod,
@@ -105,6 +107,8 @@ import {
 } from '../scripts/build-comparison-pages.mjs';
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
+import { CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE, chokepointAnswerHead, replaceChokepointAnswerHead } from '../scripts/crawlable-chokepoint-live.mjs';
+import { formatPortwatchDay } from '../scripts/crawlable-live-tools.mjs';
 import { htmlToMarkdown } from '../api/_md-url-twin.ts';
 import {
   auditCorpusFamily,
@@ -1254,6 +1258,73 @@ describe('JSON-LD @context guard', () => {
     ));
   });
 });
+
+// Asserts /crises/how-many-wars/ and its hub link against the snapshot the
+// corpus was built from, and returns which branch the page rendered.
+function assertHowManyWarsAnswer(outDir, snapshot) {
+  const wars = normalizeActiveWars(snapshot.activeWars, snapshot.capturedAt);
+  const page = read(outDir, 'crises/how-many-wars/index.html');
+  const title = page.match(/<title>([^<]*)<\/title>/)[1];
+  const description = page.match(/<meta name="description" content="([^"]*)">/)[1];
+  const lede = page.match(/<p class="lede answer" data-how-many-wars-answer>([^<]*)<\/p>/)[1];
+  const lastmod = page.match(/<meta name="lastmod" content="([^"]+)">/)[1];
+  const ld = jsonLdObjects(page);
+  const webPage = ld.find((entry) => entry['@type'] === 'WebPage');
+  assert.match(page, /<h1>How many wars are there right now\?<\/h1>/);
+  assert.ok([...title].length <= 60, title);
+  assert.ok(description.length <= 160, description);
+  // Every date the page shows or declares is the update date or the newest
+  // UCDP event, and the update date is the one JSON-LD and the sitemap carry.
+  assert.equal(webPage.dateModified, lastmod);
+  assert.match(page, new RegExp(`Page updated <time datetime="${lastmod}">`));
+  const shownDates = new Set([...page.matchAll(/<time datetime="([^"]+)"/g)].map((match) => match[1]));
+  assert.deepEqual([...shownDates].filter((date) => date !== lastmod && date !== wars?.latestEventDate), []);
+  assert.deepEqual(ld.filter((entry) => entry.dateModified && entry.dateModified !== lastmod), []);
+  const faq = ld.find((entry) => entry['@type'] === 'FAQPage');
+  const shownFaq = [...page.matchAll(/<details data-answer-faq><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+    .map(([, question, answer]) => [decodeHtmlAttribute(question), decodeHtmlAttribute(answer)]);
+  assert.deepEqual(faq.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]), shownFaq);
+  assert.equal(shownFaq[0][0], 'How many wars are there right now?');
+  assert.match(page, /href="\/crises\/"/, 'the answer page links back to the hub');
+  const hub = read(outDir, 'crises/index.html');
+  if (!wars) {
+    assert.match(lede, /^World Monitor withholds the count this week\./);
+    assert.doesNotMatch(page, /data-conflict/);
+    assert.doesNotMatch(hub, /data-how-many-wars-link/);
+    return 'withheld';
+  }
+  // The count is recomputed here from the frozen list, independently of the
+  // page code: one conflict per unordered pair of sides, and a country with
+  // an unidentified pair on its own.
+  const pairs = new Set(wars.conflicts.map((row) => (row.sideA && row.sideB
+    ? [row.sideA, row.sideB].sort().join(' | ')
+    : `unidentified ${row.name}`)));
+  const conflicts = pairs.size;
+  const noun = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const counted = `${noun(conflicts, 'armed conflict', 'armed conflicts')}`;
+  assert.ok(conflicts <= wars.countryCount);
+  assert.ok(
+    title === `How Many Wars Are There? ${noun(conflicts, 'Armed Conflict', 'Armed Conflicts')} in ${wars.monthLabel}`
+      || title === `How Many Wars Are There? ${noun(conflicts, 'Conflict', 'Conflicts')} in ${wars.monthLabel}`,
+    title,
+  );
+  assert.ok(description.startsWith(`${counted} in ${noun(wars.countryCount, 'country', 'countries')} in ${wars.monthLabel}:`), description);
+  // Sentence one holds the count World Monitor derives; the definition
+  // behind it follows in the same paragraph.
+  assert.ok(lede.startsWith(`In ${wars.monthLabel}, the latest month of UCDP conflict data, World Monitor counts ${counted} across ${noun(wars.countryCount, 'country', 'countries')} that each recorded at least ${wars.threshold} deaths`), lede);
+  assert.match(lede, /pair of warring sides that caused the most deaths there \(a UCDP dyad\)/);
+  if (wars.belowThresholdCount > 0) {
+    assert.match(lede, new RegExp(`${wars.belowThresholdCount} more countr(?:y|ies) recorded state-based fighting with fewer than ${wars.threshold} deaths`));
+  }
+  assert.equal([...page.matchAll(/<tr data-conflict>/g)].length, conflicts);
+  assert.equal(ld.find((entry) => entry['@type'] === 'ItemList').numberOfItems, conflicts);
+  if (wars.candidateVersion) {
+    assert.match(page, new RegExp(`candidate release ${wars.candidateVersion.replace(/\./g, '\\.')}`));
+  }
+  assert.doesNotMatch(page, /candidate release ,/, 'a snapshot without a release version leaves no gap');
+  assert.match(hub, new RegExp(`<p data-how-many-wars-link>[^<]*${counted}: <a href="/crises/how-many-wars/">`));
+  return 'counted';
+}
 
 describe('crawlable corpus generator', () => {
   it('rejects an invalid authored topic target before replacing generated pages', async () => {
@@ -2466,6 +2537,7 @@ describe('crawlable corpus generator', () => {
         ...manifest.sections.chokepoints.routes,
         manifest.sections.crises.index,
         ...manifest.sections.crises.routes,
+        manifest.sections.howManyWars.index,
         manifest.sections.tools.index,
         ...manifest.sections.tools.routes,
         manifest.sections.research.index,
@@ -4733,12 +4805,60 @@ describe('crawlable corpus generator', () => {
 
       const hormuz = read(outDir, 'chokepoints/strait-of-hormuz/index.html');
       assert.match(hormuz, /<h1>Is the Strait of Hormuz open\?<\/h1>/);
-      // The heading keeps the open/closed query; the title and description
-      // carry the other question the reading answers, ships per day against
-      // normal. Search engines returned this page for neither phrasing of the
-      // count question while the title asked only whether the strait is open.
-      assert.match(hormuz, /<title>Strait of Hormuz Ships per Day vs Normal \| World Monitor<\/title>/);
-      assert.match(hormuz, /<meta name="description" content="How many ships cross the Strait of Hormuz today\? IMF PortWatch daily transits against the year-earlier normal/);
+      // The heading keeps the open/closed query. The title and description
+      // answer it from the published reading (the traffic band, the share of
+      // the year-earlier level and its PortWatch day) and keep the ship-count
+      // words (#11421): engines cited pages with the answer in the title ahead
+      // of this one (#11509). Asserted against the frozen pulse, not pinned.
+      const hormuzPulse = clock.livePulse.chokepoints?.hormuz_strait ?? null;
+      const hormuzTitle = hormuz.match(/<title>([^<]*)<\/title>/)[1];
+      const hormuzDescription = hormuz.match(/<meta name="description" content="([^"]*)">/)[1];
+      if (chokepointAnswerHead({ displayName: 'Strait of Hormuz', pulse: hormuzPulse }) === null) {
+        assert.equal(hormuzTitle, 'Strait of Hormuz Ships per Day vs Normal | World Monitor');
+        assert.match(hormuzDescription, /^How many ships cross the Strait of Hormuz today\? IMF PortWatch daily transits against the year-earlier normal/);
+      } else {
+        const portwatchDay = formatPortwatchDay(hormuzPulse.officialLatestDate);
+        const titleMatch = hormuzTitle.match(/^Strait of Hormuz \(([A-Z][a-z]{2} \d{1,2})\): (Severely Restricted|Restricted|Reduced|Steady), Ships (\d+(?:\.\d)?%) of Normal$/);
+        assert.ok(titleMatch, `Hormuz title states band, share and day: ${hormuzTitle}`);
+        assert.equal(titleMatch[1], portwatchDay.replace(/, \d{4}$/, ''));
+        assert.ok(hormuzTitle.indexOf(')') < 60, 'the day survives a 60-character cut');
+        const descriptionMatch = hormuzDescription.match(/^(Severely restricted|Restricted|Reduced|Steady): Strait of Hormuz ships per day were (\d+(?:\.\d)?%) of normal in the (?:seven|7) days to ([A-Z][a-z]{2} \d{1,2}, \d{4}) \(IMF PortWatch[^)]*\)\. .*?(\d+(?:\.\d)?)(?:\/100| of 100) \((Red|Yellow|Green)\)/);
+        assert.ok(descriptionMatch, `Hormuz description states band, share, day and score: ${hormuzDescription}`);
+        assert.ok(hormuzDescription.length >= 155 && hormuzDescription.length <= 160, hormuzDescription);
+        const [, band, share, day, score, scoreBand] = descriptionMatch;
+        assert.equal(band.toLowerCase(), titleMatch[2].toLowerCase());
+        assert.equal(share, titleMatch[3]);
+        assert.equal(day, portwatchDay);
+        assert.equal(Number(score), Number(hormuzPulse.disruptionScore));
+        assert.equal(scoreBand, hormuzPulse.status);
+        // The head and the answer under the H1 state the same reading.
+        const lede = hormuz.match(/<p class="lede answer" data-chokepoint-open-status>([^<]*)<\/p>/)[1];
+        assert.ok(lede.startsWith(`${band}: traffic through the Strait of Hormuz was ${share} of its year-earlier level in the seven published days to ${day}`), lede);
+        for (const [attribute, key] of [['property', 'og:title'], ['name', 'twitter:title']]) {
+          assert.equal(hormuz.match(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)">`))[1], hormuzTitle, key);
+        }
+        for (const [attribute, key] of [['property', 'og:description'], ['name', 'twitter:description']]) {
+          assert.equal(hormuz.match(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)">`))[1], hormuzDescription, key);
+        }
+        // The WebPage is dated by the reading it states, the day the page shows.
+        const webPage = jsonLdObjects(hormuz).find((entry) => entry['@type'] === 'WebPage');
+        const shownDay = hormuz.match(/<time data-live-updated datetime="([^"]+)"/)[1].slice(0, 10);
+        assert.equal(webPage.dateModified, String(hormuzPulse.asOf).slice(0, 10));
+        assert.equal(webPage.dateModified, shownDay);
+        assert.equal(webPage.description, hormuzDescription);
+        // The middleware rewrites this head from the request-time reading; it
+        // must find every tag it replaces in the page the corpus writes.
+        assert.match(hormuz, new RegExp(`${CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE}="true"`));
+        const requestDay = new Date(Date.parse(hormuzPulse.asOf) + 86_400_000).toISOString().slice(0, 10);
+        const rewritten = replaceChokepointAnswerHead(hormuz, { title: 'T', description: 'D', dateModified: requestDay });
+        assert.ok(rewritten, 'the built Hormuz head can be rewritten by the middleware');
+        assert.match(rewritten, /<title>T<\/title>/);
+        assert.equal(jsonLdObjects(rewritten).find((entry) => entry['@type'] === 'WebPage').dateModified, requestDay);
+        // The guard's refusal cases run on a fixed page in
+        // tests/middleware-live-chokepoint-page.test.mts, whatever this pulse holds.
+      }
+      assert.ok(hormuzDescription.includes('ships'), 'the description keeps the ship-count query words (#11421)');
+      assert.ok(/ships/i.test(hormuzTitle), 'the title keeps the ship-count query words (#11421)');
       const babElMandeb = read(outDir, 'chokepoints/bab-el-mandeb/index.html');
       assert.match(babElMandeb, /<title>Bab el-Mandeb Ship Transits vs a Year Ago \| World Monitor<\/title>/);
       assert.match(babElMandeb, /<meta name="description" content="How many ships cross Bab el-Mandeb today\? IMF PortWatch daily transits against the year-earlier average/);
@@ -4769,7 +4889,6 @@ describe('crawlable corpus generator', () => {
       // (#9115). The exact narrative of every chokepoint page is checked
       // against chokepointEvidenceNarrative further down.
       assert.match(hormuz, /<h2>Is the Strait of Hormuz open right now\?<\/h2>/);
-      const hormuzPulse = clock.livePulse.chokepoints.hormuz_strait;
       const hormuzPassage = hormuz.match(/data-chokepoint-open-status>([^<]*)</)?.[1] ?? '';
       assert.match(
         hormuzPassage,
@@ -5932,6 +6051,13 @@ describe('crawlable corpus generator', () => {
     assert.match(data.lastmod.chokepoints, /^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('answers how many wars there are with a dated count of conflicts by pair of sides (#11509)', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
+    assertHowManyWarsAnswer(outDir, snapshot);
+  });
+
+
   it('keeps source category titles within 60 characters and unique', async () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const titles = new Map();
@@ -6185,8 +6311,34 @@ describe('live-pulse snapshot injection (#7533)', () => {
       const dover = read(outDir, 'chokepoints/dover-strait/index.html');
       assert.doesNotMatch(dover, withheldRe);
       assert.match(dover, /data-chokepoint-official-transits>\d/);
+      // The fixture's December 2025 month is fresh against its capture, so
+      // the answer page states the count whatever the weekly pulse holds.
+      assert.equal(assertHowManyWarsAnswer(outDir, fixture), 'counted');
     } finally {
       rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('withholds the war count when the UCDP month is too old for "right now" (#11509)', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-stale-wars-corpus-'));
+    const pulseDir = mkdtempSync(join(tmpdir(), 'wm-stale-wars-pulse-'));
+    try {
+      const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
+      // Three months before the fixture's fresh month ended more than
+      // ACTIVE_WARS_MAX_AGE_DAYS before its capture.
+      const [year, month] = fixture.activeWars.referenceMonth.split('-').map(Number);
+      const staleStart = new Date(Date.UTC(year, month - 4, 1));
+      const referenceMonth = staleStart.toISOString().slice(0, 7);
+      const latestEventDate = new Date(Date.UTC(year, month - 3, 0)).toISOString().slice(0, 10);
+      const stale = { ...fixture, activeWars: { ...fixture.activeWars, referenceMonth, latestEventDate } };
+      assert.equal(normalizeActiveWars(stale.activeWars, stale.capturedAt), null, 'the fixture month is stale');
+      const pulsePath = join(pulseDir, 'crawlable-live-pulse-fixture.json');
+      writeFileSync(pulsePath, JSON.stringify(stale));
+      await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
+      assert.equal(assertHowManyWarsAnswer(outDir, stale), 'withheld');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(pulseDir, { recursive: true, force: true });
     }
   });
 
@@ -6377,6 +6529,8 @@ describe('live-pulse snapshot injection (#7533)', () => {
         SITUATION_CONTENT_VERSION,
         ...SITUATION_PAGE_INPUT_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
         ...COMPARISON_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+        ANSWER_PAGE_CONTENT_VERSION,
+        ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
       ].filter(Boolean).sort().at(-1);
       const pulseDate = !latestOther || latestOther < today ? today : dayAfter(latestOther);
       if (pulseDate !== today) {
@@ -6460,6 +6614,14 @@ describe('live-pulse snapshot injection (#7533)', () => {
               CRISIS_PAGE_CONTENT_VERSION,
             ),
             'crises/index.html',
+          ]],
+          ['howManyWars', [
+            laterDate(
+              pulseDate,
+              ANSWER_PAGE_CONTENT_VERSION,
+              ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+            ),
+            pageFor(manifest.sections.howManyWars.index),
           ]],
           ['tools', [
             laterDate(

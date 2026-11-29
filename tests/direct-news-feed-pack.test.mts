@@ -42,7 +42,7 @@ const DIRECT_PACK = {
   Chainwire: { category: 'finance', financeCategory: 'crypto', url: 'https://chainwire.org/feed/' },
   'Interfax RU': { category: 'europe', url: 'https://www.interfax.ru/rss.asp', lang: 'ru' },
   'Interfax EN': { category: 'europe', url: 'https://news.google.com/rss/search?q=site%3Ainterfax.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en' },
-  'PR Newswire': { category: 'finance', financeCategory: 'markets', url: 'https://news.google.com/rss/search?q=site%3Aprnewswire.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en' },
+  'PR Newswire': { category: 'finance', financeCategory: 'markets', url: 'https://www.prnewswire.com/rss/news-releases-list.rss' },
   'Coinbase Blog': { category: 'finance', financeCategory: 'crypto', url: 'https://news.google.com/rss/search?q=site%3Acoinbase.com%2Fblog%20when%3A7d&hl=en-US&gl=US&ceid=US:en' },
   'Binance Announcements': { category: 'finance', financeCategory: 'crypto', url: 'https://news.google.com/rss/search?q=site%3Abinance.com%2Fen%2Fsupport%2Fannouncement%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
   Jin10: { category: 'finance', financeCategory: 'crypto', url: 'https://news.google.com/rss/search?q=site%3Ajin10.com%20when%3A1d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans', lang: 'zh' },
@@ -62,13 +62,14 @@ const DIRECT_FETCH_HOSTS = [
   'ustr.gov',
   'chainwire.org',
   'www.interfax.ru',
+  'www.prnewswire.com',
 ] as const;
 
 const LICENSED_DIRECT_HOSTS = DIRECT_FETCH_HOSTS.filter(
   (host) => host !== 'feeds.businessinsider.com' && host !== 'feeds.cms.handelsblatt.com',
 );
 
-const SITE_SCOPED_PUBLISHER_HOSTS = ['interfax.com', 'prnewswire.com', 'coinbase.com', 'binance.com', 'jin10.com'] as const;
+const SITE_SCOPED_PUBLISHER_HOSTS = ['interfax.com', 'coinbase.com', 'binance.com', 'jin10.com'] as const;
 
 let client: ClientFeedsModule;
 let server: ServerFeedsModule;

@@ -8,8 +8,11 @@ import { BROWSER_NEWS_CATALOG } from '../src/config/news-catalog.browser.generat
 
 const SCOPED: ReadonlyArray<{ category: string; name: string; scope: RegExp }> = [
   { category: 'science', name: 'Reuters Science', scope: /^site:reuters\.com\/science\b/ },
-  { category: 'europe', name: 'Ukrainska Pravda EN', scope: /^site:pravda\.com\.ua\/eng\b/ },
   { category: 'politics', name: 'AP News', scope: /^site:apnews\.com "World News"/ },
+];
+
+const DIRECT_SCOPED: ReadonlyArray<{ category: string; name: string; url: string }> = [
+  { category: 'europe', name: 'Ukrainska Pravda EN', url: 'https://www.pravda.com.ua/eng/rss/' },
 ];
 
 const query = (url: string) => new URL(url).searchParams.get('q') ?? '';
@@ -26,6 +29,15 @@ describe('Google News feed topic scope', () => {
     it(`${name} searches only its labelled publisher section in the browser`, () => {
       const feed = BROWSER_NEWS_CATALOG.editions.full![category]!.find((entry) => entry.name === name);
       assert.match(query(urlOf(feed)), scope);
+    });
+  }
+
+  for (const { category, name, url } of DIRECT_SCOPED) {
+    it(`${name} fetches its direct English section feed on server and browser`, () => {
+      const serverFeed = VARIANT_FEEDS.full![category]!.find((entry) => entry.name === name);
+      const browserFeed = BROWSER_NEWS_CATALOG.editions.full![category]!.find((entry) => entry.name === name);
+      assert.equal(urlOf(serverFeed), url);
+      assert.equal(urlOf(browserFeed), url);
     });
   }
 });

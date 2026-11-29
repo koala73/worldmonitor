@@ -21,3 +21,8 @@ export function chokepointStatusViewModel(
   chokepointId: string,
   now?: number,
 ): ChokepointStatusView;
+
+export const TRAFFIC_STATUS_BANDS: readonly { readonly below: number; readonly label: string }[];
+export const CHOKEPOINT_SCORE_BANDS: readonly { readonly below: number; readonly label: string }[];
+
+export function trafficStatusLabel(baselineShare: string | null | undefined): string | null;

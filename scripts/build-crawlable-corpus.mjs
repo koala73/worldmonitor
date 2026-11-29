@@ -64,6 +64,7 @@ import {
   writeSituationPage,
 } from './build-situation-page.mjs';
 import { slugify } from './slugify.mjs';
+import { HOW_MANY_WARS_PATH, activeWarConflicts, answerFact, listPhrase, plural } from './answer-facts.mjs';
 import { sourceOriginFilterValue } from './source-origin.mjs';
 import {
   attachCoverageToCatalog,
@@ -96,6 +97,7 @@ import {
 // The chokepoint live section and its formatting helpers are shared with
 // middleware.ts, which renders the same section from a live reading.
 import {
+  chokepointAnswerHead,
   escapeHtml,
   formatObservedNumber,
   formatScore,
@@ -264,6 +266,8 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   tools: '2026-09-03',
 };
 export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
+export const ANSWER_PAGE_CONTENT_VERSION = '2026-11-29';
+export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze(['scripts/answer-facts.mjs']);
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
@@ -2208,6 +2212,11 @@ export async function loadCorpusData({
     ...crises.map((crisis) => crisis.editorial.lastReviewed),
     CRISIS_PAGE_CONTENT_VERSION,
   );
+  const howManyWarsLastmod = laterDate(
+    livePulse.capturedAt,
+    ANSWER_PAGE_CONTENT_VERSION,
+    ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(rootDir, path)),
+  );
   const researchLastmod = laterDate(
     ...researchReports.map(({ report }) => report.dateModified),
     RESEARCH_PAGE_CONTENT_VERSION,
@@ -2317,6 +2326,7 @@ export async function loadCorpusData({
       toolsIndex: toolsIndexLastmod,
       liveTopics: liveTopicsLastmod,
       crises: crisesLastmod,
+      howManyWars: howManyWarsLastmod,
       research: researchLastmod,
       useCases: useCasesLastmod,
       coverage: coverageLastmod,
@@ -4748,7 +4758,18 @@ function renderChokepointPage({
   const content = CHOKEPOINT_CONTENT[chokepoint.id] || {};
   const blurb = content.blurb
     || `${chokepoint.displayName} is one of the 13 canonical maritime chokepoints tracked by World Monitor.`;
-  const description = content.metaDescription ?? chokepointMetaDescription(chokepoint.displayName);
+  const pulse = livePulse?.chokepoints?.[chokepoint.id] || null;
+  const isAnswerPage = content.answerHead === true;
+  const answerHead = isAnswerPage
+    ? chokepointAnswerHead({ displayName: chokepoint.displayName, pulse })
+    : null;
+  const description = answerHead?.description
+    ?? content.metaDescription ?? chokepointMetaDescription(chokepoint.displayName);
+  const title = answerHead?.title
+    ?? content.metaTitle ?? `${chokepoint.displayName} Chokepoint Status | World Monitor`;
+  const pageDateModified = isAnswerPage
+    ? (pulse?.asOf ? String(pulse.asOf).slice(0, 10) : lastmod)
+    : undefined;
   const mapUrl = absoluteUrl(baseUrl, `/dashboard?chokepoint=${encodeURIComponent(chokepoint.id)}`);
 
   const routes = chokepoint.routeIds
@@ -4790,7 +4811,8 @@ function renderChokepointPage({
 
   const liveSection = renderChokepointLiveSection({
     chokepoint,
-    pulse: livePulse?.chokepoints?.[chokepoint.id] || null,
+    pulse,
+    answerHead: isAnswerPage,
   });
 
   const body = `      <p class="eyebrow">Chokepoint</p>
@@ -4873,7 +4895,7 @@ ${relatedItems.map((item) => `        <li>${item}</li>`).join('\n')}
   return pageDocument({
     baseUrl,
     path,
-    title: content.metaTitle ?? `${chokepoint.displayName} Chokepoint Status | World Monitor`,
+    title,
     description,
     lastmod,
     extraStyles: `
@@ -4889,6 +4911,7 @@ ${relatedItems.map((item) => `        <li>${item}</li>`).join('\n')}
         description,
         url: absoluteUrl(baseUrl, path),
         inLanguage: 'en-US',
+        dateModified: pageDateModified,
         about: {
           '@type': 'Place',
           name: chokepoint.displayName,
@@ -4957,12 +4980,6 @@ export function normalizeActiveWars(record, capturedAt) {
   return { ...record, monthLabel: `${MONTHS[Number(month[2]) - 1]} ${month[1]}` };
 }
 
-function listPhrase(items) {
-  if (items.length <= 1) return items.join('');
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
-
 const UCDP_ACTOR_LABELS = Object.freeze({
   SFA: 'Sudan Founding Alliance (SFA)',
   EPFAS: 'Ethiopian Peoples’ Forces Alliance for Survival (EPFAS)',
@@ -5022,7 +5039,9 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, cris
     (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`,
   );
   const updatedClause = lastmod ? ` Page updated ${timeMarkup(lastmod)}.` : '';
+  const conflictCount = activeWarConflicts(activeWars).length;
   return `      <p class="lede" data-active-wars-answer>${escapeHtml(activeWarsAnswer(activeWars))}</p>
+      <p data-how-many-wars-link>Counted by pair of warring sides instead of by country, that is ${conflictCount} armed ${conflictCount === 1 ? 'conflict' : 'conflicts'}: <a href="${HOW_MANY_WARS_PATH}">how many wars there are right now</a>.</p>
       <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${listPhrase(liveTrackers)} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
       <p>${hubDashboardCta('crises', baseUrl)}</p>
       <div class="table-scroll"><table data-active-wars>
@@ -5128,6 +5147,168 @@ ${trackers}`;
     breadcrumbs: breadcrumbLd(baseUrl, [
       { name: 'Home', path: '/' },
       { name: 'Crises', path },
+    ]),
+    body,
+  });
+}
+
+const HOW_MANY_WARS_QUESTION = 'How many wars are there right now?';
+
+function howManyWarsTitle(activeWars, conflicts) {
+  if (!activeWars) return 'How Many Wars Are There Right Now? | World Monitor';
+  const candidates = ['Armed Conflict', 'Conflict'].map((noun) => (
+    `How Many Wars Are There? ${plural(conflicts.length, noun)} in ${activeWars.monthLabel}`
+  ));
+  return candidates.find((title) => [...title].length <= CRISIS_TITLE_MAX) ?? candidates.at(-1);
+}
+
+function howManyWarsDescription(activeWars, conflicts) {
+  if (!activeWars) {
+    return 'How many wars are there right now? World Monitor counts armed conflicts in UCDP\'s latest month by pair of warring sides, with its method and sources.';
+  }
+  const leaders = conflicts.map((conflict) => conflict.countries[0].name);
+  const head = `${plural(conflicts.length, 'armed conflict')} in ${plural(activeWars.countryCount, 'country', 'countries')} in ${activeWars.monthLabel}: each country had ${activeWars.threshold}+ deaths in state-based fighting (UCDP).`;
+  for (let count = Math.min(3, leaders.length); count >= 0; count -= 1) {
+    const description = count > 0 ? `${head} Deadliest: ${listPhrase(leaders.slice(0, count))}.` : head;
+    if (description.length <= META_DESCRIPTION_MAX) return description;
+  }
+  throw new Error(`${HOW_MANY_WARS_PATH} description exceeds the meta description limit`);
+}
+
+function conflictCountries(conflict) {
+  return listPhrase(conflict.countries.map((row) => row.name));
+}
+
+function howManyWarsLede(activeWars, conflicts, fact) {
+  const top = conflicts.slice(0, 3);
+  const deadliest = `The deadliest ${top.length === 1 ? 'was' : 'were'} in ${listPhrase(top.map((conflict, index) => (
+    `${conflictCountries(conflict)} (${conflict.deaths.toLocaleString('en-US')}${index === 0 ? ' deaths' : ''})`
+  )))}.`;
+  const below = activeWars.belowThresholdCount;
+  const belowSentence = below > 0
+    ? ` ${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month.`
+    : '';
+  return `${fact.sentence} ${fact.definition} ${deadliest}${belowSentence}`;
+}
+
+function howManyWarsFaqs(activeWars, conflicts, fact, lede) {
+  const answer = fact
+    ? `${fact.sentence} ${fact.definition}`
+    : lede;
+  const differ = activeWars
+    ? `They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government. Counted by country, this page's figure is ${plural(activeWars.countryCount, 'country', 'countries')}; counted by pair of sides, it is ${plural(conflicts.length, 'armed conflict')}.`
+    : 'They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government.';
+  const current = activeWars
+    ? `UCDP publishes each month about four weeks after it ends, and World Monitor reads its newest release into a weekly snapshot. The newest event in this release is dated ${prettyDate(activeWars.latestEventDate)}.`
+    : 'UCDP publishes each month about four weeks after it ends, and World Monitor reads its newest release into a weekly snapshot.';
+  return [
+    { question: HOW_MANY_WARS_QUESTION, answer },
+    {
+      question: 'Is every armed conflict counted here a war?',
+      answer: `No. UCDP calls a conflict a war when it causes at least 1,000 battle-related deaths in a calendar year. This page counts every conflict that caused ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above its monthly threshold'} in one country in one month, so it includes conflicts below that level.`,
+    },
+    { question: 'Why do other counts of wars differ?', answer: differ },
+    { question: 'How current is the count?', answer: current },
+  ];
+}
+
+function renderHowManyWarsPage({ activeWars, countryByCode = new Map(), baseUrl, lastmod }) {
+  const path = HOW_MANY_WARS_PATH;
+  // A citation link, not a data source, so it stays out of the attribution
+  // inventory's URL-constant scan.
+  const definitionsHref = 'https://www.uu.se/en/department/peace-and-conflict-research/research/ucdp/ucdp-definitions';
+  const conflicts = activeWars ? activeWarConflicts(activeWars) : [];
+  const fact = answerFact('active-wars', { activeWars });
+  const title = howManyWarsTitle(activeWars, conflicts);
+  const description = howManyWarsDescription(activeWars, conflicts);
+  const lede = fact
+    ? howManyWarsLede(activeWars, conflicts, fact)
+    : `World Monitor withholds the count this week. The weekly snapshot holds no UCDP month that ended within the last ${ACTIVE_WARS_MAX_AGE_DAYS} days, and an older month would answer "right now" with a stale figure.`;
+  const faqs = howManyWarsFaqs(activeWars, conflicts, fact, lede);
+  const countryCell = (row) => {
+    const country = row.code ? countryByCode.get(row.code) : null;
+    return country
+      ? `<a href="/countries/${escapeHtml(country.slug)}/">${escapeHtml(row.name)}</a>`
+      : escapeHtml(row.name);
+  };
+  const table = activeWars
+    ? `      <div class="table-scroll"><table data-how-many-wars>
+          <caption>Armed conflicts in ${escapeHtml(activeWars.monthLabel)}: countries with at least ${activeWars.threshold} deaths in state-based fighting, grouped by the pair of warring sides that caused the most deaths in each. Deaths and events are those countries' totals for all state-based fighting that month, UCDP best estimates.</caption>
+          <thead><tr><th scope="col">Conflict (main sides)</th><th scope="col">Countries</th><th scope="col">Deaths</th><th scope="col">Events</th></tr></thead>
+          <tbody>
+${conflicts.map((conflict) => `            <tr data-conflict><td>${escapeHtml(activeWarSides(conflict))}</td><td>${conflict.countries.map(countryCell).join(', ')}</td><td><data value="${conflict.deaths}">${conflict.deaths.toLocaleString('en-US')}</data></td><td><data value="${conflict.events}">${conflict.events.toLocaleString('en-US')}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table></div>`
+    : '';
+  const dated = activeWars
+    ? `      <p data-answer-dates>Figures from UCDP's Georeferenced Event Dataset, candidate release${activeWars.candidateVersion ? ` ${escapeHtml(activeWars.candidateVersion)}` : ''}, whose newest event is dated ${timeMarkup(activeWars.latestEventDate)}, read into World Monitor's weekly snapshot. Page updated ${timeMarkup(lastmod)}.</p>`
+    : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
+  const counted = activeWars
+    ? ` Counting countries gives ${activeWars.countryCount}; counting pairs of sides gives ${conflicts.length}.`
+    : '';
+  const body = `      <p class="eyebrow">${activeWars ? `Armed conflicts, ${escapeHtml(activeWars.monthLabel)}` : 'Armed conflicts'}</p>
+      <h1>${escapeHtml(HOW_MANY_WARS_QUESTION)}</h1>
+      <p class="lede answer" data-how-many-wars-answer>${escapeHtml(lede)}</p>
+${dated}
+${table}
+      <h2>Why counts of wars differ</h2>
+      <p>A count depends on its threshold, its unit and its period. UCDP's <a href="${definitionsHref}">definitions</a> call a state-based armed conflict one with at least 25 battle-related deaths in a calendar year and a government on at least one side, and a war one with at least 1,000 battle-related deaths in a calendar year. This page applies ${activeWars ? `a ${activeWars.threshold}-death threshold` : 'a death threshold'} to one month and to each country. A conflict that is active but caused fewer deaths that month drops out, and a war fought in two countries counts once only when the same pair of sides is the deadliest in both.${counted}</p>
+      <p>When no government takes part, UCDP files the violence in its own non-state category; deliberate killing of civilians goes in a third, one-sided violence. Neither is in this count, so lists that include them count more.</p>
+      <h2>How World Monitor counts</h2>
+      <ol>
+        <li>Read UCDP's newest monthly candidate release of the Georeferenced Event Dataset and take its latest complete month.</li>
+        <li>Keep state-based events: fighting with a government on at least one side.</li>
+        <li>Add up deaths, using UCDP's best estimates, by the country where each event happened. Events UCDP files under Israel that took place in Gaza or the West Bank count for Palestine.</li>
+        <li>Keep each country with ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above the threshold'} that month and name the pair of sides that caused the most deaths there.</li>
+        <li>Count each distinct pair once, whichever side UCDP lists first. A country whose deadliest pair UCDP has not yet identified counts on its own.</li>
+      </ol>
+      <p>When the latest UCDP month ended more than ${ACTIVE_WARS_MAX_AGE_DAYS} days before the weekly snapshot, the page withholds the count rather than call an old month current.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For the list ranked by country, with the main sides and the matching crisis trackers, see <a href="/crises/">wars happening right now</a>. For today's developments, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
+      <p class="source">Source: <a href="https://ucdp.uu.se/">Uppsala Conflict Data Program</a>, Georeferenced Event Dataset candidate release${activeWars?.candidateVersion ? ` ${escapeHtml(activeWars.candidateVersion)}` : ''}, read through the World Monitor API (<code>/api/conflict/v1/list-ucdp-events</code>). Definitions: <a href="${definitionsHref}">UCDP definitions</a>.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title,
+    description,
+    lastmod,
+    extraStyles: `
+      details[data-answer-faq] { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel); }
+      details[data-answer-faq] summary { cursor: pointer; color: var(--text); font-weight: 600; }
+      details[data-answer-faq] p { margin: 8px 0 0; }
+`,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: HOW_MANY_WARS_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+      ...(activeWars
+        ? [{
+          '@context': SCHEMA_ORG_CONTEXT_URL,
+          '@type': 'ItemList',
+          name: `Armed conflicts with at least ${activeWars.threshold} deaths in a country, ${activeWars.monthLabel}`,
+          numberOfItems: conflicts.length,
+          itemListOrder: 'https://schema.org/ItemListOrderDescending',
+          itemListElement: conflicts.map((conflict, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `${activeWarSides(conflict)}: ${conflictCountries(conflict)}, ${conflict.deaths.toLocaleString('en-US')} deaths`,
+          })),
+        }]
+        : []),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Crises', path: '/crises/' },
+      { name: 'How many wars', path },
     ]),
     body,
   });
@@ -5941,6 +6122,12 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
         routes: crisisRoutes,
         sourceCapturedAt: data.livePulse.capturedAt,
       },
+      howManyWars: {
+        count: 1,
+        index: HOW_MANY_WARS_PATH,
+        routes: [],
+        sourceCapturedAt: data.livePulse.capturedAt,
+      },
       tools: {
         count: toolRoutes.length,
         index: '/tools/',
@@ -6399,6 +6586,16 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
       lastmod: data.lastmod.crises,
       activeWars: data.activeWars,
       countryByCode: new Map(data.countries.map((country) => [country.code, country])),
+    }),
+  );
+  writeGeneratedFile(
+    outDir,
+    routeFile(HOW_MANY_WARS_PATH),
+    renderHowManyWarsPage({
+      activeWars: data.activeWars,
+      countryByCode: new Map(data.countries.map((country) => [country.code, country])),
+      baseUrl,
+      lastmod: data.lastmod.howManyWars,
     }),
   );
   const crisisCountryByCode = new Map(data.countries.map((country) => [country.code, country]));

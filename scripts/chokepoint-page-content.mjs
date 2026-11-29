@@ -154,6 +154,13 @@ export const CHOKEPOINT_CONTENT = {
     // carry the ship-count question the live reading also answers. With the
     // open question in all three, search returned other sites for "how many
     // ships are passing through Hormuz compared with normal" and never this page.
+    // answerHead states the reading itself in both: the traffic band, ships per
+    // day as a share of normal, the PortWatch day and the disruption score
+    // (chokepointAnswerHead). The engines that cited other Hormuz pages first
+    // in the 2026-11-26 audit all had the answer in the title. The static pair
+    // below stands in when the reading has no year-earlier share. "Normal" is
+    // the year-earlier level, which only Hormuz can call normal.
+    answerHead: true,
     metaTitle: 'Strait of Hormuz Ships per Day vs Normal | World Monitor',
     metaDescription:
       'How many ships cross the Strait of Hormuz today? IMF PortWatch daily transits against the year-earlier normal, a live disruption score and navigation warnings.',

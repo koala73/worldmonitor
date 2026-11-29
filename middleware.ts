@@ -13,8 +13,11 @@ import agentRequestPolicy from './shared/agent-request-policy.json';
 import { isMcpProductionAliasPath, normalizeMcpHost } from './shared/mcp-host-policy';
 import { chokepointStatusViewModel } from './scripts/crawlable-live-tools.mjs';
 import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  chokepointAnswerHead,
   chokepointPulseRecord,
   renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
@@ -599,12 +602,21 @@ function liveChokepointPage(url: URL): Promise<Response> {
     // Missing row, stale snapshot, or out-of-range score: the view model throws
     // rather than return a reading it cannot vouch for.
     const view = chokepointStatusViewModel(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), id);
+    const pulse = chokepointPulseRecord(view);
+    const answerHead = sectionAttribute(html, CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE) === 'true';
+    // The built head states the built reading. When the live reading cannot
+    // fill the head, the built page is served whole so head and answer agree.
+    const head = answerHead ? chokepointAnswerHead({ displayName, pulse }) : null;
+    if (answerHead && head === null) return null;
     const section = renderChokepointLiveSection({
       chokepoint: { id, displayName },
-      pulse: chokepointPulseRecord(view),
+      pulse,
       live: true,
+      answerHead,
     });
-    return replaceChokepointLiveSection(html, section);
+    const live = replaceChokepointLiveSection(html, section);
+    if (live === null || head === null) return live;
+    return replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
   });
 }
 
