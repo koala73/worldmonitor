@@ -268,8 +268,8 @@ async function sendSignInPointer(
  *
  * While discount cycles remain, Dodo's `recurring_pre_tax_amount` is the
  * discounted price. With one cycle left (a first-period code) the renewal is
- * the catalog list price (USD), as in the plan-upgrade email, unless the
- * subscription bills in another currency; with more cycles left, or a discount
+ * the catalog list price (USD), as in the plan-upgrade email, only when the
+ * subscription is known to bill in USD; with more cycles left, or a discount
  * whose cycle count is unknown, no price is stated.
  */
 function renewalLine(args: {
@@ -289,7 +289,7 @@ function renewalLine(args: {
   if (args.discountId && typeof cycles === "number" && cycles > 0) {
     const list = PRODUCT_CATALOG[args.planKey]?.priceCents;
     if (cycles !== 1 || typeof list !== "number" || list <= 0) return "";
-    if (args.currency && args.currency.toUpperCase() !== "USD") return "";
+    if (args.currency?.toUpperCase() !== "USD") return "";
     amount = list;
     currency = "USD";
     taxInclusive = false;

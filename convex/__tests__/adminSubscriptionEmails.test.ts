@@ -416,6 +416,11 @@ describe("Pro welcome email", () => {
     expect(html).not.toContain("Renews at");
   });
 
+  test("a first-period discount with no currency states no renewal price", async () => {
+    const html = await welcomeFor({ discount_id: "dsc_first", discount_cycles_remaining: 1, recurring_pre_tax_amount: 1999, currency: undefined });
+    expect(html).not.toContain("Renews at");
+  });
+
   test("a multi-cycle discount states no renewal price", async () => {
     const html = await welcomeFor({ discount_id: "dsc_three", discount_cycles_remaining: 3, recurring_pre_tax_amount: 1999 });
     expect(html).not.toContain("Renews at");
