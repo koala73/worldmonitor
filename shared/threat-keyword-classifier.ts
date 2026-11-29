@@ -270,8 +270,8 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
 //  - German compounds such as "Migranteninvasion" are rhetoric, and the bare
 //    `invasion` keyword matches inside them;
 //  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi")
-//    and German "der/ein Coup" (a heist or stunt), unless the title names
-//    soldiers, a government or a seizure of power;
+//    and German "der/ein Coup der/des …" (someone's heist or stunt), unless
+//    the title names soldiers, a government or a seizure of power;
 //  - a genocide named by a past year ("1994 genocide") or its memorial is
 //    remembrance.
 const FRENCH_COUP_IDIOMS = [
@@ -283,9 +283,10 @@ const FRENCH_COUP_IDIOMS = [
   "d['’]\\s*envoi", "d['’]\\s*œil", "d['’]\\s*oeil", "d['’]\\s*éclat", "d['’]\\s*eclat",
   "d['’]\\s*arrêt", "d['’]\\s*arret", "d['’]\\s*essai", "d['’]\\s*accélérateur",
 ].map((idiom) => idiom.replace(/ /g, '\\s+'));
-const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\b/g;
+// "Der Coup der Galeristen": a heist by someone. "Der Coup in Niger" is not matched.
+const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\s+(?:der|des)\b/g;
 // German and French seizure words, alongside the English COUP_SEIZURE_CONTEXT_RE.
-const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|renvers|destitu|pouvoir|rebelle|insurg|putschist)/;
+const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|renvers|destitu|rebelle|insurg|putschist|(?:pren\w*|pris\w*)\s+(?:le\s+|du\s+|de\s+)?pouvoir|prise\s+(?:du\s+|de\s+)?pouvoir|(?:die|der)\s+macht\b)/;
 const FRENCH_COUP_IDIOM_RE = new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu');
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,

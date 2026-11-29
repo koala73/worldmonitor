@@ -34,6 +34,7 @@ const STILL_CRITICAL = [
   'Genocide victims flee ongoing extermination in Sudan',
   'Army seizes power in Niger in a coup de main',
   'Les rebelles prennent le pouvoir au Niger par un coup de main',
+  'Der Coup in Niger: Tchiani übernimmt die Macht',
 ];
 
 describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
@@ -52,7 +53,7 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
   }
 
   it('only blanks listed idioms, not every coup de/d\' phrase or glued invasion', () => {
-    for (const title of ['Coup de main des voisins', 'Un coup d’œil sur la saison', 'Massen-Touristeninvasion auf Mallorca']) {
+    for (const title of ['Coup de main des voisins', 'Un coup d’œil sur la saison', 'Massen-Touristeninvasion auf Mallorca', 'Un coup de pouce pour le pouvoir d’achat']) {
       assert.notEqual(classifyByKeyword(title).level, 'critical', title);
     }
   });
