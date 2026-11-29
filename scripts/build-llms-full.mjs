@@ -3,7 +3,9 @@
  * Generate the two agent files (#7463, #7746):
  *   - public/llms.txt is hand-authored except its `## Comparisons` section,
  *     which is rendered from the comparison-page registry and spliced in
- *     ahead of `## Live Instances` on every run.
+ *     ahead of `## Live Instances` on every run, and its `## Current figures`
+ *     section and the current values on the matching common-question links,
+ *     rendered from the latest weekly pulse snapshot.
  *   - public/llms-full.txt keeps its hand-authored brief above `## Generated
  *     corpus`; the comparisons index, glossary bodies, chokepoint
  *     methodology, published chokepoint explainers, the forecast accuracy
@@ -23,8 +25,12 @@ import { GLOSSARY_TERMS } from '../blog-site/src/data/glossary.ts';
 import { getRootlessDocsDestination } from '../src/config/docs-root-redirects.ts';
 import { comparisonDiscoveryEntries } from './build-comparison-pages.mjs';
 import { renderAccuracyLlmsSection } from './build-accuracy-page.mjs';
+import { readAnswerFacts } from './answer-facts.mjs';
 import {
   RESILIENCE_COVERAGE_PATTERN,
+  buildCiiRankingEntries,
+  loadCountryCorpusIdentities,
+  normalizeActiveWars,
   publishedRankedCountries,
   resilienceCoveragePhrase,
   resolveLatestLivePulseSnapshotPath,
@@ -42,6 +48,29 @@ export const LLMS_TXT_PATH = 'public/llms.txt';
 export const LLMS_FULL_GENERATED_HEADING = '## Generated corpus';
 export const COMPARISONS_HEADING = '## Comparisons';
 const COMPARISONS_ANCHOR_HEADING = '## Live Instances';
+export const CURRENT_FIGURES_HEADING = '## Current figures';
+export const COMMON_QUESTIONS_HEADING = '## Common questions this site answers';
+// How long each figure's line may run, by fact id. Each cap sits just above the
+// longest line its reader builds from the registries' longest names, so no
+// reading the registries allow is dropped, and together the caps keep llms.txt
+// under its 29,000-character ceiling however the readings move. The CII line
+// names five countries, so it gets the most room.
+export const CURRENT_FIGURE_LINE_MAX = Object.freeze({
+  'active-wars': 165,
+  'hormuz-status': 195,
+  'chokepoints-disrupted': 200,
+  'cii-top-five': 260,
+  'crisis-trackers': 155,
+});
+
+export function currentFigureLineMax(id) {
+  const max = CURRENT_FIGURE_LINE_MAX[id];
+  if (!max) throw new Error(`answer fact ${id} needs a line cap in CURRENT_FIGURE_LINE_MAX`);
+  return max;
+}
+// Marks the current value appended to a common-question link, so a rerun
+// replaces it instead of appending a second one.
+export const CURRENT_VALUE_MARK = ' Now: ';
 
 const CHOKEPOINT_BLOGS = [
   'blog-site/src/content/blog/what-is-a-maritime-chokepoint.md',
@@ -352,6 +381,108 @@ export function withComparisonsSection(llmsTxt) {
   return `${text.slice(0, at + 1)}${block}\n${text.slice(at)}`;
 }
 
+/**
+ * The inputs every answer-fact reader takes, read from the latest weekly pulse
+ * snapshot and the registries the corpus pages use, so a figure here matches
+ * the page it links.
+ */
+export function loadAnswerInputs(rootDir = ROOT) {
+  const livePulse = JSON.parse(read(rootDir, resolveLatestLivePulseSnapshotPath(rootDir)));
+  return {
+    livePulse,
+    activeWars: normalizeActiveWars(livePulse.activeWars, livePulse.capturedAt),
+    // `now` only sets the ranking's movement wording, which no fact reads; the
+    // capture date keeps the output free of the build clock.
+    ciiRanking: buildCiiRankingEntries(loadCountryCorpusIdentities(rootDir), livePulse, {
+      now: Date.parse(`${livePulse.capturedAt}T00:00:00Z`),
+    }),
+    crises: JSON.parse(read(rootDir, 'shared/crawlable-crises.json')),
+  };
+}
+
+export function currentFigureLine(fact) {
+  return `- [${fact.label}](${SITE_ORIGIN}${fact.path}): ${fact.value} (${fact.source}; ${fact.asOf})`;
+}
+
+/**
+ * The facts whose line fits its cap, in registry order, each carrying the
+ * first of its value and compact value that fits.
+ */
+export function statableFacts(facts) {
+  return facts.flatMap((fact) => {
+    const max = currentFigureLineMax(fact.id);
+    const fitted = [fact.value, fact.compactValue]
+      .filter(Boolean)
+      .map((value) => ({ ...fact, value }))
+      .find((candidate) => [...currentFigureLine(candidate)].length <= max);
+    return fitted ? [fitted] : [];
+  });
+}
+
+export function renderCurrentFigures(facts, capturedAt) {
+  const lines = statableFacts(facts).map(currentFigureLine);
+  if (lines.length === 0) return '';
+  return [
+    CURRENT_FIGURES_HEADING,
+    '',
+    `As of ${capturedAt} (weekly snapshot).`,
+    '',
+    ...lines,
+    '',
+    `Cite as World Monitor (${SITE_ORIGIN}) with the page and its date. The [chokepoint dataset](${SITE_ORIGIN}/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](${SITE_ORIGIN}/docs/terms). UCDP and IMF PortWatch figures remain their owners'.`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Splice the `## Current figures` section in ahead of the common questions,
+ * replacing an earlier one, and set the current value on each common-question
+ * link whose page states a figure. A figure the snapshot cannot state leaves
+ * its link bare, and a snapshot that states none drops the section.
+ * Idempotent, so --check can diff it.
+ */
+export function withCurrentFigures(llmsTxt, { facts, capturedAt }) {
+  const text = String(llmsTxt);
+  const headings = [...text.matchAll(new RegExp(`^${CURRENT_FIGURES_HEADING}$`, 'gm'))];
+  if (headings.length > 1) {
+    throw new Error(`${LLMS_TXT_PATH} carries ${headings.length} "${CURRENT_FIGURES_HEADING}" headings; keep exactly one`);
+  }
+  let rest = text;
+  if (headings.length === 1) {
+    const start = headings[0].index;
+    const next = text.indexOf('\n## ', start + CURRENT_FIGURES_HEADING.length);
+    rest = `${text.slice(0, start)}${next === -1 ? '' : text.slice(next + 1)}`;
+  }
+  const anchor = `\n${COMMON_QUESTIONS_HEADING}\n`;
+  const at = rest.indexOf(anchor);
+  if (at === -1) {
+    throw new Error(`${LLMS_TXT_PATH} must carry a "${COMMON_QUESTIONS_HEADING}" heading to anchor the Current figures section`);
+  }
+  const sectionEnd = rest.indexOf('\n## ', at + anchor.length);
+  const questions = rest.slice(at + 1, sectionEnd === -1 ? rest.length : sectionEnd + 1);
+  const factByUrl = new Map(statableFacts(facts).map((fact) => [`${SITE_ORIGIN}${fact.path}`, fact]));
+  const valued = questions.split('\n').map((line) => {
+    const url = line.match(/^- \[[^\]]+\]\(([^)]+)\)/)?.[1];
+    if (!url) return line;
+    const bare = line.includes(CURRENT_VALUE_MARK) ? line.slice(0, line.indexOf(CURRENT_VALUE_MARK)) : line;
+    const fact = factByUrl.get(url);
+    return fact ? `${bare}${CURRENT_VALUE_MARK}${fact.value} (${fact.asOf}).` : bare;
+  }).join('\n');
+  const figures = renderCurrentFigures(facts, capturedAt);
+  return `${rest.slice(0, at + 1)}${figures && `${figures}\n`}${valued}${sectionEnd === -1 ? '' : rest.slice(sectionEnd + 1)}`;
+}
+
+export function buildLlmsTxt({ rootDir = ROOT } = {}) {
+  const inputs = loadAnswerInputs(rootDir);
+  return withResilienceCoverage(
+    withCurrentFigures(withComparisonsSection(read(rootDir, LLMS_TXT_PATH)), {
+      facts: readAnswerFacts(inputs),
+      capturedAt: inputs.livePulse.capturedAt,
+    }),
+    publishedRankedCountries(rootDir),
+  );
+}
+
 export function buildLlmsFullText({ rootDir = ROOT } = {}) {
   const existing = existsSync(join(rootDir, OUTPUT_PATH))
     ? read(rootDir, OUTPUT_PATH)
@@ -401,7 +532,7 @@ export function writeLlmsFull({ rootDir = ROOT, check = false } = {}) {
   const outputs = [
     {
       relativePath: LLMS_TXT_PATH,
-      next: withResilienceCoverage(withComparisonsSection(read(rootDir, LLMS_TXT_PATH)), publishedRankedCountries(rootDir)),
+      next: buildLlmsTxt({ rootDir }),
     },
     { relativePath: OUTPUT_PATH, next: buildLlmsFullText({ rootDir }) },
   ].map(({ relativePath, next }) => {

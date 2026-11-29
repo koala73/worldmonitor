@@ -10,11 +10,24 @@ A single codebase produces specialized variants — geopolitical (World Monitor)
 
 The project is built with TypeScript, Vite, MapLibre GL JS, deck.gl, D3.js, and Tauri. Browser-side clustering, local ML, and offline analysis run in the client; server-authoritative APIs publish CII/CRI scores, briefs, forecasts, MCP tools, and cached operational data with documented methodology and provenance.
 
+## Current figures
+
+As of 2026-11-24 (weekly snapshot).
+
+- [Armed conflicts](https://www.worldmonitor.app/crises/how-many-wars/): 16 armed conflicts in 18 countries (UCDP GED, candidate release 26.0.10; 2026-10)
+- [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): Severely restricted, ships at 3% of normal (IMF PortWatch; World Monitor score 85/100 Red; 2026-11-15)
+- [Shipping chokepoints](https://www.worldmonitor.app/chokepoints/): 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (World Monitor disruption score; 2026-11-24)
+- [Country Instability Index](https://www.worldmonitor.app/country-instability-index/): Yemen 88, Iran 80, Syria 80, Ukraine 75 and Israel 70; Mexico and Pakistan also 70 (World Monitor CII v14; 2026-11-24)
+- [Crisis trackers](https://www.worldmonitor.app/crises/): 18 trackers, each a fixed set of countries (World Monitor crisis registry; 2026-11-24)
+
+Cite as World Monitor (https://www.worldmonitor.app) with the page and its date. The [chokepoint dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](https://www.worldmonitor.app/docs/terms). UCDP and IMF PortWatch figures remain their owners'.
+
 ## Common questions this site answers
 
-- [Is the Strait of Hormuz open right now?](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): live disruption score, navigational warnings and IMF PortWatch daily transits.
-- [Which shipping chokepoints are disrupted?](https://www.worldmonitor.app/chokepoints/): status of every tracked chokepoint with source timestamps.
-- [What conflicts and crises are active?](https://www.worldmonitor.app/crises/): one tracker per crisis.
+- [Is the Strait of Hormuz open right now?](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/): live disruption score, navigational warnings and IMF PortWatch daily transits. Now: Severely restricted, ships at 3% of normal (2026-11-15).
+- [Which shipping chokepoints are disrupted?](https://www.worldmonitor.app/chokepoints/): status of every tracked chokepoint with source timestamps. Now: 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (2026-11-24).
+- [What conflicts and crises are active?](https://www.worldmonitor.app/crises/): one tracker per crisis. Now: 18 trackers, each a fixed set of countries (2026-11-24).
+- [How many wars are there right now?](https://www.worldmonitor.app/crises/how-many-wars/): armed conflicts with 25+ deaths in a country in UCDP's latest month, counted by pair of warring sides. Now: 16 armed conflicts in 18 countries (2026-10).
 - [Free alternative to Dataminr](https://www.worldmonitor.app/blog/alternatives/dataminr/) · [Free alternative to ACLED](https://www.worldmonitor.app/blog/alternatives/acled/)
 - Free alternative to Liveuamap, and the best geopolitical risk dashboards compared: see the Comparisons section below.
 - [Alerts on escalation, by email, Telegram, Slack and more](https://www.worldmonitor.app/blog/posts/alerts-notification-channels-worldmonitor/) (Pro)
@@ -119,9 +132,6 @@ A comparison hub plus 12 head-to-head and category pages. Each comparison matrix
 - [Energy Monitor](https://energy.worldmonitor.app/dashboard): Energy security, oil and gas, chokepoints, disruption timelines
 - [World Monitor Pro](https://www.worldmonitor.app/pro): AI-powered equity research, geopolitical analysis, macro intelligence
 - [Blog](https://www.worldmonitor.app/blog/): Analysis, OSINT guides, geopolitics, and market intelligence articles
-- [Pricing Markdown](https://www.worldmonitor.app/pricing.md): Machine-readable pricing and plan limits for AI agents
-- [Support & Contact](https://www.worldmonitor.app/support.md): Machine-readable support channels, contact emails, and response expectations
-- [AI Search Briefing](https://www.worldmonitor.app/ai-search.md): Query-shaped answer blocks for AI citations
 
 ## Documentation
 
@@ -129,15 +139,11 @@ A comparison hub plus 12 head-to-head and category pages. Each comparison matrix
 - [Simplified Chinese README](https://github.com/koala73/worldmonitor/blob/main/README.zh-CN.md): Simplified Chinese project overview aligned with the Chinese Mintlify documentation
 - [Japanese README](https://github.com/koala73/worldmonitor/blob/main/README.ja-JP.md): Japanese project overview mirroring the English README
 - [Full Documentation](https://github.com/koala73/worldmonitor/blob/main/docs/documentation.mdx): Detailed feature documentation, data layers, and panel reference
-- [Extended LLM Documentation](https://www.worldmonitor.app/llms-full.txt): Comprehensive version of this file with all data layers, components, and data sources
 - [Global Intelligence Glossary](https://www.worldmonitor.app/blog/glossary/): Definitions of the scoring indices (CII, CRI), detection signals (geographic convergence, focal points), maritime chokepoints, and OSINT methodology terms — one citable DefinedTerm page per concept
 - [Research Reports](https://www.worldmonitor.app/research/): Original, source-backed research built from committed data snapshots with downloadable CSV/JSON, per-figure provenance, and stable citation guidance — starting with the Strait of Hormuz transit report (July 2026)
 - [Forecast Accuracy Scorecard](https://www.worldmonitor.app/accuracy/): The standing forecast-resolution record: the forecast track record, its current status and methodology, and a machine-readable JSON distribution
 - [Chokepoint Status Open Dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md): Daily status of every tracked maritime chokepoint as [JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json) and [CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv), with a JSON Schema and a datasheet. Free to reuse under CC BY 4.0 with attribution, no key required
 - [Monitor the Situation](https://www.worldmonitor.app/monitor-the-situation/): One live board of current headlines, the 18 crisis trackers grouped by region, shipping chokepoint status and internet outages, each reading stamped with the time it was taken
-- [Machine-Readable Pricing](https://www.worldmonitor.app/pricing.md): Free, Pro, API, API Business, and Enterprise plan details in markdown
-- [Accounts & Sign-up](https://www.worldmonitor.app/docs/accounts.md): How account creation works (free tier needs none; Clerk sign-up for Pro/API)
-- [Support & Contact](https://www.worldmonitor.app/support.md): Support channels, contact emails, status page, response expectations
 
 ## Key Features
 
@@ -145,8 +151,6 @@ A comparison hub plus 12 head-to-head and category pages. Each comparison matrix
 - Source-attributed AI briefs, CII v14 instability scores for 31 Tier-1 countries, and CRI resilience scores for the 196-country public rankable universe
 - Curated RSS feeds, live news video, live webcams, and a 7-signal macro market radar
 - Multilingual UI with RTL support, a native desktop app (Tauri), and an offline-capable PWA
-
-The full feature summary, tech stack, data layers and architecture are in [llms-full.txt](https://www.worldmonitor.app/llms-full.txt).
 
 ## Desktop App
 
@@ -174,17 +178,12 @@ The full feature summary, tech stack, data layers and architecture are in [llms-
 - [blog/llms.txt](https://www.worldmonitor.app/blog/llms.txt): Blog-section briefing — analysis posts, the intelligence glossary, and the RSS feed
 - [Sandbox](https://www.worldmonitor.app/sandbox/index.json): Deterministic sample responses for representative REST operations — test parsers and integrations with no key and no quota ([guide](https://www.worldmonitor.app/docs/sandbox))
 - [Schema Map](https://www.worldmonitor.app/schemamap.xml): NLWeb schemamap indexing the site's structured-data surfaces
-- [pricing.md](https://www.worldmonitor.app/pricing.md): Machine-readable pricing, limits and plan features
-- [support.md](https://www.worldmonitor.app/support.md): Machine-readable support channels and contact routes
 - [ai-search.md](https://www.worldmonitor.app/ai-search.md): AI-search answer blocks for citation and extraction
 - [World Monitor Developer Portal](https://www.worldmonitor.app/developers.md): Developer resource hub — links the MCP server, OpenAPI spec, REST API, SDKs, CLI, and agent skills by name
 - [World Monitor MCP Server](https://www.worldmonitor.app/mcp-server.md): The MCP server surface — endpoint, live tool registry, auth (OAuth + API key), server card
 - [World Monitor OpenAPI Specification](https://www.worldmonitor.app/openapi.md): The REST API OpenAPI 3.1 contract — openapi.yaml / openapi.json
 - [World Monitor SDKs](https://www.worldmonitor.app/sdks.md): Official client libraries for Python, Ruby, Go, JavaScript, and Rust
-- [World Monitor](https://www.worldmonitor.app/world-monitor.md): Official brand identity — name, canonical domain, NAP, press mentions
 - [REST versioning and deprecation](https://www.worldmonitor.app/api-versioning.md): URL versioning, six-month + 90-day sunset timeline, Deprecation / Sunset / Link headers
-- [worldmonitor CLI](https://www.worldmonitor.app/docs/cli): Official command-line client — `npx worldmonitor` scripts the MCP tools and REST API from a shell or agent
-- [SDKs guide](https://www.worldmonitor.app/docs/sdks): Full SDK documentation — Python (PyPI `worldmonitor-sdk`), Ruby (gem `worldmonitor`), Go (`github.com/koala73/worldmonitor/sdk/go`), JavaScript (npm `worldmonitor`), Rust (crates.io `worldmonitor`)
 
 ## Optional
 

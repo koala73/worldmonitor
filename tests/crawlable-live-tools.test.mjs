@@ -31,7 +31,7 @@ import {
   formatPortwatchDay,
   formatPortwatchRange,
 } from '../scripts/crawlable-live-tools.mjs';
-import { chokepointPulseRecord, renderChokepointLiveSection } from '../scripts/crawlable-chokepoint-live.mjs';
+import { chokepointAnswerHead, chokepointPulseRecord, renderChokepointLiveSection } from '../scripts/crawlable-chokepoint-live.mjs';
 import { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS, pizzaIndexReading, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
 
 const NOW = Date.UTC(2026, 6, 24, 12);
@@ -374,6 +374,146 @@ describe('crawlable live intelligence view models', () => {
       'published with a lag; the latest published day is 15 days before this snapshot',
     );
     assert.match(document.querySelector('[data-chokepoint-open-status]').textContent, /\(IMF PortWatch, latest day 15 days old\)/);
+  });
+
+  // Review on #11521: the refresh rewrote the answer under the H1 but left
+  // the numeric title, so a rendering crawler read two different readings.
+  describe('answer-head refresh', () => {
+    const readingAt = Date.parse('2026-11-02T12:00:00Z');
+    const BUILT_TITLE = 'Strait of Hormuz (Oct 4): Restricted, Ships 40% of Normal';
+    const BUILT_DESCRIPTION = 'Built description from the weekly pulse.';
+
+    // The reading the built page was served with: the same PortWatch week,
+    // taken a day earlier.
+    function publishedPulse() {
+      const servedAt = readingAt - 24 * 60 * 60 * 1_000;
+      return chokepointPulseRecord(chokepointStatusViewModel({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(servedAt).toISOString() }, 'hormuz_strait', servedAt));
+    }
+
+    function answerHeadPage({ withOgTitle = true, answerHead = true, pulse = null } = {}) {
+      const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/' });
+      document.head.innerHTML = [
+        `<title>${BUILT_TITLE}</title>`,
+        `<meta name="description" content="${BUILT_DESCRIPTION}">`,
+        withOgTitle ? `<meta property="og:title" content="${BUILT_TITLE}">` : '',
+        `<meta property="og:description" content="${BUILT_DESCRIPTION}">`,
+        `<meta name="twitter:title" content="${BUILT_TITLE}">`,
+        `<meta name="twitter:description" content="${BUILT_DESCRIPTION}">`,
+        `<script type="application/ld+json">${JSON.stringify({ '@type': 'WebPage', '@id': 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/#webpage', dateModified: '2026-10-05', description: BUILT_DESCRIPTION })}</script>`,
+        `<script type="application/ld+json">${JSON.stringify({ '@type': 'Dataset', dateModified: '2026-09-01' })}</script>`,
+      ].join('');
+      document.body.innerHTML = renderChokepointLiveSection({
+        chokepoint: { id: 'hormuz_strait', displayName: 'Strait of Hormuz' },
+        pulse,
+        answerHead,
+      });
+      return document;
+    }
+
+    async function refresh(document, payload = HORMUZ_PORTWATCH_PAYLOAD) {
+      const tool = document.querySelector('[data-live-chokepoint]');
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+        ? { ok: true, status: 200, json: async () => ({ ...payload, fetchedAt: new Date(readingAt - 60_000).toISOString() }) }
+        : anonymousSessionResponse());
+      try {
+        await loadChokepoint(tool);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      return tool;
+    }
+
+    function headState(document) {
+      const meta = (selector) => document.head.querySelector(selector)?.getAttribute('content') ?? null;
+      const ld = [...document.head.querySelectorAll('script[type="application/ld+json"]')].map((node) => JSON.parse(node.textContent));
+      return {
+        title: document.title,
+        description: meta('meta[name="description"]'),
+        ogTitle: meta('meta[property="og:title"]'),
+        ogDescription: meta('meta[property="og:description"]'),
+        twitterTitle: meta('meta[name="twitter:title"]'),
+        twitterDescription: meta('meta[name="twitter:description"]'),
+        ld,
+      };
+    }
+
+    it('restates the head from the reading the refresh shows', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage();
+      const tool = await refresh(document);
+      assert.equal(tool.dataset.state, 'ready');
+      const view = chokepointStatusViewModel({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(readingAt - 60_000).toISOString() }, 'hormuz_strait', readingAt);
+      const expected = chokepointAnswerHead({ displayName: 'Strait of Hormuz', pulse: chokepointPulseRecord(view) });
+      assert.ok(expected, 'the fixture reading can be stated');
+      const head = headState(document);
+      assert.equal(head.title, expected.title);
+      assert.match(head.title, /^Strait of Hormuz \(Oct 18\): Severely Restricted, Ships 4% of Normal$/);
+      for (const key of ['description', 'ogDescription', 'twitterDescription']) assert.equal(head[key], expected.description, key);
+      for (const key of ['ogTitle', 'twitterTitle']) assert.equal(head[key], expected.title, key);
+      assert.deepEqual(head.ld[0], {
+        '@type': 'WebPage',
+        '@id': 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/#webpage',
+        dateModified: '2026-11-02',
+        description: expected.description,
+      });
+      assert.deepEqual(head.ld[1], { '@type': 'Dataset', dateModified: '2026-09-01' }, 'only the WebPage node moves');
+    });
+
+    it('leaves the whole head alone when one head tag is missing', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ withOgTitle: false });
+      const before = headState(document);
+      await refresh(document);
+      assert.deepEqual(headState(document), before);
+    });
+
+    function answerState(document) {
+      return {
+        answer: document.querySelector('[data-chokepoint-open-status]')?.textContent ?? null,
+        score: document.querySelector('[data-chokepoint-score]')?.textContent ?? null,
+        updated: document.querySelector('[data-live-updated]')?.outerHTML ?? null,
+      };
+    }
+
+    it('keeps the published answer and head together when the new reading cannot fill the head', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const noBaseline = structuredClone(HORMUZ_PORTWATCH_PAYLOAD);
+      Object.assign(noBaseline.chokepoints[0].transitSummary, { baselineAvgDaily: 0, baselineFrom: '', baselineTo: '' });
+      const tool = await refresh(document, noBaseline);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('keeps the published answer and head together when a head tag is missing', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ withOgTitle: false, pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const tool = await refresh(document);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('updates the answer and head together over a published reading', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = answerState(document);
+      const tool = await refresh(document);
+      assert.equal(tool.dataset.state, 'ready');
+      assert.notEqual(answerState(document).updated, before.updated, 'the refresh shows the newer reading');
+      assert.match(headState(document).title, /^Strait of Hormuz \(Oct 18\): Severely Restricted, Ships 4% of Normal$/);
+      assert.equal(headState(document).ld[0].dateModified, '2026-11-02');
+    });
+
+    it('leaves the head alone on a page without the answer head', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ answerHead: false });
+      const before = headState(document);
+      await refresh(document);
+      assert.deepEqual(headState(document), before);
+    });
   });
 
   it('omits the year-earlier comparison when the PortWatch baseline is missing', () => {
