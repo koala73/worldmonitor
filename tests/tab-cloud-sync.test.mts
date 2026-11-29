@@ -175,7 +175,7 @@ afterEach(() => {
 
 describe('rowsFromTabQuery', () => {
   it('passes rows through and treats a signed-out answer as no snapshot', () => {
-    const rows = [{ tabId: 'tab-a-1', version: 1, deleted: false, record: null, updatedAt: 0 }];
+    const rows: DashboardTabRow[] = [{ tabId: 'tab-a-1', version: 1, deleted: true, createdAt: 0, updatedAt: 0 }];
     assert.equal(rowsFromTabQuery(rows), rows);
     assert.deepEqual(rowsFromTabQuery([]), [], 'an account with no tabs is a real snapshot');
     // The query answers null when the Convex token has lapsed: merging that
