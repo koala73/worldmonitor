@@ -35,6 +35,7 @@ const STILL_CRITICAL = [
   'Army seizes power in Niger in a coup de main',
   'Les rebelles prennent le pouvoir au Niger par un coup de main',
   'Der Coup in Niger: Tchiani übernimmt die Macht',
+  'Der Coup der Generäle in Niger',
 ];
 
 describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {

@@ -286,7 +286,7 @@ const FRENCH_COUP_IDIOMS = [
 // "Der Coup der Galeristen": a heist by someone. "Der Coup in Niger" is not matched.
 const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\s+(?:der|des)\b/g;
 // German and French seizure words, alongside the English COUP_SEIZURE_CONTEXT_RE.
-const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|renvers|destitu|rebelle|insurg|putschist|\b(?:prend|prends|prennent|prendre|prenant|pris|prise|prises)\s+(?:le\s+|du\s+|de\s+)?pouvoir|(?:die|der)\s+macht\b)/;
+const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|generäl|generael|obrist|oberst|renvers|destitu|rebelle|insurg|putschist|\b(?:prend|prends|prennent|prendre|prenant|pris|prise|prises)\s+(?:le\s+|du\s+|de\s+)?pouvoir|(?:die|der)\s+macht\b)/;
 const FRENCH_COUP_IDIOM_RE = new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu');
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
