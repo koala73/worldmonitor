@@ -5221,6 +5221,17 @@ function relayGetSourceTier(sourceName) {
 
 // Derived from the tier map so the tier-4 gate and the tier map stay in lockstep.
 const RELAY_TIER4_SOURCES = createExplicitTierFourSourceSet(RELAY_SOURCE_TIERS);
+const {
+  createLocalOptInSourceSet: relayCreateLocalOptInSourceSet,
+  effectiveImportanceTier: relayEffectiveImportanceTier,
+  capUncorroboratedLocalOptInScore: relayCapUncorroboratedLocalOptInScore,
+} = requireShared('country-opt-in-alert-cap.js');
+const { publisherFamilyFor: relayPublisherFamilyFor } = requireShared('publisher-families.js');
+const RELAY_LOCAL_OPT_IN_SOURCES = relayCreateLocalOptInSourceSet(
+  RELAY_SOURCE_TIERS,
+  requireShared('country-news-opt-ins.json'),
+  relayPublisherFamilyFor,
+);
 
 const RELAY_SCORE_WEIGHTS = { severity: 0.55, sourceTier: 0.2, corroboration: 0.15, recency: 0.1 };
 const RELAY_SEVERITY_SCORES = { critical: 100, high: 75, medium: 50, low: 25, info: 0 };
@@ -5341,7 +5352,12 @@ async function readObservedPublishers(titles) {
 }
 
 function relayComputeImportanceScore(level, source, corroborationCount, publishedAt, context = {}) {
-  const tier = relayGetSourceTier(source);
+  const tier = relayEffectiveImportanceTier(
+    relayGetSourceTier(source),
+    source,
+    corroborationCount,
+    RELAY_LOCAL_OPT_IN_SOURCES,
+  );
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
   const ageMs = Math.max(0, Date.now() - publishedAt);
@@ -5352,11 +5368,12 @@ function relayComputeImportanceScore(level, source, corroborationCount, publishe
     corroborationScore * RELAY_SCORE_WEIGHTS.corroboration +
     recencyScore * RELAY_SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     relayDiplomacyFlashpointBoost(context.title) +
     relayEntityCorroborationScore(context.entityCorroborationCount),
   );
+  return relayCapUncorroboratedLocalOptInScore(total, source, corroborationCount, RELAY_LOCAL_OPT_IN_SOURCES);
 }
 
 const CLASSIFY_VALID_LEVELS = ['critical', 'high', 'medium', 'low', 'info'];

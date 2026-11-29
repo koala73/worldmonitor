@@ -6296,20 +6296,6 @@
       "newest": "2026-11-17T01:34:30+00:00",
       "verificationStatus": "dated-items"
     },
-    "Gulf News": {
-      "kind": "local",
-      "coverageCountry": "AE",
-      "publisherCountry": "AE",
-      "home": "https://gulfnews.com/",
-      "url": "https://gulfnews.com/feed/",
-      "language": "en",
-      "ownershipClass": "private",
-      "tier": 2,
-      "selectionBasis": "Established newsroom selected for country coverage.",
-      "items": 10,
-      "newest": "2026-11-17T01:27:14.605000+00:00",
-      "verificationStatus": "dated-items"
-    },
     "Gulf Times": {
       "kind": "local",
       "coverageCountry": "QA",
