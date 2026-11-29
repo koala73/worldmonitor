@@ -21,6 +21,7 @@ on:
       - 'scripts/check-crawlable-live-pulse.mjs'
       - 'scripts/build-sitemap.mjs'
       - 'scripts/build-llms-full.mjs'
+      - 'scripts/answer-facts.mjs'
       - 'scripts/build-ai-search.mjs'
       - 'scripts/crawlable-*.mjs'
       - 'scripts/microstate-coverage-stories.mjs'
