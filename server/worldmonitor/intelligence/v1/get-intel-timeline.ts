@@ -61,13 +61,16 @@ async function getRegionalTimeline(
     return { records: [], partial: false, upstreamUnavailable: true, nextCursor: '' };
   }
   const live = results.filter((r): r is { country: string; page: NonNullable<typeof r.page> } => !!r.page);
-  const records = mergeRegionalTimeline(
+  // Merge uncapped, then cut: only eligible records past `limit` mean truncation
+  // (duplicates and out-of-region rows dropped by the merge do not).
+  const eligible = mergeRegionalTimeline(
     live.map((r) => ({ country: r.country, records: r.page.records })),
     new Set(countries),
-    limit,
+    Number.MAX_SAFE_INTEGER,
   );
-  const truncated = live.some((r) => r.page.partial || r.page.nextCursor !== '')
-    || live.reduce((n, r) => n + r.page.records.length, 0) > records.length;
+  const records = eligible.slice(0, limit);
+  const truncated = eligible.length > limit
+    || live.some((r) => r.page.partial || r.page.nextCursor !== '');
   return {
     records,
     partial: truncated || live.length < results.length,

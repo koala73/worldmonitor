@@ -251,6 +251,51 @@ describe('regional timeline', () => {
     assert.equal(res.upstreamUnavailable, true, 'degraded feeds must not be cached');
   });
 
+  it('is not partial when every country answered in full, even if the merge drops rows', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        if (call.body?.country === 'ZA') return jsonResponse({ records: [{ ...convexRecord, id: 'za', country: 'ZA' }], nextCursor: '' });
+        // An out-of-region row the merge filters out is not truncation.
+        if (call.body?.country === 'BW') return jsonResponse({ records: [{ ...convexRecord, id: 'ke', country: 'KE' }], nextCursor: '' });
+        return jsonResponse({ records: [], nextCursor: '' });
+      },
+    });
+    // Distinct `from` per test: a failed read leaves an isolate-local backoff on its cache key.
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 11 }));
+    assert.deepEqual(res.records.map((r) => r.id), ['za']);
+    assert.equal(res.partial, false);
+    assert.equal(res.upstreamUnavailable, false);
+  });
+
+  it('is partial when the merge cuts eligible records or a country has more pages', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        const country = String(call.body?.country);
+        if (country === 'ZA') return jsonResponse({ records: [{ ...convexRecord, id: 'za', country, occurredAt: 2 }], nextCursor: '' });
+        if (country === 'NA') return jsonResponse({ records: [{ ...convexRecord, id: 'na', country, occurredAt: 1 }], nextCursor: '' });
+        return jsonResponse({ records: [], nextCursor: '' });
+      },
+    });
+    const cut = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 12, limit: 1 }));
+    assert.deepEqual(cut.records.map((r) => r.id), ['za']);
+    assert.equal(cut.partial, true, 'eligible record past the limit');
+
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => jsonResponse({ records: [], nextCursor: call.body?.country === 'BW' ? 'more' : '' }),
+    });
+    const more = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 13 }));
+    assert.equal(more.partial, true, 'a member country has more history');
+    assert.equal(more.nextCursor, '');
+  });
+
+  it('reports an outage, not a partial feed, when every country fails', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => new Response('boom', { status: 500 }) });
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 14 }));
+    assert.deepEqual(res.records, []);
+    assert.equal(res.partial, false);
+    assert.equal(res.upstreamUnavailable, true);
+  });
+
   it('rejects unknown, oversized, and conflicting region requests before contacting Convex', async () => {
     stubFetch({});
     await assert.rejects(getIntelTimeline(ctx, regionReq('atlantis')), validationFailure('region', /unknown region/i));
