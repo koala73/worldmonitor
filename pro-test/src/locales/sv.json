@@ -206,7 +206,7 @@
     "q6": "Varför behålla kärnplattformen gratis?",
     "a6": "För att offentlig åtkomst är viktig. Betalplaner finansierar djupare flöden för seriösa användare och organisationer.",
     "q7": "Kan jag fortfarande använda mina egna API-nycklar?",
-    "a7": "Ja. Egna nycklar fungerar alltid. Pro betyder bara att du inte behöver registrera dig för separata tjänster.",
+    "a7": "Ja. En självhostad kopia eller skrivbordsappen körs på dina egna nycklar utan någon plan från oss, inklusive din egen AI: OpenRouter, en lokal Ollama eller på en självhostad kopia valfri OpenAI-kompatibel slutpunkt som din OpenAI API. På worldmonitor.app betyder Pro att du inte behöver registrera dig för separata tjänster.",
     "q8": "Vad är MCP?",
     "a8": "MCP låter AI-agenter — Claude, GPT, anpassade LLM:er — använda World Monitor som ett verktyg, fråga registrerade tjänster. Ingår i Pro. Enterprise lägger till privata MCP-servrar och anpassade distributioner.",
     "q9": "Kan jag bygga egna paneler?",
@@ -218,7 +218,9 @@
     "q12": "Vad är uppdateringsfrekvensen?",
     "a12": "Pro uppdaterar marknadsnoteringar var 30:e sekund. Övriga data följer källans egen kadens. Free stannar på standardkällans kadens.",
     "q13": "Vart tar min data vägen?",
-    "a13": "Notifikationskanaler är AES-256-krypterade i vila. Digester lämnar aldrig vår pipeline oredigerade."
+    "a13": "Notifikationskanaler är AES-256-krypterade i vila. Digester lämnar aldrig vår pipeline oredigerade.",
+    "q14": "Jag betalar redan för ChatGPT eller Claude. Vad tillför Pro?",
+    "a14": "De data som din modell inte har. Pro ger dig liveflöden, spårning av fartyg och luftfartyg, marknads- och konfliktdata, korrelerade och poängsatta, plus varningar och sökbar historik. Anslut din egen ChatGPT eller Claude via MCP och den fungerar på denna data. Föredrar du att köra allt på dina egna nycklar? Självhost World Monitor kostnadsfritt."
   },
   "finalCta": {
     "title": "Hur kommer jag igång med Pro eller talar med försäljning?",
@@ -259,7 +261,8 @@
           "Global nyhetsflöde",
           "Jordbävnings- och vädervarningar",
           "Grundläggande kartvy",
-          "3 instrumentpanelsflikar"
+          "3 instrumentpanelsflikar",
+          "Open source: självhost kostnadsfritt med dina egna AI-nycklar"
         ],
         "cta": "Kom igång"
       },
@@ -272,7 +275,7 @@
           "Intel-minne — historisk sökning, tidslinjer och liknande händelser",
           "Data om fysisk metallskillnad, mineralkoncentration och statsskuld",
           "Schemalagd AI-sammanfattning och varningsregelmotor",
-          "MCP + SDK-åtkomst för Claude Desktop och andra AI-klienter (50 samtal/dag)",
+          "Live World Monitor-data i ChatGPT, Claude Desktop och andra AI-klienter (MCP, 50 anrop/dag)",
           "Anpassade widgetar och 10 instrumentpaneler (mot 3)",
           "Skrivbordsnyckel för skrivbordsappen (2 nycklar)"
         ],
@@ -338,7 +341,7 @@
           "Använd för klientarbete, interna verktyg & rapportering",
           "Dataexport — CSV, JSON & PDF-rapporter",
           "25 anpassade instrumentpaneler (mot 10)",
-          "MCP + SDK: 250 samtal/dag (mot 50)",
+          "Livedata i dina AI-klienter: 250 MCP-anrop/dag (jämfört med 50)",
           "Skrivbordsnyckel för skrivbordsappen (3 nycklar)",
           "Prioriterad support",
           "Utkast till reseriskbedömning i instrumentpanelen och via MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Avbryt när som helst. Avbryt innan ditt första år är slut så debiteras du inte igen.",
       "annualNoteShort": "{{perMonth}}/mån, faktureras årligen. Därefter {{listPrice}}/år.",
       "annualNoteShortYearlyOnly": "Därefter {{listPrice}}/år."
+    },
+    "selfHost": {
+      "title": "Kör det själv, gratis",
+      "body": "World Monitor är open source (AGPL-3.0). Självhost instrumentpanelen kostnadsfritt och anslut din egen AI: din OpenAI API, OpenRouter, en lokal Ollama eller valfri OpenAI-kompatibel slutpunkt. Inget konto och ingen plan krävs. Pro-funktioner från vår molntjänst kräver fortfarande en Pro-skrivbordsnyckel.",
+      "link": "Självhostingguide"
     }
   },
   "welcome": {

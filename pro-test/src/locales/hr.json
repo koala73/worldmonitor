@@ -206,7 +206,7 @@
     "q6": "Zašto temeljnu platformu zadržati besplatnom?",
     "a6": "Zato što je javni pristup važan. Plaćeni planovi financiraju dublje radne tokove za ozbiljne korisnike i organizacije.",
     "q7": "Mogu li i dalje koristiti vlastite API ključeve?",
-    "a7": "Da. Prinesi-svoje-ključeve uvijek funkcionira. Pro jednostavno znači da ne trebaš registrirati se za zasebne servise.",
+    "a7": "Da. Samohostana kopija ili desktop aplikacija radi sa vlastitim ključevima bez našeg plana, uključujući tvoju AI: OpenRouter, lokalnu Ollamu, ili na samohosting kopiji bilo koju OpenAI-kompatibilnu krajnju točku kao što je tvoj vlastiti OpenAI API. Na worldmonitor.app, Pro znači da se ne moraš registrirati za odvojene usluge.",
     "q8": "Što je MCP?",
     "a8": "MCP omogućava AI agentima — Claude, GPT, prilagođenim LLM — da koriste World Monitor kao alat, upitujući registrirane servise. Uključeno u Pro. Enterprise dodaje privatne MCP servere i prilagođene implementacije.",
     "q9": "Mogu li izgraditi vlastite panele?",
@@ -218,7 +218,9 @@
     "q12": "Koja je stopa osvježavanja?",
     "a12": "Pro osvježava tržišne cijene svakih 30 sekundi. Ostali podaci slijede ritam svog izvora. Free ostaje na standardnom ritmu izvora.",
     "q13": "Kamo idu moji podaci?",
-    "a13": "Kanali obavijesti šifrirani su AES-256 u mirovanju. Sažeci nikada ne napuštaju naš obradni tok bez uklanjanja osjetljivih podataka."
+    "a13": "Kanali obavijesti šifrirani su AES-256 u mirovanju. Sažeci nikada ne napuštaju naš obradni tok bez uklanjanja osjetljivih podataka.",
+    "q14": "Već plaćam ChatGPT ili Claude. Što Pro dodaje?",
+    "a14": "Podatke koje tvoj model nema. Pro ti daje feedove uživo, praćenje brodova i zrakoplova, podatke o tržištima i konfliktima, korelirane i ocijenjene, plus upozorenja i pretraživanu povijest. Poveži svoj ChatGPT ili Claude preko MCP-a i radi sa tim podacima. Radije bi sve pokretao na vlastitim ključevima? Samohostaj World Monitor besplatno."
   },
   "finalCta": {
     "title": "Kako mogu početi s Pro ili razgovarati sa prodajom?",
@@ -259,7 +261,8 @@
           "Globalni news feed",
           "Upozorenja o potresima i vremenu",
           "Osnovni prikaz karte",
-          "3 jezička za nadzornu ploču"
+          "3 jezička za nadzornu ploču",
+          "Open source: samohostaj besplatno sa vlastitim AI ključevima"
         ],
         "cta": "Započnite"
       },
@@ -272,7 +275,7 @@
           "Intel memorija — povijesna pretraga, vremenske linije i slični događaji",
           "Divergencija fizičkih metala, koncentracija minerala i podaci o suverenoj dugu",
           "Zakazani AI sažetak + sustav pravila za upozorenja",
-          "MCP + SDK pristup za Claude Desktop i druge AI klijente (50 poziva/dan)",
+          "Podaci World Monitora uživo unutar ChatGPT-a, Claude Desktopu i drugih AI klijenta (MCP, 50 poziva/dan)",
           "Prilagođeni widgeti i 10 nadzornih ploča (nasuprot 3)",
           "Ključ za desktop aplikaciju (2 ključa)"
         ],
@@ -338,7 +341,7 @@
           "Korištenje za rad s klijentima, interne alate i izvještaje",
           "Izvoz podataka — CSV, JSON i PDF izvještaji",
           "25 prilagođenih nadzornih ploča (nasuprot 10)",
-          "MCP + SDK: 250 poziva/dan (vs 50)",
+          "Podaci uživo u tvojim AI klijentima: 250 MCP poziva/dan (naspram 50)",
           "Ključ za desktop aplikaciju (3 ključa)",
           "Prioritetna podrška",
           "Nacrti procjene putnog rizika na nadzornoj ploči i preko MCP-a"
@@ -376,6 +379,11 @@
       "cancelNote": "Otkaži bilo kada. Ako otkažeš prije nego što se tvoja prva godina završi, neće te se više naplaćivati.",
       "annualNoteShort": "{{perMonth}}/mj, naplaćeno godišnje. Zatim {{listPrice}}/god.",
       "annualNoteShortYearlyOnly": "Zatim {{listPrice}}/god."
+    },
+    "selfHost": {
+      "title": "Pokreni sam, besplatno",
+      "body": "World Monitor je open source (AGPL-3.0). Samohostaj dashboard bez troškova i poveži svoju AI: tvoj OpenAI API, OpenRouter, lokalnu Ollamu ili bilo koju OpenAI-kompatibilnu krajnju točku. Nije potreban račun niti plan. Pro značajke iz naše cloud infrastrukture i dalje zahtijevaju Pro ključ za desktop.",
+      "link": "Vodič za samohosting"
     }
   },
   "welcome": {

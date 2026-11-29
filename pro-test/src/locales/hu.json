@@ -206,7 +206,7 @@
     "q6": "Miért marad ingyenes az alapplatform?",
     "a6": "Mert a nyilvános hozzáférés számít. A fizetős csomagok mélyebb munkafolyamatokat finanszíroznak komoly felhasználóknak és szervezeteknek.",
     "q7": "Továbbra is használhatom a saját API-kulcsaimat?",
-    "a7": "Igen. A saját kulcsok behozatala mindig működik. A Pro egyszerűen azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
+    "a7": "Igen. Egy önálló üzemeltetett másolat vagy az asztali alkalmazás saját kulcsodon fut terv nélkül tőlünk, beleértve saját AI-d: OpenRouter, helyi Ollama, önállóan üzemeltetett példányon pedig bármilyen OpenAI-kompatibilis végpont, például a saját OpenAI API-d. A worldmonitor.app-on a Pro azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
     "q8": "Mi az MCP?",
     "a8": "Az MCP lehetővé teszi a mesterséges intelligencia ügynököknek — Claude, GPT, egyéni LLM-ek — hogy a World Monitor-t eszközként használják, regisztrált szolgáltatások lekérdezésével. A Pro-ban szerepel. Az Enterprise magánMCP-szervereket és egyéni telepítéseket ad hozzá.",
     "q9": "Építhetek saját paneleket?",
@@ -218,7 +218,9 @@
     "q12": "Milyen gyakori a frissítés?",
     "a12": "A Pro 30 másodpercenként frissíti a piaci árakat. A többi adat a saját forrásának ütemét követi. A Free a standard forrásütemen marad.",
     "q13": "Hová kerülnek az adataim?",
-    "a13": "Az értesítési csatornák nyugalmi állapotban AES-256-tal titkosítottak. A digestek soha nem hagyják el a pipeline-unkat az érzékeny adatok kitakarása nélkül."
+    "a13": "Az értesítési csatornák nyugalmi állapotban AES-256-tal titkosítottak. A digestek soha nem hagyják el a pipeline-unkat az érzékeny adatok kitakarása nélkül.",
+    "q14": "Már fizetek a ChatGPT-ért vagy a Claude-ért. Mit ad hozzá a Pro?",
+    "a14": "Azt az adatot, amely az AI-modellnek nincs meg. A Pro élő feedeket, hajó- és repülőgép-követést, piaci és konfliktusadatokat nyújt, korrelálva és pontszámozva, valamint riasztásokat és kereshető előzményeket. Csatlakoztasd saját ChatGPT-d vagy Claude-d az MCP-n keresztül, és működik ezeken az adatokon. Inkább mindezt saját kulcsokkal futtatnád? Futtasd ingyen a World Monitor-t önálló üzemeltetéssel."
   },
   "finalCta": {
     "title": "Hogyan kezdhetek a Pro-val vagy beszélhetek az értékesítéssel?",
@@ -259,7 +261,8 @@
           "Globális hírfolyam",
           "Földrengés- és időjárási riasztások",
           "Alap térképnézet",
-          "3 irányítópult lap"
+          "3 irányítópult lap",
+          "Nyílt forráskódú: futtasd ingyen saját AI kulcsokkal"
         ],
         "cta": "Kezdés"
       },
@@ -272,7 +275,7 @@
           "Intel memória — historikus keresés, idősorok és hasonló események",
           "Fizikai fémek divergenciája, ásványi anyag koncentrációja és szuverén adósság adat",
           "Ütemezett AI kivonat + riasztási szabálymotor",
-          "MCP + SDK hozzáférés Claude Desktophoz és más AI kliensekhez (50 hívás/nap)",
+          "Élő World Monitor adatok ChatGPT-ben, Claude Desktop-ban és más AI kliensekben (MCP, 50 hívás/nap)",
           "Egyéni widgetek és 10 dashboard (vs 3)",
           "Asztali kulcs az asztali alkalmazáshoz (2 kulcs)"
         ],
@@ -338,7 +341,7 @@
           "Használat ügyfélmunkához, belső eszközökhöz és jelentésekhez",
           "Adatexportálás — CSV, JSON és PDF jelentések",
           "25 egyéni irányítópult (szemben 10-zel)",
-          "MCP + SDK: 250 hívás/nap (vs. 50)",
+          "Élő adatok az AI-klienseidben: 250 MCP hívás/nap (szemben az 50-zel)",
           "Asztali kulcs az asztali alkalmazáshoz (3 kulcs)",
           "Prioritásos támogatás",
           "Utazási kockázatértékelési vázlatok az irányítópulton és MCP-n keresztül"
@@ -376,6 +379,11 @@
       "cancelNote": "Bármikor lemondhatod. Ha az első év vége előtt lemondod, nem terhelünk meg újra.",
       "annualNoteShort": "{{perMonth}}/hó, éves számlázással. Utána {{listPrice}}/év.",
       "annualNoteShortYearlyOnly": "Utána {{listPrice}}/év."
+    },
+    "selfHost": {
+      "title": "Futtasd magad, ingyen",
+      "body": "A World Monitor nyílt forráskódú (AGPL-3.0). Önálló üzemeltetéssel ingyen futtathatod a dashboardot és csatlakoztathatsz saját AI-t: az OpenAI API-d, az OpenRouter, egy helyi Ollama vagy bármilyen OpenAI-kompatibilis végpont. Nincs szükség fiókra vagy tervre. A Pro funkciók a felhőből továbbra is Pro asztali kulcsot igényelnek.",
+      "link": "Önálló üzemeltetési útmutató"
     }
   },
   "welcome": {

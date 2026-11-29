@@ -29,7 +29,8 @@
           "Kituo cha habari cha ulimwengu",
           "Arifa za tetemeko na taharaka",
           "Mwonekano wa karata wa msingi",
-          "Vichupo 3 vya dashibodi"
+          "Vichupo 3 vya dashibodi",
+          "Chanzo huru: jengeza mwenyewe bila malipo kwa funguo zako za AI"
         ],
         "cta": "Anza"
       },
@@ -42,7 +43,7 @@
           "Akili ya juu — utafutaji wa kihistoria, mstari wa wakati & matukio yanayofanana",
           "Tofauti ya metali ya kimwili, mkusanyo wa madini & data ya deni la serikali",
           "Muhtasari wa AI uliopangiliwa + kinjini cha sheria ya neno la onyo",
-          "Upatikanaji wa MCP + SDK kwa Claude Desktop & wateja wengine wa AI (mahitaji 50 kwa siku)",
+          "Data ya World Monitor hai ndani ya ChatGPT, Claude Desktop na wateja wengine wa AI (MCP, maombi 50/siku)",
           "Vidget maalum & mdashboard 10 (dhidi ya 3)",
           "Funguo ya programu ya desktop (funguo 2)"
         ],
@@ -58,7 +59,7 @@
           "Tumia kwa ajili ya kazi ya mteja, zana za ndani & kukamatia",
           "Kupandisha data — CSV, JSON & ripoti za PDF",
           "Dashibodi 25 za kadhaa (vs 10)",
-          "MCP + SDK: mahitaji 250 kwa siku (vs 50)",
+          "Data hai katika wateja wako wa AI: maombi 250 ya MCP/siku (vs 50)",
           "Funguo ya programu ya desktop (funguo 3)",
           "Msaada wa kipaumbele",
           "Rasimu za tathmini ya hatari ya usafiri kwenye dashibodi na kupitia MCP"
@@ -138,6 +139,11 @@
       "cancelNote": "Ghairi wakati wowote. Ukighairi kabla mwaka wako wa kwanza kuisha, hutatozwa tena.",
       "annualNoteShort": "{{perMonth}}/mwezi, bilashaji kila mwaka. Kisha {{listPrice}}/mwaka.",
       "annualNoteShortYearlyOnly": "Kisha {{listPrice}}/mwaka."
+    },
+    "selfHost": {
+      "title": "Endesha mwenyewe, bila malipo",
+      "body": "World Monitor ni chanzo huru (AGPL-3.0). Jengeza dashboard mwenyewe bila gharama na unganisha AI yako mwenyewe: OpenAI API yako, OpenRouter, Ollama mahali au endpoint yoyote inayolingana na OpenAI. Hakuna akaunti na hakuna mpango unaohitajika. Vipengele vya Pro vinavyotolewa kutoka wingu letu bado vinahitaji ufunguo wa Pro wa desktop.",
+      "link": "Mwongozo wa jengeza mwenyewe"
     }
   },
   "meta": {
@@ -353,7 +359,7 @@
     "q6": "Kwa nini kuweka jukwaa la msingi libre?",
     "a6": "Kwa sababu ufikaji wa umma una umuhimu. Mipango ya kulipwa inakamatia mzigo wenye kina kwa watumiaji na shirikishi wenye nia.",
     "q7": "Je, niweza bado kutumia funguo zako za API?",
-    "a7": "Ndiyo. Kuleta-fungi-yako-mwenyewe-ufunguo inafanya kazi daima. Pro inamaanisha tu kwamba haina kumsimu kwa huduma tofauti.",
+    "a7": "Ndiyo. Nakala iliyojengezwa au programu ya desktop inaendesha kwa funguo zako mwenyewe bila mpango kutoka kwetu, ikiwa ni pamoja na AI yako: OpenRouter, Ollama mahali, au kwenye nakala iliyojengezwa endpoint yoyote inayolingana na OpenAI kama vile API yako ya OpenAI. Kwenye worldmonitor.app, Pro ina maana huhitaji kujiandikisha kwa huduma tofauti.",
     "q8": "MCP ni nini?",
     "a8": "MCP huruhusu maafikiano ya AI — Claude, GPT, LLM za kaada — kutumia World Monitor kama zana, na kuuliza huduma zilizosajiliwa. Imejumuishwa katika Pro. Enterprise inaongeza seva za MCP za kibinafsi na utengenezaji wa kaada.",
     "q9": "Je, niweza kujenga paneli zangu?",
@@ -365,7 +371,9 @@
     "q12": "Kasi ya kuonyesha upya ni nini?",
     "a12": "Pro husasisha nukuu za soko kila sekunde 30. Data nyingine hufuata mdundo wa chanzo chake. Free inabaki kwenye mdundo wa kawaida wa chanzo.",
     "q13": "Data yangu inaenda wapi?",
-    "a13": "Mitandao ya arifa inakamatia AES-256 iliyobanwa wakati wa kupumzika. Hazina hazijapita kwenye mzigo wetu bila kukataliwa."
+    "a13": "Mitandao ya arifa inakamatia AES-256 iliyobanwa wakati wa kupumzika. Hazina hazijapita kwenye mzigo wetu bila kukataliwa.",
+    "q14": "Nimelipa tayari kwa ChatGPT au Claude. Pro inaongeza nini?",
+    "a14": "Data ambayo muundo wako hauna. Pro inakupa mtiririko hai, kufuatilia meli na ndege, data ya soko na migogoro, iliyohusishwa na kupewa alama, pamoja na arifa na historia inayoweza kutafutwa. Unganisha ChatGPT au Claude yako mwenyewe kwa MCP na itafanya kazi kwa data hiyo. Unapendelea kuendesha kila kitu kwa funguo zako mwenyewe? Jengeza World Monitor bila malipo."
   },
   "finalCta": {
     "title": "Ninaanzia vipi na Pro au kuzungumza na mauzo?",

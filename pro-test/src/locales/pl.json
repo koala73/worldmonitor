@@ -206,7 +206,7 @@
     "q6": "Dlaczego rdzeń platformy jest bezpłatny?",
     "a6": "Ponieważ dostęp publiczny ma znaczenie. Plany płatne finansują głębsze przepływy dla poważnych użytkowników i organizacji.",
     "q7": "Czy nadal mogę używać własnych kluczy API?",
-    "a7": "Tak. Bring-your-own-keys zawsze działa. Pro oznacza po prostu, że nie musisz rejestrować się w osobnych usługach.",
+    "a7": "Tak. Kopia self-hostowana lub aplikacja desktopowa działa na twoich kluczach bez naszego planu, w tym twój AI: OpenRouter, lokalny Ollama, lub na self-hostowanej kopii dowolny punkt końcowy kompatybilny z OpenAI, taki jak twój własny API OpenAI. Na worldmonitor.app Pro oznacza, że nie musisz rejestrować się w osobnych serwisach.",
     "q8": "Czym jest MCP?",
     "a8": "MCP pozwala agentom AI — Claude, GPT, custom LLM — używać World Monitor jako narzędzia, zapytując zarejestrowane usługi. Zawarte w Pro. Enterprise dodaje prywatne serwery MCP i custom deployments.",
     "q9": "Czy mogę budować własne panele?",
@@ -218,7 +218,9 @@
     "q12": "Jakie jest tempo odświeżania?",
     "a12": "Pro odświeża notowania rynkowe co 30 sekund. Pozostałe dane podążają za kadencją swojego źródła. Free pozostaje przy standardowej kadencji źródła.",
     "q13": "Gdzie trafiają moje dane?",
-    "a13": "Kanały powiadomień są szyfrowane AES-256 w spoczynku. Digesty nigdy nie opuszczają naszego pipeline'u nieoczyszczone."
+    "a13": "Kanały powiadomień są szyfrowane AES-256 w spoczynku. Digesty nigdy nie opuszczają naszego pipeline'u nieoczyszczone.",
+    "q14": "Już płacę za ChatGPT lub Claude. Co dodaje Pro?",
+    "a14": "Dane, których model nie ma. Pro daje ci kanały na żywo, śledzenie statków i samolotów, dane rynkowe i konfliktu, skorelowane i ocenione, plus alerty i przeszukiwalną historię. Podłącz własny ChatGPT lub Claude przez MCP i działa na tych danych. Wolisz uruchamiać wszystko na swoich kluczach? Self-hostuj World Monitor bezpłatnie."
   },
   "finalCta": {
     "title": "Jak zacząć z Pro lub porozmawiać ze sprzedażą?",
@@ -259,7 +261,8 @@
           "Globalna tablica wiadomości",
           "Alerty trzęsień ziemi i pogodowe",
           "Widok mapy podstawowej",
-          "3 karty pulpitu"
+          "3 karty pulpitu",
+          "Otwarte źródła: self-hostuj bezpłatnie ze swoimi kluczami AI"
         ],
         "cta": "Zacznij"
       },
@@ -272,7 +275,7 @@
           "Pamięć wywiadu — przeszukiwanie historyczne, osie czasu i podobne wydarzenia",
           "Rozbieżność metali fizycznych, koncentracja minerałów i dane długu suwerennego",
           "Zaplanowany digest AI + silnik reguł alertów",
-          "Dostęp do MCP + SDK dla Claude Desktop i innych klientów AI (50 wywołań/dzień)",
+          "Dane World Monitor na żywo w ChatGPT, Claude Desktop i innych klientach AI (MCP, 50 wywołań/dzień)",
           "Niestandardowe widgety i 10 dashboardów (zamiast 3)",
           "Klucz desktopowy do aplikacji na pulpit (2 klucze)"
         ],
@@ -338,7 +341,7 @@
           "Używaj do pracy dla klientów, narzędzi wewnętrznych i raportów",
           "Eksport danych — raporty CSV, JSON i PDF",
           "25 niestandardowych pulpitów (zamiast 10)",
-          "MCP + SDK: 250 wywołań/dzień (vs 50)",
+          "Dane na żywo w klientach AI: 250 wywołań MCP/dzień (vs 50)",
           "Klucz desktopowy do aplikacji na pulpit (3 klucze)",
           "Priorytetowe wsparcie",
           "Wersje robocze oceny ryzyka podróży w pulpicie i przez MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Możesz anulować w dowolnym momencie. Anuluj przed upływem pierwszego roku, a nie obciążymy Cię ponownie.",
       "annualNoteShort": "{{perMonth}}/mies., rozliczanie roczne. Następnie {{listPrice}}/rok.",
       "annualNoteShortYearlyOnly": "Następnie {{listPrice}}/rok."
+    },
+    "selfHost": {
+      "title": "Uruchom samodzielnie, bezpłatnie",
+      "body": "World Monitor ma otwarte źródła (AGPL-3.0). Self-hostuj dashboard bez kosztów i połącz swój AI: twój klucz API OpenAI, OpenRouter, lokalny Ollama lub dowolny punkt końcowy kompatybilny z OpenAI. Nie jest wymagane konto ani plan. Funkcje Pro obsługiwane z naszej chmury wymagają klucza Pro dla aplikacji desktopowej.",
+      "link": "Przewodnik self-hostingu"
     }
   },
   "welcome": {

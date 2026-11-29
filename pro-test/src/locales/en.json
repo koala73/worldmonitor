@@ -18,6 +18,11 @@
     "axisCommercialNote": "work, clients & products",
     "promoCodeNote": "Have a promo code? Enter it during checkout.",
     "cancelAnytime": "Cancel anytime from your account. You keep access until the end of the period you paid for.",
+    "selfHost": {
+      "title": "Run it yourself, free",
+      "body": "World Monitor is open source (AGPL-3.0). Self-host the dashboard at no cost and connect your own AI: your OpenAI API, OpenRouter, a local Ollama or any OpenAI-compatible endpoint. No account and no plan needed. Pro features served from our cloud still need a Pro desktop key.",
+      "link": "Self-hosting guide"
+    },
     "cta": {
       "checkoutDefault": "Get Started",
       "learnMore": "Learn More"
@@ -30,7 +35,8 @@
           "Global news feed",
           "Earthquake & weather alerts",
           "Basic map view",
-          "3 dashboard tabs"
+          "3 dashboard tabs",
+          "Open source: self-host it free with your own AI keys"
         ],
         "cta": "Get Started"
       },
@@ -43,7 +49,7 @@
           "Intel memory — historical search, timelines & similar events",
           "Physical metals divergence, minerals concentration & sovereign debt data",
           "Scheduled AI digest + alert rules engine",
-          "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+          "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
           "Custom widgets & 10 dashboards (vs 3)",
           "Desktop key for the desktop app (2 keys)"
         ],
@@ -59,7 +65,7 @@
           "Use for client work, internal tools & reporting",
           "Data export — CSV, JSON & PDF reports",
           "25 custom dashboards (vs 10)",
-          "MCP + SDK: 250 calls/day (vs 50)",
+          "Live data in your AI clients: 250 MCP calls/day (vs 50)",
           "Desktop key for the desktop app (3 keys)",
           "Priority support",
           "Travel risk assessment drafts in the dashboard and over MCP"
@@ -353,7 +359,7 @@
     "q6": "Why keep the core platform free?",
     "a6": "Because public access matters. Paid plans fund deeper workflows for serious users and organizations.",
     "q7": "Can I still use my own API keys?",
-    "a7": "Yes. Bring-your-own-keys always works. Pro simply means you don't have to register for separate services.",
+    "a7": "Yes. A self-hosted copy or the desktop app runs on your own keys with no plan from us, including your own AI: OpenRouter, a local Ollama, or on a self-hosted copy any OpenAI-compatible endpoint such as your own OpenAI API. On worldmonitor.app, Pro means you don't have to register for separate services.",
     "q8": "What's MCP?",
     "a8": "MCP lets AI agents — Claude, GPT, custom LLMs — use World Monitor as a tool, querying registered services. Included in Pro. Enterprise adds private MCP servers and custom deployments.",
     "q9": "Can I build my own panels?",
@@ -365,7 +371,9 @@
     "q12": "What's the refresh rate?",
     "a12": "Pro refreshes market quotes every 30 seconds. Other datasets follow each source's own cadence. Free stays on the standard source cadence.",
     "q13": "Where does my data go?",
-    "a13": "Notification channels are AES-256 encrypted at rest. Digests never leave our pipeline unredacted."
+    "a13": "Notification channels are AES-256 encrypted at rest. Digests never leave our pipeline unredacted.",
+    "q14": "I already pay for ChatGPT or Claude. What does Pro add?",
+    "a14": "The data your model doesn't have. Pro gives you live feeds, vessel and aircraft tracking, markets and conflict data, correlated and scored, plus alerts and searchable history. Connect your own ChatGPT or Claude over MCP and it works on that data. Prefer to run everything on your own keys? Self-host World Monitor for free."
   },
   "finalCta": {
     "title": "How do I start with Pro or talk to sales?",

@@ -721,6 +721,29 @@ export function PricingSection({
           );
         })()}
 
+        {/* Self-host strip: the open-source, own-keys route is free and needs
+            no plan. Buyers who already pay for an LLM otherwise read the paid
+            tiers as the only way in and the MCP allowance as rationed model
+            access. */}
+        <div
+          data-pricing-self-host
+          className="mt-6 border border-dashed border-wm-border rounded-lg p-6 flex flex-col gap-3 md:flex-row md:items-center md:gap-8"
+        >
+          <div className="flex-1">
+            {/* role="heading", not an <h3>: every h3 in #pricing is a plan
+                title (e2e/pro-pricing-anchor.spec.ts), and this is not a plan,
+                but screen-reader heading navigation should still reach it. */}
+            <p role="heading" aria-level={3} className="font-display text-base font-bold text-wm-text mb-1">{t('pricing.selfHost.title')}</p>
+            <p className="text-sm text-wm-muted">{t('pricing.selfHost.body')}</p>
+          </div>
+          <a
+            href="/docs/self-hosting"
+            className="shrink-0 font-mono text-sm text-wm-green hover:underline"
+          >
+            {t('pricing.selfHost.link')} →
+          </a>
+        </div>
+
         {/* Discount code note */}
         <p className="text-center text-xs text-wm-muted font-mono mt-8">
           {t('pricing.promoCodeNote')}

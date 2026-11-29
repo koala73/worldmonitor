@@ -206,7 +206,7 @@
     "q6": "De ce menții platforma de bază gratuită?",
     "a6": "Pentru că accesul public contează. Planurile plătite finanțează fluxuri mai profunde pentru utilizatori serioși și organizații.",
     "q7": "Pot folosi în continuare propriile chei API?",
-    "a7": "Da. Cheile proprii funcționează mereu. Pro înseamnă pur și simplu că nu trebuie să te înregistrezi la serviciile separate.",
+    "a7": "Da. O copie auto-găzduită sau aplicația desktop se execută pe propriile tale chei fără plan de la noi, inclusiv IA proprie: OpenRouter, un Ollama local, sau pe o copie auto-găzduită orice punct final compatibil cu OpenAI, cum ar fi propriul tău API OpenAI. Pe worldmonitor.app, Pro înseamnă că nu trebuie să te înregistrezi pentru servicii separate.",
     "q8": "Ce este MCP?",
     "a8": "MCP permite agenților AI — Claude, GPT, LLM-uri personalizate — să folosească World Monitor ca instrument, interogând serviciile înregistrate. Inclus în Pro. Enterprise adaugă servere MCP private și implementări personalizate.",
     "q9": "Pot construi propriile panouri?",
@@ -218,7 +218,9 @@
     "q12": "Care este rata de refresh?",
     "a12": "Pro reîmprospătează cotațiile de piață la fiecare 30 de secunde. Celelalte date urmează cadența sursei lor. Free rămâne la cadența standard a sursei.",
     "q13": "Unde ajung datele mele?",
-    "a13": "Canalele de notificare sunt criptate AES-256 în repaus. Digesturile nu părăsesc niciodată pipeline-ul nostru neredactate."
+    "a13": "Canalele de notificare sunt criptate AES-256 în repaus. Digesturile nu părăsesc niciodată pipeline-ul nostru neredactate.",
+    "q14": "Plătesc deja pentru ChatGPT sau Claude. Ce adaugă Pro?",
+    "a14": "Datele pe care modelul tău nu le are. Pro îți oferă feed-uri live, monitorizare de nave și aeronave, date de piețe și conflicte, corelate și notate, plus alerte și istoric în care se poate căuta. Conectează propria ta ChatGPT sau Claude prin MCP și funcționează pe acele date. Preferi să rulezi totul pe propriile tale chei? Auto-găzduiești World Monitor gratuit."
   },
   "finalCta": {
     "title": "Cum încep cu Pro sau vorbesc cu echipa comercială?",
@@ -259,7 +261,8 @@
           "Flux de știri global",
           "Alerte pentru cutremure și vreme",
           "Vizualizare hartă de bază",
-          "3 file de tablou de bord"
+          "3 file de tablou de bord",
+          "Open source: auto-găzduiești gratuit cu propriile tale chei AI"
         ],
         "cta": "Începeți"
       },
@@ -272,7 +275,7 @@
           "Memorie Intel — căutare istorică, cronologii și evenimente similare",
           "Divergență metale fizice, concentrație minerale și date datorii suverane",
           "Digest AI programat + motor reguli de alertare",
-          "Acces MCP + SDK pentru Claude Desktop și alți clienți AI (50 apeluri/zi)",
+          "Date World Monitor live în ChatGPT, Claude Desktop și alți clienți AI (MCP, 50 apeluri/zi)",
           "Widgeturi personalizate și 10 dashboard-uri (vs 3)",
           "Cheie desktop pentru aplicația desktop (2 chei)"
         ],
@@ -338,7 +341,7 @@
           "Utilizați pentru lucrări cu clienți, instrumente interne și rapoarte",
           "Export de date — rapoarte CSV, JSON și PDF",
           "25 de tablouri de bord personalizate (vs 10)",
-          "MCP + SDK: 250 apeluri/zi (vs 50)",
+          "Date live în clienții tăi AI: 250 apeluri MCP/zi (vs 50)",
           "Cheie desktop pentru aplicația desktop (3 chei)",
           "Suport prioritar",
           "Schițe de evaluare a riscului de călătorie în tabloul de bord și prin MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Anulează oricând. Anulează înainte ca primul an să se încheie și nu vei mai fi taxat.",
       "annualNoteShort": "{{perMonth}}/lună, facturare anuală. Apoi {{listPrice}}/an.",
       "annualNoteShortYearlyOnly": "Apoi {{listPrice}}/an."
+    },
+    "selfHost": {
+      "title": "Rulează-l singur, gratuit",
+      "body": "World Monitor este open source (AGPL-3.0). Găzduiește dashboard-ul gratuit pe propriul server și conectează propria ta IA: API-ul tău OpenAI, OpenRouter, un Ollama local sau orice punct final compatibil cu OpenAI. Nu este nevoie de cont sau plan. Funcțiile Pro servite din cloud-ul nostru necesită încă o cheie Pro desktop.",
+      "link": "Ghid auto-găzduire"
     }
   },
   "welcome": {

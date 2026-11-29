@@ -206,7 +206,7 @@
     "q6": "Warum bleibt die Kernplattform kostenlos?",
     "a6": "Weil öffentlicher Zugang wichtig ist. Bezahlpläne finanzieren tiefere Workflows für ernsthafte Nutzer und Organisationen.",
     "q7": "Kann ich weiterhin meine eigenen API-Schlüssel nutzen?",
-    "a7": "Ja. Bring-Your-Own-Keys funktioniert immer. Pro bedeutet einfach, dass Sie sich nicht für separate Services registrieren müssen.",
+    "a7": "Ja. Eine selbst gehostete Kopie oder die Desktop-App läuft auf Ihren eigenen Schlüsseln ohne Plan von uns, einschließlich Ihrer eigenen AI: OpenRouter, ein lokales Ollama oder auf einer selbst gehosteten Kopie ein beliebiger OpenAI-kompatibler Endpunkt wie Ihre eigene OpenAI API. Auf worldmonitor.app bedeutet Pro, dass Sie sich nicht für separate Dienste registrieren müssen.",
     "q8": "Was ist MCP?",
     "a8": "MCP ermöglicht es KI-Agenten – Claude, GPT, benutzerdefinierten LLMs – World Monitor als Werkzeug zu nutzen und registrierte Services abzufragen. In Pro enthalten. Enterprise fügt private MCP-Server und benutzerdefinierte Deployments hinzu.",
     "q9": "Kann ich eigene Panels bauen?",
@@ -218,7 +218,9 @@
     "q12": "Wie hoch ist die Refresh-Rate?",
     "a12": "Pro aktualisiert Marktnotierungen alle 30 Sekunden. Andere Datensätze folgen der Kadenz ihrer Quelle. Free bleibt bei der Standard-Quellenkadenz.",
     "q13": "Wohin gehen meine Daten?",
-    "a13": "Benachrichtigungskanäle sind AES-256 verschlüsselt im Ruhezustand. Digests verlassen unsere Pipeline nie unredigiert."
+    "a13": "Benachrichtigungskanäle sind AES-256 verschlüsselt im Ruhezustand. Digests verlassen unsere Pipeline nie unredigiert.",
+    "q14": "Ich bezahle bereits für ChatGPT oder Claude. Was bietet Pro zusätzlich?",
+    "a14": "Die Daten, die Ihr Modell nicht hat. Pro bietet Ihnen Live-Feeds, Schiffs- und Flugzeugverfolgung, Markt- und Konfliktdaten, korreliert und bewertet, sowie Benachrichtigungen und durchsuchbaren Verlauf. Verbinden Sie Ihr eigenes ChatGPT oder Claude über MCP, und es funktioniert mit diesen Daten. Bevorzugen Sie, alles auf Ihren eigenen Schlüsseln zu betreiben? Hosten Sie World Monitor kostenlos selbst."
   },
   "finalCta": {
     "title": "Wie starte ich mit Pro oder spreche mit dem Vertrieb?",
@@ -259,7 +261,8 @@
           "Globaler News-Feed",
           "Erdbeben- & Wetteralertz",
           "Basis-Kartenansicht",
-          "3 Dashboard-Tabs"
+          "3 Dashboard-Tabs",
+          "Open Source: selbst kostenlos hosten mit Ihren eigenen AI-Schlüsseln"
         ],
         "cta": "Loslegen"
       },
@@ -272,7 +275,7 @@
           "Intelligence-Speicher — historische Suche, Zeitstränge und ähnliche Ereignisse",
           "Physische Metalle-Divergenz, Mineralien-Konzentration und Staatsverschuldungsdaten",
           "Geplante KI-Zusammenfassung + Warnregeln-Engine",
-          "MCP + SDK-Zugriff für Claude Desktop & andere KI-Clients (50 Aufrufe/Tag)",
+          "Live World Monitor-Daten in ChatGPT, Claude Desktop und anderen AI-Clients (MCP, 50 Aufrufe/Tag)",
           "Benutzerdefinierte Widgets und 10 Dashboards (vs. 3)",
           "Desktop-Schlüssel für die Desktop-App (2 Schlüssel)"
         ],
@@ -338,7 +341,7 @@
           "Nutzung für Kundenarbeiten, interne Tools & Reporting",
           "Datenexport — CSV-, JSON- & PDF-Berichte",
           "25 benutzerdefinierte Dashboards (vs 10)",
-          "MCP + SDK: 250 Aufrufe/Tag (statt 50)",
+          "Live-Daten in Ihren AI-Clients: 250 MCP-Aufrufe/Tag (statt 50)",
           "Desktop-Schlüssel für die Desktop-App (3 Schlüssel)",
           "Prioritäts-Support",
           "Entwürfe zur Reiserisikobewertung im Dashboard und über MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Jederzeit kündbar. Kündigen Sie vor Ablauf des ersten Jahres, wird Ihnen nichts mehr berechnet.",
       "annualNoteShort": "{{perMonth}}/Monat, jährliche Abrechnung. Dann {{listPrice}}/Jahr.",
       "annualNoteShortYearlyOnly": "Dann {{listPrice}}/Jahr."
+    },
+    "selfHost": {
+      "title": "Betreiben Sie es selbst, kostenlos",
+      "body": "World Monitor ist Open Source (AGPL-3.0). Hosten Sie das Dashboard kostenfrei selbst und verbinden Sie Ihre eigene AI: Ihre OpenAI API, OpenRouter, ein lokales Ollama oder einen beliebigen OpenAI-kompatiblen Endpunkt. Kein Konto und kein Plan erforderlich. Pro-Funktionen von unserer Cloud benötigen dennoch einen Pro Desktop-Schlüssel.",
+      "link": "Anleitung zum Self-Hosting"
     }
   },
   "welcome": {

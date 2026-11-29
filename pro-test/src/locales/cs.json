@@ -206,7 +206,7 @@
     "q6": "Proč udržovat jádro platformy zdarma?",
     "a6": "Protože veřejný přístup je důležitý. Placené plány financují hlubší workflow pro vážné uživatele a organizace.",
     "q7": "Mohu stále používat své vlastní API klíče?",
-    "a7": "Ano. Vlastní klíče vždy fungují. Pro jednoduše znamená, že se nemusíte registrovat pro samostatné služby.",
+    "a7": "Ano. Lokální kopie nebo desktopová aplikace běží na vašich vlastních klíčích bez našeho plánu, včetně vašeho AI: OpenRouter, lokální Ollama, nebo na lokální kopii jakýkoli kompatibilní endpoint, například vaše vlastní OpenAI API. Na worldmonitor.app Pro znamená, že si nemusíte registrovat u oddělených služeb.",
     "q8": "Co je MCP?",
     "a8": "MCP umožňuje AI agentům — Claude, GPT, vlastním LLM — používat World Monitor jako nástroj, dotazování registrovaných služeb. Zahrnuto v Pro. Enterprise přidává privátní MCP servery a vlastní nasazení.",
     "q9": "Mohu stavět vlastní panely?",
@@ -218,7 +218,9 @@
     "q12": "Jaká je frekvence obnovování?",
     "a12": "Pro obnovuje tržní kotace každých 30 sekund. Ostatní data se řídí kadencí svého zdroje. Free zůstává na standardní kadenci zdroje.",
     "q13": "Kam jdou má data?",
-    "a13": "Notifikační kanály jsou šifrovány AES-256 v klidu. Digesty nikdy neopouštějí naši pipeline bez redakce."
+    "a13": "Notifikační kanály jsou šifrovány AES-256 v klidu. Digesty nikdy neopouštějí naši pipeline bez redakce.",
+    "q14": "Již platím za ChatGPT nebo Claude. Co Pro přidává?",
+    "a14": "Data, která váš model nemá. Pro vám dává živé kanály, sledování lodí a letadel, údaje o trzích a konfliktech, korelované a skórované, plus upozornění a prohledávatelnou historii. Připojte svůj vlastní ChatGPT nebo Claude přes MCP a funguje s těmito daty. Raději provozujete vše na vlastních klíčích? Spusťte si World Monitor zdarma."
   },
   "finalCta": {
     "title": "Jak začít s Pro nebo mluvit se prodejním týmem?",
@@ -259,7 +261,8 @@
           "Globální zdroj zpráv",
           "Výstrahy zemětřesení a počasí",
           "Základní zobrazení mapy",
-          "3 karty dashboardu"
+          "3 karty dashboardu",
+          "Open source: spusťte si zdarma s vlastními klíči AI"
         ],
         "cta": "Začít"
       },
@@ -272,7 +275,7 @@
           "Historické vyhledávání v paměti, časové osy a podobné události",
           "Divergence fyzických kovů, koncentrace minerálů a data o státního dluhu",
           "Plánovaný AI přehled + stroj s pravidly upozornění",
-          "Přístup k MCP + SDK pro Claude Desktop a další AI klienty (50 volání/den)",
+          "Živá data World Monitor v ChatGPT, Claude Desktop a dalších AI klientech (MCP, 50 volání/den)",
           "Vlastní widgety a 10 dashboardů (vs 3)",
           "Klíč pro desktopovou aplikaci (2 klíče)"
         ],
@@ -338,7 +341,7 @@
           "Použití pro klientské projekty, interní nástroje a reportování",
           "Export dat — CSV, JSON a PDF reporty",
           "25 vlastních dashboardů (vs 10)",
-          "MCP + SDK: 250 volání/den (vs 50)",
+          "Živá data ve vašich AI klientech: 250 volání MCP/den (vs 50)",
           "Klíč pro desktopovou aplikaci (3 klíče)",
           "Prioritní podpora",
           "Koncepty hodnocení cestovního rizika v dashboardu a přes MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Zrušit můžete kdykoli. Pokud zrušíte před koncem prvního roku, nic dalšího vám neúčtujeme.",
       "annualNoteShort": "{{perMonth}}/měsíc, účtováno ročně. Poté {{listPrice}}/rok.",
       "annualNoteShortYearlyOnly": "Poté {{listPrice}}/rok."
+    },
+    "selfHost": {
+      "title": "Spusťte si to sami, zdarma",
+      "body": "World Monitor je open source (AGPL-3.0). Spusťte si dashboard sami bez poplatků a připojte svůj vlastní AI: vaše OpenAI API, OpenRouter, lokální Ollama nebo jakýkoli kompatibilní endpoint. Není potřeba účet ani plán. Pro funkce obsluhované z našeho cloudu stále vyžadují klíč Pro.",
+      "link": "Průvodce self-hostingem"
     }
   },
   "welcome": {
