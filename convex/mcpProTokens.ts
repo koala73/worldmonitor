@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 import { requireUserId, resolveUserId } from "./lib/auth";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { mcpGrantClientSource } from "../shared/agent-client-source";
 
 /**
@@ -56,7 +56,7 @@ export const issueProMcpToken = internalMutation({
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .first();
     const mergedFeatures = entitlement
-      ? mergeEntitlementFeatures(entitlement.planKey, entitlement.features)
+      ? rowFeatures(entitlement, Date.now())
       : null;
     const isPro = Boolean(
       entitlement

@@ -1024,6 +1024,12 @@ export default defineSchema({
     planKey: v.string(),
     features: entitlementFeaturesValidator,
     validUntil: v.number(),
+    // Other paid sources the user holds beside `planKey` (e.g. Pro Business
+    // next to an API plan), each with the end of the access it grants. The
+    // read path adds the features of those still live
+    // (convex/lib/entitlements.ts mergeEntitlementFeatures); `features` above
+    // stays the `planKey` plan's own.
+    addonPlans: v.optional(v.array(v.object({ planKey: v.string(), validUntil: v.number() }))),
     // Optional complimentary-entitlement floor. When set and in the future,
     // subscription.expired events skip the normal downgrade-to-free so
     // goodwill credits outlive Dodo subscription cancellations.

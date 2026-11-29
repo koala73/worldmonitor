@@ -18,7 +18,7 @@ import { APIConnectionTimeoutError, DodoPayments } from "dodopayments";
 import type { Subscription as DodoSubscription } from "dodopayments/resources/subscriptions";
 import type { Doc, Id } from "../_generated/dataModel";
 import { resolveUserId, requireUserId } from "../lib/auth";
-import { getFeaturesForPlan } from "../lib/entitlements";
+import { getFeaturesForPlan, mergeEntitlementFeatures } from "../lib/entitlements";
 import { ANON_ID_V4_REGEX, verifyAnonClaimToken } from "../lib/identitySigning";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { findEmailSuppression } from "../emailSuppressions";
@@ -1331,7 +1331,7 @@ export const getOnDemandRenewalFallbackState = internalQuery({
 
     // accessEndAt, not currentPeriodEnd: a failed renewal's unpaid month must
     // not come back through this fallback after its access grace.
-    const currentSubscription = subscriptions
+    const currentSubscriptions = subscriptions
       .filter((subscription) =>
         accessEndAt(subscription) >= args.now &&
         (
@@ -1345,7 +1345,12 @@ export const getOnDemandRenewalFallbackState = internalQuery({
           { planKey: b.planKey, validUntil: accessEndAt(b) },
           { planKey: a.planKey, validUntil: accessEndAt(a) },
         ),
-      )[0];
+      );
+    const currentSubscription = currentSubscriptions[0];
+    // The user gets what every current subscription includes, as on the
+    // materialized row (recomputeEntitlementFromAllSubs add-ons).
+    const currentAddonPlanKeys = [...new Set(currentSubscriptions.slice(1).map((s) => s.planKey))]
+      .filter((planKey) => planKey !== currentSubscription?.planKey);
 
     const recentCutoff = args.now - ON_DEMAND_RENEWAL_RECENT_WINDOW_MS;
     const strongestRecentlyStaleSubscription = subscriptions
@@ -1365,7 +1370,11 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       currentEntitlement: currentSubscription
         ? {
             planKey: currentSubscription.planKey,
-            features: getFeaturesForPlan(currentSubscription.planKey),
+            features: mergeEntitlementFeatures(
+              currentSubscription.planKey,
+              getFeaturesForPlan(currentSubscription.planKey),
+              currentAddonPlanKeys,
+            ),
             validUntil: accessEndAt(currentSubscription),
           }
         : null,
@@ -3168,8 +3177,11 @@ export const getActiveSubscription = internalQuery({
  * duplicate-subscription dialog and be routed to the billing portal (where
  * the #4634 Dodo collection upgrade lives) — NOT be sold a second
  * concurrent API subscription ($99.99 + $249.99 double-billing; PR #4946
- * review). Pro ↔ API cross-line purchases remain deliberately allowed —
- * they are complementary products.
+ * review). Pro ↔ API cross-line purchases remain deliberately allowed: the
+ * entitlement grants what both plans include (recomputeEntitlementFromAllSubs
+ * stores the second plan as an add-on), so a Pro Business holder who buys an
+ * API plan keeps the desktop keys, priority support and travel risk
+ * assessment beside the API (#11512).
  *
  * pro_business joins the `pro` family for the same reason: Pro Business is
  * a strictly-larger Pro, so holding both is always double-billing ($39.99 +
@@ -4159,8 +4171,11 @@ function selectProAnnualSwitchCandidate(
 /**
  * Individual Pro → API Starter. An account that already covers an API plan
  * (API Starter, API Business or Enterprise) has the API already, so it needs
- * to cancel Pro, not switch it. Pro Business is not a source, and an account
- * holding it alongside Pro is left alone. Otherwise the Pro Business rules
+ * to cancel Pro, not switch it. Pro Business is not a source: API Starter
+ * lacks its desktop keys, priority support and travel risk assessment, so a
+ * Pro Business holder buys the API as a second plan and keeps both plans'
+ * features (#11512). An account holding Pro Business alongside Pro is left
+ * alone. Otherwise the Pro Business rules
  * apply: only an ACTIVE, non-cancelling individual Pro qualifies.
  */
 function selectApiStarterSwitchCandidate(

@@ -12,7 +12,7 @@ import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { isAccountDeleting } from "../accountDeletion/guard";
 import { redactBillingPayload, tombstoneUserId } from "../accountDeletion/registry";
-import { getFeaturesForPlan } from "../lib/entitlements";
+import { type AddonPlan, getFeaturesForPlan, rowFeatures } from "../lib/entitlements";
 import { enterpriseMembershipCandidate } from "../lib/enterpriseAccounts";
 import {
   PLAN_PRECEDENCE,
@@ -440,6 +440,7 @@ export async function upsertEntitlements(
   planKey: string,
   validUntil: number,
   updatedAt: number,
+  addonPlans: ReadonlyArray<AddonPlan> = [],
 ): Promise<void> {
   if (await billingDeletionForUser(ctx, userId)) return;
   const existing = await ctx.db
@@ -448,6 +449,9 @@ export async function upsertEntitlements(
     .first();
 
   const features = getFeaturesForPlan(planKey);
+  // `undefined` removes the field on patch, so a recompute that finds no
+  // other source clears the add-ons a previous one stored.
+  const storedAddons = addonPlans.length > 0 ? [...addonPlans] : undefined;
 
   if (existing) {
     await ctx.db.patch(existing._id, {
@@ -455,6 +459,7 @@ export async function upsertEntitlements(
       features,
       validUntil,
       updatedAt,
+      addonPlans: storedAddons,
     });
   } else {
     // Re-check immediately before insert: Convex OCC serializes mutations, but two
@@ -467,7 +472,7 @@ export async function upsertEntitlements(
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .first();
     if (existingNow) {
-      await ctx.db.patch(existingNow._id, { planKey, features, validUntil, updatedAt });
+      await ctx.db.patch(existingNow._id, { planKey, features, validUntil, updatedAt, addonPlans: storedAddons });
     } else {
       await ctx.db.insert("entitlements", {
         userId,
@@ -475,6 +480,7 @@ export async function upsertEntitlements(
         features,
         validUntil,
         updatedAt,
+        ...(storedAddons ? { addonPlans: storedAddons } : {}),
       });
     }
   }
@@ -497,7 +503,14 @@ export async function upsertEntitlements(
     await ctx.scheduler.runAfter(
       0,
       internal.payments.cacheActions.syncEntitlementCache,
-      { userId, planKey, features, validUntil },
+      // The edge reads features from this cache entry, so it carries what
+      // the read path returns: the plan's features plus the live add-ons'.
+      {
+        userId,
+        planKey,
+        features: storedAddons ? rowFeatures({ planKey, features, addonPlans: storedAddons }, Date.now()) : features,
+        validUntil,
+      },
     );
     // #4770 review: a request that read Convex BEFORE this write can still be
     // in flight and will write its stale billing-denial marker to the same
@@ -811,7 +824,8 @@ export async function recomputeEntitlementFromAllSubs(
   }
 
   if (best) {
-    await upsertEntitlements(ctx, userId, best.planKey, best.currentPeriodEnd, observedAt);
+    const addonPlans = addonPlansBeside(best, eligible);
+    await upsertEntitlements(ctx, userId, best.planKey, best.currentPeriodEnd, observedAt, addonPlans);
     // The winner's paid-through date is the row's validUntil. When a paid,
     // granted, or comp source outlives it, nothing else is guaranteed to
     // recompute at that boundary: a cancelled or on_hold row gets no further
@@ -819,6 +833,11 @@ export async function recomputeEntitlementFromAllSubs(
     // subscription still covers. Re-read current records then; never replay
     // this snapshot. The `> at` guard keeps a stale winner from scheduling an
     // immediate rerun that would pick it again.
+    //
+    // An add-on that ends first needs no recheck: the read path drops it at
+    // its own `validUntil` (liveAddonPlanKeys), and an edge cache entry
+    // holding the combined features expires within its TTL, the bound
+    // upsertEntitlements already accepts.
     const nextExpiry = best.currentPeriodEnd;
     const outlived = nextExpiry > at
       && candidates.some((candidate) => candidate.currentPeriodEnd > nextExpiry);
@@ -831,6 +850,24 @@ export async function recomputeEntitlementFromAllSubs(
   // when validUntil is in the past.
   await upsertEntitlements(ctx, userId, "free", observedAt, observedAt);
   await syncCoverageRecheck(ctx, userId, null);
+}
+
+/**
+ * The other sources whose features the user also gets beside `best`: one
+ * entry per plan, keeping its longest access, from the same eligible set the
+ * winner came from (a stale-active row never contributes beside a live one).
+ * A plan the winner already is adds nothing and is left out.
+ */
+function addonPlansBeside(
+  best: { planKey: string; currentPeriodEnd: number },
+  eligible: ReadonlyArray<{ planKey: string; currentPeriodEnd: number }>,
+): AddonPlan[] {
+  const byPlan = new Map<string, number>();
+  for (const candidate of eligible) {
+    if (candidate === best || candidate.planKey === best.planKey) continue;
+    byPlan.set(candidate.planKey, Math.max(byPlan.get(candidate.planKey) ?? 0, candidate.currentPeriodEnd));
+  }
+  return [...byPlan].map(([planKey, validUntil]) => ({ planKey, validUntil }));
 }
 
 /**
@@ -866,6 +903,61 @@ async function syncCoverageRecheck(
     );
   if (nextId !== storedId) await ctx.db.patch(row._id, { coverageRecheckJobId: nextId });
 }
+
+/**
+ * One-off ops backfill for #11512: entitlement rows written before add-on
+ * plans existed carry only the winning plan, so a user who holds Pro Business
+ * beside an API plan keeps losing the Pro Business features until a webhook
+ * happens to recompute. Pages over live entitlement rows and recomputes each
+ * user whose subscriptions grant two or more distinct plans now.
+ *
+ * `dryRun` only counts. Counts carry no identities. Run page by page with
+ * `npx convex run payments/subscriptionHelpers:backfillAddonPlanEntitlements`
+ * passing `continueCursor` back until `isDone`.
+ */
+export const backfillAddonPlanEntitlements = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    numItems: v.optional(v.number()),
+    dryRun: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const numItems = Math.min(Math.max(Math.floor(args.numItems ?? 100), 1), 200);
+    const page = await ctx.db
+      .query("entitlements")
+      .withIndex("by_validUntil", (q) => q.gte("validUntil", now))
+      .paginate({ cursor: args.cursor ?? null, numItems });
+    let multiPlan = 0;
+    let proBusinessWithApi = 0;
+    let recomputed = 0;
+    for (const entitlement of page.page) {
+      const subs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", entitlement.userId))
+        .take(50);
+      const planKeys = new Set(subs.filter((sub) => hasAccessAt(sub, now)).map((sub) => sub.planKey));
+      if (planKeys.size < 2) continue;
+      multiPlan += 1;
+      const groups = [...planKeys].map((planKey) => PRODUCT_CATALOG[planKey]?.tierGroup ?? "");
+      if (groups.includes("pro_business") && groups.some((group) => group.startsWith("api_"))) {
+        proBusinessWithApi += 1;
+      }
+      if (!args.dryRun) {
+        await recomputeEntitlementFromAllSubs(ctx, entitlement.userId, now);
+        recomputed += 1;
+      }
+    }
+    return {
+      scanned: page.page.length,
+      multiPlan,
+      proBusinessWithApi,
+      recomputed,
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
 
 /**
  * Test/ops helper: recomputes a user's entitlement from subscriptions and
