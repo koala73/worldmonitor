@@ -25,8 +25,11 @@ import type { Clerk } from '@clerk/clerk-js';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
+  SIGN_IN_CODE_SUBTITLE,
   SIGN_UP_CODE_SUBTITLE,
+  installSignInSignUpEscape,
   installSignUpSignInEscape,
+  createSignInToSignUpSwitch,
   createSignUpToSignInSwitch,
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
@@ -355,6 +358,9 @@ export async function initClerk(): Promise<void> {
           signUp: {
             emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
           },
+          signIn: {
+            emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+          },
         },
         afterSignOutUrl: getAfterSignOutUrl(),
         ...clerkRuntimeLoadOptions(desktopRelay),
@@ -362,6 +368,7 @@ export async function initClerk(): Promise<void> {
       clerkInstance = clerk;
       installClerkVirtualLinkGuard(window);
       installSignUpEscapeToSignIn(clerk);
+      installSignInEscapeToSignUp(clerk);
       attachPendingSubscribers();
     } catch (e) {
       loadPromise = null; // allow retry on next call
@@ -653,7 +660,7 @@ export function isClerkSignInOpen(): boolean {
   // Between closing sign-up and opening sign-in no Clerk form is on screen,
   // but sign-in is on its way: dismissal watchers (MCP grant) must not read
   // that gap as a cancel.
-  if (signUpEscapeSwitch?.inFlight()) return true;
+  if (signUpEscapeSwitch?.inFlight() || signInEscapeSwitch?.inFlight()) return true;
   try {
     return Boolean(document.querySelector(
       '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]',
@@ -856,6 +863,32 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-in', 'sign-up-escape', err),
+      );
+    });
+  });
+}
+
+let signInEscapeSwitch: SignUpToSignInSwitch | null = null;
+
+/**
+ * Add "New here? Create an account" to Clerk's sign-in code card. Under strict
+ * enumeration protection a new email typed into sign-in reaches that card and
+ * never gets a code.
+ */
+function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const escapeSwitch = createSignInToSignUpSwitch(clerk);
+  signInEscapeSwitch = escapeSwitch;
+  installSignInSignUpEscape(document, () => {
+    if (escapeSwitch.inFlight()) return;
+    const emailAddress = clerk.client?.signIn?.identifier ?? null;
+    escapeSwitch.run(() => {
+      runClerkSurfaceOpen(
+        () => clerk.openSignUp({
+          appearance: getAppearance(),
+          ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+        }),
+        (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),
       );
     });
   });
