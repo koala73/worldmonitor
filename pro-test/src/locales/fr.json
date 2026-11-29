@@ -220,7 +220,7 @@
     "q13": "Où vont mes données ?",
     "a13": "Les canaux de notification sont chiffrés AES-256 au repos. Les digests ne quittent jamais notre pipeline non rédigés.",
     "q14": "Je paie déjà pour ChatGPT ou Claude. Qu'ajoute Pro ?",
-    "a14": "Les données que votre modèle n'a pas. Pro vous donne des flux en direct, le suivi des navires et aéronefs, les données de marchés et de conflits, corrélées et notées, plus les alertes et l'historique consultable. Connectez votre propre ChatGPT ou Claude via MCP et il fonctionne sur ces données. Préférez exécuter tout sur vos propres clés ? Auto-hébergez World Monitor gratuitement."
+    "a14": "Les données que votre modèle n'a pas. Pro vous donne des flux en direct, le suivi des navires et aéronefs, les données de marchés et de conflits, corrélées et notées, plus les alertes et l'historique consultable. Connectez votre propre ChatGPT ou Claude via MCP et il fonctionne sur ces données. Vous préférez tout exécuter sur vos propres clés ? Auto-hébergez World Monitor gratuitement."
   },
   "finalCta": {
     "title": "Comment démarrer avec Pro ou parler à notre équipe commerciale ?",

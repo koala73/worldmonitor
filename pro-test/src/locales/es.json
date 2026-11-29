@@ -220,7 +220,7 @@
     "q13": "¿A dónde van mis datos?",
     "a13": "Los canales de notificación están cifrados AES-256 en reposo. Los resúmenes nunca salen de nuestro pipeline sin redactar.",
     "q14": "Ya pago por ChatGPT o Claude. ¿Qué agrega Pro?",
-    "a14": "Los datos que tu modelo no tiene. Pro te da feeds en vivo, rastreo de buques y aeronaves, datos de mercados y conflictos, correlacionados y puntuados, además de alertas e historial busca ble. Conecta tu propio ChatGPT o Claude vía MCP y funciona con esos datos. ¿Prefieres ejecutar todo con tus propias claves? Auto-hospeda World Monitor gratis."
+    "a14": "Los datos que tu modelo no tiene. Pro te da feeds en vivo, rastreo de buques y aeronaves, datos de mercados y conflictos, correlacionados y puntuados, además de alertas e historial buscable. Conecta tu propio ChatGPT o Claude vía MCP y funciona con esos datos. ¿Prefieres ejecutar todo con tus propias claves? Auto-hospeda World Monitor gratis."
   },
   "finalCta": {
     "title": "¿Cómo empiezo con Pro o hablo con ventas?",

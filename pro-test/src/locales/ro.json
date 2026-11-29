@@ -220,7 +220,7 @@
     "q13": "Unde ajung datele mele?",
     "a13": "Canalele de notificare sunt criptate AES-256 în repaus. Digesturile nu părăsesc niciodată pipeline-ul nostru neredactate.",
     "q14": "Plătesc deja pentru ChatGPT sau Claude. Ce adaugă Pro?",
-    "a14": "Datele pe care modelul tău nu le are. Pro îți oferă feed-uri live, monitorizare de nave și aeronave, date de piețe și conflicte, corelate și notate, plus alerte și istoric de căutare. Conectează propria ta ChatGPT sau Claude peste MCP și funcționează pe acele date. Preferi să rulezi totul pe propriile tale chei? Auto-găzduiești World Monitor gratuit."
+    "a14": "Datele pe care modelul tău nu le are. Pro îți oferă feed-uri live, monitorizare de nave și aeronave, date de piețe și conflicte, corelate și notate, plus alerte și istoric în care se poate căuta. Conectează propria ta ChatGPT sau Claude prin MCP și funcționează pe acele date. Preferi să rulezi totul pe propriile tale chei? Auto-găzduiești World Monitor gratuit."
   },
   "finalCta": {
     "title": "Cum încep cu Pro sau vorbesc cu echipa comercială?",
@@ -382,7 +382,7 @@
     },
     "selfHost": {
       "title": "Rulează-l singur, gratuit",
-      "body": "World Monitor este open source (AGPL-3.0). Auto-găzduiești dashboard-ul gratuit și conectezi propria ta IA: API-ul tău OpenAI, OpenRouter, un Ollama local sau orice punct final compatibil cu OpenAI. Nu este nevoie de cont sau plan. Funcțiile Pro servite din cloud-ul nostru necesită încă o cheie Pro desktop.",
+      "body": "World Monitor este open source (AGPL-3.0). Găzduiește dashboard-ul gratuit pe propriul server și conectează propria ta IA: API-ul tău OpenAI, OpenRouter, un Ollama local sau orice punct final compatibil cu OpenAI. Nu este nevoie de cont sau plan. Funcțiile Pro servite din cloud-ul nostru necesită încă o cheie Pro desktop.",
       "link": "Ghid auto-găzduire"
     }
   },

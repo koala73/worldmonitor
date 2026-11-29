@@ -206,7 +206,7 @@
     "q6": "Miért marad ingyenes az alapplatform?",
     "a6": "Mert a nyilvános hozzáférés számít. A fizetős csomagok mélyebb munkafolyamatokat finanszíroznak komoly felhasználóknak és szervezeteknek.",
     "q7": "Továbbra is használhatom a saját API-kulcsaimat?",
-    "a7": "Igen. Egy önálló üzemeltetett másolat vagy az asztali alkalmazás saját kulcsodon fut terv nélkül tőlünk, beleértve saját AI-d: OpenRouter, helyi Ollama vagy önálló üzemeltetett OpenAI-kompatibilis végpont, például saját OpenAI API. A worldmonitor.app-on a Pro azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
+    "a7": "Igen. Egy önálló üzemeltetett másolat vagy az asztali alkalmazás saját kulcsodon fut terv nélkül tőlünk, beleértve saját AI-d: OpenRouter, helyi Ollama, önállóan üzemeltetett példányon pedig bármilyen OpenAI-kompatibilis végpont, például a saját OpenAI API-d. A worldmonitor.app-on a Pro azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
     "q8": "Mi az MCP?",
     "a8": "Az MCP lehetővé teszi a mesterséges intelligencia ügynököknek — Claude, GPT, egyéni LLM-ek — hogy a World Monitor-t eszközként használják, regisztrált szolgáltatások lekérdezésével. A Pro-ban szerepel. Az Enterprise magánMCP-szervereket és egyéni telepítéseket ad hozzá.",
     "q9": "Építhetek saját paneleket?",
@@ -341,7 +341,7 @@
           "Használat ügyfélmunkához, belső eszközökhöz és jelentésekhez",
           "Adatexportálás — CSV, JSON és PDF jelentések",
           "25 egyéni irányítópult (szemben 10-zel)",
-          "Élő adatok az AI klienseiben: 250 MCP hívás/nap (szemben az 50-zel)",
+          "Élő adatok az AI-klienseidben: 250 MCP hívás/nap (szemben az 50-zel)",
           "Asztali kulcs az asztali alkalmazáshoz (3 kulcs)",
           "Prioritásos támogatás",
           "Utazási kockázatértékelési vázlatok az irányítópulton és MCP-n keresztül"

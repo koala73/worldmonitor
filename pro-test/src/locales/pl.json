@@ -220,7 +220,7 @@
     "q13": "Gdzie trafiają moje dane?",
     "a13": "Kanały powiadomień są szyfrowane AES-256 w spoczynku. Digesty nigdy nie opuszczają naszego pipeline'u nieoczyszczone.",
     "q14": "Już płacę za ChatGPT lub Claude. Co dodaje Pro?",
-    "a14": "Dane, których model nie ma. Pro daje ci live feeds, śledzenie statków i samolotów, dane rynkowe i konfliktu, skorelowane i ocenione, plus alerty i przeszukiwalną historię. Podłącz własny ChatGPT lub Claude przez MCP i działa na tych danych. Wolisz uruchamiać wszystko na swoich kluczach? Self-hostuj World Monitor bezpłatnie."
+    "a14": "Dane, których model nie ma. Pro daje ci kanały na żywo, śledzenie statków i samolotów, dane rynkowe i konfliktu, skorelowane i ocenione, plus alerty i przeszukiwalną historię. Podłącz własny ChatGPT lub Claude przez MCP i działa na tych danych. Wolisz uruchamiać wszystko na swoich kluczach? Self-hostuj World Monitor bezpłatnie."
   },
   "finalCta": {
     "title": "Jak zacząć z Pro lub porozmawiać ze sprzedażą?",
@@ -275,7 +275,7 @@
           "Pamięć wywiadu — przeszukiwanie historyczne, osie czasu i podobne wydarzenia",
           "Rozbieżność metali fizycznych, koncentracja minerałów i dane długu suwerennego",
           "Zaplanowany digest AI + silnik reguł alertów",
-          "Live World Monitor data w ChatGPT, Claude Desktop i innych klientach AI (MCP, 50 wywołań/dzień)",
+          "Dane World Monitor na żywo w ChatGPT, Claude Desktop i innych klientach AI (MCP, 50 wywołań/dzień)",
           "Niestandardowe widgety i 10 dashboardów (zamiast 3)",
           "Klucz desktopowy do aplikacji na pulpit (2 klucze)"
         ],
@@ -341,7 +341,7 @@
           "Używaj do pracy dla klientów, narzędzi wewnętrznych i raportów",
           "Eksport danych — raporty CSV, JSON i PDF",
           "25 niestandardowych pulpitów (zamiast 10)",
-          "Live data w klientach AI: 250 wywołań MCP/dzień (vs 50)",
+          "Dane na żywo w klientach AI: 250 wywołań MCP/dzień (vs 50)",
           "Klucz desktopowy do aplikacji na pulpit (3 klucze)",
           "Priorytetowe wsparcie",
           "Wersje robocze oceny ryzyka podróży w pulpicie i przez MCP"

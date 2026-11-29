@@ -220,7 +220,7 @@
     "q13": "Vart tar min data vägen?",
     "a13": "Notifikationskanaler är AES-256-krypterade i vila. Digester lämnar aldrig vår pipeline oredigerade.",
     "q14": "Jag betalar redan för ChatGPT eller Claude. Vad tillför Pro?",
-    "a14": "De data som din modell inte har. Pro ger dig liveflöden, spårning av fartyg och luftfartyg, marknad- och konfliktdata, korrelerade och poängsatta, plus varningar och sökbar historik. Anslut din egen ChatGPT eller Claude via MCP och den fungerar på denna data. Föredrar du att köra allt på dina egna nycklar? Självhost World Monitor kostnadsfritt."
+    "a14": "De data som din modell inte har. Pro ger dig liveflöden, spårning av fartyg och luftfartyg, marknads- och konfliktdata, korrelerade och poängsatta, plus varningar och sökbar historik. Anslut din egen ChatGPT eller Claude via MCP och den fungerar på denna data. Föredrar du att köra allt på dina egna nycklar? Självhost World Monitor kostnadsfritt."
   },
   "finalCta": {
     "title": "Hur kommer jag igång med Pro eller talar med försäljning?",
