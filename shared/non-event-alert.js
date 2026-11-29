@@ -69,8 +69,11 @@ const HISTORICAL_CONTEXTUAL_RE = [
   /\b(?:marks?|marking|marked|commemorat(?:e|es|ed|ing)|observ(?:e|es|ed|ing)|reflect(?:s|ing)?\s+on)\s+(?:the\s+)?(?:\d+(?:st|nd|rd|th)\s+)?anniversary\b/i,
 ];
 
+// Present-tense / active-participle breaking verbs only — past-tense verbs
+// ("Remembering the victims killed in the 2005 London bombings") describe the
+// historical event itself and must not override retrospective framing.
 const LIVE_EVENT_CONTEXT_RE =
-  /\b(?:kill(?:s|ed|ing)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|hit(?:s|ting)?|struck|seiz(?:es?|ed|ing)|clos(?:es?|ed|ing)|shell(?:s|ed|ing)?|bombard(?:s|ed|ing|ment)?|pound(?:s|ed|ing)?|destroy(?:s|ed|ing)?|storm(?:s|ed|ing)?|invad(?:es?|ed|ing)|ceasefire|coup)\b/i;
+  /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading|ceasefire|coup)\b/i;
 
 function hasOpinionUrlSegment(link) {
   if (typeof link !== 'string' || link.length === 0) return false;

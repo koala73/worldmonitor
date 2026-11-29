@@ -24,6 +24,7 @@ const NON_EVENTS = [
   ['40th anniversary of the Chernobyl disaster', undefined],
   ['40th anniversary of the Chernobyl reactor explosion', undefined],
   ['Remembering the victims of the 2005 London bombings', undefined],
+  ['Remembering the victims killed in the 2005 London bombings', undefined],
   ['Special report: remembering the victims of the 2005 London bombings', undefined],
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],

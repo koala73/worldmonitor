@@ -24,6 +24,7 @@ const RUNNING_TOTALS = [
   'Iran launches 200 drones this week in an effort to strike bases',
   'Israeli shelling kills 200 in Gaza so far this month',
   'Russian bombardment kills 150 civilians this month',
+  '200 killed in Israeli bombardment this month',
 ];
 
 const NEW_EVENTS = [
@@ -39,6 +40,7 @@ const NEW_EVENTS = [
   'Israeli forces kill 17 in a single airstrike this week',
   'Russian forces kill 14 in an overnight missile strike this week',
   '17 killed in a single Israeli airstrike this month',
+  '17 killed in a single bombardment this month',
   "Death toll from Russian strike on apartment building in Kyiv region's Dymer rises to 11",
   'Death toll from Russian attack in Dymer rises to four – Zelensky',
   '16 killed, 10 injured in W. Kordofan shelter drone strike',
