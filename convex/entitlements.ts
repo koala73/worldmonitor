@@ -50,8 +50,6 @@ async function getEntitlementsHandler(
   // `mcpAccess` post-plan-2026-05-10-001 U10) inherit the catalog default
   // for the user's plan.
   // `planLimits` is nested, so the shared helper merges it independently.
-  // Add-on plans the user also holds (e.g. Pro Business beside an API plan)
-  // add their features while their own access lasts.
   const mergedFeatures = rowFeatures(entitlement, Date.now());
   return {
     planKey: entitlement.planKey,

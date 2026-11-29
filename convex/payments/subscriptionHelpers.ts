@@ -858,7 +858,7 @@ export async function recomputeEntitlementFromAllSubs(
  * winner came from (a stale-active row never contributes beside a live one).
  * A plan the winner already is adds nothing and is left out.
  */
-function addonPlansBeside(
+export function addonPlansBeside(
   best: { planKey: string; currentPeriodEnd: number },
   eligible: ReadonlyArray<{ planKey: string; currentPeriodEnd: number }>,
 ): AddonPlan[] {
@@ -923,7 +923,9 @@ export const backfillAddonPlanEntitlements = internalMutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    const numItems = Math.min(Math.max(Math.floor(args.numItems ?? 100), 1), 200);
+    // Each row can read up to 50 subscriptions here and again in the
+    // recompute, so a page stays far under the per-transaction read limit.
+    const numItems = Math.min(Math.max(Math.floor(args.numItems ?? 25), 1), 50);
     const page = await ctx.db
       .query("entitlements")
       .withIndex("by_validUntil", (q) => q.gte("validUntil", now))

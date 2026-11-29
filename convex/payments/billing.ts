@@ -27,6 +27,7 @@ import { proActivationStepIdValidator } from "../constants";
 import { EMAIL_AMBER, emailButton, emailCard, emailFrame, emailHeading, emailNote, emailParagraph, escapeEmailHtml } from "../../shared/email-frame";
 import {
   accessEndAt,
+  addonPlansBeside,
   billingDeletionForUser,
   failedRenewalAccessEndsAt,
   handleSubscriptionCancelled,
@@ -1347,10 +1348,10 @@ export const getOnDemandRenewalFallbackState = internalQuery({
         ),
       );
     const currentSubscription = currentSubscriptions[0];
-    // The user gets what every current subscription includes, as on the
-    // materialized row (recomputeEntitlementFromAllSubs add-ons).
-    const currentAddonPlanKeys = [...new Set(currentSubscriptions.slice(1).map((s) => s.planKey))]
-      .filter((planKey) => planKey !== currentSubscription?.planKey);
+    const coverage = currentSubscriptions.map((s) => ({ planKey: s.planKey, currentPeriodEnd: accessEndAt(s) }));
+    const currentAddonPlanKeys = coverage.length > 0
+      ? addonPlansBeside(coverage[0]!, coverage).map((addon) => addon.planKey)
+      : [];
 
     const recentCutoff = args.now - ON_DEMAND_RENEWAL_RECENT_WINDOW_MS;
     const strongestRecentlyStaleSubscription = subscriptions
