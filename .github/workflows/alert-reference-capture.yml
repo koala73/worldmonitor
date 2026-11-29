@@ -1,0 +1,49 @@
+name: Alert Reference Capture
+
+# Temporary, for #11492: records the breaking-wire and tier-1 feeds as
+# published, with what the digest's feed cache showed for each item at that
+# moment, so scripts/audit-alert-preclassifier-loss.mjs can count critical
+# stories the digest dropped before the relay's classifier. A feed's items
+# change through the day, so this has to run while the day runs.
+#
+# Runs on GitHub's runners, not in the notification relay, so its fetches add
+# no load to the delivery service and do not share the digest's egress.
+# Writes only shadow:alert-reference* keys, each with a 9-day TTL.
+#
+# Not triggered by pull_request: a PR could rewrite the feed catalog and make
+# the runner fetch arbitrary URLs (see feed-validation.yml). Scheduled runs are
+# often late or dropped; every run is logged, and the audit reports the gaps.
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alert-reference-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    # The job holds the production Redis token, so it runs only main's code:
+    # a manual dispatch from another branch is skipped.
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Record the reference feeds
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: node --import tsx scripts/record-alert-reference-feeds.mjs

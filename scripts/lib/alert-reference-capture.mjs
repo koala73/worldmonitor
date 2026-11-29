@@ -4,7 +4,8 @@
 // a story the digest dropped before the classifier still leaves a trace. Pure:
 // scripts/record-alert-reference-feeds.mjs does the fetches and Redis writes.
 import { createHash } from 'node:crypto';
-import { normalizeFeedDateZone } from '../shared/feed-date-zone.js';
+import { normalizeFeedDateZone } from '../../shared/feed-date-zone.js';
+import { extractTitleTag } from '../../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { stripAttributionSuffix } from '../shared/story-identity.js';
 import { BREAKING_WIRES } from './alert-miss-audit.mjs';
 
@@ -20,7 +21,7 @@ const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Google News searches cover a 1-day or longer window, so one fetch an hour
-// loses nothing, and fewer requests keep Railway's egress under Google's
+// loses nothing, and fewer requests keep the runner's egress under Google's
 // throttle. A 429 or 503 holds them off for the next hour.
 export const REFERENCE_GOOGLE_KEY = 'shadow:alert-reference-google:v1';
 export const GOOGLE_INTERVAL_S = 55 * 60;
@@ -99,12 +100,10 @@ function blocks(xml, tag) {
   return out;
 }
 
-// Like the digest's extractTitleTag: CDATA or text, entities decoded either way.
-function tagText(block, tag) {
-  const escaped = tag.replace(/[.:]/g, '\\$&');
-  const match = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>\\s*(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))\\s*</${escaped}>`, 'i'));
-  return match ? decodeXmlEntities((match[1] ?? match[2] ?? '').trim()) : '';
-}
+// The digest's own tag reader: CDATA or text, entities decoded either way. Its
+// linear scanners replaced a tag regex that backtracks quadratically on
+// unterminated markup in a publisher-controlled body.
+const tagText = (block, tag) => extractTitleTag(block, tag);
 
 // RSS <source> names the origin publisher (Google News searches); the
 // digest's title gates strip it from the headline, as feedItemOriginPublisher does.

@@ -36,8 +36,6 @@ const MIRRORED_FILES = [
   // (both homes), so a drift in the JSON mirror silently changes classification.
   'stablecoins.json',
   'story-identity.js',
-  // #11492: the alert reference recorder reads feed dates as the digest does.
-  'feed-date-zone.js',
   'un-to-iso2.json',
   'world-bank-rpc-cache.js',
   // #8867: the market-alert detector graph that seed-market-alert-ledger.mjs

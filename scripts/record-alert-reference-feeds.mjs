@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * Records the breaking-wire and tier-1 feeds as published, for the
- * pre-classifier loss audit (#11492). Writes Redis; the relay runs it every
- * 20 minutes.
+ * pre-classifier loss audit (#11492). Writes Redis;
+ * .github/workflows/alert-reference-capture.yml runs it every 20 minutes, on
+ * GitHub's runners rather than in a production service.
  *
- *   node scripts/record-alert-reference-feeds.mjs
- *   node scripts/record-alert-reference-feeds.mjs --store /tmp/reference.json   # records and runs in a local file
+ *   node --import tsx scripts/record-alert-reference-feeds.mjs
+ *   node --import tsx scripts/record-alert-reference-feeds.mjs --store /tmp/reference.json   # records and runs in a local file
  *
  * Fetches every native reference feed each run and the Google News searches
  * at most once every 55 minutes (an hour after a 429 or 503), keeps the items
@@ -46,7 +47,7 @@ const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmon
 const GOOGLE_HELD_OFF = 'google backoff';
 const FETCH_TIMEOUT_MS = 10_000;
 // The largest reference feed is a ~1 MB Google search; the cap only stops a
-// misbehaving origin from filling the relay container's memory.
+// misbehaving origin from filling the runner's memory.
 export const MAX_FEED_BYTES = 5 * 1024 * 1024;
 const TOO_LARGE = 'response too large';
 

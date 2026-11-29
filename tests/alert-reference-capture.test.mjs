@@ -72,6 +72,15 @@ describe('parseFeedItems', () => {
     ]);
   });
 
+  it('reads hostile unterminated title markup in linear time', () => {
+    // A run of unterminated openers made the old tag regex backtrack quadratically.
+    const xml = `<rss><channel><item><title>Real headline</title><link>https://example.com/a</link></item><item>${'<title '.repeat(200_000)}</item></channel></rss>`;
+    const started = performance.now();
+    const items = parseFeedItems(xml, NOW);
+    assert.ok(performance.now() - started < 2000, `took ${Math.round(performance.now() - started)} ms`);
+    assert.deepEqual(items.map((i) => i.title), ['Real headline']);
+  });
+
   it('reads news sitemaps', () => {
     const xml = `<urlset><url><loc>https://s/1</loc><news:news><news:publication_date>2026-11-28T07:00:00Z</news:publication_date><news:title>Sitemap story</news:title></news:news></url></urlset>`;
     assert.deepEqual(parseFeedItems(xml, NOW), [{ title: 'Sitemap story', link: 'https://s/1', originPublisher: '', publishedAt: at('07:00'), rank: 0 }]);

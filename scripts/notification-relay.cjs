@@ -2747,30 +2747,10 @@ function runMissAudit() {
   });
 }
 
-// #11492: capture the breaking-wire and tier-1 feeds as published, so the
-// pre-classifier loss audit can find stories the digest dropped. A feed's items
-// change through the day, so this has to run while the day runs.
-const REFERENCE_CAPTURE_INTERVAL_MS = 20 * 60_000;
-let referenceCaptureRunning = false;
-function runReferenceCapture() {
-  if (referenceCaptureRunning) {
-    console.warn('[relay][reference-capture] previous run still in progress; skipping this tick');
-    return;
-  }
-  referenceCaptureRunning = true;
-  execFile(process.execPath, [path.join(__dirname, 'record-alert-reference-feeds.mjs')], { timeout: 10 * 60_000 }, (err, stdout) => {
-    referenceCaptureRunning = false;
-    for (const line of String(stdout).split('\n')) if (line.trim()) console.log(`[relay][reference-capture] ${line}`);
-    if (err) console.warn(`[relay][reference-capture] failed: ${err.message}`);
-  });
-}
-
 if (require.main === module) {
   // Also once shortly after boot, so redeploys cannot keep pushing the run out.
   setTimeout(runMissAudit, 10 * 60_000).unref();
   setInterval(runMissAudit, MISS_AUDIT_INTERVAL_MS);
-  setTimeout(runReferenceCapture, 2 * 60_000).unref();
-  setInterval(runReferenceCapture, REFERENCE_CAPTURE_INTERVAL_MS);
   process.on('SIGTERM', async () => {
     console.log('[relay] SIGTERM received — shutting down');
     shuttingDown = true;
