@@ -122,6 +122,12 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The publisher supplies the direct news feed and the articles indexed by its existing Google News search.',
     reviewReference: 'Issue #10937',
   }),
+  'the-daily-star': Object.freeze({
+    provider: 'The Daily Star',
+    memberHosts: Object.freeze(['thedailystar.net', 'www.thedailystar.net']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'Issue #10937',
+  }),
   'world-bank-open-data': Object.freeze({
     provider: 'World Bank Open Data',
     memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
@@ -499,7 +505,7 @@ const PROVIDER_OVERRIDES = {
   'www.interfax.ru': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
   'www.bbc.com': { provider: 'BBC', identityGroup: 'bbc' },
   'interfax.com': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
-  'prnewswire.com': licensedPublisherFeed('PR Newswire'),
+  'www.prnewswire.com': licensedPublisherFeed('PR Newswire'),
   'coinbase.com': licensedPublisherFeed('Coinbase'),
   'binance.com': licensedPublisherFeed('Binance'),
   'jin10.com': licensedPublisherFeed('Jin10'),
@@ -516,10 +522,10 @@ const PROVIDER_OVERRIDES = {
   'pajhwok.com': publisherMetadataFeed('Pajhwok Afghan News'),
   'www.naharnet.com': publisherMetadataFeed('Naharnet Lebanon'),
   'lorientlejour.com': publisherMetadataFeed("L'Orient Today"),
-  'annahar.com': publisherMetadataFeed('Annahar'),
+  'www.annahar.com': publisherMetadataFeed('Annahar'),
   'pap.pl': publisherMetadataFeed('PAP'),
   'wyborcza.pl': publisherMetadataFeed('Gazeta Wyborcza'),
-  'polityka.pl': publisherMetadataFeed('Polityka'),
+  'www.polityka.pl': publisherMetadataFeed('Polityka'),
   'wiadomosci.onet.pl': publisherMetadataFeed('Onet'),
   'oko.press': publisherMetadataFeed('OKO.press'),
   'tvp.info': publisherMetadataFeed('TVP Info'),
@@ -534,8 +540,9 @@ const PROVIDER_OVERRIDES = {
   'libyaherald.com': publisherMetadataFeed('Libya Herald'),
   'www.egyptindependent.com': publisherMetadataFeed('Egypt Independent'),
   'madamasr.com': publisherMetadataFeed('Mada Masr'),
-  'thedailystar.net': publisherMetadataFeed('The Daily Star'),
-  'dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
+  'thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  'www.thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  'www.dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
   // Major publishers after the 2026-10-16 Google News World audit; Google News site: feeds.
   'cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
   'www.cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
@@ -555,7 +562,7 @@ const PROVIDER_OVERRIDES = {
   'english.nv.ua': publisherMetadataFeed('The New Voice of Ukraine'),
   'timesofisrael.com': publisherMetadataFeed('Times of Israel'),
   'middleeasteye.net': publisherMetadataFeed('Middle East Eye'),
-  'japantimes.co.jp': publisherMetadataFeed('Japan Times'),
+  'www.japantimes.co.jp': publisherMetadataFeed('Japan Times'),
   'nation.africa': publisherMetadataFeed('Daily Nation'),
   'theguardianpostcameroon.com': publisherMetadataFeed('The Guardian Post'),
   'tchadinfos.com': publisherMetadataFeed('Tchadinfos'),
@@ -1265,8 +1272,11 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
+  // 2026-11-29: migrate Batch 1 publishers (PR Newswire, Annahar, Polityka,
+  // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
+  // to direct publisher RSS feeds and news sitemaps.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: '24fc088cb3e432fbf4036441830a14fee2e1fbe5d9d0a170dd1693ee1a10911f',
+  sha256: '2c79179ada5e7a994d0448d7dec3cdb897e199de144bd605ea41d83f2824b8fe',
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
   // one Brazil food-price publisher; its licence stays under terms review.
   // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price

@@ -39,7 +39,7 @@ const EXPECTED: Record<string, { category: string; url: string }> = {
   'Sky News': { category: 'europe', url: 'https://feeds.skynews.com/feeds/rss/home.xml' },
   'Times of Israel': { category: 'middleeast', url: gn('site:timesofisrael.com when:1d') },
   'Middle East Eye': { category: 'middleeast', url: gn('site:middleeasteye.net when:1d') },
-  'Japan Times': { category: 'asia', url: gn('site:japantimes.co.jp when:1d') },
+  'Japan Times': { category: 'asia', url: 'https://www.japantimes.co.jp/feed/' },
 };
 const NAMES = Object.keys(EXPECTED);
 // Appended after this pack by the 2026-10-17 audit (tests/deeper-feed-pool.test.mts).
