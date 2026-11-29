@@ -273,7 +273,9 @@ function assertPulseCountryRecords(countries) {
 // pizzaIndex needs a current or carried reading (#10925). Either snapshot may
 // lack one, so the fixture cannot track the rolling capture's choice (#11151);
 // whichever side carries one must carry it well-formed.
-const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex']);
+// Optional because captures before them lack the key, and the freeze writes
+// pizzaIndex only when it has a reading.
+const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex', 'militaryAir']);
 
 function assertPulseFixtureShape(fixture, live) {
   const requiredKeys = (snapshot) => Object.keys(snapshot).filter((key) => !OPTIONAL_LIVE_PULSE_KEYS.has(key)).sort();
@@ -285,6 +287,16 @@ function assertPulseFixtureShape(fixture, live) {
     }, 'pizzaIndex');
     for (const [index, venue] of snapshot.pizzaIndex.venues.entries()) {
       assertPulseRecordFields(venue, { name: 'string', status: 'string' }, `pizzaIndex.venues[${index}]`);
+    }
+  }
+  for (const snapshot of [fixture, live]) {
+    if (!Object.hasOwn(snapshot, 'militaryAir')) continue;
+    assertPulseRecordFields(snapshot.militaryAir, {
+      attemptedAt: 'string', capturedAt: 'string|null', coverage: 'string|null', total: 'integer|null',
+      byType: 'object|null', theaters: 'array|null', failureCode: 'string', retained: 'boolean',
+    }, 'militaryAir');
+    for (const [index, theater] of (snapshot.militaryAir.theaters ?? []).entries()) {
+      assertPulseRecordFields(theater, { id: 'string', name: 'string', total: 'integer' }, `militaryAir.theaters[${index}]`);
     }
   }
   assert.equal(fixture.schemaVersion, live.schemaVersion);
