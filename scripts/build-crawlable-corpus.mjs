@@ -5419,7 +5419,7 @@ ${reading.theaters.map((theater) => `            <tr data-military-theater><td>$
       <ul data-military-flights-where>
         <li><a href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
         <li><a href="/tools/airspace-disruption-checker/">Check one country</a>: military flights returned for a country's airspace, beside monitored airport disruption.</li>
-        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool <code>get_global_air_activity</code> returns the worldwide count by aircraft type and region.</li>
+        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool <code>get_global_air_activity</code> returns the latest count by aircraft type and region, with a <code>coverage</code> field that says whether it covers the whole world.</li>
       </ul>
 ${dated}
 ${tables}

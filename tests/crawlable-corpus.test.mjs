@@ -1386,7 +1386,11 @@ function assertMilitaryFlightsAnswer(outDir, snapshot) {
   assert.deepEqual([...new Set(shownTimes)].sort(), [lastmod, reading.capturedAt].sort());
   assert.equal([...page.matchAll(/<tr data-military-type>/g)].length, Object.keys(reading.byType).length);
   assert.equal([...page.matchAll(/<tr data-military-theater>/g)].length, reading.theaters.length);
-  assert.match(page, /Regions overlap/, 'the page says theater rows do not add up to the total');
+  if (reading.theaters.length > 0) {
+    assert.match(page, /Regions overlap/, 'the page says theater rows do not add up to the total');
+  } else {
+    assert.doesNotMatch(page, /data-military-theaters/, 'no region rows means no region table');
+  }
   return 'stated';
 }
 
@@ -6435,6 +6439,10 @@ describe('live-pulse snapshot injection (#7533)', () => {
       const carried = { ...militaryAir, capturedAt: instant(-7 * 86_400_000), retained: true, failureCode: 'not-global' };
       assert.equal(assertMilitaryFlightsAnswer(outDir, await build(carried)), 'stated');
       assert.match(read(outDir, 'tools/live-military-flights/index.html'), /carried forward/);
+
+      // Every aircraft can sit outside the posture regions, and the tool omits
+      // regions with none, so a worldwide reading can carry no region rows.
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build({ ...militaryAir, theaters: [] })), 'stated');
 
       const old = { ...carried, capturedAt: instant(-14 * 86_400_000 - 1) };
       assert.equal(assertMilitaryFlightsAnswer(outDir, await build(old)), 'withheld');
