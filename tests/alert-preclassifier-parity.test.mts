@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
-import { DIGEST_COUNTRY_ROWS_END, DIGEST_ITEMS_PER_FEED, normalizeTitle, sha256Hex } from '../scripts/lib/alert-reference-capture.mjs';
+import { DIGEST_COUNTRY_ROWS_END, DIGEST_ITEMS_PER_FEED, normalizeTitle, parseFeedItems, sha256Hex } from '../scripts/lib/alert-reference-capture.mjs';
 import { sha256Hex as serverSha256Hex } from '../server/_shared/hash';
 import { withoutDigestDroppedPages } from '../scripts/lib/alert-preclassifier-loss.mjs';
 
@@ -61,5 +61,41 @@ describe('pages the digest drops before any cap are not counted as lost', () => 
     const { records, excluded } = withoutDigestDroppedPages([...pages, ...articles], gates);
     assert.deepEqual(excluded.map((r) => r.title), pages.map((r) => r.title));
     assert.deepEqual(records.map((r) => r.title), articles.map((r) => r.title));
+  });
+});
+
+// The recorder decides which day a copy belongs to and whether the digest had
+// parsed it yet from its publication time, so it must read every feed date
+// the way the digest's parseRssXml does.
+describe('feed date parity with list-feed-digest', () => {
+  const FEED = { url: 'https://example.com/rss', name: 'Example', lang: 'en' };
+  const rss = (tag: string, raw: string) => `<?xml version="1.0"?><rss version="2.0"><channel><item><title>Headline</title><link>https://example.com/a</link><${tag}>${raw}</${tag}></item></channel></rss>`;
+  const atom = (tag: string, raw: string) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Headline</title><link href="https://example.com/a"/><${tag}>${raw}</${tag}></entry></feed>`;
+  const cases: Array<[string, string, string]> = [
+    ['Bild', 'pubDate', 'Wed, 28 Oct 2026 10:29:20 CET'],
+    ['Folha de S.Paulo', 'pubDate', '28 Oct 2026 06:00:00 -0300'],
+    ['Die Zeit', 'pubDate', 'Wed, 28 Oct 2026 09:30:06 -0000'],
+    ['Tuoi Tre News', 'pubDate', 'Wed, 28 Oct 2026 16:25:00 GMT+7'],
+    ['El Tiempo', 'pubDate', 'Wed, 28 Oct 2026 04:17:02 -0500'],
+    ['RAND', 'pubDate', '2026-10-27T19:07:07Z'],
+    ['Google News', 'pubDate', 'Wed, 28 Oct 2026 08:47:25 GMT'],
+    ['IAEA', 'pubDate', '\n26-10-28  14:21\n'],
+    ['CrisisWatch', 'pubDate', 'Friday, October 23, 2026 - 18:13'],
+    ['AEDT', 'pubDate', 'Wed, 28 Oct 2026 20:29:20 AEDT'],
+    ['JST', 'pubDate', 'Wed, 28 Oct 2026 18:29:20 JST'],
+    ['MSK', 'pubDate', 'Wed, 28 Oct 2026 12:29:20 MSK'],
+    ['ambiguous IST', 'pubDate', 'Wed, 28 Oct 2026 12:29:20 IST'],
+    ['dc:date', 'dc:date', '2026-10-28T09:00:00Z'],
+  ];
+  for (const [name, tag, raw] of cases) {
+    it(`reads ${name} (${JSON.stringify(raw)}) to the digest's instant`, () => {
+      const xml = rss(tag, raw);
+      const digestItem = __testing__.parseRssXml(xml, FEED as never, 'full')?.items[0];
+      assert.equal(parseFeedItems(xml)[0]?.publishedAt, digestItem?.publishedAt ?? null);
+    });
+  }
+  it('reads an Atom entry date to the digest\'s instant', () => {
+    const xml = atom('updated', 'Wed, 28 Oct 2026 10:29:20 CEST');
+    assert.equal(parseFeedItems(xml)[0]?.publishedAt, __testing__.parseRssXml(xml, FEED as never, 'full')?.items[0]?.publishedAt);
   });
 });

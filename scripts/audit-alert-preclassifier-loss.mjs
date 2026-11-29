@@ -7,7 +7,7 @@
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --store /tmp/reference.json
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --no-llm   # keyword floor only
- *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-29 --unsettled   # early check before the 12 h settle
+ *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-29 --unsettled   # early check before the 36 h settle
  *
  * Reads the day's reference records (scripts/record-alert-reference-feeds.mjs),
  * then everything the pipeline saw: story:track:v1 and story:alias:v1 for each
@@ -22,8 +22,9 @@
  * gate that dropped it, capture gaps, and per feed a lower bound on the cap
  * that would have kept the critical stories the per-feed cap lost.
  *
- * A day can be audited 12 hours after it ends: the recorder keeps items from
- * the last 36 hours, so copies dated on the day keep arriving until then.
+ * A day can be audited 36 hours after it ends: the recorder keeps items
+ * published in the last 36 hours and files each under its publication day, so
+ * copies dated on the day keep arriving until then.
  *
  * A lost story's severity is the shared LLM label when the relay classified
  * any copy, else a fresh classify-event verdict on one copy per lost story,
@@ -40,7 +41,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadEnvFile } from './_env-file.mjs';
-import { auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
 import { REFERENCE_RUNS_KEY, referenceDayKey, titleHash } from './lib/alert-reference-capture.mjs';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared.ts';
@@ -51,9 +52,6 @@ const { isOtherLanguageCandidate } = createRequire(import.meta.url)('./lib/diges
 
 const SCORE_LOG_KEY = 'shadow:score-log:v5';
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The recorder keeps items published in the last 36 hours, so a copy dated on
-// the day can first appear up to 12 hours after it ends.
-const SETTLE_MS = 12 * 60 * 60 * 1000;
 // The score log and story:track keep 7 days.
 const RETENTION_DAYS = 7;
 const MAX_PIPELINE_COMMANDS = 500;
@@ -76,7 +74,7 @@ function parseArgs(argv) {
     throw new Error('--date needs a real YYYY-MM-DD day');
   }
   if (from < Date.now() - RETENTION_DAYS * DAY_MS) throw new Error(`--date ${date} is older than the score log's ${RETENTION_DAYS}-day retention`);
-  if (!unsettled && from + DAY_MS + SETTLE_MS > Date.now()) throw new Error(`--date ${date} can be audited from ${new Date(from + DAY_MS + SETTLE_MS).toISOString()}, 12 hours after it ends, when its late copies have arrived`);
+  if (!unsettled && auditableFrom(date) > Date.now()) throw new Error(`--date ${date} can be audited from ${new Date(auditableFrom(date)).toISOString()}, 36 hours after it ends, when its late copies have arrived`);
   if (!unsettled && from + DAY_MS > Date.now()) throw new Error(`--date ${date} has not ended yet`);
   return { day: date, from, store, llm, unsettled };
 }
@@ -132,18 +130,24 @@ async function readReference(redis, day, store) {
 }
 
 async function readPipelineTitles(redis, day, from) {
-  const [scoreMembers] = await redis([['ZRANGEBYSCORE', SCORE_LOG_KEY, String(from - DAY_MS), `(${from + 2 * DAY_MS}`]]);
+  // Up to the settle: a copy captured late may have been scored late too.
+  const [scoreMembers] = await redis([['ZRANGEBYSCORE', SCORE_LOG_KEY, String(from - DAY_MS), `(${auditableFrom(day)}`]]);
   const scoreRows = scoreMembers.map(parseJson).filter((r) => r?.title);
-  const scored = scoreRows.map((r) => ({ title: r.title, origin: 'scored' }));
-  const nextDay = new Date(from + DAY_MS).toISOString().slice(0, 10);
+  // The relay queued only candidates that passed its English gate; the check
+  // repeats it for rows from other sources.
+  const scored = scoreRows.map((r) => ({ title: r.title, origin: 'scored', english: !isOtherLanguageCandidate(r.source ?? '', r.title) }));
+  const laterDays = [1, 2].map((n) => new Date(from + n * DAY_MS).toISOString().slice(0, 10));
   const buckets = [];
-  for (const d of [day, nextDay]) buckets.push(...await scanKeys(redis, `news:headline-history:v1:*:${d}`));
+  for (const d of [day, ...laterDays]) buckets.push(...await scanKeys(redis, `news:headline-history:v1:*:${d}`));
   const served = [];
   for (let i = 0; i < buckets.length; i += 50) {
-    for (const values of await redis(buckets.slice(i, i + 50).map((key) => ['HVALS', key]))) {
-      // buildHeadlineHistoryWrite in _headline-history.ts stores the title as `t`.
-      for (const entry of (values ?? []).map(parseJson)) if (typeof entry?.t === 'string' && entry.t) served.push({ title: entry.t, origin: 'served' });
-    }
+    const batch = buckets.slice(i, i + 50);
+    (await redis(batch.map((key) => ['HVALS', key]))).forEach((values, j) => {
+      // Keys are news:headline-history:v1:<edition>:<lang>:<day> (_headline-history.ts).
+      const english = batch[j].split(':')[4] === 'en';
+      // buildHeadlineHistoryWrite stores the title as `t`.
+      for (const entry of (values ?? []).map(parseJson)) if (typeof entry?.t === 'string' && entry.t) served.push({ title: entry.t, origin: 'served', english });
+    });
   }
   if (buckets.length > 0 && served.length === 0) throw new Error(`${buckets.length} headline-history buckets but no readable entry; has buildHeadlineHistoryWrite's value shape changed?`);
   const dayRows = scoreRows.filter((r) => r.ts >= from && r.ts < from + DAY_MS && (r.eventType === undefined || r.eventType === 'rss_alert'));
@@ -212,6 +216,7 @@ async function main() {
     records, runs, day, pipeline: { trackedHashes, titles: pipelineTitles.titles }, labels: (title) => labels.get(title),
     // The item's source is its feed name, which the record keeps as `feed`.
     alertable: (copy) => !isOtherLanguageCandidate(copy.feed, copy.title),
+    observedAt: Date.now(),
   };
   const { classifyTitles } = auditLoss(input);
   const llmReady = llm && llmConfigured();
@@ -223,7 +228,7 @@ async function main() {
   const recallLevels = llmReady ? await classifyFresh(recallSample) : new Map();
 
   const { counts, coverage } = audit;
-  if (unsettled && from + DAY_MS + SETTLE_MS > Date.now()) console.log(`WARNING: --unsettled: copies dated ${day} may still arrive until 12 hours after it ends.`);
+  if (unsettled && auditableFrom(day) > Date.now()) console.log(`WARNING: --unsettled: copies dated ${day} may still arrive until 36 hours after it ends.`);
   if (from + DAY_MS > Date.now()) console.log(`WARNING: --unsettled: ${day} has not ended; counts and coverage stop at ${new Date().toISOString().slice(11, 16)} UTC.`);
   const { referenceStories } = audit;
   console.log(`${day}: ${referenceStories.alertable} reference stories the relay could alert on (${referenceStories.all} counting wordings it could not), ${counts.alertable.lost} lost before the classifier, ${counts.alertable.lostCritical} of them critical`);
@@ -264,7 +269,7 @@ async function main() {
   for (const s of audit.fuzzyCritical) console.log(`  ${s.title}\n    ~ [${s.matched.origin}] ${s.matched.title}  class=${s.classSource}`);
 
   console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}`);
-  console.log(`  Google News searches fetched in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}, held off by a 429/503 backoff in ${coverage.googleBackoffRuns} runs`);
+  console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs`);
   if (coverage.googleLargestGapMs > 90 * 60_000) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
   if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
   if (coverage.largestGapMs > 60 * 60_000) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);

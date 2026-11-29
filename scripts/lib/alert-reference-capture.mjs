@@ -4,6 +4,7 @@
 // a story the digest dropped before the classifier still leaves a trace. Pure:
 // scripts/record-alert-reference-feeds.mjs does the fetches and Redis writes.
 import { createHash } from 'node:crypto';
+import { normalizeFeedDateZone } from '../shared/feed-date-zone.js';
 import { stripAttributionSuffix } from '../shared/story-identity.js';
 import { BREAKING_WIRES } from './alert-miss-audit.mjs';
 
@@ -124,6 +125,10 @@ const DIALECTS = {
 // later items cannot be ranked against it anyway.
 export const MAX_ITEMS_PER_FEED = 200;
 
+// The recorder keeps items published in the last 36 hours, so a copy dated on
+// a day can first be captured up to 36 hours after that day ends.
+export const REFERENCE_WINDOW_MS = 36 * 60 * 60 * 1000;
+
 export function parseFeedItems(xml, now = Date.now()) {
   const tag = ['item', 'entry', 'url'].find((t) => blocks(xml, t).length > 0);
   if (!tag) return [];
@@ -135,7 +140,8 @@ export function parseFeedItems(xml, now = Date.now()) {
     if (!title) continue;
     const link = dialect.link(block);
     const raw = dialect.dates.map((d) => tagText(block, d)).find(Boolean);
-    const ms = raw ? Date.parse(raw) : NaN;
+    // The digest's usableFeedDateMs: zone names and zone-less shapes Date cannot read.
+    const ms = raw ? new Date(normalizeFeedDateZone(raw)).getTime() : NaN;
     items.push({
       title,
       link: /^https?:\/\//i.test(link) ? link : '',
@@ -234,7 +240,8 @@ export function mergeRecord(prev, obs) {
     ...prev,
     editions: [...new Set([...prev.editions, ...identity.editions])].sort(),
     publishedAt: prev.publishedAt ?? identity.publishedAt,
-    originPublisher: prev.originPublisher ?? identity.originPublisher,
+    // An item without <source> parses to '', so only a non-empty publisher counts.
+    originPublisher: prev.originPublisher || identity.originPublisher || '',
     firstSeenAt: Math.min(prev.firstSeenAt, seenAt),
     lastSeenAt: Math.max(prev.lastSeenAt, seenAt),
     bestRank: Math.min(prev.bestRank, rank),
@@ -246,11 +253,36 @@ export function mergeRecord(prev, obs) {
 export const recordField = (url, link, title) => sha256Hex(`${url}\n${link}\n${title}`).slice(0, 16);
 
 /**
- * Days whose hash may already hold the item, newest last. A dated item lives
- * under its publication day. An undated one lives under the day it was first
- * seen, so every retained day is a candidate and the earliest holding it wins.
+ * Days whose hash may already hold the item: every retained day, since an
+ * undated copy is filed under the day it was first seen, plus the publication
+ * day. Sorted oldest first.
  */
-export function recordDays(publishedAt, seenAt) {
-  if (publishedAt !== null) return [utcDay(publishedAt)];
-  return Array.from({ length: REFERENCE_RETENTION_DAYS }, (_, i) => utcDay(seenAt - (REFERENCE_RETENTION_DAYS - 1 - i) * DAY_MS));
+export function lookupDays(publishedAt, seenAt) {
+  const retained = Array.from({ length: REFERENCE_RETENTION_DAYS }, (_, i) => utcDay(seenAt - (REFERENCE_RETENTION_DAYS - 1 - i) * DAY_MS));
+  return [...new Set([...retained, ...(publishedAt === null ? [] : [utcDay(publishedAt)])])].sort();
+}
+
+/**
+ * Where a capture's record lives: a dated item under its publication day, an
+ * undated one under the earliest day already holding it, else the capture
+ * day. Every other day holding the field is folded in and cleared, so a record
+ * filed undated and dated later moves instead of being counted twice.
+ * @param {number|null} publishedAt
+ * @param {number} seenAt
+ * @param {string[]} holders days whose hash holds the field
+ * @returns {{ day: string, moveFrom: string[] }}
+ */
+export function placeRecord(publishedAt, seenAt, holders) {
+  const sorted = [...new Set(holders)].sort();
+  const day = publishedAt !== null ? utcDay(publishedAt) : sorted[0] ?? utcDay(seenAt);
+  return { day, moveFrom: sorted.filter((d) => d !== day) };
+}
+
+/** Stored copies of one record folded into one, keeping the widest seen window and best state. */
+export function foldRecords(records) {
+  if (records.length === 0) return null;
+  return records.reduce((a, b) => [b.firstSeenAt, b.lastSeenAt].reduce(
+    (acc, seenAt) => mergeRecord(acc, { ...b, seenAt, rank: b.bestRank }),
+    a,
+  ));
 }

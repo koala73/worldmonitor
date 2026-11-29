@@ -277,6 +277,7 @@
       "scripts/lib/ai-routing-policy.cjs",
       "scripts/lib/alert-miss-audit.mjs",
       "scripts/lib/alert-reference-capture.mjs",
+      "scripts/shared/feed-date-zone.js",
       "scripts/lib/brief-dedup-consts.mjs",
       "scripts/lib/brief-dedup-jaccard.mjs",
       "scripts/lib/brief-embedding.mjs",

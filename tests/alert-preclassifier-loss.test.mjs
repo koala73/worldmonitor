@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-import { auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
 import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
 
 const { isOtherLanguageCandidate } = createRequire(import.meta.url)('../scripts/lib/digest-stale-gate.cjs');
@@ -221,6 +221,77 @@ describe('alert language', () => {
   });
 });
 
+describe('gate and cap from alertable copies', () => {
+  const alertable = (c) => !isOtherLanguageCandidate(c.feed, c.title);
+  const title = 'Missile attack on Odesa port kills four, governor says';
+
+  it('an Italian feed keeping the same English title does not hide the Reuters feed cap', () => {
+    const r = audit([
+      record('ANSA', title, 'kept', { rank: 2, lang: 'it' }),
+      record('Reuters World', title, 'beyondCap', { rank: 8 }),
+    ], {}, fullDay, { alertable });
+    assert.deepEqual(r.gates, { feed_cap: 1 });
+    assert.deepEqual(r.lostCritical.map((s) => [s.gate, s.feeds, s.rank]), [['feed_cap', ['Reuters World'], 8]]);
+    assert.deepEqual(r.capNeed, [{ feed: 'Reuters World', cap: 9, stories: 1, unranked: 0 }]);
+  });
+
+  it('a feed-capped story counts both ranked and inferred feed-cap copies toward the cap', () => {
+    const r = audit([
+      record('Reuters World', title, 'beyondCap', { rank: 7 }),
+      record('AP News', title, 'beyondCapInferred'),
+    ]);
+    assert.deepEqual(r.lostCritical.map((s) => s.feeds), [['Reuters World', 'AP News']]);
+    assert.deepEqual(r.capNeed, [
+      { feed: 'Reuters World', cap: 8, stories: 1, unranked: 0 },
+      { feed: 'AP News', cap: null, stories: 1, unranked: 1 },
+    ]);
+  });
+});
+
+describe('settle and unsettled coverage', () => {
+  it('a day can be audited once the recorder window has passed after it ends', () => {
+    assert.equal(new Date(auditableFrom(DAY)).toISOString(), '2026-11-30T12:00:00.000Z');
+  });
+
+  it('an audit before the day ends measures gaps up to the observation time', () => {
+    const runs = Array.from({ length: 18 }, (_, i) => ({ ts: at('00:05') + i * 20 * 60_000, failed: [], googleBackoff: false }));
+    const c = audit([], {}, runs, { observedAt: at('06:00') }).coverage;
+    assert.equal(c.largestGapMs, 20 * 60_000);
+    assert.equal(c.partial, false);
+    assert.equal(audit([], {}, runs).coverage.largestGapMs, Date.parse('2026-11-29T00:00:00Z') - (at('00:05') + 17 * 20 * 60_000));
+  });
+});
+
+describe('fuzzy matching stays within English', () => {
+  const alertable = (c) => !isOtherLanguageCandidate(c.feed, c.title);
+  const english = record('Reuters World', 'Iran attacks Israel with missiles overnight', 'beyondCap', { rank: 6 });
+  const german = 'Iran attackiert Israel mit Raketen';
+
+  it('a German pipeline title sharing stems does not make an English wording seen', () => {
+    const r = audit([english], { titles: [{ title: german, origin: 'served', english: false }] }, fullDay, { alertable });
+    assert.equal(r.counts.alertable.seenFuzzy, 0);
+    assert.equal(r.counts.alertable.lostCritical, 1);
+  });
+
+  it('the same title from an English source does match', () => {
+    const r = audit([english], { titles: [{ title: german, origin: 'served', english: true }] }, fullDay, { alertable });
+    assert.equal(r.counts.alertable.seenFuzzy, 1);
+  });
+
+  it('an exact match still counts whatever the language', () => {
+    const r = audit([english], { titles: [{ title: english.title, origin: 'served', english: false }] }, fullDay, { alertable });
+    assert.equal(r.counts.alertable.seenExact, 1);
+  });
+
+  it('a tracked German wording is not a one-hop fuzzy target for an English one', () => {
+    const tracked = record('Tagesschau', german, 'kept', { rank: 0, lang: 'de' });
+    const r = audit([english, tracked], { trackedHashes: new Set([titleHash(german)]) }, fullDay, { alertable });
+    assert.equal(r.counts.notAlertable.seenExact, 1);
+    assert.equal(r.counts.alertable.seenFuzzy, 0);
+    assert.equal(r.counts.alertable.lostCritical, 1);
+  });
+});
+
 describe('fresh verdicts on fuzzy-seen wordings', () => {
   const fuzzy = record('AP News', 'Two tankers damaged in the Strait of Hormuz', 'beyondCap', { rank: 9 });
   const pipeline = { titles: [{ title: 'Tankers damaged in Strait of Hormuz, two crew hurt', origin: 'scored' }] };
@@ -283,6 +354,21 @@ describe('coverage', () => {
     assert.equal(c.googleLargestGapMs, 2 * 60 * 60_000);
     assert.equal(c.googleBackoffRuns, 3);
   });
+
+  // Hourly batches; 10:00 is the one that falls short.
+  const hourly = (partial) => Array.from({ length: 24 }, (_, h) => ({
+    ts: at(`${String(h).padStart(2, '0')}:00`), failed: [], googleFetched: true, googleBackoff: false, googleSearches: 100, googleAnswered: 95,
+    ...(h === 10 ? partial : {}),
+  }));
+
+  for (const [why, partial] of [['hit a 429 mid-way', { googleBackoff: true, googleAnswered: 40 }], ['had most searches fail', { googleAnswered: 60 }]]) {
+    it(`a Google batch that ${why} is partial: 09:00, partial 10:00, 11:00 is a two-hour gap`, () => {
+      const c = audit([], {}, hourly(partial)).coverage;
+      assert.equal(c.googleLargestGapMs, 2 * 60 * 60_000);
+      assert.equal(c.googlePartialRuns, 1);
+      assert.equal(c.googleRuns, 23);
+    });
+  }
 
   it('runs logged before the Google schedule count as Google fetches', () => {
     assert.equal(audit([]).coverage.googleRuns, 72);

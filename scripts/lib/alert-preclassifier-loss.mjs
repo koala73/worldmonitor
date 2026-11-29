@@ -6,12 +6,15 @@
 // saw. Pure: scripts/audit-alert-preclassifier-loss.mjs does the reads.
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
-import { DIGEST_STATES, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
+import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Two missed 20-minute ticks: a capture that began later than this after the
 // day started saw only part of the day.
 const PARTIAL_START_MS = 40 * 60 * 1000;
+
+/** When every copy dated on `day` (YYYY-MM-DD) has had its chance to be captured. */
+export const auditableFrom = (day) => Date.parse(`${day}T00:00:00Z`) + DAY_MS + REFERENCE_WINDOW_MS;
 
 // The gate each best digest state stands for.
 export const GATES = {
@@ -54,14 +57,19 @@ export function keywordRecall(scoredRows, keywordLevel) {
   return { critical: titles.length, keywordCritical: titles.filter((t) => keywordLevel(t) === 'critical').length };
 }
 
-/** Exact and fuzzy lookups over every headline the pipeline saw. */
+/**
+ * Exact lookups over every headline the pipeline saw; fuzzy lookups only over
+ * English ones, because 5-letter stems cross languages ("attacks" and
+ * "attackiert" share one) and only English wordings are judged for losses.
+ */
 function pipelineIndex(titles) {
   const exact = new Map();
   const byStem = new Map();
-  const entries = [...new Map(titles.map((t) => [t.title, t])).values()].map(({ title, origin }) => ({ title, origin, stems: stems(title) }));
+  const entries = [...new Map(titles.map((t) => [t.title, t])).values()].map(({ title, origin, english = true }) => ({ title, origin, english, stems: stems(title) }));
   entries.forEach((entry, i) => {
     const normalized = normalizeTitle(entry.title);
     if (normalized && !exact.has(normalized)) exact.set(normalized, entry);
+    if (!entry.english) return;
     for (const stem of entry.stems) {
       if (!byStem.has(stem)) byStem.set(stem, []);
       byStem.get(stem).push(i);
@@ -101,12 +109,21 @@ function runGaps(start, end, stamps) {
   return Math.max(...marks.slice(1).map((ts, i) => ts - marks[i]));
 }
 
-function coverage(runs, day) {
+// A Google batch only counts as a capture when nothing throttled it and
+// nearly every search answered; otherwise results that rotated out before the
+// next batch were never seen. Runs logged before the counts existed carry none.
+const GOOGLE_CAPTURE_SHARE = 0.9;
+const isGoogleCapture = (run) => !run.googleBackoff
+  && (run.googleSearches === undefined || run.googleAnswered >= GOOGLE_CAPTURE_SHARE * run.googleSearches);
+
+function coverage(runs, day, observedAt) {
   const start = Date.parse(`${day}T00:00:00Z`);
-  const end = start + DAY_MS;
+  // An audit of a day still under way measures gaps up to now.
+  const end = Math.min(start + DAY_MS, observedAt);
   const inDay = runs.filter((r) => r.ts >= start && r.ts < end).sort((a, b) => a.ts - b.ts);
   // Runs logged before the hourly Google schedule fetched every feed.
-  const googleRuns = inDay.filter((r) => r.googleFetched ?? true);
+  const googleBatches = inDay.filter((r) => r.googleFetched ?? true);
+  const googleRuns = googleBatches.filter(isGoogleCapture);
   const failures = new Map();
   for (const run of inDay) for (const feed of run.failed ?? []) failures.set(feed, (failures.get(feed) ?? 0) + 1);
   const emptyFeeds = new Set(inDay.flatMap((r) => r.empty ?? []));
@@ -116,6 +133,7 @@ function coverage(runs, day) {
     firstRunAt: inDay[0]?.ts ?? null,
     partial: inDay.length === 0 || inDay[0].ts - start > PARTIAL_START_MS,
     googleRuns: googleRuns.length,
+    googlePartialRuns: googleBatches.length - googleRuns.length,
     googleLargestGapMs: runGaps(start, end, googleRuns.map((r) => r.ts)),
     googleBackoffRuns: inDay.filter((r) => r.googleBackoff || r.googleSkip === 'backoff').length,
     empty: { feeds: emptyFeeds.size, fetches: inDay.reduce((n, r) => n + (r.empty?.length ?? 0), 0) },
@@ -137,11 +155,13 @@ export const NOT_ALERT_LANGUAGE_GATE = 'not_alert_language';
  * @param {{ records: Array<{feed:string,url:string,lang:string,title:string,link:string,publishedAt:number|null,firstSeenAt:number,digest:{state:string,rank:number|null}}>,
  *           runs: Array<{ts:number,failed:string[],googleFetched?:boolean,googleSkip?:string|null,googleBackoff:boolean}>,
  *           day: string,
- *           pipeline: { trackedHashes: Set<string>, titles: Array<{title:string,origin:'served'|'scored'}> },
+ *           pipeline: { trackedHashes: Set<string>, titles: Array<{title:string,origin:'served'|'scored',english?:boolean}> },
  *           labels: (title:string) => {cached:string|null, keyword:string},
  *           llmLevels?: Map<string,string>,
- *           alertable?: (copy:{feed:string,title:string}) => boolean }} input
+ *           alertable?: (copy:{feed:string,title:string}) => boolean,
+ *           observedAt?: number }} input
  *   `trackedHashes` holds every copy hash with a story:track or story:alias key.
+ *   A pipeline title with `english: false` matches exactly but never fuzzily.
  *   `labels` gives a headline's shared LLM label and keyword level;
  *   `llmLevels` holds fresh verdicts keyed by representative title
  *   (`classifyTitles` of a first pass names them: every alertable wording
@@ -155,14 +175,14 @@ export const NOT_ALERT_LANGUAGE_GATE = 'not_alert_language';
  *   the pipeline title it matched, capture coverage, and per feed a lower
  *   bound on the cap that would have kept every critical story the feed cap lost.
  */
-export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llmLevels = new Map(), alertable = () => true }) {
+export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llmLevels = new Map(), alertable = () => true, observedAt = Infinity }) {
   const exactIndex = pipelineIndex(pipeline.titles);
   const wordings = [...Map.groupBy(records, (r) => normalizeTitle(r.title) || r.title).values()]
     .map((copies) => ({ title: copies[0].title, copies, eligible: copies.some(alertable) }));
   const seenExact = new Set(wordings.filter((w) => w.copies.some((c) => pipeline.trackedHashes.has(titleHash(c.title)) || exactIndex.exact(c.title))));
   // A tracked wording's title was in the pipeline even when no served or
   // scored row carries it, so other wordings may match it directly (one hop).
-  const index = pipelineIndex([...pipeline.titles, ...[...seenExact].map((w) => ({ title: w.title, origin: 'tracked' }))]);
+  const index = pipelineIndex([...pipeline.titles, ...[...seenExact].map((w) => ({ title: w.title, origin: 'tracked', english: w.eligible }))]);
   const counts = { all: emptyCounts(), alertable: emptyCounts(), notAlertable: emptyCounts() };
   const bump = (eligible, key) => { counts.all[key]++; counts[eligible ? 'alertable' : 'notAlertable'][key]++; };
   const classifyTitles = [];
@@ -211,8 +231,11 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     const copies = eligible.flatMap((w) => w.copies);
     const first = copies.reduce((a, b) => (a.firstSeenAt <= b.firstSeenAt ? a : b));
     if (!largestLost || group.length > largestLost.wordings) largestLost = { wordings: group.length, title: representativeCopy(copies).title };
-    const bestRank = Math.min(...copies.map((c) => stateOrder(c.digest.state)));
-    const bestState = DIGEST_STATES[bestRank] ?? copies.find((c) => stateOrder(c.digest.state) === bestRank).digest.state;
+    // A copy that could never alert (an Italian feed carrying the English
+    // title) does not say which gate dropped the alertable ones.
+    const gateCopies = copies.filter(alertable);
+    const bestRank = Math.min(...gateCopies.map((c) => stateOrder(c.digest.state)));
+    const bestState = DIGEST_STATES[bestRank] ?? gateCopies.find((c) => stateOrder(c.digest.state) === bestRank).digest.state;
     const gate = GATES[bestState] ?? UNKNOWN_GATE;
     gates[gate] = (gates[gate] ?? 0) + 1;
     const verdict = groupVerdict(eligible);
@@ -222,7 +245,8 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     }
     bump(true, 'lostCritical');
     lostCriticalBySource[verdict.source] = (lostCriticalBySource[verdict.source] ?? 0) + 1;
-    const best = copies.filter((c) => c.digest.state === bestState);
+    // Every copy the feed cap dropped, ranked or inferred, names a feed whose cap was too small.
+    const best = gateCopies.filter((c) => (gate === 'feed_cap' ? GATES[c.digest.state] === gate : c.digest.state === bestState));
     const ranks = best.map((c) => c.digest.rank).filter((r) => r !== null);
     lostCritical.push({
       title: first.title,
@@ -256,7 +280,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     classifyTitles,
     largestLost,
     fuzzyCritical,
-    coverage: coverage(runs, day),
+    coverage: coverage(runs, day, observedAt),
     capNeed: [...capNeed.values()].sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.feed.localeCompare(b.feed)),
   };
 }

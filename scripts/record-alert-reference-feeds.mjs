@@ -24,6 +24,7 @@ import {
   GOOGLE_INTERVAL_S,
   REFERENCE_GOOGLE_KEY,
   REFERENCE_RETENTION_DAYS,
+  REFERENCE_WINDOW_MS,
   REFERENCE_RUNS_KEY,
   googleBackoffGate,
   googleDecision,
@@ -31,7 +32,9 @@ import {
   mergeRecord,
   observeDigest,
   parseFeedItems,
-  recordDays,
+  foldRecords,
+  lookupDays,
+  placeRecord,
   recordField,
   referenceDayKey,
   referenceFeeds,
@@ -48,7 +51,10 @@ export const MAX_FEED_BYTES = 5 * 1024 * 1024;
 const TOO_LARGE = 'response too large';
 
 async function readBoundedText(res) {
-  if (Number(res.headers?.get?.('content-length')) > MAX_FEED_BYTES) throw new Error(TOO_LARGE);
+  if (Number(res.headers?.get?.('content-length')) > MAX_FEED_BYTES) {
+    await res.body?.cancel?.().catch(() => {});
+    throw new Error(TOO_LARGE);
+  }
   const reader = res.body?.getReader?.();
   if (!reader) {
     const text = await res.text();
@@ -69,7 +75,6 @@ async function readBoundedText(res) {
 }
 const FETCH_CONCURRENCY = 4;
 const GOOGLE_FETCH_CONCURRENCY = 2;
-const WINDOW_MS = 36 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_S = REFERENCE_RETENTION_DAYS * 24 * 60 * 60;
 const MAX_PIPELINE_COMMANDS = 500;
@@ -154,7 +159,7 @@ function redisStore(redis) {
       }));
       return found;
     },
-    async write(recordsByDay, run) {
+    async write(recordsByDay, run, removals = new Map()) {
       const commands = [];
       for (const [day, records] of recordsByDay) {
         const entries = [...records];
@@ -162,6 +167,11 @@ function redisStore(redis) {
           commands.push(['HSET', referenceDayKey(day), ...entries.slice(i, i + 50).flatMap(([field, record]) => [field, JSON.stringify(record)])]);
         }
         commands.push(['EXPIRE', referenceDayKey(day), String(RETENTION_S)]);
+      }
+      // After the HSETs, so a move never leaves the record in neither day.
+      for (const [day, fields] of removals) {
+        const list = [...fields];
+        for (let i = 0; i < list.length; i += 200) commands.push(['HDEL', referenceDayKey(day), ...list.slice(i, i + 200)]);
       }
       commands.push(['ZADD', REFERENCE_RUNS_KEY, String(run.ts), JSON.stringify(run)]);
       commands.push(['ZREMRANGEBYSCORE', REFERENCE_RUNS_KEY, '-inf', `(${run.ts - REFERENCE_RETENTION_DAYS * DAY_MS}`]);
@@ -183,7 +193,7 @@ function redisStore(redis) {
   };
 }
 
-function fileStore(path) {
+export function fileStore(path) {
   const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { records: {}, runs: [] };
   return {
     async claimGoogle(now) {
@@ -201,8 +211,9 @@ function fileStore(path) {
       }
       return found;
     },
-    async write(recordsByDay, run) {
+    async write(recordsByDay, run, removals = new Map()) {
       for (const [day, records] of recordsByDay) data.records[day] = { ...data.records[day], ...Object.fromEntries(records) };
+      for (const [day, fields] of removals) for (const field of fields) delete data.records[day]?.[field];
       data.runs = [...data.runs.filter((r) => r.ts >= run.ts - REFERENCE_RETENTION_DAYS * DAY_MS), run];
       writeFileSync(path, JSON.stringify(data));
     },
@@ -212,8 +223,8 @@ function fileStore(path) {
 /**
  * Fetches native feeds four at a time and, when `fetchGoogle`, Google News
  * searches two at a time. After a Google 429 or 503 the remaining searches
- * are not requested. A feed that answers but yields no item is a failure.
- * @returns {Promise<{results: Map<string, {items?: object[], error?: string}>, googleBackoff: boolean}>}
+ * are not requested. A feed that answers but yields no item is empty.
+ * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean}>}
  */
 export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args) => globalThis.fetch(...args) }) {
   let googleBackoff = false;
@@ -272,6 +283,45 @@ async function readDigestEntries(redis, feeds) {
   return byFeed;
 }
 
+/**
+ * Folds each captured item into its stored record and decides where it lives.
+ * A record already filed under another day (an undated copy that now has a
+ * date) moves: it is written under its new day and removed from the old one.
+ * @param {Array<{feed:object,item:object,field:string,days:string[]}>} items
+ * @param {Map<string, object>} existing stored records keyed `${day}\n${field}`
+ * @param {(item:object, feed:object) => object} observe the digest state for an item
+ * @returns {{ recordsByDay: Map<string, Map<string, object>>, removals: Map<string, Set<string>>, states: Record<string, number> }}
+ */
+export function planWrites(items, existing, observe, now) {
+  const current = new Map(existing);
+  const recordsByDay = new Map();
+  const removals = new Map();
+  const states = {};
+  for (const { feed, item, field, days } of items) {
+    const holders = days.filter((d) => current.has(`${d}\n${field}`));
+    const prev = foldRecords(holders.map((d) => current.get(`${d}\n${field}`)));
+    const { day, moveFrom } = placeRecord(item.publishedAt ?? prev?.publishedAt ?? null, now, holders);
+    const digest = observe({ ...item, firstSeenAt: prev?.firstSeenAt ?? now }, feed);
+    const record = mergeRecord(prev, {
+      feed: feed.name, url: feed.url, lang: feed.lang, editions: feed.editions,
+      title: item.title, link: item.link, originPublisher: item.originPublisher, publishedAt: item.publishedAt,
+      seenAt: now, rank: item.rank, digest,
+    });
+    for (const old of moveFrom) {
+      current.delete(`${old}\n${field}`);
+      recordsByDay.get(old)?.delete(field);
+      if (!removals.has(old)) removals.set(old, new Set());
+      removals.get(old).add(field);
+    }
+    current.set(`${day}\n${field}`, record);
+    removals.get(day)?.delete(field);
+    if (!recordsByDay.has(day)) recordsByDay.set(day, new Map());
+    recordsByDay.get(day).set(field, record);
+    states[digest.state] = (states[digest.state] ?? 0) + 1;
+  }
+  return { recordsByDay, removals, states };
+}
+
 async function main() {
   const { store: storePath } = parseArgs(process.argv.slice(2));
   loadEnvFile(import.meta.url);
@@ -290,32 +340,23 @@ async function main() {
   const failed = attempted.filter((feed) => results.get(feed.url).error);
 
   const items = fetched.flatMap((feed) => results.get(feed.url).items
-    .filter((item) => item.publishedAt === null || item.publishedAt >= now - WINDOW_MS)
-    .map((item) => ({ feed, item, field: recordField(feed.url, item.link, item.title), days: recordDays(item.publishedAt, now) })));
+    .filter((item) => item.publishedAt === null || item.publishedAt >= now - REFERENCE_WINDOW_MS)
+    .map((item) => ({ feed, item, field: recordField(feed.url, item.link, item.title), days: lookupDays(item.publishedAt, now) })));
 
   const fieldsByDay = new Map();
   for (const { field, days } of items) for (const day of days) fieldsByDay.set(day, (fieldsByDay.get(day) ?? new Set()).add(field));
   const existing = await store.read(fieldsByDay);
   const digestEntries = await readDigestEntries(redis, fetched);
+  const { recordsByDay, removals, states } = planWrites(items, existing, (item, feed) => observeDigest(item, digestEntries.get(feed.url) ?? {}, now), now);
 
-  const recordsByDay = new Map();
-  const states = {};
-  for (const { feed, item, field, days } of items) {
-    const day = days.find((d) => recordsByDay.get(d)?.has(field) || existing.has(`${d}\n${field}`)) ?? days.at(-1);
-    const prev = recordsByDay.get(day)?.get(field) ?? existing.get(`${day}\n${field}`) ?? null;
-    const digest = observeDigest({ ...item, firstSeenAt: prev?.firstSeenAt ?? now }, digestEntries.get(feed.url) ?? {}, now);
-    const record = mergeRecord(prev, {
-      feed: feed.name, url: feed.url, lang: feed.lang, editions: feed.editions,
-      title: item.title, link: item.link, originPublisher: item.originPublisher, publishedAt: item.publishedAt,
-      seenAt: now, rank: item.rank, digest,
-    });
-    if (!recordsByDay.has(day)) recordsByDay.set(day, new Map());
-    recordsByDay.get(day).set(field, record);
-    states[digest.state] = (states[digest.state] ?? 0) + 1;
-  }
-
-  const run = { ts: now, feeds: feeds.length, fetched: fetched.length, empty: empty.map((feed) => feed.name), failed: failed.map((feed) => feed.name), googleFetched: google.fetch, googleSkip: google.skip, googleBackoff };
-  await store.write(recordsByDay, run);
+  const googleSearches = feeds.filter((feed) => isGoogleNews(feed.url) && results.has(feed.url));
+  const run = {
+    ts: now, feeds: feeds.length, fetched: fetched.length, empty: empty.map((feed) => feed.name), failed: failed.map((feed) => feed.name),
+    googleFetched: google.fetch, googleSkip: google.skip, googleBackoff,
+    googleSearches: googleSearches.length,
+    googleAnswered: googleSearches.filter((feed) => !results.get(feed.url).error).length,
+  };
+  await store.write(recordsByDay, run, removals);
 
   console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
   for (const feed of failed) console.log(`  failed: ${feed.name}: ${results.get(feed.url)?.error ?? 'unknown'}`);

@@ -9,7 +9,9 @@ import {
   mergeRecord,
   observeDigest,
   parseFeedItems,
-  recordDays,
+  foldRecords,
+  lookupDays,
+  placeRecord,
   recordField,
   referenceFeeds,
 } from '../scripts/lib/alert-reference-capture.mjs';
@@ -153,12 +155,16 @@ describe('mergeRecord', () => {
   });
 
   it('backfills a publication date and origin publisher a first capture lacked, and keeps the first ones after', () => {
-    let record = mergeRecord(null, obs(at('09:20'), 'kept', 1, 1, { publishedAt: null, originPublisher: undefined }));
+    // parseFeedItems gives '' for an item with no <source>.
+    let record = mergeRecord(null, obs(at('09:20'), 'kept', 1, 1, { publishedAt: null, originPublisher: '' }));
     record = mergeRecord(record, obs(at('09:40'), 'kept', 1, 1, { publishedAt: at('09:00'), originPublisher: 'Reuters' }));
     assert.equal(record.publishedAt, at('09:00'));
     assert.equal(record.originPublisher, 'Reuters');
-    record = mergeRecord(record, obs(at('10:00'), 'kept', 1, 1, { publishedAt: at('09:30') }));
+    record = mergeRecord(record, obs(at('10:00'), 'kept', 1, 1, { publishedAt: at('09:30'), originPublisher: 'AP' }));
     assert.equal(record.publishedAt, at('09:00'));
+    assert.equal(record.originPublisher, 'Reuters');
+    record = mergeRecord(record, obs(at('10:20'), 'kept', 1, 1, { originPublisher: '' }));
+    assert.equal(record.originPublisher, 'Reuters');
   });
 
   it('a stored record with an unknown digest state yields to any known state', () => {
@@ -200,12 +206,37 @@ describe('record placement', () => {
     assert.notEqual(base, recordField('https://r/world', 'https://r/t', 'T2'));
   });
 
-  it('a dated item lives under its publication day; an undated one may sit in any retained day', () => {
-    assert.deepEqual(recordDays(Date.parse('2026-11-27T23:59:00Z'), NOW), ['2026-11-27']);
-    const days = recordDays(null, NOW);
+  it('looks an item up in every retained day and its publication day', () => {
+    const days = lookupDays(null, NOW);
     assert.equal(days.length, 9);
     assert.equal(days[0], '2026-11-20');
     assert.equal(days.at(-1), '2026-11-28');
+    assert.deepEqual(lookupDays(Date.parse('2026-11-27T23:59:00Z'), NOW), days);
+    assert.equal(lookupDays(Date.parse('2026-11-29T00:30:00Z'), NOW).at(-1), '2026-11-29');
+  });
+
+  it('a dated item lives under its publication day and moves there from an undated filing', () => {
+    assert.deepEqual(placeRecord(Date.parse('2026-11-27T23:59:00Z'), NOW, []), { day: '2026-11-27', moveFrom: [] });
+    assert.deepEqual(placeRecord(Date.parse('2026-11-27T23:59:00Z'), NOW, ['2026-11-28']), { day: '2026-11-27', moveFrom: ['2026-11-28'] });
+    assert.deepEqual(placeRecord(Date.parse('2026-11-27T23:59:00Z'), NOW, ['2026-11-27', '2026-11-28']), { day: '2026-11-27', moveFrom: ['2026-11-28'] });
+  });
+
+  it('an undated item stays under the earliest day holding it, else the capture day', () => {
+    assert.deepEqual(placeRecord(null, NOW, []), { day: '2026-11-28', moveFrom: [] });
+    assert.deepEqual(placeRecord(null, NOW, ['2026-11-26', '2026-11-25']), { day: '2026-11-25', moveFrom: ['2026-11-26'] });
+  });
+
+  it('folding stored copies keeps the widest seen window, the best state and a backfilled date', () => {
+    const undated = { feed: 'F', url: 'u', lang: 'en', editions: ['full'], title: 'T', link: 'l', originPublisher: '', publishedAt: null, firstSeenAt: 100, lastSeenAt: 200, bestRank: 4, digest: { state: 'notListed', rank: null, observedAt: 100 } };
+    const dated = { ...undated, editions: ['intel'], publishedAt: 50, firstSeenAt: 300, lastSeenAt: 400, bestRank: 2, digest: { state: 'kept', rank: 1, observedAt: 300 } };
+    const folded = foldRecords([undated, dated]);
+    assert.equal(folded.firstSeenAt, 100);
+    assert.equal(folded.lastSeenAt, 400);
+    assert.equal(folded.bestRank, 2);
+    assert.equal(folded.publishedAt, 50);
+    assert.deepEqual(folded.editions, ['full', 'intel']);
+    assert.equal(folded.digest.state, 'kept');
+    assert.equal(foldRecords([]), null);
   });
 });
 
