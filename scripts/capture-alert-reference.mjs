@@ -101,9 +101,10 @@ function referenceFeeds() {
 
 /** Existing records for this tick's observations, and the day hash each one belongs to. */
 async function existingRecords(redis, observations, now) {
+  const daysById = new Map(observations.map((obs) => [obs.id, candidateDays(obs, now)]));
   const lookups = new Map();
   for (const obs of observations) {
-    for (const day of candidateDays(obs, now)) {
+    for (const day of daysById.get(obs.id)) {
       if (!lookups.has(day)) lookups.set(day, []);
       lookups.get(day).push(obs.id);
     }
@@ -117,7 +118,7 @@ async function existingRecords(redis, observations, now) {
     if (record) found.set(`${day}\n${id}`, record);
   }));
   return new Map(observations.map((obs) => {
-    const days = candidateDays(obs, now);
+    const days = daysById.get(obs.id);
     const day = days.find((d) => found.has(`${d}\n${obs.id}`)) ?? (obs.publishedAt !== null ? days[0] : utcDay(now));
     return [obs.id, { day, prev: found.get(`${day}\n${obs.id}`) ?? null }];
   }));
@@ -148,13 +149,15 @@ export async function captureTick({ dryRun = false } = {}) {
   const all = referenceFeeds();
   const feeds = all.filter((feed) => feed.url.startsWith('https://'));
   const due = feeds.filter((feed) => isDirectFetchDue(feed.name, now));
-  const fetched = new Map((await mapLimit(due, FETCH_CONCURRENCY, fetchFeed)).map((result, i) => [due[i].url, result]));
-
-  const stored = await redis([
-    ...feeds.flatMap((feed) => [['GET', rssFeedCacheKey(VARIANT, feed.url)], ['GET', rssFeedCountryCacheKey(VARIANT, feed.url)]]),
-    ['GET', POOL_KEY],
-    ['GET', SERVED_KEY],
+  const [fetchResults, stored] = await Promise.all([
+    mapLimit(due, FETCH_CONCURRENCY, fetchFeed),
+    redis([
+      ...feeds.flatMap((feed) => [['GET', rssFeedCacheKey(VARIANT, feed.url)], ['GET', rssFeedCountryCacheKey(VARIANT, feed.url)]]),
+      ['GET', POOL_KEY],
+      ['GET', SERVED_KEY],
+    ]),
   ]);
+  const fetched = new Map(fetchResults.map((result, i) => [due[i].url, result]));
   const pool = parseJson(stored.at(-2));
   const served = parseJson(stored.at(-1));
   const feedInputs = feeds.map((feed, i) => ({
@@ -180,6 +183,7 @@ export async function captureTick({ dryRun = false } = {}) {
   const changed = records.filter((r) => r.changed);
 
   const failed = due.filter((feed) => !fetched.get(feed.url).ok);
+  const durationMs = Date.now() - now;
   const tick = {
     ts: now,
     feeds: feeds.length,
@@ -193,9 +197,8 @@ export async function captureTick({ dryRun = false } = {}) {
     poolItems: Array.isArray(pool?.items) ? pool.items.length : null,
     servedItems: served ? servedDigestRows(served).length : null,
     skippedNonHttps: all.length - feeds.length,
-    durationMs: 0,
+    durationMs,
   };
-  tick.durationMs = Date.now() - now;
   if (!dryRun) await redis(captureWrites({ records: changed, tick }));
   return { tick, records, observed, changedCount: changed.length, feedInputs, fetched, due };
 }

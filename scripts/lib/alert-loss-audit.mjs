@@ -17,7 +17,7 @@ const CAPTURE_PREFIX = 'alerts:loss-capture:v1:';
 export const TICKS_KEY = `${CAPTURE_PREFIX}ticks`;
 export const dayKey = (day) => `${CAPTURE_PREFIX}items:${day}`;
 export const RETENTION_DAYS = 9;
-const RETENTION_S = RETENTION_DAYS * 24 * 60 * 60;
+const RETENTION_S = (RETENTION_DAYS * DAY_MS) / 1000;
 const HSET_FIELDS_PER_COMMAND = 300;
 
 // ITEMS_PER_FEED in server/worldmonitor/news/v1/list-feed-digest.ts: past-cap
@@ -26,7 +26,7 @@ const DIGEST_KEPT_ROWS = 5;
 const WINDOW_PAST_MS = 48 * HOUR_MS;
 const WINDOW_FUTURE_MS = HOUR_MS;
 // A day is trusted only when no stretch of it went unobserved for longer.
-const MAX_TICK_GAP_MS = 60 * 60 * 1000;
+const MAX_TICK_GAP_MS = HOUR_MS;
 
 /** How far an item got through the digest, in pipeline order. */
 export const STAGES = ['absent', 'pastCap', 'kept', 'pooled', 'served', 'labelled'];
@@ -109,7 +109,6 @@ export function storedFeedCopy(entry, countryEntry) {
   };
 }
 
-/** Every headline row in a served digest, whatever buckets it is split into. */
 export function servedDigestRows(digest) {
   const buckets = digest?.categories && typeof digest.categories === 'object' ? Object.values(digest.categories) : [];
   return [
@@ -118,7 +117,6 @@ export function servedDigestRows(digest) {
   ];
 }
 
-/** Position of a row in a list, matched by normalized title, then by link. */
 function rowFinder(rows) {
   const byTitle = new Map();
   const byLink = new Map();
@@ -188,7 +186,6 @@ export function observeTick({ now, feeds, poolRows, servedRows }) {
     });
 }
 
-/** A label row's verdict: { level }, { skipped: true } for `_skip`, or null. */
 export function labelVerdict(raw) {
   let row = raw;
   try {
@@ -260,7 +257,6 @@ export function candidateDays(obs, now) {
   return Array.from({ length: RETENTION_DAYS }, (_, i) => utcDay(now - (RETENTION_DAYS - 1 - i) * DAY_MS));
 }
 
-/** Redis commands that store the changed records and the tick, each key with the 9-day TTL. */
 export function captureWrites({ records, tick }) {
   const commands = [];
   for (const [day, rows] of Map.groupBy(records, (r) => r.day)) {
