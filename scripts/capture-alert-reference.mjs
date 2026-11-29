@@ -21,6 +21,7 @@ import {
 import { isMainModule } from './lib/main-module.mjs';
 import { VARIANT_FEEDS, feedHeadlineLanguage } from '../server/worldmonitor/news/v1/_feeds.ts';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
+import { feedItemDateMs, looksLikeRssXml } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { getSourceTier } from '../server/_shared/source-tiers.ts';
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared.ts';
 
@@ -73,7 +74,10 @@ async function fetchFeed(feed) {
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, items: [] };
     if (!res.url.startsWith('https://')) return { ok: false, error: 'redirected off https', items: [] };
-    return { ok: true, error: null, items: parseFeedItems(await res.text()) };
+    const body = await res.text();
+    // A bot wall answers 200 with an HTML page: that is an unread feed, not an empty one.
+    if (!looksLikeRssXml(body)) return { ok: false, error: 'not a feed (HTML or unknown body)', items: [] };
+    return { ok: true, error: null, items: parseFeedItems(body, feedItemDateMs) };
   } catch (err) {
     return { ok: false, error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message ?? err), items: [] };
   }
@@ -189,9 +193,11 @@ export async function captureTick({ dryRun = false } = {}) {
     feeds: feeds.length,
     fetched: due.length - failed.length,
     fetchFailed: failed.map((feed) => feed.name),
-    // An empty read counts only when the digest's stored copy has rows: a feed
-    // both readers see empty is quiet, not unread.
-    fetchEmpty: feedInputs.filter((feed) => feed.direct?.length === 0 && feed.stored?.kept.length > 0).map((feed) => feed.name),
+    // An empty read is a miss unless the digest also parsed the feed cleanly and
+    // found nothing: a feed both readers see empty is quiet, not unread.
+    fetchEmpty: feedInputs
+      .filter((feed) => feed.direct?.length === 0 && !(feed.stored && !feed.stored.failure && feed.stored.kept.length === 0))
+      .map((feed) => feed.name),
     storedOnly: feeds.filter((feed) => !fetched.has(feed.url)).map((feed) => feed.name),
     storedMissing: feedInputs.filter((feed) => !feed.stored).length,
     storedFailing: feedInputs.filter((feed) => feed.stored?.failure).map((feed) => feed.name),

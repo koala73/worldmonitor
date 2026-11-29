@@ -76,11 +76,14 @@ function itemDate(block) {
 /**
  * Items of an RSS or Atom document: { title, link, publishedAt|null }. Written
  * apart from the digest's parser so a parse bug there cannot hide its own loss.
+ * The capture passes the digest's own date reader as `dateOf(block, isAtom)`:
+ * the date decides whether the digest dropped an item as undated, so it has to
+ * be the digest's reading, not this parser's.
  */
-export function parseFeedItems(xml) {
-  return [...String(xml).matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1\s*>/gi)].flatMap(([, , block]) => {
+export function parseFeedItems(xml, dateOf = itemDate) {
+  return [...String(xml).matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1\s*>/gi)].flatMap(([, tag, block]) => {
     const title = tagText(block, 'title');
-    return title ? [{ title, link: itemLink(block), publishedAt: itemDate(block) }] : [];
+    return title ? [{ title, link: itemLink(block), publishedAt: dateOf(block, tag.toLowerCase() === 'entry') }] : [];
   });
 }
 
@@ -387,27 +390,33 @@ export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked
   // the story reached it; it is counted apart, not as a loss before it.
   const copySkipped = titleMatcher(english.filter((m) => m.skipped));
   const unseen = english.filter((m) => m.stage !== 'labelled' && !copyLabelled(m) && !inScoreLog(m));
-  const skipped = unseen.filter((m) => m.skipped || copySkipped(m));
-  const skippedSet = new Set(skipped);
-  const lost = groupStories(unseen.filter((m) => !skippedSet.has(m)))
-    .map((members) => {
-      const best = furthest(members);
+  const skipped = new Set(unseen.filter((m) => m.skipped || copySkipped(m)));
+  const open = new Set(unseen.filter((m) => !skipped.has(m)));
+  // Stories are the reference groups, so a lost story is counted once even
+  // when its seen copies linked its unseen ones.
+  const stories = groupStories(english);
+  const lost = stories
+    .flatMap((members) => {
+      const lostMembers = members.filter((m) => open.has(m));
+      if (lostMembers.length === 0) return [];
+      const criticalMembers = lostMembers.filter((m) => isCritical(m.title));
+      const best = furthest(criticalMembers.length > 0 ? criticalMembers : lostMembers);
       const kind = gateKind(best);
-      return {
+      return [{
         kind,
         gate: GATE_TEXT.get(kind)(best),
         best,
         title: best.title,
-        firstSeenAt: Math.min(...members.map((m) => m.firstSeenAt)),
-        feeds: [...new Set(members.map((m) => m.feed))],
-        critical: members.some((m) => isCritical(m.title)),
-      };
+        firstSeenAt: Math.min(...lostMembers.map((m) => m.firstSeenAt)),
+        feeds: [...new Set(lostMembers.map((m) => m.feed))],
+        critical: criticalMembers.length > 0,
+      }];
     })
     .sort((a, b) => a.firstSeenAt - b.firstSeenAt);
   return {
     from, to, coverage, scoreLogChecked,
-    referenceStories: groupStories(english).length,
-    classifierSkipped: groupStories(skipped).length,
+    referenceStories: stories.length,
+    classifierSkipped: stories.filter((members) => members.some((m) => skipped.has(m)) && !members.some((m) => open.has(m))).length,
     lost,
     critical: lost.filter((s) => s.critical),
     otherLanguageStories: groupStories(items.filter((item) => item.lang !== 'en')).length,

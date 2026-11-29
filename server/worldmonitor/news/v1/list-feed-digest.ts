@@ -1474,6 +1474,15 @@ function usableFeedDateMs(raw: string): number | null {
 }
 
 /**
+ * The date this parser gives an RSS or Atom item, or null when it drops the
+ * item as undated. scripts/capture-alert-reference.mjs (#11492) reads it to
+ * name the gate that stopped an item.
+ */
+export function feedItemDateMs(block: string, isAtom: boolean): number | null {
+  return usableFeedDateMs(extractFirstDateTag(block, isAtom));
+}
+
+/**
  * The date of a snapshot feed's channel, read from the markup before its first
  * item, so an item's own date is never mistaken for it.
  */

@@ -214,6 +214,17 @@ describe('daily loss audit', () => {
     ]);
   });
 
+  it('counts a lost story once when a seen copy is what linked its unseen copies', () => {
+    const result = audit({ items: [
+      record('Earthquake drill held in Tokyo schools on Friday', { stage: 'labelled', label: 'low' }),
+      record('Earthquake drill held in Osaka schools after Tokyo drill', { stage: 'pastCap', bestRank: 8 }),
+      record('Earthquake strikes Osaka schools, killing dozens after drill', { stage: 'pastCap', bestRank: 9 }),
+      record('Tokyo drill held as Osaka quake warning issued', { stage: 'pastCap', bestRank: 7 }),
+    ] });
+    assert.deepEqual([result.referenceStories, result.lost.length], [1, 1]);
+    assert.equal(result.lost[0].title, 'Earthquake strikes Osaka schools, killing dozens after drill');
+  });
+
   it('keeps two unrelated headlines that share one word apart', () => {
     const result = audit({ items: [record('Floods kill dozens across southern Brazil'), record('Brazil central bank raises interest rates again')] });
     assert.equal(result.lost.length, 2);
@@ -299,7 +310,21 @@ describe('daily loss audit', () => {
   });
 });
 
-describe('mirrored digest constants', () => {
+describe('mirrored digest behaviour', () => {
+  it('reads an item\'s date the way the digest does when the capture passes the digest\'s reader', async () => {
+    const { feedItemDateMs } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
+    const rss = (dates) => `<rss><channel><item><title>Quake</title>${dates}</item></channel></rss>`;
+    const date = (xml) => parseFeedItems(xml, feedItemDateMs)[0].publishedAt;
+    // The digest takes the first non-empty tag, so an unparseable pubDate leaves the item undated.
+    assert.equal(date(rss('<pubDate>yesterday</pubDate><dc:date>2026-11-29T10:00:00Z</dc:date>')), null);
+    // RSS items are not dated by <updated>.
+    assert.equal(date(rss('<updated>2026-11-29T10:00:00Z</updated>')), null);
+    // A named zone the digest normalises still dates the item.
+    assert.equal(date(rss('<pubDate>Sat, 28 Nov 2026 10:00:00 CET</pubDate>')), Date.parse('2026-11-28T09:00:00Z'));
+    assert.equal(parseFeedItems('<feed><entry><title>Quake</title><updated>2026-11-29T10:00:00Z</updated></entry></feed>', feedItemDateMs)[0].publishedAt, Date.parse('2026-11-29T10:00:00Z'));
+  });
+
+
   it('keeps DIGEST_KEPT_ROWS equal to the digest\'s ITEMS_PER_FEED', () => {
     const source = readFileSync(new URL('../server/worldmonitor/news/v1/list-feed-digest.ts', import.meta.url), 'utf8');
     const match = source.match(/^const ITEMS_PER_FEED = (\d+);/m);
