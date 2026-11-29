@@ -30,6 +30,9 @@ const BREAKING_EVENTS = [
   ['Myanmar military airstrikes on wedding and market kill at least 30', 'https://www.theguardian.com/world/2026/nov/28/myanmar'],
   ['Russian strikes kill 14 in Kyiv overnight', 'https://example.com/world/strike?utm_source=/opinion/promo#/opinion/footer'],
   ['Iran closes Strait of Hormuz', 'https://www.reuters.com/world/middle-east/iran-hormuz'],
+  ['Russian missile strike kills 20 in Kyiv on war anniversary', 'https://www.reuters.com/world/europe/kyiv-strike'],
+  ['Russian missile strike kills 20 in Kyiv on invasion anniversary', 'https://www.reuters.com/world/europe/kyiv-strike-2'],
+  ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
   ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],
   ['Iran war live: Tanker on fire in Hormuz as fighting in Yemen continues', 'https://www.aljazeera.com/news/liveblog/iran-war'],
 ];

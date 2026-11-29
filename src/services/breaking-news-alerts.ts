@@ -70,6 +70,7 @@ const IMPORTANCE_SCORE_MIN = 30; // Items below this threshold are too low-signa
 const SETTINGS_KEY = 'wm-breaking-alerts-v1';
 const DEDUPE_KEY = 'wm-breaking-alerts-dedupe';
 const RECENCY_GATE_MS = 15 * 60 * 1000;
+const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 const PER_EVENT_COOLDOWN_MS = 30 * 60 * 1000;
 const GLOBAL_COOLDOWN_MS = 60 * 1000;
 // Suppress RSS-based alerts during initial feed fetch after app load.
@@ -189,12 +190,12 @@ export function updateAlertSettings(partial: Partial<AlertSettings>): boolean {
 
 function isRecent(item: { pubDate: Date; pubDateMissing?: boolean }): boolean {
   // Routes through effectivePubDateMs so items with pubDateMissing get 0.
-  // The gate `effective >= Date.now() - RECENCY_GATE_MS` then evaluates
-  // `0 >= (large positive)` → false for missing-date items, excluding
-  // them from breaking-alert eligibility. Without the helper, the
-  // synthesized pubDate (≈ Date.now()) would pass this gate and fire
-  // false-fresh alerts.
-  return effectivePubDateMs(item) >= (Date.now() - RECENCY_GATE_MS);
+  // The gate `effective >= now - RECENCY_GATE_MS` excludes missing-date items,
+  // and the upper bound stops far-future publisher dates from bypassing the
+  // freshness window indefinitely.
+  const effectiveMs = effectivePubDateMs(item);
+  const now = Date.now();
+  return effectiveMs >= (now - RECENCY_GATE_MS) && effectiveMs <= (now + FUTURE_DATE_TOLERANCE_MS);
 }
 
 function isInStartupGrace(): boolean {

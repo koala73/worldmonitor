@@ -47,4 +47,24 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
   it('a new attack stays critical', async () => {
     expect(await alertLevelFor('Israeli strike on Gaza school shelter kills 14, civil defence says')).toEqual(['critical']);
   });
+
+  it('drops an item dated far in the future', async () => {
+    const mod = await import('@/services/breaking-news-alerts');
+    const seen: Array<{ threatLevel: string }> = [];
+    const listener = (event: Event) => seen.push((event as CustomEvent).detail);
+    document.addEventListener('wm:breaking-news', listener);
+    try {
+      mod.checkBatchForBreakingAlerts([{
+        source: 'Reuters',
+        title: 'Strikes hit targets in Ukraine',
+        link: 'https://www.reuters.com/story',
+        pubDate: new Date(Date.now() + 2 * 60 * 60 * 1000),
+        isAlert: true,
+        threat: { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' },
+      } as NewsItem]);
+    } finally {
+      document.removeEventListener('wm:breaking-news', listener);
+    }
+    expect(seen).toEqual([]);
+  });
 });

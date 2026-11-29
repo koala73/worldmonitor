@@ -25,6 +25,9 @@ const RUNNING_TOTALS = [
 const NEW_EVENTS = [
   'WHO declares pandemic as outbreak reaches 12,000 cases',
   'Israeli strike kills 17 in Gaza',
+  'Israeli strike kills 17 at school rebuilt last month',
+  'Israeli strike kills 17 at Gaza school rebuilt last year',
+  '17 killed in Israeli airstrike on school rebuilt in the past month',
   "Death toll from Russian strike on apartment building in Kyiv region's Dymer rises to 11",
   'Death toll from Russian attack in Dymer rises to four – Zelensky',
   '16 killed, 10 injured in W. Kordofan shelter drone strike',

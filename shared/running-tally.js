@@ -31,8 +31,8 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
   /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
   /\bin (?:one|a single) (?:week|month|year)\b/i,
-  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
-  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
 ];
@@ -41,6 +41,11 @@ const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
   /\b(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)|most|best|worst|deadliest|biggest|largest|heaviest|highest|record)\b/i,
   /\bas\b[^,.;]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
+  // A single-event strike/attack subject ("Israeli strike kills 17 at school rebuilt last month")
+  // or victims killed in one attack ("17 killed in airstrike on school rebuilt in the past month")
+  // is a discrete event, not a multi-week running total.
+  /\b(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b/i,
+  /\b(?:killed|wounded|injured|martyred)\s+in\s+(?:an?\s+)?(?:\w+\s+)?(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,

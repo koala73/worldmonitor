@@ -47,13 +47,21 @@ const OPINION_URL_SEGMENTS = [
 
 // Mirrors the title-level retrospective markers in
 // server/worldmonitor/news/v1/_classifier.ts (hasHistoricalMarker).
-const HISTORICAL_RE = [
-  /^(?:science history|throwback|flashback)\s*:?/i,
+// Anchored retrospective prefixes are always historical; body mentions like
+// "anniversary" or "commemorate" are ignored when the headline reports a live
+// attack or breaking event timed to an anniversary.
+const HISTORICAL_PREFIX_RE = [
+  /^(?:science history|throwback|flashback|in memoriam|retrospective)\s*:?/i,
   /^(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/,
   /^on this day in\s+(?:19|20)\d{2}\b/i,
   /^this day in history\b/i,
-  /\b(?:\d+\s+(?:years?|decades?|months?)\s+(?:ago|after|later)|anniversary|in memoriam|remembering|remembered|commemorat(?:e|es|ed|ion)|retrospective)\b/i,
 ];
+
+const HISTORICAL_BODY_RE =
+  /\b(?:\d+\s+(?:years?|decades?|months?)\s+(?:ago|after|later)|anniversary|in memoriam|remembering|remembered|commemorat(?:e|es|ed|ion)|retrospective)\b/i;
+
+const LIVE_EVENT_CONTEXT_RE =
+  /\b(?:strikes?|airstrikes?|attacks?|missiles?|drones?|bombs?|bombings?|blasts?|explosions?|raids?|shelling|kills?|killed|wounds?|wounded|injures?|injured|fires?|fired|launches?|launched|hits?|struck|seizes?|seized|closes?|closed|ceasefire|coup|invades?|invaded)\b/i;
 
 function hasOpinionUrlSegment(link) {
   if (typeof link !== 'string' || link.length === 0) return false;
@@ -75,7 +83,8 @@ export function isNonEventAlertHeadline(title, link) {
   if (VIDEO_WRAPPER_RE.some((re) => re.test(text))) return true;
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
-  if (HISTORICAL_RE.some((re) => re.test(text))) return true;
+  if (HISTORICAL_PREFIX_RE.some((re) => re.test(text))) return true;
+  if (HISTORICAL_BODY_RE.test(text) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
 
   return false;
