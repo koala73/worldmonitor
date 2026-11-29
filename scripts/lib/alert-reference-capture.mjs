@@ -1,0 +1,228 @@
+// Reference capture for the pre-classifier loss audit (#11492). The breaking
+// wires and tier-1 feeds are read directly through the day, and each item is
+// recorded with what the digest's own cache showed for it at that moment, so
+// a story the digest dropped before the classifier still leaves a trace. Pure:
+// scripts/record-alert-reference-feeds.mjs does the fetches and Redis writes.
+import { createHash } from 'node:crypto';
+import { stripAttributionSuffix } from '../shared/story-identity.js';
+import { BREAKING_WIRES } from './alert-miss-audit.mjs';
+
+export const REFERENCE_KEY_PREFIX = 'shadow:alert-reference:v1:';
+export const REFERENCE_RUNS_KEY = 'shadow:alert-reference-runs:v1';
+export const REFERENCE_RETENTION_DAYS = 9;
+// ITEMS_PER_FEED in server/worldmonitor/news/v1/list-feed-digest.ts.
+export const DIGEST_ITEMS_PER_FEED = 5;
+// COUNTRY_ITEMS_PER_FEED there: country rows stop at this date rank.
+export const DIGEST_COUNTRY_ROWS_END = 100;
+// The digest's usableFeedDateMs: an item dated further ahead is malformed.
+const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const rssFeedKey = (edition, url) => `rss:feed:v11:${edition}:${url}`;
+export const rssFeedCountryKey = (edition, url) => `rss:feed-country:v1:${edition}:${url}`;
+export const referenceDayKey = (day) => `${REFERENCE_KEY_PREFIX}${day}`;
+export const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+const namesWire = (name) => BREAKING_WIRES.some((wire) => name.toLowerCase().startsWith(wire.toLowerCase()));
+// The `full` build fetches the intel placements and stores them under `full`.
+const storageEdition = (edition) => (edition === 'intel' ? 'full' : edition);
+
+/**
+ * Server-fetched feeds that are tier 1 or a breaking wire, one per URL.
+ * @param {{feeds: Array<{name:string,url:string,lang?:string,placements:Array<{edition:string,serverOrder?:number}>}>}} catalog
+ * @param {Record<string, number>} tiers source name -> tier
+ * @returns {Array<{name:string,url:string,lang:string,editions:string[]}>}
+ */
+export function referenceFeeds(catalog, tiers) {
+  const byUrl = new Map();
+  for (const feed of catalog.feeds) {
+    const editions = feed.placements.filter((p) => p.serverOrder !== undefined).map((p) => storageEdition(p.edition));
+    if (editions.length === 0 || !(tiers[feed.name] === 1 || namesWire(feed.name))) continue;
+    const seen = byUrl.get(feed.url);
+    if (seen) seen.editions = [...new Set([...seen.editions, ...editions])].sort();
+    else byUrl.set(feed.url, { name: feed.name, url: feed.url, lang: feed.lang ?? 'en', editions: [...new Set(editions)].sort() });
+  }
+  return [...byUrl.values()];
+}
+
+// The digest's decodeXmlEntities; `&amp;` last so `&amp;lt;` decodes once.
+function decodeXmlEntities(s) {
+  const codePoint = (n) => (Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => codePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => codePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+function blocks(xml, tag) {
+  // ASCII only, so indexes in `lower` stay aligned with `xml` (`İ` lowercases to two units).
+  const lower = xml.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+  const out = [];
+  let pos = 0;
+  for (;;) {
+    const open = lower.indexOf(`<${tag}`, pos);
+    if (open < 0) break;
+    const next = lower[open + tag.length + 1];
+    if (next !== '>' && !/\s/.test(next ?? '')) {
+      pos = open + 1;
+      continue;
+    }
+    const close = lower.indexOf(`</${tag}>`, open);
+    if (close < 0) break;
+    out.push(xml.slice(open + tag.length + 2, close));
+    pos = close + tag.length + 3;
+  }
+  return out;
+}
+
+// Like the digest's extractTitleTag: CDATA or text, entities decoded either way.
+function tagText(block, tag) {
+  const escaped = tag.replace(/[.:]/g, '\\$&');
+  const match = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>\\s*(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))\\s*</${escaped}>`, 'i'));
+  return match ? decodeXmlEntities((match[1] ?? match[2] ?? '').trim()) : '';
+}
+
+const DIALECTS = {
+  item: { title: 'title', link: (b) => tagText(b, 'link'), dates: ['pubDate', 'dc:date', 'dc:Date.Issued', 'published'] },
+  entry: { title: 'title', link: (b) => decodeXmlEntities(b.match(/<link[^<>]+href=["']([^"']+)["']/)?.[1] ?? ''), dates: ['published', 'updated', 'dc:date', 'dc:Date.Issued'] },
+  url: { title: 'news:title', link: (b) => tagText(b, 'loc'), dates: ['news:publication_date'] },
+};
+
+/**
+ * Titled items in document order. RSS items, then Atom entries, then news
+ * sitemap urls, whichever the body has. `publishedAt` is null when the date is
+ * missing, unparseable or more than an hour ahead of `now`, as the digest
+ * treats it.
+ * @returns {Array<{title:string,link:string,publishedAt:number|null,rank:number}>}
+ */
+export function parseFeedItems(xml, now = Date.now()) {
+  const tag = ['item', 'entry', 'url'].find((t) => blocks(xml, t).length > 0);
+  if (!tag) return [];
+  const dialect = DIALECTS[tag];
+  const items = [];
+  for (const block of blocks(xml, tag)) {
+    const title = tagText(block, dialect.title);
+    if (!title) continue;
+    const link = dialect.link(block);
+    const raw = dialect.dates.map((d) => tagText(block, d)).find(Boolean);
+    const ms = raw ? Date.parse(raw) : NaN;
+    items.push({
+      title,
+      link: /^https?:\/\//i.test(link) ? link : '',
+      publishedAt: Number.isFinite(ms) && ms <= now + FUTURE_DATE_TOLERANCE_MS ? ms : null,
+      rank: items.length,
+    });
+  }
+  return items;
+}
+
+const NORMALIZED_TITLE_SCAN = 2_000;
+
+/** Port of the digest's normalizeTitle, the input to story:track:v1 hashes. */
+export function normalizeTitle(title) {
+  const stripped = stripAttributionSuffix(String(title).toLowerCase(), { allowPipe: false });
+  return stripped.slice(0, NORMALIZED_TITLE_SCAN)
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex');
+/** The story:track:v1 / story:alias:v1 hash of a headline. */
+export const titleHash = (title) => sha256Hex(normalizeTitle(title));
+
+/**
+ * What the digest showed for an item, best first. Merges keep the best state
+ * seen across captures; the loss audit maps each to the gate that lost it.
+ *   kept               in the feed entry's items
+ *   beyondCap          in the same parse's country rows, past the per-feed cap
+ *   beyondCapInferred  absent, the parse dropped items to the cap, and its country rows
+ *                      do not cover every dropped rank (another edition, or a parse past 100 rows)
+ *   notListed          parsed after it appeared yet absent: a parse gate (date, link, title),
+ *                      or the upstream served the digest a different list (Google News searches do)
+ *   fetchFailed        no entry, an empty parse, or a failed fetch
+ *   notParsedSince     the entry's last full parse predates the item
+ */
+export const DIGEST_STATES = ['kept', 'beyondCap', 'beyondCapInferred', 'notListed', 'fetchFailed', 'notParsedSince'];
+const stateRank = (state) => {
+  const rank = DIGEST_STATES.indexOf(state);
+  return rank < 0 ? DIGEST_STATES.length : rank;
+};
+
+function rowIndex(rows, item, normalized) {
+  if (!Array.isArray(rows)) return -1;
+  return rows.findIndex((row) => (item.link && row?.link === item.link) || (normalized && normalizeTitle(row?.title ?? '') === normalized));
+}
+
+function observeEdition(item, normalized, { entry, country } = {}) {
+  if (!entry || typeof entry !== 'object') return { state: 'fetchFailed', rank: null };
+  const kept = rowIndex(entry.items, item, normalized);
+  if (kept >= 0) return { state: 'kept', rank: kept };
+  const sameParse = country && typeof entry.parsedAt === 'number' && country.parsedAt === entry.parsedAt && Array.isArray(country.items);
+  const beyond = sameParse ? rowIndex(country.items, item, normalized) : -1;
+  if (beyond >= 0) return { state: 'beyondCap', rank: DIGEST_ITEMS_PER_FEED + beyond };
+  if (!entry.parsedTotal || entry.attempt?.failure) return { state: 'fetchFailed', rank: null };
+  if (typeof entry.parsedAt !== 'number' || entry.parsedAt < (item.publishedAt ?? item.firstSeenAt)) return { state: 'notParsedSince', rank: null };
+  const dropped = Number(entry.droppedFeedCap) || 0;
+  if (dropped > 0 && (!sameParse || DIGEST_ITEMS_PER_FEED + dropped > DIGEST_COUNTRY_ROWS_END)) return { state: 'beyondCapInferred', rank: null };
+  return { state: 'notListed', rank: null };
+}
+
+const better = (a, b) => {
+  const byState = stateRank(a.state) - stateRank(b.state);
+  if (byState !== 0) return byState < 0;
+  return (a.rank ?? Infinity) < (b.rank ?? Infinity);
+};
+
+/**
+ * The best digest state over a feed's editions.
+ * @param {{title:string,link:string,publishedAt:number|null,firstSeenAt:number}} item
+ * @param {Record<string, {entry?:object|null,country?:object|null}>} entriesByEdition
+ * @returns {{state:string,rank:number|null,observedAt:number}}
+ */
+export function observeDigest(item, entriesByEdition, observedAt) {
+  const normalized = normalizeTitle(item.title);
+  const editions = Object.values(entriesByEdition);
+  const observations = (editions.length ? editions : [{}]).map((slot) => observeEdition(item, normalized, slot));
+  const best = observations.reduce((a, b) => (better(b, a) ? b : a));
+  return { ...best, observedAt };
+}
+
+/**
+ * One capture folded into the stored record. Idempotent: folding the same
+ * observation twice gives the same record.
+ * @param {object|null} prev stored record
+ * @param {{feed:string,url:string,lang:string,editions:string[],title:string,link:string,publishedAt:number|null,seenAt:number,rank:number,digest:{state:string,rank:number|null,observedAt:number}}} obs
+ */
+export function mergeRecord(prev, obs) {
+  const { seenAt, rank, digest, ...identity } = obs;
+  if (!prev) return { ...identity, firstSeenAt: seenAt, lastSeenAt: seenAt, bestRank: rank, digest };
+  const keepDigest = better(prev.digest, digest) || (!better(digest, prev.digest) && prev.digest.observedAt <= digest.observedAt);
+  return {
+    ...prev,
+    editions: [...new Set([...prev.editions, ...identity.editions])].sort(),
+    publishedAt: prev.publishedAt ?? identity.publishedAt,
+    firstSeenAt: Math.min(prev.firstSeenAt, seenAt),
+    lastSeenAt: Math.max(prev.lastSeenAt, seenAt),
+    bestRank: Math.min(prev.bestRank, rank),
+    digest: keepDigest ? prev.digest : digest,
+  };
+}
+
+/** The record's hash field: one per feed, link and wording. */
+export const recordField = (url, link, title) => sha256Hex(`${url}\n${link}\n${title}`).slice(0, 16);
+
+/**
+ * Days whose hash may already hold the item, newest last. A dated item lives
+ * under its publication day. An undated one lives under the day it was first
+ * seen, so every retained day is a candidate and the earliest holding it wins.
+ */
+export function recordDays(publishedAt, seenAt) {
+  if (publishedAt !== null) return [utcDay(publishedAt)];
+  return Array.from({ length: REFERENCE_RETENTION_DAYS }, (_, i) => utcDay(seenAt - (REFERENCE_RETENTION_DAYS - 1 - i) * DAY_MS));
+}

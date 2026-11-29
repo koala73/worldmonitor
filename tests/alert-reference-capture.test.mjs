@@ -1,0 +1,185 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  mergeRecord,
+  observeDigest,
+  parseFeedItems,
+  recordDays,
+  recordField,
+  referenceFeeds,
+} from '../scripts/lib/alert-reference-capture.mjs';
+
+const NOW = Date.parse('2026-11-28T12:00:00Z');
+const at = (hhmm) => Date.parse(`2026-11-28T${hhmm}:00Z`);
+
+describe('referenceFeeds', () => {
+  const catalog = {
+    feeds: [
+      { name: 'Reuters World', url: 'https://r/world', placements: [{ edition: 'full', category: 'politics', serverOrder: 0 }] },
+      { name: 'Le Monde', url: 'https://lm', lang: 'fr', placements: [{ edition: 'intel', category: 'intel', serverOrder: 3 }] },
+      { name: 'Small Blog', url: 'https://blog', placements: [{ edition: 'full', category: 'politics', serverOrder: 9 }] },
+      { name: 'Browser Only', url: 'https://browser', placements: [{ edition: 'full', category: 'politics', browserOrder: 2 }] },
+      { name: 'CNBC', url: 'https://cnbc', placements: [{ edition: 'finance', category: 'markets', serverOrder: 1 }] },
+      { name: 'CNBC Markets', url: 'https://cnbc', placements: [{ edition: 'commodity', category: 'markets', serverOrder: 1 }] },
+    ],
+  };
+  const tiers = { 'Le Monde': 1, 'Small Blog': 3, 'Browser Only': 1, CNBC: 1, 'CNBC Markets': 2 };
+
+  it('keeps server-placed tier-1 and wire feeds, one per URL, intel stored under full', () => {
+    assert.deepEqual(referenceFeeds(catalog, tiers), [
+      { name: 'Reuters World', url: 'https://r/world', lang: 'en', editions: ['full'] },
+      { name: 'Le Monde', url: 'https://lm', lang: 'fr', editions: ['full'] },
+      { name: 'CNBC', url: 'https://cnbc', lang: 'en', editions: ['finance'] },
+    ]);
+  });
+});
+
+describe('parseFeedItems', () => {
+  it('reads RSS items in document order with decoded titles', () => {
+    const xml = `<rss><channel><title>Feed</title>
+      <item><title><![CDATA[Sudan&apos;s capital shelled]]></title><link>https://x/1</link><pubDate>Sat, 28 Nov 2026 10:00:00 GMT</pubDate></item>
+      <item><title>Oil &amp; gas talks</title><link>https://x/2</link></item>
+      <item><title></title><link>https://x/untitled</link></item>
+      <item><title>Too far ahead</title><link>javascript:alert(1)</link><pubDate>Sat, 28 Nov 2026 14:00:00 GMT</pubDate></item>
+    </channel></rss>`;
+    assert.deepEqual(parseFeedItems(xml, NOW), [
+      { title: "Sudan's capital shelled", link: 'https://x/1', publishedAt: at('10:00'), rank: 0 },
+      { title: 'Oil & gas talks', link: 'https://x/2', publishedAt: null, rank: 1 },
+      { title: 'Too far ahead', link: '', publishedAt: null, rank: 2 },
+    ]);
+  });
+
+  it('keeps block boundaries when a title lowercases to a longer string', () => {
+    const xml = `<rss><item><title>İstanbul İzmir İzmit</title><link>https://x/tr</link></item><item><title>Next</title><link>https://x/n</link></item></rss>`;
+    assert.deepEqual(parseFeedItems(xml, NOW).map((i) => [i.title, i.link]), [['İstanbul İzmir İzmit', 'https://x/tr'], ['Next', 'https://x/n']]);
+  });
+
+  it('reads Atom entries and their href links', () => {
+    const xml = `<feed><title>F</title>
+      <entry><title type="html">First</title><link rel="alternate" href="https://a/1"/><updated>2026-11-28T09:00:00Z</updated><published>2026-11-28T08:00:00Z</published></entry>
+      <entry><title>Second</title><link href="https://a/2"/></entry>
+    </feed>`;
+    assert.deepEqual(parseFeedItems(xml, NOW), [
+      { title: 'First', link: 'https://a/1', publishedAt: at('08:00'), rank: 0 },
+      { title: 'Second', link: 'https://a/2', publishedAt: null, rank: 1 },
+    ]);
+  });
+
+  it('reads news sitemaps', () => {
+    const xml = `<urlset><url><loc>https://s/1</loc><news:news><news:publication_date>2026-11-28T07:00:00Z</news:publication_date><news:title>Sitemap story</news:title></news:news></url></urlset>`;
+    assert.deepEqual(parseFeedItems(xml, NOW), [{ title: 'Sitemap story', link: 'https://s/1', publishedAt: at('07:00'), rank: 0 }]);
+  });
+});
+
+describe('observeDigest', () => {
+  const item = { title: 'Tanker hit by mine in Strait of Hormuz - Reuters', link: 'https://r/tanker', publishedAt: at('09:00'), firstSeenAt: at('09:20') };
+  const row = (title, link = `https://r/${title}`) => ({ title, link });
+  const entry = (over = {}) => ({
+    items: [row('a'), row('b'), row('c'), row('d'), row('e')],
+    parsedTotal: 5, droppedUndated: 0, droppedFeedCap: 40,
+    attempt: { source: 'direct', failure: null, negativeCache: false },
+    fetchedAt: at('10:00'), parsedAt: at('10:00'),
+    ...over,
+  });
+  const observe = (slots) => observeDigest(item, slots, NOW);
+
+  it('kept: in the entry items, by link or by normalized title', () => {
+    assert.deepEqual(observe({ full: { entry: entry({ items: [row('a'), row('x', 'https://r/tanker')] }) } }), { state: 'kept', rank: 1, observedAt: NOW });
+    assert.equal(observe({ full: { entry: entry({ items: [row('Tanker hit by mine in Strait of Hormuz!', '')] }) } }).state, 'kept');
+  });
+
+  it('beyondCap: in the same parse\'s country rows, ranked after the cap', () => {
+    const country = { parsedAt: at('10:00'), items: [row('f'), row('g'), { title: item.title, link: item.link }] };
+    assert.deepEqual(observe({ full: { entry: entry(), country } }), { state: 'beyondCap', rank: 7, observedAt: NOW });
+  });
+
+  it('country rows from another parse do not count', () => {
+    const country = { parsedAt: at('09:00'), items: [{ title: item.title, link: item.link }] };
+    assert.deepEqual(observe({ full: { entry: entry(), country } }), { state: 'beyondCapInferred', rank: null, observedAt: NOW });
+  });
+
+  it('notListed: parsed after it appeared, with no cap drop to blame', () => {
+    assert.equal(observe({ tech: { entry: entry({ droppedFeedCap: 0 }) } }).state, 'notListed');
+    assert.equal(observe({ full: { entry: entry(), country: { parsedAt: at('10:00'), items: [] } } }).state, 'notListed');
+  });
+
+  it('a parse with more rows than the country rows hold cannot rule out the cap', () => {
+    const country = { parsedAt: at('10:00'), items: [] };
+    assert.equal(observe({ full: { entry: entry({ droppedFeedCap: 95 }), country } }).state, 'notListed');
+    assert.equal(observe({ full: { entry: entry({ droppedFeedCap: 96 }), country } }).state, 'beyondCapInferred');
+  });
+
+  it('fetchFailed: no entry, an empty parse, or a failed attempt', () => {
+    assert.equal(observe({ full: { entry: null } }).state, 'fetchFailed');
+    assert.equal(observe({}).state, 'fetchFailed');
+    assert.equal(observe({ full: { entry: entry({ items: [], parsedTotal: 0 }) } }).state, 'fetchFailed');
+    assert.equal(observe({ full: { entry: entry({ attempt: { source: 'direct', failure: 'per-feed-timeout', negativeCache: false } }) } }).state, 'fetchFailed');
+  });
+
+  it('notParsedSince: a 304 renewed fetchedAt but the last full parse predates the item', () => {
+    assert.equal(observe({ full: { entry: entry({ fetchedAt: at('10:00'), parsedAt: at('08:30') }) } }).state, 'notParsedSince');
+    const undated = { ...item, publishedAt: null };
+    assert.equal(observeDigest(undated, { full: { entry: entry({ parsedAt: at('09:10') }) } }, NOW).state, 'notParsedSince');
+  });
+
+  it('a kept row wins even when the latest attempt failed (stale entry still served)', () => {
+    const failedButKept = entry({ items: [row('x', item.link)], attempt: { source: 'cache', failure: 'direct-error', negativeCache: false } });
+    assert.equal(observe({ full: { entry: failedButKept } }).state, 'kept');
+  });
+
+  it('takes the best state over the feed\'s editions', () => {
+    const slots = { finance: { entry: null }, full: { entry: entry({ items: [row('x', item.link)] }) }, tech: { entry: entry({ droppedFeedCap: 0 }) } };
+    assert.deepEqual(observe(slots), { state: 'kept', rank: 0, observedAt: NOW });
+  });
+});
+
+describe('mergeRecord', () => {
+  const obs = (seenAt, state, rank, digestRank = null) => ({
+    feed: 'Reuters World', url: 'https://r/world', lang: 'en', editions: ['full'],
+    title: 'T', link: 'https://r/t', publishedAt: at('09:00'),
+    seenAt, rank, digest: { state, rank: digestRank, observedAt: seenAt },
+  });
+
+  it('is idempotent', () => {
+    const once = mergeRecord(null, obs(at('09:20'), 'notParsedSince', 3));
+    assert.deepEqual(mergeRecord(once, obs(at('09:20'), 'notParsedSince', 3)), once);
+    const twice = mergeRecord(once, obs(at('09:40'), 'beyondCap', 7, 9));
+    assert.deepEqual(mergeRecord(twice, obs(at('09:40'), 'beyondCap', 7, 9)), twice);
+  });
+
+  it('keeps the best digest state and the widest seen window', () => {
+    let record = mergeRecord(null, obs(at('09:20'), 'notParsedSince', 3));
+    record = mergeRecord(record, obs(at('09:40'), 'kept', 1, 2));
+    record = mergeRecord(record, obs(at('10:00'), 'beyondCap', 8, 6));
+    assert.deepEqual(record.digest, { state: 'kept', rank: 2, observedAt: at('09:40') });
+    assert.equal(record.firstSeenAt, at('09:20'));
+    assert.equal(record.lastSeenAt, at('10:00'));
+    assert.equal(record.bestRank, 1);
+  });
+
+  it('on equal state keeps the better rank, then the earlier observation', () => {
+    let record = mergeRecord(null, obs(at('09:20'), 'beyondCap', 9, 9));
+    record = mergeRecord(record, obs(at('09:40'), 'beyondCap', 6, 6));
+    assert.equal(record.digest.rank, 6);
+    record = mergeRecord(record, obs(at('10:00'), 'beyondCap', 6, 6));
+    assert.equal(record.digest.observedAt, at('09:40'));
+  });
+});
+
+describe('record placement', () => {
+  it('fields differ by feed, link and wording', () => {
+    const base = recordField('https://r/world', 'https://r/t', 'T');
+    assert.equal(base.length, 16);
+    assert.notEqual(base, recordField('https://r/other', 'https://r/t', 'T'));
+    assert.notEqual(base, recordField('https://r/world', 'https://r/t', 'T2'));
+  });
+
+  it('a dated item lives under its publication day; an undated one may sit in any retained day', () => {
+    assert.deepEqual(recordDays(Date.parse('2026-11-27T23:59:00Z'), NOW), ['2026-11-27']);
+    const days = recordDays(null, NOW);
+    assert.equal(days.length, 9);
+    assert.equal(days[0], '2026-11-20');
+    assert.equal(days.at(-1), '2026-11-28');
+  });
+});
