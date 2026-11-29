@@ -269,9 +269,9 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
 //  - a "home invasion" is a burglary;
 //  - German compounds such as "Migranteninvasion" are rhetoric, and the bare
 //    `invasion` keyword matches inside them;
-//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi");
-//  - German "der/ein Coup" (a heist or stunt), unless the title names soldiers,
-//    a government or a seizure of power;
+//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi")
+//    and German "der/ein Coup" (a heist or stunt), unless the title names
+//    soldiers, a government or a seizure of power;
 //  - a genocide named by a past year ("1994 genocide") or its memorial is
 //    remembrance.
 const FRENCH_COUP_IDIOMS = [
@@ -284,11 +284,12 @@ const FRENCH_COUP_IDIOMS = [
   "d['’]\\s*arrêt", "d['’]\\s*arret", "d['’]\\s*essai", "d['’]\\s*accélérateur",
 ].map((idiom) => idiom.replace(/ /g, '\\s+'));
 const GERMAN_ARTICLE_COUP_RE = /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\b/g;
-const GERMAN_SEIZURE_CONTEXT_RE = /(?:soldat|militär|militaer|armee|junta|regierung|präsident|praesident|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier)/;
+// German and French seizure words, alongside the English COUP_SEIZURE_CONTEXT_RE.
+const COUP_SEIZURE_CONTEXT_DE_FR_RE = /(?:soldat|militär|militaer|militaire|armee|armée|junta|junte|regierung|präsident|praesident|président|putsch|stürz|sturz|staatsstreich|machtergreifung|offizier|renvers|destitu)/;
+const FRENCH_COUP_IDIOM_RE = new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu');
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
   /\b(?:migranten|massen|flüchtlings|fluechtlings|ausländer|auslaender|asyl|einwanderer|touristen)invasion(?:en)?\b/gu,
-  new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu'),
   /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
   /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
 ];
@@ -301,8 +302,8 @@ const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
 export function withoutNonThreatIdioms(titleLower: string): string {
   let text = withoutMetaphoricalCoup(titleLower);
   for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
-  if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !GERMAN_SEIZURE_CONTEXT_RE.test(text)) {
-    text = text.replace(GERMAN_ARTICLE_COUP_RE, ' ');
+  if (!COUP_SEIZURE_CONTEXT_RE.test(text) && !COUP_SEIZURE_CONTEXT_DE_FR_RE.test(text)) {
+    text = text.replace(FRENCH_COUP_IDIOM_RE, ' ').replace(GERMAN_ARTICLE_COUP_RE, ' ');
   }
   return text;
 }

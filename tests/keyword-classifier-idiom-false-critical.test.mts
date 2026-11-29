@@ -32,6 +32,7 @@ const STILL_CRITICAL = [
   'Kyiv warns of a Russian reinvasion from Belarus',
   'Der Coup in Niger: Soldaten stürzen die Regierung',
   'Genocide victims flee ongoing extermination in Sudan',
+  'Army seizes power in Niger in a coup de main',
 ];
 
 describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
