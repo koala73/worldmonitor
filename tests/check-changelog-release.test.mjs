@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -80,6 +80,11 @@ describe('check-changelog-release CLI', () => {
       const result = run(dir);
       assert.equal(result.status, 1);
       for (const file of CHANGELOG_FILES) assert.match(result.stderr, new RegExp(file.replace(/[.]/g, '\\.')));
+      // Invoked through a symlink, the CLI must still run rather than exit 0 unchecked.
+      const linked = join(dir, 'linked-checker.mjs');
+      symlinkSync(checker, linked);
+      const viaLink = spawnSync(process.execPath, [linked, '--root', dir], { encoding: 'utf8' });
+      assert.equal(viaLink.status, 1, viaLink.stdout);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

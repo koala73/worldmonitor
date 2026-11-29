@@ -2,7 +2,7 @@
 // Fails when package.json carries a version that has no dated release heading
 // in the changelogs (#11511). Eight months of releases once sat under
 // "Unreleased" because nothing tied a version bump to a changelog heading.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,4 +43,6 @@ function main() {
   console.log(`[changelog:check] OK. ${CHANGELOG_FILES.join(', ')} have a dated heading for ${version}.`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// realpath both sides: argv keeps a symlinked path, import.meta.url does not,
+// and a mismatch would skip main() and exit 0 without checking anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();
