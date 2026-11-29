@@ -27,7 +27,9 @@ concurrency:
 
 jobs:
   capture:
-    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
+    # The job holds the production Redis token, so it runs only main's code:
+    # a manual dispatch from another branch is skipped.
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

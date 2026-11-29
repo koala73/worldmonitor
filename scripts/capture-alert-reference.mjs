@@ -16,8 +16,8 @@
 import { loadEnvFile } from './_env-file.mjs';
 import {
   MAX_FEED_BODY_BYTES, PENDING_KEY, STAGES, TICKS_KEY, boundDirectItems, candidateDays, captureWrites, nextCountryBucket,
-  dayKey, isDirectFetchDue, isReferenceFeed, labelVerdict, latePending, mergeObservation, observeTick, parseFeedItems,
-  pendingChanges, recordChanged, servedDigestRows, storedFeedCopy, utcDay, withLabels,
+  dayKey, isDirectFetchDue, isReferenceFeed, lateEvidence, latePending, mergeObservation, observeTick, parseFeedItems,
+  pendingChanges, recordChanged, rowFinder, servedDigestRows, storedFeedCopy, utcDay, withLabels,
 } from './lib/alert-loss-audit.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import { VARIANT_FEEDS, feedHeadlineLanguage } from '../server/worldmonitor/news/v1/_feeds.ts';
@@ -34,6 +34,8 @@ const FETCH_CONCURRENCY = 8;
 const FETCH_TIMEOUT_MS = 10_000;
 const PIPELINE_CHUNK = 900;
 const KEYS_PER_READ = 500;
+// A stored copy this recent that found the feed empty shows the feed is quiet.
+const QUIET_PARSE_MAX_AGE_MS = 60 * 60 * 1000;
 const READ_VERBS = new Set(['GET', 'MGET', 'HMGET', 'HGETALL', 'ZRANGE']);
 
 function redisClient(url, token, { dryRun }) {
@@ -160,22 +162,22 @@ async function labelRows(redis, items) {
   return new Map(items.map((item, i) => [item.id, [values[2 * i], values[2 * i + 1]]]));
 }
 
-const hasVerdict = (rows) => rows.some((raw) => labelVerdict(raw) !== null);
-
 /**
- * Records that left every feed while pooled or served and unlabelled, with the
- * label the relay has written for them since. Returns the updated records.
+ * Pending records this tick did not observe, moved on by what has appeared
+ * since: the pool, the served digest, a label row. Returns the changed records.
  */
-async function lateLabels(redis, waiting) {
-  const labels = await labelRows(redis, waiting);
-  const labelled = waiting.filter((entry) => hasVerdict(labels.get(entry.id)));
-  if (labelled.length === 0) return [];
-  const stored = await redis(labelled.map((entry) => ['HMGET', dayKey(entry.day), entry.id]));
-  return labelled.flatMap((entry, i) => {
+async function lateRecords(redis, waiting, { poolRows, servedRows }) {
+  if (waiting.length === 0) return [];
+  const [labels, stored] = await Promise.all([
+    labelRows(redis, waiting),
+    redis(waiting.map((entry) => ['HMGET', dayKey(entry.day), entry.id])),
+  ]);
+  const evidence = { inPool: rowFinder(poolRows), inServed: rowFinder(servedRows) };
+  return waiting.flatMap((entry, i) => {
     const prev = parseJson(stored[i]?.[0]);
     if (!prev) return [];
-    const record = withLabels(prev, labels.get(entry.id));
-    return [{ day: entry.day, record, changed: recordChanged(prev, record) }];
+    const record = lateEvidence(prev, { ...evidence, labelRows: labels.get(entry.id) });
+    return recordChanged(prev, record) ? [{ day: entry.day, record, changed: true }] : [];
   });
 }
 
@@ -216,12 +218,9 @@ export async function captureTick({ dryRun = false } = {}) {
     stored: storedFeedCopy(parseJson(stored[2 * i]), parseJson(stored[2 * i + 1])),
   }));
 
-  const observed = observeTick({
-    now,
-    feeds: feedInputs,
-    poolRows: Array.isArray(pool?.items) ? pool.items : [],
-    servedRows: servedDigestRows(served),
-  });
+  const poolRows = Array.isArray(pool?.items) ? pool.items : [];
+  const servedRows = servedDigestRows(served);
+  const observed = observeTick({ now, feeds: feedInputs, poolRows, servedRows });
   const existing = await existingRecords(redis, observed, now);
   const labels = await labelRows(redis, observed.filter((obs) => !existing.get(obs.id).prev?.label));
   const observations = observed.map((obs) => (labels.has(obs.id) ? withLabels(obs, labels.get(obs.id)) : obs));
@@ -230,9 +229,10 @@ export async function captureTick({ dryRun = false } = {}) {
     const record = mergeObservation(prev, obs);
     return { day, record, changed: recordChanged(prev, record) };
   });
-  const late = await lateLabels(redis, latePending({ pending, observedIds: new Set(observed.map((obs) => obs.id)), now }));
+  const late = await lateRecords(redis, latePending({ pending, observedIds: new Set(observed.map((obs) => obs.id)), now }), { poolRows, servedRows });
   const changed = [...records, ...late].filter((r) => r.changed);
-  const { set: pendingSet, del: pendingDel } = pendingChanges({ records, resolved: late.map((r) => r.record.id), pending, now });
+  const resolved = late.filter(({ record }) => record.label || record.skipped).map(({ record }) => record.id);
+  const { set: pendingSet, del: pendingDel } = pendingChanges({ records, resolved, pending, now });
 
   const failed = due.filter((feed) => !fetched.get(feed.url).ok);
   const durationMs = Date.now() - now;
@@ -243,10 +243,11 @@ export async function captureTick({ dryRun = false } = {}) {
     countryBucket: bucket,
     fetchFailed: failed.map((feed) => feed.name),
     fetchTruncated: due.filter((feed) => fetched.get(feed.url).truncated).map((feed) => feed.name),
-    // An empty read is a miss unless the digest also parsed the feed cleanly and
-    // found nothing: a feed both readers see empty is quiet, not unread.
+    // An empty read is a miss unless a recent clean digest parse also found the
+    // feed empty: a feed both readers see empty is quiet, not unread.
     fetchEmpty: feedInputs
-      .filter((feed) => feed.direct?.length === 0 && !(feed.stored && !feed.stored.failure && feed.stored.kept.length === 0))
+      .filter((feed) => feed.direct?.length === 0 && !(feed.stored && !feed.stored.failure
+        && feed.stored.kept.length === 0 && feed.stored.pastCap.length === 0 && feed.stored.parsedAt >= now - QUIET_PARSE_MAX_AGE_MS))
       .map((feed) => feed.name),
     storedOnly: feeds.filter((feed) => !fetched.has(feed.url)).map((feed) => feed.name),
     storedMissing: feedInputs.filter((feed) => !feed.stored).length,
@@ -256,11 +257,15 @@ export async function captureTick({ dryRun = false } = {}) {
     lateLabels: late.length,
     pending: pending.size + pendingSet.length - pendingDel.length,
     poolItems: Array.isArray(pool?.items) ? pool.items.length : null,
-    servedItems: served ? servedDigestRows(served).length : null,
+    servedItems: served ? servedRows.length : null,
     skippedNonHttps: all.length - feeds.length,
     durationMs,
   };
-  if (!dryRun) await redis(captureWrites({ records: changed, tick, pendingSet, pendingDel }));
+  if (!dryRun) {
+    const { evidence, marker } = captureWrites({ records: changed, tick, pendingSet, pendingDel });
+    await redis(evidence);
+    await redis(marker);
+  }
   return { tick, records, observed, changedCount: changed.length, feedInputs, fetched };
 }
 

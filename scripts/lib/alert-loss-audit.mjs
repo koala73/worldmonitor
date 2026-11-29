@@ -33,8 +33,12 @@ const MAX_TICK_GAP_MS = HOUR_MS;
 // Each country search is read about once an hour; scheduled runs start late,
 // so allow one slip.
 const MAX_COUNTRY_GAP_MS = 2 * HOUR_MS;
-// How long an unlabelled pooled item is still checked for a late label: through
-// the audit's settle window for an item seen late in its day.
+// Labels for items published late in a day arrive after midnight: the audit
+// reads a day only after this much of the next one, and the capture's ticks
+// through it must be as complete as the day's own.
+export const SETTLE_MS = 6 * HOUR_MS;
+// An unlabelled item stays pending for at least this long, and at least until
+// its day has settled.
 const LABEL_WAIT_MS = 30 * HOUR_MS;
 // The digest reads at most this much of a feed; so does the capture.
 export const MAX_FEED_BODY_BYTES = 5 * 1024 * 1024;
@@ -158,7 +162,7 @@ export function servedDigestRows(digest) {
   ];
 }
 
-function rowFinder(rows) {
+export function rowFinder(rows) {
   const byTitle = new Map();
   const byLink = new Map();
   rows.forEach((row, index) => {
@@ -197,7 +201,7 @@ export function observeTick({ now, feeds, poolRows, servedRows }) {
       const seen = observations.get(id);
       if (seen) {
         seen.publishedAt ??= finiteOrNull(row.publishedAt);
-        seen.link ||= row.link ?? '';
+        seen.link ||= String(row.link ?? '').slice(0, MAX_LINK_CHARS);
         continue;
       }
       observations.set(id, {
@@ -289,20 +293,28 @@ const evidence = ({ sightings, lastSeenAt, ...rest }) => JSON.stringify(rest);
 export const recordChanged = (prev, next) => !prev || evidence(prev) !== evidence(next);
 
 /**
- * The day hashes that may already hold an observation's record, oldest first.
- * A dated item lives under its publish day. An undated one lives under the day
- * it was first seen, which may be any retained day.
+ * The day hashes that may already hold an observation's record. A new dated
+ * item is filed under its publish day, the first entry; a new undated one
+ * under the day it was first seen, which may be any retained day. A dated item
+ * also checks today and yesterday: an item dated more than an hour ahead is
+ * undated until its date arrives, so its record may already sit under the day
+ * it was first seen.
  */
 export function candidateDays(obs, now) {
-  if (obs.publishedAt !== null) return [utcDay(obs.publishedAt)];
+  if (obs.publishedAt !== null) return [...new Set([utcDay(obs.publishedAt), utcDay(now - DAY_MS), utcDay(now)])];
   return Array.from({ length: RETENTION_DAYS }, (_, i) => utcDay(now - (RETENTION_DAYS - 1 - i) * DAY_MS));
 }
 
+const WAITING_STAGES = new Set(['kept', 'pooled', 'served']);
+const pendingDeadline = (entry) => Math.max(entry.firstSeenAt + LABEL_WAIT_MS, Date.parse(`${entry.day}T00:00:00Z`) + DAY_MS + SETTLE_MS);
+
 /**
- * How the pending-label set changes after a tick. `records` are this tick's
- * merged records with their day, `resolved` the ids a late label settled, and
- * `pending` the set as read (id -> { day, title, firstSeenAt }). An item stays
- * pending while it reached the pool or the served digest without a verdict.
+ * How the pending set changes after a tick. `records` are this tick's merged
+ * records with their day, `resolved` the ids late evidence settled, and
+ * `pending` the set as read (id -> { day, title, link, firstSeenAt }). An
+ * English item stays pending from the moment the digest kept it until it has
+ * a verdict, so a story that leaves every feed before the pool, the served
+ * digest or the relay reaches it is still followed to the end of its day.
  */
 export function pendingChanges({ records, resolved = [], pending, now }) {
   const set = [];
@@ -310,21 +322,35 @@ export function pendingChanges({ records, resolved = [], pending, now }) {
   const seen = new Set();
   for (const { day, record } of records) {
     seen.add(record.id);
-    const waiting = (record.stage === 'pooled' || record.stage === 'served') && !record.label && !record.skipped;
-    if (waiting && !pending.has(record.id)) set.push([record.id, { day, title: record.title, firstSeenAt: record.firstSeenAt }]);
+    const waiting = record.lang === 'en' && WAITING_STAGES.has(record.stage) && !record.label && !record.skipped;
+    if (waiting && !pending.has(record.id)) set.push([record.id, { day, title: record.title, link: record.link, firstSeenAt: record.firstSeenAt }]);
     if (!waiting && pending.has(record.id)) del.add(record.id);
   }
   for (const [id, entry] of pending) {
-    if (!seen.has(id) && !(now <= entry.firstSeenAt + LABEL_WAIT_MS)) del.add(id);
+    if (!seen.has(id) && now > pendingDeadline(entry)) del.add(id);
   }
   return { set, del: [...del] };
 }
 
-/** Pending entries this tick did not observe and that may still get a label. */
+/** Pending entries this tick did not observe and that may still move on. */
 export const latePending = ({ pending, observedIds, now }) => [...pending]
-  .filter(([id, entry]) => !observedIds.has(id) && now <= entry.firstSeenAt + LABEL_WAIT_MS)
+  .filter(([id, entry]) => !observedIds.has(id) && now <= pendingDeadline(entry))
   .map(([id, entry]) => ({ id, ...entry }));
 
+/**
+ * A stored record moved on by evidence found after it left every feed: its
+ * title or link in this tick's pool or served digest, or a label row.
+ */
+export function lateEvidence(prev, { inPool, inServed, labelRows }) {
+  const reached = [prev.stage, inPool(prev) !== undefined ? 'pooled' : 'absent', inServed(prev) !== undefined ? 'served' : 'absent'];
+  return withLabels({ ...prev, stage: reached.reduce(furtherStage) }, labelRows);
+}
+
+/**
+ * A tick's writes as two pipelines. Upstash runs every command in a pipeline
+ * even after one fails, so the tick marker goes in its own pipeline, sent once
+ * the evidence is written: a tick whose evidence failed never counts as observed.
+ */
 export function captureWrites({ records, tick, pendingSet = [], pendingDel = [] }) {
   const commands = [];
   for (const [day, rows] of Map.groupBy(records, (r) => r.day)) {
@@ -338,12 +364,12 @@ export function captureWrites({ records, tick, pendingSet = [], pendingDel = [] 
   }
   if (pendingDel.length > 0) commands.push(['HDEL', PENDING_KEY, ...pendingDel]);
   commands.push(['EXPIRE', PENDING_KEY, String(RETENTION_S)]);
-  commands.push(
+  const marker = [
     ['ZADD', TICKS_KEY, String(tick.ts), JSON.stringify(tick)],
     ['ZREMRANGEBYSCORE', TICKS_KEY, '-inf', `(${tick.ts - RETENTION_DAYS * DAY_MS}`],
     ['EXPIRE', TICKS_KEY, String(RETENTION_S)],
-  );
-  return commands;
+  ];
+  return { evidence: commands, marker };
 }
 
 const countNames = (ticks, field) => {
@@ -360,17 +386,22 @@ const largestGap = (timestamps, from, to) => {
 };
 
 /**
- * Whether the ticks observed the whole day. Four things leave part of it
- * unobserved: a gap between ticks (from and to the day's edges); a gap between
- * the hourly reads of the country searches; a tick whose pipeline reads came
- * back empty (no stored copy for any feed, no alert pool, no served digest);
- * and a feed whose direct read failed, came back empty or was cut short on
- * more than half the ticks it was read, since only that read sees the items
- * the digest never stored.
+ * Whether the ticks observed the whole day. Five things leave part of it
+ * unobserved: a gap between ticks (from and to the day's edges); a gap in the
+ * settle window after it, when late labels for the day's items arrive; a gap
+ * between the hourly reads of the country searches; a tick whose pipeline
+ * reads came back empty (no stored copy for any feed, no alert pool, no served
+ * digest); and a feed whose direct read failed, came back empty or was cut
+ * short on more than half the ticks that read it, or for longer than the gap
+ * allowed between its reads, since only that read sees the items the digest
+ * never stored.
  */
-export function dayCoverage(ticks, from, to) {
+export function dayCoverage(ticks, from, to, settleTo = to) {
   const inDay = ticks.filter((t) => t.ts >= from && t.ts < to).sort((a, b) => a.ts - b.ts);
   const largestGapMs = largestGap(inDay.map((t) => t.ts), from, to);
+  const settleGapMs = settleTo > to
+    ? largestGap(ticks.filter((t) => t.ts >= to && t.ts < settleTo).map((t) => t.ts).sort((a, b) => a - b), to, settleTo)
+    : 0;
   const bucketTicks = Array.from({ length: COUNTRY_BUCKETS }, (_, b) => inDay.filter((t) => t.countryBucket === b));
   const largestCountryGapMs = Math.max(...bucketTicks.map((ticksOfBucket) => largestGap(ticksOfBucket.map((t) => t.ts), from, to)));
   const holes = inDay.filter((t) => (t.feeds > 0 && t.storedMissing === t.feeds) || t.poolItems === null || t.servedItems === null).length;
@@ -381,13 +412,19 @@ export function dayCoverage(ticks, from, to) {
   for (const counts of [fetchFailures, emptyFetches, truncatedFetches]) {
     for (const [name, count] of counts) misses.set(name, (misses.get(name) ?? 0) + count);
   }
+  const missedAt = (tick, name) => ['fetchFailed', 'fetchEmpty', 'fetchTruncated'].some((field) => tick[field]?.includes(name));
   const unreadFeeds = [...misses]
-    .filter(([name, count]) => count * 2 > (isCountryFeed(name) ? bucketTicks[countryBucket(name)] : inDay).length)
+    .filter(([name, count]) => {
+      const reads = isCountryFeed(name) ? bucketTicks[countryBucket(name)] : inDay;
+      const usable = reads.filter((t) => !missedAt(t, name)).map((t) => t.ts);
+      return count * 2 > reads.length || largestGap(usable, from, to) > (isCountryFeed(name) ? MAX_COUNTRY_GAP_MS : MAX_TICK_GAP_MS);
+    })
     .map(([name]) => name)
     .sort();
   return {
-    ticks: inDay.length, largestGapMs, largestCountryGapMs, holes, fetchFailures, emptyFetches, truncatedFetches, unreadFeeds,
-    complete: largestGapMs <= MAX_TICK_GAP_MS && largestCountryGapMs <= MAX_COUNTRY_GAP_MS && holes === 0 && unreadFeeds.length === 0,
+    ticks: inDay.length, largestGapMs, settleGapMs, largestCountryGapMs, holes, fetchFailures, emptyFetches, truncatedFetches, unreadFeeds,
+    complete: largestGapMs <= MAX_TICK_GAP_MS && settleGapMs <= MAX_TICK_GAP_MS && largestCountryGapMs <= MAX_COUNTRY_GAP_MS
+      && holes === 0 && unreadFeeds.length === 0,
   };
 }
 
@@ -457,14 +494,16 @@ const furthest = (members) => members.reduce((a, b) => {
 });
 
 /**
- * @param {{ from: number, to: number, items: object[], ticks: object[], scoreRows: object[],
+ * @param {{ from: number, to: number, settleTo?: number, items: object[], ticks: object[], scoreRows: object[],
  *           scoreLogChecked: boolean, isCritical: (title: string) => boolean }} input
  *   items: the day's stored records; ticks: tick records from the day and its
- *   settle window; scoreRows: score-log rows around the day.
+ *   settle window, which ends at settleTo; scoreRows: the score-log rows still
+ *   retained around the day; scoreLogChecked: whether the log still holds the
+ *   whole day.
  */
-export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked, isCritical }) {
-  const coverage = dayCoverage(ticks, from, to);
-  const inScoreLog = titleMatcher(scoreLogChecked ? scoreRows.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert') : [], inScoreLogWindow);
+export function auditLosses({ from, to, settleTo = to, items, ticks, scoreRows, scoreLogChecked, isCritical }) {
+  const coverage = dayCoverage(ticks, from, to, settleTo);
+  const inScoreLog = titleMatcher(scoreRows.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert'), inScoreLogWindow);
   const english = items.filter((item) => item.lang === 'en');
   const copyLabelled = titleMatcher(english.filter((m) => m.stage === 'labelled'));
   // A _skip row is written after the relay sent the title to its classifier, so
@@ -481,13 +520,15 @@ export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked
       const lostMembers = members.filter((m) => open.has(m));
       if (lostMembers.length === 0) return [];
       const criticalMembers = lostMembers.filter((m) => isCritical(m.title));
-      const best = furthest(criticalMembers.length > 0 ? criticalMembers : lostMembers);
+      // The gate is where the story got furthest, from any lost copy; the title
+      // shown is a critical copy's when there is one.
+      const best = furthest(lostMembers);
       const kind = gateKind(best);
       return [{
         kind,
         gate: GATE_TEXT.get(kind)(best),
         best,
-        title: best.title,
+        title: (criticalMembers.length > 0 ? furthest(criticalMembers) : best).title,
         firstSeenAt: Math.min(...lostMembers.map((m) => m.firstSeenAt)),
         feeds: [...new Set(lostMembers.map((m) => m.feed))],
         critical: criticalMembers.length > 0,
@@ -528,9 +569,10 @@ export function formatLossAudit(audit) {
   const { coverage } = audit;
   const lines = [
     `${iso(audit.from)} to ${iso(audit.to)}: ${coverage.ticks} ticks, largest gap ${Math.round(coverage.largestGapMs / 60_000)} min, ${coverage.holes} evidence holes, ${coverage.complete ? 'COMPLETE' : 'INCOMPLETE'}`,
+    `Largest gap in the settle window after the day (late labels): ${Math.round(coverage.settleGapMs / 60_000)} min`,
     `Largest gap between reads of one country search: ${Math.round(coverage.largestCountryGapMs / 60_000)} min (at most ${MAX_COUNTRY_GAP_MS / 60_000} for a complete day)`,
   ];
-  if (!audit.scoreLogChecked) lines.push('Score-log cross-check skipped: the day is past the score log\'s 7-day retention, so only label rows mark a story as seen');
+  if (!audit.scoreLogChecked) lines.push('Score-log cross-check partial: part of the day is past the score log\'s 7-day retention, so a story from that part counts as seen only by a label row');
   lines.push(
     `Reference stories: ${audit.referenceStories}`,
     `Stories never tracked (lost before the classifier): ${audit.lost.length}`,
@@ -546,7 +588,7 @@ export function formatLossAudit(audit) {
   if (byGate.size === 0) lines.push('  none');
   for (const [kind, label] of GATE_LABELS) if (byGate.has(kind)) lines.push(`  ${label}: ${byGate.get(kind).length}`);
   lines.push('\nRecommendation:', ...recommendations(audit).map((line) => `  ${line}`));
-  lines.push(`\nFeeds the direct read missed on more than half their ticks (the day is INCOMPLETE while any are listed): ${coverage.unreadFeeds.length}`);
+  lines.push(`\nFeeds the direct read missed on more than half their ticks, or for longer than the gap allowed between reads (the day is INCOMPLETE while any are listed): ${coverage.unreadFeeds.length}`);
   for (const name of coverage.unreadFeeds) lines.push(`  ${name}`);
   for (const [title, counts] of [['direct-fetch failures', coverage.fetchFailures], ['direct reads that parsed 0 items', coverage.emptyFetches], [`direct reads cut to the newest ${MAX_DIRECT_ITEMS} items`, coverage.truncatedFetches]]) {
     lines.push(`Feeds with ${title}: ${counts.size}`);

@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 
 import {
   COUNTRY_BUCKETS, DIGEST_KEPT_ROWS, MAX_DIRECT_ITEMS, auditLosses, boundDirectItems, candidateDays, captureWrites, countryBucket, nextCountryBucket,
-  formatLossAudit, isDirectFetchDue, latePending, mergeObservation, observeTick, pendingChanges,
-  parseFeedItems, recordChanged, storedFeedCopy, withLabels,
+  formatLossAudit, isDirectFetchDue, lateEvidence, latePending, mergeObservation, observeTick, pendingChanges,
+  parseFeedItems, recordChanged, rowFinder, storedFeedCopy, withLabels,
 } from '../scripts/lib/alert-loss-audit.mjs';
 
 const at = (hhmm, day = '2026-11-29') => Date.parse(`${day}T${hhmm}:00Z`);
@@ -92,7 +92,9 @@ describe('stage of an item at one tick', () => {
 
   it('files a dated item under its publish day and an undated one under any retained day', () => {
     const now = at('10:00');
-    assert.deepEqual(candidateDays({ publishedAt: at('23:30', '2026-11-27') }, now), ['2026-11-27']);
+    // A dated item also checks yesterday and today, where it was filed if it was undated when first seen.
+    assert.deepEqual(candidateDays({ publishedAt: at('23:30', '2026-11-27') }, now), ['2026-11-27', '2026-11-28', '2026-11-29']);
+    assert.deepEqual(candidateDays({ publishedAt: at('09:00') }, now), ['2026-11-29', '2026-11-28']);
     const days = candidateDays({ publishedAt: null }, now);
     assert.equal(days.length, 9);
     assert.deepEqual([days[0], days.at(-1)], ['2026-11-21', '2026-11-29']);
@@ -139,7 +141,11 @@ describe('capture writes', () => {
     const record = (id, day) => ({ day, record: { id } });
     const records = [...Array.from({ length: 650 }, (_, i) => record(`a${i}`, '2026-11-29')), record('b0', '2026-11-28')];
     const ts = at('10:00');
-    const commands = captureWrites({ records, tick: { ts, feeds: 152 } });
+    const { evidence, marker } = captureWrites({ records, tick: { ts, feeds: 152 } });
+    const commands = [...evidence, ...marker];
+    // The tick marker is its own pipeline, sent after the evidence.
+    assert.ok(marker.every(([, key]) => key === 'alerts:loss-capture:v1:ticks'));
+    assert.ok(evidence.every(([, key]) => key !== 'alerts:loss-capture:v1:ticks'));
     const hsets = commands.filter(([verb]) => verb === 'HSET');
     assert.deepEqual(hsets.map((c) => [c[1], (c.length - 2) / 2]), [
       ['alerts:loss-capture:v1:items:2026-11-29', 300],
@@ -318,6 +324,39 @@ describe('daily loss audit', () => {
     assert.ok(parse.includes('  no cap change would keep these: they stopped at dropped at parse (feed filter)'));
   });
 
+  it('marks a day INCOMPLETE when the capture stopped during the settle window after it', () => {
+    const settleTo = DAY_END + 6 * 60 * 60_000;
+    const run = (ticks) => auditLosses({ from: DAY_START, to: DAY_END, settleTo, items: [], ticks, scoreRows: [], scoreLogChecked: true, isCritical });
+    const stopped = run(fullDayTicks());
+    assert.deepEqual([stopped.coverage.settleGapMs, stopped.coverage.complete], [6 * 60 * 60_000, false]);
+    assert.ok(formatLossAudit(stopped).includes('Largest gap in the settle window after the day (late labels): 360 min'));
+    const settleTicks = Array.from({ length: 36 }, (_, i) => ({ ts: DAY_END + 5 * 60_000 + i * 10 * 60_000, feeds: 152, storedMissing: 0, fetchFailed: [] }));
+    assert.equal(run([...fullDayTicks(), ...settleTicks]).coverage.complete, true);
+  });
+
+  it('counts a feed as unread when its usable reads are further apart than the tick gap, even with few misses', () => {
+    // Seven failed reads in a row: 7 of 144 is far under half, but the feed went 80 minutes unread.
+    const ticks = fullDayTicks().map((t) => (t.ts > at('12:00') && t.ts < at('13:10') ? { ...t, fetchFailed: ['Example World'] } : t));
+    assert.deepEqual(audit({ items: [], ticks }).coverage.unreadFeeds, ['Example World']);
+  });
+
+  it('names the gate from the furthest lost copy, critical or not', () => {
+    const result = audit({ items: [
+      record('Missile strike hits Odesa port overnight', { stage: 'pastCap', bestRank: 9 }),
+      record('Strike hits Odesa port overnight', { feed: 'BBC World', stage: 'served', bestRank: 1 }),
+    ] });
+    assert.equal(result.lost.length, 1);
+    assert.deepEqual([result.critical[0].kind, result.critical[0].title], ['served', 'Missile strike hits Odesa port overnight']);
+  });
+
+  it('still uses the retained score rows when part of the day is past the score log, and says the check was partial', () => {
+    const items = [record('Magnitude 7.4 earthquake strikes off northern Japan coast')];
+    const scoreRows = [{ ts: at('10:20'), eventType: 'rss_alert', title: 'Strong 7.4 magnitude earthquake strikes northern Japan', source: 'NHK' }];
+    const result = auditLosses({ from: DAY_START, to: DAY_END, items, ticks: fullDayTicks(), scoreRows, scoreLogChecked: false, isCritical });
+    assert.equal(result.lost.length, 0);
+    assert.ok(formatLossAudit(result).includes("Score-log cross-check partial: part of the day is past the score log's 7-day retention, so a story from that part counts as seen only by a label row"));
+  });
+
   it('counts a story the relay classified without a verdict apart from the losses', () => {
     const result = audit({ items: [record('Missile strike hits Odesa port', { stage: 'served', skipped: true })] });
     assert.deepEqual([result.lost.length, result.classifierSkipped], [0, 1]);
@@ -357,7 +396,7 @@ describe('capture scheduling and bounds', () => {
 });
 
 describe('late labels', () => {
-  const rec = (id, overrides = {}) => ({ day: '2026-11-29', record: { id, title: `title ${id}`, firstSeenAt: at('10:00'), stage: 'pooled', label: null, skipped: false, ...overrides } });
+  const rec = (id, overrides = {}) => ({ day: '2026-11-29', record: { id, title: `title ${id}`, link: `https://x/${id}`, lang: 'en', firstSeenAt: at('10:00'), stage: 'pooled', label: null, skipped: false, ...overrides } });
 
   it('keeps pooled and served items with no verdict pending until a label or the wait settles them', () => {
     const now = at('11:00');
@@ -369,16 +408,31 @@ describe('late labels', () => {
     ]);
     const { set, del } = pendingChanges({
       now, pending, resolved: ['late-label'],
-      records: [rec('new-pooled'), rec('new-served', { stage: 'served' }), rec('kept', { stage: 'kept' }), rec('skipped', { skipped: true }), rec('labelled-now', { stage: 'labelled', label: 'high' })],
+      records: [rec('new-pooled'), rec('new-served', { stage: 'served' }), rec('kept', { stage: 'kept' }), rec('past-cap', { stage: 'pastCap' }),
+        rec('foreign', { lang: 'fr' }), rec('skipped', { skipped: true }), rec('labelled-now', { stage: 'labelled', label: 'high' })],
     });
-    assert.deepEqual(set.map(([id]) => id), ['new-pooled', 'new-served']);
-    assert.deepEqual(set[0][1], { day: '2026-11-29', title: 'title new-pooled', firstSeenAt: at('10:00') });
+    // A kept item is followed too: it can leave the feed before the pool picks it up.
+    assert.deepEqual(set.map(([id]) => id), ['new-pooled', 'new-served', 'kept']);
+    assert.deepEqual(set[0][1], { day: '2026-11-29', title: 'title new-pooled', link: 'https://x/new-pooled', firstSeenAt: at('10:00') });
     assert.deepEqual(del.sort(), ['gone-expired', 'labelled-now', 'late-label']);
     assert.deepEqual(latePending({ pending, observedIds: new Set(['labelled-now']), now }).map((e) => e.id), ['gone-waiting', 'late-label']);
   });
 
+  it('moves a record that left its feed on by the pool, the served digest or a label found later', () => {
+    const prev = record('Missile strike hits Odesa port', { stage: 'kept', link: 'https://x/odesa' });
+    const none = rowFinder([]);
+    const inPool = rowFinder([{ title: 'Missile strike hits Odesa port' }]);
+    const inServed = rowFinder([{ title: 'Different headline', link: 'https://x/odesa' }]);
+    assert.equal(lateEvidence(prev, { inPool, inServed: none, labelRows: [] }).stage, 'pooled');
+    assert.equal(lateEvidence(prev, { inPool: none, inServed, labelRows: [] }).stage, 'served');
+    const labelled = lateEvidence(prev, { inPool: none, inServed: none, labelRows: [JSON.stringify({ level: 'critical' })] });
+    assert.deepEqual([labelled.stage, labelled.label], ['labelled', 'critical']);
+    const unchanged = lateEvidence(prev, { inPool: none, inServed: none, labelRows: [] });
+    assert.equal(recordChanged(prev, unchanged), false);
+  });
+
   it('writes the pending set under the capture prefix', () => {
-    const commands = captureWrites({ records: [], tick: { ts: at('10:00') }, pendingSet: [['x', { day: '2026-11-29' }]], pendingDel: ['y'] });
+    const commands = captureWrites({ records: [], tick: { ts: at('10:00') }, pendingSet: [['x', { day: '2026-11-29' }]], pendingDel: ['y'] }).evidence;
     assert.deepEqual(commands.filter(([, key]) => key === 'alerts:loss-capture:v1:pending').map(([verb]) => verb), ['HSET', 'HDEL', 'EXPIRE']);
   });
 });
@@ -389,12 +443,13 @@ describe('mirrored digest behaviour', () => {
     const rss = (dates) => `<rss><channel><item><title>Quake</title>${dates}</item></channel></rss>`;
     const date = (xml) => parseFeedItems(xml, feedItemDateMs)[0].publishedAt;
     // The digest takes the first non-empty tag, so an unparseable pubDate leaves the item undated.
-    assert.equal(date(rss('<pubDate>yesterday</pubDate><dc:date>2026-11-29T10:00:00Z</dc:date>')), null);
+    // Fixed past dates: the digest drops dates ahead of the clock, so a date near today would make this test depend on when it runs.
+    assert.equal(date(rss('<pubDate>yesterday</pubDate><dc:date>2025-11-29T10:00:00Z</dc:date>')), null);
     // RSS items are not dated by <updated>.
-    assert.equal(date(rss('<updated>2026-11-29T10:00:00Z</updated>')), null);
+    assert.equal(date(rss('<updated>2025-11-29T10:00:00Z</updated>')), null);
     // A named zone the digest normalises still dates the item.
-    assert.equal(date(rss('<pubDate>Sat, 28 Nov 2026 10:00:00 CET</pubDate>')), Date.parse('2026-11-28T09:00:00Z'));
-    assert.equal(parseFeedItems('<feed><entry><title>Quake</title><updated>2026-11-29T10:00:00Z</updated></entry></feed>', feedItemDateMs)[0].publishedAt, Date.parse('2026-11-29T10:00:00Z'));
+    assert.equal(date(rss('<pubDate>Fri, 28 Nov 2025 10:00:00 CET</pubDate>')), Date.parse('2025-11-28T09:00:00Z'));
+    assert.equal(parseFeedItems('<feed><entry><title>Quake</title><updated>2025-11-29T10:00:00Z</updated></entry></feed>', feedItemDateMs)[0].publishedAt, Date.parse('2025-11-29T10:00:00Z'));
   });
 
 

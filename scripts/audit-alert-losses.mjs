@@ -12,15 +12,12 @@
  * end to end prints INCOMPLETE. See scripts/lib/alert-loss-audit.mjs (#11492).
  */
 import { loadEnvFile } from './_env-file.mjs';
-import { RETENTION_DAYS, TICKS_KEY, auditLosses, dayKey, formatLossAudit } from './lib/alert-loss-audit.mjs';
+import { RETENTION_DAYS, SETTLE_MS, TICKS_KEY, auditLosses, dayKey, formatLossAudit } from './lib/alert-loss-audit.mjs';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
 
 const SCORE_LOG_KEY = 'shadow:score-log:v5';
 const SCORE_LOG_RETENTION_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Items published late in the day are labelled after midnight; the capture
-// keeps updating the day's records through this window.
-const SETTLE_MS = 6 * 60 * 60 * 1000;
 const READ_VERBS = new Set(['HGETALL', 'ZRANGEBYSCORE']);
 
 function parseDay(argv) {
@@ -64,6 +61,7 @@ async function main() {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN');
 
+  // Rows still retained are used either way; this says whether the whole day is.
   const scoreLogChecked = from >= Date.now() - SCORE_LOG_RETENTION_DAYS * DAY_MS;
   // One day's hash is a few thousand records, well under Upstash's per-command
   // size limit, and HGETALL is a command the self-host Redis proxy accepts.
@@ -76,9 +74,10 @@ async function main() {
   const audit = auditLosses({
     from,
     to,
+    settleTo: to + SETTLE_MS,
     items,
     ticks: parseRows(tickMembers),
-    scoreRows: scoreLogChecked ? parseRows(scoreMembers) : [],
+    scoreRows: parseRows(scoreMembers),
     scoreLogChecked,
     isCritical: (title) => classifyByKeyword(title, 'full').level === 'critical',
   });
