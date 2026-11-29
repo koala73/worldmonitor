@@ -199,6 +199,39 @@ describe('right-to-left carousel', () => {
     assert.deepEqual(drawn('در ۸۴٫۲۰ دلار'), ['در', '۰|۲|٫|۴|۸', 'دلار']);
   });
 
+  it('keeps the space between Latin text and Persian digits in one left-to-right run', () => {
+    // Persian digits after Latin letters join the Latin run, and the digits
+    // are drawn one by one, so a space beside them is a piece of its own. The
+    // run stays one word, so a line never breaks inside it.
+    assert.deepEqual(drawn('نفت Brent ۸۴٫۲۰ دلار'), ['نفت', '۰|۲|٫|۴|۸| |Brent', 'دلار']);
+    assert.deepEqual(drawn('گوشی iPhone ۱۶ Pro'), ['گوشی', 'Pro| |۶|۱| |iPhone']);
+    assert.deepEqual(drawn('در Q۳ 2026 و'), ['در', '2026| |۳|Q', 'و']);
+  });
+
+  it('leaves the line height to an ancestor that sets one', () => {
+    // Walks the tree and returns each right-to-left text box (the word row
+    // with a word-space gap) with whether an ancestor sets lineHeight.
+    const textBoxes = (node, inherited = false, out = []) => {
+      if (!node || typeof node !== 'object') return out;
+      const style = node.props?.style ?? {};
+      if (style.columnGap === '0.28em') out.push({ style, inherited });
+      const set = inherited || style.lineHeight !== undefined;
+      const kids = node.props?.children;
+      for (const c of Array.isArray(kids) ? kids : [kids]) textBoxes(c, set, out);
+      return out;
+    };
+    for (const lang of ['ar', 'fa']) {
+      for (const page of PAGES) {
+        const boxes = textBoxes(buildCarouselTree(CAROUSEL_FIXTURES[lang], page));
+        assert.ok(boxes.length > 0, `${lang}/${page}: no right-to-left text`);
+        for (const { style, inherited } of boxes) {
+          if (inherited) assert.equal(style.lineHeight, undefined, `${lang}/${page}: overrides an ancestor line height`);
+          else assert.equal(style.lineHeight, 1.2, `${lang}/${page}: no line height`);
+        }
+      }
+    }
+  });
+
   it('keeps ZWNJ inside its word so the letters around it shape as one run', () => {
     assert.deepEqual(drawn('می\u{200C}کند'), ['می\u{200C}کند']);
   });

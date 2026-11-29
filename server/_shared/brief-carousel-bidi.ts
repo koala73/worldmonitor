@@ -43,13 +43,25 @@ export function hasRtl(text: string): boolean {
   return STRONG_RTL_RE.test(text);
 }
 
+/** A piece that stands for a word space inside one left-to-right run. */
+const WORD_SPACE = ' ';
+
 /**
  * A left-to-right run as pieces in right-to-left draw order. Arabic-script
- * characters are pieces of their own; the rest stays in runs.
+ * characters are pieces of their own; the rest stays in runs. A space next
+ * to an Arabic-script character becomes a WORD_SPACE piece, because the
+ * pieces of a word are drawn with no gap between them.
  */
 function ltrPieces(run: string): string[] {
   const parts = run.trim().match(new RegExp(`${ARABIC_SCRIPT_RE.source}|[^${ARABIC_SCRIPT_RE.source.slice(1, -1)}]+`, 'gu')) ?? [];
-  return parts.reverse();
+  const pieces: string[] = [];
+  for (const part of parts) {
+    const word = part.trim();
+    if (SPACE_RE.test(part[0]!)) pieces.push(WORD_SPACE);
+    if (word) pieces.push(word);
+    if (word && SPACE_RE.test(part[part.length - 1]!)) pieces.push(WORD_SPACE);
+  }
+  return pieces.reverse();
 }
 
 /**
@@ -103,9 +115,10 @@ export function rtlWords(text: string): string[][] {
   }
   endWord();
   // A left-to-right run can end in spaces that sit between it and the next
-  // right-to-left word; those are the word gap, not part of the run.
+  // right-to-left word; those are the word gap, not part of the run. A
+  // WORD_SPACE piece is a space inside the run and stays.
   return words
-    .map((w) => w.map((p) => p.trim()).filter(Boolean))
+    .map((w) => w.map((p) => (p === WORD_SPACE ? p : p.trim())).filter(Boolean))
     .filter((w) => w.length > 0);
 }
 
@@ -116,20 +129,26 @@ const box = (children: any, style: Record<string, unknown>): any => ({ type: 'di
 // Arabic face is taller than the Latin one, so its words would sit lower.
 // A fixed line height puts both on one baseline.
 const RTL_LINE_HEIGHT = 1.2;
+// The width of a word space: the gap between words and a WORD_SPACE piece.
+const WORD_GAP = '0.28em';
 
 /**
  * The Satori element that draws `text` right to left. With `wrap` it breaks
  * lines between words; Satori measures a wrapping box at its narrowest when
  * nothing fixes its width, so text sized by its content (a row item) passes
- * `wrap: false`. `lineHeight` is set only when no ancestor sets one.
+ * `wrap: false`. layoutRtl passes `lineHeight` only when no ancestor sets
+ * one; without it the text inherits the ancestor's.
  */
-export function rtlTextElement(text: string, wrap = true, lineHeight: number | undefined = RTL_LINE_HEIGHT): any {
+export function rtlTextElement(text: string, wrap = true, lineHeight?: number): any {
+  const piece = (p: string): any => (p === WORD_SPACE
+    ? { type: 'div', props: { style: { width: WORD_GAP } } }
+    : { type: 'div', props: { children: p } });
   const words = rtlWords(text).map((pieces) => (pieces.length === 1
-    ? { type: 'div', props: { children: pieces[0] } }
-    : box(pieces.map((p) => ({ type: 'div', props: { children: p } })), { flexDirection: 'row-reverse' })));
+    ? piece(pieces[0]!)
+    : box(pieces.map(piece), { flexDirection: 'row-reverse' })));
   return box(words, {
     flexDirection: 'row-reverse',
-    columnGap: '0.28em',
+    columnGap: WORD_GAP,
     ...(wrap ? { flexWrap: 'wrap' } : {}),
     ...(lineHeight === undefined ? {} : { lineHeight }),
   });
