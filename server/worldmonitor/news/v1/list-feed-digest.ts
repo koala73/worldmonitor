@@ -96,6 +96,7 @@ import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
@@ -3115,7 +3116,7 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
       && !item.isOpinion
       && !item.isFeelGood
       && !item.isEphemeralLiveCoverage
-      && !hasHistoricalMarker(item.title))
+      && !isNonEventAlertHeadline(item.title, item.link))
     .sort((a, b) => b.publishedAt - a.publishedAt)
     .filter(item => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)

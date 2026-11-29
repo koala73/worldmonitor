@@ -46,25 +46,29 @@ const OPINION_URL_SEGMENTS = [
 ];
 
 // Mirrors the title-level retrospective markers in
-// server/worldmonitor/news/v1/_classifier.ts (hasHistoricalMarker).
-// Explicit retrospective framing is always historical; ambiguous body mentions
-// like "anniversary" or "10 years after" are ignored when the headline reports
-// a live attack or breaking event with present/breaking action verbs.
+// server/worldmonitor/news/v1/_classifier.ts (hasHistoricalMarker), but only
+// flags explicit retrospective framing. Bare "on [war] anniversary" is
+// intentionally NOT matched so live attacks timed to an anniversary are never
+// suppressed regardless of verb choice.
 const HISTORICAL_ALWAYS_RE = [
   /^\s*(?:science history|throwback|flashback|in memoriam|retrospective)\s*:?/i,
   /^\s*(?:remembering|commemorating)\b/i,
   /^\s*(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/,
   /^\s*on this day in\s+(?:19|20)\d{2}\b/i,
   /^\s*this day in history\b/i,
+  /^\s*(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth|25th|50th)\s+anniversary\s+of\b/i,
+  /^\s*\d+\s+(?:years?|decades?)\s+(?:after|later)\b/i,
   /\b(?:in memoriam|retrospective)\b/i,
   /\b(?:remembering|commemorating)\s+(?:the\s+)?(?:victims?|dead|fallen|lost|lives|heroes|martyrs)\b/i,
 ];
 
-const HISTORICAL_BODY_RE =
-  /\b(?:\d+\s+(?:years?|decades?|months?)\s+(?:ago|after|later)|anniversary|remembering|remembered|commemorat(?:e|es|ed|ion))\b/i;
+const HISTORICAL_CONTEXTUAL_RE = [
+  /\b\d+\s+(?:years?|decades?)\s+ago\b/i,
+  /\b(?:marks?|marking|marked|commemorat(?:e|es|ed|ing)|observ(?:e|es|ed|ing)|reflect(?:s|ing)?\s+on)\s+(?:the\s+)?(?:\d+(?:st|nd|rd|th)\s+)?anniversary\b/i,
+];
 
 const LIVE_EVENT_CONTEXT_RE =
-  /\b(?:kills?|killed|wounds?|wounded|injures?|injured|fires?|fired|launches?|launched|hits?|struck|seizes?|seized|closes?|closed|shells?|shelled|ceasefire|coup|invades?|invaded)\b/i;
+  /\b(?:kill(?:s|ed|ing)|wound(?:s|ed|ing)|injur(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|hit(?:s|ting)?|struck|seiz(?:es?|ed|ing)|clos(?:es?|ed|ing)|shell(?:s|ed|ing)?|bombard(?:s|ed|ing|ment)?|pound(?:s|ed|ing)?|destroy(?:s|ed|ing)?|storm(?:s|ed|ing)?|invad(?:es?|ed|ing)|ceasefire|coup)\b/i;
 
 function hasOpinionUrlSegment(link) {
   if (typeof link !== 'string' || link.length === 0) return false;
@@ -87,7 +91,7 @@ export function isNonEventAlertHeadline(title, link) {
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
   if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
-  if (HISTORICAL_BODY_RE.test(text) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
+  if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
 
   return false;

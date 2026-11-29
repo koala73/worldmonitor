@@ -80,13 +80,20 @@ it('a served copy that cannot alert does not keep an English copy of the same he
   assert.deepEqual(alertPoolItems(servable, served, now, 'en').map(i => i.source), ['Kyiv Independent']);
 });
 
-it('excludes opinion, feel-good, ephemeral live coverage, and historical retrospectives from the alert pool', () => {
+it('excludes opinion, feel-good, ephemeral live coverage, and historical retrospectives from the alert pool while keeping anniversary live attacks', () => {
   const servable = [
     item('Real breaking strike', 1),
-    item('Opinion: Iran blockade', 2, { isOpinion: true }),
-    item('Veterans reunite for airshow', 3, { isFeelGood: true }),
-    item('WATCH LIVE: White House briefing', 4, { isEphemeralLiveCoverage: true }),
-    item('On this day in 1986: Chernobyl reactor explodes', 5),
+    item('Russian missile strike kills 20 in Kyiv on war anniversary', 2),
+    item('Russia pounds Kharkiv power grid on war anniversary', 3),
+    item('Opinion: Iran blockade', 4, { isOpinion: true }),
+    item('Veterans reunite for airshow', 5, { isFeelGood: true }),
+    item('WATCH LIVE: White House briefing', 6, { isEphemeralLiveCoverage: true }),
+    item('On this day in 1986: Chernobyl reactor explodes', 7),
+    item('40th anniversary of the Chernobyl reactor explosion', 8),
   ];
-  assert.deepEqual(alertPoolItems(servable, [], now, 'en').map(i => i.title), ['Real breaking strike']);
+  assert.deepEqual(alertPoolItems(servable, [], now, 'en').map(i => i.title), [
+    'Real breaking strike',
+    'Russian missile strike kills 20 in Kyiv on war anniversary',
+    'Russia pounds Kharkiv power grid on war anniversary',
+  ]);
 });

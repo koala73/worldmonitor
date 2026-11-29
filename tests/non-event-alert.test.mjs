@@ -22,10 +22,12 @@ const NON_EVENTS = [
   ['On this day in 1986: Chernobyl reactor explodes', undefined],
   ['CBS News Radio flashback: D-Day, Invasion of Normandy in 1944', undefined],
   ['40th anniversary of the Chernobyl disaster', undefined],
+  ['40th anniversary of the Chernobyl reactor explosion', undefined],
   ['Remembering the victims of the 2005 London bombings', undefined],
   ['Special report: remembering the victims of the 2005 London bombings', undefined],
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],
+  ['Ukraine marks 4th anniversary of Russian invasion', undefined],
 ];
 
 const BREAKING_EVENTS = [
@@ -36,6 +38,10 @@ const BREAKING_EVENTS = [
   ['Iran closes Strait of Hormuz', 'https://www.reuters.com/world/middle-east/iran-hormuz'],
   ['Russian missile strike kills 20 in Kyiv on war anniversary', 'https://www.reuters.com/world/europe/kyiv-strike'],
   ['Russian missile strike kills 20 in Kyiv on invasion anniversary', 'https://www.reuters.com/world/europe/kyiv-strike-2'],
+  ['Russia pounds Kharkiv power grid on war anniversary', 'https://www.reuters.com/world/europe/kharkiv-grid'],
+  ['Russia shells Kherson on anniversary of liberation, killing 4', 'https://www.reuters.com/world/europe/kherson-shelling'],
+  ['Gunmen storm church in Kaduna, killing 30, on anniversary of massacre', 'https://www.reuters.com/world/africa/kaduna-church'],
+  ['Ukraine marks 4th anniversary of invasion as Russia pounds Kharkiv', 'https://www.reuters.com/world/europe/ukraine-anniversary-kharkiv'],
   ['Israel launches strikes on Beirut on war anniversary', 'https://www.reuters.com/world/middle-east/beirut-strike'],
   ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
   ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],

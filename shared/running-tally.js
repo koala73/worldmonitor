@@ -21,6 +21,11 @@ const MAX_TITLE_CHARS = 300;
 const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
 const THOUSANDS = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
 const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several)`;
+const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault|shelling|bombardment|barrage|ambush|shooting)`;
+// Modifiers preceding a single-attack noun ("overnight missile strike",
+// "Israeli airstrike"), explicitly excluding purpose/preposition words so
+// "in a bid to attack" is not mistaken for a single attack.
+const ATTACK_MODIFIER = String.raw`(?:(?!(?:to|of|for|by|on|in|at|as|and|or|bid|attempt|effort|plan|move|push|drive|order|vow|threat|way)\b)[A-Za-z'-]+\s+){0,2}`;
 
 const RUNNING_TOTAL = [
   /\bso far (?:this|in) (?:week|month|year)\b/i,
@@ -41,13 +46,16 @@ const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
   /\b(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)|most|best|worst|deadliest|biggest|largest|heaviest|highest|record)\b/i,
   /\bas\b[^,.;]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
-  // A single-event strike/attack subject ("Israeli strike kills 17 at school rebuilt last month")
-  // or victims attributed to one attack ("Israeli forces kill 17 in a single airstrike this week",
-  // "17 killed in airstrike on school rebuilt in the past month") is a discrete event,
-  // not a multi-week running total.
-  /\b(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b/i,
-  /\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?(?:\w+\s+){0,2}(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
-  /\bin\s+(?:a\s+single|one|an?)\s+(?:\w+\s+){0,2}(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
+  // A single-event strike/attack subject (with optional locative before the verb:
+  // "Israeli strike on Gaza school kills 17 at shelter rebuilt this year",
+  // "Israeli shelling kills 17 at Gaza school rebuilt this year") or victims
+  // attributed to one attack ("Israeli forces kill 17 in a single airstrike this week",
+  // "17 killed in Israeli airstrike on school rebuilt in the past month") is a
+  // discrete event, not a multi-week running total.
+  new RegExp(String.raw`\b${SINGLE_ATTACK}\b(?:\s+(?:on|in|at|near|against|hitting|targeting)\b(?:\s+\S+){1,5})?\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,

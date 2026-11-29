@@ -20,6 +20,8 @@ const RUNNING_TOTALS = [
   'Russia launches approximately 2,700 drones, nearly 1,460 glide bombs, and 165 missiles at Ukraine in one week – Zelensky',
   'fars | Deputy FM: Over 4,300 Children Killed, 5,571 Injured in 15 Years of Saudi-Led War on Yemen',
   'Leaked data suggests 500,000 Russian soldiers killed since start of Ukraine invasion',
+  'Iran fires 500 missiles this month in a bid to attack Israel',
+  'Iran launches 200 drones this week in an effort to strike bases',
 ];
 
 const NEW_EVENTS = [
@@ -27,6 +29,10 @@ const NEW_EVENTS = [
   'Israeli strike kills 17 in Gaza',
   'Israeli strike kills 17 at school rebuilt last month',
   'Israeli strike kills 17 at Gaza school rebuilt last year',
+  'Israeli shelling kills 17 at Gaza school rebuilt this year',
+  'Israeli strike on Gaza school kills 17 at shelter rebuilt this year',
+  'Israeli strike on Gaza shelter kills 17 this week',
+  'Russian missile strike in Kyiv kills 14 at plant opened this month',
   '17 killed in Israeli airstrike on school rebuilt in the past month',
   'Israeli forces kill 17 in a single airstrike this week',
   'Russian forces kill 14 in an overnight missile strike this week',
