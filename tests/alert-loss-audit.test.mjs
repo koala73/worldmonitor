@@ -92,9 +92,11 @@ describe('stage of an item at one tick', () => {
 
   it('files a dated item under its publish day and an undated one under any retained day', () => {
     const now = at('10:00');
-    // A dated item also checks yesterday and today, where it was filed if it was undated when first seen.
-    assert.deepEqual(candidateDays({ publishedAt: at('23:30', '2026-11-27') }, now), ['2026-11-27', '2026-11-28', '2026-11-29']);
-    assert.deepEqual(candidateDays({ publishedAt: at('09:00') }, now), ['2026-11-29', '2026-11-28']);
+    // A dated item checks its publish day first, then every retained day: an item dated days ahead
+    // stays undated until its date arrives, so its record may sit under the day it was first seen.
+    const dated = candidateDays({ publishedAt: at('23:30', '2026-11-27') }, now);
+    assert.deepEqual([dated[0], dated.length], ['2026-11-27', 9]);
+    assert.ok(dated.includes('2026-11-21'), 'a record first filed undated six days earlier is still found');
     const days = candidateDays({ publishedAt: null }, now);
     assert.equal(days.length, 9);
     assert.deepEqual([days[0], days.at(-1)], ['2026-11-21', '2026-11-29']);

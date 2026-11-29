@@ -293,16 +293,16 @@ const evidence = ({ sightings, lastSeenAt, ...rest }) => JSON.stringify(rest);
 export const recordChanged = (prev, next) => !prev || evidence(prev) !== evidence(next);
 
 /**
- * The day hashes that may already hold an observation's record. A new dated
- * item is filed under its publish day, the first entry; a new undated one
- * under the day it was first seen, which may be any retained day. A dated item
- * also checks today and yesterday: an item dated more than an hour ahead is
- * undated until its date arrives, so its record may already sit under the day
- * it was first seen.
+ * The day hashes that may already hold an observation's record, checked in
+ * order. A new dated item is filed under its publish day, the first entry; a
+ * new undated one under the day it was first seen. Both check every retained
+ * day: an item dated more than an hour ahead stays undated until its date
+ * arrives, which can be days later, so its record may sit under any day it
+ * was first seen.
  */
 export function candidateDays(obs, now) {
-  if (obs.publishedAt !== null) return [...new Set([utcDay(obs.publishedAt), utcDay(now - DAY_MS), utcDay(now)])];
-  return Array.from({ length: RETENTION_DAYS }, (_, i) => utcDay(now - (RETENTION_DAYS - 1 - i) * DAY_MS));
+  const retained = Array.from({ length: RETENTION_DAYS }, (_, i) => utcDay(now - (RETENTION_DAYS - 1 - i) * DAY_MS));
+  return obs.publishedAt !== null ? [...new Set([utcDay(obs.publishedAt), ...retained])] : retained;
 }
 
 const WAITING_STAGES = new Set(['kept', 'pooled', 'served']);
