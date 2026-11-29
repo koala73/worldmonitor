@@ -5,11 +5,17 @@ import { describe, it } from 'node:test';
 import { isRunningTally } from '../shared/running-tally.js';
 
 const RUNNING_TOTALS = [
+  '17 Children Martyred in Gaza This Month',
+  'Israeli strikes kill 17 children in Gaza this month',
   'Israeli strikes kill 16 schoolchildren so far this month, Gaza ministry says',
+  '25 civilians killed in Sudan over the past month',
+  '40 killed in clashes in one month',
   'Gaza death toll rises to 74,736 as Israeli aggression continues',
+  'Gaza death toll exceeds 74,000',
   'Gaza death toll rises to 1,671',
   'Number of martyrs in war on Gaza rises to 74742',
   'Death toll in Israel’s genocidal war on Gaza rises to 74,746',
+  'Fast-moving Ebola outbreak reaches 12,000 cases as authorities struggle to contain the spread of the disease',
   'Russia fired 165 missiles at Ukraine this week, including North Korean ballistic weapons — Zelenskyy',
   'Russia launches approximately 2,700 drones, nearly 1,460 glide bombs, and 165 missiles at Ukraine in one week – Zelensky',
   'fars | Deputy FM: Over 4,300 Children Killed, 5,571 Injured in 15 Years of Saudi-Led War on Yemen',
@@ -17,6 +23,8 @@ const RUNNING_TOTALS = [
 ];
 
 const NEW_EVENTS = [
+  'WHO declares pandemic as outbreak reaches 12,000 cases',
+  'Israeli strike kills 17 in Gaza',
   "Death toll from Russian strike on apartment building in Kyiv region's Dymer rises to 11",
   'Death toll from Russian attack in Dymer rises to four – Zelensky',
   '16 killed, 10 injured in W. Kordofan shelter drone strike',

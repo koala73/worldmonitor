@@ -111,7 +111,7 @@ function buildClassifyCandidateMap(digest, xCandidates, variant, now, recencyMs,
           // Middle East" for a BBC Hausa story). The alert shows the name the
           // aggregator gave, as the dashboard does.
           sourceLabel: (item.originPublisher && item.publisherName) || item.originPublisher || item.source || variant,
-          publishedAt: item.publishedAt ?? now,
+          publishedAt: Math.min(item.publishedAt ?? now, now),
           corroborationCount: item.corroborationCount ?? 1,
           // #8398: relay-emitted rss_alert events must not carry a link
           // outside the item's registered publisher set. An unverified

@@ -27,9 +27,21 @@ async function alertLevelFor(title: string) {
   return seen.map((alert) => alert.threatLevel);
 }
 
-describe('a running total labelled critical alerts as high', () => {
-  it('a monthly count', async () => {
+describe('a running total or non-event wrapper labelled critical alerts as high', () => {
+  it('a monthly count with so far', async () => {
     expect(await alertLevelFor('Israeli strikes kill 16 schoolchildren so far this month, Gaza ministry says')).toEqual(['high']);
+  });
+
+  it('a bare monthly casualty count', async () => {
+    expect(await alertLevelFor('17 Children Martyred in Gaza This Month')).toEqual(['high']);
+  });
+
+  it('a daily recap', async () => {
+    expect(await alertLevelFor('Afternoon recap: Israel kills 9 in Gaza, threatens to displace 1 million')).toEqual(['high']);
+  });
+
+  it('a video wrapper', async () => {
+    expect(await alertLevelFor('Watch: Israeli attack on residential building in Gaza City wounds children')).toEqual(['high']);
   });
 
   it('a new attack stays critical', async () => {

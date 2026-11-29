@@ -307,6 +307,18 @@ describe('computeImportanceScore parity (digest ↔ relay)', () => {
     assert.equal(appleDeal, baseline);
   });
 
+  it('clamps future publishedAt so recency cannot exceed 100 on either scorer', () => {
+    const now = Date.now();
+    const future = now + 55 * 60_000;
+    const digestNow = digestScore('critical', 'Jordan News', 1, now);
+    const digestFuture = digestScore('critical', 'Jordan News', 1, future);
+    const relayNow = relayScore('critical', 'Jordan News', 1, now);
+    const relayFuture = relayScore('critical', 'Jordan News', 1, future);
+    assert.equal(digestFuture, digestNow);
+    assert.equal(relayFuture, relayNow);
+    assert.equal(relayFuture, digestFuture);
+  });
+
   it('scheduled digest regression: scored US-Iran deal stories outrank stale conflict and survive composeBriefFromDigestStories', () => {
     const dealTitles = [
       ['Reuters', 'US and Iran close deal to ease Hormuz tensions'],

@@ -29,9 +29,12 @@ const RUNNING_TOTAL = [
   /\bsince (?:october 7|oct\.? 7|20\d\d)\b/i,
   new RegExp(String.raw`\b(?:in|during) (?:the )?(?:(?:past|last) )?${COUNT} (?:weeks|months|years)\b`, 'i'),
   new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
-  /\bin (?:one|a single) week\b/i,
-  new RegExp(String.raw`\b${NUMBER} (?:missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
-  new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes) (?:to )?${THOUSANDS}\b`, 'i'),
+  /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
+  /\bin (?:one|a single) (?:week|month|year)\b/i,
+  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
+  new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
 ];
 
 const NEW_EVENT = [
