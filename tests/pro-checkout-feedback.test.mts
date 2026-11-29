@@ -186,7 +186,8 @@ it('asks a signed-out buyer to create an account or sign in before Clerk opens',
   assert.equal(await attempt, false);
   assert.equal(chooser(), null);
   assert.deepEqual([f.signUps.length, f.signIns.length], [0, 0]);
-  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start']);
+  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
+  assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'cancel' });
   assert.equal(f.phases.at(-1)?.kind, 'idle');
   assert.equal(document.querySelector('[role="alert"]'), null);
 });
@@ -225,7 +226,28 @@ for (const [label, form] of [[/create account/i, 'sign-up'], [/sign in/i, 'sign-
     // The sign-up code card's Sign in escape reopens sign-in with these URLs.
     assert.deepEqual(f.authReturnUrls, [{ afterSignInUrl, afterSignUpUrl }]);
     assert.deepEqual(f.returnUrlsAtOpen, [1], 'recorded before the form opens');
-    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', form });
+    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice', 'checkout-auth-shown']);
+    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: form });
+    assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', form });
+  });
+}
+
+// The Cancel button and a backdrop tap or Escape are told apart: an accidental
+// tap outside the dialog on a phone reads differently from a deliberate no.
+for (const [how, close] of [
+  ['a backdrop click', () => chooser()?.dispatchEvent(new browser.MouseEvent('click', { bubbles: true }))],
+  ['Escape', () => document.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'Escape' }))],
+] as const) {
+  it(`records closing the chooser with ${how} as dismiss, opening no form`, async () => {
+    const f = await fixture({ signedOut: true, authChoice: null });
+    const attempt = f.checkout.startCheckout('synthetic-product');
+    for (let i = 0; i < 100 && !chooser(); i++) await new Promise((resolve) => setImmediate(resolve));
+    close();
+    assert.equal(await attempt, false);
+    assert.equal(chooser(), null);
+    assert.deepEqual([f.signUps.length, f.signIns.length], [0, 0]);
+    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
+    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'dismiss' });
   });
 }
 
@@ -315,15 +337,15 @@ it('records that the auth modal opened for a signed-out checkout click', async (
   const f = await fixture({ signedOut: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   const names = f.analyticsEvents.map(item => item.event);
-  assert.deepEqual(names, ['checkout-start', 'checkout-auth-shown']);
+  assert.deepEqual(names, ['checkout-start', 'checkout-auth-choice', 'checkout-auth-shown']);
   assert.equal(f.analyticsEvents[0]?.data?.authed, false);
-  assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
+  assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
 });
 
 it('does not record the auth modal as shown when it fails to open', async () => {
   const f = await fixture({ signedOut: true, signUpError: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
-  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start']);
+  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
 });
 
 it('counts an account as new only within the window after creation', async () => {
