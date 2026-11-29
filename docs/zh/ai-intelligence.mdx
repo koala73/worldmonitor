@@ -140,7 +140,7 @@ RSS Feed Parse → isHeadlineMemoryEnabled()? → ML Worker (Web Worker)
 三种检索模式分别回答不同的分析问题：
 
 - **语义搜索** — `POST /api/intelligence/v1/search-intel-history` 将历史事件与 2–500 字符的查询进行排序，并可按领域、国家与时间过滤。
-- **时间线** — `GET /api/intelligence/v1/get-intel-timeline` 按时间倒序返回指定领域和/或国家的事件，不消耗嵌入调用。
+- **时间线** — `GET /api/intelligence/v1/get-intel-timeline` 按时间倒序返回指定领域、国家或区域（联合国 M49 次区域，例如 `southern-africa`，或 `mena`）的事件，不消耗嵌入调用。
 - **先例匹配** — `POST /api/intelligence/v1/get-similar-events` 将较长的情境描述与历史事件比较，并返回刻意保持较小的先例集合。
 
 早期时间窗为空表示**尚未覆盖**，并不表示“什么都没发生”。查询失败也会通过 `upstreamUnavailable` 与健康的空结果明确区分。

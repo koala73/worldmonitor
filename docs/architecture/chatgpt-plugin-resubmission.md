@@ -64,7 +64,7 @@ Paste into the review information. Each result lists a publisher headline only a
 | `verify_claim` | How many publishers report a claim and which ones, with links. WorldMonitor does not judge the claim from article text. | Is anyone reporting that the Suez Canal has closed? |
 | `get_keyword_spikes` | Terms appearing in headlines more often than their baseline, with up to three sample headlines as pointers. | Which security keywords are spiking in the news today? |
 | `get_country_coverage` | A country's recent headlines as pointers, merged with WorldMonitor's own incident records. | Show recent coverage for Sudan with links to the sources. |
-| `get_intel_timeline` | WorldMonitor's event history for a country or domain. Third-party summaries are emptied for ChatGPT. | Show the recent event timeline for Taiwan. |
+| `get_intel_timeline` | WorldMonitor's event history for a country, region or domain. Third-party summaries are emptied for ChatGPT. | Show the recent event timeline for Taiwan. |
 | `open_news_dashboard` | The embedded headline dashboard and map. Snippets are removed and the summarize and translate controls are off for ChatGPT. | Open the news map for Ukraine. |
 
 ## Packet checklist

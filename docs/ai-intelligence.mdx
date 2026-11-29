@@ -140,7 +140,7 @@ Headline Memory is not the only memory system. World Monitor also keeps a Pro-ga
 The three retrieval modes serve different analyst questions:
 
 - **Semantic search** — `POST /api/intelligence/v1/search-intel-history` ranks past events against a 2–500 character query, with optional domain, country, and time filters.
-- **Timeline** — `GET /api/intelligence/v1/get-intel-timeline` returns reverse-chronological events for an indexed domain and/or country without spending an embedding call.
+- **Timeline** — `GET /api/intelligence/v1/get-intel-timeline` returns reverse-chronological events for an indexed domain, a country, or a region (a UN M49 sub-region such as `southern-africa`, or `mena`) without spending an embedding call.
 - **Precedent matching** — `POST /api/intelligence/v1/get-similar-events` compares a longer situation description with stored events and returns a deliberately small precedent set.
 
 An empty early window means **not covered yet**, not “nothing happened.” Lookup failures are also kept distinct from healthy empty results through `upstreamUnavailable`.

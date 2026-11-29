@@ -405,7 +405,7 @@ Every record's `title`, `summary` and `sourceUrl` are verbatim third-party feed 
 | Tool | Description |
 |------|-------------|
 | `search_intel_history` | Semantic search over stored past events, ranked by similarity to a free-text query. Optional domain, country, and `occurredAt` window. Embeddings-backed. |
-| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain` or `country` — the two indexed scopes. No embedding, no ranking. |
+| `get_intel_timeline` | Reverse-chronological read of the stored history. Requires at least one of `domain`, `country` or `region` (a UN M49 sub-region or macro region of at most 25 countries, read as one merged page). No embedding, no ranking. |
 | `get_similar_events` | Historical precedents for a situation you describe. Same vector search over a longer input; small result set, read as a precedent list. |
 
 ### Movement & infrastructure
@@ -731,7 +731,6 @@ Triage from the outside in: HTTP status → JSON-RPC code → soft envelope. The
 - [Authentication overview](/authentication) — browser vs bearer vs OAuth
 - [API Reference](/api-reference) — the same data via REST
 - [Pro features](https://www.worldmonitor.app/pro)
-
 
 ## Natural Disasters Panel Requests
 
