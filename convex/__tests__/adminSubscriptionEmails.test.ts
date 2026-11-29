@@ -367,3 +367,46 @@ describe("adminNewSubscriptionHtml", () => {
     expect(external).toMatch(/Referrer:<\/td><td[^>]*>notworldmonitor\.app</);
   });
 });
+
+describe("Pro welcome email", () => {
+  async function welcomeFor(data: Record<string, unknown>) {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    await activate(t, data);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const welcome = sends().find((send) => send.subject.startsWith("Welcome to World Monitor"));
+    expect(welcome).toBeDefined();
+    return welcome!.html;
+  }
+
+  test("leads with one first step whose button opens notification settings", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://www.worldmonitor.app/dashboard?settings=notifications"');
+    expect(html).toContain("Set Up Your Daily Brief");
+    expect(html).not.toContain("Open My Brief");
+    // The step comes before the feature list.
+    expect(html.indexOf("Set Up Your Daily Brief")).toBeLessThan(html.indexOf("WM Analyst"));
+  });
+
+  test("states the renewal price, period and date", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
+  });
+
+  test("a discounted purchase still names the full renewal price", async () => {
+    const html = await welcomeFor({ discount_id: "dsc_blackfriday", recurring_pre_tax_amount: 3999 });
+    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
+  });
+
+  test("omits the renewal line when Dodo sends no renewal price", async () => {
+    const html = await welcomeFor({ recurring_pre_tax_amount: undefined });
+    expect(html).not.toContain("Renews at");
+  });
+
+  test("links the World Monitor X account, not a personal one", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://x.com/worldmonitorai"');
+    expect(html).not.toContain("x.com/eliehabib");
+  });
+});

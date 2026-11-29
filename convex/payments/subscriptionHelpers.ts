@@ -1206,6 +1206,14 @@ async function resolveUserId(
  * silently defaulting. Falls back to the provided fallback (typically
  * eventTimestamp) or Date.now() if no fallback is given.
  */
+/** next_billing_date as epoch ms, or undefined: a guessed date must not reach a customer email. */
+function renewalEpochMs(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== "string" && !(value instanceof Date)) return undefined;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
 function toEpochMs(value: unknown, fieldName?: string, fallback?: number): number {
   if (typeof value === "number") return value;
   if (typeof value === "string" || value instanceof Date) {
@@ -1789,6 +1797,7 @@ export async function handleSubscriptionActive(
         currency: data.currency,
         taxInclusive: data.tax_inclusive,
         discountId: data.discount_id ?? undefined,
+        renewsAt: renewalEpochMs(data.next_billing_date),
         // Lets the admin alert find this purchase's payment.succeeded row:
         // the charge (e.g. $144 with BLACKFRIDAY) is not on this event.
         subscriptionId: data.subscription_id,

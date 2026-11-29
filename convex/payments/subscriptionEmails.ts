@@ -261,18 +261,54 @@ async function sendSignInPointer(
   }
 }
 
-function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string): string {
+/**
+ * "Renews at $359.99 USD / year (pre-tax) on 21 April 2026", or "" when Dodo
+ * sent no renewal price. `recurringPreTaxAmount` is the full renewal price even
+ * on a discounted first charge (a BLACKFRIDAY buyer pays $144, renews at
+ * $359.99), so the buyer learns the renewal amount now, not on the card bill.
+ */
+function renewalLine(args: {
+  planKey: string;
+  recurringPreTaxAmount?: number;
+  currency?: string;
+  taxInclusive?: boolean;
+  renewsAt?: number;
+}): string {
+  if (typeof args.recurringPreTaxAmount !== "number" || !args.currency) return "";
+  const price = priceWithPeriod(args.recurringPreTaxAmount, args.currency, args.planKey);
+  const tax = args.taxInclusive ? "tax incl." : "pre-tax";
+  const date = typeof args.renewsAt === "number" ? ` on ${formatAccessEndDate(args.renewsAt)}` : "";
+  return `Renews at ${price} (${tax})${date}. Cancel any time in Account settings.`;
+}
+
+function userWelcomeHtml(
+  planName: string,
+  planKey: string,
+  options: { signInEmail?: string; renewal?: string } = {},
+): string {
+  const { signInEmail, renewal } = options;
   const isPro = PRO_PLANS.has(planKey);
-  // Pro path: headline leads with the value prop, CTA points at the brief
-  // (the single highest-retention action for a new Pro). API path preserved
-  // byte-for-byte from the previous template pending a separate refresh.
+  // Pro path: one first step (pick when the daily brief arrives and which
+  // countries alert), above the feature list, with a button that opens exactly
+  // that setting. API path preserved byte-for-byte pending a separate refresh.
   // Referral block deliberately omitted — the /referrals page + credit-granting
   // logic are still Phase 9 (Todo #223). Reinstate in a follow-up once live.
   const headline = isPro
     ? `Welcome to ${planName} — your intel, delivered.`
     : `Welcome to ${planName}!`;
-  const ctaLabel = isPro ? "Open My Brief" : "Open Dashboard";
-  const ctaHref = isPro ? "https://www.worldmonitor.app/dashboard" : "https://www.worldmonitor.app";
+  const ctaLabel = isPro ? "Set Up Your Daily Brief" : "Open Dashboard";
+  const ctaHref = isPro ? "https://www.worldmonitor.app/dashboard?settings=notifications" : "https://www.worldmonitor.app";
+  const ctaHtml = `
+    <div style="text-align: center; margin-bottom: 28px;">
+      <a href="${ctaHref}" style="display: inline-block; background: #4ade80; color: #0a0a0a; padding: 14px 36px; text-decoration: none; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; border-radius: 2px;">${ctaLabel}</a>
+    </div>`;
+  const firstStepHtml = isPro
+    ? `
+    <p style="font-size: 14px; color: #ccc; margin: 0 0 16px; line-height: 1.5; text-align: center;">Start here: choose when your daily brief arrives and which countries send you alerts.</p>${ctaHtml}`
+    : "";
+  const renewalHtml = isPro && renewal
+    ? `<p style="font-size: 12px; color: #888; text-align: center; margin: 0 0 20px; line-height: 1.5;">${escapeHtml(renewal)}</p>`
+    : "";
   const supportLine = isPro
     ? `<p style="font-size: 11px; color: #666; text-align: center; margin: 0 0 20px;">Questions? Reply to this email or ping <a href="mailto:${ADMIN_EMAIL}" style="color: #4ade80;">${ADMIN_EMAIL}</a>.</p>`
     : "";
@@ -293,7 +329,7 @@ function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string
 
     <div style="background: #111; border: 1px solid #1a1a1a; border-left: 3px solid #4ade80; padding: 20px 24px; margin-bottom: 28px;">
       <p style="font-size: 18px; font-weight: 600; color: #fff; margin: 0 0 8px;">${headline}</p>
-      <p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">Your subscription is now active. Here's what's unlocked:</p>
+      <p style="font-size: 14px; color: #999; margin: 0; line-height: 1.5;">${isPro ? "Your subscription is now active." : "Your subscription is now active. Here's what's unlocked:"}</p>
       ${
         signInEmail
           ? `<p style="font-size: 13px; color: #999; margin: 12px 0 0; line-height: 1.5;">Sign in with <strong style="color: #fff;">${escapeHtml(signInEmail)}</strong> — the address you entered at checkout is kept as your billing contact.</p>`
@@ -301,19 +337,18 @@ function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string
       }
     </div>
 
+    ${firstStepHtml}
     <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom: 28px;">
       ${featureCardsHtml(planKey)}
     </table>
-
-    <div style="text-align: center; margin-bottom: 28px;">
-      <a href="${ctaHref}" style="display: inline-block; background: #4ade80; color: #0a0a0a; padding: 14px 36px; text-decoration: none; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; border-radius: 2px;">${ctaLabel}</a>
-    </div>
+    ${isPro ? "" : ctaHtml}
+    ${renewalHtml}
     ${supportLine}
   </div>
 
   <div style="border-top: 1px solid #1a1a1a; padding: 24px 32px; text-align: center;">
     <div style="margin-bottom: 16px;">
-      <a href="https://x.com/eliehabib" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
+      <a href="https://x.com/worldmonitorai" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
       <a href="https://github.com/koala73/worldmonitor" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">GitHub</a>
     </div>
     <p style="font-size: 11px; color: #444; margin: 0; line-height: 1.6;">
@@ -621,6 +656,9 @@ const sendSubscriptionEmailsArgs = {
   currency: v.optional(v.string()),
   taxInclusive: v.optional(v.boolean()),
   discountId: v.optional(v.string()),
+  // Dodo's next_billing_date as epoch ms, for the welcome email's renewal line.
+  // Optional so jobs queued before it still validate.
+  renewsAt: v.optional(v.number()),
   // The subscription.active event time, used to find the payment.succeeded
   // row for the admin alert. Optional so jobs queued before it still validate.
   eventAt: v.optional(v.number()),
@@ -687,7 +725,10 @@ export const sendSubscriptionEmails = internalAction({
         apiKey,
         args.userEmail,
         `Welcome to World Monitor ${planName}`,
-        userWelcomeHtml(planName, args.planKey, args.checkoutEmail ? args.userEmail : undefined),
+        userWelcomeHtml(planName, args.planKey, {
+          signInEmail: args.checkoutEmail ? args.userEmail : undefined,
+          renewal: renewalLine(args),
+        }),
         { replyTo: ADMIN_EMAIL },
       );
       if (sent) console.log(`[subscriptionEmails] Welcome email sent to ${args.userEmail}`);
