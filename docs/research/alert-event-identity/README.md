@@ -195,7 +195,7 @@ Two reports of the same three deaths in Ukraine reached every subscriber 62 minu
 | The same, covering "only those two claims" | A village claim alone matched the deaths alert in 11 of 12 |
 | A battlefield tally, "diplomacy is never one of them" | A village claim alone matched in 10 of 12 |
 | An exception paragraph before "when unsure" (two forms), or the claim tied to "the same attack with the same death toll" | "Putin offers ceasefire talks" matched in 12 of 12 |
-| A village claim on a repeated toll adds nothing, plus a line making a town capture new | It passed every synthetic and held-out control, then sent repeats the old prompt mostly skipped: see below |
+| A village claim on a repeated toll adds nothing, plus a line making a town capture new (merged in #11517, then withdrawn) | It passed every synthetic and held-out control, then sent repeats the old prompt mostly skipped: see below |
 
 The last wording was replayed over the 246 checks logged from 2026-11-27 06:07 to 11-29 12:50 UTC, three runs per prompt: 92, 93 and 91 sent before, 92, 96 and 91 after. Asked 24 times each on four logged candidate lists, repeat replies moved from 24 to 7 (Tula factory strike), 14 to 1 and 24 to 12 (Hormuz tankers) and 24 to 7 (intercepted ship). Three more placements of the village exception, without the town line, also moved at least one of these lists. So a prompt change here needs both prompts run on identical logged lists, in both directions. Synthetic controls did not show these moves.
 
