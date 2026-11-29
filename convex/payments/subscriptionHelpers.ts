@@ -816,14 +816,19 @@ export async function recomputeEntitlementFromAllSubs(
     // this snapshot. The `> at` guard keeps a stale winner from scheduling an
     // immediate rerun that would pick it again.
     //
-    // An add-on that ends first needs no recheck: the read path drops it at
-    // its own `validUntil` (liveAddonPlanKeys), and an edge cache entry
-    // holding the combined features expires within its TTL, the bound
-    // upsertEntitlements already accepts.
-    const nextExpiry = best.currentPeriodEnd;
-    const outlived = nextExpiry > at
-      && candidates.some((candidate) => candidate.currentPeriodEnd > nextExpiry);
-    await syncCoverageRecheck(ctx, userId, outlived ? nextExpiry : null);
+    // An add-on that ends first is dropped by a fresh read at its own
+    // `validUntil` (liveAddonPlanKeys), but a subscribed client query is not
+    // re-run when time passes, only when the row changes. Recheck at the
+    // earliest add-on end too, so the recompute rewrites the row without it.
+    const winnerExpiry = best.currentPeriodEnd;
+    const outlived = winnerExpiry > at
+      && candidates.some((candidate) => candidate.currentPeriodEnd > winnerExpiry);
+    const addonEnds = addonPlans.map((addon) => addon.validUntil).filter((end) => end > at);
+    const recheckAt = Math.min(
+      outlived ? winnerExpiry : Infinity,
+      ...addonEnds.filter((end) => end < winnerExpiry),
+    );
+    await syncCoverageRecheck(ctx, userId, Number.isFinite(recheckAt) ? recheckAt : null);
     return;
   }
 

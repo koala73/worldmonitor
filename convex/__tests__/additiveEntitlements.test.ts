@@ -186,6 +186,23 @@ describe("#11512: the stored row follows the add-on's lifecycle", () => {
   });
 });
 
+describe("#11512: an open dashboard learns when the add-on ends", () => {
+  // A subscribed query re-runs on a row write, not when time passes, so the
+  // row must be rewritten at the add-on's end.
+  test("a recheck is scheduled at the add-on's end when it ends before the winner", async () => {
+    const t = await setup("api_starter");
+    await holdBoth(t);
+    const { row, job } = await t.run(async (ctx) => {
+      const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
+      return { row, job: row?.coverageRecheckJobId ? await ctx.db.system.get(row.coverageRecheckJobId) : null };
+    });
+    expect(row!.planKey).toBe("api_starter");
+    expect(row!.addonPlans).toHaveLength(1);
+    expect(job?.state.kind).toBe("pending");
+    expect(job?.scheduledTime).toBe(row!.addonPlans![0]!.validUntil);
+  });
+});
+
 describe("combinePlanFeatures over every catalog pair", () => {
   const paid = Object.keys(PRODUCT_CATALOG).filter((planKey) => planKey !== "free");
 
