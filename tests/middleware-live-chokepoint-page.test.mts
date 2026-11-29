@@ -6,6 +6,7 @@ import {
   CHOKEPOINT_LIVE_START,
   chokepointAnswerHead,
   renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
   replaceChokepointLiveSection,
 } from '../scripts/crawlable-chokepoint-live.mjs';
 import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
@@ -71,9 +72,9 @@ ${renderChokepointLiveSection({ chokepoint: HORMUZ, pulse: PUBLISHED_PULSE, answ
 </main></body></html>`;
 }
 
-function serveAnswerPage(url: string): Response {
+function serveAnswerPage(url: string, page = builtAnswerPage()): Response {
   if (url === BUILT_URL) {
-    return new Response(builtAnswerPage(), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(page, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
   throw new Error(`unexpected fetch ${url}`);
 }
@@ -278,11 +279,52 @@ describe('live chokepoint answer head', () => {
     assert.equal(await response.text(), builtAnswerPage(), 'a live answer under a built head would disagree with it');
   });
 
+  it('serves the built page whole when the built head lacks a tag it rewrites', async () => {
+    const page = builtAnswerPage().replace(/<meta property="og:description" content="[^"]*">/, '');
+    assert.notEqual(page, builtAnswerPage());
+    stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(statusPayload()) : serveAnswerPage(url, page)));
+    const response = await middleware(pageRequest());
+    assert.ok(response instanceof Response);
+    assert.equal(await response.text(), page, 'a head rewritten in part would disagree with itself');
+  });
+
   it('leaves the head of a page without an answer head alone', async () => {
     stubFetch((url) => (url.includes('get-chokepoint-status') ? Response.json(statusPayload()) : servePage(url)));
     const html = await (await middleware(pageRequest()) as Response).text();
     assert.doesNotMatch(html, /<title>/);
     assert.doesNotMatch(html, /data-chokepoint-answer-head/);
+  });
+});
+
+// The all-or-nothing guard, on a fixed page rather than the rolling weekly
+// pulse, so the cases run whatever reading the committed snapshot holds.
+describe('replaceChokepointAnswerHead', () => {
+  const head = { title: 'T', description: 'D', dateModified: '2026-10-13' };
+
+  it('rewrites every tag of a complete head', () => {
+    const rewritten = replaceChokepointAnswerHead(builtAnswerPage(), head);
+    assert.ok(rewritten);
+    const restated = headOf(rewritten);
+    assert.deepEqual(restated, {
+      title: 'T', description: 'D', ogTitle: 'T', ogDescription: 'D', twitterTitle: 'T', twitterDescription: 'D',
+      webPageDescription: 'D', dateModified: '2026-10-13',
+    });
+  });
+
+  it('refuses a head it cannot rewrite whole', () => {
+    const page = builtAnswerPage();
+    const broken = {
+      'a repeated title': page.replace(/<title>[^<]*<\/title>/, (tag) => `${tag}${tag}`),
+      'a missing og:description': page.replace(/<meta property="og:description" content="[^"]*">/, ''),
+      'a missing twitter:title': page.replace(/<meta name="twitter:title" content="[^"]*">/, ''),
+      'no WebPage node': page.replace(/("@id":"[^"]*)#webpage"/, '$1#page"'),
+      'a WebPage without dateModified': page.replace(/("@type":"WebPage"[^<]*?),"dateModified":"[^"]*"/, '$1'),
+    };
+    for (const [label, brokenPage] of Object.entries(broken)) {
+      assert.notEqual(brokenPage, page, `${label}: the fixture changes the page`);
+      assert.equal(replaceChokepointAnswerHead(brokenPage, head), null, `${label}: the middleware serves the built page whole`);
+    }
+    assert.equal(replaceChokepointAnswerHead(page, { ...head, dateModified: '2026-10' }), null, 'a malformed date leaves the head alone');
   });
 });
 

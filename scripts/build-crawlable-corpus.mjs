@@ -5241,7 +5241,7 @@ ${conflicts.map((conflict) => `            <tr data-conflict><td>${escapeHtml(ac
         </table></div>`
     : '';
   const dated = activeWars
-    ? `      <p data-answer-dates>Figures from UCDP's Georeferenced Event Dataset, candidate release ${escapeHtml(activeWars.candidateVersion ?? '')}, whose newest event is dated ${timeMarkup(activeWars.latestEventDate)}, read into World Monitor's weekly snapshot. Page updated ${timeMarkup(lastmod)}.</p>`
+    ? `      <p data-answer-dates>Figures from UCDP's Georeferenced Event Dataset, candidate release${activeWars.candidateVersion ? ` ${escapeHtml(activeWars.candidateVersion)}` : ''}, whose newest event is dated ${timeMarkup(activeWars.latestEventDate)}, read into World Monitor's weekly snapshot. Page updated ${timeMarkup(lastmod)}.</p>`
     : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
   const counted = activeWars
     ? ` Counting countries gives ${activeWars.countryCount}; counting pairs of sides gives ${conflicts.length}.`
