@@ -763,6 +763,7 @@ describe('llms.txt current figures (#11509)', () => {
     });
     const worst = withCurrentFigures(llmsTxt(), { facts: longest, capturedAt: asOf });
     assert.equal(worst.match(/^- \[[^\]]+\]\([^)]+\): v+ \(; 2026-11-24\)$/gm)?.length, ANSWER_FACTS.length, 'every figure line is kept');
+    assert.match(worst, /^- \[Where can I see live military flights\?\]\([^)]+\): [^\n]* Now: v+ \(2026-11-24\)\.$/m, 'the military question carries its value');
     const chars = [...worst].length;
     assert.ok(chars < LLMS_TXT_CHARACTER_CEILING, `public/llms.txt reaches ${chars} characters with the longest figures; trim a hand-written section`);
     const tooLong = { ...longest[0], value: `${longest[0].value}v` };
@@ -851,6 +852,7 @@ describe('llms.txt current figures (#11509)', () => {
       assert.ok(block.includes(`- [${fact.label}](https://www.worldmonitor.app${fact.path}): ${fact.value} (${fact.source}; ${fact.asOf})\n`), `${fact.id} line`);
     }
     assert.match(body, /^- \[How many wars are there right now\?\]\(https:\/\/www\.worldmonitor\.app\/crises\/how-many-wars\/\)/m);
+    assert.match(body, /^- \[Where can I see live military flights\?\]\(https:\/\/www\.worldmonitor\.app\/tools\/live-military-flights\/\): /m);
   });
 
   it('states a compact value when the full one is too long, and drops a figure neither fits', () => {
