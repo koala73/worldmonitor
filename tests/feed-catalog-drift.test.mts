@@ -139,12 +139,12 @@ const POLAND_DEPTH_FEEDS = {
     countries: ['PL'],
   },
   Polityka: {
-    url: 'https://news.google.com/rss/search?q=site%3Apolityka.pl%20when%3A2d&hl=pl&gl=PL&ceid=PL:pl',
+    url: 'https://www.polityka.pl/rss/articles.xml?list=517',
     lang: 'pl',
     countries: ['PL'],
   },
   Onet: {
-    url: 'https://news.google.com/rss/search?q=site%3Awiadomosci.onet.pl%20when%3A2d&hl=pl&gl=PL&ceid=PL:pl',
+    url: 'https://wiadomosci.onet.pl/.feed',
     lang: 'pl',
     countries: ['PL'],
   },
@@ -182,20 +182,23 @@ const AFRICA_DEPTH_FEEDS = {
   'The Reporter Ethiopia': { url: 'https://www.thereporterethiopia.com/feed/' },
   'Ethiopia Insight': { url: 'https://www.ethiopia-insight.com/feed/' },
   'Dabanga Sudan': { url: 'https://www.dabangasudan.org/en/feed' },
-  'Hiiraan Online': { url: 'https://news.google.com/rss/search?q=site%3Ahiiraan.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en' },
+  'Hiiraan Online': { url: 'https://hiiraan.com/news.xml' },
   'Actualite.cd': { url: 'https://actualite.cd/feed', lang: 'fr' },
   'Radio Okapi': { url: 'https://www.radiookapi.net/rss.xml', lang: 'fr' },
   'MyJoyOnline': { url: 'https://www.myjoyonline.com/feed/' },
-  'Citi Newsroom': { url: 'https://news.google.com/rss/search?q=site%3Acitinewsroom.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en' },
+  'Citi Newsroom': {
+    url: 'https://www.citinewsroom.com/sitemap-news.xml',
+    browserUrl: 'https://news.google.com/rss/search?q=site%3Acitinewsroom.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en',
+  },
   'Le Quotidien': { url: 'https://lequotidien.sn/feed/', lang: 'fr' },
   'RFI Afrique': { url: 'https://www.rfi.fr/en/africa/rss' },
 } as const;
 
 const CRISIS_DESK_PACK = {
-  'Yemen Online': { category: 'middleeast', countries: ['YE'], url: 'https://news.google.com/rss/search?q=site%3Ayemenonline.info%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'en-default' },
+  'Yemen Online': { category: 'middleeast', countries: ['YE'], url: 'https://yemenonline.info/feed', role: 'en-default' },
   "Sana'a Center": { category: 'middleeast', countries: ['YE'], url: 'https://sanaacenter.org/feed/', role: 'opt-in' },
   'Syria Direct': { category: 'middleeast', countries: ['SY'], url: 'https://syriadirect.org/feed/', role: 'en-default' },
-  'Enab Baladi English': { category: 'middleeast', countries: ['SY'], url: 'https://news.google.com/rss/search?q=site%3Aenglish.enabbaladi.net%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'opt-in' },
+  'Enab Baladi English': { category: 'middleeast', countries: ['SY'], url: 'https://english.enabbaladi.net/feed/', role: 'opt-in' },
   '+972 Magazine': { category: 'middleeast', countries: ['IL', 'PS'], url: 'https://www.972mag.com/feed/', role: 'en-default' },
   'WAFA English': { category: 'middleeast', countries: ['PS'], url: 'https://news.google.com/rss/search?q=site%3Aenglish.wafa.ps%20when%3A7d&hl=en-US&gl=US&ceid=US:en', role: 'opt-in' },
   'HaitiLibre English': { category: 'latam', countries: ['HT'], url: 'https://www.haitilibre.com/rss-flash-en.php', role: 'en-default' },
@@ -216,8 +219,8 @@ const CRISIS_DESK_PACK = {
   'Libya Herald': { category: 'middleeast', countries: ['LY'], url: 'https://libyaherald.com/rss.xml', role: 'en-default' },
   'Egypt Independent': { category: 'middleeast', countries: ['EG'], url: 'https://www.egyptindependent.com/feed/', role: 'en-default' },
   'Mada Masr': { category: 'middleeast', countries: ['EG'], url: 'https://news.google.com/rss/search?q=site%3Amadamasr.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en', role: 'opt-in' },
-  'The Daily Star': { category: 'asia', countries: ['BD'], url: 'https://news.google.com/rss/search?q=site%3Athedailystar.net%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'en-default' },
-  'Dhaka Tribune': { category: 'asia', countries: ['BD'], url: 'https://news.google.com/rss/search?q=site%3Adhakatribune.com%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'opt-in' },
+  'The Daily Star': { category: 'asia', countries: ['BD'], url: 'https://www.thedailystar.net/googlenews.xml', browserUrl: 'https://news.google.com/rss/search?q=site%3Athedailystar.net%20when%3A14d&hl=en-US&gl=US&ceid=US:en', role: 'en-default' },
+  'Dhaka Tribune': { category: 'asia', countries: ['BD'], url: 'https://www.dhakatribune.com/feed/', role: 'opt-in' },
   'Daily Nation': { category: 'africa', countries: ['KE'], url: 'https://nation.africa/kenya/rss.xml', role: 'en-default' },
   'The Guardian Post': { category: 'africa', countries: ['CM'], url: 'https://news.google.com/rss/search?q=site%3Atheguardianpostcameroon.com%20when%3A30d&hl=en-US&gl=US&ceid=US:en', role: 'en-default' },
   Tchadinfos: { category: 'africa', countries: ['TD'], url: 'https://tchadinfos.com/feed/', lang: 'fr', role: 'opt-in' },
@@ -306,7 +309,10 @@ const REPAIRED_REGIONAL_FEEDS = {
   'Focus Taiwan': { url: 'https://news.google.com/rss/search?q=site%3Afocustaiwan.tw%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
   'Taipei Times': { url: 'https://news.google.com/rss/search?q=site%3Ataipeitimes.com%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
   'Taiwan News': { url: 'https://news.google.com/rss/search?q=site%3Ataiwannews.com.tw%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
-  'Jakarta Post': { url: 'https://news.google.com/rss/search?q=site%3Athejakartapost.com%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
+  'Jakarta Post': {
+    url: 'https://www.thejakartapost.com/sitemap_news.xml',
+    browserUrl: 'https://news.google.com/rss/search?q=site%3Athejakartapost.com%20when%3A3d&hl=en-US&gl=US&ceid=US:en',
+  },
   'The Star (Malaysia)': { url: 'https://news.google.com/rss/search?q=site%3Athestar.com.my%20when%3A3d&hl=en-US&gl=US&ceid=US:en' },
 } as const;
 
@@ -315,7 +321,6 @@ const UNUSED_REGIONAL_PUBLISHER_HOSTS = [
   'www.taipeitimes.com',
   'www.taiwannews.com.tw',
   'www.geo.tv',
-  'www.thejakartapost.com',
   'www.thestar.com.my',
 ] as const;
 
@@ -648,7 +653,7 @@ describe('feed catalog drift', () => {
     const byName = new Map(europe.map((feed) => [feed.name, feed]));
     const expectedUrls: Record<string, string> = {
       'Kyiv Independent': 'https://kyivindependent.com/news-archive/rss/',
-      'Ukrainska Pravda EN': 'https://news.google.com/rss/search?q=site%3Apravda.com.ua%2Feng%20when%3A2d&hl=en-US&gl=US&ceid=US:en',
+      'Ukrainska Pravda EN': 'https://www.pravda.com.ua/eng/rss/',
       'NV EN': 'https://english.nv.ua/rss/all_english.xml',
       TVN24: 'https://tvn24.pl/swiat.xml',
       Rzeczpospolita: 'https://www.rp.pl/rss_main',
@@ -805,7 +810,7 @@ describe('feed catalog drift', () => {
       const server = serverByName.get(name);
       assert.ok(client, `${name} must exist in the client Europe catalog`);
       assert.ok(server, `${name} must exist in the server full/Europe catalog`);
-      assert.equal(client.url, expected.url, `${name} client URL drifted`);
+      assert.equal(client.url, 'browserUrl' in expected ? expected.browserUrl : expected.url, `${name} client URL drifted`);
       assert.equal(server.url, expected.url, `${name} server URL drifted`);
       assert.equal(client.lang, 'lang' in expected ? expected.lang : undefined, `${name} client lang drifted`);
       assert.equal(server.lang, 'lang' in expected ? expected.lang : undefined, `${name} server lang drifted`);
@@ -876,7 +881,7 @@ describe('feed catalog drift', () => {
       const server = serverByName.get(name);
       assert.ok(client, `${name} must remain in the client Africa catalog`);
       assert.ok(server, `${name} must remain in the server full/Africa catalog`);
-      assert.equal(client.url, expected.url, `${name} client URL drifted`);
+      assert.equal(client.url, 'browserUrl' in expected ? expected.browserUrl : expected.url, `${name} client URL drifted`);
       assert.equal(server.url, expected.url, `${name} server URL drifted`);
       assert.equal(client.lang, 'lang' in expected ? expected.lang : undefined, `${name} client lang drifted`);
       assert.equal(server.lang, 'lang' in expected ? expected.lang : undefined, `${name} server lang drifted`);
@@ -911,7 +916,7 @@ describe('feed catalog drift', () => {
       const server = serverByName.get(name);
       assert.ok(client, `${name} must exist in the client catalog`);
       assert.ok(server, `${name} must exist in the server full digest catalog`);
-      assert.equal(client.url, expected.url, `${name} client route drifted`);
+      assert.equal(client.url, 'browserUrl' in expected ? expected.browserUrl : expected.url, `${name} client route drifted`);
       assert.equal(server.url, expected.url, `${name} server route drifted`);
       assert.equal(client.lang, 'lang' in expected ? expected.lang : undefined, `${name} client language drifted`);
       assert.equal(server.lang, 'lang' in expected ? expected.lang : undefined, `${name} server language drifted`);
@@ -967,7 +972,7 @@ describe('feed catalog drift', () => {
       const server = serverByName.get(name);
       assert.ok(client, `${name} must exist in the client Europe catalog`);
       assert.ok(server, `${name} must exist in the server full/Europe catalog`);
-      assert.equal(client.url, expected.url, `${name} client route drifted`);
+      assert.equal(client.url, 'browserUrl' in expected ? expected.browserUrl : expected.url, `${name} client route drifted`);
       assert.equal(server.url, expected.url, `${name} server route drifted`);
       assert.equal(client.lang, expected.lang, `${name} client language drifted`);
       assert.equal(server.lang, expected.lang, `${name} server language drifted`);
@@ -1028,7 +1033,7 @@ describe('feed catalog drift', () => {
       const server = serverByName.get(name);
       assert.ok(client, `${name} must remain in the client regional catalog`);
       assert.ok(server, `${name} must remain in the server regional catalog`);
-      assert.equal(client.url, expected.url, `${name} client URL drifted`);
+      assert.equal(client.url, 'browserUrl' in expected ? expected.browserUrl : expected.url, `${name} client URL drifted`);
       assert.equal(server.url, expected.url, `${name} server URL drifted`);
       assert.equal(client.lang, 'lang' in expected ? expected.lang : undefined, `${name} client lang drifted`);
       assert.equal(server.lang, 'lang' in expected ? expected.lang : undefined, `${name} server lang drifted`);
@@ -1423,15 +1428,18 @@ describe('feed catalog drift', () => {
     const serverUs = new Map((serverFeeds.VARIANT_FEEDS.full?.us ?? []).map((f) => [f.name, f]));
     const serverEu = new Map((serverFeeds.VARIANT_FEEDS.full?.europe ?? []).map((f) => [f.name, f]));
 
-    const CANADA_GNEWS_ONLY = new Set(['CTV News', 'CP24', 'Montreal Gazette']);
+    const CANADA_SITEMAP_DIGEST = new Map([
+      ['CTV News', 'https://www.ctvnews.ca/arc/outboundfeeds/sitemap-news/latest/'],
+      ['CP24', 'https://www.cp24.com/arc/outboundfeeds/sitemap-news/latest/'],
+      ['Montreal Gazette', 'https://montrealgazette.com/news-sitemap.xml'],
+    ]);
     for (const name of CANADA_CATALOG) {
       assert.ok(serverUs.has(name), `server us catalog must include ${name}`);
       const clientUrl = typeof clientUs.get(name)?.url === 'string' ? clientUs.get(name)!.url as string : '';
-      if (CANADA_GNEWS_ONLY.has(name)) {
-        assert.match(clientUrl, /news\.google\.com\/rss\/search/, `${name} client URL must use Google News`);
-        assert.match(serverUs.get(name)!.url, /news\.google\.com\/rss\/search/, `${name} server URL must use Google News`);
-        assert.match(clientUrl, /[?&]hl=en-CA/, `${name} must use CA locale`);
-        assert.match(serverUs.get(name)!.url, /[?&]hl=en-CA/, `${name} server must use CA locale`);
+      if (CANADA_SITEMAP_DIGEST.has(name)) {
+        assert.match(clientUrl, /news\.google\.com\/rss\/search/, `${name} client fallback must use Google News`);
+        assert.match(clientUrl, /[?&]hl=en-CA/, `${name} client fallback must use CA locale`);
+        assert.equal(serverUs.get(name)!.url, CANADA_SITEMAP_DIGEST.get(name), `${name} server URL must use direct news sitemap`);
         continue;
       }
       assert.equal(serverUs.get(name)?.url, clientUrl, `${name} client/server URL must match`);
