@@ -803,9 +803,15 @@ describe('llms.txt current figures (#11509)', () => {
         conflicts: Array.from({ length: 100 }, (_, index) => ({ name: `C${index}`, code: null, deaths: 1000 - index, events: 1, sideA: `Government of C${index}`, sideB: `R${index}` })),
       } }),
       answerFact('crisis-trackers', { ...base, crises: Array.from({ length: 100 }, (_, index) => ({ slug: `c${index}` })) }),
+      answerFact('military-air', { ...base, livePulse: {
+        capturedAt: capture, capturedAtMs: Date.parse(`${capture}T04:41:00Z`),
+        militaryAir: { coverage: 'global', total: 9999, capturedAt: `${capture}T23:59:00.000Z`, byType: {}, theaters: [] },
+      } }),
     ];
     assert.match(longest[3].value, /^3 of \d+ rated Red: /, 'the chokepoint line names its Red chokepoints');
     assert.match(longest[4].value, /^Severely restricted, /, 'the Hormuz line carries the longest traffic label');
+    assert.equal(longest[7].value, '9999 worldwide at 23:59 UTC', 'the military line carries a four-digit count');
+    assert.doesNotMatch(currentFigureLine(longest[7]), VOLATILE_INVENTORY_CLAIM_RE, 'the military line makes no inventory claim');
     for (const fact of longest) {
       assert.equal(statableFacts([fact]).length, 1, `${fact.id}: ${currentFigureLine(fact)}`);
     }
