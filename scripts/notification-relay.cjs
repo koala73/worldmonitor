@@ -1072,7 +1072,7 @@ function heldEmailItems(events) {
 
 /** The shaped fields every rich sink (Teams card, email) lays out for a realtime event. */
 function alertFieldsForEvent(event, impact, channel) {
-  const rawCountry = event.payload?.countryCode ?? event.payload?.country ?? event.country;
+  const rawCountry = event.payload?.countryCode ?? event.payload?.primaryCountryCode ?? event.payload?.country ?? event.country;
   return {
     title: formatEventTitle(event),
     severity: event.severity ?? 'high',

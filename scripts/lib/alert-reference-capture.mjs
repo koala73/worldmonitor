@@ -145,7 +145,7 @@ export function parseFeedItems(xml, now = Date.now()) {
       title,
       link: /^https?:\/\//i.test(link) ? link : '',
       originPublisher: dialect.source(block),
-      publishedAt: Number.isFinite(ms) && ms <= now + FUTURE_DATE_TOLERANCE_MS ? ms : null,
+      publishedAt: Number.isFinite(ms) && ms <= now + FUTURE_DATE_TOLERANCE_MS ? Math.min(ms, now) : null,
       rank: items.length,
     });
   }

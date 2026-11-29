@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { isNonEventAlertHeadline } from '../shared/non-event-alert.js';
+
+const NON_EVENTS = [
+  ['Afternoon recap: Israel kills 9 in Gaza, threatens to displace 1 million', undefined],
+  ['Daily_Brief: More than 40 #RSF drone strikes kill 19 civilians in #Sudan’s #Blue_Nile State - Addis Standard', undefined],
+  ['Morning brief: Ukraine war latest', undefined],
+  ['Weekly roundup: Middle East clashes', undefined],
+  ['Watch: Israeli attack on residential building in Gaza City wounds children - Middle East Eye', undefined],
+  ['VIDEO: Missiles strike warehouse in Odesa', undefined],
+  ['Video shows aftermath of deadly air strike at Myanmar wedding venue', undefined],
+  ['Footage captures smoke rising over refinery after strike', undefined],
+  ['two-oil-tankers-hit-sea-mines-strait-of-hormuz-catch-fire-iran-frees-vessels Archives - TV ONE USA', undefined],
+  ['Strait of Hormuz Archives - Shipping Daily', undefined],
+  ['WATCH LIVE: White House press briefing on Middle East', undefined],
+  ['Opinion: Iran blockade risks global recession', undefined],
+  ['Analysis: Why the ceasefire talks collapsed', undefined],
+  ['Explainer: What closing the Strait of Hormuz means for oil', undefined],
+  ['Nuclear escalation looms over Europe', 'https://example.com/opinion/nuclear-escalation'],
+  ['Chernobyl meltdown: 40 years ago today', undefined],
+  ['On this day in 1986: Chernobyl reactor explodes', undefined],
+  ['CBS News Radio flashback: D-Day, Invasion of Normandy in 1944', undefined],
+  ['40th anniversary of the Chernobyl disaster', undefined],
+  ['40th anniversary of the Chernobyl reactor explosion', undefined],
+  ['Remembering the victims of the 2005 London bombings', undefined],
+  ['Remembering the victims killed in the 2005 London bombings', undefined],
+  ['Special report: remembering the victims of the 2005 London bombings', undefined],
+  ['20th anniversary of the 2005 London bombings', undefined],
+  ['10 years after the Paris attacks', undefined],
+  ['Ukraine marks 4th anniversary of Russian invasion', undefined],
+];
+
+const BREAKING_EVENTS = [
+  ['Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian', 'https://www.theguardian.com/world/video/2026/nov/28/tanker'],
+  ['Saudi-led coalition strikes Houthi targets as the Iran-backed group vows to hit key ports', 'https://www.cnbc.com/2026/11/29/saudi-houthi-strikes.html'],
+  ['Myanmar military airstrikes on wedding and market kill at least 30', 'https://www.theguardian.com/world/2026/nov/28/myanmar'],
+  ['Russian strikes kill 14 in Kyiv overnight', 'https://example.com/world/strike?utm_source=/opinion/promo#/opinion/footer'],
+  ['Iran closes Strait of Hormuz', 'https://www.reuters.com/world/middle-east/iran-hormuz'],
+  ['Russian missile strike kills 20 in Kyiv on war anniversary', 'https://www.reuters.com/world/europe/kyiv-strike'],
+  ['Russian missile strike kills 20 in Kyiv on invasion anniversary', 'https://www.reuters.com/world/europe/kyiv-strike-2'],
+  ['Russia pounds Kharkiv power grid on war anniversary', 'https://www.reuters.com/world/europe/kharkiv-grid'],
+  ['Russia shells Kherson on anniversary of liberation, killing 4', 'https://www.reuters.com/world/europe/kherson-shelling'],
+  ['Gunmen storm church in Kaduna, killing 30, on anniversary of massacre', 'https://www.reuters.com/world/africa/kaduna-church'],
+  ['Ukraine marks 4th anniversary of invasion as Russia pounds Kharkiv', 'https://www.reuters.com/world/europe/ukraine-anniversary-kharkiv'],
+  ['Remembering the victims as Russian strikes kill 20 in Kyiv', 'https://www.reuters.com/world/europe/kyiv-remembrance-strike'],
+  ['10 years after Paris attacks, gunmen kill 20 in a new assault', 'https://www.reuters.com/world/europe/paris-new-assault'],
+  ['Israel launches strikes on Beirut on war anniversary', 'https://www.reuters.com/world/middle-east/beirut-strike'],
+  ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
+  ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],
+  ['Iran war live: Tanker on fire in Hormuz as fighting in Yemen continues', 'https://www.aljazeera.com/news/liveblog/iran-war'],
+];
+
+describe('isNonEventAlertHeadline', () => {
+  for (const [title, link] of NON_EVENTS) {
+    it(`flags non-event: ${title.slice(0, 70)}`, () => {
+      assert.equal(isNonEventAlertHeadline(title, link), true);
+    });
+  }
+
+  for (const [title, link] of BREAKING_EVENTS) {
+    it(`keeps breaking event: ${title.slice(0, 70)}`, () => {
+      assert.equal(isNonEventAlertHeadline(title, link), false);
+    });
+  }
+
+  it('rejects non-strings and empty titles', () => {
+    assert.equal(isNonEventAlertHeadline(undefined), false);
+    assert.equal(isNonEventAlertHeadline(null), false);
+    assert.equal(isNonEventAlertHeadline('   '), false);
+  });
+
+  it('stays linear on long crafted inputs', () => {
+    const started = performance.now();
+    isNonEventAlertHeadline(`${'word-'.repeat(10_000)}end`);
+    assert.ok(performance.now() - started < 50, 'crafted headline must not stall the relay');
+  });
+});

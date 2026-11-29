@@ -167,6 +167,7 @@ const { detectTrafficAnomaly, summarizePortwatchHistory } = require('../shared/c
 const { CHOKEPOINT_THREAT_LEVELS } = require('../shared/chokepoint-threat-levels.js');
 const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
+const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
 const {
   POSTURE_THEATERS,
@@ -5343,7 +5344,7 @@ function relayComputeImportanceScore(level, source, corroborationCount, publishe
   const tier = relayGetSourceTier(source);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     (RELAY_SEVERITY_SCORES[level] ?? 0) * RELAY_SCORE_WEIGHTS.severity +
@@ -5955,7 +5956,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // header ("LIVE: Iran-US war") are not new events, so they never page
     // realtime subscribers. The label keeps the classifier's call.
     const known = allTitles.get(title);
-    const notNewEvent = isRunningTally(title) || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source);
+    const notNewEvent = isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link);
     const level = label === 'critical' && notNewEvent ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {

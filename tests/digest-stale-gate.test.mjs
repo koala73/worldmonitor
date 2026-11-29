@@ -177,7 +177,7 @@ describe('relay digest stale gate (#7084)', () => {
     ]]);
   });
 
-  it('preserves fresh digest recency filtering and digest-first title dedupe', () => {
+  it('preserves fresh digest recency filtering, clamps future publishedAt, and keeps digest-first title dedupe', () => {
     const now = Date.parse('2026-08-26T07:00:00Z');
     const recencyMs = 6 * 60 * 60 * 1000;
     const digest = {
@@ -186,6 +186,7 @@ describe('relay digest stale gate (#7084)', () => {
         conflicts: {
           items: [
             { title: 'fresh RSS event', source: 'Reuters', publishedAt: now - 60_000 },
+            { title: 'clock-skewed RSS event', source: 'Jordan News', publishedAt: now + 55 * 60_000 },
             { title: 'old RSS event', source: 'AP', publishedAt: now - recencyMs - 1 },
           ],
         },
@@ -198,8 +199,9 @@ describe('relay digest stale gate (#7084)', () => {
 
     const candidates = buildClassifyCandidateMap(digest, xCandidates, 'global', now, recencyMs);
 
-    assert.deepEqual([...candidates.keys()], ['fresh RSS event', 'fresh X event']);
+    assert.deepEqual([...candidates.keys()], ['fresh RSS event', 'clock-skewed RSS event', 'fresh X event']);
     assert.equal(candidates.get('fresh RSS event').source, 'Reuters');
+    assert.equal(candidates.get('clock-skewed RSS event').publishedAt, now);
   });
 
   it('marks only X-only candidates, so a headline in both keeps its digest build time', () => {

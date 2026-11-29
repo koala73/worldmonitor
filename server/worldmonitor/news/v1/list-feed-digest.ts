@@ -96,6 +96,7 @@ import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
@@ -870,7 +871,7 @@ export function computeImportanceScore(
   const tier = getSourceTier(source);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     SEVERITY_SCORES[level] * SCORE_WEIGHTS.severity +
@@ -1465,12 +1466,13 @@ function extractFirstDateTag(block: string, isAtom: boolean, lower = asciiLower(
   return '';
 }
 
-/** Epoch ms of a feed date that parses and is not in the future, else null. */
+/** Epoch ms of a feed date that parses and is not beyond future tolerance, clamped to now. */
 function usableFeedDateMs(raw: string): number | null {
   if (!raw) return null;
   const ms = new Date(normalizeFeedDateZone(raw)).getTime();
-  if (Number.isNaN(ms) || ms > Date.now() + FUTURE_DATE_TOLERANCE_MS) return null;
-  return ms;
+  const now = Date.now();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) return null;
+  return Math.min(ms, now);
 }
 
 /**
@@ -3109,7 +3111,12 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
   return [...servable]
-    .filter(item => inLanguage(item) && item.publishedAt >= now - ALERT_POOL_WINDOW_MS)
+    .filter(item => inLanguage(item)
+      && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
+      && !item.isOpinion
+      && !item.isFeelGood
+      && !item.isEphemeralLiveCoverage
+      && !isNonEventAlertHeadline(item.title, item.link))
     .sort((a, b) => b.publishedAt - a.publishedAt)
     .filter(item => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)

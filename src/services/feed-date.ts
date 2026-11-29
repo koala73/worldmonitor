@@ -49,11 +49,17 @@ export interface ParsedFeedDate {
   missing: boolean;
 }
 
+const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
+
 export function parseFeedDate(value: string | null | undefined): ParsedFeedDate {
-  if (!value) return { date: new Date(), missing: true };
+  const now = Date.now();
+  if (!value) return { date: new Date(now), missing: true };
   const parsed = new Date(normalizeFeedDateZone(value));
-  if (Number.isNaN(parsed.getTime())) return { date: new Date(), missing: true };
-  return { date: parsed, missing: false };
+  const ms = parsed.getTime();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) {
+    return { date: new Date(now), missing: true };
+  }
+  return { date: new Date(Math.min(ms, now)), missing: false };
 }
 
 /**

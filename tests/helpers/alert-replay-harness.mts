@@ -243,6 +243,7 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
     notifyPolicy: relayRequire('./lib/notification-publish-policy.cjs'),
     isRunningTally: relayRequire('../shared/running-tally.js').isRunningTally,
     isLiveBlogTopicHeader: relayRequire('../shared/live-blog-topic.js').isLiveBlogTopicHeader,
+    isNonEventAlertHeadline: relayRequire('../shared/non-event-alert.js').isNonEventAlertHeadline,
     alertLatency: relayRequire('./lib/classify-digest-request.cjs').alertLatency,
     ...storyKey,
     upstashPipeline: store.pipeline,

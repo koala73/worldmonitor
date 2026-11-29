@@ -21,6 +21,15 @@ const MAX_TITLE_CHARS = 300;
 const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
 const THOUSANDS = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
 const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several)`;
+// Countable singular attack nouns only — uncountable mass-action nouns
+// ("shelling", "bombardment") can describe month-long cumulative totals
+// ("Israeli shelling kills 200 in Gaza so far this month") and must not
+// bypass the running-tally guard without other discrete-event evidence.
+const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault|barrage|ambush|shooting)`;
+// Modifiers preceding a single-attack noun ("overnight missile strike",
+// "Israeli airstrike"), explicitly excluding purpose/preposition words so
+// "in a bid to attack" is not mistaken for a single attack.
+const ATTACK_MODIFIER = String.raw`(?:(?!(?:to|of|for|by|on|in|at|as|and|or|bid|attempt|effort|plan|move|push|drive|order|vow|threat|way)\b)[A-Za-z'-]+\s+){0,2}`;
 
 const RUNNING_TOTAL = [
   /\bso far (?:this|in) (?:week|month|year)\b/i,
@@ -29,15 +38,28 @@ const RUNNING_TOTAL = [
   /\bsince (?:october 7|oct\.? 7|20\d\d)\b/i,
   new RegExp(String.raw`\b(?:in|during) (?:the )?(?:(?:past|last) )?${COUNT} (?:weeks|months|years)\b`, 'i'),
   new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
-  /\bin (?:one|a single) week\b/i,
-  new RegExp(String.raw`\b${NUMBER} (?:missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\b(?:this|last|past) (?:week|month|year)\b`, 'i'),
-  new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes) (?:to )?${THOUSANDS}\b`, 'i'),
+  /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
+  /\bin (?:one|a single) (?:week|month|year)\b/i,
+  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
+  new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
+  new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
 ];
 
 const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
   /\b(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)|most|best|worst|deadliest|biggest|largest|heaviest|highest|record)\b/i,
   /\bas\b[^,.;]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
+  // A single-event strike/attack subject (with optional locative before the verb:
+  // "Israeli strike on Gaza school kills 17 at shelter rebuilt this year",
+  // "Israeli shelling kills 17 at Gaza school rebuilt this year") or victims
+  // attributed to one attack ("Israeli forces kill 17 in a single airstrike this week",
+  // "17 killed in Israeli airstrike on school rebuilt in the past month") is a
+  // discrete event, not a multi-week running total.
+  new RegExp(String.raw`\b${SINGLE_ATTACK}\b(?:\s+(?:on|in|at|near|against|hitting|targeting)\b(?:\s+\S+){1,5})?\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
+  /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,

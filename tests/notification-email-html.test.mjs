@@ -272,4 +272,23 @@ describe('notification relay email delivery', () => {
     assert.match(email.text, /^Source: IRNA · Coverage: 3 independent publishers$/m);
     assert.match(email.html, />3 independent publishers<\/td>/);
   });
+
+  it('displays primaryCountryCode as the Country row on news alerts without countryCode', async () => {
+    sent.length = 0;
+    await relay.processEvent({
+      eventType: 'rss_alert',
+      severity: 'critical',
+      variant: 'full',
+      payload: {
+        title: 'Strikes hit targets in Ukraine',
+        primaryCountryCode: 'UA',
+        source: 'Reuters',
+        importanceScore: 88,
+        corroborationCount: 1,
+      },
+    });
+    assert.equal(sent.length, 1);
+    const [email] = sent;
+    assert.match(email.html, />Country<\/td>[\s\S]*?>Ukraine \(UA\)<\/td>/);
+  });
 });
