@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  DIGEST_KEPT_ROWS, auditLosses, candidateDays, captureWrites, formatLossAudit, mergeObservation, observeTick,
+  COUNTRY_BUCKETS, DIGEST_KEPT_ROWS, MAX_DIRECT_ITEMS, auditLosses, boundDirectItems, candidateDays, captureWrites, countryBucket, nextCountryBucket,
+  formatLossAudit, isDirectFetchDue, latePending, mergeObservation, observeTick, pendingChanges,
   parseFeedItems, recordChanged, storedFeedCopy, withLabels,
 } from '../scripts/lib/alert-loss-audit.mjs';
 
@@ -149,6 +150,7 @@ describe('capture writes', () => {
     assert.deepEqual(commands.filter(([verb]) => verb === 'EXPIRE').map((c) => [c[1], c[2]]), [
       ['alerts:loss-capture:v1:items:2026-11-29', '777600'],
       ['alerts:loss-capture:v1:items:2026-11-28', '777600'],
+      ['alerts:loss-capture:v1:pending', '777600'],
       ['alerts:loss-capture:v1:ticks', '777600'],
     ]);
     assert.deepEqual(commands.find(([verb]) => verb === 'ZREMRANGEBYSCORE'), ['ZREMRANGEBYSCORE', 'alerts:loss-capture:v1:ticks', '-inf', `(${ts - 9 * 86_400_000}`]);
@@ -163,7 +165,7 @@ const record = (title, overrides = {}) => ({
 });
 const fullDayTicks = (skip = () => false) => Array.from({ length: 144 }, (_, i) => DAY_START + 5 * 60_000 + i * 10 * 60_000)
   .filter((ts) => !skip(ts))
-  .map((ts) => ({ ts, feeds: 152, storedMissing: 0, fetchFailed: [] }));
+  .map((ts) => ({ ts, feeds: 152, storedMissing: 0, fetchFailed: [], countryBucket: Math.floor((ts - DAY_START) / 600_000) % 6 }));
 const isCritical = (title) => /earthquake|missile/i.test(title);
 const audit = ({ items, ticks = fullDayTicks(), scoreRows = [] }) => auditLosses({ from: DAY_START, to: DAY_END, items, ticks, scoreRows, scoreLogChecked: true, isCritical });
 
@@ -190,7 +192,7 @@ describe('daily loss audit', () => {
     ] });
     assert.equal(result.critical.length, 1);
     assert.equal(result.critical[0].gate, 'per-feed cap (best rank 7)');
-    assert.ok(formatLossAudit(result).includes('  per-feed cap: ITEMS_PER_FEED would need to be at least 8 to keep these'));
+    assert.ok(formatLossAudit(result).includes('  per-feed cap: ITEMS_PER_FEED would need to be at least 8 to keep these (a lower bound)'));
   });
 
   it('reports an item the stored copy never had, from a feed the digest could not parse, as a fetch failure', () => {
@@ -276,9 +278,22 @@ describe('daily loss audit', () => {
     assert.deepEqual([audit({ items, ticks: rare }).coverage.unreadFeeds, audit({ items, ticks: rare }).coverage.complete], [[], true]);
   });
 
-  it('counts an hourly country feed\'s misses against the ticks it was due, not every tick', () => {
-    const ticks = fullDayTicks().map((t) => (new Date(t.ts).getUTCMinutes() < 10 ? { ...t, fetchFailed: ['AP — Japan'] } : t));
+  it('counts an hourly country feed\'s misses against the ticks that read the country searches', () => {
+    const ticks = fullDayTicks().map((t) => (t.countryBucket === countryBucket('AP — Japan') ? { ...t, fetchFailed: ['AP — Japan'] } : t));
     assert.deepEqual(audit({ items: [], ticks }).coverage.unreadFeeds, ['AP — Japan']);
+  });
+
+  it('marks a day INCOMPLETE when the hourly country searches went unread for over two hours', () => {
+    const ticks = fullDayTicks().map((t) => (t.ts > at('09:00') && t.ts < at('12:00') ? { ...t, countryBucket: undefined } : t));
+    const result = audit({ items: [], ticks });
+    assert.deepEqual([result.coverage.largestCountryGapMs, result.coverage.complete], [4 * 60 * 60_000, false]);
+    const none = audit({ items: [], ticks: fullDayTicks().map((t) => ({ ...t, countryBucket: undefined })) });
+    assert.equal(none.coverage.complete, false);
+  });
+
+  it('counts a feed whose direct read was cut short on most ticks as unread', () => {
+    const ticks = fullDayTicks().map((t) => ({ ...t, fetchTruncated: ['Example World'] }));
+    assert.deepEqual(audit({ items: [], ticks }).coverage.unreadFeeds, ['Example World']);
   });
 
   it('names the parse gate from the item\'s own date, not the feed\'s undated count', () => {
@@ -307,6 +322,64 @@ describe('daily loss audit', () => {
     const result = audit({ items: [record('Missile strike hits Odesa port', { stage: 'served', skipped: true })] });
     assert.deepEqual([result.lost.length, result.classifierSkipped], [0, 1]);
     assert.ok(formatLossAudit(result).includes("Stories the relay's classifier returned no verdict for (not counted as losses): 1"));
+  });
+});
+
+describe('capture scheduling and bounds', () => {
+  it('reads each country search in its bucket, the buckets in turn from the previous tick\'s', () => {
+    assert.deepEqual([nextCountryBucket(undefined), nextCountryBucket(2), nextCountryBucket(COUNTRY_BUCKETS - 1)], [0, 3, 0]);
+    const b = countryBucket('AP — Japan');
+    assert.deepEqual([isDirectFetchDue('AP — Japan', b), isDirectFetchDue('AP — Japan', (b + 1) % COUNTRY_BUCKETS), isDirectFetchDue('Reuters World', (b + 1) % COUNTRY_BUCKETS)], [true, false, true]);
+  });
+
+  it('keeps the newest items of an oversized direct read, and calls it cut only when it dropped a counted item', () => {
+    const now = at('12:00');
+    const hourly = (n, start) => Array.from({ length: n }, (_, i) => ({ title: `t${i}`, publishedAt: start - i * 60 * 60_000 }));
+    // An archive: the items past the cap are weeks old.
+    const archive = boundDirectItems([...hourly(MAX_DIRECT_ITEMS, now), ...hourly(5, now - 30 * 86_400_000)], now);
+    assert.deepEqual([archive.items.length, archive.truncated], [MAX_DIRECT_ITEMS, false]);
+    assert.ok(archive.items.every((item) => item.publishedAt > now - 30 * 86_400_000 + 1));
+    // A busy feed: items past the cap are minutes old.
+    const minutely = Array.from({ length: MAX_DIRECT_ITEMS + 5 }, (_, i) => ({ title: `m${i}`, publishedAt: now - i * 60_000 }));
+    assert.equal(boundDirectItems(minutely, now).truncated, true);
+    // An undated item past the cap always counts.
+    assert.equal(boundDirectItems([...hourly(MAX_DIRECT_ITEMS, now), { title: 'u', publishedAt: null }], now).truncated, true);
+    assert.deepEqual(boundDirectItems(minutely.slice(0, 3), now), { items: minutely.slice(0, 3), truncated: false });
+  });
+
+  it('clamps an observed title and link to the digest\'s bounds', () => {
+    const [obs] = observeTick({ now: at('10:00'), poolRows: [], servedRows: [], feeds: [{
+      name: 'Example World', url: FEED_URL, lang: 'en', stored: null,
+      direct: [{ title: 'x'.repeat(5000), link: `https://e.com/${'y'.repeat(5000)}`, publishedAt: at('09:00') }],
+    }] });
+    assert.deepEqual([obs.title.length, obs.link.length], [1000, 2048]);
+  });
+});
+
+describe('late labels', () => {
+  const rec = (id, overrides = {}) => ({ day: '2026-11-29', record: { id, title: `title ${id}`, firstSeenAt: at('10:00'), stage: 'pooled', label: null, skipped: false, ...overrides } });
+
+  it('keeps pooled and served items with no verdict pending until a label or the wait settles them', () => {
+    const now = at('11:00');
+    const pending = new Map([
+      ['labelled-now', { day: '2026-11-29', title: 'a', firstSeenAt: at('10:00') }],
+      ['gone-waiting', { day: '2026-11-29', title: 'b', firstSeenAt: at('10:00') }],
+      ['gone-expired', { day: '2026-11-27', title: 'c', firstSeenAt: at('10:00', '2026-11-27') }],
+      ['late-label', { day: '2026-11-29', title: 'd', firstSeenAt: at('10:00') }],
+    ]);
+    const { set, del } = pendingChanges({
+      now, pending, resolved: ['late-label'],
+      records: [rec('new-pooled'), rec('new-served', { stage: 'served' }), rec('kept', { stage: 'kept' }), rec('skipped', { skipped: true }), rec('labelled-now', { stage: 'labelled', label: 'high' })],
+    });
+    assert.deepEqual(set.map(([id]) => id), ['new-pooled', 'new-served']);
+    assert.deepEqual(set[0][1], { day: '2026-11-29', title: 'title new-pooled', firstSeenAt: at('10:00') });
+    assert.deepEqual(del.sort(), ['gone-expired', 'labelled-now', 'late-label']);
+    assert.deepEqual(latePending({ pending, observedIds: new Set(['labelled-now']), now }).map((e) => e.id), ['gone-waiting', 'late-label']);
+  });
+
+  it('writes the pending set under the capture prefix', () => {
+    const commands = captureWrites({ records: [], tick: { ts: at('10:00') }, pendingSet: [['x', { day: '2026-11-29' }]], pendingDel: ['y'] });
+    assert.deepEqual(commands.filter(([, key]) => key === 'alerts:loss-capture:v1:pending').map(([verb]) => verb), ['HSET', 'HDEL', 'EXPIRE']);
   });
 });
 

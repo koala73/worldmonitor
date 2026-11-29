@@ -15,8 +15,9 @@
  */
 import { loadEnvFile } from './_env-file.mjs';
 import {
-  candidateDays, captureWrites, dayKey, isDirectFetchDue, isReferenceFeed, mergeObservation, observeTick,
-  parseFeedItems, recordChanged, servedDigestRows, STAGES, storedFeedCopy, utcDay, withLabels,
+  MAX_FEED_BODY_BYTES, PENDING_KEY, STAGES, TICKS_KEY, boundDirectItems, candidateDays, captureWrites, nextCountryBucket,
+  dayKey, isDirectFetchDue, isReferenceFeed, labelVerdict, latePending, mergeObservation, observeTick, parseFeedItems,
+  pendingChanges, recordChanged, servedDigestRows, storedFeedCopy, utcDay, withLabels,
 } from './lib/alert-loss-audit.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import { VARIANT_FEEDS, feedHeadlineLanguage } from '../server/worldmonitor/news/v1/_feeds.ts';
@@ -33,7 +34,7 @@ const FETCH_CONCURRENCY = 8;
 const FETCH_TIMEOUT_MS = 10_000;
 const PIPELINE_CHUNK = 900;
 const KEYS_PER_READ = 500;
-const READ_VERBS = new Set(['GET', 'MGET', 'HMGET']);
+const READ_VERBS = new Set(['GET', 'MGET', 'HMGET', 'HGETALL', 'ZRANGE']);
 
 function redisClient(url, token, { dryRun }) {
   const send = async (commands) => {
@@ -65,7 +66,25 @@ const parseJson = (raw) => {
   try { return JSON.parse(raw); } catch { return null; }
 };
 
-async function fetchFeed(feed) {
+/** The body as text, or null once it passes the digest's size ceiling. */
+async function boundedText(res) {
+  const reader = res.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_FEED_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function fetchFeed(feed, now) {
   try {
     const res = await fetch(feed.url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5' },
@@ -74,10 +93,11 @@ async function fetchFeed(feed) {
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, items: [] };
     if (!res.url.startsWith('https://')) return { ok: false, error: 'redirected off https', items: [] };
-    const body = await res.text();
+    const body = await boundedText(res);
+    if (body === null) return { ok: false, error: `body over ${MAX_FEED_BODY_BYTES} bytes`, items: [] };
     // A bot wall answers 200 with an HTML page: that is an unread feed, not an empty one.
     if (!looksLikeRssXml(body)) return { ok: false, error: 'not a feed (HTML or unknown body)', items: [] };
-    return { ok: true, error: null, items: parseFeedItems(body, feedItemDateMs) };
+    return { ok: true, error: null, ...boundDirectItems(parseFeedItems(body, feedItemDateMs), now) };
   } catch (err) {
     return { ok: false, error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message ?? err), items: [] };
   }
@@ -128,17 +148,35 @@ async function existingRecords(redis, observations, now) {
   }));
 }
 
-/** Label rows for the observations whose record has no label yet. */
-async function labelRows(redis, observations, existing) {
-  const pending = observations.filter((obs) => !existing.get(obs.id).prev?.label);
-  const keys = (await Promise.all(pending.map(async (obs) => {
-    const key = await buildClassifyCacheKey(obs.title);
+/** The relay's label rows (story row, pool row) for each { id, title }. */
+async function labelRows(redis, items) {
+  const keys = (await Promise.all(items.map(async (item) => {
+    const key = await buildClassifyCacheKey(item.title);
     return [key, `${key}:pool:${VARIANT}`];
   }))).flat();
   const commands = [];
   for (let i = 0; i < keys.length; i += KEYS_PER_READ) commands.push(['MGET', ...keys.slice(i, i + KEYS_PER_READ)]);
   const values = (await redis(commands)).flat();
-  return new Map(pending.map((obs, i) => [obs.id, [values[2 * i], values[2 * i + 1]]]));
+  return new Map(items.map((item, i) => [item.id, [values[2 * i], values[2 * i + 1]]]));
+}
+
+const hasVerdict = (rows) => rows.some((raw) => labelVerdict(raw) !== null);
+
+/**
+ * Records that left every feed while pooled or served and unlabelled, with the
+ * label the relay has written for them since. Returns the updated records.
+ */
+async function lateLabels(redis, waiting) {
+  const labels = await labelRows(redis, waiting);
+  const labelled = waiting.filter((entry) => hasVerdict(labels.get(entry.id)));
+  if (labelled.length === 0) return [];
+  const stored = await redis(labelled.map((entry) => ['HMGET', dayKey(entry.day), entry.id]));
+  return labelled.flatMap((entry, i) => {
+    const prev = parseJson(stored[i]?.[0]);
+    if (!prev) return [];
+    const record = withLabels(prev, labels.get(entry.id));
+    return [{ day: entry.day, record, changed: recordChanged(prev, record) }];
+  });
 }
 
 /** One tick. Returns the tick record and the merged records, written unless dryRun. */
@@ -150,11 +188,19 @@ export async function captureTick({ dryRun = false } = {}) {
   const redis = redisClient(url, token, { dryRun });
   const now = Date.now();
 
+  const [lastTicks, pendingFlat] = await redis([['ZRANGE', TICKS_KEY, '-1', '-1'], ['HGETALL', PENDING_KEY]]);
+  const bucket = nextCountryBucket(parseJson(lastTicks?.[0])?.countryBucket);
+  const pending = new Map();
+  for (let i = 0; i + 1 < (pendingFlat ?? []).length; i += 2) {
+    const entry = parseJson(pendingFlat[i + 1]);
+    if (entry && typeof entry.title === 'string' && Number.isFinite(entry.firstSeenAt)) pending.set(pendingFlat[i], entry);
+  }
+
   const all = referenceFeeds();
   const feeds = all.filter((feed) => feed.url.startsWith('https://'));
-  const due = feeds.filter((feed) => isDirectFetchDue(feed.name, now));
+  const due = feeds.filter((feed) => isDirectFetchDue(feed.name, bucket));
   const [fetchResults, stored] = await Promise.all([
-    mapLimit(due, FETCH_CONCURRENCY, fetchFeed),
+    mapLimit(due, FETCH_CONCURRENCY, (feed) => fetchFeed(feed, now)),
     redis([
       ...feeds.flatMap((feed) => [['GET', rssFeedCacheKey(VARIANT, feed.url)], ['GET', rssFeedCountryCacheKey(VARIANT, feed.url)]]),
       ['GET', POOL_KEY],
@@ -177,14 +223,16 @@ export async function captureTick({ dryRun = false } = {}) {
     servedRows: servedDigestRows(served),
   });
   const existing = await existingRecords(redis, observed, now);
-  const labels = await labelRows(redis, observed, existing);
+  const labels = await labelRows(redis, observed.filter((obs) => !existing.get(obs.id).prev?.label));
   const observations = observed.map((obs) => (labels.has(obs.id) ? withLabels(obs, labels.get(obs.id)) : obs));
   const records = observations.map((obs) => {
     const { day, prev } = existing.get(obs.id);
     const record = mergeObservation(prev, obs);
     return { day, record, changed: recordChanged(prev, record) };
   });
-  const changed = records.filter((r) => r.changed);
+  const late = await lateLabels(redis, latePending({ pending, observedIds: new Set(observed.map((obs) => obs.id)), now }));
+  const changed = [...records, ...late].filter((r) => r.changed);
+  const { set: pendingSet, del: pendingDel } = pendingChanges({ records, resolved: late.map((r) => r.record.id), pending, now });
 
   const failed = due.filter((feed) => !fetched.get(feed.url).ok);
   const durationMs = Date.now() - now;
@@ -192,7 +240,9 @@ export async function captureTick({ dryRun = false } = {}) {
     ts: now,
     feeds: feeds.length,
     fetched: due.length - failed.length,
+    countryBucket: bucket,
     fetchFailed: failed.map((feed) => feed.name),
+    fetchTruncated: due.filter((feed) => fetched.get(feed.url).truncated).map((feed) => feed.name),
     // An empty read is a miss unless the digest also parsed the feed cleanly and
     // found nothing: a feed both readers see empty is quiet, not unread.
     fetchEmpty: feedInputs
@@ -203,17 +253,19 @@ export async function captureTick({ dryRun = false } = {}) {
     storedFailing: feedInputs.filter((feed) => feed.stored?.failure).map((feed) => feed.name),
     items: records.length,
     written: dryRun ? 0 : changed.length,
+    lateLabels: late.length,
+    pending: pending.size + pendingSet.length - pendingDel.length,
     poolItems: Array.isArray(pool?.items) ? pool.items.length : null,
     servedItems: served ? servedDigestRows(served).length : null,
     skippedNonHttps: all.length - feeds.length,
     durationMs,
   };
-  if (!dryRun) await redis(captureWrites({ records: changed, tick }));
+  if (!dryRun) await redis(captureWrites({ records: changed, tick, pendingSet, pendingDel }));
   return { tick, records, observed, changedCount: changed.length, feedInputs, fetched };
 }
 
 function printDryRun({ tick, records, observed, changedCount, feedInputs, fetched }) {
-  console.log(JSON.stringify({ ...tick, fetchFailed: tick.fetchFailed.length, fetchEmpty: tick.fetchEmpty.length, storedOnly: tick.storedOnly.length }, null, 0));
+  console.log(JSON.stringify({ ...tick, fetchFailed: tick.fetchFailed.length, fetchEmpty: tick.fetchEmpty.length, fetchTruncated: tick.fetchTruncated.length, storedOnly: tick.storedOnly.length }, null, 0));
   console.log(`fetch failures: ${tick.fetchFailed.map((name) => `${name} (${fetched.get(feedInputs.find((f) => f.name === name).url).error})`).join(', ') || 'none'}`);
   console.log(`stored copy failing: ${tick.storedFailing.join(', ') || 'none'}; stored copy missing: ${feedInputs.filter((f) => !f.stored).map((f) => f.name).join(', ') || 'none'}`);
   console.log(`fetched OK but parsed 0 items: ${tick.fetchEmpty.join(', ') || 'none'}`);
