@@ -18,6 +18,12 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../shared/country-opt-in-alert-cap.js';
+import { publisherFamilyFor } from '../shared/publisher-families.js';
 
 const { reachesRealtimeRules } = createRequire(import.meta.url)('../scripts/lib/news-story-key.cjs');
 
@@ -121,6 +127,8 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
   const start = relaySrc.indexOf('const RELAY_SCORE_WEIGHTS');
   const end = relaySrc.indexOf('\nconst CLASSIFY_VALID_LEVELS', start);
   const tiers = JSON.parse(readFileSync(resolve(__dirname, '..', 'shared', 'source-tiers.json'), 'utf-8'));
+  const optIns = JSON.parse(readFileSync(resolve(__dirname, '..', 'shared', 'country-news-opt-ins.json'), 'utf-8'));
+  const localOptIns = createLocalOptInSourceSet(tiers, optIns, publisherFamilyFor);
   const title = 'Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm';
   const publishedAt = Date.parse('2026-11-18T03:21:05Z');
   const firstSeen = Date.parse('2026-11-18T07:00:46.293Z');
@@ -129,6 +137,9 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
     assert.ok(start > 0 && end > start, 'scoring block not found');
     const context = {
       relayGetSourceTier: (source) => tiers[source] ?? 4,
+      RELAY_LOCAL_OPT_IN_SOURCES: localOptIns,
+      relayEffectiveImportanceTier: effectiveImportanceTier,
+      relayCapUncorroboratedLocalOptInScore: capUncorroboratedLocalOptInScore,
       Date: { now: () => queuedAt }, Math, Number, String, RegExp,
     };
     vm.createContext(context);
