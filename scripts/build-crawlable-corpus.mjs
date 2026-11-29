@@ -5398,20 +5398,20 @@ function renderLiveMilitaryFlightsPage({ livePulse, baseUrl, lastmod }) {
     ? `      <p data-answer-dates><data data-military-count value="${reading.total}">${reading.total}</data> military aircraft tracked worldwide. Reading taken ${instant}${reading.retained ? ', carried forward from an earlier weekly snapshot because this week\'s capture found no worldwide reading' : ' by World Monitor\'s weekly snapshot'}. Page updated ${timeMarkup(lastmod)}.</p>`
     : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
   const tables = reading
-    ? `      <div class="table-scroll"><table data-military-types>
+    ? `      <table data-military-types>
           <caption>Military aircraft by type at ${instant}. Types come from World Monitor's aircraft and call-sign tables; an aircraft neither identifies is counted as type not identified.</caption>
           <thead><tr><th scope="col">Type</th><th scope="col">Aircraft</th></tr></thead>
           <tbody>
 ${Object.entries(reading.byType).map(([type, count]) => `            <tr data-military-type><td>${escapeHtml(militaryAircraftTypeLabel(type))}</td><td><data value="${count}">${count}</data></td></tr>`).join('\n')}
           </tbody>
-        </table></div>
-${reading.theaters.length > 0 ? `      <div class="table-scroll"><table data-military-theaters>
+        </table>
+${reading.theaters.length > 0 ? `      <table data-military-theaters>
           <caption>Aircraft in World Monitor's military posture regions at the same moment. Regions overlap and leave many aircraft outside every region, so the rows do not add up to the total.</caption>
           <thead><tr><th scope="col">Region</th><th scope="col">Aircraft</th></tr></thead>
           <tbody>
 ${reading.theaters.map((theater) => `            <tr data-military-theater><td>${escapeHtml(theater.name)}</td><td><data value="${theater.total}">${theater.total}</data></td></tr>`).join('\n')}
           </tbody>
-        </table></div>` : ''}`
+        </table>` : ''}`
     : '';
   const body = `      <p class="eyebrow">${reading ? `Military air activity, ${escapeHtml(reading.dayLabel)}` : 'Military air activity'}</p>
       <h1>${escapeHtml(MILITARY_FLIGHTS_QUESTION)}</h1>
