@@ -3,6 +3,8 @@
  * Tracks new items in panels to show "new" badges and highlights.
  */
 
+import { CLOUD_PREFS_APPLIED_EVENT } from '../utils/cloud-prefs-events';
+
 export interface ActivityState {
   /** IDs of items the user has "seen" (panel was visible or scrolled to) */
   seenIds: Set<string>;
@@ -91,7 +93,7 @@ class ActivityTracker {
     // (sign-in mid-session, another device visited more recently), adopt
     // the newer previous-visit timestamp — otherwise the cloud value is
     // silently ignored until the next full reload.
-    window.addEventListener('wm:cloud-prefs-applied', (event) => {
+    window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, (event) => {
       const keys = (event as CustomEvent<{ keys?: string[] }>).detail?.keys;
       if (Array.isArray(keys) && keys.includes(READ_STATE_KEY)) {
         this.refreshPreviousVisitFromStorage();

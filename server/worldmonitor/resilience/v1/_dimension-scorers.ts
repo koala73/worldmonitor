@@ -2,6 +2,11 @@ import countryNames from '../../../../shared/country-names.json';
 import iso2ToIso3Json from '../../../../shared/iso2-to-iso3.json';
 import wgiIndicatorKeys from '../../../../shared/wgi-indicator-keys.json';
 import { wgiObservationSource } from '../../../../shared/wgi-source-provenance.js';
+import {
+  RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS,
+  RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS,
+  RESILIENCE_RETIRED_DIMENSION_IDS,
+} from '../../../../shared/resilience-constants';
 import { normalizeCountryToken } from '../../../_shared/country-token';
 import { getCachedEnvelopeJson, getCachedJson, readCachedEnvelopeJson, readCachedJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
@@ -3940,20 +3945,11 @@ export async function scoreStateContinuity(
 // low-confidence. See `tests/resilience-confidence-averaging.test.mts`
 // for the exact semantic this set enables.
 //
-// Client-side mirror: `RESILIENCE_RETIRED_DIMENSION_IDS` in
-// `src/components/resilience-widget-utils.ts`. Kept in lockstep via
-// `tests/resilience-retired-dimensions-parity.test.mts`.
-export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> = new Set([
-  'fuelStockDays',
-  // PR 2 §3.4 — reserveAdequacy is retired; replaced by the split
-  // { liquidReserveAdequacy, sovereignFiscalBuffer }. The legacy
-  // scorer returns coverage=0 / imputationClass=null (same shape as
-  // scoreFuelStockDays post-retirement) so it's filtered from the
-  // confidence/coverage averages via this registry. Kept in
-  // RESILIENCE_DIMENSION_ORDER for structural continuity (tests,
-  // cached payload shape, registry membership).
-  'reserveAdequacy',
-]);
+// Sourced from shared/resilience-constants.ts so server scoring and the
+// browser widget always filter the exact same retired dimensions.
+export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_RETIRED_DIMENSION_IDS,
+);
 
 // Plan 2026-04-26-001 §U3 — dimensions that are "not-applicable" for
 // some countries. When such a dim emits coverage=0, it means
@@ -3968,9 +3964,9 @@ export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> =
 // not-applicable dim is excluded ONLY when its coverage is 0 (i.e.
 // the country doesn't carry the construct); when the country DOES
 // carry it (positive coverage), the dim contributes normally.
-export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set([
-  'sovereignFiscalBuffer',
-]);
+export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS,
+);
 
 // Plan 2026-04-26-001 §U3 (+ review fixup): single-source-of-truth helper
 // for the "exclude this dim from user-facing confidence/coverage means"
@@ -4019,9 +4015,9 @@ export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<Resilienc
 // Education remains in this set after activation for its explicit false
 // rollback. The triple-zero discriminator below means active observations and
 // source failures automatically rejoin the confidence and pillar means.
-export const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set([
-  'education',
-]);
+export const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS,
+);
 
 export function isFlagDarkDimension(
   dimension: { id: string; coverage: number; observedWeight?: number; imputedWeight?: number },

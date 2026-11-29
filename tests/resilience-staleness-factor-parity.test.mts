@@ -4,40 +4,24 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
+import { STALENESS_CONFIDENCE_COVERAGE_FACTOR } from '../shared/resilience-constants';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER_SHARED_PATH = resolve(here, '../server/worldmonitor/resilience/v1/_shared.ts');
 const WIDGET_UTILS_PATH = resolve(here, '../src/components/resilience-widget-utils.ts');
 
-function parseFactorTable(path: string): Record<string, number> {
-  const source = readFileSync(path, 'utf8');
-  const match = source.match(/const\s+STALENESS_CONFIDENCE_COVERAGE_FACTOR:[^=]+=\s*\{([\s\S]*?)\};/);
-  if (!match) {
-    throw new Error(`Could not locate STALENESS_CONFIDENCE_COVERAGE_FACTOR in ${path}`);
-  }
+describe('staleness confidence coverage factor single source of truth', () => {
+  it('server and widget both import STALENESS_CONFIDENCE_COVERAGE_FACTOR from shared/resilience-constants', () => {
+    const serverSrc = readFileSync(SERVER_SHARED_PATH, 'utf8');
+    const widgetSrc = readFileSync(WIDGET_UTILS_PATH, 'utf8');
 
-  const body = match[1]!.replace(/\/\/[^\n]*/g, '');
-  const entries: Record<string, number> = {};
-  for (const rawEntry of body.split(',')) {
-    const entry = rawEntry.trim();
-    if (!entry) continue;
-    const parsed = entry.match(/^(?:(['"])(.*?)\1|([A-Za-z_$][\w$]*))\s*:\s*([0-9.]+)$/);
-    if (!parsed) {
-      throw new Error(`Could not parse staleness confidence factor entry "${entry}" in ${path}`);
-    }
-    const key = parsed[2] ?? parsed[3] ?? '';
-    const value = Number(parsed[4]);
-    assert.ok(Number.isFinite(value), `Non-finite staleness factor for "${key}" in ${path}`);
-    entries[key] = value;
-  }
-  return entries;
-}
-
-describe('staleness confidence coverage factor parity', () => {
-  it('server and widget use the same staleness derate table', () => {
-    const serverFactors = parseFactorTable(SERVER_SHARED_PATH);
-    const widgetFactors = parseFactorTable(WIDGET_UTILS_PATH);
-
-    assert.deepEqual(widgetFactors, serverFactors,
-      'Update STALENESS_CONFIDENCE_COVERAGE_FACTOR in src/components/resilience-widget-utils.ts when the server table changes.');
+    assert.match(serverSrc, /STALENESS_CONFIDENCE_COVERAGE_FACTOR[\s\S]*?from ['"]\.\.\/\.\.\/\.\.\/\.\.\/shared\/resilience-constants['"]/);
+    assert.match(widgetSrc, /STALENESS_CONFIDENCE_COVERAGE_FACTOR[\s\S]*?from ['"]\.\.\/\.\.\/shared\/resilience-constants['"]/);
+    assert.deepEqual(STALENESS_CONFIDENCE_COVERAGE_FACTOR, {
+      '': 1.0,
+      fresh: 1.0,
+      aging: 0.7,
+      stale: 0.4,
+    });
   });
 });

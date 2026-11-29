@@ -211,7 +211,6 @@ export class StorageFacilityMapPanel extends Panel {
     super({
       id: 'storage-facility-map',
       title: 'Strategic Storage Atlas',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated registry of strategic storage assets — underground gas storage, strategic ' +
         'petroleum reserves, LNG terminals, crude tank farms. Public badge is derived from ' +

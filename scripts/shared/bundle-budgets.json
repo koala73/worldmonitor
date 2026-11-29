@@ -7,11 +7,11 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 458049
+    "raw": 460385
   },
   "chunks": {
     "analytics": {
-      "raw": 52660,
+      "raw": 54365,
       "files": 1
     },
     "auth-state": {
@@ -55,7 +55,7 @@
       "files": 1
     },
     "main": {
-      "raw": 144748,
+      "raw": 144791,
       "files": 1
     },
     "map-layer-definitions": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "panels": {
-      "raw": 38361,
+      "raw": 38381,
       "files": 1
     },
     "runtime-config": {
@@ -79,7 +79,7 @@
       "files": 1
     },
     "tab-store": {
-      "raw": 14697,
+      "raw": 14894,
       "files": 1
     },
     "tauri-bridge": {
@@ -87,7 +87,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 72826,
+      "raw": 73197,
       "files": 1
     },
     "theme-manager": {
@@ -101,11 +101,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1899487
+      "raw": 1916534
     },
     "chunks": {
       "App": {
-        "raw": 1055281,
+        "raw": 1069393,
         "files": 1
       },
       "ai-flow-settings": {
@@ -129,11 +129,15 @@
         "files": 1
       },
       "checkout": {
-        "raw": 15402,
+        "raw": 17701,
+        "files": 1
+      },
+      "cloud-prefs-events": {
+        "raw": 163,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 7645,
+        "raw": 7726,
         "files": 1
       },
       "continuous": {
@@ -141,7 +145,7 @@
         "files": 1
       },
       "corroboration": {
-        "raw": 46530,
+        "raw": 46595,
         "files": 1
       },
       "country-names": {
@@ -165,11 +169,11 @@
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196349,
+        "raw": 196470,
         "files": 1
       },
       "index": {
-        "raw": 40661,
+        "raw": 40656,
         "files": 2
       },
       "layout-batch": {
@@ -221,7 +225,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8200,
+        "raw": 8243,
         "files": 1
       },
       "source-provenance": {
@@ -229,7 +233,7 @@
         "files": 1
       },
       "storage-facility-registry-store": {
-        "raw": 15403,
+        "raw": 15571,
         "files": 1
       },
       "storage-quota": {

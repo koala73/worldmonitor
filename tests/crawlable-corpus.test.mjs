@@ -2788,6 +2788,11 @@ describe('crawlable corpus generator', () => {
         const layers = (target.searchParams.get('layers') ?? '').split(',').filter(Boolean);
         for (const layer of expectedLayers) assert.ok(layers.includes(layer), `/${route}/ CTA missing ${layer}`);
         for (const layer of layers) assert.ok(knownLayers.has(layer), `/${route}/ CTA names unknown layer ${layer}`);
+        assert.equal(target.searchParams.get('wm_content_source'), `worldmonitor-${route}`, `/${route}/ CTA must carry content source`);
+        assert.equal(target.searchParams.get('wm_content_medium'), 'owned-content', `/${route}/ CTA must carry content medium`);
+        assert.equal(target.searchParams.get('wm_content_campaign'), `${route}-hub`, `/${route}/ CTA must carry content campaign`);
+        assert.equal(target.searchParams.get('wm_content_destination'), 'dashboard', `/${route}/ CTA must carry content destination`);
+        assert.equal(target.searchParams.get('wm_content_placement'), 'hub-cta-dashboard', `/${route}/ CTA must carry content placement`);
         assert.ok(
           hub.querySelector(`a[href="/use-cases/${useCase}/"]`),
           `/${route}/ must link /use-cases/${useCase}/`,
@@ -4728,7 +4733,21 @@ describe('crawlable corpus generator', () => {
 
       const hormuz = read(outDir, 'chokepoints/strait-of-hormuz/index.html');
       assert.match(hormuz, /<h1>Is the Strait of Hormuz open\?<\/h1>/);
-      assert.match(hormuz, /<title>Is the Strait of Hormuz Open\? Live Status \| World Monitor<\/title>/);
+      // The heading keeps the open/closed query; the title and description
+      // carry the other question the reading answers, ships per day against
+      // normal. Search engines returned this page for neither phrasing of the
+      // count question while the title asked only whether the strait is open.
+      assert.match(hormuz, /<title>Strait of Hormuz Ships per Day vs Normal \| World Monitor<\/title>/);
+      assert.match(hormuz, /<meta name="description" content="How many ships cross the Strait of Hormuz today\? IMF PortWatch daily transits against the year-earlier normal/);
+      const babElMandeb = read(outDir, 'chokepoints/bab-el-mandeb/index.html');
+      assert.match(babElMandeb, /<title>Bab el-Mandeb Ship Transits vs a Year Ago \| World Monitor<\/title>/);
+      assert.match(babElMandeb, /<meta name="description" content="How many ships cross Bab el-Mandeb today\? IMF PortWatch daily transits against the year-earlier average/);
+      // Its year-earlier baseline was already depressed, so no authored copy may call it normal (the status band reads Steady for the same reason).
+      assert.doesNotMatch(babElMandeb.match(/<title>[^<]*<\/title>[\s\S]*?<meta name="description" content="[^"]*"/)[0], /\bnormal\b/i);
+      assert.ok(babElMandeb.includes('means steady, not back to normal'), 'the FAQ says the baseline is not a normal level');
+      for (const [page, name] of [[hormuz, 'the Strait of Hormuz'], [babElMandeb, 'Bab el-Mandeb']]) {
+        assert.ok(page.includes(`How many ships pass through ${name} each day?`), `${name} answers the ship-count question in its FAQ`);
+      }
       assert.match(hormuz, /<link rel="canonical" href="https:\/\/www\.worldmonitor\.app\/chokepoints\/strait-of-hormuz\/">/);
       assert.match(hormuz, /about 20% of the world.s seaborne crude oil/);
       assert.doesNotMatch(hormuz, /a very large share of the world.s seaborne crude oil/);
@@ -5233,6 +5252,13 @@ describe('crawlable corpus generator', () => {
           );
         }
         const crisesLd = jsonLdObjects(crisesIndex);
+        const collectionPage = crisesLd.find((entry) => entry['@type'] === 'CollectionPage');
+        assert.match(collectionPage.dateModified ?? '', /^\d{4}-\d{2}-\d{2}$/, 'crises hub CollectionPage must include dateModified');
+        assert.match(crisesIndex, /data-active-wars-live-summary/);
+        assert.ok(
+          crisesIndex.indexOf('data-dashboard-link') < crisesIndex.indexOf('data-active-wars>'),
+          'crises hub dashboard CTA must render above the UCDP war table',
+        );
         const warsFaq = crisesLd.find((entry) => entry['@type'] === 'FAQPage');
         assert.equal(warsFaq.mainEntity[0].name, 'What wars are happening right now?');
         assert.match(warsFaq.mainEntity[0].acceptedAnswer.text, new RegExp(`^In ${wars.monthLabel}, .* ${wars.countryCount} countries recorded at least 25 deaths`));

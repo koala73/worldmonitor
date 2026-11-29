@@ -170,8 +170,6 @@ export class NewsMarketCorrelationPanel extends Panel {
       id: 'news-market-correlation',
       title: 'News ↔ Markets',
       showCount: false,
-      className: 'panel-wide',
-      defaultRowSpan: 2,
       infoTooltip: 'Exploratory Pearson correlation between persisted GDELT topic volume and hourly market returns. The chart shows news volume and price on separate axes. Correlation and lead/lag do not establish causation.',
     });
   }

@@ -160,7 +160,7 @@ export class LiveWebcamsPanel extends Panel {
   private readonly forceSingleView = !isDesktopRuntime() && isMobileDevice();
 
   constructor() {
-    super({ id: 'live-webcams', title: t('panels.liveWebcams'), className: 'panel-wide', closable: true, collapsible: true, infoTooltip: t('components.liveWebcams.infoTooltip') });
+    super({ id: 'live-webcams', title: t('panels.liveWebcams'), closable: true, collapsible: true, infoTooltip: t('components.liveWebcams.infoTooltip') });
     this.insertLiveCountBadge(sourcedFeeds().length);
 
     const prefs = loadWebcamPrefs(this.forceSingleView);

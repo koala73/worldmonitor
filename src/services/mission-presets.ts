@@ -10,13 +10,12 @@ import { SITE_VARIANT } from '@/config/variant';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
 import {
+  MISSION_PRESET_STORAGE_KEY,
   type MissionPresetId,
   parseMissionPresetId,
 } from '../../shared/mission-domain';
 
-export type { MissionPresetId } from '../../shared/mission-domain';
-
-export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+export { MISSION_PRESET_STORAGE_KEY, type MissionPresetId } from '../../shared/mission-domain';
 export const MISSION_PRESET_DISMISSED_KEY = 'worldmonitor-mission-preset-dismissed-v1';
 
 export type MissionMapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';

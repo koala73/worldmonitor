@@ -39,16 +39,25 @@ async function callAnthropic({ apiKey, model, systemPrompt, userPrompt, maxToken
   if (left <= 0) return { text: '', finishReason: 'deadline', usage: { tokensTotal: 0, tokensPrompt: 0, tokensCompletion: 0 } };
   const requestTimeout = Math.min(timeout ?? 60_000, left);
   const client = new Anthropic({ apiKey, maxRetries: 0, fetch: (...args) => globalThis.fetch(...args) });
-  const response = await client.messages.create({
-    model,
-    max_tokens: maxTokens + ANTHROPIC_THINKING_HEADROOM_TOKENS,
-    ...(systemPrompt ? { system: systemPrompt } : {}),
-    messages: [{ role: 'user', content: userPrompt }],
-    // A schema constrains the reply to bare JSON, as `response_format` does on
-    // OpenRouter; without it a model may reason in prose before the object.
-    output_config: { effort: 'low', ...(jsonSchema ? { format: { type: 'json_schema', schema: jsonSchema } } : {}) },
-    fallbacks: 'default',
-  }, { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout: requestTimeout, signal: AbortSignal.timeout(requestTimeout) });
+  const signal = AbortSignal.timeout(requestTimeout);
+  let response;
+  try {
+    response = await client.messages.create({
+      model,
+      max_tokens: maxTokens + ANTHROPIC_THINKING_HEADROOM_TOKENS,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
+      messages: [{ role: 'user', content: userPrompt }],
+      // A schema constrains the reply to bare JSON, as `response_format` does on
+      // OpenRouter; without it a model may reason in prose before the object.
+      output_config: { effort: 'low', ...(jsonSchema ? { format: { type: 'json_schema', schema: jsonSchema } } : {}) },
+      fallbacks: 'default',
+    }, { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout: requestTimeout, signal });
+  } catch (err) {
+    // The chain cannot see this cap, so tell it the deadline cut the request.
+    // The SDK reports the abort as APIUserAbortError, not as a timeout.
+    if (signal.aborted && requestTimeout === left && err && typeof err === 'object') err.cutAtDeadline = true;
+    throw err;
+  }
   const text = response.stop_reason === 'refusal'
     ? ''
     : (response.content ?? [])
@@ -147,6 +156,9 @@ const LLM_PROVIDERS = [
  * @param {Record<string, unknown>} [opts.jsonSchema] - JSON schema for the reply, sent to `invoke`
  *   providers (anthropic) as structured output. OpenAI-compatible attempts take theirs from `extraBody`.
  * @param {string} [opts.stage] - llm_call telemetry surface tag (#4944 U5)
+ * @param {(attempt: { provider: string, ok: boolean, reason?: string }) => void} [opts.onAttempt] - Called
+ *   after each provider attempt; a failed one carries the telemetry reason (`http_402`, `timeout`, ...).
+ *   `deadline` marks an attempt cut off at `deadlineAt`; no provider starts after it.
  * @returns {Promise<string|null>} Generated text, or null if all providers fail
  */
 async function callLLM(systemPrompt, userPrompt, opts = {}) {
@@ -161,6 +173,7 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     extraBody,
     jsonSchema,
     stage = 'llm-chain',
+    onAttempt,
   } = opts;
   const allowedSet = allowedProviders ? new Set(allowedProviders) : null;
   const skipSet = skipProviders ? new Set(skipProviders) : null;
@@ -198,6 +211,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
         fallbackIndex: attemptIndex++,
         ...extra,
       }));
+      // Inside the attempt's try: a throwing hook must not record it twice.
+      try { onAttempt?.({ provider: provider.name, ok, reason: extra.reason }); } catch { /* the caller's hook */ }
     };
 
     try {
@@ -276,7 +291,11 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       console.warn(`[llm-chain] ${provider.name} failed: ${err.message}`);
       const status = typeof err?.status === 'number' ? err.status : null;
       const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.name === 'APIConnectionTimeoutError';
-      record(false, { reason: status ? `http_${status}` : timedOut ? 'timeout' : 'fetch_error' });
+      // A timeout capped at the deadline means the deadline has passed, even
+      // when Date.now() still trails the timer that fired it.
+      const cutAtDeadline = err?.cutAtDeadline === true || (timedOut && timeout === leftMs);
+      record(false, { reason: status ? `http_${status}` : cutAtDeadline ? 'deadline' : timedOut ? 'timeout' : 'fetch_error' });
+      if (cutAtDeadline) break;
     }
   }
 

@@ -103,7 +103,7 @@ export class FaoFoodPriceIndexPanel extends Panel {
   private readonly local = h('div');
   private readonly foodPrices: FoodPricesCard;
   constructor() {
-    super({ id: 'fao-food-price-index', defaultRowSpan: 3, title: t('panels.faoFoodPriceIndex'), infoTooltip: t('components.faoFoodPriceIndex.infoTooltip') });
+    super({ id: 'fao-food-price-index', title: t('panels.faoFoodPriceIndex'), infoTooltip: t('components.faoFoodPriceIndex.infoTooltip') });
     this.foodPrices = new FoodPricesCard(this.local);
     this.setContentNodes(this.local, this.monthly);
   }

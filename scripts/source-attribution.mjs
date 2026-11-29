@@ -282,6 +282,21 @@ const PROVIDER_OVERRIDES = {
     attribution: "Credit Secretaría de Energía de la Nación (Argentina), Precios en surtidor - Resolución 314/2016, and link to https://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17; medians across stations and USD conversions are derived values.",
     status: 'reviewed',
   },
+  'transparency.ems.rs': {
+    license: "All rights reserved (AD Elektromreža Srbije site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit Elektromreža Srbije (EMS) transparency platform and link to https://transparency.ems.rs/; hour placement in UTC is derived.",
+    status: 'reviewed',
+  },
+  'www.nosbih.ba': {
+    license: "Copyright footer of the Independent System Operator in Bosnia and Herzegovina, no data licence; reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit NOS BiH (Independent System Operator in Bosnia and Herzegovina) and link to https://www.nosbih.ba/en/ees/graf-potrosnje/; hour placement in UTC is derived.",
+    status: 'reviewed',
+  },
+  'www.mepso.com.mk': {
+    license: "All rights reserved (MEPSO site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit MEPSO, the North Macedonia transmission system operator, daily information report, and link to https://www.mepso.com.mk/; net cross-border flow is derived.",
+    status: 'reviewed',
+  },
   'release-assets.githubusercontent.com': {
     provider: 'US Restricted Parties feed (Tensorust LLC)',
     license: 'CC BY 4.0 (Creative Commons Attribution 4.0 International)',
@@ -1410,11 +1425,11 @@ const EXCLUDED_HOSTS = new Set([
   'wingbits.com',
   // Vendor pricing, marketplace, and procurement pages cited as price sources
   // in /compare/ copy. Nothing fetches them.
+  'assets.applytosupply.digitalmarketplace.service.gov.uk',
   'aws.amazon.com',
   'liveuamap.com',
   'me.liveuamap.com',
   'offnadir-delta.com',
-  'www.applytosupply.digitalmarketplace.service.gov.uk',
   'www.factal.com',
   'www.vendr.com',
 ]);
@@ -1526,6 +1541,10 @@ function walkSourceFiles(rootDir) {
     }
   };
   for (const root of SOURCE_ROOTS) visit(root);
+  // Shared modules outside SOURCE_ROOTS that construct outbound URLs.
+  for (const path of ['shared/country-coverage-rules.ts']) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
   // The feed catalog is data under shared/, outside the code roots.
   for (const path of FEED_DECLARATION_FILES) {
     if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);

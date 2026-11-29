@@ -28,7 +28,6 @@ export class InternetDisruptionsPanel extends Panel {
       title: t('panels.internetDisruptions'),
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: t('components.internetDisruptions.infoTooltip'),
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });

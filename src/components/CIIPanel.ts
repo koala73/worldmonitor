@@ -48,7 +48,6 @@ export class CIIPanel extends Panel {
       // present in every locale immediately. Translators can localize the link
       // asynchronously without holding back the transparency feature.
       infoTooltip: `${t('components.cii.infoTooltip')} ${t('components.cii.methodologyLink')}`,
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderList() });
     this.showLoading(t('common.loading'));

@@ -19,6 +19,14 @@ describe('aviationDetermineSeverity', () => {
     assert.equal(aviationDetermineSeverity(59, 100, 40), 'major');
   });
 
+  // 2026-11-28: "URC (Urumqi): Avg 144min delay, 7% delayed" reached realtime
+  // subscribers as critical. A few very late flights are not an airport disruption.
+  it('needs a fifth of flights delayed for severe, however long the delays', () => {
+    assert.equal(aviationDetermineSeverity(144, 7, 60), 'major');
+    assert.equal(aviationDetermineSeverity(90, 19, 60), 'major');
+    assert.equal(aviationDetermineSeverity(144, 20, 60), 'severe');
+  });
+
   it('reaches major on 45 minutes, or 30 minutes across most flights', () => {
     assert.equal(aviationDetermineSeverity(45, 10, 40), 'major');
     assert.equal(aviationDetermineSeverity(30, 60, 40), 'major');
