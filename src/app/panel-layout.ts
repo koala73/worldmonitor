@@ -1,4 +1,5 @@
 import { readChunkModule } from '@/bootstrap/chunk-reload';
+import { launchWidgetBuilder } from '@/app/widget-builder-launch';
 import { clearTelegramIntelCache } from '@/services/telegram-intel';
 import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import type { AppContext, AppModule } from '@/app/app-context';
@@ -812,17 +813,7 @@ export class PanelLayoutManager implements AppModule {
 
     // Handle analyst action chip "Create chart widget →" click
     this.boundWidgetCreatorHandler = ((e: CustomEvent<{ initialMessage?: string }>) => {
-      void readChunkModule(import('@/components/WidgetChatModal')).then((m) => m.openWidgetChatModal({
-        mode: 'create',
-        tier: 'pro',
-        initialMessage: e.detail.initialMessage,
-        onComplete: (spec) => {
-          void this.addCustomWidget(spec).catch((error) => {
-            console.error('[widget-builder] failed to add widget', error);
-            showToast(t('widgets.saveFailed'));
-          });
-        },
-      })).catch((err) => console.error('[widget-chat] failed to lazy-load WidgetChatModal', err));
+      this.openProWidgetCreator(e.detail.initialMessage);
     }) as EventListener;
     this.ctx.container.addEventListener('wm:open-widget-creator', this.boundWidgetCreatorHandler);
 
@@ -4230,18 +4221,7 @@ export class PanelLayoutManager implements AppModule {
     proBlock.appendChild(proIcon);
     proBlock.appendChild(proLabel);
     proBlock.appendChild(proBadge);
-    proBlock.addEventListener('click', () => {
-      void readChunkModule(import('@/components/WidgetChatModal')).then((m) => m.openWidgetChatModal({
-        mode: 'create',
-        tier: 'pro',
-        onComplete: (spec) => {
-          void this.addCustomWidget(spec).catch((error) => {
-            console.error('[widget-builder] failed to add widget', error);
-            showToast(t('widgets.saveFailed'));
-          });
-        },
-      })).catch((err) => console.error('[widget-chat] failed to lazy-load WidgetChatModal', err));
-    });
+    proBlock.addEventListener('click', () => this.openProWidgetCreator());
     panelsGrid.appendChild(proBlock);
 
     const mcpBlock = document.createElement('button');
@@ -4526,6 +4506,20 @@ export class PanelLayoutManager implements AppModule {
     }
     this.savePanelOrder();
     this.applyPanelSettings();
+  }
+
+  private openProWidgetCreator(initialMessage?: string): void {
+    void launchWidgetBuilder({
+      mode: 'create',
+      tier: 'pro',
+      initialMessage,
+      onComplete: (spec) => {
+        void this.addCustomWidget(spec).catch((error) => {
+          console.error('[widget-builder] failed to add widget', error);
+          showToast(t('widgets.saveFailed'));
+        });
+      },
+    }, () => this.ctx.authModal?.open());
   }
 
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {

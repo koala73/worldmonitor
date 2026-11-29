@@ -1812,8 +1812,8 @@ describe('panel guardrails — cw- prefix handling', () => {
     ) ?? [];
     assert.equal(
       createFailureHandlers.length,
-      2,
-      'Both widget create entry points must surface a rejected save to the user',
+      1,
+      'The shared widget create path must surface a rejected save to the user',
     );
   });
 
@@ -3075,12 +3075,10 @@ describe('PRO widget — modal and layout integration', () => {
   it('layout PRO button opens modal with tier: pro', () => {
     const proButtonIdx = layout.indexOf('ai-widget-block-pro');
     assert.ok(proButtonIdx !== -1);
-    // Use 1200 chars to cover the full button element including the click handler
     const proButtonRegion = layout.slice(proButtonIdx, proButtonIdx + 1200);
-    assert.ok(
-      proButtonRegion.includes("tier: 'pro'") || proButtonRegion.includes("tier:'pro'") || proButtonRegion.includes('"pro"'),
-      "PRO button must open modal with tier: 'pro'",
-    );
+    assert.ok(proButtonRegion.includes('this.openProWidgetCreator()'), 'PRO button must use the shared Pro creator');
+    const creator = layout.match(/private openProWidgetCreator\([^)]*\): void \{[\s\S]*?\n  \}/)?.[0] ?? '';
+    assert.ok(creator.includes("tier: 'pro'"), "The shared Pro creator must open the modal with tier: 'pro'");
   });
 });
 

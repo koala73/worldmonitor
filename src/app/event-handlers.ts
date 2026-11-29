@@ -124,6 +124,7 @@ import { evaluateAvailableExportFormats, evaluateExportGate, exportLockToGateRea
 import { primeExportGateActivation } from '@/services/gates/export-resolver';
 import type { DataExportFormat } from '@/services/gates/export-resolver';
 import { evaluatePlaybackGate } from '@/services/gates/playback';
+import { launchWidgetBuilder } from '@/app/widget-builder-launch';
 import { resolveGateAction, type PanelGateReason } from '@/services/panel-gating';
 import { ExportGateControl } from '@/components/ExportGateControl';
 import { h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -855,7 +856,7 @@ export class EventHandlerManager implements AppModule {
     this.boundWidgetModifyHandler = ((e: CustomEvent<{ widgetId: string }>) => {
       const spec = getWidget(e.detail.widgetId);
       if (!spec) return;
-      void import('@/components/WidgetChatModal').then((m) => m.openWidgetChatModal({
+      void launchWidgetBuilder({
         mode: 'modify',
         existingSpec: spec,
         onComplete: (updated) => {
@@ -866,7 +867,7 @@ export class EventHandlerManager implements AppModule {
             showToast(t('widgets.saveFailed'));
           });
         },
-      })).catch((err) => console.error('[widget-chat] failed to lazy-load WidgetChatModal', err));
+      }, () => this.ctx.authModal?.open());
     }) as EventListener;
     this.ctx.container.addEventListener('wm:widget-modify', this.boundWidgetModifyHandler);
 
