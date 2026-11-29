@@ -4,6 +4,7 @@ import { afterEach, describe, it, mock } from 'node:test';
 import {
   ANSWER_FACTS,
   ANSWER_PAGE_ROUTES,
+  FREE_OSINT_TOOL_PATH,
   HOW_MANY_WARS_PATH,
   MILITARY_FLIGHTS_PATH,
   activeWarConflicts,
@@ -289,7 +290,8 @@ describe('answer facts', () => {
   });
 
   it('files the answer pages as answer routes', () => {
-    assert.deepEqual(ANSWER_PAGE_ROUTES, [HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH]);
+    assert.deepEqual(ANSWER_PAGE_ROUTES, [HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH, FREE_OSINT_TOOL_PATH]);
     assert.equal(MILITARY_FLIGHTS_PATH, '/tools/live-military-flights/');
+    assert.equal(FREE_OSINT_TOOL_PATH, '/tools/free-osint-tool/');
   });
 });

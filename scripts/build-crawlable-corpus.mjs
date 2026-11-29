@@ -65,6 +65,7 @@ import {
 } from './build-situation-page.mjs';
 import { slugify } from './slugify.mjs';
 import {
+  FREE_OSINT_TOOL_PATH,
   HOW_MANY_WARS_PATH,
   MILITARY_FLIGHTS_PATH,
   activeWarConflicts,
@@ -74,6 +75,7 @@ import {
   plural,
 } from './answer-facts.mjs';
 import { sourceOriginFilterValue } from './source-origin.mjs';
+import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import {
   attachCoverageToCatalog,
   FEED_DECLARATION_FILES,
@@ -2337,6 +2339,7 @@ export async function loadCorpusData({
       crises: crisesLastmod,
       howManyWars: answerPageLastmod,
       militaryFlights: answerPageLastmod,
+      freeOsint: answerPageLastmod,
       research: researchLastmod,
       useCases: useCasesLastmod,
       coverage: coverageLastmod,
@@ -5466,6 +5469,118 @@ ${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.
   });
 }
 
+const FREE_OSINT_QUESTION = 'Is there a free OSINT tool?';
+const FREE_OSINT_TITLE = 'Is There a Free OSINT Tool? World Monitor, for World Events';
+// Figures the other answer pages already publish, listed here so the answer
+// carries this week's readings. Each comes from the same registry as
+// llms.txt; one the snapshot cannot support is left out.
+const FREE_OSINT_FIGURE_IDS = Object.freeze(['active-wars', 'chokepoints-disrupted', 'hormuz-status', 'military-air']);
+const FREE_OSINT_NOT_FOR = 'It does not look up people, usernames, email addresses or domains.';
+const FREE_OSINT_AI_SOURCE_TEST = 'Whichever assistant you use, check that its answer names a source and a date.';
+
+function figureDateLabel(asOf) {
+  const month = String(asOf).match(/^(\d{4})-(\d{2})$/);
+  return month ? `${MONTHS[Number(month[2]) - 1]} ${month[1]}` : prettyDate(asOf);
+}
+
+function freeOsintDescription(wars) {
+  const candidates = wars
+    ? [
+      `Yes: World Monitor is a free, open-source OSINT dashboard for world events, no account needed. This week it counts ${wars.value}.`,
+      `Yes: World Monitor is a free, open-source OSINT dashboard. This week it counts ${wars.value}.`,
+    ]
+    : ['Yes: World Monitor is a free, open-source OSINT dashboard for conflicts, military flights, shipping and news, with no account needed.'];
+  const description = candidates.find((candidate) => candidate.length <= META_DESCRIPTION_MAX);
+  if (!description) throw new Error(`${FREE_OSINT_TOOL_PATH} description exceeds the meta description limit`);
+  return description;
+}
+
+function freeOsintFaqs(lede) {
+  return [
+    { question: FREE_OSINT_QUESTION, answer: lede },
+    {
+      question: 'Which AI is best for OSINT?',
+      answer: `For current events, the model matters less than whether it can read current, sourced data: an assistant answering from its training data cannot say what happened this week. Claude, ChatGPT, Cursor and other assistants that support MCP can read World Monitor's conflict, shipping, flight and news data through its MCP server, and a free World Monitor account allows up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day. ${FREE_OSINT_AI_SOURCE_TEST}`,
+    },
+    {
+      question: 'Do I need an account?',
+      answer: 'No, not for the dashboard or these pages. A free account is needed to connect an AI assistant through MCP, and an API key, which comes with a paid plan, for the REST API.',
+    },
+    {
+      question: 'Can I use World Monitor to investigate a person or a website?',
+      answer: `No. ${FREE_OSINT_NOT_FOR} World Monitor follows countries, conflicts, shipping lanes, airspace and markets, and every reading links to the public source it came from.`,
+    },
+  ];
+}
+
+function renderFreeOsintToolPage({ livePulse, activeWars, baseUrl, lastmod }) {
+  const path = FREE_OSINT_TOOL_PATH;
+  const facts = FREE_OSINT_FIGURE_IDS
+    .map((id) => answerFact(id, { livePulse, activeWars }))
+    .filter(Boolean);
+  const wars = facts.find((fact) => fact.id === 'active-wars') ?? null;
+  const snapshotDay = String(livePulse.capturedAt ?? '').slice(0, 10) || lastmod;
+  const description = freeOsintDescription(wars);
+  const lede = [
+    `Yes. As of ${prettyDate(snapshotDay)}, World Monitor is a free, open-source (AGPL-3.0) OSINT dashboard for world events: conflicts, military flights, shipping, natural hazards and news on one map, with no account needed.`,
+    wars ? `Its weekly snapshot counts ${wars.value} in ${figureDateLabel(wars.asOf)}, the latest month of UCDP conflict data.` : '',
+    FREE_OSINT_NOT_FOR,
+  ].filter(Boolean).join(' ');
+  const faqs = freeOsintFaqs(lede);
+  const dashboardHref = withToolDashboardAttribution(baseUrl, '/dashboard', 'free-osint-tool');
+  const figures = facts.length > 0
+    ? `      <h2>This week's figures</h2>
+      <p>Each figure comes from World Monitor's weekly snapshot and links to the page that explains it.</p>
+      <ul data-osint-figures>
+${facts.map((fact) => `        <li data-osint-figure><a href="${escapeHtml(fact.path)}">${escapeHtml(fact.label)}</a>: ${escapeHtml(fact.value)} (${timeMarkup(fact.asOf, figureDateLabel(fact.asOf))}; ${escapeHtml(fact.source)})</li>`).join('\n')}
+      </ul>`
+    : '';
+  const body = `      <p class="eyebrow">Free OSINT, ${escapeHtml(prettyDate(snapshotDay))}</p>
+      <h1>${escapeHtml(FREE_OSINT_QUESTION)}</h1>
+      <p class="lede answer" data-free-osint-answer>${escapeHtml(lede)}</p>
+      <p data-answer-dates>Snapshot taken ${timeMarkup(snapshotDay)}. Page updated ${timeMarkup(lastmod)}.</p>
+${figures}
+      <h2>What is free</h2>
+      <ul data-free-osint-free>
+        <li><a href="${escapeHtml(dashboardHref)}">The live dashboard</a>: the map and the news feed, with no account. Some layers, panels and the AI analyst need a free account or a paid plan.</li>
+        <li>The public pages: <a href="${HOW_MANY_WARS_PATH}">armed conflicts</a>, <a href="/chokepoints/">shipping chokepoints</a>, <a href="${MILITARY_FLIGHTS_PATH}">military flights</a>, <a href="/country-instability-index/">country instability</a> and the <a href="/crises/">crisis trackers</a>, each dated and sourced.</li>
+        <li>From an AI assistant: the <a href="/docs/mcp-quickstart">MCP server</a>, with a free account, up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day.</li>
+        <li>The code: <a href="https://github.com/koala73/worldmonitor">open source under AGPL-3.0</a>, to run on your own server with your own AI keys.</li>
+      </ul>
+      <h2>What it is not for</h2>
+      <p>OSINT also means investigating a person, an account or a website. World Monitor does not do that: ${FREE_OSINT_NOT_FOR.charAt(0).toLowerCase()}${FREE_OSINT_NOT_FOR.slice(1, -1)}, and it does not search social media accounts or leaked data. Use a tool built for investigations for that work. World Monitor answers a different question: what is happening in the world now, and where.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For a worked example on the map, read <a href="/blog/posts/osint-for-everyone-open-source-intelligence-democratized/">the free OSINT dashboard guide</a>. For coursework, see <a href="/blog/best/osint-dashboards-for-students/">OSINT dashboards for students</a>. More live checks are on the <a href="/tools/">tools page</a>.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title: FREE_OSINT_TITLE,
+    description,
+    lastmod,
+    extraStyles: ANSWER_FAQ_STYLES,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: FREE_OSINT_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Live tools', path: '/tools/' },
+      { name: 'Free OSINT tool', path },
+    ]),
+    body,
+  });
+}
+
 function crisisDatasetMetadata(crisis, baseUrl, pulse) {
   const hasPulse = pulse != null && OBSERVATION_PERIOD_RE.test(String(pulse.referencePeriod ?? ''));
   const description = hasPulse
@@ -5853,6 +5968,7 @@ function renderToolsIndex({ baseUrl, lastmod, crisisCount, chokepointCount }) {
         <a class="card" href="/tools/natural-hazard-pulse/"><strong>Natural-hazard pulse</strong><br><span>Worldwide or approximate country filter</span></a>
         <a class="card" href="/tools/airspace-disruption-checker/"><strong>Airspace-disruption checker</strong><br><span>Commercial airport disruption and observed military flights</span></a>
         <a class="card" href="${MILITARY_FLIGHTS_PATH}"><strong>Live military flights</strong><br><span>Where to watch them, with a dated worldwide count</span></a>
+        <a class="card" href="${FREE_OSINT_TOOL_PATH}"><strong>Free OSINT tool</strong><br><span>What World Monitor does for free, with this week's figures</span></a>
         <a class="card" href="/tools/signal-convergence/"><strong>Geographic signal convergence</strong><br><span>Named multi-domain correlation score</span></a>
         <a class="card" href="/chokepoints/"><strong>Maritime chokepoint status</strong><br><span>${chokepointCount} canonical waterways</span></a>
         <a class="card" href="/crises/"><strong>Bounded crisis trackers</strong><br><span>${crisisCount} curated geographic scopes</span></a>
@@ -6242,6 +6358,7 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
     '/tools/airspace-disruption-checker/',
     '/tools/signal-convergence/',
     MILITARY_FLIGHTS_PATH,
+    FREE_OSINT_TOOL_PATH,
     ...LIVE_TOPIC_PAGES.map((page) => page.path),
   ];
   const changelogRoutes = Array.from({ length: changelogPageCount }, (_, index) => changelogPagePath(index));
@@ -6711,6 +6828,16 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
       livePulse: data.livePulse,
       baseUrl,
       lastmod: data.lastmod.militaryFlights,
+    }),
+  );
+  writeGeneratedFile(
+    outDir,
+    routeFile(FREE_OSINT_TOOL_PATH),
+    renderFreeOsintToolPage({
+      livePulse: data.livePulse,
+      activeWars: data.activeWars,
+      baseUrl,
+      lastmod: data.lastmod.freeOsint,
     }),
   );
   writeGeneratedFile(

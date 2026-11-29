@@ -17,7 +17,8 @@ import { CHOKEPOINT_SCORE_BANDS, TRAFFIC_STATUS_BANDS } from './crawlable-live-t
 
 export const HOW_MANY_WARS_PATH = '/crises/how-many-wars/';
 export const MILITARY_FLIGHTS_PATH = '/tools/live-military-flights/';
-export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH]);
+export const FREE_OSINT_TOOL_PATH = '/tools/free-osint-tool/';
+export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH, FREE_OSINT_TOOL_PATH]);
 
 const CII_TOP_COUNT = 5;
 const CII_TIED_NAMES_MAX = 2;

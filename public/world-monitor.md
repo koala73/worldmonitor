@@ -39,6 +39,8 @@ These products and pages use the same or a similar name and are not affiliated w
 - world-monitor.com, a separate live world map with its own X account
 - worldmonitorintel.com and its "World Monitor" mobile app, a separate conflict and security events map
 - worldmonitor.io and world-monitor.app
+- theworldmonitor.com, a separate news site
+- worldwidemonitor.com, a separate crisis map titled GlobeWatch
 - copies of the source code published under GitHub accounts other than koala73. The maintained repository is https://github.com/koala73/worldmonitor; other copies are not updated or supported by World Monitor.
 
 ## What World Monitor is
