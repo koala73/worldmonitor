@@ -6,8 +6,13 @@ WorldMonitor is a real-time global intelligence service covering geopolitics, ar
 
 **MCP servers** (`mcp_config.json`, Streamable HTTP):
 
-- `worldmonitor`: `https://worldmonitor.app/mcp`, the live data tools. Sign in with your WorldMonitor account through OAuth.
+- `worldmonitor`: `https://worldmonitor.app/mcp`, the live data tools and interactive MCP Apps (`io.modelcontextprotocol/ui`). Sign in with your WorldMonitor account through OAuth.
 - `worldmonitor-docs`: `https://www.worldmonitor.app/docs/mcp`, public documentation search. No sign-in.
+
+**Interactive MCP Apps (Antigravity App):**
+
+- **Side panel and full-page views** (`aux_pane` and `global`): `open_news_dashboard` opens the live news digest and interactive 2D map / 3D globe; `open_country_brief` opens the multi-section country deep dive (resilience, security, economy, energy, trade and raw signal evidence).
+- **Inline chat cards**: `get_world_brief`, `get_country_risk`, `get_country_brief`, `get_market_data`, `get_chokepoint_status`, `get_news_intelligence`, `get_conflict_events`, `get_natural_disasters`, `get_prediction_markets` and `get_forecast_predictions` render interactive cards directly in the conversation.
 
 **Skills:**
 

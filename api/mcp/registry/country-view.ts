@@ -170,6 +170,10 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
   description: 'Open the interactive WorldMonitor country brief for one country and return {countryCode, topic, panelRequest}; the host renders the embedded view, which then loads its assessment, source evidence, resilience, security, economy, resources and society sections progressively over the authenticated connection. The tool itself returns only the resolved country and topic: no assessment text, scores or section data reach the caller. topic (default overview) selects which section group the view opens on. Without country_code the view opens on its country picker, the result carries only topic, and nothing is charged; the user then picks a country in the view. Requires a paid plan; weight 2 on API plans. On dedicated paid plans one country request covers the view\'s internal section loads, same-country opens reuse it for five minutes, and refresh with request_id starts a new request. Read-only.',
   _uiResourceUri: COUNTRY_VIEW_UI_URI,
   _openaiEntrypoints: [{ type: 'global' }, { type: 'thread' }],
+  _antigravityEntrypoints: [
+    { type: 'aux_pane', title: 'WorldMonitor Country Brief' },
+    { type: 'global', title: 'WorldMonitor Country Brief' },
+  ],
   _outputBudgetBytes: 4096,
   _apiPaths: [],
   inputSchema: {

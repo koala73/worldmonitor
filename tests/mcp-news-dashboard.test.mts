@@ -48,6 +48,16 @@ test('dashboard entry opens the actual feed panels with empty arguments', () => 
   assert.equal(publicTool._meta?.ui?.resourceUri, 'ui://worldmonitor/news-dashboard-v5.html');
   assert.equal(publicTool._meta?.['ui/resourceUri'], 'ui://worldmonitor/news-dashboard-v5.html');
   assert.deepEqual(publicTool._meta?.['openai/ui']?.entrypoints, [{type: 'global'}, {type: 'thread'}]);
+  assert.deepEqual(publicTool._meta?.['com.google.antigravity/ui']?.entrypoints, [
+    { type: 'aux_pane', title: 'WorldMonitor News & Maps' },
+    { type: 'global', title: 'WorldMonitor News & Maps' },
+  ]);
+  const countryTool = TOOL_REGISTRY.find(t => t.name === 'open_country_brief')!;
+  const publicCountryTool = buildPublicTool(countryTool, { compressDescriptions: false });
+  assert.deepEqual(publicCountryTool._meta?.['com.google.antigravity/ui']?.entrypoints, [
+    { type: 'aux_pane', title: 'WorldMonitor Country Brief' },
+    { type: 'global', title: 'WorldMonitor Country Brief' },
+  ]);
 });
 
 import { afterEach } from 'node:test';

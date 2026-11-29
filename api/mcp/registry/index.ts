@@ -249,6 +249,9 @@ export function buildPublicTool(
     if (tool._openaiEntrypoints) {
       publicTool._meta['openai/ui'] = { entrypoints: structuredClone(tool._openaiEntrypoints) };
     }
+    if (tool._antigravityEntrypoints) {
+      publicTool._meta['com.google.antigravity/ui'] = { entrypoints: structuredClone(tool._antigravityEntrypoints) };
+    }
   }
 
   return publicTool;

@@ -251,6 +251,7 @@ export interface BaseToolDef {
   // an interactive UI surface set it.
   _uiResourceUri?: string;
   _openaiEntrypoints?: Array<{ type: 'global' | 'thread' }>;
+  _antigravityEntrypoints?: Array<{ type: 'aux_pane' | 'global'; title: string }>;
 }
 
 // Per-entity content-freshness contract (#6080). `maxStaleMin` and
@@ -459,6 +460,7 @@ export interface PublicToolShape {
     ui?: { resourceUri: string };
     'ui/resourceUri'?: string;
     'openai/ui'?: { entrypoints: Array<{ type: 'global' | 'thread' }> };
+    'com.google.antigravity/ui'?: { entrypoints: Array<{ type: 'aux_pane' | 'global'; title: string }> };
     // Present-tense status labels ChatGPT shows while a UI-rendering tool runs / after it finishes.
     'openai/toolInvocation'?: { invoking: string; invoked: string };
     'openai/toolInvocation/invoking'?: string;

@@ -9,7 +9,7 @@ WorldMonitor exposes its hosted MCP server at `https://worldmonitor.app/mcp` ove
 
 ### Install the plugin
 
-The repository ships a standalone Antigravity plugin in `antigravity-plugin/`. It bundles the two MCP servers in `mcp_config.json` and skills that call the WorldMonitor MCP tools: `world-brief`, `country-briefing`, `conflict-pulse`, `chokepoint-check`, `hazard-watch` and `market-snapshot`.
+The repository ships a standalone Antigravity plugin in `antigravity-plugin/`. It bundles the two MCP servers in `mcp_config.json` and skills that call the WorldMonitor MCP tools: `world-brief`, `country-briefing`, `conflict-pulse`, `chokepoint-check`, `hazard-watch` and `market-snapshot`. In the Antigravity App, the `worldmonitor` server also renders all 12 interactive [MCP Apps](/mcp-apps) (`io.modelcontextprotocol/ui`), opening `open_news_dashboard` (live news and 2D/3D map) and `open_country_brief` (country deep dive) in the right-hand side panel (`aux_pane`) or full-page **Plugins** view (`global`).
 
 ```bash
 agy plugin install https://github.com/koala73/worldmonitor/tree/main/antigravity-plugin
