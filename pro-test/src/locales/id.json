@@ -30,7 +30,8 @@
           "Feed berita global",
           "Peringatan gempa & cuaca",
           "Tampilan peta dasar",
-          "3 tab dasbor"
+          "3 tab dasbor",
+          "Open source: self-host gratis dengan kunci AI Anda sendiri"
         ],
         "cta": "Mulai Sekarang"
       },
@@ -43,7 +44,7 @@
           "Memori intelijen — pencarian historis, linimasa & peristiwa serupa",
           "Data divergensi logam fisik, konsentrasi mineral & utang negara",
           "Rangkuman AI terjadwal + mesin aturan peringatan",
-          "Akses MCP + SDK untuk Claude Desktop & klien AI lainnya (50 panggilan/hari)",
+          "Data World Monitor langsung di dalam ChatGPT, Claude Desktop & klien AI lainnya (MCP, 50 panggilan/hari)",
           "Widget kustom & 10 dasbor (dibanding 3)",
           "Kunci desktop untuk aplikasi desktop (2 kunci)"
         ],
@@ -59,7 +60,7 @@
           "Untuk pekerjaan klien, alat internal & pelaporan",
           "Ekspor data — laporan CSV, JSON & PDF",
           "25 dasbor kustom (dibanding 10)",
-          "MCP + SDK: 250 panggilan/hari (dibanding 50)",
+          "Data langsung di klien AI Anda: 250 panggilan MCP/hari (vs 50)",
           "Kunci desktop untuk aplikasi desktop (3 kunci)",
           "Dukungan prioritas",
           "Draf penilaian risiko perjalanan di dasbor dan melalui MCP"
@@ -138,6 +139,11 @@
       "cancelNote": "Batalkan kapan saja. Batalkan sebelum tahun pertama Anda berakhir dan Anda tidak akan dikenakan biaya lagi.",
       "annualNoteShort": "{{perMonth}}/bln, ditagih per tahun. Kemudian {{listPrice}}/thn.",
       "annualNoteShortYearlyOnly": "Kemudian {{listPrice}}/thn."
+    },
+    "selfHost": {
+      "title": "Jalankan sendiri, gratis",
+      "body": "World Monitor adalah open source (AGPL-3.0). Self-host dashboard tanpa biaya dan hubungkan AI Anda sendiri: OpenAI API Anda, OpenRouter, Ollama lokal, atau endpoint apa pun yang kompatibel dengan OpenAI. Tidak perlu akun atau paket. Fitur Pro yang disajikan dari cloud kami masih memerlukan kunci desktop Pro.",
+      "link": "Panduan self-hosting"
     }
   },
   "meta": {
@@ -353,7 +359,7 @@
     "q6": "Mengapa platform inti tetap gratis?",
     "a6": "Karena akses publik itu penting. Paket berbayar mendanai alur kerja yang lebih mendalam bagi pengguna serius dan organisasi.",
     "q7": "Apakah saya masih bisa memakai kunci API saya sendiri?",
-    "a7": "Ya. Anda selalu bisa memakai kunci sendiri. Dengan Pro, Anda cukup tidak perlu lagi mendaftar ke layanan-layanan terpisah.",
+    "a7": "Ya. Salinan self-hosted atau aplikasi desktop berjalan pada kunci Anda sendiri tanpa paket dari kami, termasuk AI Anda sendiri: OpenRouter, Ollama lokal, atau di salinan self-hosted endpoint apa pun yang kompatibel dengan OpenAI seperti OpenAI API Anda sendiri. Di worldmonitor.app, Pro berarti Anda tidak perlu mendaftar ke layanan terpisah.",
     "q8": "Apa itu MCP?",
     "a8": "MCP memungkinkan agen AI — Claude, GPT, LLM kustom — menggunakan World Monitor sebagai tool dan mengkueri layanan yang terdaftar. Termasuk dalam Pro. Enterprise menambahkan server MCP privat dan deployment kustom.",
     "q9": "Bisakah saya membuat panel sendiri?",
@@ -365,7 +371,9 @@
     "q12": "Seberapa sering datanya diperbarui?",
     "a12": "Pro memperbarui kuotasi pasar setiap 30 detik. Dataset lain mengikuti ritme masing-masing sumber. Paket Gratis tetap mengikuti ritme standar sumber.",
     "q13": "Ke mana data saya pergi?",
-    "a13": "Kanal notifikasi dienkripsi AES-256 saat disimpan. Rangkuman tidak pernah keluar dari pipeline kami sebelum data sensitifnya disamarkan."
+    "a13": "Kanal notifikasi dienkripsi AES-256 saat disimpan. Rangkuman tidak pernah keluar dari pipeline kami sebelum data sensitifnya disamarkan.",
+    "q14": "Saya sudah membayar ChatGPT atau Claude. Apa yang ditambahkan Pro?",
+    "a14": "Data yang tidak dimiliki model Anda. Pro memberikan feed langsung, pelacakan kapal dan pesawat, data pasar dan konflik yang terkorelasi dan diberi skor, plus alert dan riwayat yang dapat dicari. Hubungkan ChatGPT atau Claude Anda sendiri melalui MCP dan ini akan bekerja pada data tersebut. Lebih suka menjalankan semuanya dengan kunci Anda sendiri? Self-host World Monitor gratis."
   },
   "finalCta": {
     "title": "Bagaimana cara mulai dengan Pro atau menghubungi tim penjualan?",

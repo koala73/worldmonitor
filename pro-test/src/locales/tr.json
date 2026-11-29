@@ -206,7 +206,7 @@
     "q6": "Neden temel platform ücretsiz?",
     "a6": "Çünkü halka açık erişim önemli. Ücretli planlar ciddi kullanıcılar ve organizasyonlar için daha derin iş akışlarını finanse eder.",
     "q7": "Hâlâ kendi API anahtarlarımı kullanabilir miyim?",
-    "a7": "Evet. Kendi anahtarlarını getir her zaman çalışır. Pro sadece ayrı hizmetlere kaydolmak zorunda olmadığın anlamına gelir.",
+    "a7": "Evet. Kendi barındırılan bir kopya veya masaüstü uygulama, bizden plan gerekmeksizin kendi anahtarlarınızda çalışır—buna dahil olmak üzere kendi AI'nız: OpenRouter, yerel bir Ollama veya kendi barındırılan bir kopya üzerinde OpenAI API'niz gibi herhangi bir OpenAI uyumlu uç nokta. worldmonitor.app'ta Pro, ayrı hizmetlere kaydolmanız gerekmediği anlamına gelir.",
     "q8": "MCP nedir?",
     "a8": "MCP, AI ajanlarının — Claude, GPT, özel LLM'lerin — World Monitor'ı bir araç olarak kullanmasını sağlar, kayıtlı hizmetleri sorgulayarak. Pro'ya dahil. Enterprise, özel MCP sunucuları ve özel dağıtımlar ekler.",
     "q9": "Kendi panellerimi oluşturabilir miyim?",
@@ -218,7 +218,9 @@
     "q12": "Yenileme hızı nedir?",
     "a12": "Pro piyasa tekliflerini her 30 saniyede yeniler. Diğer veriler kendi kaynağının ritmini izler. Free standart kaynak ritminde kalır.",
     "q13": "Verilerim nereye gidiyor?",
-    "a13": "Bildirim kanalları durağan durumda AES-256 şifrelidir. Özetler pipeline'ımızı asla redakte edilmeden terk etmez."
+    "a13": "Bildirim kanalları durağan durumda AES-256 şifrelidir. Özetler pipeline'ımızı asla redakte edilmeden terk etmez.",
+    "q14": "ChatGPT veya Claude için zaten para ödüyorum. Pro ne katıyor?",
+    "a14": "Modelinizin bilmediği veriler. Pro size canlı akışlar, gemi ve uçak takibi, piyasa ve çatışma verileri sağlar—bunlar ilişkilendirilmiş ve puanlanmış olup uyarılar ve aranabilir geçmiş içerir. MCP üzerinden kendi ChatGPT veya Claude'unuzu bağlayın ve bu veriler üzerinde çalışır. Her şeyi kendi anahtarlarınızda çalıştırmayı mı tercih edersiniz? World Monitor'u ücretsiz olarak barındırın."
   },
   "finalCta": {
     "title": "Pro ile nasıl başlarım veya satış ekibiyle konuşurum?",
@@ -259,7 +261,8 @@
           "Küresel haber akışı",
           "Deprem ve hava durumu uyarıları",
           "Basit harita görünümü",
-          "3 pano sekmesi"
+          "3 pano sekmesi",
+          "Açık kaynak: kendi AI anahtarlarınızla ücretsiz olarak barındırın"
         ],
         "cta": "Başlayın"
       },
@@ -272,7 +275,7 @@
           "İntel belleği — geçmiş arama, zaman çizelgeleri ve benzer olaylar",
           "Fiziksel metaller farklılaşması, mineraller konsantrasyonu ve egemen borç verileri",
           "Planlı AI özeti + uyarı kuralları motoru",
-          "Claude Desktop ve diğer AI istemcileri için MCP + SDK erişimi (50 çağrı/gün)",
+          "ChatGPT, Claude Desktop ve diğer AI istemcilerine canlı World Monitor verileri (MCP, günde 50 çağrı)",
           "Özel parçacıklar ve 10 pano (vs 3)",
           "Masaüstü uygulaması için anahtar (2 anahtar)"
         ],
@@ -338,7 +341,7 @@
           "Müşteri işleri, iç araçlar ve raporlama için kullanın",
           "Veri dışa aktarma — CSV, JSON ve PDF raporları",
           "25 özel pano (vs 10)",
-          "MCP + SDK: 250 çağrı/gün (vs 50)",
+          "AI istemcilerinizde canlı veriler: günde 250 MCP çağrısı (50'ye karşılık)",
           "Masaüstü uygulaması için anahtar (3 anahtar)",
           "Öncelikli destek",
           "Pano ve MCP üzerinden seyahat riski değerlendirme taslakları"
@@ -376,6 +379,11 @@
       "cancelNote": "İstediğiniz zaman iptal edebilirsiniz. İlk yılınız bitmeden iptal ederseniz, tekrar ücretlendirilmeyeceksiniz.",
       "annualNoteShort": "{{perMonth}}/ay, yıllık olarak faturalandırılır. Daha sonra {{listPrice}}/yıl.",
       "annualNoteShortYearlyOnly": "Daha sonra {{listPrice}}/yıl."
+    },
+    "selfHost": {
+      "title": "Kendiniz çalıştırın, ücretsiz",
+      "body": "World Monitor açık kaynaktır (AGPL-3.0). Panoyu kendiniz barındırın hiçbir ücret ödemeden ve kendi AI'nızı bağlayın: OpenAI API'niz, OpenRouter, yerel bir Ollama veya herhangi bir OpenAI uyumlu uç nokta. Hesap ve plan gerekmez. Bulutumuzdan sunulan Pro özellikleri için yine de Pro masaüstü anahtarı gerekir.",
+      "link": "Kendi barındırma kılavuzu"
     }
   },
   "welcome": {

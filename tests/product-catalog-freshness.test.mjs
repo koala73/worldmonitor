@@ -336,7 +336,7 @@ describe('Product catalog freshness', () => {
     const expectedFeature = tiersJson.find((tier) => tier.localeKey === 'pro')?.features?.find((f) => /\bMCP\b/.test(f));
     assert.equal(
       expectedFeature,
-      'MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)',
+      'Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)',
       'generated Pro MCP feature changed unexpectedly',
     );
 

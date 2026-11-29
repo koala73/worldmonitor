@@ -206,7 +206,7 @@
     "q6": "Perché mantenere gratuita la piattaforma di base?",
     "a6": "Perché l'accesso pubblico conta. I piani a pagamento finanziano flussi più profondi per utenti seri e organizzazioni.",
     "q7": "Posso ancora usare le mie chiavi API?",
-    "a7": "Sì. Le tue chiavi personali funzionano sempre. Pro significa semplicemente che non devi registrarti per servizi separati.",
+    "a7": "Sì. Una copia auto-ospitata o l'app desktop funzionano sulle tue chiavi senza alcun piano da parte nostra, inclusa la tua AI: OpenRouter, un Ollama locale, oppure su una copia auto-ospitata qualsiasi endpoint compatibile con OpenAI come la tua stessa API OpenAI. Su worldmonitor.app, Pro significa che non devi registrarti a servizi separati.",
     "q8": "Cos'è MCP?",
     "a8": "MCP consente agli agenti AI — Claude, GPT, LLM personalizzati — di utilizzare World Monitor come strumento, interrogando servizi registrati. Incluso in Pro. Enterprise aggiunge server MCP privati e implementazioni personalizzate.",
     "q9": "Posso costruire i miei pannelli?",
@@ -218,7 +218,9 @@
     "q12": "Qual è la frequenza di aggiornamento?",
     "a12": "Pro aggiorna le quotazioni di mercato ogni 30 secondi. Gli altri dataset seguono la cadenza della propria fonte. Free resta sulla cadenza standard della fonte.",
     "q13": "Dove vanno i miei dati?",
-    "a13": "I canali di notifica sono crittografati AES-256 a riposo. I digest non lasciano mai la nostra pipeline non redatti."
+    "a13": "I canali di notifica sono crittografati AES-256 a riposo. I digest non lasciano mai la nostra pipeline non redatti.",
+    "q14": "Pago già ChatGPT o Claude. Cosa aggiunge Pro?",
+    "a14": "I dati che il tuo modello non possiede. Pro ti fornisce feed live, tracciamento di navi e aeromobili, dati su mercati e conflitti, correlati e valutati, oltre ad avvisi e cronologia ricercabile. Connetti il tuo ChatGPT o Claude tramite MCP e funziona su questi dati. Preferisci eseguire tutto sulle tue chiavi? Auto-ospita World Monitor gratis."
   },
   "finalCta": {
     "title": "Come inizio con Pro o parlo con il team di vendita?",
@@ -259,7 +261,8 @@
           "Feed notizie globale",
           "Avvisi terremoti e meteo",
           "Visualizzazione mappa base",
-          "3 schede dashboard"
+          "3 schede dashboard",
+          "Open source: auto-ospitalo gratis con le tue chiavi AI"
         ],
         "cta": "Inizia Ora"
       },
@@ -272,7 +275,7 @@
           "Memoria intelligence — ricerca storica, timeline ed eventi simili",
           "Divergenza metalli fisici, concentrazione minerali e dati debito sovrano",
           "Digest AI programmato + motore regole alert",
-          "Accesso MCP + SDK per Claude Desktop e altri client AI (50 chiamate/giorno)",
+          "Dati World Monitor live dentro ChatGPT, Claude Desktop e altri client AI (MCP, 50 chiamate/giorno)",
           "Widget personalizzati e 10 dashboard (vs 3)",
           "Chiave desktop per l'app desktop (2 chiavi)"
         ],
@@ -338,7 +341,7 @@
           "Utilizza per lavori con clienti, strumenti interni e reporting",
           "Esportazione dati — CSV, JSON e report PDF",
           "25 dashboard personalizzati (vs 10)",
-          "MCP + SDK: 250 chiamate/giorno (rispetto a 50)",
+          "Dati live nei tuoi client AI: 250 chiamate MCP/giorno (invece di 50)",
           "Chiave desktop per l'app desktop (3 chiavi)",
           "Supporto prioritario",
           "Bozze di valutazione del rischio di viaggio nel dashboard e tramite MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Annulla in qualsiasi momento. Se annulli prima che il primo anno scada, non ti verrà addebitato di nuovo.",
       "annualNoteShort": "{{perMonth}}/mese, fatturato annualmente. Poi {{listPrice}}/anno.",
       "annualNoteShortYearlyOnly": "Poi {{listPrice}}/anno."
+    },
+    "selfHost": {
+      "title": "Gestiscilo tu, gratis",
+      "body": "World Monitor è open source (AGPL-3.0). Auto-ospita il dashboard senza costi e connetti la tua AI: la tua API OpenAI, OpenRouter, un Ollama locale o qualsiasi endpoint compatibile con OpenAI. Nessun account e nessun piano richiesti. Le funzioni Pro servite dal nostro cloud richiedono comunque una chiave Pro desktop.",
+      "link": "Guida all'auto-hosting"
     }
   },
   "welcome": {

@@ -10,7 +10,8 @@
       "Global news feed",
       "Earthquake & weather alerts",
       "Basic map view",
-      "3 dashboard tabs"
+      "3 dashboard tabs",
+      "Open source: self-host it free with your own AI keys"
     ],
     "planLimits": {
       "apiRequestsPerDay": 0,
@@ -41,7 +42,7 @@
       "Intel memory — historical search, timelines & similar events",
       "Physical metals divergence, minerals concentration & sovereign debt data",
       "Scheduled AI digest + alert rules engine",
-      "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+      "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
       "Custom widgets & 10 dashboards (vs 3)",
       "Desktop key for the desktop app (2 keys)"
     ],
@@ -76,7 +77,7 @@
       "Use for client work, internal tools & reporting",
       "Data export — CSV, JSON & PDF reports",
       "25 custom dashboards (vs 10)",
-      "MCP + SDK: 250 calls/day (vs 50)",
+      "Live data in your AI clients: 250 MCP calls/day (vs 50)",
       "Desktop key for the desktop app (3 keys)",
       "Priority support",
       "Travel risk assessment drafts in the dashboard and over MCP"

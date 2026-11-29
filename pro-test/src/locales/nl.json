@@ -206,7 +206,7 @@
     "q6": "Waarom blijft het kernplatform gratis?",
     "a6": "Omdat publieke toegang telt. Betaalde plannen financieren diepere workflows voor serieuze gebruikers en organisaties.",
     "q7": "Kan ik nog steeds mijn eigen API-sleutels gebruiken?",
-    "a7": "Ja. Bring-your-own-keys werkt altijd. Pro betekent alleen dat je je niet voor aparte services hoeft in te schrijven.",
+    "a7": "Ja. Een zelf gehoste kopie of de desktopapp werkt op je eigen sleutels zonder plan van ons, inclusief je eigen AI: OpenRouter, een lokale Ollama, of op een zelf gehoste kopie elk OpenAI-compatibel eindpunt zoals je eigen OpenAI API. Op worldmonitor.app betekent Pro dat je je niet hoeft in te schrijven voor aparte services.",
     "q8": "Wat is MCP?",
     "a8": "MCP stelt AI-agenten — Claude, GPT, custom LLM's — in staat World Monitor als tool te gebruiken en geregistreerde services te queryen. Inbegrepen in Pro. Enterprise voegt private MCP-servers en custom deployments toe.",
     "q9": "Kan ik eigen panels bouwen?",
@@ -218,7 +218,9 @@
     "q12": "Wat is de refresh-snelheid?",
     "a12": "Pro vernieuwt marktkoersen elke 30 seconden. Overige datasets volgen de cadans van hun bron. Free blijft op de standaard broncadans.",
     "q13": "Waar gaat mijn data naartoe?",
-    "a13": "Notificatiekanalen zijn AES-256 versleuteld in rust. Digests verlaten onze pipeline nooit ongeredigeerd."
+    "a13": "Notificatiekanalen zijn AES-256 versleuteld in rust. Digests verlaten onze pipeline nooit ongeredigeerd.",
+    "q14": "Ik betaal al voor ChatGPT of Claude. Wat voegt Pro toe?",
+    "a14": "De gegevens die je model niet heeft. Pro geeft je live feeds, schepen- en vliegtuigbewaking, markten- en conflictgegevens, gecorreleerd en gescoord, plus waarschuwingen en doorzoekbare geschiedenis. Verbind je eigen ChatGPT of Claude via MCP en het werkt met die gegevens. Liever alles op je eigen sleutels uitvoeren? Host World Monitor gratis zelf."
   },
   "finalCta": {
     "title": "Hoe begin ik met Pro of spreek ik met sales?",
@@ -259,7 +261,8 @@
           "Wereldwijd nieuwsfeed",
           "Aardbevings- en weerswaarschuwingen",
           "Basiskaartweergave",
-          "3 dashboardtabbladen"
+          "3 dashboardtabbladen",
+          "Open source: host het gratis zelf met je eigen AI-sleutels"
         ],
         "cta": "Aan de slag"
       },
@@ -272,7 +275,7 @@
           "Intel-geheugen — historisch zoeken, tijdlijnen en vergelijkbare gebeurtenissen",
           "Fysieke metalen afwijking, mineraalconcentratie en staatsschuldgegevens",
           "Geplande AI-digest + waarschuwingsregelengine",
-          "MCP + SDK-toegang voor Claude Desktop & andere AI-clients (50 oproepen/dag)",
+          "Live World Monitor-gegevens in ChatGPT, Claude Desktop en andere AI-clients (MCP, 50 oproepen/dag)",
           "Aangepaste widgets en 10 dashboards (versus 3)",
           "Desktopsleutel voor de desktopapp (2 sleutels)"
         ],
@@ -338,7 +341,7 @@
           "Gebruik voor clientwerk, interne tools & rapportage",
           "Gegevensexport — CSV, JSON & PDF-rapporten",
           "25 aangepaste dashboards (tegen 10)",
-          "MCP + SDK: 250 calls/dag (vs 50)",
+          "Live gegevens in je AI-clients: 250 MCP-oproepen/dag (vs 50)",
           "Desktopsleutel voor de desktopapp (3 sleutels)",
           "Prioriteitsondersteuning",
           "Concepten voor reisrisicobeoordeling in het dashboard en via MCP"
@@ -376,6 +379,11 @@
       "cancelNote": "Annuleer op elk moment. Annuleer voor het einde van je eerste jaar en je wordt niet opnieuw gefactureerd.",
       "annualNoteShort": "{{perMonth}}/maand, jaarlijks gefactureerd. Daarna {{listPrice}}/jaar.",
       "annualNoteShortYearlyOnly": "Daarna {{listPrice}}/jaar."
+    },
+    "selfHost": {
+      "title": "Voer het zelf uit, gratis",
+      "body": "World Monitor is open source (AGPL-3.0). Host het dashboard gratis zelf en verbind je eigen AI: je OpenAI API, OpenRouter, een lokale Ollama of een ander OpenAI-compatibel eindpunt. Geen account en geen plan nodig. Pro-functies vanaf onze cloud vereisen nog steeds een Pro-desktopsleutel.",
+      "link": "Zelf-hosting handleiding"
     }
   },
   "welcome": {
