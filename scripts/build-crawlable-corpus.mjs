@@ -5265,7 +5265,7 @@ ${dated}
 ${table}
       <h2>Why counts of wars differ</h2>
       <p>A count depends on its threshold, its unit and its period. UCDP's <a href="${definitionsHref}">definitions</a> call a state-based armed conflict one with at least 25 battle-related deaths in a calendar year and a government on at least one side, and a war one with at least 1,000 battle-related deaths in a calendar year. This page applies the 25-death threshold to one month and to each country. A conflict that is active but caused fewer deaths that month drops out, and a war fought in two countries counts once only when the same pair of sides is the deadliest in both.${counted}</p>
-      <p>UCDP records fighting between armed groups with no government involved as non-state conflict, and attacks on civilians as one-sided violence. Neither is in this count, so lists that include them count more.</p>
+      <p>When no government takes part, UCDP files the violence in its own non-state category; deliberate killing of civilians goes in a third, one-sided violence. Neither is in this count, so lists that include them count more.</p>
       <h2>How World Monitor counts</h2>
       <ol>
         <li>Read UCDP's newest monthly candidate release of the Georeferenced Event Dataset and take its latest complete month.</li>
