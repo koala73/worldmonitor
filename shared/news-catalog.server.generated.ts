@@ -1732,7 +1732,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Annahar",
-          "url": "https://www.annahar.com/rss",
+          "url": "https://news.google.com/rss/search?q=site%3Aannahar.com%2Flebanon%20when%3A7d&hl=ar&gl=LB&ceid=LB:ar",
           "lang": "ar",
           "strategicDefault": true
         },

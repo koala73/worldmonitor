@@ -747,7 +747,7 @@
       "name": "CTV News",
       "url": "https://www.ctvnews.ca/arc/outboundfeeds/sitemap-news/latest/",
       "notes": [
-        "GNews-only (#6604): no parseable native RSS. CA locale. Do not allowlist publisher hosts."
+        "The digest reads the publisher news sitemap (PR #11522). The browser keeps the CA-locale Google News search (#6604) because the browser parser reads only RSS and Atom."
       ],
       "placements": [
         {
@@ -2343,7 +2343,7 @@
     },
     {
       "name": "Annahar",
-      "url": "https://www.annahar.com/rss",
+      "url": "https://news.google.com/rss/search?q=site%3Aannahar.com%2Flebanon%20when%3A7d&hl=ar&gl=LB&ceid=LB:ar",
       "lang": "ar",
       "strategicDefault": true,
       "placements": [

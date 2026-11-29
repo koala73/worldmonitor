@@ -564,7 +564,7 @@ const PROVIDER_OVERRIDES = {
   'pajhwok.com': publisherMetadataFeed('Pajhwok Afghan News'),
   'www.naharnet.com': publisherMetadataFeed('Naharnet Lebanon'),
   'lorientlejour.com': publisherMetadataFeed("L'Orient Today"),
-  'www.annahar.com': publisherMetadataFeed('Annahar'),
+  'annahar.com': publisherMetadataFeed('Annahar'),
   'pap.pl': publisherMetadataFeed('PAP'),
   'wyborcza.pl': publisherMetadataFeed('Gazeta Wyborcza'),
   'www.polityka.pl': publisherMetadataFeed('Polityka'),
@@ -1329,11 +1329,14 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
-  // 2026-11-29: migrate Batch 1 publishers (PR Newswire, Annahar, Polityka,
+  // 2026-11-29 (PR #11522): migrate Batch 1 publishers (PR Newswire, Polityka,
   // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
-  // to direct publisher RSS feeds and news sitemaps.
+  // to direct publisher RSS feeds and news sitemaps, and group each surviving
+  // apex Google News host with its direct www. feed host for Arab News, Citi
+  // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
+  // review unchanged).
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: '765a7531a149987eeb4520c42ae846d535b4c290cdc9aa6d57d8a7bd06e1bf93',
+  sha256: '42c742c0ff41cc1357427c328a730b4ba54b10a3595652fc790e64566c7c7dd1',
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
   // one Brazil food-price publisher; its licence stays under terms review.
   // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price

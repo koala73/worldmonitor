@@ -172,7 +172,7 @@ test('Google News site feeds account for both the editorial host and Google News
   // is still served to both the dashboard and the server digest.
   for (const [host, provider] of [
     ['lorientlejour.com', "L'Orient Today"],
-    ['www.annahar.com', 'Annahar'],
+    ['annahar.com', 'Annahar'],
     ['pap.pl', 'PAP'],
     ['wyborcza.pl', 'Gazeta Wyborcza'],
     ['www.polityka.pl', 'Polityka'],
