@@ -65,7 +65,7 @@
       "targetAudience": "AI agent builders connecting Claude, ChatGPT, or IDE agents to World Monitor",
       "targetPage": {
         "family": "developer_mcp",
-        "url": "https://www.worldmonitor.app/docs/mcp"
+        "url": "https://www.worldmonitor.app/docs/mcp-overview"
       },
       "conversionGoal": "Connect an MCP client via agent-connect",
       "referenceEntities": [
@@ -100,7 +100,7 @@
       "intent": "evaluation",
       "targetAudience": "OSINT and conflict-map users comparing alternatives to Liveuamap",
       "targetPage": {
-        "family": "blog",
+        "family": "compare",
         "url": "https://www.worldmonitor.app/compare/liveuamap-alternatives/"
       },
       "conversionGoal": "Compare capabilities and launch the live map",
@@ -119,7 +119,7 @@
       "targetAudience": "OSINT practitioners, journalists, and security analysts",
       "targetPage": {
         "family": "blog",
-        "url": "https://www.worldmonitor.app/blog/posts/osint-for-everyone-open-source-intelligence-demo/"
+        "url": "https://www.worldmonitor.app/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
       },
       "conversionGoal": "Open the live OSINT dashboard",
       "referenceEntities": [

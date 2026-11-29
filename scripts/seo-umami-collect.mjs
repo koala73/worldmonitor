@@ -551,23 +551,30 @@ function buildReferrers(fetched, channels, utmFetched) {
 }
 
 const MAX_TOP_EVENTS = 25;
-/** Live Umami custom event names mapped to scorecard referral outcome metrics. */
+/**
+ * Exact semantic matches between Umami custom event names and scorecard
+ * referral outcome metrics. Click/touch proxies (`pro-cta`, `agent-connect`,
+ * `dashboard-first-interaction`) remain in `events.top` without redefining
+ * pageview or connection-success metrics.
+ */
 const UMAMI_EVENT_OUTCOME_MAP = Object.freeze({
-  'dashboard-first-interaction': 'dashboardLaunches',
-  'pro-cta': 'pricingViews',
   'sign-up': 'signUps',
   'checkout-success': 'proConversions',
   'api-action': 'apiActions',
-  'agent-connect': 'mcpActions',
+  'mcp-connect-success': 'mcpActions',
 });
 
 function buildEvents(fetched) {
   if (fetched.payload === null) return unavailable(ENDPOINTS.events, fetched.reason);
-  const rows = pickRows(fetched.payload, ENDPOINTS.events)
-    .filter((row) => row.key !== '')
-    .map(({ key, visitorDays }) => ({ event: key, count: visitorDays }))
+  const countsByEvent = new Map();
+  for (const { key, visitorDays } of pickRows(fetched.payload, ENDPOINTS.events)) {
+    const event = key.trim().toLowerCase();
+    if (event === '') continue;
+    countsByEvent.set(event, (countsByEvent.get(event) ?? 0) + visitorDays);
+  }
+  const rows = [...countsByEvent.entries()]
+    .map(([event, count]) => ({ event, count }))
     .sort((left, right) => right.count - left.count || left.event.localeCompare(right.event));
-  const countsByEvent = new Map(rows.map((row) => [row.event, row.count]));
   const outcomeMetrics = Object.fromEntries(
     Object.entries(UMAMI_EVENT_OUTCOME_MAP).map(([eventName, metric]) => [
       metric,
@@ -713,15 +720,17 @@ export function toScorecardReferralExport(snapshot, { classification }) {
       ? `sessions is null: Umami totals are ${totals.availability} (${brief(totals.reason ?? 'no visits count was returned')}).`
       : 'sessions is Umami `visits`, summed over 28 one-day queries, so a visit that spans midnight UTC counts on both days. Umami visitors are visitor-days and are not reported as sessions.',
     eventOutcomes
-      ? `dashboardLaunches, pricingViews, signUps, proConversions, apiActions and mcpActions come from Umami custom event totals summed over 28 daily queries.${missingMetrics.length > 0 ? ` ${missingMetrics.join(', ')} remain null.` : ''}`
-      : `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: the weekly Umami collection reads no landing-page or event breakdown.`,
+      ? `${Object.keys(eventOutcomes).join(', ')} come from Umami custom event totals summed over 28 daily queries.${missingMetrics.length > 0 ? ` ${missingMetrics.join(', ')} remain null.` : ''}`
+      : events
+        ? `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: Umami custom event counts are ${events.availability} (${brief(events.reason ?? 'no event rows were returned')}).`
+        : `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: the weekly Umami collection reads no landing-page or event breakdown.`,
     'The 90d window is null: Umami keeps 30 days of raw events.',
     'There are no referrer by landing-page segments: Umami referrer counts are visitor-days with no landing-page dimension.',
     `Referrer families, ${window.label} visitor-days. Each AI family is the larger of its referrer count (the Umami collector's host rules) and its utm_source count, never their sum: the two cannot be joined per visit, so the figure is a lower bound. ${families.join('; ')}.`,
     ...sectionNotes.map((note) => (/[.!?]$/.test(note) ? note : `${note}.`)),
   ];
   return {
-    status: sessions === null ? 'unavailable' : 'partial',
+    status: sessions === null && !eventOutcomes ? 'unavailable' : 'partial',
     reason: notes.join(' '),
     windows,
     rows: [],

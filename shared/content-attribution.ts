@@ -141,7 +141,6 @@ function normalizeClosedValue<T extends string>(
   if (
     normalized.length === 0
     || normalized.length > CONTENT_ATTRIBUTION_MAX_VALUE_LENGTH
-    || !TOKEN_PATTERN.test(normalized)
   ) return UNKNOWN;
   return isMember(values, normalized) ? normalized : UNKNOWN;
 }

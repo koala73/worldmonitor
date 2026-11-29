@@ -54,15 +54,12 @@ const EVENT_METRICS = Object.freeze({
   sessions: 'sessions',
   'dashboard-launch': 'dashboardLaunches',
   'dashboard-launches': 'dashboardLaunches',
-  'dashboard-first-interaction': 'dashboardLaunches',
   'pricing-view': 'pricingViews',
   'pricing-views': 'pricingViews',
-  'pro-cta': 'pricingViews',
   'sign-up': 'signUps',
   'checkout-success': 'proConversions',
   'pro-activation-exit': 'activations',
   'mcp-connect-success': 'mcpActions',
-  'agent-connect': 'mcpActions',
 });
 const API_ACTIONS = new Set(['key-created', 'key-revoked']);
 

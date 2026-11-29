@@ -5,6 +5,14 @@ import { describe, it } from 'node:test';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_STATUSES = new Set(['active', 'completed', 'aborted']);
 
+function assertValidIsoDate(value, label) {
+  assert.match(value, DATE_PATTERN, `${label} must be YYYY-MM-DD`);
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  assert.ok(Number.isFinite(parsed), `${label} must be a parseable date`);
+  assert.equal(new Date(parsed).toISOString().slice(0, 10), value, `${label} must be a valid calendar date`);
+  return parsed;
+}
+
 const registry = JSON.parse(
   readFileSync(
     new URL('../docs/research/seo-ai-visibility/experiments.json', import.meta.url),
@@ -15,7 +23,7 @@ const registry = JSON.parse(
 describe('SEO experiment register and freeze guardrails', () => {
   it('validates schema, required fields, and minimum freeze window', () => {
     assert.equal(registry.schemaVersion, 1);
-    assert.match(registry.updatedAt, DATE_PATTERN);
+    assertValidIsoDate(registry.updatedAt, 'updatedAt');
     assert.ok(Array.isArray(registry.experiments) && registry.experiments.length >= 1);
     assert.ok(registry.rules.minFreezeDays >= 14, 'minimum freeze window must be at least 14 days');
 
@@ -26,9 +34,9 @@ describe('SEO experiment register and freeze guardrails', () => {
       ids.add(exp.id);
       assert.ok(typeof exp.family === 'string' && exp.family.length > 0, `${exp.id}: family required`);
       assert.ok(VALID_STATUSES.has(exp.status), `${exp.id}: invalid status ${exp.status}`);
-      assert.match(exp.shippedAt, DATE_PATTERN, `${exp.id}: shippedAt must be YYYY-MM-DD`);
-      assert.match(exp.freezeUntil, DATE_PATTERN, `${exp.id}: freezeUntil must be YYYY-MM-DD`);
-      const freezeDays = (Date.parse(exp.freezeUntil) - Date.parse(exp.shippedAt)) / 86_400_000;
+      const shippedMs = assertValidIsoDate(exp.shippedAt, `${exp.id}: shippedAt`);
+      const freezeMs = assertValidIsoDate(exp.freezeUntil, `${exp.id}: freezeUntil`);
+      const freezeDays = (freezeMs - shippedMs) / 86_400_000;
       assert.ok(
         freezeDays >= registry.rules.minFreezeDays,
         `${exp.id}: freeze window (${freezeDays}d) is shorter than ${registry.rules.minFreezeDays}d minimum`,
