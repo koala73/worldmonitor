@@ -175,13 +175,13 @@ describe('funnel context fields', () => {
     assert.equal(calls[0]!.data!.deviceClass, 'desktop');
   });
 
-  it('keeps the analytics breakpoint literal in sync with MOBILE_BREAKPOINT_PX', () => {
+  it('shares MOBILE_BREAKPOINT_PX with src/utils/breakpoints', () => {
     const analytics = read('src/services/analytics.ts');
     const utils = read('src/utils/index.ts');
-    const analyticsBp = analytics.match(/MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = (\d+)/)?.[1];
-    const utilsBp = utils.match(/MOBILE_BREAKPOINT_PX = (\d+)/)?.[1];
-    assert.ok(analyticsBp && utilsBp, 'breakpoint constants not found');
-    assert.equal(analyticsBp, utilsBp, 'analytics deviceClass breakpoint drifted from MOBILE_BREAKPOINT_PX');
+    const breakpoints = read('src/utils/breakpoints.ts');
+    assert.match(breakpoints, /export const MOBILE_BREAKPOINT_PX = 768;/);
+    assert.match(analytics, /import \{ MOBILE_BREAKPOINT_PX \} from ['"]\.\.\/utils\/breakpoints['"]/);
+    assert.match(utils, /import \{ MOBILE_BREAKPOINT_PX \} from ['"]\.\/breakpoints['"]/);
   });
 });
 
@@ -281,9 +281,10 @@ describe('closed-vocabulary bucketing', () => {
     for (const id of analyticsIds) {
       assert.ok(catalogIds.has(id as never), `analytics keeps dropped mission id '${id}'`);
     }
+    assert.equal(presets.MISSION_PRESET_STORAGE_KEY, domain.MISSION_PRESET_STORAGE_KEY);
     const src = read('src/services/analytics.ts');
-    assert.ok(src.includes(`MISSION_PRESET_STORAGE_KEY = '${presets.MISSION_PRESET_STORAGE_KEY}'`),
-      'analytics mission storage key drifted from mission-presets');
+    assert.match(src, /MISSION_PRESET_STORAGE_KEY[\s\S]*?from ['"]\.\.\/\.\.\/shared\/mission-domain['"]/,
+      'analytics must import MISSION_PRESET_STORAGE_KEY from shared/mission-domain');
   });
 
   it('passes every real panel key in the catalog through the structural guard unchanged', async () => {

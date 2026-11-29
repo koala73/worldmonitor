@@ -10074,16 +10074,10 @@
           "path": "scripts/source-catalog-identity.mjs"
         },
         {
-          "path": "server/worldmonitor/intelligence/v1/_country-coverage-feeds.ts"
-        },
-        {
           "path": "server/worldmonitor/market/v1/stock-news-search.ts"
         },
         {
           "path": "shared/news-catalog.json"
-        },
-        {
-          "path": "src/services/country-coverage.ts"
         }
       ],
       "role": "transport"

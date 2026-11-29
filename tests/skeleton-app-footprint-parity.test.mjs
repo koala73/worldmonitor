@@ -23,7 +23,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 const html = readFileSync(join(root, 'index.html'), 'utf-8');
 const css = readFileSync(join(root, 'src', 'styles', 'main.css'), 'utf-8');
-const utils = readFileSync(join(root, 'src', 'utils', 'index.ts'), 'utf-8');
+const utils = readFileSync(join(root, 'src', 'utils', 'breakpoints.ts'), 'utf-8');
 const panelLayout = readFileSync(join(root, 'src', 'app', 'panel-layout.ts'), 'utf-8');
 
 /** Collapse whitespace and drop `!important` so declarations compare structurally. */
@@ -52,7 +52,7 @@ function ruleBody(source, selectorRe, must) {
 
 function mobileBreakpoint() {
   const bp = utils.match(/MOBILE_BREAKPOINT_PX\s*=\s*(\d+)/);
-  assert.ok(bp, 'Expected MOBILE_BREAKPOINT_PX in src/utils/index.ts');
+  assert.ok(bp, 'Expected MOBILE_BREAKPOINT_PX in src/utils/breakpoints.ts');
   return bp[1];
 }
 

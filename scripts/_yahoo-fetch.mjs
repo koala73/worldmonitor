@@ -26,7 +26,9 @@
 // the CONNECT pool), add a second leg following the
 // scripts/_open-meteo-archive.mjs cascade pattern.
 
-import { CHROME_UA, sleep, resolveProxy, curlFetch, parseYahooChart, roundSparkline, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { CHROME_UA, sleep, resolveProxy, curlFetch, parseYahooChart, parseRetryAfterMs, roundSparkline, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+
+export { parseRetryAfterMs };
 import {
   PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
 } from './shared/yahoo-closed-session.cjs';
@@ -46,25 +48,6 @@ export const _PROXY_DEFAULTS = Object.freeze({
   curlProxyResolver: resolveProxy,
   curlFetcher: curlFetch,
 });
-
-/**
- * Parse `Retry-After` header value (seconds OR HTTP-date). Mirrors the
- * helper in scripts/_open-meteo-archive.mjs — duplicated for now to keep
- * each helper module self-contained; consolidate to _seed-utils.mjs if
- * a third helper needs it.
- */
-export function parseRetryAfterMs(value) {
-  if (!value) return null;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
-  }
-  const retryAt = Date.parse(value);
-  if (Number.isFinite(retryAt)) {
-    return Math.min(Math.max(retryAt - Date.now(), 1000), MAX_RETRY_AFTER_MS);
-  }
-  return null;
-}
 
 /** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
 export function retryAfterExceedsCap(value) {

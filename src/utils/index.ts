@@ -112,8 +112,8 @@ export function generateId(): string {
   return `id-${crypto.randomUUID()}`;
 }
 
-/** Breakpoint (px): below this width the app uses the simplified mobile layout. Must match CSS @media (max-width: …). */
-export const MOBILE_BREAKPOINT_PX = 768;
+import { MOBILE_BREAKPOINT_PX } from './breakpoints';
+export { MOBILE_BREAKPOINT_PX };
 
 /** True when viewport is below mobile breakpoint. Touch-capable notebooks keep desktop layout. */
 export function isMobileDevice(): boolean {

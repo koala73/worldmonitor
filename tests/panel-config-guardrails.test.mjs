@@ -15,6 +15,7 @@ const appSrcRaw = readFileSync(resolve(__dirname, '../src/App.ts'), 'utf-8');
 // call-shape patterns these guards match.
 const appSrc = appSrcRaw.replace(/^\s*\/\/.*$/gm, '');
 const panelLayoutSrc = readFileSync(resolve(__dirname, '../src/app/panel-layout.ts'), 'utf-8');
+const panelFootprintsSrc = readFileSync(resolve(__dirname, '../src/config/panel-footprints.ts'), 'utf-8');
 const panelsSrc = readFileSync(resolve(__dirname, '../src/config/panels.ts'), 'utf-8');
 const commandsSrc = readFileSync(resolve(__dirname, '../src/config/commands.ts'), 'utf-8');
 
@@ -554,12 +555,12 @@ function naturalDeferredPanelFootprints() {
 }
 
 function deferredPanelFootprintRegistryEntries() {
-  const decl = panelLayoutSrc.indexOf('DEFERRED_PANEL_NATURAL_FOOTPRINTS');
-  assert.notEqual(decl, -1, 'DEFERRED_PANEL_NATURAL_FOOTPRINTS registry not found');
-  const open = panelLayoutSrc.indexOf('{', panelLayoutSrc.indexOf('= {', decl));
-  const close = findMatchingBrace(panelLayoutSrc, open);
-  assert.ok(open !== -1 && close !== -1, 'DEFERRED_PANEL_NATURAL_FOOTPRINTS body not found');
-  const body = panelLayoutSrc.slice(open + 1, close);
+  const decl = panelFootprintsSrc.indexOf('PANEL_NATURAL_FOOTPRINTS');
+  assert.notEqual(decl, -1, 'PANEL_NATURAL_FOOTPRINTS registry not found');
+  const open = panelFootprintsSrc.indexOf('{', panelFootprintsSrc.indexOf('= {', decl));
+  const close = findMatchingBrace(panelFootprintsSrc, open);
+  assert.ok(open !== -1 && close !== -1, 'PANEL_NATURAL_FOOTPRINTS body not found');
+  const body = panelFootprintsSrc.slice(open + 1, close);
   const entries = new Map();
   const entryRe = /(?:['"]([^'"]+)['"]|([a-zA-Z0-9_-]+))\s*:\s*\{/g;
   let match;
@@ -567,7 +568,7 @@ function deferredPanelFootprintRegistryEntries() {
     const key = match[1] || match[2];
     const entryOpen = body.indexOf('{', match.index);
     const entryClose = findMatchingBrace(body, entryOpen);
-    assert.ok(entryClose !== -1, 'unclosed deferred footprint entry for ' + key);
+    assert.ok(entryClose !== -1, 'unclosed footprint entry for ' + key);
     entries.set(key, body.slice(entryOpen + 1, entryClose));
     entryRe.lastIndex = entryClose + 1;
   }
@@ -576,12 +577,12 @@ function deferredPanelFootprintRegistryEntries() {
 
 
 function deferredDynamicPanelFootprintRegistryEntries() {
-  const decl = panelLayoutSrc.indexOf('DEFERRED_DYNAMIC_PANEL_FOOTPRINTS');
-  assert.notEqual(decl, -1, 'DEFERRED_DYNAMIC_PANEL_FOOTPRINTS registry not found');
-  const open = panelLayoutSrc.indexOf('{', panelLayoutSrc.indexOf('= {', decl));
-  const close = findMatchingBrace(panelLayoutSrc, open);
-  assert.ok(open !== -1 && close !== -1, 'DEFERRED_DYNAMIC_PANEL_FOOTPRINTS body not found');
-  const body = panelLayoutSrc.slice(open + 1, close);
+  const decl = panelFootprintsSrc.indexOf('DYNAMIC_PANEL_NATURAL_FOOTPRINTS');
+  assert.notEqual(decl, -1, 'DYNAMIC_PANEL_NATURAL_FOOTPRINTS registry not found');
+  const open = panelFootprintsSrc.indexOf('{', panelFootprintsSrc.indexOf('= {', decl));
+  const close = findMatchingBrace(panelFootprintsSrc, open);
+  assert.ok(open !== -1 && close !== -1, 'DYNAMIC_PANEL_NATURAL_FOOTPRINTS body not found');
+  const body = panelFootprintsSrc.slice(open + 1, close);
   const entries = new Map();
   const entryRe = /(?:['"]([^'"]+)['"]|([a-zA-Z0-9_-]+))\s*:\s*\{/g;
   let match;
@@ -589,7 +590,7 @@ function deferredDynamicPanelFootprintRegistryEntries() {
     const key = match[1] || match[2];
     const entryOpen = body.indexOf('{', match.index);
     const entryClose = findMatchingBrace(body, entryOpen);
-    assert.ok(entryClose !== -1, 'unclosed dynamic deferred footprint entry for ' + key);
+    assert.ok(entryClose !== -1, 'unclosed dynamic footprint entry for ' + key);
     entries.set(key, body.slice(entryOpen + 1, entryClose));
     entryRe.lastIndex = entryClose + 1;
   }
