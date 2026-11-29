@@ -20,7 +20,7 @@ import { cosineSimilarity, embedBatch } from '../../scripts/lib/brief-embedding.
 import { EMBED_MODEL } from '../../scripts/lib/brief-dedup-consts.mjs';
 import { parseJudgeVerdict } from '../../scripts/lib/news-corroboration.mjs';
 import {
-  REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT, defaultRewriteJudge, parseRewriteVerdict,
+  REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT, defaultRewriteJudge, judgedHeadline, parseRewriteVerdict,
 } from '../../scripts/lib/news-alert-coverage.mjs';
 
 const { callLLM } = createRequire(import.meta.url)('../../scripts/lib/llm-chain.cjs');
@@ -68,7 +68,7 @@ for (const incident of fixture.incidents) {
   const judge = recording(`${incident.id} judge`, async (systemPrompt: string, userPrompt: string, opts?: unknown) => {
     if (systemPrompt === REWRITE_JUDGE_SYSTEM_PROMPT) {
       const asked = parseRewritePrompt(userPrompt);
-      const candidate = titleOf(asked.candidate);
+      const candidate = incident.wordings.find((w) => sameTitle(judgedHeadline(w.title), asked.candidate))?.title ?? titleOf(asked.candidate);
       const earlier = asked.earlier.map(titleOf);
       let row = rewrites.find((r) => r.candidate === candidate && r.earlier.join('\n') === earlier.join('\n'));
       if (!row) rewrites.push(row = { candidate, earlier, votes: [] });
