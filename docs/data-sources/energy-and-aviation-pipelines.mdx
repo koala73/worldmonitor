@@ -67,8 +67,9 @@ conversion from SSB's published NOK prices. These three optional sources are
 omitted on failure or expiry and recorded in the snapshot's source health
 metadata. A newly published snapshot never carries old country rows forward. When
 the publish gate rejects a run, for example because a required source failed,
-nothing is published and the previous snapshot, with its rows, keeps serving
-until its 10-day cache TTL expires. County ranges and LPG
+nothing is published and the existing snapshot's 10-day cache TTL is reset, so
+repeated rejections can keep that snapshot and its rows serving beyond 10 days
+after publication. County ranges and LPG
 cylinder prices are outside the current petrol/diesel schema.
 
 The physical precious-metals comparison uses the latest valid SGE PM print and
