@@ -123,6 +123,44 @@ describe('get_intel_timeline country pre-flight (WORLDMONITOR-10R)', () => {
   });
 });
 
+describe('get_intel_timeline region scope', () => {
+  const ok = () => new Response(
+    JSON.stringify({ records: [], partial: false, upstreamUnavailable: false, nextCursor: '' }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+
+  it('forwards a region alone (lowercased) as the only scope', async () => {
+    let url: URL | undefined;
+    const res = await callTool('get_intel_timeline', { region: ' Southern-Africa ', domain: 'conflict' }, async (input) => {
+      url = new URL(String(input));
+      return ok();
+    });
+    assert.equal((await res.json()).error, undefined);
+    assert.equal(url?.searchParams.get('region'), 'southern-africa');
+    assert.equal(url?.searchParams.get('domain'), 'conflict');
+
+    let regionOnly = false;
+    await callTool('get_intel_timeline', { region: 'mena' }, async (input) => {
+      regionOnly = new URL(String(input)).searchParams.get('region') === 'mena';
+      return ok();
+    });
+    assert.equal(regionOnly, true, 'region satisfies the scope requirement');
+  });
+
+  for (const [label, args, field] of [
+    ['a malformed slug', { region: 'southern_africa' }, 'region'],
+    ['region with country', { region: 'mena', country: 'EG' }, 'region'],
+    ['region with cursor', { region: 'mena', cursor: 'abc' }, 'cursor'],
+  ] as const) {
+    it(`rejects ${label} locally with -32602`, async () => {
+      const res = await callTool('get_intel_timeline', args);
+      const parsed = await res.json();
+      assert.equal(parsed.error.code, -32602);
+      assert.deepEqual(parsed.error.data.violations.map((v: { field: string }) => v.field), [field]);
+    });
+  }
+});
+
 describe('search_intel_history country pre-flight (WORLDMONITOR-10R)', () => {
   it('rejects a non-alpha-2 country locally instead of paying the 400 round-trip', async () => {
     const res = await callTool('search_intel_history', { query: 'artillery near Kharkiv', country: 'USA' });

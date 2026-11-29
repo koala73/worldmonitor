@@ -60,14 +60,17 @@ curl -s https://worldmonitor.app/mcp \
 
 按时间倒序读取某一范围内存储的历史。纯索引读取 —— 无嵌入、无排序 —— 因此仅按 `occurredAt` 排列，且每条记录的 `score` 均为 `0`。
 
-`domain` 与 `country` 至少需要提供一个。它们是该存储上仅有的两个索引范围；无范围的读取没有索引可用，会以参数错误被拒绝，而不会退化为全表扫描。同时提供两者则收窄为二者的交集。
+`domain`、`country` 与 `region` 至少需要提供一个。`domain` 与 `country` 是该存储上仅有的两个索引范围；无范围的读取没有索引可用，会以参数错误被拒绝，而不会退化为全表扫描。`domain` 与 `country` 或 `region` 同时提供时收窄为二者的交集。
+
+`region` 会读取每个成员国家，并合并为一页按时间倒序排列的结果。它接受联合国 M49 次区域标识（例如 `southern-africa`、`eastern-africa`、`western-africa`、`middle-africa` 或其别名 `central-africa`、`northern-africa`、`south-america`、`western-asia`），或宏观区域 `mena`、`north-america`、`south-asia`。超过 25 个国家的区域（`africa`、`europe`、`latam` 等）会被拒绝，错误信息会建议可用的次区域。区域读取只有一页：`nextCursor` 始终为空，不能与 `country` 或 `cursor` 同时使用；`partial: true` 表示收窄 `from`/`to` 可看到更多结果。若只有部分成员国家读取失败，`records` 包含成功返回的国家，且 `upstreamUnavailable` 为 `true`。区域结果缓存 10 分钟；每个调用方每分钟最多触发 5 次未命中缓存的区域读取，超出返回 HTTP 429。
 
 **参数：**
 
 | 名称 | 类型 | 必填 | 描述 |
 |------|------|---------:|-------------|
-| `domain` | string | 二选一 | `conflict`、`military`、`energy`、`unrest`、`cyber`、`maritime`、`natural`、`aviation` 之一。未设置 `country` 时必填 |
-| `country` | string | 二选一 | ISO 3166-1 alpha-2 大写代码，例如 "UA"。未设置 `domain` 时必填 |
+| `domain` | string | 三选一 | `conflict`、`military`、`energy`、`unrest`、`cyber`、`maritime`、`natural`、`aviation` 之一。未设置 `country` 或 `region` 时必填 |
+| `country` | string | 三选一 | ISO 3166-1 alpha-2 大写代码，例如 "UA"。未设置 `domain` 或 `region` 时必填 |
+| `region` | string | 三选一 | 区域标识，例如 "southern-africa" 或 "mena"（最多 25 个国家）。不能与 `country` 或 `cursor` 同时使用 |
 | `from` | number | 否 | 最早的 `occurredAt`，Unix 纪元毫秒，含边界。省略表示无下界 |
 | `to` | number | 否 | 最晚的 `occurredAt`，Unix 纪元毫秒，含边界。省略表示无上界 |
 | `limit` | integer | 否 | 最大事件数。省略时返回 40 条，上限为 40 —— schema 声明 `maximum: 40`，更大的值会被钳制 |

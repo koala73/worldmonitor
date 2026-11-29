@@ -10,18 +10,20 @@ import "worldmonitor/intelligence/v1/intel_history_record.proto";
 // reverse-chronological order. Unlike SearchIntelHistory this is a pure
 // index read — no embedding, no ranking.
 //
-// At least one of `domain` or `country` is required: those are the two
-// indexed scopes on the history table, and an unscoped read would be an
-// unbounded table scan. The handler rejects the unscoped case with HTTP 400.
+// At least one of `domain`, `country` or `region` is required: domain and
+// country are the two indexed scopes on the history table (region fans out
+// to its member countries), and an unscoped read would be an unbounded table
+// scan. The handler rejects the unscoped case with HTTP 400.
 message GetIntelTimelineRequest {
-  // Restrict to one producing domain. Required unless `country` is set.
+  // Restrict to one producing domain. Required unless `country` or `region`
+  // is set.
   string domain = 1 [
     (buf.validate.field).string.pattern = "^(conflict|military|energy|unrest|cyber|maritime|natural|aviation)?$",
     (sebuf.http.query) = {name: "domain"}
   ];
 
-  // Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` is
-  // set. Supplying both narrows to their intersection.
+  // Restrict to one ISO 3166-1 alpha-2 country. Required unless `domain` or
+  // `region` is set. Supplying both narrows to their intersection.
   string country = 2 [
     (buf.validate.field).string.pattern = "^([A-Z]{2})?$",
     (sebuf.http.query) = {name: "country"}
@@ -53,10 +55,22 @@ message GetIntelTimelineRequest {
   ];
 
   // Opaque next_cursor from the preceding response. Omit for the first page.
-  // Keep domain, country, from and to unchanged between pages.
+  // Keep domain, country, from and to unchanged between pages. Not accepted
+  // with `region`.
   optional string cursor = 6 [
     (buf.validate.field).string.max_len = 4096,
     (sebuf.http.query) = {name: "cursor"}
+  ];
+
+  // Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+  // western-africa, middle-africa/central-africa, northern-africa) or a macro
+  // region id (e.g. mena). Merges the member countries' events newest-first.
+  // Satisfies the scope requirement; cannot be combined with `country` or
+  // `cursor`, and regions over 25 countries must be narrowed to a sub-region.
+  optional string region = 7 [
+    (buf.validate.field).string.pattern = "^([a-z]+(-[a-z]+)*)?$",
+    (buf.validate.field).string.max_len = 40,
+    (sebuf.http.query) = {name: "region"}
   ];
 }
 
@@ -66,15 +80,20 @@ message GetIntelTimelineResponse {
   // a chronological read has no query vector to rank against.
   repeated IntelHistoryRecord records = 1;
   // True when more history may remain after this bounded page. Continue with
-  // next_cursor, including when records is empty.
+  // next_cursor, including when records is empty. Region reads are a single
+  // page: there next_cursor is always empty, so narrow from/to instead, or
+  // page each country with a cursor when more than limit events share one
+  // occurred_at (inclusive bounds cannot split them).
   bool partial = 2;
   // True when the history store could not be reached. The gateway reads this
   // flag out of the body and switches the response to Cache-Control:
   // no-store, so a transient outage is never pinned as a false-empty timeline
-  // for the tier's full TTL.
+  // for the tier's full TTL. On a region read it is also set when only some
+  // member countries failed; records then hold the countries that answered.
   bool upstream_unavailable = 3;
 
   // Continue with this cursor, even when records is empty. Empty means the
-  // scoped archive is exhausted. Also empty when upstream_unavailable is true.
+  // scoped archive is exhausted. Also empty when upstream_unavailable is true
+  // and on every region read.
   string next_cursor = 4;
 }
