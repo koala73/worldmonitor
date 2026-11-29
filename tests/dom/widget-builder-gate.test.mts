@@ -47,6 +47,19 @@ vi.mock('@/services/upgrade-flow', () => ({
   openUpgradePlans: (attribution: unknown) => openUpgradePlans(attribution),
 }));
 
+type Subscription = ReturnType<typeof import('@/services/billing').getSubscription>;
+let subscription: Subscription = null;
+vi.mock('@/services/billing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/billing')>()),
+  getSubscription: () => subscription,
+}));
+
+const openExternalUrl = vi.fn(async (_url: string) => 'opened' as const);
+vi.mock('@/services/external-navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/external-navigation')>()),
+  openExternalUrl: (url: string) => openExternalUrl(url),
+}));
+
 const trackGateHit = vi.fn<(feature: string) => void>();
 vi.mock('@/services/analytics', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/analytics')>()),
@@ -86,6 +99,8 @@ beforeAll(async () => {
 beforeEach(() => {
   session = { user: null, isPending: true };
   entitlement = null;
+  subscription = null;
+  openExternalUrl.mockClear();
   openWidgetChatModal.mockClear();
   openUpgradePlans.mockClear();
   trackGateHit.mockClear();
@@ -112,6 +127,23 @@ describe('launchWidgetBuilder', () => {
     expect(openUpgradePlans).toHaveBeenCalledWith({ panelKey: 'widget-builder' });
     expect(openWidgetChatModal).not.toHaveBeenCalled();
     expect(openAuthModal).not.toHaveBeenCalled();
+  });
+
+  it('sends a lapsed subscriber to resubscribe, not to a fresh checkout', async () => {
+    session = signedIn();
+    entitlement = { planKey: 'pro', features: features(1), validUntil: Date.now() - 86_400_000 };
+    subscription = {
+      planKey: 'pro_monthly',
+      status: 'cancelled',
+      currentPeriodEnd: Date.now() - 86_400_000,
+    } as NonNullable<Subscription>;
+
+    await launchWidgetBuilder(options, openAuthModal);
+
+    expect(openExternalUrl).toHaveBeenCalledOnce();
+    expect(openExternalUrl.mock.calls[0]![0]).toMatch(/\/pro\?wm_reactivate_plan=pro_monthly#pricing$/);
+    expect(openUpgradePlans).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
   });
 
   it('opens the builder for a paying subscriber whose Clerk role is still "free"', async () => {
