@@ -81,11 +81,24 @@ jobs:
           OUTCOME: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # Headlines come from outside feeds: a backtick in one could close
+          # the fence and post live markdown, so the comment gets none.
+          touch audit.txt
+          tr '`' "'" < audit.txt > clean.txt
+          # The Coverage and per-feed cap sections close the report and judge
+          # the counts above, so a cut drops story lines, never them.
+          awk '/^Coverage: /{t=1} !t' clean.txt > body.txt
+          awk '/^Coverage: /{t=1} t' clean.txt | head -c 12000 > tail.txt
           {
             echo "Daily pre-classifier audit for **$DAY** ($OUTCOME, [run]($RUN_URL))"
             echo
             echo '```text'
-            head -c 60000 audit.txt 2>/dev/null || echo 'no output'
+            [ -s clean.txt ] || echo 'no output'
+            head -c 45000 body.txt
+            if [ "$(wc -c < body.txt)" -gt 45000 ]; then
+              printf '\n[... story lines cut; the full report is the run artifact ...]\n\n'
+            fi
+            cat tail.txt
             echo '```'
           } > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
