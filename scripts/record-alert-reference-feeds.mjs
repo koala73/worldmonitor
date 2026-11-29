@@ -40,6 +40,7 @@ import {
 } from './lib/alert-reference-capture.mjs';
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmonitor.app)';
+const GOOGLE_HELD_OFF = 'google backoff';
 const FETCH_TIMEOUT_MS = 10_000;
 const FETCH_CONCURRENCY = 4;
 const GOOGLE_FETCH_CONCURRENCY = 2;
@@ -193,7 +194,7 @@ export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args
   let googleBackoff = false;
   const results = new Map();
   async function fetchOne(feed) {
-    if (googleBackoff && isGoogleNews(feed.url)) return { error: 'google backoff' };
+    if (googleBackoff && isGoogleNews(feed.url)) return { error: GOOGLE_HELD_OFF };
     try {
       const res = await fetchImpl(feed.url, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
@@ -202,7 +203,9 @@ export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await res.text(), now);
-      return items.length > 0 ? { items } : { error: 'no items parsed' };
+      // A 200 with no parsable item is reported as empty: a Google search with
+      // no result for the day looks the same as a broken page.
+      return items.length > 0 ? { items } : { empty: true };
     } catch (err) {
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
@@ -255,9 +258,11 @@ async function main() {
   const google = await store.claimGoogle(now);
   const { results, googleBackoff } = await fetchFeeds(feeds, { now, fetchGoogle: google.fetch });
   if (googleBackoff) await store.backoffGoogle(now);
-  const attempted = feeds.filter((feed) => results.has(feed.url));
+  // Searches held back after a Google 429/503 were never requested.
+  const attempted = feeds.filter((feed) => results.has(feed.url) && results.get(feed.url).error !== GOOGLE_HELD_OFF);
   const fetched = attempted.filter((feed) => results.get(feed.url).items);
-  const failed = attempted.filter((feed) => !results.get(feed.url).items);
+  const empty = attempted.filter((feed) => results.get(feed.url).empty);
+  const failed = attempted.filter((feed) => results.get(feed.url).error);
 
   const items = fetched.flatMap((feed) => results.get(feed.url).items
     .filter((item) => item.publishedAt === null || item.publishedAt >= now - WINDOW_MS)
@@ -284,10 +289,10 @@ async function main() {
     states[digest.state] = (states[digest.state] ?? 0) + 1;
   }
 
-  const run = { ts: now, feeds: feeds.length, fetched: fetched.length, failed: failed.map((feed) => feed.name), googleFetched: google.fetch, googleSkip: google.skip, googleBackoff };
+  const run = { ts: now, feeds: feeds.length, fetched: fetched.length, empty: empty.map((feed) => feed.name), failed: failed.map((feed) => feed.name), googleFetched: google.fetch, googleSkip: google.skip, googleBackoff };
   await store.write(recordsByDay, run);
 
-  console.log(`feeds=${feeds.length} attempted=${attempted.length} fetched=${fetched.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
+  console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
   for (const feed of failed) console.log(`  failed: ${feed.name}: ${results.get(feed.url)?.error ?? 'unknown'}`);
 }
 

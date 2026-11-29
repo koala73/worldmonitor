@@ -11,9 +11,14 @@ const GOOGLE = Array.from({ length: 6 }, (_, i) => feed(`Reuters ${i}`, `https:/
 const response = (status, body = RSS) => ({ ok: status >= 200 && status < 300, status, text: async () => body });
 
 describe('fetchFeeds', () => {
-  it('a 200 that parses to no item is a failure, not an empty success', async () => {
+  it('a 200 that parses to no item is empty, neither fetched nor failed', async () => {
     const { results } = await fetchFeeds([NATIVE[0]], { now: NOW, fetchGoogle: true, fetchImpl: async () => response(200, '<html>maintenance</html>') });
-    assert.deepEqual(results.get(NATIVE[0].url), { error: 'no items parsed' });
+    assert.deepEqual(results.get(NATIVE[0].url), { empty: true });
+  });
+
+  it('a non-OK status is a failure', async () => {
+    const { results } = await fetchFeeds([NATIVE[0]], { now: NOW, fetchGoogle: true, fetchImpl: async () => response(503) });
+    assert.deepEqual(results.get(NATIVE[0].url), { error: 'HTTP 503' });
   });
 
   it('skips every Google search when the schedule says so, and still fetches native feeds', async () => {

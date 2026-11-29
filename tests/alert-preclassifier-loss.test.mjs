@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 
 import { auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
 import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
+
+const { isOtherLanguageCandidate } = createRequire(import.meta.url)('../scripts/lib/digest-stale-gate.cjs');
 
 const DAY = '2026-11-28';
 const at = (hhmm) => Date.parse(`${DAY}T${hhmm}:00Z`);
@@ -51,7 +54,7 @@ describe('seen exact, seen fuzzy, lost', () => {
     assert.equal(result.lostCritical.length, 1);
     assert.deepEqual({ ...result.lostCritical[0], publishedAt: undefined }, {
       title: lost.title, firstSeenAt: at('09:00'), publishedAt: undefined,
-      gate: 'feed_cap', state: 'beyondCap', feeds: ['Reuters World'], rank: 12, classSource: 'keyword', classifiedTitle: lost.title, lang: 'en',
+      gate: 'feed_cap', state: 'beyondCap', feeds: ['Reuters World'], rank: 12, classSource: 'keyword', classifiedTitle: lost.title,
     });
   });
 
@@ -166,15 +169,69 @@ describe('cap recommendation', () => {
   });
 });
 
-describe('language split', () => {
-  it('counts non-English feeds apart', () => {
-    const r = audit([
-      record('Le Monde', 'Une attaque de missiles frappe Odessa', 'beyondCap', { rank: 9, lang: 'fr' }),
+describe('alert language', () => {
+  // The relay's own rule: a feed tagged with another language, or a headline
+  // that reads as one, can never alert.
+  const alertable = (c) => !isOtherLanguageCandidate(c.feed, c.title);
+  const run = (records, extra = {}) => audit(records, {}, fullDay, { alertable, ...extra });
+
+  it('a lost critical story from an Italian feed is not a lost critical story', () => {
+    const ansa = record('ANSA', 'Attacco missilistico su Odessa, quattro morti', 'beyondCap', { rank: 13, lang: 'it' });
+    const r = run([ansa], { llmLevels: new Map([[ansa.title, 'critical']]) });
+    assert.equal(r.counts.alertable.lost, 0);
+    assert.equal(r.counts.notAlertable.lost, 1);
+    assert.equal(r.counts.alertable.lostCritical + r.counts.notAlertable.lostCritical, 0);
+    assert.deepEqual(r.lostCritical, []);
+    assert.deepEqual(r.gates, {});
+    assert.deepEqual(r.notAlertGates, { not_alert_language: 1 });
+    assert.deepEqual(r.capNeed, []);
+    assert.deepEqual(r.classifyTitles, []);
+  });
+
+  it('an English Google News search stays alertable even when its feed routes to another language', () => {
+    const bangkok = record('Bangkok Post', 'Missile attack on Thai border post kills four', 'beyondCap', { rank: 7, lang: 'th' });
+    const r = run([bangkok]);
+    assert.equal(r.counts.alertable.lostCritical, 1);
+    assert.deepEqual(r.gates, { feed_cap: 1 });
+  });
+
+  it('a German headline on an untagged feed is not alertable', () => {
+    const german = record('Reuters World', 'Raketenangriff auf den Hafen von Odessa tötet vier Menschen, sagt der Gouverneur', 'beyondCap', { rank: 6 });
+    const r = run([german]);
+    assert.equal(r.counts.notAlertable.lost, 1);
+    assert.equal(r.counts.alertable.lostCritical, 0);
+    assert.deepEqual(r.notAlertGates, { not_alert_language: 1 });
+  });
+
+  it('a group with one alertable wording is alertable and judged on that wording only', () => {
+    const it_ = record('ANSA', 'Missile attack on Odesa port kills four, Italian desk', 'beyondCap', { rank: 9, lang: 'it' });
+    const en = record('Reuters World', 'Odesa port strike kills four, governor', 'beyondCap', { rank: 6 });
+    const r = run([it_, en], { llmLevels: new Map([[it_.title, 'critical'], [en.title, 'low']]) });
+    assert.equal(r.counts.alertable.lost, 1);
+    assert.equal(r.counts.alertable.lostCritical, 0);
+    assert.deepEqual(r.classifyTitles, [en.title]);
+  });
+
+  it('counts reference stories over alertable wordings and over all wordings', () => {
+    const r = run([
+      record('Tagesschau', 'Raketenangriff auf Odessa', 'beyondCap', { rank: 12, lang: 'de' }),
       record('Reuters World', 'Missile attack on Odesa port kills four', 'beyondCap', { rank: 6 }),
     ]);
-    assert.equal(r.counts.en.lost, 1);
-    assert.equal(r.counts.other.lost, 1);
-    assert.equal(r.counts.all.lost, 2);
+    assert.deepEqual(r.referenceStories, { alertable: 1, all: 2 });
+  });
+});
+
+describe('fresh verdicts on fuzzy-seen wordings', () => {
+  const fuzzy = record('AP News', 'Two tankers damaged in the Strait of Hormuz', 'beyondCap', { rank: 9 });
+  const pipeline = { titles: [{ title: 'Tankers damaged in Strait of Hormuz, two crew hurt', origin: 'scored' }] };
+
+  it('asks for a verdict on a fuzzy-seen wording and uses it', () => {
+    const first = audit([fuzzy], pipeline);
+    assert.deepEqual(first.classifyTitles, [fuzzy.title]);
+    assert.deepEqual(first.fuzzyCritical, []);
+    const second = audit([fuzzy], pipeline, fullDay, { llmLevels: new Map([[fuzzy.title, 'critical']]) });
+    assert.equal(second.fuzzyCritical.length, 1);
+    assert.equal(second.fuzzyCritical[0].classSource, 'llm');
   });
 });
 
@@ -200,6 +257,16 @@ describe('coverage', () => {
     assert.equal(c.largestGapMs, 12 * 60 * 60_000);
     assert.equal(c.googleBackoffRuns, 1);
     assert.deepEqual(c.feedFailures, [{ feed: 'CBC News', runs: 2 }, { feed: 'Reuters World', runs: 1 }]);
+  });
+
+  it('counts empty fetches apart from failures', () => {
+    const runs = [
+      { ts: at('00:05'), empty: ['Kyiv Independent', 'Thai PBS'], failed: ['CBC News'], googleBackoff: false },
+      { ts: at('00:25'), empty: ['Thai PBS'], failed: [], googleBackoff: false },
+    ];
+    const c = audit([], {}, runs).coverage;
+    assert.deepEqual(c.empty, { feeds: 2, fetches: 3 });
+    assert.deepEqual(c.feedFailures, [{ feed: 'CBC News', runs: 1 }]);
   });
 
   it('Google searches fetched hourly are not a gap; a backoff hour is reported', () => {
@@ -251,7 +318,7 @@ describe('fresh verdicts on lost stories', () => {
 
   it('names every unseen wording\'s title, and a fresh verdict makes the story critical with source llm', () => {
     const first = audit([blog, quiet, wire]);
-    assert.deepEqual(new Set(first.lostTitles), new Set([blog.title, quiet.title, wire.title]));
+    assert.deepEqual(new Set(first.classifyTitles), new Set([blog.title, quiet.title, wire.title]));
     assert.equal(first.counts.all.lostCritical, 0);
     const second = audit([blog, quiet, wire], {}, fullDay, { llmLevels: new Map([[quiet.title, 'critical']]) });
     assert.equal(second.counts.all.lostCritical, 1);
