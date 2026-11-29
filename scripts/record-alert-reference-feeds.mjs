@@ -42,6 +42,31 @@ import {
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmonitor.app)';
 const GOOGLE_HELD_OFF = 'google backoff';
 const FETCH_TIMEOUT_MS = 10_000;
+// The largest reference feed is a ~1 MB Google search; the cap only stops a
+// misbehaving origin from filling the relay container's memory.
+export const MAX_FEED_BYTES = 5 * 1024 * 1024;
+const TOO_LARGE = 'response too large';
+
+async function readBoundedText(res) {
+  if (Number(res.headers?.get?.('content-length')) > MAX_FEED_BYTES) throw new Error(TOO_LARGE);
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_FEED_BYTES) throw new Error(TOO_LARGE);
+    return text;
+  }
+  const chunks = [];
+  let total = 0;
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    total += next.value.byteLength;
+    if (total > MAX_FEED_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error(TOO_LARGE);
+    }
+    chunks.push(next.value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 const FETCH_CONCURRENCY = 4;
 const GOOGLE_FETCH_CONCURRENCY = 2;
 const WINDOW_MS = 36 * 60 * 60 * 1000;
@@ -202,7 +227,7 @@ export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args
       });
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
       if (!res.ok) return { error: `HTTP ${res.status}` };
-      const items = parseFeedItems(await res.text(), now);
+      const items = parseFeedItems(await readBoundedText(res), now);
       // A 200 with no parsable item is reported as empty: a Google search with
       // no result for the day looks the same as a broken page.
       return items.length > 0 ? { items } : { empty: true };

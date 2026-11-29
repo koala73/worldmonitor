@@ -120,12 +120,17 @@ const DIALECTS = {
  * treats it.
  * @returns {Array<{title:string,link:string,originPublisher:string,publishedAt:number|null,rank:number}>}
  */
+// The digest keeps at most 100 rows a feed (5 served plus 95 country rows), so
+// later items cannot be ranked against it anyway.
+export const MAX_ITEMS_PER_FEED = 200;
+
 export function parseFeedItems(xml, now = Date.now()) {
   const tag = ['item', 'entry', 'url'].find((t) => blocks(xml, t).length > 0);
   if (!tag) return [];
   const dialect = DIALECTS[tag];
   const items = [];
   for (const block of blocks(xml, tag)) {
+    if (items.length >= MAX_ITEMS_PER_FEED) break;
     const title = tagText(block, dialect.title);
     if (!title) continue;
     const link = dialect.link(block);
