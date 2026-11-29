@@ -5247,6 +5247,13 @@ describe('crawlable corpus generator', () => {
           );
         }
         const crisesLd = jsonLdObjects(crisesIndex);
+        const collectionPage = crisesLd.find((entry) => entry['@type'] === 'CollectionPage');
+        assert.match(collectionPage.dateModified ?? '', /^\d{4}-\d{2}-\d{2}$/, 'crises hub CollectionPage must include dateModified');
+        assert.match(crisesIndex, /data-active-wars-live-summary/);
+        assert.ok(
+          crisesIndex.indexOf('data-dashboard-link') < crisesIndex.indexOf('data-active-wars>'),
+          'crises hub dashboard CTA must render above the UCDP war table',
+        );
         const warsFaq = crisesLd.find((entry) => entry['@type'] === 'FAQPage');
         assert.equal(warsFaq.mainEntity[0].name, 'What wars are happening right now?');
         assert.match(warsFaq.mainEntity[0].acceptedAnswer.text, new RegExp(`^In ${wars.monthLabel}, .* ${wars.countryCount} countries recorded at least 25 deaths`));

@@ -4947,8 +4947,25 @@ function listPhrase(items) {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
+const UCDP_ACTOR_LABELS = Object.freeze({
+  SFA: 'Rapid Support Forces (SFA)',
+  EPFAS: 'Fano / Amhara militias (EPFAS)',
+  SCEF: 'Resistance coalition (SCEF)',
+  FRN: 'Armed groups (FRN)',
+  JNIM: 'JNIM (al-Qaeda affiliate)',
+  TTP: 'Tehrik-i-Taliban Pakistan (TTP)',
+  IS: 'Islamic State (IS)',
+  FLA: 'Azawad Liberation Front (FLA)',
+});
+
+function formatUcdpActor(actor) {
+  return UCDP_ACTOR_LABELS[actor] ?? actor;
+}
+
 function activeWarSides(row) {
-  return row.sideA && row.sideB ? `${row.sideA} vs ${row.sideB}` : 'Sides not yet identified by UCDP';
+  return row.sideA && row.sideB
+    ? `${formatUcdpActor(row.sideA)} vs ${formatUcdpActor(row.sideB)}`
+    : 'Sides not yet identified by UCDP';
 }
 
 function activeWarsAnswer(activeWars) {
@@ -4969,7 +4986,7 @@ function activeWarsDescription(activeWars, crisisCount) {
   throw new Error('crises hub description exceeds the meta description limit');
 }
 
-function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
+function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod }) {
   const rows = activeWars.conflicts.map((row, index) => {
     const country = row.code ? countryByCode.get(row.code) : null;
     const name = country
@@ -4985,7 +5002,11 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
   const belowSentence = below > 0
     ? `${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month. `
     : '';
+  const liveTrackers = crises.slice(0, 6).map((crisis) => crisis.shortTitle);
+  const updatedClause = lastmod ? ` Page updated ${timeMarkup(lastmod)}.` : '';
   return `      <p class="lede" data-active-wars-answer>${escapeHtml(activeWarsAnswer(activeWars))}</p>
+      <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${escapeHtml(listPhrase(liveTrackers))} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
+      <p>${hubDashboardCta('crises', baseUrl)}</p>
       <div class="table-scroll"><table data-active-wars>
           <caption>Countries with at least ${activeWars.threshold} deaths in state-based armed conflict, ${escapeHtml(activeWars.monthLabel)}. Deaths are UCDP best estimates. Main sides are the pair with the most deaths in that country.</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">Country</th><th scope="col">Deaths</th><th scope="col">Main sides</th><th scope="col">Tracker</th></tr></thead>
@@ -4993,7 +5014,7 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
 ${rows.join('\n')}
           </tbody>
         </table></div>
-      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the list trails the news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
+      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the monthly fatality ledger trails breaking news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
       <p class="source">Source: <a href="https://ucdp.uu.se/">Uppsala Conflict Data Program</a>, Georeferenced Event Dataset candidate release, read through the World Monitor API (<code>/api/conflict/v1/list-ucdp-events</code>).</p>`;
 }
 
@@ -5030,7 +5051,7 @@ ${crises.map((crisis) => `        <a class="card" href="/crises/${escapeHtml(cri
   const head = activeWars
     ? `      <p class="eyebrow">Active armed conflicts, ${escapeHtml(activeWars.monthLabel)}</p>
       <h1>Wars happening right now</h1>
-${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode })}
+${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod })}
       <h2>Current crisis trackers</h2>
 ${trackers}`
     : `      <p class="eyebrow">Bounded trackers</p>
@@ -5081,6 +5102,7 @@ ${trackers}`;
         description,
         url: absoluteUrl(baseUrl, path),
         inLanguage: 'en-US',
+        ...(lastmod ? { dateModified: lastmod } : {}),
       },
       ...warsLd,
       dataCatalogLd(baseUrl),
