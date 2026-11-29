@@ -205,6 +205,24 @@ describe("combinePlanFeatures over every catalog pair", () => {
     }
   });
 
+  // combinePlanFeatures names each field it merges. A field added to the
+  // catalog later and left out of it would come from the winner only, which
+  // is the #11512 failure for that field.
+  test("every catalog feature field survives the combine, and a flag either plan grants stays granted", () => {
+    for (const a of paid) {
+      for (const b of paid) {
+        const base = PRODUCT_CATALOG[a]!.features as Record<string, unknown>;
+        const addon = PRODUCT_CATALOG[b]!.features as Record<string, unknown>;
+        const combined = combinePlanFeatures(PRODUCT_CATALOG[a]!.features, PRODUCT_CATALOG[b]!.features) as Record<string, unknown>;
+        for (const key of new Set([...Object.keys(base), ...Object.keys(addon)])) {
+          if (base[key] === undefined && addon[key] === undefined) continue;
+          expect(combined[key], `${a}+${b} ${key}`).toBeDefined();
+          if (base[key] === true || addon[key] === true) expect(combined[key], `${a}+${b} ${key}`).toBe(true);
+        }
+      }
+    }
+  });
+
   test("an Enterprise entitlement keeps its catalog limits beside an API Business add-on", () => {
     const merged = mergeEntitlementFeatures("enterprise", PRODUCT_CATALOG.enterprise!.features, ["api_business", "pro_business_monthly"]);
     expect(merged.planLimits).toMatchObject({
