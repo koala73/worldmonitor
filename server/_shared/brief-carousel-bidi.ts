@@ -122,8 +122,15 @@ export function rtlWords(text: string): string[][] {
     .filter((w) => w.length > 0);
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const box = (children: any, style: Record<string, unknown>): any => ({ type: 'div', props: { style: { display: 'flex', ...style }, children } });
+type CarouselStyle = Record<string, unknown>;
+/** A Satori element as the carousel builds it: a tag, its style and children. */
+export type CarouselNode = {
+  type: string;
+  props: { style?: CarouselStyle; children?: CarouselChild | CarouselChild[]; [prop: string]: unknown };
+};
+type CarouselChild = CarouselNode | string | number | boolean | null | undefined;
+
+const box = (children: CarouselChild[], style: CarouselStyle): CarouselNode => ({ type: 'div', props: { style: { display: 'flex', ...style }, children } });
 
 // Satori's `normal` line height follows each face's own metrics, and the
 // Arabic face is taller than the Latin one, so its words would sit lower.
@@ -139,8 +146,8 @@ const WORD_GAP = '0.28em';
  * `wrap: false`. layoutRtl passes `lineHeight` only when no ancestor sets
  * one; without it the text inherits the ancestor's.
  */
-export function rtlTextElement(text: string, wrap = true, lineHeight?: number): any {
-  const piece = (p: string): any => (p === WORD_SPACE
+export function rtlTextElement(text: string, wrap = true, lineHeight?: number): CarouselNode {
+  const piece = (p: string): CarouselNode => (p === WORD_SPACE
     ? { type: 'div', props: { style: { width: WORD_GAP } } }
     : { type: 'div', props: { children: p } });
   const words = rtlWords(text).map((pieces) => (pieces.length === 1
@@ -154,7 +161,7 @@ export function rtlTextElement(text: string, wrap = true, lineHeight?: number): 
   });
 }
 
-const isRow = (style: any): boolean => style?.display === 'flex' && (style.flexDirection === undefined || style.flexDirection === 'row' || style.flexDirection === 'row-reverse');
+const isRow = (style: CarouselStyle | undefined): boolean => style?.display === 'flex' && (style.flexDirection === undefined || style.flexDirection === 'row' || style.flexDirection === 'row-reverse');
 
 /**
  * Turns a carousel page tree into its right-to-left form, in place: rows
@@ -162,7 +169,7 @@ const isRow = (style: any): boolean => style?.display === 'flex' && (style.flexD
  * every string with right-to-left letters becomes an rtlTextElement.
  * `rowItem` is true when `node` is an item of a row.
  */
-export function layoutRtl(node: any, rowItem = false, inheritedLineHeight = false): void {
+export function layoutRtl(node: CarouselChild, rowItem = false, inheritedLineHeight = false): void {
   if (!node || typeof node !== 'object') return;
   const style = node.props?.style;
   const lineHeightSet = inheritedLineHeight || style?.lineHeight !== undefined;
@@ -173,7 +180,7 @@ export function layoutRtl(node: any, rowItem = false, inheritedLineHeight = fals
   const wrap = !rowItem || style?.flex !== undefined;
   const children = node.props?.children;
   const list = Array.isArray(children) ? children : [children];
-  const mapped = list.map((c: any) => {
+  const mapped = list.map((c) => {
     if (typeof c === 'string') {
       if (!hasRtl(c)) return c;
       // Satori refuses a text block whose child has several children; as a
