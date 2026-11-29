@@ -1,7 +1,30 @@
+import { lookup } from 'node:dns';
+import { Agent, Dispatcher1Wrapper } from 'undici';
 import { CHROME_UA, sleep } from '../_seed-utils.mjs';
 import { fireRegionAt } from './fire-country.mjs';
 
 export const FIRMS_API_BASE_URL = 'https://firms.modaps.eosdis.nasa.gov';
+
+/**
+ * Railway has no IPv6 egress and its IPv4 handshake to NASA runs near 250 ms,
+ * Node's default per-address happy-eyeballs window. Requests cut off there and
+ * failed as [ETIMEDOUT, ENETUNREACH]. Ask DNS for IPv4 only and give each
+ * address 2.5 s. `family` is not set because Node then ignores autoSelectFamily.
+ */
+export function firmsConnectOptions({ dnsLookup = lookup } = {}) {
+  return {
+    lookup: (hostname, options, callback) => dnsLookup(hostname, { ...options, family: 4, all: true }, callback),
+    autoSelectFamily: true,
+    autoSelectFamilyAttemptTimeout: 2_500,
+    timeout: 15_000,
+  };
+}
+
+let firmsDispatcher;
+function firmsFetch(url, init) {
+  firmsDispatcher ??= new Dispatcher1Wrapper(new Agent({ connect: firmsConnectOptions() }));
+  return globalThis.fetch(url, { ...init, dispatcher: firmsDispatcher });
+}
 
 export const FIRMS_SOURCES = Object.freeze([
   'VIIRS_SNPP_NRT',
@@ -107,7 +130,7 @@ function buildAreaUrl(baseUrl, apiKey, source, bbox) {
 }
 
 export async function fetchFirmsRegionSource(apiKey, regionName, bbox, source, {
-  fetchFn = globalThis.fetch,
+  fetchFn = firmsFetch,
   sleepFn = sleep,
   logger = console,
   diagnosticContext = {},
@@ -162,7 +185,7 @@ export async function fetchFirmsRegionSource(apiKey, regionName, bbox, source, {
 }
 
 export async function fetchAllFirmsRegions(apiKey, {
-  fetchFn = globalThis.fetch,
+  fetchFn = firmsFetch,
   sleepFn = sleep,
   logger = console,
   diagnosticContext = {},
