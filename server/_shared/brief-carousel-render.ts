@@ -27,7 +27,8 @@ import { ImageResponse } from '@vercel/og';
 import { BRIEF_LOCALIZED_ENVELOPE_VERSION } from '../../shared/brief-envelope.js';
 import { briefPlural, briefT, type BriefStringKey } from '../../shared/brief-strings.js';
 import { truncateForDisplay } from '../../shared/brief-text.js';
-import { RTL_UI_LANGUAGES, isUiLanguage, scriptClassFor } from '../../shared/ui-languages.js';
+import { isRtlLanguage, scriptClassFor } from '../../shared/ui-languages.js';
+import { layoutRtl } from './brief-carousel-bidi';
 
 // RUNTIME DEPENDENCY on Google Fonts CDN via jsdelivr.
 //
@@ -119,6 +120,8 @@ function familyForChar(ch: string, lang: string): ExtraFamily | null {
     || (cp >= 0x20000 && cp <= 0x3ffff)) return hanFamily(lang);
   if ((cp >= 0x0900 && cp <= 0x097f) || (cp >= 0xa8e0 && cp <= 0xa8ff)) return FAMILIES.devanagari;
   if (cp >= 0x0e00 && cp <= 0x0e7f) return FAMILIES.thai;
+  // Persian writes ZWNJ inside words; the Arabic subset carries it.
+  if ((cp === 0x200c || cp === 0x200d) && isRtlLanguage(lang)) return FAMILIES.arabic;
   if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f) || (cp >= 0x08a0 && cp <= 0x08ff)
     || (cp >= 0xfb50 && cp <= 0xfdff) || (cp >= 0xfe70 && cp <= 0xfeff)) return FAMILIES.arabic;
   if (cp >= 0x2190 && cp <= 0x21ff) return FAMILIES.symbols;
@@ -301,21 +304,10 @@ type Envelope = {
   };
 };
 
-/**
- * True when `sibling` is a localized brief the carousel does not draw: a
- * right-to-left language, until right-to-left renders are proven. The route
- * then renders the canonical English envelope. That image is the intended
- * output, so it is cached like any other.
- */
-export function carouselKeepsEnglish(sibling: unknown): boolean {
-  const lang = (sibling as { lang?: unknown } | null)?.lang;
-  return isUiLanguage(lang) && RTL_UI_LANGUAGES.includes(lang as never);
-}
-
-/** Chrome language: only a v5 sibling carries `lang`; right-to-left languages stay English. */
+/** Chrome language: only a v5 sibling carries `lang`. */
 function carouselLang(env: Envelope): string {
   if (env.version !== BRIEF_LOCALIZED_ENVELOPE_VERSION || typeof env.lang !== 'string') return 'en';
-  return RTL_UI_LANGUAGES.includes(env.lang as never) ? 'en' : env.lang;
+  return env.lang;
 }
 
 const HEADLINE_MAX = 160;
@@ -583,6 +575,8 @@ export function buildCarouselTree(envelope: Envelope, page: CarouselPage): any {
   if (!SPACED_SCRIPTS.has(scriptClassFor(lang))) stripLatinTypography(tree);
   mapText(tree, dropUndrawableEmoji);
   if (scriptClassFor(lang) === 'thai') mapText(tree, (t) => markWordBreaks(t, lang));
+  // Last: it turns right-to-left strings into element trees.
+  if (isRtlLanguage(lang)) layoutRtl(tree);
   return tree;
 }
 

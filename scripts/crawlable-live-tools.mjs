@@ -1429,11 +1429,18 @@ function updateCountryQuery(select, dashboardLink) {
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   if (dashboardLink) {
     // No utm tag: middleware 308s index-noise query keys away, so a tagged
-    // link is a redirect hop for anything that follows it (#8603). Umami
-    // records the referrer path for same-site navigation.
-    dashboardLink.href = code
-      ? `/dashboard?country=${encodeURIComponent(code)}&expanded=1`
-      : '/dashboard';
+    // link is a redirect hop for anything that follows it (#8603). Preserve
+    // bounded `wm_content_*` params when the rendered CTA carries them.
+    const existing = new URL(String(dashboardLink.href || '/dashboard'), url.origin);
+    const next = new URL('/dashboard', url.origin);
+    if (code) {
+      next.searchParams.set('country', code);
+      next.searchParams.set('expanded', '1');
+    }
+    for (const [key, value] of existing.searchParams.entries()) {
+      if (key.startsWith('wm_content_')) next.searchParams.set(key, value);
+    }
+    dashboardLink.href = `${next.pathname}${next.search}`;
   }
 }
 
