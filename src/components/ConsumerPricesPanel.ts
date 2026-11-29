@@ -147,7 +147,6 @@ export class ConsumerPricesPanel extends Panel {
     super({
       id: 'consumer-prices',
       title: t('panels.consumerPrices'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.consumerPrices.infoTooltip'),
     });
 

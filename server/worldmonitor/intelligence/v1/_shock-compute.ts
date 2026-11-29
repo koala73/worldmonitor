@@ -667,14 +667,7 @@ export const CHOKEPOINT_LNG_EXPOSURE: Record<string, number> = {
  */
 export const LNG_HORMUZ_SHARE_KEY = 'comtrade:lng-hormuz-share:v1';
 
-export const GAS_MODEL_BASIS = {
-  /** Hormuz: the route fraction is the importer's measured Qatar + UAE share of LNG imports. */
-  measured: 'comtrade_lng_origin_share',
-  /** Zero recorded LNG imports: the loss is zero whatever the route fraction. */
-  zeroLng: 'observed_zero_lng_imports',
-  /** Other chokepoints: the fixed CHOKEPOINT_LNG_EXPOSURE fraction. */
-  assumed: 'assumed_route_sensitivity',
-} as const;
+export { GAS_MODEL_BASIS } from '../../../../shared/gas-model-basis';
 
 /** One stored baseline of the LNG origin snapshot, validated. */
 export interface LngShareBaselineEntry {

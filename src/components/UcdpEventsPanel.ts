@@ -55,7 +55,6 @@ export class UcdpEventsPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.ucdpEvents.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.loadFullSet = options.loadFullSet ?? loadFullUcdpSet;
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderContent() });

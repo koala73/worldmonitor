@@ -40,7 +40,6 @@ export class EnergyCrisisPanel extends Panel {
       title: 'Energy Crisis Tracker',
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: 'IEA 2026 Energy Crisis Policy Response Tracker. Tracks government measures to conserve energy and support consumers in response to Middle East conflict and Strait of Hormuz supply disruptions.',
     });
     this.showLoading('Loading energy crisis policies...');

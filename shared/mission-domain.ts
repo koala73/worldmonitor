@@ -1,3 +1,5 @@
+export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+
 export const MISSION_PRESET_IDS = [
   'crisis-desk',
   'supply-chain-risk',

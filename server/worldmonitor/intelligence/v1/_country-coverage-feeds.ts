@@ -1,16 +1,11 @@
 /**
  * The coverage half of GetCountryCoverage (#7526): the same two Google News
- * queries the country panel runs, parsed and labelled the same way.
+ * queries the country panel runs, parsed and labelled via shared rules in
+ * `shared/country-coverage-rules.ts`.
  *
- * Every rule here is a deliberate mirror of `src/services/country-coverage.ts`.
- * The panel and this module must produce the same incident set for the same
- * snapshot, so the query strings, the term cap, the publisher-suffix split, the
- * classifier, the lane map and the severity floor are all read from one place
- * or reproduced verbatim with a comment saying which line they mirror.
- *
- * The one thing NOT mirrored is the transport: the browser goes through the RSS
- * proxy, the server fetches through `fetchAndParseRss` (direct, then relay).
- * Both end at the same Google News URL and both cap a feed at 5 items.
+ * Transport differs: the browser goes through the RSS proxy, while the server
+ * fetches through `fetchAndParseRss` (direct, then relay). Both end at the
+ * same Google News URL and both cap a feed at 5 items.
  */
 
 import {
@@ -20,18 +15,19 @@ import {
 } from '../../news/v1/list-feed-digest';
 import type { ServerFeed } from '../../news/v1/_feeds';
 import { classifyByKeyword, type ThreatClassification } from '../../../../shared/threat-keyword-classifier';
-import type { EventCategory, ThreatLevel } from '../../../../shared/threat-keyword-classifier';
 import { clusterCountryTimelineIncidents } from '../../../../shared/country-timeline-events';
-import type {
-  CountryTimelineIncident,
-  CountryTimelineLane,
-  CountryTimelineSeverity,
-} from '../../../../shared/country-timeline-events';
+import type { CountryTimelineIncident } from '../../../../shared/country-timeline-events';
 import { firstMentionPosition, isCountryHeadline } from '../../../../shared/country-headline-match';
+import {
+  COUNTRY_COVERAGE_EVENT_QUERY,
+  COUNTRY_COVERAGE_TIMELINE_LANES,
+  buildCountryEventQueryTerms as buildEventQueryTerms,
+  countryCoverageTimelineSeverity as timelineSeverity,
+  googleNewsSearchFeedUrl as googleNewsFeedUrl,
+  splitGoogleNewsTitle,
+} from '../../../../shared/country-coverage-rules';
 
-/** Mirrors EVENT_QUERY in src/services/country-coverage.ts. */
-const EVENT_QUERY =
-  'protest OR demonstration OR riot OR conflict OR attack OR military OR earthquake OR flood OR wildfire';
+export { buildEventQueryTerms, splitGoogleNewsTitle };
 
 /**
  * The panel classifies with SITE_VARIANT, which is 'full' for the app that owns
@@ -39,51 +35,6 @@ const EVENT_QUERY =
  * here cannot diverge from a variant a user could actually be looking at.
  */
 const CLASSIFIER_VARIANT = 'full';
-
-/** Mirrors TIMELINE_LANES in src/services/country-coverage.ts. */
-const TIMELINE_LANES: Partial<Record<EventCategory, CountryTimelineLane>> = {
-  protest: 'protest',
-  conflict: 'conflict',
-  terrorism: 'conflict',
-  disaster: 'natural',
-  environmental: 'natural',
-  military: 'military',
-};
-
-/** Mirrors timelineSeverity in src/services/country-coverage.ts. */
-function timelineSeverity(level: ThreatLevel | undefined): CountryTimelineSeverity {
-  if (level === 'critical' || level === 'high' || level === 'medium') return level;
-  return 'low';
-}
-
-/** Mirrors googleNewsFeedUrl in src/services/country-coverage.ts, minus the proxy. */
-function googleNewsFeedUrl(query: string): string {
-  const feedUrl = new URL('https://news.google.com/rss/search');
-  feedUrl.searchParams.set('q', query);
-  feedUrl.searchParams.set('hl', 'en-US');
-  feedUrl.searchParams.set('gl', 'US');
-  feedUrl.searchParams.set('ceid', 'US:en');
-  return feedUrl.toString();
-}
-
-/**
- * Mirrors the term reduction in fetchCountryCoverage: country first, then the
- * search terms, de-duplicated case-insensitively, terms of 3+ characters only,
- * capped at 6, each quoted with any embedded quote stripped.
- */
-export function buildEventQueryTerms(country: string, searchTerms: readonly string[]): string {
-  const uniqueTerms = new Map<string, string>();
-  for (const rawTerm of [country, ...searchTerms]) {
-    const term = rawTerm.trim();
-    if (term.length > 2 && !uniqueTerms.has(term.toLowerCase())) {
-      uniqueTerms.set(term.toLowerCase(), term);
-    }
-  }
-  return [...uniqueTerms.values()]
-    .slice(0, 6)
-    .map(term => `"${term.replace(/"/g, '')}"`)
-    .join(' OR ');
-}
 
 export function countryHeadlineFeed(country: string): ServerFeed {
   return {
@@ -95,21 +46,7 @@ export function countryHeadlineFeed(country: string): ServerFeed {
 export function countryEventFeed(country: string, searchTerms: readonly string[]): ServerFeed {
   return {
     name: `Country events: ${country}`,
-    url: googleNewsFeedUrl(`(${buildEventQueryTerms(country, searchTerms)}) (${EVENT_QUERY}) when:7d`),
-  };
-}
-
-/**
- * Mirrors normalizeGoogleNewsItem: Google News appends " - Publisher" to every
- * title. Split on the LAST occurrence so a headline that itself contains " - "
- * keeps its own dash.
- */
-export function splitGoogleNewsTitle(rawTitle: string): { title: string; source: string } {
-  const publisherSeparator = rawTitle.lastIndexOf(' - ');
-  if (publisherSeparator === -1) return { title: rawTitle, source: '' };
-  return {
-    title: rawTitle.slice(0, publisherSeparator).trim(),
-    source: rawTitle.slice(publisherSeparator + 3).trim(),
+    url: googleNewsFeedUrl(`(${buildEventQueryTerms(country, searchTerms)}) (${COUNTRY_COVERAGE_EVENT_QUERY}) when:7d`),
   };
 }
 
@@ -138,7 +75,7 @@ export interface CoverageFetch {
  */
 function toIncident(item: ParsedItem): CountryTimelineIncident | null {
   const threat = classifyByKeyword(item.title, CLASSIFIER_VARIANT);
-  const lane = TIMELINE_LANES[threat.category];
+  const lane = COUNTRY_COVERAGE_TIMELINE_LANES[threat.category];
   if (!lane) return null;
   return {
     timestamp: item.publishedAt,

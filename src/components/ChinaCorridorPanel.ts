@@ -143,8 +143,6 @@ export class ChinaCorridorPanel extends Panel {
     super({
       id: 'china-corridors',
       title: 'China Logistics Corridors',
-      className: 'panel-wide',
-      defaultRowSpan: 2,
       infoTooltip: 'Transparent control towers for four reviewed China logistics corridors. Each condition retains its own source, time, availability, and freshness; no aggregate risk score is produced.',
     });
     this.content.addEventListener('click', (event) => this.handleClick(event));

@@ -1,67 +1,18 @@
 import type { ResilienceScoreResponse } from '@/services/resilience';
+import {
+  RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS as RESILIENCE_FLAG_DARK_LIST,
+  RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS as RESILIENCE_NOT_APPLICABLE_LIST,
+  RESILIENCE_RETIRED_DIMENSION_IDS as RESILIENCE_RETIRED_LIST,
+  STALENESS_CONFIDENCE_COVERAGE_FACTOR,
+} from '../../shared/resilience-constants';
 
-// Client-side mirror of the server-side authoritative set
-// (`RESILIENCE_RETIRED_DIMENSIONS` in
-// server/worldmonitor/resilience/v1/_dimension-scorers.ts). Duplicated
-// because the widget module cannot import server code; kept in lockstep
-// by `tests/resilience-retired-dimensions-parity.test.mts`. Retired
-// dimensions are filtered out of the displayed coverage percentage so
-// a deliberate construct retirement does not silently drag the user-
-// facing confidence reading down for every country.
-//
-// Retirement index:
-//   - fuelStockDays    (PR 3 §3.5) — IEA days-of-stock incomparable across
-//                                     net importers vs net exporters.
-//   - reserveAdequacy  (PR 2 §3.4) — superseded by the
-//                                     liquidReserveAdequacy +
-//                                     sovereignFiscalBuffer split.
-//
-// The parity test parses this Set literally, so keep the array contents
-// as string literals only — do not interleave comments between entries.
-const RESILIENCE_RETIRED_DIMENSION_IDS: ReadonlySet<string> = new Set([
-  'fuelStockDays',
-  'reserveAdequacy',
-]);
-
-// Plan 2026-04-26-001 §U3 (+ review fixup): client-side mirror of
-// `RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE` in
-// `server/worldmonitor/resilience/v1/_dimension-scorers.ts`. When a dim
-// in this set emits coverage=0, the construct doesn't apply to this
-// country (e.g. sovereignFiscalBuffer for non-SWF advanced economies)
-// and must be excluded from the user-facing Coverage % so the widget
-// matches the server's `overallCoverage` value. Sites carrying
-// positive coverage for this dim (countries WITH SWFs) still count
-// normally. Distinct from RETIRED (which excludes for ALL countries).
-//
-// The parity test parses this Set literally, so keep the array
-// contents as string literals only — do not interleave comments
-// between entries.
-const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS: ReadonlySet<string> = new Set([
-  'sovereignFiscalBuffer',
-]);
-
-// Client mirror of `RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE`. A disabled
-// construct stays serialized for schema continuity but is not part of the
-// active coverage universe. The parity test below keeps this set synchronized
-// with the server.
-//
-// `education` stays in this set after activation because its explicit
-// RESILIENCE_EDUCATION_ENABLED=false rollback still serializes the unique
-// triple-zero dark shape. Active observations and source failures carry weight,
-// so they automatically remain in the coverage mean.
-const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS: ReadonlySet<string> = new Set([
-  'education',
-]);
-
-// Mirrors server/worldmonitor/resilience/v1/_shared.ts. Keep this table
-// in sync so the widget Coverage % matches API overallCoverage semantics;
-// tests/resilience-staleness-factor-parity.test.mts guards drift.
-const STALENESS_CONFIDENCE_COVERAGE_FACTOR: Readonly<Record<string, number>> = {
-  '': 1.0,
-  fresh: 1.0,
-  aging: 0.7,
-  stale: 0.4,
-};
+const RESILIENCE_RETIRED_DIMENSION_IDS: ReadonlySet<string> = new Set(RESILIENCE_RETIRED_LIST);
+const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS: ReadonlySet<string> = new Set(
+  RESILIENCE_NOT_APPLICABLE_LIST,
+);
+const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS: ReadonlySet<string> = new Set(
+  RESILIENCE_FLAG_DARK_LIST,
+);
 
 // Gated locked-preview fixture rendered when the resilience widget is
 // visible to non-entitled users. The preview is blurred and

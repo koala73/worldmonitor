@@ -101,7 +101,7 @@
   },
   "deferred": {
     "total": {
-      "raw": 1883664
+      "raw": 1883827
     },
     "chunks": {
       "App": {
@@ -130,6 +130,10 @@
       },
       "checkout": {
         "raw": 17546,
+        "files": 1
+      },
+      "cloud-prefs-events": {
+        "raw": 163,
         "files": 1
       },
       "cloud-prefs-sync": {

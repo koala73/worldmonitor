@@ -1006,14 +1006,12 @@ async function readSeedMetaAgeMin(metaKey) {
 export const PUBLISH_BLOCKED_EXIT_CODE = 76;
 
 // Cap upstream Retry-After hints so a stuck/abusive header can't park the
-// bundle past its section timeoutMs. Mirrors _yahoo-fetch.mjs convention.
-const MAX_RETRY_AFTER_MS = 60_000;
+// bundle past its section timeoutMs.
+export const MAX_RETRY_AFTER_MS = 60_000;
 
 /**
  * Parse `Retry-After` header value (seconds OR HTTP-date). Returns null
  * when missing/unparseable so callers can fall back to default backoff.
- * Duplicates exist in _yahoo-fetch / _gdelt-fetch / _open-meteo-archive —
- * those predate this helper; consolidating them is a separate refactor.
  */
 export function parseRetryAfterMs(value) {
   const parsed = parseRetryAfterUncappedMs(value);
@@ -1039,6 +1037,12 @@ function parseRetryAfterUncappedMs(value) {
   const retryAt = Date.parse(value);
   if (Number.isFinite(retryAt)) return Math.max(retryAt - Date.now(), 1000);
   return null;
+}
+
+/** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
+export function retryAfterExceedsCap(value) {
+  const retryAfterMs = parseRetryAfterUncappedMs(value);
+  return retryAfterMs != null && retryAfterMs > MAX_RETRY_AFTER_MS;
 }
 
 export async function withRetry(fn, maxRetries = 3, delayMs = 1000) {

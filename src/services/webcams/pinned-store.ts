@@ -1,12 +1,10 @@
 import { normalizePinnedWebcam, normalizePinnedWebcams, normalizePinnedWebcamList, MAX_PINNED_WEBCAMS, MAX_ACTIVE_WEBCAMS, type PinnedWebcam } from '../../../shared/pinned-webcams';
 import { safeStorageSet } from '../../utils/safe-storage';
-import type { CloudPrefsAppliedDetail } from '../../utils/cloud-prefs-sync';
+import { CLOUD_PREFS_APPLIED_EVENT, type CloudPrefsAppliedDetail } from '../../utils/cloud-prefs-events';
 export type { PinnedWebcam } from '../../../shared/pinned-webcams';
 
 const STORAGE_KEY = 'wm-pinned-webcams';
 const CHANGE_EVENT = 'wm-pinned-webcams-changed';
-// Mirrors CLOUD_PREFS_APPLIED_EVENT; importing the value would pull clerk and feeds into this store.
-const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied';
 const MAX_ACTIVE = MAX_ACTIVE_WEBCAMS;
 
 let _cachedList: PinnedWebcam[] | null = null;

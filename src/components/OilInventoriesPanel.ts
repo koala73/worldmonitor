@@ -187,7 +187,6 @@ export class OilInventoriesPanel extends Panel {
       title: t('panels.oilInventories'),
       showCount: false,
       infoTooltip: t('components.oilInventories.infoTooltip'),
-      defaultRowSpan: 2,
     });
   }
 

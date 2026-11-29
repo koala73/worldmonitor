@@ -33,7 +33,8 @@ import {
   getContentAttributionForAnalytics,
   withContentAttribution,
 } from '../../shared/content-attribution';
-import { MISSION_PRESET_IDS } from '../../shared/mission-domain';
+import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
+import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
 import {
   isCheckoutSurface,
@@ -1589,28 +1590,11 @@ export function trackEvent(_name: string, _props?: Record<string, unknown>): voi
 // Mission conversion funnel (ONBOARDING_STRATEGY.md, plan 2026-08-30-001)
 // ---------------------------------------------------------------------------
 
-/**
- * Keep 768 in sync with MOBILE_BREAKPOINT_PX in src/utils/index.ts (and the
- * matching media query noted in src/styles/main.css). Duplicated literally
- * rather than imported so the analytics module graph stays free of the utils
- * barrel, which is not safely importable under node for tests.
- */
-const MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = 768;
-
 function analyticsDeviceClass(): 'mobile' | 'desktop' {
   if (typeof window === 'undefined') return 'desktop';
-  return window.innerWidth <= MISSION_FUNNEL_MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  return window.innerWidth <= MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
 }
 
-/**
- * Mission-id vocabulary and storage key, duplicated literally from
- * src/services/mission-presets.ts and pinned against it by
- * tests/mission-funnel-events.test.mts. Importing mission-presets here would
- * drag config/panels' side-effectful chain (runtime-config registers window
- * listeners at import) into the analytics module graph — the same reason
- * KNOWN_PRODUCT_IDS is a separate generated module (#5165).
- */
-const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
 const KNOWN_MISSION_IDS = new Set<string>(MISSION_PRESET_IDS);
 
 /** Unknown mission ids collapse to 'unknown' — closed vocabulary, like productId. */

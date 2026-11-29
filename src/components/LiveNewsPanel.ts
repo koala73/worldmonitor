@@ -178,7 +178,7 @@ export class LiveNewsPanel extends Panel {
   };
 
   constructor() {
-    super({ id: 'live-news', title: getPanelDisplayName('live-news'), className: 'panel-wide', closable: true, collapsible: true });
+    super({ id: 'live-news', title: getPanelDisplayName('live-news'), closable: true, collapsible: true });
     this.insertLiveCountBadge(OPTIONAL_LIVE_CHANNELS.filter(hasBuiltinStreams).length);
     this.channels = loadChannelsFromStorage();
     if (this.channels.length === 0) this.channels = getDefaultLiveChannels();

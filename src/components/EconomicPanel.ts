@@ -149,7 +149,6 @@ export class EconomicPanel extends Panel {
     super({
       id: 'economic',
       title: t('panels.economic'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.economic.infoTooltip'),
     });
     this.content.addEventListener('click', (e) => {
