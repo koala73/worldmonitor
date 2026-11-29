@@ -2170,6 +2170,30 @@ export default defineSchema({
     source: v.optional(v.string()),
   }).index("by_normalized_email", ["normalizedEmail"]),
 
+  // Opens and clicks on brief, alert and quiet-hours digest emails, one row
+  // per Resend webhook delivery (svix-id). The workers tag each send with the
+  // user and kind (see emailEngagement.ts); recipient addresses, links, IPs
+  // and user agents are never stored. Opens are inflated by mail privacy
+  // proxies, so read clicks as the signal.
+  emailEngagementEvents: defineTable({
+    webhookEventId: v.string(),
+    userId: v.string(),
+    kind: v.union(v.literal("brief"), v.literal("alert"), v.literal("digest")),
+    eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
+    emailMessageId: v.optional(v.string()),
+    occurredAt: v.number(),
+  })
+    .index("by_webhookEventId", ["webhookEventId"])
+    .index("by_userId", ["userId", "occurredAt"]),
+
+  // Users who turned off open and click recording from the email footer.
+  // Present means off; the webhook stores nothing for them and the workers
+  // stop tagging their sends.
+  emailEngagementOptOuts: defineTable({
+    userId: v.string(),
+    optedOutAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.
   // Rows older than the window are pruned daily and on the next write for

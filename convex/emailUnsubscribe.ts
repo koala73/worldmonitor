@@ -21,6 +21,7 @@
 
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
+import { optOutOfEngagementTracking } from "./emailEngagement";
 
 function isDigestRule(digestMode: string | undefined): boolean {
   return digestMode !== undefined && digestMode !== "realtime";
@@ -29,9 +30,12 @@ function isDigestRule(digestMode: string | undefined): boolean {
 export const applyUnsubscribe = internalMutation({
   args: {
     userId: v.string(),
-    list: v.union(v.literal("brief"), v.literal("alerts"), v.literal("marketing")),
+    list: v.union(v.literal("brief"), v.literal("alerts"), v.literal("marketing"), v.literal("tracking")),
   },
   handler: async (ctx, args): Promise<{ changed: number }> => {
+    if (args.list === "tracking") {
+      return { changed: (await optOutOfEngagementTracking(ctx, args.userId)) ? 1 : 0 };
+    }
     if (args.list === "marketing") {
       const customer = await ctx.db
         .query("customers")
