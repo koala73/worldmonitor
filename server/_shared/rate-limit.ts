@@ -738,7 +738,10 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // country scans TIMELINE_MAX_SCAN=800 rows (4x over-fetch for the
   // post-filter) — roughly 3MB of Convex read budget, which the 600/min
   // availability-first fallback did not bound. 120/min keeps a timeline read
-  // comfortable while capping that worst case.
+  // comfortable while capping that worst case. A `region` read fans out to up
+  // to 22 country reads but counts once here; its cache misses carry their own
+  // per-caller budget (5/min, get-intel-timeline.ts), so regional
+  // reads add at most ~110 country reads/min on top.
   '/api/intelligence/v1/search-intel-history': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-similar-events': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-intel-timeline': { limit: 120, window: '60 s' },

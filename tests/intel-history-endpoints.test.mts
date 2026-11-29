@@ -88,6 +88,11 @@ function stubFetch(routes: Record<string, (call: RecordedCall) => Response>): vo
     calls.push(call);
     const route = routes[url];
     if (!route && url.startsWith('https://fake-upstash.upstash.io/get/')) return jsonResponse({ result: null });
+    // Scoped rate limits (the regional miss budget): allow, with tokens to spare.
+    if (!route && url === 'https://fake-upstash.upstash.io/pipeline') {
+      return jsonResponse((body as unknown as unknown[][] ?? []).map((cmd) => (
+        String(cmd[0]).toUpperCase() === 'EVALSHA' ? { result: [4, 60_000] } : { result: null })));
+    }
     if (!route && url === 'https://fake-upstash.upstash.io/') return jsonResponse({ result: 'OK' });
     if (!route) throw new Error(`unstubbed fetch: ${url}`);
     return route(call);
@@ -311,6 +316,18 @@ describe('regional timeline', () => {
       (err: unknown) => err instanceof Error && (err as { statusCode?: number }).statusCode === 429,
     );
     assert.equal(calls.filter((c) => c.url === CONVEX_TIMELINE_URL).length, 0);
+  });
+
+  it('stays available when the miss budget cannot be checked (self-hosted Redis 6, no Upstash)', async () => {
+    stubFetch({
+      'https://fake-upstash.upstash.io/pipeline': () => new Response('down', { status: 500 }),
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }),
+    });
+    // Its own caller: the limiter's in-process cache remembers the caller the previous test exhausted.
+    const otherCaller = { request: new Request('https://worldmonitor.test/x', { headers: { 'x-real-ip': '198.51.100.7' } }) } as never;
+    const res = await getIntelTimeline(otherCaller, regionReq('southern-africa', { from: 17 }));
+    assert.equal(res.upstreamUnavailable, false);
+    assert.equal(calls.filter((c) => c.url === CONVEX_TIMELINE_URL).length, 5);
   });
 
   it('serves a cached regional snapshot without charging the budget or reading Convex', async () => {

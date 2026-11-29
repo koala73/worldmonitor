@@ -131,10 +131,15 @@ async function getRegionalTimeline(
       key,
       REGION_CACHE_TTL_SECONDS,
       async () => {
-        // Charged only on a miss, before any Convex read. Fails open on a
-        // rate-limit outage, like the route's own policy.
+        // Charged only on a miss, before any Convex read. A limiter that could
+        // not decide does not refuse.
+        // Redis-degraded scoped limits intentionally stay availability-first here:
+        // a self-hosted Redis 6 (no Lua, no EXPIRE NX) or a deployment without
+        // Upstash is degraded on every call, so refusing would switch region
+        // reads off there for good. The route's own 120/min limit, which also
+        // stays availability-first, still caps requests.
         const budget = await checkScopedRateLimit(REGION_MISS_SCOPE, REGION_MISSES_PER_CALLER, REGION_MISS_WINDOW, caller);
-        if (!budget.allowed) throw new RegionBudgetRefusal();
+        if (!budget.allowed && !budget.degraded) throw new RegionBudgetRefusal();
         return readRegion(scope, countries, limit);
       },
       0,

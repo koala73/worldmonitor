@@ -724,6 +724,11 @@ describe('scoped rate-limit degraded call-site policy (#3531)', () => {
       reason: 'the per-caller Cmd+K index-read budget refuses only on a decided limit: a self-hosted Redis 6 is degraded on every scoped call, and refusing there would switch headline history off for good; the route limit still caps requests',
     },
     {
+      path: 'server/worldmonitor/intelligence/v1/get-intel-timeline.ts',
+      expected: /Redis-degraded scoped limits intentionally stay availability-first here[\s\S]*?if\s*\(!budget\.allowed && !budget\.degraded\) throw new RegionBudgetRefusal/,
+      reason: 'the per-caller regional cache-miss budget refuses only on a decided limit: a self-hosted Redis 6 or an Upstash-less deployment is degraded on every scoped call, and refusing there would switch region reads off for good; the route limit still caps requests',
+    },
+    {
       path: 'api/a2a.ts',
       expected: /Redis-degraded scoped limits intentionally stay availability-first/,
       reason: 'A2A concierge serves only anonymous, quota-free, cheap catalog matching — degradation is logged and stays availability-first',

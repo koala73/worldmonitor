@@ -11090,7 +11090,9 @@ components:
                     description: |-
                         True when more history may remain after this bounded page. Continue with
                          next_cursor, including when records is empty. Region reads are a single
-                         page: there next_cursor is always empty, so narrow from/to instead.
+                         page: there next_cursor is always empty, so narrow from/to instead, or
+                         page each country with a cursor when more than limit events share one
+                         occurred_at (inclusive bounds cannot split them).
                 upstreamUnavailable:
                     type: boolean
                     description: |-
