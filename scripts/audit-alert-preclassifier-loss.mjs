@@ -1,0 +1,237 @@
+#!/usr/bin/env node
+/**
+ * Critical stories the breaking wires and tier-1 feeds carried that the
+ * alert pipeline never saw (#11492). Runs under tsx because it uses the
+ * server's classifiers:
+ *
+ *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28
+ *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --store /tmp/reference.json
+ *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --no-llm   # keyword floor only
+ *
+ * Reads the day's reference records (scripts/record-alert-reference-feeds.mjs),
+ * then everything the pipeline saw: story:track:v1 and story:alias:v1 for each
+ * copy, the headline history the digest served, and shadow:score-log:v5.
+ * Prints the reference, seen and lost story counts, each lost critical story
+ * with the gate that dropped it, capture gaps, and per feed the cap that would
+ * have kept the critical stories the per-feed cap lost.
+ *
+ * A lost story's severity is the shared LLM label when the relay classified
+ * any copy, else a fresh classify-event verdict on one copy per lost story,
+ * else the keyword level. The fresh verdict is the only write this command
+ * makes: classifyEvent keys it with buildClassifyCacheKey(title, { callerTitle: true }),
+ * the `classify:sebuf:v6:caller:` namespace, and an anonymous request adds no
+ * routing suffix, so it never reads or writes the shared rows the digest and
+ * the relay alert from. Without LLM keys, or when a call fails, that story
+ * falls back to the keyword level and the count of fallbacks is printed.
+ * See scripts/lib/alert-preclassifier-loss.mjs.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { loadEnvFile } from './_env-file.mjs';
+import { auditLoss, keywordRecall } from './lib/alert-preclassifier-loss.mjs';
+import { REFERENCE_RUNS_KEY, referenceDayKey, titleHash } from './lib/alert-reference-capture.mjs';
+import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
+import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared.ts';
+import { classifyEvent } from '../server/worldmonitor/intelligence/v1/classify-event.ts';
+
+const SCORE_LOG_KEY = 'shadow:score-log:v5';
+const DAY_MS = 24 * 60 * 60 * 1000;
+// The recorder's last copies of the day's items land within one 20-minute tick.
+const SETTLE_MS = 30 * 60 * 1000;
+// The score log and story:track keep 7 days.
+const RETENTION_DAYS = 7;
+const MAX_PIPELINE_COMMANDS = 500;
+const LLM_CONCURRENCY = 4;
+const USAGE = 'usage: audit-alert-preclassifier-loss.mjs --date YYYY-MM-DD [--store <file.json>] [--no-llm]';
+
+function parseArgs(argv) {
+  const args = { llm: true };
+  for (let i = 0; i < argv.length; i++) {
+    const [flag, inline] = argv[i].split(/=(.*)/s);
+    if (flag === '--no-llm' && inline === undefined) args.llm = false;
+    else if (flag === '--date' || flag === '--store') args[flag.slice(2)] = inline ?? argv[++i];
+    else throw new Error(USAGE);
+  }
+  const { date, store = null, llm } = args;
+  const from = Date.parse(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || !Number.isFinite(from) || new Date(from).toISOString().slice(0, 10) !== date) {
+    throw new Error('--date needs a real YYYY-MM-DD day');
+  }
+  if (from < Date.now() - RETENTION_DAYS * DAY_MS) throw new Error(`--date ${date} is older than the score log's ${RETENTION_DAYS}-day retention`);
+  if (from + DAY_MS + SETTLE_MS > Date.now()) throw new Error(`--date ${date} has not finished and settled for ${SETTLE_MS / 60_000} minutes yet`);
+  return { day: date, from, store, llm };
+}
+
+function redisClient() {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) throw new Error('Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN');
+  return async (commands) => {
+    const results = [];
+    for (let i = 0; i < commands.length; i += MAX_PIPELINE_COMMANDS) {
+      const res = await fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-alert-preclassifier-audit/1.0' },
+        body: JSON.stringify(commands.slice(i, i + MAX_PIPELINE_COMMANDS)),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!res.ok) throw new Error(`Redis pipeline: HTTP ${res.status}`);
+      for (const row of await res.json()) {
+        if (row?.error) throw new Error(row.error);
+        results.push(row.result);
+      }
+    }
+    return results;
+  };
+}
+
+const parseJson = (raw) => {
+  if (typeof raw !== 'string') return null;
+  try { return JSON.parse(raw); } catch { return null; }
+};
+
+async function scanKeys(redis, pattern) {
+  const keys = [];
+  let cursor = '0';
+  do {
+    const [[next, batch]] = await redis([['SCAN', cursor, 'MATCH', pattern, 'COUNT', '1000']]);
+    cursor = next;
+    keys.push(...batch);
+  } while (cursor !== '0');
+  return keys;
+}
+
+async function readReference(redis, day, store) {
+  if (store) {
+    if (!existsSync(store)) throw new Error(`--store ${store} does not exist`);
+    const data = JSON.parse(readFileSync(store, 'utf8'));
+    return { records: Object.values(data.records?.[day] ?? {}), runs: data.runs ?? [] };
+  }
+  const [values, runMembers] = await redis([['HVALS', referenceDayKey(day)], ['ZRANGE', REFERENCE_RUNS_KEY, '0', '-1']]);
+  const records = values.map(parseJson).filter(Boolean);
+  return { records, runs: runMembers.map(parseJson).filter(Boolean) };
+}
+
+async function readPipelineTitles(redis, day, from) {
+  const [scoreMembers] = await redis([['ZRANGEBYSCORE', SCORE_LOG_KEY, String(from - DAY_MS), `(${from + 2 * DAY_MS}`]]);
+  const scoreRows = scoreMembers.map(parseJson).filter((r) => r?.title);
+  const scored = scoreRows.map((r) => ({ title: r.title, origin: 'scored' }));
+  const nextDay = new Date(from + DAY_MS).toISOString().slice(0, 10);
+  const buckets = [];
+  for (const d of [day, nextDay]) buckets.push(...await scanKeys(redis, `news:headline-history:v1:*:${d}`));
+  const served = [];
+  for (let i = 0; i < buckets.length; i += 50) {
+    for (const values of await redis(buckets.slice(i, i + 50).map((key) => ['HVALS', key]))) {
+      // buildHeadlineHistoryWrite in _headline-history.ts stores the title as `t`.
+      for (const entry of (values ?? []).map(parseJson)) if (typeof entry?.t === 'string' && entry.t) served.push({ title: entry.t, origin: 'served' });
+    }
+  }
+  if (buckets.length > 0 && served.length === 0) throw new Error(`${buckets.length} headline-history buckets but no readable entry; has buildHeadlineHistoryWrite's value shape changed?`);
+  const dayRows = scoreRows.filter((r) => r.ts >= from && r.ts < from + DAY_MS && (r.eventType === undefined || r.eventType === 'rss_alert'));
+  return { titles: [...served, ...scored], served: served.length, scored: scored.length, buckets: buckets.length, dayRows };
+}
+
+async function readTrackedHashes(redis, records) {
+  const hashes = [...new Set(records.map((r) => titleHash(r.title)))];
+  const results = await redis(hashes.flatMap((h) => [['EXISTS', `story:track:v1:${h}`], ['EXISTS', `story:alias:v1:${h}`]]));
+  return new Set(hashes.filter((_, i) => results[2 * i] === 1 || results[2 * i + 1] === 1));
+}
+
+/** Each headline's shared LLM label (the relay's) and keyword level. */
+async function readLabels(redis, records) {
+  const variantByTitle = new Map();
+  for (const r of records) if (!variantByTitle.has(r.title)) variantByTitle.set(r.title, r.editions?.length === 1 && r.editions[0] === 'tech' ? 'tech' : 'full');
+  const titles = [...variantByTitle.keys()];
+  const keys = await Promise.all(titles.map((title) => buildClassifyCacheKey(title)));
+  const cached = await redis(keys.map((key) => ['GET', key]));
+  return new Map(titles.map((title, i) => {
+    const hit = parseJson(cached[i]);
+    return [title, {
+      cached: typeof hit?.level === 'string' && typeof hit?.category === 'string' ? hit.level : null,
+      keyword: classifyByKeyword(title, variantByTitle.get(title)).level,
+    }];
+  }));
+}
+
+// llm.ts providers: OpenRouter, Ollama, or a generic OpenAI-compatible endpoint.
+const llmConfigured = () => Boolean(process.env.OPENROUTER_API_KEY || process.env.OLLAMA_API_URL || (process.env.LLM_API_URL && process.env.LLM_API_KEY));
+
+/** Fresh classify-event levels for the given titles; a failed call is left out. */
+async function classifyFresh(titles) {
+  const levels = new Map();
+  const queue = [...titles];
+  async function worker() {
+    for (let title = queue.shift(); title !== undefined; title = queue.shift()) {
+      try {
+        const ctx = { request: new Request('https://audit.local/'), pathParams: {}, headers: {} };
+        const { classification } = await classifyEvent(ctx, { title });
+        if (classification?.subcategory) levels.set(title, classification.subcategory);
+      } catch {
+        // Counted as a fallback by the caller.
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: LLM_CONCURRENCY }, worker));
+  return levels;
+}
+
+const iso = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16) : '--:--');
+const minutes = (ms) => `${Math.round(ms / 60_000)} min`;
+
+async function main() {
+  const { day, from, store, llm } = parseArgs(process.argv.slice(2));
+  loadEnvFile(import.meta.url);
+  const redis = redisClient();
+
+  const { records, runs } = await readReference(redis, day, store);
+  const pipelineTitles = await readPipelineTitles(redis, day, from);
+  const trackedHashes = await readTrackedHashes(redis, records);
+  const labels = await readLabels(redis, records);
+  const input = { records, runs, day, pipeline: { trackedHashes, titles: pipelineTitles.titles }, labels: (title) => labels.get(title) };
+  const { lostTitles } = auditLoss(input);
+  const llmReady = llm && llmConfigured();
+  const llmLevels = llmReady ? await classifyFresh(lostTitles) : new Map();
+  const audit = auditLoss({ ...input, llmLevels });
+  const fallbacks = llm ? lostTitles.filter((title) => !llmLevels.has(title)).length : 0;
+
+  const { counts, coverage } = audit;
+  console.log(`${day}: ${records.length} reference copies; pipeline saw ${trackedHashes.size} tracked copy hashes, ${pipelineTitles.served} served headlines (${pipelineTitles.buckets} history buckets), ${pipelineTitles.scored} scored rows`);
+  console.log('\n            reference  seen-exact  seen-fuzzy-only  lost  lost-critical  lost-high');
+  for (const [label, c] of [['all', counts.all], ['en feeds', counts.en], ['other', counts.other]]) {
+    console.log(`  ${label.padEnd(9)} ${String(c.reference).padStart(9)}  ${String(c.seenExact).padStart(10)}  ${String(c.seenFuzzy).padStart(15)}  ${String(c.lost).padStart(4)}  ${String(c.lostCritical).padStart(13)}  ${String(c.lostHigh).padStart(9)}`);
+  }
+  const recall = keywordRecall(pipelineTitles.dayRows, (title) => classifyByKeyword(title, 'full').level);
+  const bySource = Object.entries(audit.lostCriticalBySource).map(([source, n]) => `${source}=${n}`).join(', ') || 'none';
+  console.log(`  Lost critical by verdict source: ${bySource}. Severity is the shared LLM label, else a fresh classify-event verdict, else keyword.`);
+  if (!llm) console.log(`  --no-llm: lost stories without a shared label use the keyword level only.`);
+  else if (!llmReady) console.log(`  WARNING: no LLM provider key set; all ${lostTitles.length} lost stories fell back to the keyword level.`);
+  else console.log(`  Fresh verdicts: ${llmLevels.size} of ${lostTitles.length} lost stories; ${fallbacks} fell back to the keyword level after a failed call.`);
+  console.log(`  The keyword classifier called ${recall.keywordCritical} of the day's ${recall.critical} relay-critical headlines critical; a keyword-only count is a floor.`);
+  console.log('  Non-English matching is weaker: fuzzy stems do not cross languages and their headline history keeps 1-3 days.');
+  console.log(`\nLost stories by gate: ${Object.entries(audit.gates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
+
+  console.log(`\nLost critical stories: ${audit.lostCritical.length}`);
+  for (const s of audit.lostCritical) {
+    console.log(`  ${iso(s.firstSeenAt)}  [${s.lang}]  ${s.title}`);
+    console.log(`    gate=${s.gate} (${s.state})  feeds=${s.feeds.join(', ')}  digest_rank=${s.rank ?? 'unknown'}  class=${s.classSource}${s.classifiedTitle !== s.title ? `  classified="${s.classifiedTitle}"` : ''}`);
+  }
+  if (audit.lostCritical.some((s) => s.gate === 'parse_gate')) {
+    console.log('  parse_gate also covers an item the upstream did not serve the digest; Google News searches return different lists per request.');
+  }
+
+  console.log(`\nCritical stories seen only by a fuzzy match: ${audit.fuzzyCritical.length}`);
+  for (const s of audit.fuzzyCritical) console.log(`  ${s.title}\n    ~ [${s.matched.origin}] ${s.matched.title}  class=${s.classSource}`);
+
+  console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}, Google backoff in ${coverage.googleBackoffRuns} runs`);
+  if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
+  if (coverage.largestGapMs > 60 * 60_000) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);
+  for (const f of coverage.feedFailures.slice(0, 15)) console.log(`  recorder fetch failed: ${f.feed} in ${f.runs} of ${coverage.runs} runs`);
+
+  console.log('\nPer-feed cap that would have kept every critical story the feed cap lost (current 5):');
+  if (audit.capNeed.length === 0) console.log('  none needed');
+  for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap ?? 'unknown'} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
+}
+
+main().catch((err) => {
+  console.error(err?.message || err);
+  process.exit(1);
+});

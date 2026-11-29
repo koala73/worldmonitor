@@ -1,0 +1,220 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
+import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
+
+const DAY = '2026-11-28';
+const at = (hhmm) => Date.parse(`${DAY}T${hhmm}:00Z`);
+const record = (feed, title, state, { rank = null, lang = 'en', seen = '09:00' } = {}) => ({
+  feed, url: `https://${feed}`, lang, editions: ['full'], title, link: `https://${feed}/${title.length}`,
+  publishedAt: at(seen) - 60_000, firstSeenAt: at(seen), lastSeenAt: at(seen), bestRank: 0,
+  digest: { state, rank, observedAt: at(seen) },
+});
+// Every 20 minutes from midnight.
+const fullDay = Array.from({ length: 72 }, (_, i) => ({ ts: at('00:05') + i * 20 * 60_000, feeds: 3, fetched: 3, failed: [], googleBackoff: false }));
+const CRITICAL = /mine|missile|attack/i;
+const labels = (title) => ({ cached: null, keyword: CRITICAL.test(title) ? 'critical' : 'low' });
+const audit = (records, pipeline = {}, runs = fullDay, extra = {}) => auditLoss({
+  records, runs, day: DAY, labels, ...extra,
+  pipeline: { trackedHashes: new Set(), titles: [], ...pipeline },
+});
+
+describe('seen exact, seen fuzzy, lost', () => {
+  const tracked = record('Reuters World', 'Earthquake of magnitude 7.4 strikes off northern Japan - Reuters', 'kept', { rank: 0 });
+  const served = record('BBC World', 'Parliament passes budget after marathon session', 'kept', { rank: 1 });
+  const fuzzy = record('AP News', 'Two tankers hit mines in the Strait of Hormuz', 'beyondCap', { rank: 9 });
+  const lost = record('Reuters World', 'Missile attack on Odesa port kills four, governor says', 'beyondCap', { rank: 12 });
+
+  const result = audit([tracked, served, fuzzy, lost], {
+    trackedHashes: new Set([titleHash('Earthquake of magnitude 7.4 strikes off northern Japan')]),
+    titles: [
+      { title: 'Parliament passes budget after marathon session!', origin: 'served' },
+      { title: 'Tankers hit by mines in Strait of Hormuz, two damaged', origin: 'scored' },
+    ],
+  });
+
+  it('counts each story once', () => {
+    assert.deepEqual(result.counts.all, { reference: 4, seenExact: 2, seenFuzzy: 1, lost: 1, lostCritical: 1, lostHigh: 0 });
+  });
+
+  it('keeps the pipeline title a fuzzy story matched', () => {
+    assert.deepEqual(result.fuzzyCritical, [{
+      title: fuzzy.title,
+      matched: { title: 'Tankers hit by mines in Strait of Hormuz, two damaged', origin: 'scored' },
+      classSource: 'keyword',
+    }]);
+  });
+
+  it('lists the lost critical story with its gate, feed and digest rank', () => {
+    assert.equal(result.lostCritical.length, 1);
+    assert.deepEqual({ ...result.lostCritical[0], publishedAt: undefined }, {
+      title: lost.title, firstSeenAt: at('09:00'), publishedAt: undefined,
+      gate: 'feed_cap', state: 'beyondCap', feeds: ['Reuters World'], rank: 12, classSource: 'keyword', classifiedTitle: lost.title, lang: 'en',
+    });
+  });
+
+  it('an alias hash counts as tracked like a track hash', () => {
+    const r = audit([lost], { trackedHashes: new Set([titleHash(lost.title)]) });
+    assert.equal(r.counts.all.seenExact, 1);
+  });
+});
+
+describe('grouping', () => {
+  it('two wordings of one story from two feeds are one story, and any seen copy makes it seen', () => {
+    const a = record('Reuters World', 'Missile strike hits Kharkiv apartment block, killing five', 'beyondCap', { rank: 8 });
+    const b = record('AP News', 'Missile strike on Kharkiv apartment block kills five people', 'kept', { rank: 2 });
+    assert.deepEqual(audit([a, b]).counts.all, { reference: 1, seenExact: 0, seenFuzzy: 0, lost: 1, lostCritical: 1, lostHigh: 0 });
+    assert.equal(audit([a, b], { trackedHashes: new Set([titleHash(b.title)]) }).counts.all.seenExact, 1);
+  });
+
+  it('the gate comes from the best digest state over the copies', () => {
+    const a = record('Reuters World', 'Missile strike hits Kharkiv apartment block, killing five', 'notParsedSince');
+    const b = record('AP News', 'Missile strike on Kharkiv apartment block kills five people', 'beyondCap', { rank: 6 });
+    const [story] = audit([a, b]).lostCritical;
+    assert.equal(story.gate, 'feed_cap');
+    assert.deepEqual(story.feeds, ['AP News']);
+    assert.equal(story.rank, 6);
+  });
+});
+
+describe('gate mapping', () => {
+  const cases = [
+    ['kept', 'category_cap_no_pool'],
+    ['beyondCap', 'feed_cap'],
+    ['beyondCapInferred', 'feed_cap'],
+    ['notListed', 'parse_gate'],
+    ['fetchFailed', 'feed_fetch_failure'],
+    ['notParsedSince', 'feed_not_refreshed'],
+  ];
+  for (const [state, gate] of cases) {
+    it(`${state} -> ${gate}`, () => {
+      const r = audit([record('Reuters World', 'Mine explodes near Odesa harbour', state, { rank: state === 'kept' ? 3 : null })]);
+      assert.equal(r.lostCritical[0].gate, gate);
+      assert.deepEqual(r.gates, { [gate]: 1 });
+    });
+  }
+});
+
+describe('cap recommendation', () => {
+  it('per feed, the cap that keeps every feed-capped critical story; inferred ones are unranked', () => {
+    const r = audit([
+      record('Reuters World', 'Missile attack on Odesa port kills four', 'beyondCap', { rank: 12 }),
+      record('Reuters World', 'Mine hits cargo ship off Romania coast', 'beyondCap', { rank: 7 }),
+      record('AP News', 'Drone attack sets Saratov refinery ablaze overnight', 'beyondCapInferred'),
+      record('BBC World', 'Missile lands in Polish field near border village', 'notListed'),
+      record('Reuters US', 'Senate passes the farm bill after long delays', 'beyondCap', { rank: 30 }),
+    ]);
+    assert.deepEqual(r.capNeed, [
+      { feed: 'Reuters World', cap: 13, stories: 2, unranked: 0 },
+      { feed: 'AP News', cap: null, stories: 1, unranked: 1 },
+    ]);
+  });
+});
+
+describe('language split', () => {
+  it('counts non-English feeds apart', () => {
+    const r = audit([
+      record('Le Monde', 'Une attaque de missiles frappe Odessa', 'beyondCap', { rank: 9, lang: 'fr' }),
+      record('Reuters World', 'Missile attack on Odesa port kills four', 'beyondCap', { rank: 6 }),
+    ]);
+    assert.equal(r.counts.en.lost, 1);
+    assert.equal(r.counts.other.lost, 1);
+    assert.equal(r.counts.all.lost, 2);
+  });
+});
+
+describe('coverage', () => {
+  it('a full day of runs is complete', () => {
+    const c = audit([]).coverage;
+    assert.equal(c.runs, 72);
+    assert.equal(c.partial, false);
+    assert.ok(c.largestGapMs <= 20 * 60_000);
+  });
+
+  it('flags a late first run, the largest gap, backoffs and per-feed failures', () => {
+    const runs = [
+      { ts: at('06:00'), failed: ['CBC News'], googleBackoff: false },
+      { ts: at('06:20'), failed: ['CBC News', 'Reuters World'], googleBackoff: true },
+      { ts: at('18:20'), failed: [], googleBackoff: false },
+      { ts: at('00:00') - 60_000, failed: ['Ignored'], googleBackoff: true },
+    ];
+    const c = audit([], {}, runs).coverage;
+    assert.equal(c.runs, 3);
+    assert.equal(c.partial, true);
+    assert.equal(c.firstRunAt, at('06:00'));
+    assert.equal(c.largestGapMs, 12 * 60 * 60_000);
+    assert.equal(c.googleBackoffRuns, 1);
+    assert.deepEqual(c.feedFailures, [{ feed: 'CBC News', runs: 2 }, { feed: 'Reuters World', runs: 1 }]);
+  });
+
+  it('a day with no runs is partial, not empty', () => {
+    const c = audit([], {}, []).coverage;
+    assert.equal(c.partial, true);
+    assert.equal(c.largestGapMs, 24 * 60 * 60_000);
+  });
+});
+
+describe('storyVerdict', () => {
+  it('prefers the shared LLM label, then a fresh verdict, then the keyword level', () => {
+    assert.deepEqual(storyVerdict({ cached: 'medium', llm: 'critical', keyword: 'critical' }), { level: 'medium', source: 'llm-cache' });
+    assert.deepEqual(storyVerdict({ cached: null, llm: 'critical', keyword: 'info' }), { level: 'critical', source: 'llm' });
+    assert.deepEqual(storyVerdict({ cached: null, llm: null, keyword: 'high' }), { level: 'high', source: 'keyword' });
+  });
+  it('ignores a skip sentinel or an unknown level', () => {
+    assert.deepEqual(storyVerdict({ cached: '_skip', llm: 'bogus', keyword: 'low' }), { level: 'low', source: 'keyword' });
+  });
+});
+
+describe('fresh verdicts on lost stories', () => {
+  const quiet = record('Reuters World', 'IRGC says two oil tankers catch fire', 'beyondCap', { rank: 9, seen: '10:00' });
+  const wire = record('AP News', 'IRGC says two oil tankers catch fire in Gulf', 'beyondCap', { rank: 11, seen: '10:30' });
+  const blog = record('Gulf Desk', 'Two oil tankers catch fire, IRGC says', 'notListed', { seen: '09:00' });
+
+  it('classifies a story by a wire copy, else the first seen', () => {
+    assert.equal(representativeCopy([blog, quiet, wire]).feed, 'Reuters World');
+    assert.equal(representativeCopy([blog]).feed, 'Gulf Desk');
+  });
+
+  it('names each lost story\'s representative title, and a fresh verdict makes it critical with source llm', () => {
+    const first = audit([blog, quiet, wire]);
+    assert.deepEqual(first.lostTitles, [quiet.title]);
+    assert.equal(first.counts.all.lostCritical, 0);
+    const second = audit([blog, quiet, wire], {}, fullDay, { llmLevels: new Map([[quiet.title, 'critical']]) });
+    assert.equal(second.counts.all.lostCritical, 1);
+    assert.deepEqual(second.lostCriticalBySource, { llm: 1 });
+    assert.equal(second.lostCritical[0].classSource, 'llm');
+    assert.equal(second.lostCritical[0].classifiedTitle, quiet.title);
+  });
+
+  it('a shared label on any copy outranks the fresh verdict', () => {
+    const r = audit([blog, quiet, wire], {}, fullDay, {
+      labels: (title) => ({ cached: title === blog.title ? 'high' : null, keyword: 'info' }),
+      llmLevels: new Map([[quiet.title, 'critical']]),
+    });
+    assert.equal(r.counts.all.lostCritical, 0);
+    assert.equal(r.counts.all.lostHigh, 1);
+  });
+});
+
+describe('lostHigh and keywordRecall', () => {
+  it('counts lost stories whose best verdict is high apart from critical', () => {
+    const r = auditLoss({
+      records: [record('Reuters World', 'Troops mass near the northern border', 'beyondCap', { rank: 7 })],
+      runs: fullDay, day: DAY, pipeline: { trackedHashes: new Set(), titles: [] },
+      labels: () => ({ cached: null, keyword: 'high' }),
+    });
+    assert.equal(r.counts.all.lostHigh, 1);
+    assert.equal(r.counts.all.lostCritical, 0);
+  });
+
+  it('measures keyword recall on the relay\'s critical headlines, once per wording', () => {
+    const rows = [
+      { title: 'Mine hits tanker', severity: 'critical' },
+      { title: 'Mine hits tanker', severity: 'critical' },
+      { title: 'Ship disabled in blockade', severity: 'critical' },
+      { title: 'Budget passes', severity: 'low' },
+    ];
+    assert.deepEqual(keywordRecall(rows, (t) => (t.startsWith('Mine') ? 'critical' : 'info')), { critical: 2, keywordCritical: 1 });
+  });
+});

@@ -4577,4 +4577,6 @@ export const __testing__ = {
   MIN_DESCRIPTION_LEN,
   FUTURE_DATE_TOLERANCE_MS,
   normalizeTitle,
+  ITEMS_PER_FEED,
+  COUNTRY_ITEMS_PER_FEED,
 };
