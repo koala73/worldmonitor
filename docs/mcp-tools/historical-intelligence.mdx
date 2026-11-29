@@ -80,14 +80,17 @@ curl -s https://worldmonitor.app/mcp \
 
 Reverse-chronological read of the stored history for one scope. Pure index read — no embedding and no ranking — so ordering is by `occurredAt` alone and every record's `score` is `0`.
 
-At least one of `domain` or `country` is required. Those are the two indexed scopes on the store; an unscoped read has no index to serve it and is rejected rather than run as a table scan. The rule is enforced inside the tool body, not by the input schema (`required` is empty), so schema-validating clients will not pre-catch it — the server rejects the call with a JSON-RPC `-32602` Invalid params error and `error.data.violations` naming both fields. Supplying both narrows to their intersection.
+At least one of `domain`, `country` or `region` is required. Domain and country are the two indexed scopes on the store; an unscoped read has no index to serve it and is rejected rather than run as a table scan. The rule is enforced inside the tool body, not by the input schema (`required` is empty), so schema-validating clients will not pre-catch it — the server rejects the call with a JSON-RPC `-32602` Invalid params error and `error.data.violations` naming the fields. Supplying `domain` with `country` or `region` narrows to their intersection.
+
+A `region` reads each member country and merges them into one newest-first page. It takes a UN M49 sub-region slug (for example `southern-africa`, `eastern-africa`, `western-africa`, `middle-africa` or its alias `central-africa`, `northern-africa`, `south-america`, `western-asia`) or one of the macro regions `mena`, `north-america` and `south-asia`. Regions with more than 25 countries (`africa`, `europe`, `latam`, ...) are rejected, and the error suggests sub-regions to use instead. A region read is a single page: `nextCursor` is always empty, it cannot be combined with `country` or `cursor`, and `partial: true` means narrowing `from`/`to` will show more. If only some member countries fail, `records` holds the ones that answered and `upstreamUnavailable` is `true`. Regional results are cached for 10 minutes; each caller can trigger at most 5 uncached regional reads per minute before getting HTTP 429.
 
 **Parameters:**
 
 | Name | Type | Required | Description |
 |------|------|---------:|-------------|
-| `domain` | string | one of the two | One of the [domains](#domains) above. Required unless `country` is set |
-| `country` | string | one of the two | ISO 3166-1 alpha-2, uppercase, e.g. "UA". Required unless `domain` is set |
+| `domain` | string | one of the three | One of the [domains](#domains) above. Required unless `country` or `region` is set |
+| `country` | string | one of the three | ISO 3166-1 alpha-2, uppercase, e.g. "UA". Required unless `domain` or `region` is set |
+| `region` | string | one of the three | Region slug, e.g. "southern-africa" or "mena" (at most 25 countries). Not combinable with `country` or `cursor` |
 | `from` | number | no | Earliest `occurredAt`, Unix epoch milliseconds, inclusive. Omit for no lower bound |
 | `to` | number | no | Latest `occurredAt`, Unix epoch milliseconds, inclusive. Omit for no upper bound |
 | `limit` | integer | no | Maximum events. Returns 40 when omitted and caps at 40 — the schema declares `maximum: 40`, and larger values are clamped |

@@ -43,7 +43,7 @@ import { validationFailure } from './helpers/validation-failure.mts';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
-const ctx = {} as never;
+const ctx = { request: new Request('https://worldmonitor.test/api/intelligence/v1/get-intel-timeline') } as never;
 
 const CONVEX_SEARCH_URL = 'https://fake-convex.convex.site/api/internal-intel-search';
 const CONVEX_TIMELINE_URL = 'https://fake-convex.convex.site/api/internal-intel-timeline';
@@ -230,12 +230,15 @@ describe('regional timeline', () => {
       },
     });
 
-    const res = await getIntelTimeline(ctx, regionReq('Southern-Africa'));
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa'));
 
     const queried = calls.filter((c) => c.url === CONVEX_TIMELINE_URL).map((c) => c.body?.country).sort();
     assert.deepEqual(queried, ['BW', 'LS', 'NA', 'SZ', 'ZA']);
     assert.deepEqual(res.records.map((r) => r.country), ['ZA', 'NA', 'BW']);
     assert.equal(res.upstreamUnavailable, false);
+    // One snapshot: per-country success-cache entries (of differing ages) are never read.
+    assert.equal(calls.filter((c) => /timeline-page/.test(decodeURIComponent(c.url))).length, 0);
+    assert.ok(calls.some((c) => /timeline-region/.test(decodeURIComponent(c.url))), 'regional snapshot key consulted');
     assert.equal(res.nextCursor, '');
   });
 
@@ -296,10 +299,47 @@ describe('regional timeline', () => {
     assert.equal(res.upstreamUnavailable, true);
   });
 
+  it('refuses a regional cache miss once the caller miss budget is spent, before reading Convex', async () => {
+    stubFetch({
+      // Upstash rate-limit script reply: no tokens left in this window.
+      'https://fake-upstash.upstash.io/pipeline': (call) => jsonResponse(
+        (call.body as unknown as unknown[][]).map((cmd) => (String(cmd[0]).toUpperCase() === 'EVALSHA' ? { result: [-1, 60_000] } : { result: null })),
+      ),
+    });
+    await assert.rejects(
+      getIntelTimeline(ctx, regionReq('southern-africa', { from: 15 })),
+      (err: unknown) => err instanceof Error && (err as { statusCode?: number }).statusCode === 429,
+    );
+    assert.equal(calls.filter((c) => c.url === CONVEX_TIMELINE_URL).length, 0);
+  });
+
+  it('serves a cached regional snapshot without charging the budget or reading Convex', async () => {
+    const snapshot = {
+      records: [{ ...convexRecord, id: 'cached', country: 'ZA', score: 0 }],
+      partial: false, upstreamUnavailable: false, nextCursor: '',
+    };
+    stubFetch({});
+    const stubbed = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith('https://fake-upstash.upstash.io/get/intel-history%3Aread%3Av1%3Atimeline-region')
+        || url.startsWith('https://fake-upstash.upstash.io/get/intel-history:read:v1:timeline-region')) {
+        calls.push({ url, method: 'GET', headers: {}, body: null });
+        return jsonResponse({ result: JSON.stringify(snapshot) });
+      }
+      return stubbed(input, init);
+    }) as typeof globalThis.fetch;
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 16 }));
+    assert.deepEqual(res.records.map((r) => r.id), ['cached']);
+    assert.ok(calls.some((c) => c.url.includes('timeline-region')), 'read the regional snapshot key');
+    assert.equal(calls.filter((c) => c.url.endsWith('/pipeline') || c.url === CONVEX_TIMELINE_URL).length, 0);
+  });
+
   it('rejects unknown, oversized, and conflicting region requests before contacting Convex', async () => {
     stubFetch({});
     await assert.rejects(getIntelTimeline(ctx, regionReq('atlantis')), validationFailure('region', /unknown region/i));
-    await assert.rejects(getIntelTimeline(ctx, regionReq('africa')), validationFailure('region', /sub-region/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('africa')), validationFailure('region', /sub-region such as eastern-africa/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('latam')), validationFailure('region', /south-america/));
     await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { country: 'ZA' })), validationFailure('region'));
     await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { cursor: 'abc' })), validationFailure('cursor'));
     assert.equal(calls.length, 0);

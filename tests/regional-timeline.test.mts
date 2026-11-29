@@ -5,10 +5,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  MACRO_REGION_IDS,
   MAX_REGION_COUNTRIES,
+  REGION_ALIASES,
   mergeRegionalTimeline,
+  resolveRegion,
   resolveRegionCountries,
+  suggestSubRegions,
 } from '../server/_shared/regional-timeline';
+import { UN_M49_REGION_IDS } from '../server/_shared/un-m49-regions';
+import { validateGeneratedRequest } from '../server/request-validator';
 
 function rec(id: string, country: string, occurredAt: number) {
   return {
@@ -75,5 +81,47 @@ describe('mergeRegionalTimeline', () => {
       { country: 'NA', records: [rec('c', 'NA', 2)] },
     ], members, 2);
     assert.deepEqual(merged.map((r) => r.id), ['a', 'c']);
+  });
+});
+
+describe('oversized regions', () => {
+  it('only the macro ids within the cap are readable; the rest get sub-region suggestions', () => {
+    const readable = [...MACRO_REGION_IDS].filter((id) => resolveRegionCountries(id)!.length <= MAX_REGION_COUNTRIES).sort();
+    assert.deepEqual(readable, ['mena', 'north-america', 'south-asia']);
+    for (const id of MACRO_REGION_IDS) {
+      const members = resolveRegionCountries(id)!;
+      if (members.length <= MAX_REGION_COUNTRIES) continue;
+      const hints = suggestSubRegions(members);
+      assert.ok(hints.length > 0, `${id} suggests at least one readable sub-region`);
+      for (const hint of hints) assert.ok(resolveRegionCountries(hint)!.length <= MAX_REGION_COUNTRIES, `${id} -> ${hint} is readable`);
+    }
+  });
+
+  it('suggests sub-regions from the same part of the world', () => {
+    assert.ok(suggestSubRegions(resolveRegionCountries('latam')!).includes('south-america'));
+    assert.ok(suggestSubRegions(resolveRegionCountries('africa')!).includes('western-africa'));
+    assert.ok(!suggestSubRegions(resolveRegionCountries('europe')!).some((id) => id.includes('africa')));
+  });
+
+  it('resolves aliases to one canonical id for the cache key', () => {
+    assert.equal(resolveRegion('central-africa')!.id, 'middle-africa');
+    assert.equal(resolveRegion('middle-africa')!.id, 'middle-africa');
+  });
+});
+
+describe('region slugs vs the gateway request contract', () => {
+  const accepts = (region: string) => validateGeneratedRequest('getIntelTimeline', { region }) === undefined;
+
+  it('every accepted slug passes the proto pattern and length cap', () => {
+    for (const id of [...UN_M49_REGION_IDS, ...MACRO_REGION_IDS, ...Object.keys(REGION_ALIASES)]) {
+      assert.ok(accepts(id), `${id} must reach the handler`);
+    }
+  });
+
+  it('rejects uppercase, padded, and over-long slugs before the handler runs', () => {
+    assert.ok(!accepts('Southern-Africa'));
+    assert.ok(!accepts(' southern-africa '));
+    assert.ok(!accepts(`${'a'.repeat(41)}`));
+    assert.ok(accepts(''));
   });
 });
