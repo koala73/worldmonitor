@@ -104,7 +104,7 @@ export class SupplyChainPanel extends Panel {
   private scenarioPollController: AbortController | null = null;
 
   constructor() {
-    super({ id: 'supply-chain', title: t('panels.supplyChain'), defaultRowSpan: 2, infoTooltip: t('components.supplyChain.infoTooltip') });
+    super({ id: 'supply-chain', title: t('panels.supplyChain'), infoTooltip: t('components.supplyChain.infoTooltip') });
     bindActivationKeys(this.content, '.trade-restriction-header');
     // `input` commits every keystroke; `change` additionally invalidates the run.
     // A number input fires `change` only on blur/Enter, so without the `input` half a

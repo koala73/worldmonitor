@@ -108,7 +108,6 @@ export class EnergyDisruptionsPanel extends Panel {
     super({
       id: 'energy-disruptions',
       title: 'Energy Disruptions Log',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated log of disruption events affecting oil & gas pipelines and ' +
         'storage facilities — sabotage, sanctions, maintenance, mechanical, ' +

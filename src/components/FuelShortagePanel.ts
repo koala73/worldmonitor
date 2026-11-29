@@ -182,7 +182,6 @@ export class FuelShortagePanel extends Panel {
     super({
       id: 'fuel-shortages',
       title: 'Global Fuel Shortage Registry',
-      defaultRowSpan: 2,
       infoTooltip:
         'Global fuel-shortage alert registry (petrol, diesel, jet, heating oil). Severity ' +
         '(confirmed / watch) is a classifier output, not a client derivation. Every row ' +

@@ -10077,6 +10077,9 @@
           "path": "server/worldmonitor/market/v1/stock-news-search.ts"
         },
         {
+          "path": "shared/country-coverage-rules.ts"
+        },
+        {
           "path": "shared/news-catalog.json"
         }
       ],

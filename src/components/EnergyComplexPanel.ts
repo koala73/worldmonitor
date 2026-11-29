@@ -27,7 +27,6 @@ export class EnergyComplexPanel extends Panel {
     super({
       id: 'energy-complex',
       title: t('panels.energyComplex'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.energyComplex.infoTooltip'),
     });
   }

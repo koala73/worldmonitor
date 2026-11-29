@@ -12,7 +12,6 @@ export class SanctionsPressurePanel extends Panel {
       title: t('components.sanctionsPressure.title'),
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: t('components.sanctionsPressure.infoTooltip'),
     });
     this.showLoading(t('components.sanctionsPressure.loading'));

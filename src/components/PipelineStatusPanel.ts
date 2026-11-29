@@ -197,7 +197,6 @@ export class PipelineStatusPanel extends Panel {
     super({
       id: 'pipeline-status',
       title: 'Oil & Gas Pipeline Status',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated registry of critical oil and gas pipelines. Public badge is derived from ' +
         'evidence (operator statements, sanction refs, commercial state, physical signals) — ' +

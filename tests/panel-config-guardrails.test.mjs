@@ -689,61 +689,50 @@ describe('panel-config guardrails', () => {
     );
   });
 
-  it('reserves deferred shells for natural wide/tall panel footprints', () => {
+  it('keeps natural wide/tall panel footprints owned by PANEL_NATURAL_FOOTPRINTS without drift', () => {
     const mismatches = [];
     const naturalFootprints = naturalDeferredPanelFootprints();
     const registryEntries = deferredPanelFootprintRegistryEntries();
+    const registeredPanelIds = allRegistryPanelIds();
 
     for (const [panelId, footprint] of naturalFootprints) {
       if (footprint.unverifiableRowSpan) {
         mismatches.push(
           panelId + ' (' + footprint.file + ') has a non-literal defaultRowSpan "' +
-            footprint.unverifiableRowSpan + '" this guard cannot verify; inline a literal 2-4 ' +
-            'or extend naturalDeferredPanelFootprints to resolve it',
+            footprint.unverifiableRowSpan + '" this guard cannot verify; declare it in PANEL_NATURAL_FOOTPRINTS',
         );
         continue;
       }
       if (footprint.unverifiableClassName) {
         mismatches.push(
           panelId + ' (' + footprint.file + ') has a non-literal className "' +
-            footprint.unverifiableClassName + '" this guard cannot verify for panel-wide; ' +
-            'inline a static className or extend naturalDeferredPanelFootprints to resolve it',
+            footprint.unverifiableClassName + '" this guard cannot verify for panel-wide; declare it in PANEL_NATURAL_FOOTPRINTS',
         );
         continue;
       }
       const entry = registryEntries.get(panelId);
       if (!entry) {
-        mismatches.push(panelId + ' (' + footprint.file + ') missing registry entry');
+        mismatches.push(panelId + ' (' + footprint.file + ') declares a natural footprint outside PANEL_NATURAL_FOOTPRINTS');
         continue;
       }
       if (footprint.rowSpan && !entry.includes('rowSpan: ' + footprint.rowSpan)) {
-        mismatches.push(panelId + ' (' + footprint.file + ') missing rowSpan: ' + footprint.rowSpan);
+        mismatches.push(panelId + ' (' + footprint.file + ') rowSpan: ' + footprint.rowSpan + ' disagrees with PANEL_NATURAL_FOOTPRINTS');
       }
       if (footprint.panelWide && !PANEL_WIDE_CLASS_RE.test(entry)) {
-        mismatches.push(panelId + ' (' + footprint.file + ') missing panel-wide className');
+        mismatches.push(panelId + ' (' + footprint.file + ') panel-wide disagrees with PANEL_NATURAL_FOOTPRINTS');
       }
     }
 
-    for (const [panelId, entry] of registryEntries) {
-      const footprint = naturalFootprints.get(panelId);
-      if (!footprint) {
-        mismatches.push(panelId + ' has stale registry entry with no natural wide/tall constructor footprint');
-        continue;
-      }
-      const registeredRowSpan = entry.match(/rowSpan:\s*([2-4])/);
-      if (registeredRowSpan && registeredRowSpan[1] !== footprint.rowSpan) {
-        mismatches.push(panelId + ' registry rowSpan ' + registeredRowSpan[1] + ' does not match constructor footprint');
-      }
-      const registeredPanelWide = PANEL_WIDE_CLASS_RE.test(entry);
-      if (registeredPanelWide !== footprint.panelWide) {
-        mismatches.push(panelId + ' registry panel-wide className does not match constructor footprint');
+    for (const [panelId] of registryEntries) {
+      if (!registeredPanelIds.has(panelId)) {
+        mismatches.push(panelId + ' in PANEL_NATURAL_FOOTPRINTS is not a registered panel in src/config/panels.ts');
       }
     }
 
     assert.deepStrictEqual(
       mismatches,
       [],
-      'Deferred shell natural footprint registry mismatch:\n' + mismatches.join('\n'),
+      'Panel natural footprint registry mismatch:\n' + mismatches.join('\n'),
     );
   });
 
@@ -751,8 +740,10 @@ describe('panel-config guardrails', () => {
     const dynamicEntries = deferredDynamicPanelFootprintRegistryEntries();
     assert.match(dynamicEntries.get('cw-') ?? '', /rowSpan:\s*2/, 'cw- dynamic shell row span missing');
     assert.match(dynamicEntries.get('mcp-') ?? '', /rowSpan:\s*2/, 'mcp- dynamic shell row span missing');
-    assert.equal(dynamicConstructorRowSpan('CustomWidgetPanel.ts', 'custom-widget-panel'), 2);
-    assert.equal(dynamicConstructorRowSpan('McpDataPanel.ts', 'mcp-data-panel'), 2);
+    const cwRowSpan = dynamicConstructorRowSpan('CustomWidgetPanel.ts', 'custom-widget-panel');
+    const mcpRowSpan = dynamicConstructorRowSpan('McpDataPanel.ts', 'mcp-data-panel');
+    assert.ok(cwRowSpan === undefined || cwRowSpan === 2, 'CustomWidgetPanel rowSpan must inherit or match cw- footprint (2)');
+    assert.ok(mcpRowSpan === undefined || mcpRowSpan === 2, 'McpDataPanel rowSpan must inherit or match mcp- footprint (2)');
   });
 
   it('runs dynamic custom and MCP panels through the mounted-panel hydration path', () => {

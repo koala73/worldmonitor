@@ -1541,6 +1541,10 @@ function walkSourceFiles(rootDir) {
     }
   };
   for (const root of SOURCE_ROOTS) visit(root);
+  // Shared modules outside SOURCE_ROOTS that construct outbound URLs.
+  for (const path of ['shared/country-coverage-rules.ts']) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
   // The feed catalog is data under shared/, outside the code roots.
   for (const path of FEED_DECLARATION_FILES) {
     if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);

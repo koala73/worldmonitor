@@ -159,7 +159,6 @@ export class GlobalProcurementPanel extends Panel {
     super({
       id: 'global-procurement',
       title: 'Global Procurement',
-      defaultRowSpan: 2,
       showCount: true,
       premium: 'locked',
       infoTooltip: 'Search active official procurement opportunities. Results are seed-backed and source health is reported explicitly.',
