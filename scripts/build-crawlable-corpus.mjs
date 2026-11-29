@@ -5548,7 +5548,7 @@ ${figures}
         <li>The code: <a href="https://github.com/koala73/worldmonitor">open source under AGPL-3.0</a>, to run on your own server with your own AI keys.</li>
       </ul>
       <h2>What it is not for</h2>
-      <p>OSINT also means investigating a person, an account or a website. World Monitor does not do that: ${FREE_OSINT_NOT_FOR.charAt(0).toLowerCase()}${FREE_OSINT_NOT_FOR.slice(1, -1)}, and it does not search social media accounts or leaked data. Use a tool built for investigations for that work. World Monitor answers a different question: what is happening in the world now, and where.</p>
+      <p>OSINT also means investigating a person, an account or a website. World Monitor does not do that. ${FREE_OSINT_NOT_FOR} It does not search social media accounts or leaked data either. Use a tool built for investigations for that work. World Monitor answers a different question: what is happening in the world now, and where.</p>
       <h2>Frequently asked questions</h2>
 ${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
       <h2>Related pages</h2>
