@@ -183,10 +183,12 @@ It is the same incident when the core event matches: the same kind of event, by 
 - updated figures for that incident (casualties, damage, number of missiles or drones)
 - background in the same headline (talks, exercises, an earlier threat, a meeting the day before)
 - the routine response such an incident draws: condemnation, calling it a violation or a provocation, summoning an ambassador, jets scrambled, an investigation, an explainer of what happened
+- when the NEW headline repeats an earlier attack and its death toll, an added claim by one side to have captured a village. Nothing else added this way is covered
 
 It is a new development when any part of the NEW headline reports one of these, even if the rest repeats an earlier headline:
 - a separate event: another attack or strike (also on the same place or by the same side), or events of a later day
 - the incident reaching another country: a strike, missile, drone or attack in, on or crossing into a country that no earlier headline about it named
+- a city or town reported captured, retaken or lost (a village claim is not this)
 - confirmation that something the earlier headline only called possible, likely, suspected or unconfirmed did happen, or a denial or reversal of it
 - a consequential response: a counter-attack or retaliation, a leader's new threat or vow of retaliation (one already reported, or given only as background, is not new), a formal alliance step such as invoking a treaty article, sanctions, an evacuation, a new deployment of forces, a declared emergency
 - an outcome: a deal, an end of talks, a resignation, an arrest, the death of a named person
