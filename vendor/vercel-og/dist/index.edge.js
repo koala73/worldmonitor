@@ -22020,7 +22020,7 @@ var rn = class {
         h2 && (c2 += o);
         let A = y.glyphs.get(T.g);
         if (A && A.path) {
-          let E = c2 + T.dx * w2, _ = m2 + T.dy * w2, R2 = A.getPath(E, _, r, {}), C = u2 ? ah(R2.commands, u2) : [];
+          let E = c2 + T.dx * w2, _ = m2 - T.dy * w2, R2 = A.getPath(E, _, r, {}), C = u2 ? ah(R2.commands, u2) : [];
           C.length && f.push(...C), g2.extend(R2);
         }
         c2 += T.ax * w2, h2 = true;

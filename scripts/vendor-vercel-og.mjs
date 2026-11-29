@@ -48,7 +48,7 @@ try {
   const output = join(root, 'vendor', 'vercel-og');
   mkdirSync(join(output, 'dist'), { recursive: true });
   const manifest = JSON.parse(readFileSync(join(upstream, 'package.json'), 'utf8'));
-  manifest.version = '1.0.3-worldmonitor.2';
+  manifest.version = '1.0.3-worldmonitor.3';
   manifest.private = true;
   delete manifest.scripts;
   delete manifest.devDependencies;
@@ -89,7 +89,13 @@ try {
   const builds = {
     'index.node.js': {
       header: 'import harfbuzzWasm from "./harfbuzz.js";\n',
-      replacements: [['hb().then((instance) => {', 'hb({ wasmBinary: harfbuzzWasm }).then((instance) => {']],
+      replacements: [
+        ['hb().then((instance) => {', 'hb({ wasmBinary: harfbuzzWasm }).then((instance) => {'],
+        // HarfBuzz mark offsets point up and SVG's y axis points down, so the
+        // offset is subtracted. Adding it drew the dots of a final ي inside the
+        // letter (في read as فى) and moved Arabic and Persian vowel marks.
+        ['y = B + b.dy * h2', 'y = B - b.dy * h2'],
+      ],
     },
     'index.edge.js': {
       header: 'import harfbuzzModule from "./harfbuzz.wasm?module";\n',
@@ -101,6 +107,8 @@ try {
         ['hb().then((instance) => {', 'hb({ instantiateWasm(imports, receiveInstance) { WebAssembly.instantiate(harfbuzzModule, imports).then((instance) => receiveInstance(instance, harfbuzzModule), reject); return {}; } }).then((instance) => {'],
         ['var module2 = new WebAssembly.Module(bytes);\n          var instance = new WebAssembly.Instance(module2, { e: { f: func } });',
           'var module2 = harfbuzzTrampolines[Array.from(sig, (type) => type === "p" ? "i" : type).join("")] ?? new WebAssembly.Module(bytes);\n          var instance = new WebAssembly.Instance(module2, { e: { f: func } });'],
+        // The mark offset fix from the Node build.
+        ['_ = m2 + T.dy * w2', '_ = m2 - T.dy * w2'],
       ],
     },
   };

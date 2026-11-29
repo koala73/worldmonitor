@@ -11,7 +11,7 @@ import {
   loadCarouselFonts,
   renderCarouselImageResponse,
 } from '../server/_shared/brief-carousel-render.ts';
-import { rtlWords } from '../server/_shared/brief-carousel-bidi.ts';
+import { rtlTextElement, rtlWords } from '../server/_shared/brief-carousel-bidi.ts';
 import { CAROUSEL_FIXTURES } from './fixtures/brief-carousel-fonts/envelopes.mjs';
 import { installFontStub } from './fixtures/brief-carousel-fonts/stub.mjs';
 
@@ -234,6 +234,46 @@ describe('right-to-left carousel', () => {
 
   it('keeps ZWNJ inside its word so the letters around it shape as one run', () => {
     assert.deepEqual(drawn('می\u{200C}کند'), ['می\u{200C}کند']);
+  });
+
+  it('draws a multi-word Latin run and the punctuation around it as one right-aligned text', () => {
+    // A run wider than the line wraps inside its own box. Split into pieces,
+    // the quotes landed at the wrong ends and the lines sat on the left.
+    const text = 'قال "The Federal Reserve will continue to monitor inflation closely and act as appropriate" يوم الخميس';
+    assert.deepEqual(drawn(text), ['قال', '"The Federal Reserve will continue to monitor inflation closely and act as appropriate"', 'يوم', 'الخميس']);
+    // Mirrored brackets fold in visual order.
+    assert.deepEqual(drawn('بيان (The International Atomic Energy Agency) اليوم'), ['بيان', '(The International Atomic Energy Agency)', 'اليوم']);
+    const runs = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.props?.children === '"The Federal Reserve will continue to monitor inflation closely and act as appropriate"') runs.push(node.props.style);
+      const kids = node.props?.children;
+      (Array.isArray(kids) ? kids : [kids]).forEach(walk);
+    };
+    walk(rtlTextElement(text));
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]?.textAlign, 'right');
+  });
+
+  it('drops bidi control marks, which have no glyph, so they start no font request', async () => {
+    assert.deepEqual(drawn('\u{200F}قال\u{200E} Reuters\u{200F} \u{2067}اليوم\u{2069}\u{061C}'), ['قال', 'Reuters', 'اليوم']);
+    const env = CAROUSEL_FIXTURES.fa;
+    const marked = {
+      ...env,
+      data: {
+        ...env.data,
+        digest: { ...env.data.digest, greeting: `\u{200F}${env.data.digest.greeting}` },
+        stories: [{ ...env.data.stories[0], headline: `\u{200F}${env.data.stories[0].headline}\u{200E}`, source: 'Reuters\u{200F}' }],
+      },
+    };
+    for (const page of PAGES) {
+      for (const text of carouselGlyphText(marked, page)) assert.ok(!/[\u{061C}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u.test(text), `${page}: ${JSON.stringify(text)}`);
+    }
+    const log = installFontStub();
+    for (const page of PAGES) await assertPng(await renderCarouselImageResponse(unique(marked, `rlm-${page}`), page), `fa/${page}`);
+    // Earlier renders may have cached the Arabic subset; no other family is asked for.
+    assert.ok(log.loader.every((family) => family === 'Noto+Sans+Arabic'), JSON.stringify(log.loader));
+    assert.deepEqual(log.vendored, []);
   });
 
   it('hands Satori only single-direction words and lays rows out right to left', () => {
