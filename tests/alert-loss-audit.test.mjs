@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
-  auditLosses, candidateDays, captureWrites, formatLossAudit, mergeObservation, observeTick,
+  DIGEST_KEPT_ROWS, auditLosses, candidateDays, captureWrites, formatLossAudit, mergeObservation, observeTick,
   parseFeedItems, recordChanged, storedFeedCopy, withLabels,
 } from '../scripts/lib/alert-loss-audit.mjs';
 
@@ -221,5 +222,77 @@ describe('daily loss audit', () => {
     const ticks = fullDayTicks().map((t, i) => (i === 40 ? { ...t, storedMissing: t.feeds } : t));
     const result = audit({ items: [], ticks });
     assert.deepEqual([result.coverage.holes, result.coverage.complete], [1, false]);
+  });
+
+  it('marks a day INCOMPLETE when the capture missed its start or never ran', () => {
+    const items = [record('Earthquake drill held in Tokyo', { stage: 'labelled', label: 'low' })];
+    const late = formatLossAudit(audit({ items, ticks: fullDayTicks((ts) => ts < at('02:00')) }));
+    assert.match(late[0], /largest gap 125 min, 0 evidence holes, INCOMPLETE$/);
+    assert.ok(!late.includes('  0 critical stories lost before the classifier'));
+
+    const none = audit({ items: [], ticks: [] });
+    assert.deepEqual([none.coverage.ticks, none.coverage.complete], [0, false]);
+    assert.ok(!formatLossAudit(none).includes('  0 critical stories lost before the classifier'));
+  });
+
+  it('marks a day INCOMPLETE when a tick read no alert pool or served digest', () => {
+    for (const field of ['poolItems', 'servedItems']) {
+      const ticks = fullDayTicks().map((t, i) => (i === 40 ? { ...t, [field]: null } : { ...t, poolItems: 300, servedItems: 300 }));
+      assert.deepEqual([audit({ items: [], ticks }).coverage.holes, audit({ items: [], ticks }).coverage.complete], [1, false], field);
+    }
+  });
+
+  it('marks a day INCOMPLETE when a feed\'s direct read failed or came back empty on most of its ticks', () => {
+    const items = [record('Earthquake drill held in Tokyo', { stage: 'labelled', label: 'low' })];
+    for (const field of ['fetchFailed', 'fetchEmpty']) {
+      const ticks = fullDayTicks().map((t, i) => (i % 3 === 0 ? t : { ...t, [field]: ['Example World'] }));
+      const result = audit({ items, ticks });
+      assert.deepEqual([result.coverage.unreadFeeds, result.coverage.complete], [['Example World'], false], field);
+      assert.ok(!formatLossAudit(result).includes('  0 critical stories lost before the classifier'), field);
+    }
+    const rare = fullDayTicks().map((t, i) => (i % 3 === 0 ? { ...t, fetchFailed: ['Example World'] } : t));
+    assert.deepEqual([audit({ items, ticks: rare }).coverage.unreadFeeds, audit({ items, ticks: rare }).coverage.complete], [[], true]);
+  });
+
+  it('counts an hourly country feed\'s misses against the ticks it was due, not every tick', () => {
+    const ticks = fullDayTicks().map((t) => (new Date(t.ts).getUTCMinutes() < 10 ? { ...t, fetchFailed: ['AP — Japan'] } : t));
+    assert.deepEqual(audit({ items: [], ticks }).coverage.unreadFeeds, ['AP — Japan']);
+  });
+
+  it('names the parse gate from the item\'s own date, not the feed\'s undated count', () => {
+    const undated = audit({ items: [record('Earthquake hits Lima undated', { publishedAt: null, droppedUndated: 0 })] });
+    assert.equal(undated.critical[0].kind, 'undatedDrop');
+    const dated = audit({ items: [record('Earthquake hits Chile dated', { droppedUndated: 2 })] });
+    assert.deepEqual([dated.critical[0].kind, dated.critical[0].gate], ['parseDrop', 'dropped at parse (feed filter)']);
+  });
+
+  it('names the gate for each stage a lost story stopped at', () => {
+    const gates = {
+      served: 'served but never labelled (relay did not classify it)',
+      pooled: 'pool entry never labelled',
+      kept: 'category cap without pool entry',
+    };
+    for (const [stage, gate] of Object.entries(gates)) {
+      assert.equal(audit({ items: [record(`Missile strike ${stage}`, { stage, bestRank: 2 })] }).critical[0].gate, gate);
+    }
+    const kept = formatLossAudit(audit({ items: [record('Missile strike kept', { stage: 'kept', bestRank: 2 })] }));
+    assert.ok(kept.includes('  category cap without pool entry: 1 critical story was kept by the feed but never entered the alert pool'));
+    const parse = formatLossAudit(audit({ items: [record('Earthquake hits Chile dated')] }));
+    assert.ok(parse.includes('  no cap change would keep these: they stopped at dropped at parse (feed filter)'));
+  });
+
+  it('counts a story the relay classified without a verdict apart from the losses', () => {
+    const result = audit({ items: [record('Missile strike hits Odesa port', { stage: 'served', skipped: true })] });
+    assert.deepEqual([result.lost.length, result.classifierSkipped], [0, 1]);
+    assert.ok(formatLossAudit(result).includes("Stories the relay's classifier returned no verdict for (not counted as losses): 1"));
+  });
+});
+
+describe('mirrored digest constants', () => {
+  it('keeps DIGEST_KEPT_ROWS equal to the digest\'s ITEMS_PER_FEED', () => {
+    const source = readFileSync(new URL('../server/worldmonitor/news/v1/list-feed-digest.ts', import.meta.url), 'utf8');
+    const match = source.match(/^const ITEMS_PER_FEED = (\d+);/m);
+    assert.ok(match, 'ITEMS_PER_FEED declaration not found');
+    assert.equal(DIGEST_KEPT_ROWS, Number(match[1]));
   });
 });

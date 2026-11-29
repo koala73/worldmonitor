@@ -22,7 +22,7 @@ const HSET_FIELDS_PER_COMMAND = 300;
 
 // ITEMS_PER_FEED in server/worldmonitor/news/v1/list-feed-digest.ts: past-cap
 // rows rank after the kept ones.
-const DIGEST_KEPT_ROWS = 5;
+export const DIGEST_KEPT_ROWS = 5;
 const WINDOW_PAST_MS = 48 * HOUR_MS;
 const WINDOW_FUTURE_MS = HOUR_MS;
 // A day is trusted only when no stretch of it went unobserved for longer.
@@ -273,16 +273,38 @@ export function captureWrites({ records, tick }) {
   return commands;
 }
 
-/** Whether the ticks observed the whole day: gaps (from and to the day's edges), evidence holes, fetch failures. */
+const countNames = (ticks, field) => {
+  const counts = new Map();
+  for (const tick of ticks) for (const name of tick[field] ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return counts;
+};
+
+/**
+ * Whether the ticks observed the whole day. Three things leave part of it
+ * unobserved: a gap between ticks (from and to the day's edges), a tick whose
+ * pipeline reads came back empty (no stored copy for any feed, no alert pool,
+ * no served digest), and a feed whose direct read failed or parsed nothing on
+ * more than half the ticks it was due, since only that read sees the items the
+ * digest never stored.
+ */
 export function dayCoverage(ticks, from, to) {
   const inDay = ticks.filter((t) => t.ts >= from && t.ts < to).sort((a, b) => a.ts - b.ts);
   const points = [from, ...inDay.map((t) => t.ts), to];
   let largestGapMs = 0;
   for (let i = 1; i < points.length; i++) largestGapMs = Math.max(largestGapMs, points[i] - points[i - 1]);
-  const holes = inDay.filter((t) => t.feeds > 0 && t.storedMissing === t.feeds).length;
-  const fetchFailures = new Map();
-  for (const tick of inDay) for (const name of tick.fetchFailed ?? []) fetchFailures.set(name, (fetchFailures.get(name) ?? 0) + 1);
-  return { ticks: inDay.length, largestGapMs, holes, fetchFailures, complete: largestGapMs <= MAX_TICK_GAP_MS && holes === 0 };
+  const holes = inDay.filter((t) => (t.feeds > 0 && t.storedMissing === t.feeds) || t.poolItems === null || t.servedItems === null).length;
+  const fetchFailures = countNames(inDay, 'fetchFailed');
+  const emptyFetches = countNames(inDay, 'fetchEmpty');
+  const misses = new Map(fetchFailures);
+  for (const [name, count] of emptyFetches) misses.set(name, (misses.get(name) ?? 0) + count);
+  const unreadFeeds = [...misses]
+    .filter(([name, count]) => count * 2 > inDay.filter((t) => isDirectFetchDue(name, t.ts)).length)
+    .map(([name]) => name)
+    .sort();
+  return {
+    ticks: inDay.length, largestGapMs, holes, fetchFailures, emptyFetches, unreadFeeds,
+    complete: largestGapMs <= MAX_TICK_GAP_MS && holes === 0 && unreadFeeds.length === 0,
+  };
 }
 
 /**
@@ -325,7 +347,7 @@ const GATES = [
   ['kept', 'category cap without pool entry', () => 'category cap without pool entry'],
   ['pastCap', 'per-feed cap', (m) => `per-feed cap (best rank ${m.bestRank})`],
   ['fetchFailure', 'feed fetch failure', (m) => `feed fetch failure (digest: ${m.digestFailure ?? 'unknown'})`],
-  ['undatedDrop', 'publish date dropped at parse', (m) => `publish date dropped at parse (feed had ${m.droppedUndated} undated or unparseable items)`],
+  ['undatedDrop', 'publish date dropped at parse', (m) => `publish date dropped at parse (the item has no parseable date; the feed's top rows had ${m.droppedUndated} such items)`],
   ['parseDrop', 'dropped at parse (feed filter)', () => 'dropped at parse (feed filter)'],
 ];
 const GATE_LABELS = new Map(GATES.map(([kind, label]) => [kind, label]));
@@ -334,7 +356,9 @@ const GATE_TEXT = new Map(GATES.map(([kind, , text]) => [kind, text]));
 function gateKind(member) {
   if (member.stage !== 'absent') return member.stage;
   if (!member.digestHealthy) return 'fetchFailure';
-  return member.droppedUndated > 0 ? 'undatedDrop' : 'parseDrop';
+  // The digest drops an undated item at parse wherever it sits in the feed, but
+  // counts droppedUndated only in its top rows, so the item's own date decides.
+  return member.publishedAt === null ? 'undatedDrop' : 'parseDrop';
 }
 
 const rankOrLast = (m) => m.bestRank ?? Infinity;
@@ -354,8 +378,12 @@ export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked
   const reachedClassifier = scoreLogMatcher(scoreLogChecked ? scoreRows.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert') : []);
   const english = items.filter((item) => item.lang === 'en');
   const stories = groupStories(english);
-  const lost = stories
-    .filter((members) => !members.some((m) => m.stage === 'labelled' || reachedClassifier(m)))
+  const unseen = stories.filter((members) => !members.some((m) => m.stage === 'labelled' || reachedClassifier(m)));
+  // A _skip row is written after the relay sent the title to its classifier, so
+  // the story reached it; it is counted apart, not as a loss before it.
+  const isClassifierSkip = (members) => members.some((m) => m.skipped);
+  const lost = unseen
+    .filter((members) => !isClassifierSkip(members))
     .map((members) => {
       const best = furthest(members);
       const kind = gateKind(best);
@@ -373,6 +401,7 @@ export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked
   return {
     from, to, coverage, scoreLogChecked,
     referenceStories: stories.length,
+    classifierSkipped: unseen.filter(isClassifierSkip).length,
     lost,
     critical: lost.filter((s) => s.critical),
     otherLanguageStories: groupStories(items.filter((item) => item.lang !== 'en')).length,
@@ -407,6 +436,7 @@ export function formatLossAudit(audit) {
     `Reference stories: ${audit.referenceStories}`,
     `Stories never tracked (lost before the classifier): ${audit.lost.length}`,
     `  of those critical: ${audit.critical.length} (keyword classifier only; the relay also uses an LLM label)`,
+    `Stories the relay's classifier returned no verdict for (not counted as losses): ${audit.classifierSkipped}`,
     `\nLost critical stories: ${audit.critical.length}`,
   );
   for (const story of audit.critical) {
@@ -417,8 +447,12 @@ export function formatLossAudit(audit) {
   if (byGate.size === 0) lines.push('  none');
   for (const [kind, label] of GATE_LABELS) if (byGate.has(kind)) lines.push(`  ${label}: ${byGate.get(kind).length}`);
   lines.push('\nRecommendation:', ...recommendations(audit).map((line) => `  ${line}`));
-  lines.push(`\nFeeds with direct-fetch failures: ${coverage.fetchFailures.size}`);
-  for (const [name, count] of [...coverage.fetchFailures].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${count} ${count === 1 ? 'tick' : 'ticks'}`);
+  lines.push(`\nFeeds the direct read missed on more than half their ticks (the day is INCOMPLETE while any are listed): ${coverage.unreadFeeds.length}`);
+  for (const name of coverage.unreadFeeds) lines.push(`  ${name}`);
+  for (const [title, counts] of [['direct-fetch failures', coverage.fetchFailures], ['direct reads that parsed 0 items', coverage.emptyFetches]]) {
+    lines.push(`Feeds with ${title}: ${counts.size}`);
+    for (const [name, count] of [...counts].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${count} ${count === 1 ? 'tick' : 'ticks'}`);
+  }
   lines.push(`Other-language reference stories (never alerted, not counted as losses): ${audit.otherLanguageStories}`);
   return lines;
 }

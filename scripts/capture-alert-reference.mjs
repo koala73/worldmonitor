@@ -189,6 +189,9 @@ export async function captureTick({ dryRun = false } = {}) {
     feeds: feeds.length,
     fetched: due.length - failed.length,
     fetchFailed: failed.map((feed) => feed.name),
+    // An empty read counts only when the digest's stored copy has rows: a feed
+    // both readers see empty is quiet, not unread.
+    fetchEmpty: feedInputs.filter((feed) => feed.direct?.length === 0 && feed.stored?.kept.length > 0).map((feed) => feed.name),
     storedOnly: feeds.filter((feed) => !fetched.has(feed.url)).map((feed) => feed.name),
     storedMissing: feedInputs.filter((feed) => !feed.stored).length,
     storedFailing: feedInputs.filter((feed) => feed.stored?.failure).map((feed) => feed.name),
@@ -200,15 +203,14 @@ export async function captureTick({ dryRun = false } = {}) {
     durationMs,
   };
   if (!dryRun) await redis(captureWrites({ records: changed, tick }));
-  return { tick, records, observed, changedCount: changed.length, feedInputs, fetched, due };
+  return { tick, records, observed, changedCount: changed.length, feedInputs, fetched };
 }
 
-function printDryRun({ tick, records, observed, changedCount, feedInputs, fetched, due }) {
-  console.log(JSON.stringify({ ...tick, fetchFailed: tick.fetchFailed.length, storedOnly: tick.storedOnly.length }, null, 0));
+function printDryRun({ tick, records, observed, changedCount, feedInputs, fetched }) {
+  console.log(JSON.stringify({ ...tick, fetchFailed: tick.fetchFailed.length, fetchEmpty: tick.fetchEmpty.length, storedOnly: tick.storedOnly.length }, null, 0));
   console.log(`fetch failures: ${tick.fetchFailed.map((name) => `${name} (${fetched.get(feedInputs.find((f) => f.name === name).url).error})`).join(', ') || 'none'}`);
   console.log(`stored copy failing: ${tick.storedFailing.join(', ') || 'none'}; stored copy missing: ${feedInputs.filter((f) => !f.stored).map((f) => f.name).join(', ') || 'none'}`);
-  const empty = due.filter((feed) => fetched.get(feed.url).ok && fetched.get(feed.url).items.length === 0).map((feed) => feed.name);
-  console.log(`fetched OK but parsed 0 items: ${empty.join(', ') || 'none'}`);
+  console.log(`fetched OK but parsed 0 items: ${tick.fetchEmpty.join(', ') || 'none'}`);
   for (const lang of ['en', 'other']) {
     const rows = records.filter(({ record }) => (record.lang === 'en') === (lang === 'en'));
     const histogram = STAGES.map((stage) => `${stage}=${rows.filter(({ record }) => record.stage === stage).length}`).join(' ');
