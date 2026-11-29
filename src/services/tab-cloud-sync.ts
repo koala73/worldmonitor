@@ -276,6 +276,15 @@ function heldForMerge(stored: StoredHeld, currentPanelSettings: Record<string, P
   return held;
 }
 
+/**
+ * The rows a `listDashboardTabs` answer carries, or null when it carries no
+ * snapshot. The query answers null to a caller whose Convex token has lapsed;
+ * merging that as an empty account would delete every synced tab.
+ */
+export function rowsFromTabQuery(value: unknown): DashboardTabRow[] | null {
+  return Array.isArray(value) ? value as DashboardTabRow[] : null;
+}
+
 async function convexTransport(userId: string): Promise<TabSyncTransport | 'auth-timeout' | null> {
   const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) return null;
@@ -285,7 +294,10 @@ async function convexTransport(userId: string): Promise<TabSyncTransport | 'auth
       const teardown = client.onUpdate(
         api.userPreferences.listDashboardTabs,
         { variant: variant as 'full' },
-        (rows) => onRows(Array.isArray(rows) ? rows : []),
+        (value) => {
+          const rows = rowsFromTabQuery(value);
+          if (rows) onRows(rows);
+        },
         onError,
       );
       return typeof teardown === 'function' ? teardown : () => {};
@@ -887,6 +899,10 @@ async function runPass(s: Session): Promise<void> {
 }
 
 async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
+  // A subscription error disconnects the session while a push awaits its
+  // answer; the conflict retry must not merge against the cleared rows,
+  // which would read every synced tab as deleted elsewhere.
+  if (!isCurrent(s) || !s.rows || !s.transport) return;
   const local = s.host.captureTabs();
   if (!local) return;
   const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
@@ -1005,8 +1021,9 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
 
   let conflicts = 0;
   for (let i = 0; i < result.changes.length; i += MAX_DASHBOARD_TAB_CHANGES_PER_CALL) {
+    if (!s.transport) return;
     const chunk = result.changes.slice(i, i + MAX_DASHBOARD_TAB_CHANGES_PER_CALL);
-    const outcome = await s.transport!.sync({
+    const outcome = await s.transport.sync({
       variant: SITE_VARIANT,
       expectedUserId: s.userId,
       changes: chunk.map((c) => c.change),

@@ -9,10 +9,11 @@ import type { PanelConfig } from '../src/types/index.ts';
 import { resetMissionPresetState } from '../src/services/mission-presets.ts';
 import { SITE_VARIANT } from '../src/config/variant.ts';
 import type { PanelTab, TabsState } from '../src/services/tab-store.ts';
-import type {
-  DashboardTabChange,
-  DashboardTabRow,
-  SyncDashboardTabsResult,
+import {
+  MAX_DASHBOARD_TAB_CHANGES_PER_CALL,
+  type DashboardTabChange,
+  type DashboardTabRow,
+  type SyncDashboardTabsResult,
 } from '../shared/dashboard-tab-sync.ts';
 import { captureTabRecord, hashTabRecord } from '../src/services/tab-sync-merge.ts';
 import {
@@ -23,6 +24,7 @@ import {
   notifyTabsChangedLocally,
   prepareTabSyncSignIn,
   recordTabDeleted,
+  rowsFromTabQuery,
   signOutTabSync,
   startTabSync,
   stopTabSync,
@@ -65,8 +67,11 @@ class FakeServer {
   rows = new Map<string, DashboardTabRow>();
   calls: Array<{ expectedUserId: string; changes: DashboardTabChange[] }> = [];
   listeners = new Set<(rows: DashboardTabRow[]) => void>();
+  errorListeners = new Set<(err: Error) => void>();
   nextResult: SyncDashboardTabsResult | null = null;
   throwOnSync: Error | null = null;
+  /** The next sync call waits for this before it answers. */
+  holdNextSync: Promise<void> | null = null;
   clock = 1;
 
   snapshot(): DashboardTabRow[] {
@@ -77,14 +82,27 @@ class FakeServer {
   }
   transport(userId: string): TabSyncTransport {
     return {
-      subscribe: (_variant, onRows) => {
+      subscribe: (_variant, onRows, onError) => {
         this.listeners.add(onRows);
+        this.errorListeners.add(onError);
         queueMicrotask(() => onRows(this.snapshot()));
-        return () => this.listeners.delete(onRows);
+        return () => {
+          this.listeners.delete(onRows);
+          this.errorListeners.delete(onError);
+        };
       },
       sync: async (args) => {
         this.calls.push({ expectedUserId: args.expectedUserId, changes: structuredClone(args.changes) });
+        if (this.holdNextSync) {
+          const hold = this.holdNextSync;
+          this.holdNextSync = null;
+          await hold;
+        }
         if (this.throwOnSync) throw this.throwOnSync;
+        // Like syncDashboardTabs: a larger batch is refused whole.
+        if (args.changes.length > MAX_DASHBOARD_TAB_CHANGES_PER_CALL) {
+          throw Object.assign(new Error('INVALID_TAB'), { data: { kind: 'INVALID_TAB', field: 'changes' } });
+        }
         if (this.nextResult) {
           const r = this.nextResult;
           this.nextResult = null;
@@ -153,6 +171,19 @@ afterEach(() => {
   mock.timers.reset();
   if (originalLocalStorage) Object.defineProperty(globalThis, 'localStorage', originalLocalStorage);
   else delete (globalThis as { localStorage?: unknown }).localStorage;
+});
+
+describe('rowsFromTabQuery', () => {
+  it('passes rows through and treats a signed-out answer as no snapshot', () => {
+    const rows = [{ tabId: 'tab-a-1', version: 1, deleted: false, record: null, updatedAt: 0 }];
+    assert.equal(rowsFromTabQuery(rows), rows);
+    assert.deepEqual(rowsFromTabQuery([]), [], 'an account with no tabs is a real snapshot');
+    // The query answers null when the Convex token has lapsed: merging that
+    // as an empty account would delete every synced tab.
+    assert.equal(rowsFromTabQuery(null), null);
+    assert.equal(rowsFromTabQuery(undefined), null);
+    assert.equal(rowsFromTabQuery({}), null);
+  });
 });
 
 describe('tab sync driver', () => {
@@ -276,6 +307,106 @@ describe('tab sync driver', () => {
     assert.equal(server.rows.get('tab-a-2')!.record!.name, 'Renamed');
     assert.equal(server.rows.get('tab-a-3')!.deleted, true);
     assert.deepEqual(host.state.tabs.map((t) => [t.id, t.name]), [['tab-a-1', 'Mine'], ['tab-a-2', 'Renamed']]);
+  });
+
+  it('a subscription error while a conflicting push is in flight does not merge against missing rows', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const host = new FakeHost({ activeTabId: 'tab-a-1', tabs: [tab('tab-a-1'), tab('tab-a-2')] });
+    signIn('user_a', host);
+    await settle();
+    const stale = server.snapshot();
+    const row = server.rows.get('tab-a-1')!;
+    server.rows.set('tab-a-1', { ...row, version: 5, record: { ...row.record!, name: 'Theirs' } });
+    host.state.tabs[0]!.name = 'Mine';
+    let release!: () => void;
+    server.holdNextSync = new Promise<void>((resolve) => { release = resolve; });
+    const before = server.calls.length;
+    const appliedBefore = host.applied.length;
+    // A pass on rows from before the other device's edit; its push conflicts.
+    server.listeners.forEach((l) => l(stale));
+    await settle();
+    assert.equal(server.calls.length, before + 1, 'the conflicting push is in flight');
+    // The subscription drops while the push waits for its answer.
+    server.errorListeners.forEach((l) => l(new Error('socket closed')));
+    release();
+    await settle();
+    for (const { state } of host.applied.slice(appliedBefore)) {
+      assert.deepEqual(state.tabs.map((t) => t.id), ['tab-a-1', 'tab-a-2'], 'no pass removes a synced tab');
+    }
+    assert.deepEqual(host.state.tabs.map((t) => t.id), ['tab-a-1', 'tab-a-2']);
+    assert.equal(server.calls.length, before + 1, 'no retry runs without rows');
+    // The reconnect merges against fresh rows and lands the edit.
+    mock.timers.tick(15_000);
+    await settle();
+    assert.equal(server.rows.get('tab-a-1')!.record!.name, 'Mine');
+    assert.equal(server.rows.get('tab-a-2')!.deleted, false);
+    assert.deepEqual(host.state.tabs.map((t) => t.id), ['tab-a-1', 'tab-a-2']);
+  });
+
+  /** 40 synced tabs, then 30 deleted and 31 added: 61 changes, 41 live tabs. */
+  async function sixtyOneChanges(onStopped: (reason: string) => void) {
+    const ids = Array.from({ length: 40 }, (_, i) => `tab-a${i}-zz`);
+    const host = new FakeHost({ activeTabId: ids[0]!, tabs: ids.map((id) => tab(id)) });
+    signIn('user_a', host, onStopped);
+    await settle();
+    assert.equal(server.rows.size, 40);
+    const keep = ids.slice(0, 10);
+    const gone = ids.slice(10);
+    const added = Array.from({ length: 31 }, (_, i) => `tab-b${i}-zz`);
+    host.state.tabs = [...host.state.tabs.filter((t) => keep.includes(t.id)), ...added.map((id) => tab(id))];
+    for (const id of gone) recordTabDeleted(id);
+    return { host, keep, gone, added };
+  }
+
+  it('splits a push of more than 60 changes into calls the server accepts', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const stopped: string[] = [];
+    const { keep, gone, added } = await sixtyOneChanges((r) => stopped.push(r));
+    const before = server.calls.length;
+    notifyTabsChangedLocally();
+    mock.timers.tick(2_000);
+    await settle();
+    assert.deepEqual(server.calls.slice(before).map((c) => c.changes.length), [MAX_DASHBOARD_TAB_CHANGES_PER_CALL, 1]);
+    assert.deepEqual(stopped, []);
+    for (const id of gone) assert.equal(server.rows.get(id)!.deleted, true, id);
+    for (const id of added) assert.equal(server.rows.get(id)!.deleted, false, id);
+    const meta = loadTabSyncMeta()!;
+    for (const id of [...keep, ...added]) assert.ok(meta.base[id], `base for ${id}`);
+    // Everything landed: the next pass has nothing to send.
+    notifyTabsChangedLocally();
+    mock.timers.tick(2_000);
+    await settle();
+    assert.equal(server.calls.length, before + 2);
+  });
+
+  it('keeps the first chunk when the second is rate limited, and sends the rest later', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const stopped: string[] = [];
+    const { keep, added } = await sixtyOneChanges((r) => stopped.push(r));
+    const sent: string[][] = [];
+    __setTabSyncTransportForTests(async (userId) => {
+      const inner = server.transport(userId);
+      return {
+        subscribe: inner.subscribe,
+        sync: async (args) => {
+          sent.push(args.changes.map((c) => c.tabId));
+          return sent.length === 2 ? { ok: false, reason: 'RATE_LIMITED', limit: 30, reset: 0 } : inner.sync(args);
+        },
+      };
+    });
+    // The transport is read on connect: reconnect onto the wrapped one.
+    server.errorListeners.forEach((l) => l(new Error('socket closed')));
+    mock.timers.tick(15_000);
+    await settle();
+    assert.deepEqual(stopped, []);
+    // 60 land, the 61st is limited, and the rows the landed chunk pushed back
+    // start a pass that resends only the limited change.
+    assert.deepEqual(sent.map((ids) => ids.length), [MAX_DASHBOARD_TAB_CHANGES_PER_CALL, 1, 1]);
+    assert.deepEqual(sent[2], sent[1]);
+    assert.equal(sent[0]!.includes(sent[1]![0]!), false);
+    const meta = loadTabSyncMeta()!;
+    for (const id of [...keep, ...added]) assert.ok(meta.base[id], `base for ${id}`);
+    assert.equal([...server.rows.values()].filter((r) => !r.deleted).length, 41);
   });
 
   it('keeps edits after RATE_LIMITED and resends them later', async () => {

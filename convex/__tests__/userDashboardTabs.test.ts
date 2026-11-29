@@ -64,9 +64,11 @@ describe("dashboard tab record validation", () => {
 });
 
 describe("listDashboardTabs / syncDashboardTabs", () => {
-  test("signed-out callers list nothing and cannot write", async () => {
+  test("signed-out callers get null, not an empty account, and cannot write", async () => {
     const { t } = setup();
-    expect(await t.query(api.userPreferences.listDashboardTabs, { variant: "full" })).toEqual([]);
+    // An empty list would read as "this account has no tabs" to a client
+    // whose Convex token lapsed, and its merge would delete every synced tab.
+    expect(await t.query(api.userPreferences.listDashboardTabs, { variant: "full" })).toBeNull();
     await expect(t.mutation(api.userPreferences.syncDashboardTabs, {
       variant: "full", expectedUserId: USER_A.subject, changes: [],
     })).rejects.toThrow(/UNAUTHENTICATED/);

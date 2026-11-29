@@ -353,14 +353,15 @@ function toDashboardTabRow(row: Doc<"userDashboardTabs">): DashboardTabRow {
 
 /**
  * Every stored tab row, live and deleted, for the caller and one variant. A
- * signed-out caller gets an empty list rather than an error, so the client can
- * subscribe on every load.
+ * signed-out caller gets null rather than an error, so the client can
+ * subscribe on every load, and rather than an empty list, which a client whose
+ * token lapsed would merge as "this account has no tabs" and delete them all.
  */
 export const listDashboardTabs = query({
   args: { variant: preferenceVariant },
-  handler: async (ctx, args): Promise<DashboardTabRow[]> => {
+  handler: async (ctx, args): Promise<DashboardTabRow[] | null> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
+    if (!identity) return null;
     const rows = await ctx.db
       .query("userDashboardTabs")
       .withIndex("by_user_variant", (q) => q.eq("userId", identity.subject).eq("variant", args.variant))
