@@ -7,20 +7,30 @@
 // Pure module: no Node or DOM APIs, so middleware.ts can bundle it.
 
 import {
-  CHOKEPOINT_SCORE_BANDS,
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
   chokepointOfficialMetrics,
+  formatScoreNumber,
+  hasObservedValue,
   portwatchLagNote,
-  trafficStatusLabel,
+} from './crawlable-live-tools.mjs';
+
+// The browser refresh restates the answer head, so these live in the
+// import-free browser module; existing importers keep this path.
+export {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
+  chokepointAnswerHead,
+  chokepointAnswerReading,
+  chokepointScoreReading,
+  formatScoreNumber,
+  hasObservedValue,
 } from './crawlable-live-tools.mjs';
 
 export const CHOKEPOINT_LIVE_START = '<!--wm-live:chokepoint-->';
 export const CHOKEPOINT_LIVE_END = '<!--/wm-live:chokepoint-->';
-// Set on the live section of a page whose head states the reading, so the
-// middleware learns the opt-in from the built page instead of bundling the
-// chokepoint content module.
-export const CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE = 'data-chokepoint-answer-head';
 
 export function escapeHtml(value) {
   return String(value ?? '')
@@ -54,24 +64,6 @@ export function liveUpdatedMarkup({ asOf, fallbackLabel, prefix = 'Published pul
   return `<span data-live-updated>${escapeHtml(fallbackLabel)}</span>`;
 }
 
-export const OBSERVED_EVIDENCE = Object.freeze({ coverage: true });
-
-// A dimension carries an imputationClass ONLY when observedWeight === 0 -- see the
-// four-class taxonomy in proto/worldmonitor/resilience/v1/resilience.proto and
-// server/worldmonitor/resilience/v1/_shared.ts. So an empty class is the allow-list
-// for "observed", exactly as buildMicrostateEvidenceProfile already requires.
-// Enumerating the withheld classes instead would fail OPEN on any fifth class
-// (it already omitted 'stable-absence', whose imputed scores run 85-88).
-export function hasObservedValue(value, { coverage, evidenceState = '' } = {}) {
-  const numericValue = typeof value === 'string' ? value.replace(/,/g, '').trim() : value;
-  const numericCoverage = Number(coverage);
-  return numericValue !== ''
-    && numericValue != null
-    && Number.isFinite(Number(numericValue))
-    && Number.isFinite(numericCoverage)
-    && numericCoverage > 0
-    && String(evidenceState || '') === '';
-}
 
 export function formatObservedNumber(value, evidence, formatter, fallback = '—') {
   if (!hasObservedValue(value, evidence)) return fallback;
@@ -79,9 +71,6 @@ export function formatObservedNumber(value, evidence, formatter, fallback = '—
   return formatter(numeric);
 }
 
-export function formatScoreNumber(numeric) {
-  return numeric.toFixed(1).replace(/\.0$/, '');
-}
 
 export function formatScore(value, evidence) {
   return formatObservedNumber(value, evidence, formatScoreNumber);
@@ -282,91 +271,6 @@ export function replaceChokepointLiveSection(html, section) {
   return html.slice(0, start) + section + html.slice(end + CHOKEPOINT_LIVE_END.length);
 }
 
-const ANSWER_DESCRIPTION_MIN = 155;
-const ANSWER_DESCRIPTION_MAX = 160;
-const SCORE_BANDS = new Set(CHOKEPOINT_SCORE_BANDS.map((band) => band.label));
-// Interchangeable wordings, most preferred first, that let the description
-// land in the 155-160 character window every chokepoint page meets whatever
-// the width of the reading (band, share, score, day and name all vary).
-const ANSWER_DESCRIPTION_TAILS = ['', ' See warnings.', ' Plus navigation warnings.', ' How many ships cross today?'];
-
-function answerDescription({ traffic, name, share, day, score, band }) {
-  const scores = [
-    ` World Monitor disruption score: ${score}/100 (${band}).`,
-    ` Disruption score: ${score}/100 (${band}).`,
-    ` Disruption score ${score}/100 (${band}).`,
-    ` World Monitor disruption score: ${score} of 100 (${band}).`,
-    ` Its World Monitor disruption score is ${score}/100 (${band}).`,
-    ` World Monitor score: ${score}/100 (${band}).`,
-    ` World Monitor's score: ${score}/100 (${band}).`,
-  ];
-  for (const scoreClause of scores) {
-    for (const days of ['seven days', '7 days']) {
-      for (const source of ['IMF PortWatch', 'IMF PortWatch data']) {
-        for (const tail of ANSWER_DESCRIPTION_TAILS) {
-          const candidate = `${traffic}: ${name} ships per day were ${share} of normal in the ${days} to ${day} (${source}).${scoreClause}${tail}`;
-          if (candidate.length >= ANSWER_DESCRIPTION_MIN && candidate.length <= ANSWER_DESCRIPTION_MAX) return candidate;
-        }
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * The disruption score and its band, or null when the reading has no observed
- * score or names no known band.
- */
-export function chokepointScoreReading(pulse) {
-  const band = String(pulse?.status ?? '').trim();
-  const numericScore = Number(String(pulse?.disruptionScore ?? '').replace(/,/g, ''));
-  if (!SCORE_BANDS.has(band) || !hasObservedValue(pulse?.disruptionScore, OBSERVED_EVIDENCE)
-    || numericScore < 0 || numericScore > 100) {
-    return null;
-  }
-  return { score: formatScoreNumber(numericScore), band };
-}
-
-/**
- * The reading an answer states: the traffic band, the share of the
- * year-earlier level and its PortWatch day (as displayed), then the score.
- * Null when the reading has no year-earlier share or no score.
- */
-export function chokepointAnswerReading(pulse) {
-  const official = chokepointOfficialMetrics({
-    officialLatestDate: pulse?.officialLatestDate,
-    officialLatestTotal: pulse?.officialLatestTotal,
-    officialAvg7d: pulse?.officialAvg7d,
-    baselineAvgDaily: pulse?.baselineAvgDaily,
-    baselineFrom: pulse?.baselineFrom,
-    baselineTo: pulse?.baselineTo,
-  });
-  const traffic = official.latestDate === null ? null : trafficStatusLabel(official.baselineShare);
-  const scored = chokepointScoreReading(pulse);
-  if (traffic === null || scored === null) return null;
-  return { traffic, share: official.baselineShare, day: official.latestDate, ...scored };
-}
-
-/**
- * Title and meta description that state a chokepoint reading. The corpus
- * build renders them from the weekly pulse and the middleware from the
- * request-time reading, so the head and the answer under the H1 cannot
- * disagree. Null when the reading cannot be stated or no description fits;
- * the page then keeps its static head.
- */
-export function chokepointAnswerHead({ displayName, pulse }) {
-  const reading = chokepointAnswerReading(pulse);
-  if (reading === null) return null;
-  const { traffic, share, day } = reading;
-  const name = String(displayName || '').trim();
-  const titleTraffic = traffic.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-  const description = answerDescription({ ...reading, name });
-  if (description === null) return null;
-  return {
-    title: `${name} (${day.replace(/, \d{4}$/, '')}): ${titleTraffic}, Ships ${share} of Normal`,
-    description,
-  };
-}
 
 const HEAD_META_TAGS = [
   ['name', 'description', 'description'],
