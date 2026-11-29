@@ -133,13 +133,6 @@ const CASES: Cases = {
       { title: 'US stock futures extend losses after economic data - Reuters' },
     ],
   },
-  'Bloomberg Crypto': {
-    drop: [{ title: 'Citi weighs return to Venezuela five years after exit, Bloomberg News reports - Yahoo Finance', page: 'crypto' }],
-    keep: [
-      { title: 'Bitcoin Funds Head for Worst Month as Outflows Near $5 Billion - Bloomberg' },
-      { title: 'OKXICE Makes the Case for Tokenized Stocks During Crypto Winter - Bloomberg' },
-    ],
-  },
   'Bloomberg Commodities': {
     drop: [
       { title: 'Huawei Found Guilty of US Criminal Charges in Landmark Case - Bloomberg', page: 'Commodities' },
@@ -230,7 +223,14 @@ function assertScope(cases: Cases) {
   }
 }
 
-describe('finance and commodity search feeds match only their topic (#11266)', () => assertScope(CASES));
+describe('finance and commodity search feeds match only their topic (#11266)', () => {
+  assertScope(CASES);
+
+  it('Bloomberg Crypto uses Bloomberg’s direct crypto RSS feed instead of a broad search query', () => {
+    const feed = NEWS_CATALOG.feeds.find((f) => f.name === 'Bloomberg Crypto');
+    assert.equal(feed?.url, 'https://www.bloomberg.com/feeds/crypto/news.rss');
+  });
+});
 
 describe('startup and accelerator search feeds match only their topic (#11267)', () => {
   assertScope(STARTUP_CASES);

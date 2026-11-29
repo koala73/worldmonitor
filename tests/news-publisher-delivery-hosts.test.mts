@@ -85,7 +85,7 @@ describe('publisher-link gate: feeds served from a delivery host keep their arti
 describe('every server feed on a delivery host names its publisher domains', () => {
   // Podcast hosts serve many shows and name no publisher; their items are
   // episodes, usually with no article link at all.
-  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm']);
+  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm', 'feeds.simplecast.com']);
   const DELIVERY_HOST = /^(feeds?|rss|newsfeed|moxie)\./;
 
   it('has a curated family domain for each one', () => {

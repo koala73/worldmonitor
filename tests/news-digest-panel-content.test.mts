@@ -130,7 +130,7 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
 
   const cases = [
     {
-      category: 'centralbanks', feed: 'BoE Watch', source: 'StoneX',
+      category: 'centralbanks', feed: 'PBoC Watch', source: 'StoneX',
       offTopic: [
         'S&P 500 Quietly Shrugs Off the Bitcoin and Silver Selloff - StoneX',
         'Nasdaq 100 Forecast: NDX rises after Nvidia earnings calm AI worries - StoneX',
@@ -169,7 +169,7 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
       ],
     },
     {
-      category: 'crypto', feed: 'Bloomberg Crypto', source: 'Yahoo Finance',
+      category: 'crypto', feed: 'Reuters Crypto', source: 'Yahoo Finance',
       offTopic: [
         'Citi weighs return to Venezuela five years after exit, Bloomberg News reports - Yahoo Finance',
         "Trump Says Huang Pardon 'Always an Option,' New York Post Reports - Yahoo Finance UK",
@@ -208,7 +208,12 @@ describe('search-fed category digests: topic relevance (#11266)', () => {
 
   it('leaves direct publisher feeds and search feeds shared with ungated categories alone', () => {
     const title = 'Hackers breach CIA intelligence network - CoinDesk';
-    for (const feed of [feedNamed('crypto', 'CoinDesk'), feedNamed('crypto', 'Coinbase Blog')]) {
+    for (const feed of [
+      feedNamed('crypto', 'CoinDesk'),
+      feedNamed('crypto', 'Bloomberg Crypto'),
+      feedNamed('centralbanks', 'BoE Watch'),
+      feedNamed('crypto', 'Coinbase Blog'),
+    ]) {
       const parsed = parseRssXml(googleNewsXml([{ title, source: 'CoinDesk' }]), feed, 'finance');
       assert.deepEqual(parsed?.items.map(item => item.title), [title], feed.name);
     }

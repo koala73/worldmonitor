@@ -596,6 +596,7 @@ const HOST_ORIGINS = Object.freeze({
   'feeds.nbcnews.com': 'US',
   'feeds.news24.com': 'ZA',
   'feeds.npr.org': 'US',
+  'feeds.simplecast.com': 'US',
   'files.ember-energy.org': 'GB',
   'financialpost.com': 'CA',
   'factchecktools.googleapis.com': 'US',
@@ -636,6 +637,7 @@ const HOST_ORIGINS = Object.freeze({
   'kr-asia.com': 'SG',
   'krebsonsecurity.com': 'US',
   'lavca.org': 'US',
+  'lexfridman.com': 'US',
   'linearstatus.com': 'US',
   // The Lobsters domain is a .rs domain hack; the publisher is operated from
   // Chicago, not Serbia.
@@ -758,6 +760,7 @@ const HOST_ORIGINS = Object.freeze({
   'api.axios.com': 'US',
   'www.barchart.com': 'US',
   'www.bbc.com': 'GB',
+  'www.bis.org': 'CH',
   'www.businessinsider.com': 'US',
   'www.carbonbrief.org': 'GB',
   'www.cbinsights.com': 'US',

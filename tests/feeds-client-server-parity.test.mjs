@@ -156,8 +156,6 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     'EU Startups',
     'Tech in Asia',
     'SemiAnalysis',
-    'EIA Reports',
-    'Northern Miner',
     // Mixed-locale routing: client uses direct rss() for en+de and a Google
     // News query for es; server uses pure direct for en. The classifier
     // treats any-locale-is-GoogleNews as Google News, so it flags this as a
@@ -173,6 +171,8 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['CNN World', 'https://www.cnn.com/sitemap/news.xml'],
     ['Ukrinform', 'https://www.ukrinform.net/rss/block-lastnews'],
     ['Kyiv Independent', 'https://kyivindependent.com/news-archive/rss/'],
+    ['Arabian Business', 'https://www.arabianbusiness.com/news-sitemap.xml'],
+    ['Kitco News', 'https://www.kitco.com/static-sitemaps/news.xml'],
   ]);
 
   it('every NEW shared feed name uses consistent routing (grandfathered drift snapshot)', () => {
