@@ -351,9 +351,11 @@ export function lateEvidence(prev, { inPool, inServed, labelRows }) {
 }
 
 /**
- * A tick's writes as two pipelines. Upstash runs every command in a pipeline
- * even after one fails, so the tick marker goes in its own pipeline, sent once
- * the evidence is written: a tick whose evidence failed never counts as observed.
+ * A tick's writes as three pipelines, sent in order. Upstash runs every
+ * command in a pipeline even after one fails, so each step waits for the one
+ * before it: pending entries are deleted only once their records are written
+ * (a failed write leaves them pending for the next tick), and the tick marker
+ * goes last, so a tick whose evidence failed never counts as observed.
  */
 export function captureWrites({ records, tick, pendingSet = [], pendingDel = [] }) {
   const commands = [];
@@ -366,14 +368,14 @@ export function captureWrites({ records, tick, pendingSet = [], pendingDel = [] 
   for (let i = 0; i < pendingSet.length; i += HSET_FIELDS_PER_COMMAND) {
     commands.push(['HSET', PENDING_KEY, ...pendingSet.slice(i, i + HSET_FIELDS_PER_COMMAND).flatMap(([id, entry]) => [id, JSON.stringify(entry)])]);
   }
-  if (pendingDel.length > 0) commands.push(['HDEL', PENDING_KEY, ...pendingDel]);
   commands.push(['EXPIRE', PENDING_KEY, String(RETENTION_S)]);
+  const cleanup = pendingDel.length > 0 ? [['HDEL', PENDING_KEY, ...pendingDel]] : [];
   const marker = [
     ['ZADD', TICKS_KEY, String(tick.ts), JSON.stringify(tick)],
     ['ZREMRANGEBYSCORE', TICKS_KEY, '-inf', `(${tick.ts - RETENTION_DAYS * DAY_MS}`],
     ['EXPIRE', TICKS_KEY, String(RETENTION_S)],
   ];
-  return { evidence: commands, marker };
+  return { evidence: commands, cleanup, marker };
 }
 
 const countNames = (ticks, field) => {

@@ -262,8 +262,9 @@ export async function captureTick({ dryRun = false } = {}) {
     durationMs,
   };
   if (!dryRun) {
-    const { evidence, marker } = captureWrites({ records: changed, tick, pendingSet, pendingDel });
+    const { evidence, cleanup, marker } = captureWrites({ records: changed, tick, pendingSet, pendingDel });
     await redis(evidence);
+    if (cleanup.length > 0) await redis(cleanup);
     await redis(marker);
   }
   return { tick, records, observed, changedCount: changed.length, feedInputs, fetched };

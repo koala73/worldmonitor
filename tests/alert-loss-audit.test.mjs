@@ -435,8 +435,10 @@ describe('late labels', () => {
   });
 
   it('writes the pending set under the capture prefix', () => {
-    const commands = captureWrites({ records: [], tick: { ts: at('10:00') }, pendingSet: [['x', { day: '2026-11-29' }]], pendingDel: ['y'] }).evidence;
-    assert.deepEqual(commands.filter(([, key]) => key === 'alerts:loss-capture:v1:pending').map(([verb]) => verb), ['HSET', 'HDEL', 'EXPIRE']);
+    const { evidence, cleanup } = captureWrites({ records: [], tick: { ts: at('10:00') }, pendingSet: [['x', { day: '2026-11-29' }]], pendingDel: ['y'] });
+    assert.deepEqual(evidence.filter(([, key]) => key === 'alerts:loss-capture:v1:pending').map(([verb]) => verb), ['HSET', 'EXPIRE']);
+    // Deletions are their own pipeline, sent only after the record writes succeed.
+    assert.deepEqual(cleanup, [['HDEL', 'alerts:loss-capture:v1:pending', 'y']]);
   });
 });
 
