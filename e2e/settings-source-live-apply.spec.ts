@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { attachBrowserLossDiagnostics, pageBrowserLossEvents } from './browser-loss-diagnostics';
 import { acceptTesterKeySession } from './helpers/accept-tester-key-session';
+import { POST_FANOUT_QUIET_MS, settleAfterInitialFanout } from './helpers/initial-fanout-settle';
+import {
+  LOAD_ALL_DATA_END_MARK,
+  LOAD_ALL_DATA_START_MARK,
+  REPEAT_FAN_OUT_DRAIN_TIMEOUT_MS,
+} from './helpers/load-all-data-fan-out';
 import { evidenceScreenshot } from './evidence-screenshot';
 
 /**
@@ -27,19 +33,58 @@ import { evidenceScreenshot } from './evidence-screenshot';
 
 const DIGEST_GLOB = '**/api/news/v1/list-feed-digest*';
 
-/**
- * Long enough for a second news load to arrive if one is coming.
- *
- * Matches SECOND_LOAD_SETTLE_MS in dashboard-news-request-budget.spec.ts: the
- * two production digest requests that spec was written for landed 1.2 s apart,
- * and this is a wide margin over that on a local dev server.
- */
-const SETTLE_MS = 8_000;
-
 /** How many sources to toggle in the storm test. */
 const TOGGLE_COUNT = 3;
 
 type DigestLog = { urls: string[] };
+
+type FanOutCounts = { start: number; end: number };
+type FanOutCountsWindow = Window & { __wmFanOutCounts?: FanOutCounts };
+
+/**
+ * Count every loadAllData() fan-out the page starts and drains.
+ *
+ * data-loader marks each pass with `wm:data:load-all-start` / `-end`, but only
+ * while the LCP debug recorder is on, and that recorder keeps just the last
+ * 120 marks, so counting names in it can go backwards in a long session. This
+ * counts the marks as they are made instead, so the numbers only ever grow.
+ */
+async function installFanOutCounter(page: Page): Promise<void> {
+  await page.addInitScript(({ startMark, endMark }) => {
+    localStorage.setItem('wm_lcp_debug', '1');
+    const counts: FanOutCounts = { start: 0, end: 0 };
+    (window as FanOutCountsWindow).__wmFanOutCounts = counts;
+    const mark = performance.mark.bind(performance);
+    performance.mark = ((name: string, options?: PerformanceMarkOptions) => {
+      if (name === startMark) counts.start += 1;
+      else if (name === endMark) counts.end += 1;
+      return mark(name, options);
+    }) as typeof performance.mark;
+  }, { startMark: LOAD_ALL_DATA_START_MARK, endMark: LOAD_ALL_DATA_END_MARK });
+}
+
+function readFanOutCounts(page: Page): Promise<FanOutCounts> {
+  return page.evaluate(() => ({ ...(window as FanOutCountsWindow).__wmFanOutCounts! }));
+}
+
+/**
+ * Close Settings and return how many fan-outs the close itself started.
+ *
+ * The close button runs close() -> teardownSettings() ->
+ * notifySourceSelectionChanged() -> onSourcesChanged -> loadAllData(), and
+ * loadAllData() makes its start mark before its first await. So any fan-out
+ * the close causes has started by the time click() returns. Counting before and
+ * after inside one evaluate means nothing else can run in between, and no
+ * waiting window is needed to see whether the close asked for a load.
+ */
+function closeSettingsCountingFanOuts(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const counts = (window as FanOutCountsWindow).__wmFanOutCounts!;
+    const before = counts.start;
+    document.querySelector<HTMLElement>('.unified-settings-close')!.click();
+    return counts.start - before;
+  });
+}
 
 /**
  * Serve a healthy two-category digest and count every request for it.
@@ -135,7 +180,7 @@ async function bootSourceSettings(page: Page): Promise<DigestLog> {
 /** A quiet baseline lets the request-budget test attribute later loads to the modal. */
 async function bootUntilNewsSettles(page: Page): Promise<DigestLog> {
   const log = await bootSourceSettings(page);
-  await page.waitForTimeout(SETTLE_MS);
+  await settleAfterInitialFanout(page);
   expect(
     log.urls.length,
     `the news gate must be quiet before Settings is opened, or an extra digest afterwards ` +
@@ -385,15 +430,23 @@ test.describe('settings source live apply (#6380)', () => {
 
   test('closing Settings reloads news once only when sources changed', async ({ page }) => {
     await seedProFullVariant(page);
+    await installFanOutCounter(page);
     const log = await bootUntilNewsSettles(page);
     // #6724: snapshot the count AFTER the boot check passes, so a late boot
     // digest is never charged to the toggle assertion below.
     const baseline = log.urls.length;
+    // The zero-fan-out assertion below means nothing if the counter never
+    // moves, so prove it saw the boot fan-out first.
+    const bootFanOuts = await readFanOutCounts(page);
+    expect(bootFanOuts.start, 'the fan-out counter must have seen the boot loadAllData()').toBeGreaterThan(0);
 
     await openSourcesTab(page);
-    await page.locator('.unified-settings-close').click();
-    await page.waitForTimeout(SETTLE_MS);
-
+    // A delayed load from this close would still be caught: it adds a digest
+    // that the exactly-one assertion at the end of this test counts.
+    expect(
+      await closeSettingsCountingFanOuts(page),
+      'an unchanged source selection has the same news work-list, so closing Settings must not start a load',
+    ).toBe(0);
     expect(
       log.urls.length - baseline,
       `an unchanged source selection has the same news work-list, so closing Settings must ` +
@@ -405,7 +458,7 @@ test.describe('settings source live apply (#6380)', () => {
 
     // Clicking inside the modal must not refetch — the overlay covers the
     // dashboard, so a per-click load is pure request spend the user cannot see.
-    // #6724: a late boot digest that lands after the SETTLE_MS window but
+    // #6724: a late boot digest that lands after the boot settle window but
     // before this assertion was charged to the toggle. Snapshot the count
     // after the boot check passes, then assert the delta across the modal
     // interaction — a straggler that predates the modal cannot inflate it.
@@ -416,15 +469,24 @@ test.describe('settings source live apply (#6380)', () => {
     ).toBe(0);
 
     const secondDigest = page.waitForRequest(DIGEST_GLOB, { timeout: 30_000 });
-    await page.locator('.unified-settings-close').click();
+    expect(
+      await closeSettingsCountingFanOuts(page),
+      `closing Settings after disabling ${TOGGLE_COUNT} sources must start exactly one load`,
+    ).toBe(1);
 
     // No reload between the close click and this request.
     await secondDigest;
 
-    // ...and exactly one, not one per toggle. Wait out the same window the boot
-    // check used, so a delayed storm cannot slip past after the first arrival.
+    // ...and exactly one, not one per toggle. Let every fan-out started so far
+    // drain (a rerun queued inside the drain loop finishes before its end mark),
+    // then give a later trigger the same quiet window the boot check used, so a
+    // delayed storm cannot slip past after the first arrival.
     // #6724: same baseline-delta pattern as the toggle assertion above.
-    await page.waitForTimeout(SETTLE_MS);
+    await page.waitForFunction(() => {
+      const counts = (window as FanOutCountsWindow).__wmFanOutCounts!;
+      return counts.end >= counts.start;
+    }, undefined, { timeout: REPEAT_FAN_OUT_DRAIN_TIMEOUT_MS });
+    await page.waitForTimeout(POST_FANOUT_QUIET_MS);
     expect(
       log.urls.length - baseline,
       `disabling ${disabled.length} sources (${disabled.join(', ')}) must cost exactly one ` +
