@@ -967,7 +967,7 @@ function militaryAirFailure(code, message) {
 function countEntries(record) {
   return Object.entries(record && typeof record === 'object' ? record : {})
     .filter(([type, count]) => type && Number.isInteger(count) && count > 0)
-    .sort(([leftType, left], [rightType, right]) => right - left || leftType.localeCompare(rightType));
+    .sort(([leftType, left], [rightType, right]) => right - left || leftType.localeCompare(rightType, 'en-US'));
 }
 
 // The count is one instant of a figure that moves through the day, so only a
@@ -995,7 +995,7 @@ function militaryAirReading(payload, attemptMs) {
   const theaters = (Array.isArray(data.theaters) ? data.theaters : [])
     .filter((row) => row?.theater_id && row?.theater_name && Number.isInteger(row?.total_aircraft) && row.total_aircraft > 0)
     .map((row) => ({ id: String(row.theater_id), name: String(row.theater_name), total: row.total_aircraft }))
-    .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name));
+    .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name, 'en-US'));
   return {
     capturedAt: new Date(cachedMs).toISOString(),
     coverage: 'global',
