@@ -855,6 +855,16 @@ describe('llms.txt current figures (#11509)', () => {
     assert.match(body, /^- \[Where can I see live military flights\?\]\(https:\/\/www\.worldmonitor\.app\/tools\/live-military-flights\/\): /m);
   });
 
+  it('states the military air count with its UTC time on the figure line and the question link', () => {
+    const fact = answerFact('military-air', { livePulse: {
+      capturedAtMs: Date.parse('2026-12-07T04:41:00Z'),
+      militaryAir: { coverage: 'global', total: 52, capturedAt: '2026-12-07T04:43:00.000Z', byType: {}, theaters: [] },
+    } });
+    const text = withCurrentFigures(llmsTxt(), { facts: [fact], capturedAt: '2026-12-07' });
+    assert.ok(text.includes('\n- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 52 worldwide at 04:43 UTC (adsb.lol (ODbL, https://adsb.lol/) and Wingbits; 2026-12-07)\n'));
+    assert.match(text, /^- \[Where can I see live military flights\?\]\([^)]+\): [^\n]* Now: 52 worldwide at 04:43 UTC \(2026-12-07\)\.$/m);
+  });
+
   it('states a compact value when the full one is too long, and drops a figure neither fits', () => {
     const fact = { id: 'crisis-trackers', path: '/crises/', question: 'q', label: 'Crisis trackers', source: 's', asOf: '2026-12-01' };
     const room = currentFigureLineMax(fact.id) - [...currentFigureLine({ ...fact, value: '' })].length;
