@@ -5388,7 +5388,7 @@ function renderLiveMilitaryFlightsPage({ livePulse, baseUrl, lastmod }) {
   const description = militaryFlightsDescription(reading);
   const lede = fact
     ? `${MILITARY_FLIGHTS_WHERE} ${fact.sentence} ${fact.definition}`
-    : `${MILITARY_FLIGHTS_WHERE} World Monitor withholds its worldwide count this week. The weekly snapshot holds no worldwide reading from the last 14 days, and an older count would not describe the sky now.`;
+    : `${MILITARY_FLIGHTS_WHERE} This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days.`;
   const faqs = militaryFlightsFaqs(fact, lede);
   const dashboardHref = withToolDashboardAttribution(baseUrl, MILITARY_FLIGHTS_DASHBOARD_PATH, 'live-military-flights');
   const instant = reading

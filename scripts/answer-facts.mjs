@@ -97,7 +97,7 @@ function activeWarsSource(activeWars) {
 
 export const MILITARY_AIR_CREDIT = 'adsb.lol (ODbL, https://adsb.lol/) and Wingbits';
 
-export const MILITARY_AIR_DEFINITION = 'It counts aircraft whose transponder address adsb.lol lists as military, and Wingbits tracks World Monitor matches to a military address block or call sign. Aircraft flying with transponders switched off or beyond receiver range are not counted, and the figure is one instant: it rises and falls through the day.';
+export const MILITARY_AIR_DEFINITION = 'It counts aircraft whose transponder address adsb.lol lists as military, plus Wingbits tracks that World Monitor matches to a military address block or call sign. Aircraft flying with transponders switched off or beyond receiver range are not counted, and the figure is one instant: it rises and falls through the day.';
 
 /**
  * The pulse's global military air reading with its instant split out, or null

@@ -1374,7 +1374,7 @@ function assertMilitaryFlightsAnswer(outDir, snapshot) {
   const shownTimes = [...page.matchAll(/<time datetime="([^"]+)"/g)].map((match) => match[1]);
   if (!(reading?.coverage === 'global' && reading.total > 0
     && snapshot.capturedAtMs - Date.parse(reading.capturedAt) <= 14 * 86_400_000)) {
-    assert.match(lede, /World Monitor withholds its worldwide count this week\./);
+    assert.match(lede, /This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days\./);
     assert.doesNotMatch(page, /data-military-count/);
     assert.equal(title, 'Where to See Live Military Flights | World Monitor');
     assert.deepEqual([...new Set(shownTimes)], [lastmod]);
