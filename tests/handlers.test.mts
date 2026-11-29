@@ -456,7 +456,7 @@ describe('buildArticlePrompts', () => {
   it('includes language instruction for non-English', () => {
     const frOpts = { ...baseOpts, lang: 'fr' };
     const result = buildArticlePrompts(headlines, unique, frOpts);
-    assert.ok(result.systemPrompt.includes('FR'));
+    assert.ok(result.systemPrompt.includes('Write the summary in French.'));
   });
 
   // ── bodies (U6) ────────────────────────────────────────────────────────

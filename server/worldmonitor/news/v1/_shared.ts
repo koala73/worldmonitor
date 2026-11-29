@@ -157,8 +157,11 @@ export function buildArticlePrompts(
   const dateContext = `Current date: ${new Date().toISOString().split('T')[0]}.${isTechVariant ? '' : ' Provide geopolitical context appropriate for the current date.'}`;
   // The handler refuses any other lang; the allowlist check here keeps a
   // free-form value out of the system prompt for every other caller too.
+  // Name the language: a bare code is ambiguous to the model ("CS" read as
+  // Serbo-Croatian gave a Czech brief Croatian words, and Latvian once; "UK"
+  // reads as the United Kingdom).
   const langInstruction = opts.lang && opts.lang !== 'en' && SUMMARY_OUTPUT_LANGUAGES.has(opts.lang)
-    ? `\nIMPORTANT: Output the summary in ${opts.lang.toUpperCase()} language.`
+    ? `\nIMPORTANT: Write the summary in ${translateLanguageName(opts.lang)}.`
     : '';
 
   let systemPrompt: string;

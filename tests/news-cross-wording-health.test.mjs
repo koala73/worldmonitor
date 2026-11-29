@@ -6,6 +6,7 @@
 // cycles, and /api/health warns when most of those checks failed.
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 
 import { EmbeddingProviderError, EmbeddingTimeoutError } from '../scripts/lib/brief-embedding.mjs';
 import {
@@ -22,6 +23,7 @@ import {
 import { REWRITE_JUDGE_DIRECT_MODEL } from '../scripts/lib/news-alert-coverage.mjs';
 import { __testing__ } from '../api/health.js';
 
+const llmChain = createRequire(import.meta.url)('../scripts/lib/llm-chain.cjs');
 const NOW = Date.parse('2026-11-23T06:00:00Z');
 const MIN = 60_000;
 
@@ -169,6 +171,18 @@ describe('cross-wording judge falls back to the Anthropic API (#11426)', () => {
     const found = await crossWordingFamilies([candidate], { now: NOW, pipeline: await seeded(), embed, outcomes, log: () => {} });
     assert.equal(found.size, 0);
     assert.deepEqual(outcomes, [{ result: 'failed', error: 'JUDGE_HTTP_402' }]);
+  });
+
+  it('records a judge cut off at its deadline as a timeout (#11480)', async () => {
+    const callLLM = llmChain.callLLM;
+    llmChain.callLLM = async (_sys, _user, { onAttempt }) => { onAttempt({ provider: 'openrouter', ok: false, reason: 'deadline' }); return null; };
+    try {
+      const outcomes = [];
+      await crossWordingFamilies([candidate], { now: NOW, pipeline: await seeded(), embed, outcomes, log: () => {} });
+      assert.deepEqual(outcomes, [{ result: 'failed', error: 'JUDGE_TIMEOUT' }]);
+    } finally {
+      llmChain.callLLM = callLLM;
+    }
   });
 });
 

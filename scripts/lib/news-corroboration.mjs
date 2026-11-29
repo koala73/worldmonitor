@@ -116,7 +116,7 @@ async function defaultJudge(systemPrompt, userPrompt, { deadlineAt } = {}) {
   const status = /^http_(\d+)$/.exec(failures[0] || '')?.[1];
   const err = new Error(`judge returned nothing (${failures.join(', ') || 'no provider'})`);
   if (status) err.status = Number(status);
-  else if (failures[0] === 'timeout') err.name = 'TimeoutError';
+  else if (failures[0] === 'timeout' || failures[0] === 'deadline') err.name = 'TimeoutError';
   throw err;
 }
 

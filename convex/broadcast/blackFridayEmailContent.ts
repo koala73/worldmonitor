@@ -139,6 +139,11 @@ export function pickBlackFridayLocale(tag: string | null | undefined): BlackFrid
   return (BLACK_FRIDAY_LOCALES as readonly string[]).includes(primary) ? (primary as BlackFridayLocale) : "en";
 }
 
+export interface BlackFridayFeature {
+  title: string;
+  body: string;
+}
+
 export interface BlackFridayVersionCopy {
   subject: string;
   preheader: string;
@@ -177,7 +182,25 @@ export interface BlackFridayLocaleCopy {
   steps: readonly [string, string, string];
   /** One sentence on the switch, for the last-day reminder. */
   switchSummary: string;
-  proLine: string;
+  /** Opening of the buyer letters (new-buyer, lapsed), leading into the list. */
+  greeting: string;
+  /** Label above the list of what shipped. */
+  featuresTitle: string;
+  /**
+   * What shipped since most recipients signed up, as `[title, body]`. Every
+   * item is live for all accounts; see FEATURES_BY_VERSION for who gets which.
+   */
+  features: readonly [
+    BlackFridayFeature,
+    BlackFridayFeature,
+    BlackFridayFeature,
+    BlackFridayFeature,
+    BlackFridayFeature,
+    BlackFridayFeature,
+  ];
+  /** Closing line of the buyer letters, above the signature. */
+  replyLetter: string;
+  /** Closing line of the switch emails. */
   reply: string;
   reasonAccount: string;
   reasonWaitlist: string;
@@ -208,19 +231,48 @@ const EN: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "Switching moves your current subscription to Pro Yearly immediately. The charge is prorated: $144 less the unused part of this month. No new subscription is created.",
-  proLine:
-    "Pro includes WM Analyst chat, AI stock analysis and backtesting, alert rules with a scheduled AI digest, and MCP access for Claude and other AI clients.",
+  greeting:
+    "Hi, it's Elie, founder of WorldMonitor. We shipped a lot this year, and most of it never made it into an email.",
+  featuresTitle: "What's new",
+  features: [
+    {
+      title: "Works inside ChatGPT and Claude.",
+      body: "Ask what is happening in the Taiwan Strait and get live data, a map and the country view in the chat.",
+    },
+    {
+      title: "Satellite passes for any place.",
+      body: "Right-click the map to see which imaging satellites pass overhead and when, with recent images and a before/after compare.",
+    },
+    {
+      title: "Alerts that find you.",
+      body: "Chokepoint disruptions, nationwide flight collapses and falling reservoirs, sent to Telegram, Slack, Discord, Teams, email or push. News alerts say how many independent outlets carry the story.",
+    },
+    {
+      title: "A deeper Country Brief.",
+      body: "A 180-day timeline of conflict, military and energy events, and a search for similar past events.",
+    },
+    {
+      title: "Check a claim before you share it.",
+      body: "worldmonitor.app/verify shows who is reporting a story, whether they are independent, and any published fact-check.",
+    },
+    {
+      title: "Search that remembers.",
+      body: "Cmd+K finds headlines that have left the dashboard and the alerts we sent you.",
+    },
+  ],
+  replyLetter: "If something is missing for you, reply and tell me. I read every reply.",
   reply: "Questions? Reply to this email.",
   reasonAccount: "You are receiving this email because you have a WorldMonitor account.",
   reasonWaitlist: "You are receiving this email because you joined the WorldMonitor waitlist.",
   unsubscribe: "Unsubscribe",
   versions: {
     "new-buyer": {
-      subject: "70% off WorldMonitor Pro until December 4",
+      subject: "WorldMonitor has changed since you signed up",
       preheader:
-        "$144 for the first year of Pro Yearly instead of $479.88 paying monthly. Renews at $359.99/year. Cancel anytime.",
-      headline: "70% off Pro",
-      intro: "The first year of Pro Yearly is $144. That is $12 a month, against $39.99 a month paying monthly.",
+        "What's new, and 70% off Pro until December 4: $144 for the first year, then $359.99/year. Cancel anytime.",
+      headline: "What WorldMonitor does now",
+      intro:
+        "Until December 4, the first year of Pro Yearly is $144: $12 a month, against $39.99 paying monthly. That is 70% off.",
       cta: "Get Pro for $144",
     },
     lapsed: {
@@ -282,17 +334,46 @@ const ZH: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "切换会立即将您现有的订阅变为 Pro 年度版。费用按比例计算：$144 减去本月未使用部分的费用。不会新建订阅。",
-  proLine: "Pro 包含 WM Analyst 聊天、AI 股票分析与回测、告警规则与定时 AI 摘要，以及面向 Claude 等 AI 客户端的 MCP 访问。",
+  greeting:
+    "您好，我是 WorldMonitor 创始人 Elie。今年我们推出了很多新功能，但大多数从未在邮件里介绍过。",
+  featuresTitle: "新功能",
+  features: [
+    {
+      title: "可在 ChatGPT 和 Claude 中使用。",
+      body: "问一句“台湾海峡现在发生了什么”，就能在对话中看到实时数据、地图和国家视图。",
+    },
+    {
+      title: "任意地点的卫星过境信息。",
+      body: "在地图上右键单击，即可查看哪些成像卫星会从上空经过、何时经过，并可查看近期图像和前后对比。",
+    },
+    {
+      title: "主动找到您的告警。",
+      body: "咽喉要道中断、全国性航班骤减和水库水位下降，可发送至 Telegram、Slack、Discord、Teams、电子邮件或推送通知。新闻告警会注明有多少家独立媒体报道了该事件。",
+    },
+    {
+      title: "更深入的国家简报。",
+      body: "涵盖冲突、军事和能源事件的 180 天时间线，以及相似历史事件搜索。",
+    },
+    {
+      title: "分享之前先核实。",
+      body: "worldmonitor.app/verify 会显示哪些媒体在报道某条新闻、它们是否相互独立，以及已发布的事实核查结果。",
+    },
+    {
+      title: "会记忆的搜索。",
+      body: "Cmd+K 可以找到已从仪表板上消失的新闻标题，以及我们发给您的告警。",
+    },
+  ],
+  replyLetter: "如果您觉得还缺少什么，请直接回复告诉我。每封回复我都会看。",
   reply: "有疑问？直接回复此邮件即可。",
   reasonAccount: "您收到此邮件，是因为您拥有 WorldMonitor 账户。",
   reasonWaitlist: "您收到此邮件，是因为您加入了 WorldMonitor 候补名单。",
   unsubscribe: "退订",
   versions: {
     "new-buyer": {
-      subject: "WorldMonitor Pro 立省 70%，优惠截至 12 月 4 日",
-      preheader: "Pro 年度版首年 $144，而非按月支付的 $479.88。之后按 $359.99/年续费，可随时取消。",
-      headline: "Pro 立省 70%",
-      intro: "Pro 年度版首年只需 $144，相当于每月 $12；按月支付则是每月 $39.99。",
+      subject: "自您注册以来，WorldMonitor 有了很大变化",
+      preheader: "新功能一览，以及 12 月 4 日前 Pro 立省 70%：首年 $144，之后按 $359.99/年续费，可随时取消。",
+      headline: "WorldMonitor 现在能做什么",
+      intro: "12 月 4 日前，Pro 年度版首年只需 $144，相当于每月 $12；按月支付则是每月 $39.99。立省 70%。",
       cta: "以 $144 订阅 Pro",
     },
     lapsed: {
@@ -351,20 +432,48 @@ const FR: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "Le changement fait passer immédiatement votre abonnement actuel à Pro Annuel. Le montant est calculé au prorata\u00a0: $144 moins la part non utilisée du mois en cours. Aucun nouvel abonnement n'est créé.",
-  proLine:
-    "Pro comprend le chat WM Analyst, l'analyse boursière et le backtesting par IA, les règles d'alerte avec un résumé IA planifié et l'accès MCP pour Claude et d'autres clients IA.",
+  greeting:
+    "Bonjour, c'est Elie, fondateur de WorldMonitor. Nous avons lancé beaucoup de choses cette année, et la plupart n'ont jamais fait l'objet d'un e-mail.",
+  featuresTitle: "Nouveautés",
+  features: [
+    {
+      title: "Fonctionne dans ChatGPT et Claude.",
+      body: "Demandez ce qui se passe dans le détroit de Taïwan et obtenez des données en direct, une carte et la vue pays dans la conversation.",
+    },
+    {
+      title: "Les passages de satellites pour n'importe quel lieu.",
+      body: "Faites un clic droit sur la carte pour voir quels satellites d'imagerie passent au-dessus et quand, avec des images récentes et une comparaison avant/après.",
+    },
+    {
+      title: "Des alertes qui viennent à vous.",
+      body: "Perturbations des détroits stratégiques, effondrement du trafic aérien d'un pays et baisse des réservoirs, envoyés sur Telegram, Slack, Discord, Teams, par e-mail ou en notification push. Les alertes d'actualité indiquent combien de médias indépendants couvrent l'information.",
+    },
+    {
+      title: "Une fiche pays plus complète.",
+      body: "Une chronologie de 180 jours des conflits et des événements militaires et énergétiques, et une recherche d'événements passés similaires.",
+    },
+    {
+      title: "Vérifiez une affirmation avant de la partager.",
+      body: "worldmonitor.app/verify montre qui rapporte une information, si ces sources sont indépendantes, et les vérifications des faits déjà publiées.",
+    },
+    {
+      title: "Une recherche qui se souvient.",
+      body: "Cmd+K retrouve les titres qui ont quitté le tableau de bord et les alertes que nous vous avons envoyées.",
+    },
+  ],
+  replyLetter: "S'il vous manque quelque chose, répondez-moi pour me le dire. Je lis chaque réponse.",
   reply: "Une question\u00a0? Répondez à cet e-mail.",
   reasonAccount: "Vous recevez cet e-mail parce que vous avez un compte WorldMonitor.",
   reasonWaitlist: "Vous recevez cet e-mail parce que vous vous êtes inscrit sur la liste d'attente de WorldMonitor.",
   unsubscribe: "Se désabonner",
   versions: {
     "new-buyer": {
-      subject: "70\u00a0% de réduction sur WorldMonitor Pro jusqu'au 4 décembre",
+      subject: "WorldMonitor a bien changé depuis votre inscription",
       preheader:
-        "$144 pour la première année de Pro Annuel au lieu de $479.88 en paiement mensuel. Renouvellement à $359.99/an. Annulez à tout moment.",
-      headline: "70\u00a0% de réduction sur Pro",
+        "Les nouveautés, et 70\u00a0% de réduction sur Pro jusqu'au 4 décembre\u00a0: $144 la première année, puis $359.99/an. Annulez à tout moment.",
+      headline: "Ce que fait WorldMonitor aujourd'hui",
       intro:
-        "La première année de Pro Annuel est à $144, soit $12 par mois, contre $39.99 par mois en paiement mensuel.",
+        "Jusqu'au 4 décembre, la première année de Pro Annuel est à $144, soit $12 par mois, contre $39.99 par mois en paiement mensuel. C'est 70\u00a0% de réduction.",
       cta: "Passer à Pro pour $144",
     },
     lapsed: {
@@ -428,19 +537,48 @@ const TR: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "Geçiş, mevcut aboneliğinizi hemen Pro Yıllık'a çevirir. Ücret orantılı olarak hesaplanır: $144 tutarından bu ayın kullanılmayan kısmı düşülür. Yeni bir abonelik oluşturulmaz.",
-  proLine:
-    "Pro; WM Analyst sohbetini, yapay zekâ destekli hisse senedi analizini ve geriye dönük testi, uyarı kurallarını ve zamanlanmış yapay zekâ özetini, ayrıca Claude ve diğer yapay zekâ istemcileri için MCP erişimini içerir.",
+  greeting:
+    "Merhaba, ben Elie, WorldMonitor'un kurucusu. Bu yıl pek çok yenilik yayınladık ve çoğunu hiçbir e-postada anlatmadık.",
+  featuresTitle: "Yenilikler",
+  features: [
+    {
+      title: "ChatGPT ve Claude içinde çalışır.",
+      body: "Tayvan Boğazı'nda neler olduğunu sorun; canlı veriler, harita ve ülke görünümü sohbetin içinde gelsin.",
+    },
+    {
+      title: "Her yer için uydu geçişleri.",
+      body: "Haritada sağ tıklayarak hangi görüntüleme uydularının ne zaman üzerinden geçeceğini görün; son görüntüler ve önce/sonra karşılaştırmasıyla.",
+    },
+    {
+      title: "Size ulaşan uyarılar.",
+      body: "Kritik geçitlerdeki aksamalar, ülke çapında uçuş çöküşleri ve düşen baraj seviyeleri; Telegram, Slack, Discord, Teams, e-posta veya anlık bildirimle. Haber uyarıları, haberi kaç bağımsız yayın kuruluşunun verdiğini belirtir.",
+    },
+    {
+      title: "Daha kapsamlı Ülke Özeti.",
+      body: "Çatışma, askeri ve enerji olaylarının 180 günlük zaman çizelgesi ve benzer geçmiş olayları arama.",
+    },
+    {
+      title: "Paylaşmadan önce bir iddiayı doğrulayın.",
+      body: "worldmonitor.app/verify, bir haberi kimlerin verdiğini, bu kaynakların bağımsız olup olmadığını ve yayımlanmış doğruluk kontrollerini gösterir.",
+    },
+    {
+      title: "Hatırlayan arama.",
+      body: "Cmd+K, panodan çıkmış başlıkları ve size gönderdiğimiz uyarıları bulur.",
+    },
+  ],
+  replyLetter: "Eksik bir şey varsa yanıtlayıp bana yazın. Her yanıtı okuyorum.",
   reply: "Sorunuz mu var? Bu e-postayı yanıtlayın.",
   reasonAccount: "Bu e-postayı WorldMonitor hesabınız olduğu için alıyorsunuz.",
   reasonWaitlist: "Bu e-postayı WorldMonitor bekleme listesine katıldığınız için alıyorsunuz.",
   unsubscribe: "Abonelikten çık",
   versions: {
     "new-buyer": {
-      subject: "WorldMonitor Pro'da %70 indirim, 4 Aralık'a kadar",
+      subject: "Kaydolduğunuzdan beri WorldMonitor çok değişti",
       preheader:
-        "Pro Yıllık'ın ilk yılı, aylık ödemedeki $479.88 yerine $144. Yılda $359.99 olarak yenilenir. İstediğiniz zaman iptal edebilirsiniz.",
-      headline: "Pro'da %70 indirim",
-      intro: "Pro Yıllık'ın ilk yılı $144. Bu, ayda $12 eder; aylık ödemede ise ayda $39.99.",
+        "Yenilikler ve 4 Aralık'a kadar Pro'da %70 indirim: ilk yıl $144, sonrasında yılda $359.99. İstediğiniz zaman iptal edebilirsiniz.",
+      headline: "WorldMonitor artık neler yapıyor",
+      intro:
+        "4 Aralık'a kadar Pro Yıllık'ın ilk yılı $144. Bu, ayda $12 eder; aylık ödemede ise ayda $39.99. Yani %70 indirim.",
       cta: "$144 ile Pro'ya geçin",
     },
     lapsed: {
@@ -505,19 +643,48 @@ const ES: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "Al cambiar, tu suscripción actual pasa a Pro Anual de inmediato. El cobro se prorratea: $144 menos la parte no utilizada de este mes. No se crea una suscripción nueva.",
-  proLine:
-    "Pro incluye el chat WM Analyst, análisis de acciones y backtesting con IA, reglas de alerta con un resumen de IA programado y acceso MCP para Claude y otros clientes de IA.",
+  greeting:
+    "Hola, soy Elie, fundador de WorldMonitor. Este año hemos lanzado muchas cosas, y la mayoría nunca llegó a un correo.",
+  featuresTitle: "Novedades",
+  features: [
+    {
+      title: "Funciona dentro de ChatGPT y Claude.",
+      body: "Pregunta qué está pasando en el estrecho de Taiwán y recibe datos en directo, un mapa y la vista del país en la conversación.",
+    },
+    {
+      title: "Pasos de satélites sobre cualquier lugar.",
+      body: "Haz clic derecho en el mapa para ver qué satélites de imágenes pasan por encima y cuándo, con imágenes recientes y una comparación de antes y después.",
+    },
+    {
+      title: "Alertas que te encuentran.",
+      body: "Interrupciones en pasos estratégicos, desplomes del tráfico aéreo de todo un país y embalses en descenso, enviadas a Telegram, Slack, Discord, Teams, correo o notificación push. Las alertas de noticias indican cuántos medios independientes cubren la noticia.",
+    },
+    {
+      title: "Un informe de país más completo.",
+      body: "Una cronología de 180 días de conflictos y eventos militares y energéticos, y una búsqueda de eventos pasados similares.",
+    },
+    {
+      title: "Verifica una afirmación antes de compartirla.",
+      body: "worldmonitor.app/verify muestra quién informa de una noticia, si esas fuentes son independientes y cualquier verificación publicada.",
+    },
+    {
+      title: "Una búsqueda que recuerda.",
+      body: "Cmd+K encuentra titulares que ya salieron del panel y las alertas que te enviamos.",
+    },
+  ],
+  replyLetter: "Si te falta algo, responde y cuéntamelo. Leo todas las respuestas.",
   reply: "¿Tienes preguntas? Responde a este correo.",
   reasonAccount: "Recibes este correo porque tienes una cuenta de WorldMonitor.",
   reasonWaitlist: "Recibes este correo porque te uniste a la lista de espera de WorldMonitor.",
   unsubscribe: "Darse de baja",
   versions: {
     "new-buyer": {
-      subject: "70\u00a0% de descuento en WorldMonitor Pro hasta el 4 de diciembre",
+      subject: "WorldMonitor ha cambiado mucho desde que te registraste",
       preheader:
-        "$144 por el primer año de Pro Anual en lugar de $479.88 pagando mensualmente. Se renueva a $359.99 al año. Cancela en cualquier momento.",
-      headline: "70\u00a0% de descuento en Pro",
-      intro: "El primer año de Pro Anual cuesta $144. Son $12 al mes, frente a $39.99 al mes pagando mensualmente.",
+        "Las novedades, y 70\u00a0% de descuento en Pro hasta el 4 de diciembre: $144 el primer año, después $359.99 al año. Cancela en cualquier momento.",
+      headline: "Lo que hace WorldMonitor ahora",
+      intro:
+        "Hasta el 4 de diciembre, el primer año de Pro Anual cuesta $144: $12 al mes, frente a $39.99 al mes pagando mensualmente. Es un 70\u00a0% de descuento.",
       cta: "Obtener Pro por $144",
     },
     lapsed: {
@@ -581,20 +748,48 @@ const DE: BlackFridayLocaleCopy = {
   ],
   switchSummary:
     "Der Wechsel stellt Ihr bestehendes Abo sofort auf Pro Yearly um. Der Betrag wird anteilig berechnet: $144 abzüglich des ungenutzten Teils des laufenden Monats. Es wird kein neues Abo angelegt.",
-  proLine:
-    "Pro umfasst den WM-Analyst-Chat, KI-Aktienanalyse und Backtesting, Warnregeln mit zeitgesteuerter KI-Zusammenfassung sowie MCP-Zugriff für Claude und andere KI-Clients.",
+  greeting:
+    "Hallo, hier ist Elie, Gründer von WorldMonitor. Wir haben dieses Jahr viel veröffentlicht, und das meiste davon stand nie in einer E-Mail.",
+  featuresTitle: "Neu",
+  features: [
+    {
+      title: "Funktioniert in ChatGPT und Claude.",
+      body: "Fragen Sie, was in der Taiwanstraße passiert, und erhalten Sie Live-Daten, eine Karte und die Länderansicht direkt im Chat.",
+    },
+    {
+      title: "Satellitenüberflüge für jeden Ort.",
+      body: "Ein Rechtsklick auf die Karte zeigt, welche Erdbeobachtungssatelliten wann darüber hinwegziehen, mit aktuellen Bildern und einem Vorher-nachher-Vergleich.",
+    },
+    {
+      title: "Warnungen, die Sie erreichen.",
+      body: "Störungen an Meerengen, landesweite Einbrüche im Flugverkehr und sinkende Stauseen, per Telegram, Slack, Discord, Teams, E-Mail oder Push. Nachrichtenwarnungen nennen, wie viele unabhängige Medien über die Meldung berichten.",
+    },
+    {
+      title: "Ein ausführlicheres Länder-Briefing.",
+      body: "Eine 180-Tage-Zeitleiste mit Konflikt-, Militär- und Energieereignissen und eine Suche nach ähnlichen früheren Ereignissen.",
+    },
+    {
+      title: "Prüfen Sie eine Behauptung, bevor Sie sie teilen.",
+      body: "worldmonitor.app/verify zeigt, wer über eine Meldung berichtet, ob diese Quellen unabhängig sind, und veröffentlichte Faktenchecks.",
+    },
+    {
+      title: "Eine Suche mit Gedächtnis.",
+      body: "Cmd+K findet Schlagzeilen, die das Dashboard schon verlassen haben, und die Warnungen, die wir Ihnen geschickt haben.",
+    },
+  ],
+  replyLetter: "Wenn Ihnen etwas fehlt, antworten Sie und sagen Sie es mir. Ich lese jede Antwort.",
   reply: "Fragen? Antworten Sie einfach auf diese E-Mail.",
   reasonAccount: "Sie erhalten diese E-Mail, weil Sie ein WorldMonitor-Konto haben.",
   reasonWaitlist: "Sie erhalten diese E-Mail, weil Sie sich auf die WorldMonitor-Warteliste gesetzt haben.",
   unsubscribe: "Abmelden",
   versions: {
     "new-buyer": {
-      subject: "70\u00a0% Rabatt auf WorldMonitor Pro bis zum 4. Dezember",
+      subject: "WorldMonitor hat sich seit Ihrer Anmeldung stark verändert",
       preheader:
-        "$144 für das erste Jahr Pro Yearly statt $479.88 bei monatlicher Zahlung. Verlängert sich für $359.99/Jahr. Jederzeit kündbar.",
-      headline: "70\u00a0% Rabatt auf Pro",
+        "Was neu ist, und 70\u00a0% Rabatt auf Pro bis zum 4. Dezember: $144 im ersten Jahr, danach $359.99/Jahr. Jederzeit kündbar.",
+      headline: "Was WorldMonitor jetzt kann",
       intro:
-        "Das erste Jahr Pro Yearly kostet $144. Das sind $12 pro Monat statt $39.99 pro Monat bei monatlicher Zahlung.",
+        "Bis zum 4. Dezember kostet das erste Jahr Pro Yearly $144: $12 pro Monat statt $39.99 pro Monat bei monatlicher Zahlung. Das sind 70\u00a0% Rabatt.",
       cta: "Pro für $144 abonnieren",
     },
     lapsed: {
@@ -726,6 +921,40 @@ export interface BlackFridayEmail {
   ctaUrl: string;
 }
 
+/**
+ * Which `features` items each version lists, by index. The buyer letters list
+ * all six; the last-day reminder keeps three; the switch emails go to Pro
+ * subscribers and stay on the switch.
+ */
+export const BLACK_FRIDAY_FEATURES_BY_VERSION: Record<BlackFridayVersion, readonly number[]> = {
+  "new-buyer": [0, 1, 2, 3, 4, 5],
+  lapsed: [0, 1, 2, 3, 4, 5],
+  "monthly-switch": [],
+  "last-day": [0, 2, 3],
+  "last-day-switch": [],
+};
+
+/** The versions written as a letter: greeting first, then the list, then the offer. */
+function isLetterVersion(version: BlackFridayVersion): boolean {
+  return version === "new-buyer" || version === "lapsed";
+}
+
+function featuresFor(copy: BlackFridayLocaleCopy, version: BlackFridayVersion): BlackFridayFeature[] {
+  return BLACK_FRIDAY_FEATURES_BY_VERSION[version].map((index) => copy.features[index] as BlackFridayFeature);
+}
+
+const SIGNATURE = "Elie";
+
+function featuresBlock(copy: BlackFridayLocaleCopy, locale: BlackFridayLocale, features: BlackFridayFeature[]): string {
+  const rows = features
+    .map(
+      (feature) =>
+        `<tr><td width="20" valign="top" style="width: 20px; padding: 0 0 12px; font-family: ${MONO}; font-size: 15px; line-height: 1.55; color: ${EMAIL_ACCENT};">&#8226;</td><td valign="top" style="padding: 0 0 12px; font-family: ${FONT}; font-size: 15px; line-height: 1.55; color: ${TEXT};"><strong style="color: #ffffff;">${escapeEmailHtml(feature.title)}</strong> ${escapeEmailHtml(feature.body)}</td></tr>`,
+    )
+    .join("");
+  return `<div style="font-family: ${MONO}; font-size: 12px; line-height: 1.4; letter-spacing: 1px; color: ${MUTED}; margin: 0 0 12px;">${escapeEmailHtml(upper(copy.featuresTitle, locale))}</div><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">${rows}</table>`;
+}
+
 function notesFor(
   copy: BlackFridayLocaleCopy,
   locale: BlackFridayLocale,
@@ -746,11 +975,15 @@ function renderText(args: {
 }): string {
   const { copy, locale, version, recipient, ctaUrl, unsubscribeUrl } = args;
   const v = copy.versions[version];
+  const features = featuresFor(copy, version);
+  const list = features.length
+    ? [`${copy.featuresTitle}${copy.colon.trimEnd()}`, ...features.map((f) => `- ${f.title} ${f.body}`), ""]
+    : [];
   const lines: string[] = [
     v.headline,
     "",
-    v.intro,
-    "",
+    ...(isLetterVersion(version) ? [copy.greeting, "", ...list, v.intro] : [v.intro, "", ...list]),
+    ...(isLetterVersion(version) ? [""] : []),
     `${PROMO_PRICE}${copy.colon}${copy.cardFirstYear}${copy.listSep}${copy.cardInstead}`,
     copy.cardPerMonth,
     copy.renews,
@@ -764,12 +997,9 @@ function renderText(args: {
     lines.push("", `${copy.stepsTitle}${copy.colon.trimEnd()}`, ...copy.steps.map((step, index) => `${index + 1}. ${step}`));
   } else if (version === "last-day-switch") {
     lines.push("", copy.switchSummary);
-  } else if (version !== "last-day") {
-    lines.push("", copy.proLine);
   }
+  lines.push("", ...(isSwitchVersion(version) ? [copy.reply] : [copy.replyLetter, "", SIGNATURE]));
   lines.push(
-    "",
-    copy.reply,
     "",
     "--",
     recipient === "waitlist" ? copy.reasonWaitlist : copy.reasonAccount,
@@ -802,9 +1032,17 @@ function renderHtml(args: {
     detail = row(stepsBlock(copy, locale), "24px 24px 0");
   } else if (version === "last-day-switch") {
     detail = row(paragraph(copy.switchSummary, TEXT, 15), "20px 24px 0");
-  } else if (version !== "last-day") {
-    detail = row(paragraph(copy.proLine, TEXT, 15), "20px 24px 0");
   }
+
+  const features = featuresFor(copy, version);
+  const list = features.length ? row(featuresBlock(copy, locale, features), "24px 24px 0") : "";
+  const intro = row(paragraph(v.intro), "12px 24px 0");
+  const opening = isLetterVersion(version)
+    ? `${row(paragraph(copy.greeting), "12px 24px 0")}\n${list}\n${intro}`
+    : `${intro}${list ? `\n${list}` : ""}`;
+  const closing = isSwitchVersion(version)
+    ? row(paragraph(copy.reply, MUTED, 14), "20px 24px 32px")
+    : `${row(paragraph(copy.replyLetter, TEXT, 15), "20px 24px 0")}\n${row(paragraph(SIGNATURE, TEXT, 15), "12px 24px 32px")}`;
 
   const header = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
 <td valign="middle" style="vertical-align: middle;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -836,12 +1074,12 @@ function renderHtml(args: {
 <tr><td height="3" bgcolor="${EMAIL_ACCENT}" style="height: 3px; background: ${EMAIL_ACCENT}; font-size: 0; line-height: 0;">&nbsp;</td></tr>
 ${row(header, "24px 24px 0")}
 ${row(`<h1 style="margin: 0; font-family: ${FONT}; font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -0.5px; color: #ffffff;">${escapeEmailHtml(v.headline)}</h1>`, "32px 24px 0")}
-${row(paragraph(v.intro), "12px 24px 0")}
+${opening}
 ${row(offerCard(copy), "24px 24px 0")}
 ${row(button(ctaUrl, v.cta), "16px 24px 0")}
 ${row(notes, "12px 24px 0")}
 ${detail}
-${row(paragraph(copy.reply, MUTED, 14), "20px 24px 32px")}
+${closing}
 ${row(footer, "20px 24px 24px", ` background: ${FOOTER_BG}; border-top: 1px solid ${RULE};`)}
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
