@@ -24,6 +24,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { catalogProviderIdentities } from '../scripts/source-catalog-identity.mjs';
+import { dataSourcesPagePaths } from './helpers/data-sources-docs.mjs';
 import { rawCatalogProviderNames, rawManifestActiveEntries } from './helpers/raw-catalog-providers.mjs';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -96,10 +97,9 @@ test('source inventory has complete metadata and matches the generated catalog',
   // Mintlify parses these pages as MDX v3, which rejects `<!--` with
   // "Unexpected character `!` (U+0021) before name" and fails the whole
   // deployment. Nothing repo-side catches that, so pin it here.
-  const dataSourcesDocs = readFileSync(join(rootDir, 'docs/data-sources.mdx'), 'utf8');
   for (const [path, text] of [
     ['docs/source-attribution.mdx', docs],
-    ['docs/data-sources.mdx', dataSourcesDocs],
+    ...dataSourcesPagePaths().map((pagePath) => [pagePath, readFileSync(join(rootDir, pagePath), 'utf8')]),
   ]) {
     assert.equal(
       text.includes('<!--'),

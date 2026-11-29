@@ -18,6 +18,7 @@ import {
 } from '../scripts/_llm-model-timeouts.mjs';
 import { extractDelimitedBlock } from '../scripts/lib/js-source-structure.mjs';
 import { ACCUMULATOR_RETENTION_MS } from '../scripts/_forecast-evidence-archive.mjs';
+import { dataSourcesPagePaths, readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -42,10 +43,7 @@ const latestBriefPanelText = readFileSync(
   resolve(repoRoot, 'docs/panels/latest-brief.mdx'),
   'utf8',
 );
-const dataSourcesText = readFileSync(
-  resolve(repoRoot, 'docs/data-sources.mdx'),
-  'utf8',
-);
+const dataSourcesText = readDataSourcesDocs();
 const panelNewsFeedsText = readFileSync(
   resolve(repoRoot, 'docs/panels/news-feeds.mdx'),
   'utf8',
@@ -466,7 +464,7 @@ describe('news digest methodology parity', () => {
       panelNewsFeedsText.includes('server digest feed inventory'),
       'news-feeds panel docs should point readers to disclosed server inventory',
     );
-    for (const [label, text] of [
+      for (const [label, text] of [
       ['news-feeds panel docs', panelNewsFeedsText],
       ['indicators-and-signals panel docs', panelIndicatorsText],
     ]) {
@@ -475,6 +473,16 @@ describe('news digest methodology parity', () => {
         /full upstream source list/i,
         `${label} must not reintroduce the unbacked full upstream source list claim`,
       );
+    }
+
+    for (const lang of ['en', 'zh']) {
+      for (const pagePath of dataSourcesPagePaths(lang)) {
+        const pageText = readFileSync(resolve(repoRoot, pagePath), 'utf8');
+        assert.ok(
+          pageText.length < 80_000,
+          `${pagePath} is ${pageText.length} characters; keep each data-sources page under 80,000 characters (~20K tokens) so extracted text stays within the 25K-token agent page budget`,
+        );
+      }
     }
   });
 

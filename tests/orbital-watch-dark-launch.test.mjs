@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -27,7 +28,7 @@ test('the map-popup imagery row renders only behind the flag', () => {
 
 test('the docs navigation and data-source list do not advertise Orbital Watch while dark', () => {
   assert.doesNotMatch(read('docs/docs.json'), /"(?:zh\/)?orbital-watch"/);
-  assert.doesNotMatch(read('docs/data-sources.mdx'), /\*\*Orbital Watch\*\*/);
+  assert.doesNotMatch(readDataSourcesDocs(), /\*\*Orbital Watch\*\*/);
 });
 
 test('the command palette entry and a shared #orbital link open the lookup only behind the flag', () => {

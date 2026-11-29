@@ -118,6 +118,8 @@
                       "features",
                       "pro-intelligence-suite",
                       "data-sources",
+                      "data-sources/news-and-feed-aggregation",
+                      "data-sources/energy-and-aviation-pipelines",
                       "global-procurement-intelligence",
                       "hotspots"
                     ]
@@ -766,6 +768,8 @@
                       "zh/features",
                       "zh/pro-intelligence-suite",
                       "zh/data-sources",
+                      "zh/data-sources/news-and-feed-aggregation",
+                      "zh/data-sources/energy-and-aviation-pipelines",
                       "zh/global-procurement-intelligence",
                       "zh/hotspots"
                     ]

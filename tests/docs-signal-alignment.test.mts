@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
@@ -245,7 +246,7 @@ test('public data-source docs disclose Telegram source-bias metadata', () => {
   const telegramConfig = JSON.parse(readRepo('data/telegram-channels.json')) as {
     channels?: Record<string, Array<Record<string, unknown>>>;
   };
-  const dataSourcesDoc = readRepo('docs/data-sources.mdx');
+  const dataSourcesDoc = readDataSourcesDocs();
   const fullChannels = telegramConfig.channels?.full || [];
   const channelLabels = fullChannels.map((channel) => String(channel.label || channel.handle || ''));
 
