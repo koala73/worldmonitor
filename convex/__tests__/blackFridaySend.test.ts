@@ -577,7 +577,7 @@ describe("Black Friday send against the database", () => {
     const broadcast = calls.find((c) => c.url.endsWith("/broadcasts"))!.body!;
     expect(broadcast).toMatchObject({
       segment_id: started.segmentId,
-      subject: "70% off WorldMonitor Pro until December 4",
+      subject: "WorldMonitor has changed since you signed up",
       from: "Elie from WorldMonitor <news@worldmonitor.app>",
     });
     expect(broadcast.html).toContain('href="{{{RESEND_UNSUBSCRIBE_URL}}}"');
