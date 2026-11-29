@@ -30,6 +30,8 @@ const STILL_CRITICAL = [
   'Coup de l’armée au Niger : le président destitué',
   'Genocide victims in Darfur plead for protection',
   'Kyiv warns of a Russian reinvasion from Belarus',
+  'Der Coup in Niger: Soldaten stürzen die Regierung',
+  'Genocide victims flee ongoing extermination in Sudan',
 ];
 
 describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
