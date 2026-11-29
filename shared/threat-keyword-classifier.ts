@@ -263,22 +263,32 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
 }
 
 // Phrases that contain a critical keyword but name no invasion, coup or
-// genocide under way. Each one reached a daily brief as "Critical":
+// genocide under way. Each list is closed: a phrase not listed keeps its
+// rating, so "coup de l'armée", "reinvasion" or "genocide victims in Darfur"
+// stay critical. Each entry reached a daily brief as "Critical":
 //  - a "home invasion" is a burglary;
-//  - a German compound ("Migranteninvasion") is rhetoric, and the bare
-//    `invasion` keyword matches inside it;
-//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi")
-//    except "coup d'état" and "coup de force" (a seizure of power), and
-//    German "der/ein Coup" (a heist or stunt);
-//  - "genocide victims/memorial/…" is remembrance of a past genocide.
+//  - German compounds such as "Migranteninvasion" are rhetoric, and the bare
+//    `invasion` keyword matches inside them;
+//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi"),
+//    and German "der/ein Coup" (a heist or stunt);
+//  - a genocide named by a past year ("1994 genocide") or its memorial is
+//    remembrance.
+const FRENCH_COUP_IDIOMS = [
+  'de sifflet', 'de pied', 'de poing', 'de main', 'de pouce', 'de cœur', 'de coeur',
+  'de fil', 'de tête', 'de tete', 'de chance', 'de génie', 'de genie', 'de maître',
+  'de maitre', 'de grâce', 'de grace', 'de théâtre', 'de theatre', 'de foudre',
+  'de projecteur', 'de gueule', 'de frein', 'de massue', 'de chapeau', 'de balai',
+  'de boost', 'de filet', 'de soleil', 'de chaud', 'de froid', 'de pub',
+  "d['’]\\s*envoi", "d['’]\\s*œil", "d['’]\\s*oeil", "d['’]\\s*éclat", "d['’]\\s*eclat",
+  "d['’]\\s*arrêt", "d['’]\\s*arret", "d['’]\\s*essai", "d['’]\\s*accélérateur",
+].map((idiom) => idiom.replace(/ /g, '\\s+'));
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
-  // Lookbehind, not `\p{L}+invasion`: a leading `+` backtracks quadratically
-  // on a long run of letters.
-  /(?<=\p{L})invasion\p{L}*/gu,
-  /\bcoup\s+(?:de\s+(?!force\b)\p{L}+|d['’]\s*(?![eé]tat)\p{L}+)/gu,
+  /\b(?:migranten|massen|flüchtlings|fluechtlings|ausländer|auslaender|asyl|einwanderer|touristen)invasion(?:en)?\b/gu,
+  new RegExp(`\\bcoup\\s+(?:${FRENCH_COUP_IDIOMS.join('|')})(?!\\p{L})`, 'gu'),
   /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\b/g,
-  /\bgenocide\s+(?:victims?|survivors?|memorial|museum|remembrance|commemoration|anniversary)\b/g,
+  /\b(?:19\d\d|200\d|201\d)\s+genocide\b/g,
+  /\bgenocide\s+(?:memorial|museum|remembrance|commemoration|anniversary)\b/g,
 ];
 
 /**

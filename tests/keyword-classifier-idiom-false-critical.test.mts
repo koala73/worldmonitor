@@ -26,6 +26,10 @@ const STILL_CRITICAL = [
   'Military coup in Niger as soldiers seize presidential palace',
   'UN experts say genocide is under way in Darfur',
   'ICJ rules Myanmar committed genocide against Rohingya',
+  // Current events that share words with the idioms above.
+  'Coup de l’armée au Niger : le président destitué',
+  'Genocide victims in Darfur plead for protection',
+  'Kyiv warns of a Russian reinvasion from Belarus',
 ];
 
 describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
@@ -42,6 +46,12 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
       }
     });
   }
+
+  it('only blanks listed idioms, not every coup de/d\' phrase or glued invasion', () => {
+    for (const title of ['Coup de main des voisins', 'Un coup d’œil sur la saison', 'Massen-Touristeninvasion auf Mallorca']) {
+      assert.notEqual(classifyByKeyword(title).level, 'critical', title);
+    }
+  });
 
   it('classifies a pathological 40,000-letter title in linear time', () => {
     const title = 'a'.repeat(40_000);
