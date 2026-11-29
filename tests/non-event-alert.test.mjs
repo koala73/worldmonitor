@@ -22,6 +22,10 @@ const NON_EVENTS = [
   ['On this day in 1986: Chernobyl reactor explodes', undefined],
   ['CBS News Radio flashback: D-Day, Invasion of Normandy in 1944', undefined],
   ['40th anniversary of the Chernobyl disaster', undefined],
+  ['Remembering the victims of the 2005 London bombings', undefined],
+  ['Special report: remembering the victims of the 2005 London bombings', undefined],
+  ['20th anniversary of the 2005 London bombings', undefined],
+  ['10 years after the Paris attacks', undefined],
 ];
 
 const BREAKING_EVENTS = [
@@ -32,6 +36,7 @@ const BREAKING_EVENTS = [
   ['Iran closes Strait of Hormuz', 'https://www.reuters.com/world/middle-east/iran-hormuz'],
   ['Russian missile strike kills 20 in Kyiv on war anniversary', 'https://www.reuters.com/world/europe/kyiv-strike'],
   ['Russian missile strike kills 20 in Kyiv on invasion anniversary', 'https://www.reuters.com/world/europe/kyiv-strike-2'],
+  ['Israel launches strikes on Beirut on war anniversary', 'https://www.reuters.com/world/middle-east/beirut-strike'],
   ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
   ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],
   ['Iran war live: Tanker on fire in Hormuz as fighting in Yemen continues', 'https://www.aljazeera.com/news/liveblog/iran-war'],

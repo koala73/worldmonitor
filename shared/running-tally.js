@@ -42,10 +42,12 @@ const NEW_EVENT = [
   /\b(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)|most|best|worst|deadliest|biggest|largest|heaviest|highest|record)\b/i,
   /\bas\b[^,.;]{0,40}\b(?:hit|struck|attacked|killed|sunk|downed)\b/i,
   // A single-event strike/attack subject ("Israeli strike kills 17 at school rebuilt last month")
-  // or victims killed in one attack ("17 killed in airstrike on school rebuilt in the past month")
-  // is a discrete event, not a multi-week running total.
+  // or victims attributed to one attack ("Israeli forces kill 17 in a single airstrike this week",
+  // "17 killed in airstrike on school rebuilt in the past month") is a discrete event,
+  // not a multi-week running total.
   /\b(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b/i,
-  /\b(?:killed|wounded|injured|martyred)\s+in\s+(?:an?\s+)?(?:\w+\s+)?(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
+  /\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?(?:\w+\s+){0,2}(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
+  /\bin\s+(?:a\s+single|one|an?)\s+(?:\w+\s+){0,2}(?:airstrike|drone strike|missile strike|rocket strike|strike|attack|bombing|blast|explosion|raid|massacre|assault)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
