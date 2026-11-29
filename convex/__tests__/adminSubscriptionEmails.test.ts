@@ -367,3 +367,38 @@ describe("adminNewSubscriptionHtml", () => {
     expect(external).toMatch(/Referrer:<\/td><td[^>]*>notworldmonitor\.app</);
   });
 });
+
+describe("Pro welcome email", () => {
+  async function welcomeFor(data: Record<string, unknown>) {
+    const sends = mockResend();
+    const t = convexTest(schema, modules);
+    await seedPlan(t);
+    await activate(t, data);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const welcome = sends().find((send) => send.subject.startsWith("Welcome to World Monitor"));
+    expect(welcome).toBeDefined();
+    return welcome!.html;
+  }
+
+  test("leads with one first step whose button opens notification settings", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://www.worldmonitor.app/dashboard?settings=notifications"');
+    expect(html).toContain("Set Up Your Daily Brief");
+    expect(html).not.toContain("Open My Brief");
+    // The step comes before the feature list.
+    expect(html.indexOf("Set Up Your Daily Brief")).toBeLessThan(html.indexOf("WM Analyst"));
+  });
+
+  test("states no renewal price or date", async () => {
+    const html = await welcomeFor({});
+    expect(html).not.toContain("Renews at");
+    expect(html).not.toContain("$39.99");
+    expect(html).not.toContain("21 April 2026");
+  });
+
+  test("links the World Monitor X account, not a personal one", async () => {
+    const html = await welcomeFor({});
+    expect(html).toContain('href="https://x.com/worldmonitorai"');
+    expect(html).not.toContain("x.com/eliehabib");
+  });
+});

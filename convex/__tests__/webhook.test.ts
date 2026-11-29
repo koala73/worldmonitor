@@ -693,7 +693,7 @@ describe("webhook processWebhookEvent", () => {
     expect(welcome?.subject).toBe("Welcome to World Monitor Pro Business (Monthly)");
     // Pro shell markers — headline, CTA, and a Pro-only feature card.
     expect(welcome?.html).toContain("your intel, delivered");
-    expect(welcome?.html).toContain("Open My Brief");
+    expect(welcome?.html).toContain("Set Up Your Daily Brief");
     expect(welcome?.html).toContain("WM Analyst");
     // The generic fallback grid must not appear.
     expect(welcome?.html).not.toContain("Full API Access");
