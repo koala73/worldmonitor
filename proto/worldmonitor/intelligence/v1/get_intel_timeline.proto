@@ -58,6 +58,17 @@ message GetIntelTimelineRequest {
     (buf.validate.field).string.max_len = 4096,
     (sebuf.http.query) = {name: "cursor"}
   ];
+
+  // Restrict to a region: a UN M49 slug (e.g. southern-africa, eastern-africa,
+  // western-africa, middle-africa/central-africa, northern-africa) or a macro
+  // region id (e.g. mena). Merges the member countries' events newest-first.
+  // Satisfies the scope requirement; cannot be combined with `country` or
+  // `cursor`, and regions over 25 countries must be narrowed to a sub-region.
+  optional string region = 7 [
+    (buf.validate.field).string.pattern = "^([a-z]+(-[a-z]+)*)?$",
+    (buf.validate.field).string.max_len = 40,
+    (sebuf.http.query) = {name: "region"}
+  ];
 }
 
 // GetIntelTimelineResponse returns the scoped history newest-first.

@@ -1709,6 +1709,13 @@ export const GENERATED_MESSAGE_RULES = {
         "optional": true,
         "stringMaxLen": 4096,
         "stringMaxBytes": 65536
+      },
+      "region": {
+        "kind": "string",
+        "optional": true,
+        "stringMaxLen": 40,
+        "stringPattern": "^([a-z]+(-[a-z]+)*)?$",
+        "stringMaxBytes": 65536
       }
     }
   },

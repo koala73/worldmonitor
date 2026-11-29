@@ -212,6 +212,55 @@ describe('scope normalization', () => {
   });
 });
 
+// ── regional scope ──────────────────────────────────────────────────────────
+
+describe('regional timeline', () => {
+  const regionReq = (region: string, extra: Record<string, unknown> = {}) =>
+    ({ domain: '', country: '', from: 0, to: 0, limit: 0, region, ...extra }) as never;
+
+  it('fans out one scoped read per member country and merges newest-first', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        const country = String(call.body?.country);
+        const at: Record<string, number> = { ZA: 300, NA: 200, BW: 100 };
+        return jsonResponse({
+          records: at[country] ? [{ ...convexRecord, id: `r-${country}`, country, occurredAt: at[country] }] : [],
+          nextCursor: '',
+        });
+      },
+    });
+
+    const res = await getIntelTimeline(ctx, regionReq('Southern-Africa'));
+
+    const queried = calls.filter((c) => c.url === CONVEX_TIMELINE_URL).map((c) => c.body?.country).sort();
+    assert.deepEqual(queried, ['BW', 'LS', 'NA', 'SZ', 'ZA']);
+    assert.deepEqual(res.records.map((r) => r.country), ['ZA', 'NA', 'BW']);
+    assert.equal(res.upstreamUnavailable, false);
+    assert.equal(res.nextCursor, '');
+  });
+
+  it('degrades to the reachable countries when some reads fail', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => call.body?.country === 'ZA'
+        ? jsonResponse({ records: [{ ...convexRecord, id: 'za', country: 'ZA' }], nextCursor: '' })
+        : new Response('boom', { status: 500 }),
+    });
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa'));
+    assert.deepEqual(res.records.map((r) => r.country), ['ZA']);
+    assert.equal(res.partial, true);
+    assert.equal(res.upstreamUnavailable, true, 'degraded feeds must not be cached');
+  });
+
+  it('rejects unknown, oversized, and conflicting region requests before contacting Convex', async () => {
+    stubFetch({});
+    await assert.rejects(getIntelTimeline(ctx, regionReq('atlantis')), validationFailure('region', /unknown region/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('africa')), validationFailure('region', /sub-region/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { country: 'ZA' })), validationFailure('region'));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { cursor: 'abc' })), validationFailure('cursor'));
+    assert.equal(calls.length, 0);
+  });
+});
+
 // ── domain allowlist parity (#11245) ────────────────────────────────────────
 //
 // A collector that writes a domain the read side rejects stores rows no caller
