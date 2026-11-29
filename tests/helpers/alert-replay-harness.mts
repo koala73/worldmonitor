@@ -340,7 +340,7 @@ export function recordedMatcher(incident: Incident) {
   const judge: Judge = async (systemPrompt, userPrompt) => {
     if (systemPrompt === rewrite.REWRITE_JUDGE_SYSTEM_PROMPT) {
       const asked = parseRewritePrompt(userPrompt);
-      const record = incident.rewrites?.find((r) => sameTitle(r.candidate, asked.candidate)
+      const record = incident.rewrites?.find((r) => sameTitle(rewrite.judgedHeadline(r.candidate), asked.candidate)
         && r.earlier.length === asked.earlier.length && r.earlier.every((t, i) => sameTitle(t, asked.earlier[i]!)));
       if (!record) {
         missing.push(`repeat verdict for ${JSON.stringify(userPrompt)}`);

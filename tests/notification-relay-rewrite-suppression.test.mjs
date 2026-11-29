@@ -632,14 +632,50 @@ describe('retrieval floor (#11156)', () => {
     assert.match(newList, /reaching another country/);
   });
 
-  // On 2026-11-29 a repeat of one day's death toll alerted again because it
-  // added Moscow's claim to a village: 19 of 20 replies called that new.
-  it('tells the judge that a village claim on a repeated toll adds nothing, and a town changing hands does', async () => {
-    const { REWRITE_JUDGE_SYSTEM_PROMPT } = await import('../scripts/lib/news-alert-coverage.mjs');
-    const [sameList, newList] = REWRITE_JUDGE_SYSTEM_PROMPT.split('It is a new development when');
-    assert.match(sameList, /earlier attack and its death toll, an added claim by one side to have captured a village/);
-    assert.match(newList, /city or town reported captured, retaken or lost/);
-  });
+});
+
+// On 2026-11-29 a repeat of one day's death toll alerted again because it added
+// Moscow's claim to a village: 19 of 20 judge replies called that new.
+describe('village claim on a repeated toll', () => {
+  const judged = async (title) => {
+    const { rewriteJudgePrompt } = await import('../scripts/lib/news-alert-coverage.mjs');
+    return rewriteJudgePrompt(title, [{ title: 'Earlier headline' }]).split('\n\nNEW:\n')[1];
+  };
+
+  for (const [title, shown] of [
+    ['Russian strikes on Ukraine kill three as Moscow claims to capture village', 'Russian strikes on Ukraine kill three'],
+    ['Three dead in Russian attacks on Ukraine as Russia says it captured another village', 'Three dead in Russian attacks on Ukraine'],
+    ['Strike on Kharkiv kills 4 as Russia claims capture of village - Al Jazeera', 'Strike on Kharkiv kills 4 - Al Jazeera'],
+  ]) {
+    it(`keeps the claim from the judge: ${title}`, async () => {
+      assert.equal(await judged(title), shown);
+    });
+  }
+
+  for (const title of [
+    'Russian strikes on Ukraine kill three as Moscow claims to capture Kramatorsk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village of Robotyne',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village near Kupiansk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village and offers ceasefire',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village, Putin offers talks',
+    'Russian strikes hit Ukraine power grid as Moscow claims to capture village',
+    'Moscow claims to capture village after strikes kill three',
+    'Russian strikes on Ukraine kill three as drone hits Russian village',
+    'No one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Not one dead after Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine kill no one as Moscow claims to capture village',
+    'Nobody killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine: 0 killed as Moscow claims to capture village',
+    'Russia denies its strikes killed civilians as Moscow claims to capture village',
+    'No-one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Not a single one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village - and the eastern city of Pokrovsk',
+    'Russian strikes on Ukraine kill three as Moscow claims to capture village - Putin offers ceasefire talks',
+  ]) {
+    it(`shows the judge the whole headline: ${title}`, async () => {
+      assert.equal(await judged(title), title);
+    });
+  }
 });
 
 describe('rewrite judge deadline', () => {

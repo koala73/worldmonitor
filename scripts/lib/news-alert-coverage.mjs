@@ -183,12 +183,10 @@ It is the same incident when the core event matches: the same kind of event, by 
 - updated figures for that incident (casualties, damage, number of missiles or drones)
 - background in the same headline (talks, exercises, an earlier threat, a meeting the day before)
 - the routine response such an incident draws: condemnation, calling it a violation or a provocation, summoning an ambassador, jets scrambled, an investigation, an explainer of what happened
-- when the NEW headline repeats an earlier attack and its death toll, an added claim by one side to have captured a village. Nothing else added this way is covered
 
 It is a new development when any part of the NEW headline reports one of these, even if the rest repeats an earlier headline:
 - a separate event: another attack or strike (also on the same place or by the same side), or events of a later day
 - the incident reaching another country: a strike, missile, drone or attack in, on or crossing into a country that no earlier headline about it named
-- a city or town reported captured, retaken or lost (a village claim is not this)
 - confirmation that something the earlier headline only called possible, likely, suspected or unconfirmed did happen, or a denial or reversal of it
 - a consequential response: a counter-attack or retaliation, a leader's new threat or vow of retaliation (one already reported, or given only as background, is not new), a formal alliance step such as invoking a treaty article, sanctions, an evacuation, a new deployment of forces, a declared emergency
 - an outcome: a deal, an end of talks, a resignation, an arrest, the death of a named person
@@ -201,12 +199,36 @@ const hoursAgo = (at, now) => {
   return h < 1 ? 'under an hour earlier' : `${h} hour${h === 1 ? '' : 's'} earlier`;
 };
 
+// A closing "as Moscow claims to capture village" made the judge call a repeated
+// death toll new, since its prompt calls any separate event new (2026-11-29).
+// Each prompt wording tried against that moved verdicts on unrelated headlines,
+// so the judge is not shown the clause. Only an unnamed village at the end of a
+// headline that still states a death count is dropped. Only a capitalised publisher
+// name may follow it, and that name stays.
+const UNNAMED_VILLAGE_CLAIM = /\s+(?:as|while)\s+(?:Moscow|Russia|Kyiv|Ukraine)\s+(?:claims\s+(?:the\s+)?(?:capture|seizure)\s+of|(?:claims|says)\s+(?:to\s+(?:have\s+)?(?:captured?|seized?|taken?)|(?:it|its\s+forces)\s+(?:(?:has|have)\s+)?(?:captured|seized|took|taken)))\s+(?:(?:a|another)\s+)?(?:new\s+)?village\b/i;
+const PUBLISHER_SUFFIX = /^\s+[-|\u2013]\s+\p{Lu}[\p{L}\p{N}.'&]*(?:\s+(?:(?:of|the|and)\s+)?\p{Lu}[\p{L}\p{N}.'&]*){0,5}$/u;
+// A death word is not enough: "No one killed" has one. "one" is not a count
+// here, because it is also how a headline says nobody died.
+const DEATH_COUNT = '(?:[1-9][\\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozens|scores)';
+const STATED_DEATH_TOLL = new RegExp(`\\b(?:kill(?:s|ed|ing)?\\s+(?:(?:at\\s+least|more\\s+than|over)\\s+)?${DEATH_COUNT}\\b|${DEATH_COUNT}\\s+(?:(?:people|civilians|others)\\s+)?(?:(?:are|were|have\\s+been)\\s+)?(?:killed|dead|dies?|died)\\b)`, 'i');
+
+/** The new headline as the repeat judge is shown it. */
+export function judgedHeadline(title) {
+  const text = promptTitle(title);
+  const claim = UNNAMED_VILLAGE_CLAIM.exec(text);
+  if (!claim) return text;
+  const after = text.slice(claim.index + claim[0].length);
+  if (after && !PUBLISHER_SUFFIX.test(after)) return text;
+  const rest = text.slice(0, claim.index) + after;
+  return STATED_DEATH_TOLL.test(rest) ? rest : text;
+}
+
 /** The judge's prompt for a new headline and its ranked candidates. */
 export function rewriteJudgePrompt(title, candidates, now = Date.now()) {
   const earlier = candidates
     .map((c, i) => `${i + 1}. ${Number.isFinite(c.at) ? `(${hoursAgo(c.at, now)}) ` : ''}${promptTitle(c.title)}`)
     .join('\n');
-  return `EARLIER:\n${earlier}\n\nNEW:\n${promptTitle(title)}`;
+  return `EARLIER:\n${earlier}\n\nNEW:\n${judgedHeadline(title)}`;
 }
 
 /**
