@@ -20,7 +20,7 @@ After installing, open `/plugin`, expand worldmonitor under Installed, and choos
 
 To check the bundle from a checkout, run `agy plugin validate --strict antigravity-plugin`. It must report zero errors and warnings.
 
-When the Marketplace listing is live, install it with `agy plugin install worldmonitor@antigravity-plugins-official`.
+When the Marketplace listing is live, install it with `agy plugin install worldmonitor@antigravity-plugins-partners`.
 
 ### Add the server manually
 
@@ -36,7 +36,7 @@ In the Antigravity IDE, open **... > MCP Servers** in the agent side panel and e
 
 Antigravity's [MCP docs](https://antigravity.google/docs/mcp) use `serverUrl` for remote servers, which the plugin's bundled `mcp_config.json` uses. They also accept `url`.
 
-Antigravity's OAuth callback, `https://antigravity.google/oauth-callback`, is already on the [redirect URI allowlist](/mcp-overview#redirect-uri-allowlist).
+Antigravity's [Client ID Metadata Document](https://antigravity.google/oauth/client-metadata.json) and OAuth callback, `https://antigravity.google/oauth-callback`, are already on the [CIMD](/mcp-overview#client-id-metadata-documents) and [redirect URI](/mcp-overview#redirect-uri-allowlist) allowlists.
 
 ## Gemini
 

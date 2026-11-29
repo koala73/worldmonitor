@@ -314,5 +314,20 @@ export const CLIENT_METADATA_SNAPSHOTS = {
     response_types: [
       'code'
     ]
+  },
+  'https://antigravity.google/oauth/client-metadata.json': {
+    client_id: 'https://antigravity.google/oauth/client-metadata.json',
+    client_name: 'Google Antigravity',
+    redirect_uris: [
+      'https://antigravity.google/oauth-callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
   }
 };

@@ -9,7 +9,7 @@
 // check; this test keeps the bundle from drifting between manual runs.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +19,9 @@ const PLUGIN = join(ROOT, 'antigravity-plugin');
 function walk(dir) {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);
-    return statSync(full).isDirectory() ? walk(full) : [full];
+    const stat = lstatSync(full);
+    assert.equal(stat.isSymbolicLink(), false, `${relative(PLUGIN, full)} must not be a symlink`);
+    return stat.isDirectory() ? walk(full) : [full];
   });
 }
 
@@ -49,15 +51,15 @@ describe('antigravity-plugin bundle', () => {
   });
 
   it('ships only Antigravity plugin files, none executable', () => {
-    const files = walk(PLUGIN).map((file) => relative(PLUGIN, file)).sort();
+    const files = walk(PLUGIN).map((file) => relative(PLUGIN, file).replaceAll('\\', '/')).sort();
     for (const file of files) {
       assert.match(file, /^(plugin\.json|mcp_config\.json|README\.md|assets\/logo\.png|skills\/[a-z0-9-]+\/SKILL\.md)$/, `unexpected file ${file}`);
-      assert.equal(statSync(join(PLUGIN, file)).mode & 0o111, 0, `${file} must not be executable`);
+      assert.equal(lstatSync(join(PLUGIN, file)).mode & 0o111, 0, `${file} must not be executable`);
     }
   });
 
   it('skills are the claude-plugin MCP-tool skills, byte for byte', () => {
-    const skills = (dir) => readdirSync(dir).filter((name) => statSync(join(dir, name)).isDirectory()).sort();
+    const skills = (dir) => readdirSync(dir).filter((name) => lstatSync(join(dir, name)).isDirectory()).sort();
     const claudeSkills = join(ROOT, 'claude-plugin/skills');
     const antigravitySkills = join(PLUGIN, 'skills');
     assert.deepEqual(skills(antigravitySkills), skills(claudeSkills));

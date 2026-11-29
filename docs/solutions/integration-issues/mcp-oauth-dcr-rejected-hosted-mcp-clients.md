@@ -63,7 +63,7 @@ Fixed in PR #8305.
 | Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` | Perplexity help center |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` | **documented exception** — no vendor doc or client source found; 7+ independent MCP servers allowlist this exact URL, including `aws-samples/mistral-on-aws`, and one reports observing it on live traffic |
 | Devin | `https://api.devin.ai/mcp/oauth/callback` | docs.devin.ai |
-| Google Antigravity | `https://antigravity.google/oauth-callback` | antigravity.google/docs/mcp |
+| Google Antigravity | `https://antigravity.google/oauth-callback` | antigravity.google/docs/mcp; antigravity.google/oauth/client-metadata.json (fetched 2026-11-29; CIMD-first in Antigravity 2.6+ / CLI 1.5.14) |
 | Vercel Connect | `https://connect.vercel.com/callback` | vercel.com/docs/connect/providers (added later, not part of PR #8305) |
 | Cursor Bot | `https://www.cursor.com/bot/mcp/oauth/callback` | cursor.com/oauth/mcp-client.json, fetched 2026-10-17 (added later) |
 | Make.com | `https://www.make.com/oauth/cb/mcp` | apps.make.com/mcp-client, fetched 2026-10-17 (added later) |

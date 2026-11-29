@@ -30,7 +30,7 @@ const ALLOWED_REDIRECT_URIS = new Set([
   'https://callback.mistral.ai/v1/integrations_auth/oauth2_callback',
   // Devin
   'https://api.devin.ai/mcp/oauth/callback',
-  // Google Antigravity
+  // Google Antigravity (https://antigravity.google/oauth/client-metadata.json)
   'https://antigravity.google/oauth-callback',
   // Vercel Connect
   'https://connect.vercel.com/callback',

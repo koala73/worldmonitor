@@ -25,7 +25,7 @@ WorldMonitor is a real-time global intelligence service covering geopolitics, ar
 From the Marketplace, once listed:
 
 ```
-agy plugin install worldmonitor@antigravity-plugins-official
+agy plugin install worldmonitor@antigravity-plugins-partners
 ```
 
 From GitHub:

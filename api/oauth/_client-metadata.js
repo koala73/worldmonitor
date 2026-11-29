@@ -29,6 +29,8 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   'https://grok.com/oauth/mcp-client.json',
   // VS Code
   'https://vscode.dev/oauth/client-metadata.json',
+  // Google Antigravity
+  'https://antigravity.google/oauth/client-metadata.json',
   // goose
   'https://goose-docs.ai/oauth/client-metadata.json',
   // Notion
