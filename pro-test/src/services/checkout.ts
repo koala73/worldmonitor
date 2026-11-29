@@ -341,7 +341,8 @@ async function startCheckoutInner(
     // The chooser's backdrop blocks clicks and the entry guard blocks re-entry.
     if (_phase.kind === 'loading_auth') setPhase({ kind: 'idle' });
     const form = await askCheckoutAuthForm(trigger);
-    if (form === 'cancel') return false;
+    trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice: form });
+    if (form === 'cancel' || form === 'dismiss') return false;
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
@@ -1421,9 +1422,12 @@ function askDesktopAccountChoice(browserAccount: string, desktopAccountKnown: bo
 
 const PRO_AUTH_FORM_DIALOG_ID = 'wm-pro-auth-form-dialog';
 
-/** Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842). */
-function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel'> {
-  return askChoice<CheckoutAuthForm | 'cancel'>(
+/**
+ * Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842).
+ * 'cancel' is the Cancel button; 'dismiss' is Escape or a tap outside the dialog.
+ */
+function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+  return askChoice<CheckoutAuthForm | 'cancel' | 'dismiss'>(
     PRO_AUTH_FORM_DIALOG_ID,
     'Continue to checkout',
     'Checkout needs a World Monitor account. Secure checkout opens right after.',
@@ -1432,7 +1436,7 @@ function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<Checkou
       { choice: 'sign-in', label: 'Have an account? Sign in', style: SECONDARY_CHOICE_STYLE },
       { choice: 'cancel', label: 'Cancel', style: CANCEL_CHOICE_STYLE },
     ],
-    { dismiss: 'cancel', focus: 'sign-up', stacked: true, returnFocusTo },
+    { dismiss: 'dismiss', focus: 'sign-up', stacked: true, returnFocusTo },
   );
 }
 
