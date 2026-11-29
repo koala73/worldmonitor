@@ -115,6 +115,16 @@ describe('a record that gains a date', () => {
     assert.equal(moved.publishedAt, published);
   });
 
+  it('keeps a dated record under its first publication day when a later capture redates it', () => {
+    const first = planWrites([capture(published, FIRST)], new Map(), observe, FIRST);
+    const stored = first.recordsByDay.get('2026-11-27').get(field);
+    const redated = Date.parse('2026-11-28T00:40:00Z');
+    const second = planWrites([capture(redated, LATER)], new Map([[`2026-11-27\n${field}`, stored]]), observe, LATER);
+    assert.deepEqual([...second.recordsByDay.keys()], ['2026-11-27']);
+    assert.equal(second.removals.size, 0);
+    assert.equal(second.recordsByDay.get('2026-11-27').get(field).publishedAt, published);
+  });
+
   it('the file store writes the new day and clears the old one', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'alert-ref-')), 'store.json');
     writeFileSync(path, JSON.stringify({ records: { '2026-11-28': { [field]: { title: 'old' }, other: { title: 'keep' } } }, runs: [] }));

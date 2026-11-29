@@ -65,7 +65,14 @@ export function keywordRecall(scoredRows, keywordLevel) {
 function pipelineIndex(titles) {
   const exact = new Map();
   const byStem = new Map();
-  const entries = [...new Map(titles.map((t) => [t.title, t])).values()].map(({ title, origin, english = true }) => ({ title, origin, english, stems: stems(title) }));
+  const byTitle = new Map();
+  for (const { title, origin, english = true } of titles) {
+    const seen = byTitle.get(title);
+    // Served in English anywhere keeps a title a fuzzy target.
+    if (seen) seen.english ||= english;
+    else byTitle.set(title, { title, origin, english });
+  }
+  const entries = [...byTitle.values()].map((entry) => ({ ...entry, stems: stems(entry.title) }));
   entries.forEach((entry, i) => {
     const normalized = normalizeTitle(entry.title);
     if (normalized && !exact.has(normalized)) exact.set(normalized, entry);
@@ -119,7 +126,7 @@ const isGoogleCapture = (run) => !run.googleBackoff
 function coverage(runs, day, observedAt) {
   const start = Date.parse(`${day}T00:00:00Z`);
   // An audit of a day still under way measures gaps up to now.
-  const end = Math.min(start + DAY_MS, observedAt);
+  const end = Math.max(start, Math.min(start + DAY_MS, observedAt));
   const inDay = runs.filter((r) => r.ts >= start && r.ts < end).sort((a, b) => a.ts - b.ts);
   // Runs logged before the hourly Google schedule fetched every feed.
   const googleBatches = inDay.filter((r) => r.googleFetched ?? true);

@@ -136,6 +136,10 @@ async function readPipelineTitles(redis, day, from) {
   // The relay queued only candidates that passed its English gate; the check
   // repeats it for rows from other sources.
   const scored = scoreRows.map((r) => ({ title: r.title, origin: 'scored', english: !isOtherLanguageCandidate(r.source ?? '', r.title) }));
+  // History is keyed by the day a headline was served and stores only the
+  // last-served time, so a title first served after the settle still counts
+  // as seen: it reached the pipeline, which is what the loss count asks.
+  // A rerun later on can therefore report fewer losses than one at the settle.
   const laterDays = [1, 2].map((n) => new Date(from + n * DAY_MS).toISOString().slice(0, 10));
   const buckets = [];
   for (const d of [day, ...laterDays]) buckets.push(...await scanKeys(redis, `news:headline-history:v1:*:${d}`));

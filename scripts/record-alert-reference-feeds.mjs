@@ -301,7 +301,8 @@ export function planWrites(items, existing, observe, now) {
   for (const { feed, item, field, days } of items) {
     const holders = days.filter((d) => current.has(`${d}\n${field}`));
     const prev = foldRecords(holders.map((d) => current.get(`${d}\n${field}`)));
-    const { day, moveFrom } = placeRecord(item.publishedAt ?? prev?.publishedAt ?? null, now, holders);
+    // mergeRecord keeps the first known date, so the record is filed by it.
+    const { day, moveFrom } = placeRecord(prev?.publishedAt ?? item.publishedAt ?? null, now, holders);
     const digest = observe({ ...item, firstSeenAt: prev?.firstSeenAt ?? now }, feed);
     const record = mergeRecord(prev, {
       feed: feed.name, url: feed.url, lang: feed.lang, editions: feed.editions,

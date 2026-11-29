@@ -260,6 +260,11 @@ describe('settle and unsettled coverage', () => {
     assert.equal(c.partial, false);
     assert.equal(audit([], {}, runs).coverage.largestGapMs, Date.parse('2026-11-29T00:00:00Z') - (at('00:05') + 17 * 20 * 60_000));
   });
+
+  it('an audit of a day not yet started reports no negative gap', () => {
+    const c = audit([], {}, [], { observedAt: at('00:00') - 12 * 60 * 60_000 }).coverage;
+    assert.ok(c.largestGapMs >= 0, `largest gap ${c.largestGapMs}`);
+  });
 });
 
 describe('fuzzy matching stays within English', () => {
@@ -276,6 +281,11 @@ describe('fuzzy matching stays within English', () => {
   it('the same title from an English source does match', () => {
     const r = audit([english], { titles: [{ title: german, origin: 'served', english: true }] }, fullDay, { alertable });
     assert.equal(r.counts.alertable.seenFuzzy, 1);
+  });
+
+  it('a title served in English and another language stays a fuzzy target', () => {
+    const titles = [{ title: german, origin: 'served', english: true }, { title: german, origin: 'served', english: false }];
+    assert.equal(audit([english], { titles }, fullDay, { alertable }).counts.alertable.seenFuzzy, 1);
   });
 
   it('an exact match still counts whatever the language', () => {
