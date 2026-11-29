@@ -254,12 +254,85 @@ describe("#11512: backfill for rows written before add-ons", () => {
     vi.setSystemTime(at("2026-03-15T00:00:00Z"));
     expect((await read(t, "2026-03-15T00:00:00Z")).features.maxDesktopKeys).toBe(0);
 
-    const dry = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: true });
+    const now = at("2026-03-15T00:00:00Z");
+    const dry = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: true, now });
     expect(dry).toMatchObject({ scanned: 1, multiPlan: 1, proBusinessWithApi: 1, recomputed: 0, isDone: true });
     expect((await read(t, "2026-03-15T00:00:00Z")).features.maxDesktopKeys).toBe(0);
 
-    const real = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false });
+    const real = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false, now });
     expect(real).toMatchObject({ multiPlan: 1, recomputed: 1, isDone: true });
     expect((await read(t, "2026-03-15T00:00:00Z")).features.maxDesktopKeys).toBe(3);
+  });
+
+  test("pages with one `now` across calls and reaches every row", async () => {
+    const t = await setup("api_starter");
+    await holdBoth(t);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
+      await ctx.db.patch(row!._id, { addonPlans: undefined });
+      // A second, single-plan account sorts before the first by validUntil.
+      await ctx.db.insert("entitlements", {
+        userId: "synthetic_11512_single", planKey: "pro_monthly", features: PRODUCT_CATALOG.pro_monthly.features,
+        validUntil: at("2026-03-20T00:00:00Z"), updatedAt: 0,
+      });
+    });
+    const now = at("2026-03-15T00:00:00Z");
+    vi.setSystemTime(now);
+    const first = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false, now, numItems: 1 });
+    expect(first).toMatchObject({ scanned: 1, multiPlan: 0, isDone: false });
+    // The clock moves between pages; the range bound must not.
+    vi.setSystemTime(at("2026-03-15T01:00:00Z"));
+    const second = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, {
+      dryRun: false, now, numItems: 1, cursor: first.continueCursor,
+    });
+    expect(second).toMatchObject({ scanned: 1, multiPlan: 1, recomputed: 1 });
+    expect((await read(t, "2026-03-15T01:00:00Z")).features.maxDesktopKeys).toBe(3);
+  });
+
+  test("counts and repairs an account whose second source is a comp, not a subscription", async () => {
+    const t = await setup("api_starter");
+    await send(t, "subscription.active", apiPlan(), API_PAID_FROM, "2026-03-10T00:00:01Z");
+    // A row written before add-ons: API Starter plus a recorded Pro Business comp.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
+      await ctx.db.patch(row!._id, { compPlanKey: "pro_business_monthly", compUntil: at("2026-05-01T00:00:00Z"), addonPlans: undefined });
+    });
+    const now = at("2026-03-15T00:00:00Z");
+    vi.setSystemTime(now);
+    const dry = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: true, now });
+    expect(dry).toMatchObject({ multiPlan: 1, proBusinessWithApi: 1 });
+
+    await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false, now });
+    const ent = await read(t, "2026-03-15T00:00:00Z");
+    expect(ent.features.apiAccess).toBe(true);
+    expect(ent.features.maxDesktopKeys).toBe(3);
+  });
+});
+
+describe("#11512: every edge-cache write carries the add-on's features", () => {
+  beforeEach(() => vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://upstash.test"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("ending a refunded third subscription syncs the cache with both remaining plans' features", async () => {
+    const t = await setup("api_starter");
+    await holdBoth(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: USER, dodoSubscriptionId: "sub_11512_refunded", dodoProductId: "pdt_11512_pro", planKey: "pro_monthly",
+        status: "cancelled", currentPeriodStart: at("2026-03-01T00:00:00Z"), currentPeriodEnd: at("2026-04-01T00:00:00Z"),
+        rawPayload: {}, updatedAt: 0,
+      });
+    });
+    vi.setSystemTime(at("2026-03-15T00:00:00Z"));
+    const before = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    await t.mutation(internal.payments.billing.endSubscriptionCoverageNow, { dodoSubscriptionId: "sub_11512_refunded", reason: "refund test" });
+    const jobs = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+      .filter((job) => !before.some((old) => old._id === job._id) && job.name.endsWith(":syncEntitlementCache"));
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const job of jobs) {
+      const args = job.args[0] as { features: { apiAccess: boolean; maxDesktopKeys: number } };
+      expect(args.features.apiAccess).toBe(true);
+      expect(args.features.maxDesktopKeys).toBe(3);
+    }
   });
 });

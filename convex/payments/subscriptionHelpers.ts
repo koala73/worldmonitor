@@ -792,32 +792,14 @@ export async function recomputeEntitlementFromAllSubs(
     .query("entitlements")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
-  if (entitlement?.compUntil && entitlement.compUntil > at && !entitlement.compPlanKey) {
+  if (hasLegacyCompOfUnknownSource(entitlement, at)) {
     console.log(
       `[subscriptionHelpers] recompute for ${userId} — legacy comp source unknown; preserving entitlement pending audit`,
     );
     return;
   }
 
-  const subscriptions = await ctx.db.query("subscriptions")
-    .withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
-  const candidates = subscriptions.filter((sub) => hasAccessAt(sub, at))
-    .map((sub) => ({ planKey: sub.planKey, currentPeriodEnd: accessEndAt(sub) }));
-  const bestGrant = await pickBestAcceptedBusinessGrant(ctx, userId, at);
-  if (bestGrant) candidates.push(bestGrant);
-  // Active membership of a live Enterprise contract (convex/enterpriseAccounts.ts).
-  const membership = await enterpriseMembershipCandidate(ctx, userId, at);
-  if (membership) candidates.push(membership);
-
-  const comp = entitlement?.compPlanKey && entitlement.compUntil && entitlement.compUntil > at
-    ? { planKey: entitlement.compPlanKey, currentPeriodEnd: entitlement.compUntil }
-    : null;
-  if (comp) candidates.push(comp);
-
-  // A stale active row remains a renewal-reconciliation candidate, but must
-  // not hide another source that still supplies access right now.
-  const liveCandidates = candidates.filter((candidate) => candidate.currentPeriodEnd > at);
-  const eligible = liveCandidates.length > 0 ? liveCandidates : candidates;
+  const { candidates, eligible } = await coverageCandidatesAt(ctx, userId, entitlement, at);
   let best: { planKey: string; currentPeriodEnd: number } | null = null;
   for (const candidate of eligible) {
     if (!best || compareSubscriptionsByCoverage(candidate, best) > 0) best = candidate;
@@ -850,6 +832,46 @@ export async function recomputeEntitlementFromAllSubs(
   // when validUntil is in the past.
   await upsertEntitlements(ctx, userId, "free", observedAt, observedAt);
   await syncCoverageRecheck(ctx, userId, null);
+}
+
+/** A comp written before comps recorded their plan: the recompute leaves it untouched. */
+function hasLegacyCompOfUnknownSource(entitlement: Doc<"entitlements"> | null, at: number): boolean {
+  return Boolean(entitlement?.compUntil && entitlement.compUntil > at && !entitlement.compPlanKey);
+}
+
+/**
+ * Every source that can grant this user access at `at`: subscriptions, an
+ * accepted Business Pro grant, an Enterprise membership, and the recorded
+ * comp. `eligible` is the set the winner and its add-ons come from.
+ */
+async function coverageCandidatesAt(
+  ctx: MutationCtx,
+  userId: string,
+  entitlement: Doc<"entitlements"> | null,
+  at: number,
+): Promise<{
+  candidates: Array<{ planKey: string; currentPeriodEnd: number }>;
+  eligible: Array<{ planKey: string; currentPeriodEnd: number }>;
+}> {
+  const subscriptions = await ctx.db.query("subscriptions")
+    .withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
+  const candidates = subscriptions.filter((sub) => hasAccessAt(sub, at))
+    .map((sub) => ({ planKey: sub.planKey, currentPeriodEnd: accessEndAt(sub) }));
+  const bestGrant = await pickBestAcceptedBusinessGrant(ctx, userId, at);
+  if (bestGrant) candidates.push(bestGrant);
+  // Active membership of a live Enterprise contract (convex/enterpriseAccounts.ts).
+  const membership = await enterpriseMembershipCandidate(ctx, userId, at);
+  if (membership) candidates.push(membership);
+
+  const comp = entitlement?.compPlanKey && entitlement.compUntil && entitlement.compUntil > at
+    ? { planKey: entitlement.compPlanKey, currentPeriodEnd: entitlement.compUntil }
+    : null;
+  if (comp) candidates.push(comp);
+
+  // A stale active row remains a renewal-reconciliation candidate, but must
+  // not hide another source that still supplies access right now.
+  const liveCandidates = candidates.filter((candidate) => candidate.currentPeriodEnd > at);
+  return { candidates, eligible: liveCandidates.length > 0 ? liveCandidates : candidates };
 }
 
 /**
@@ -909,22 +931,27 @@ async function syncCoverageRecheck(
  * plans existed carry only the winning plan, so a user who holds Pro Business
  * beside an API plan keeps losing the Pro Business features until a webhook
  * happens to recompute. Pages over live entitlement rows and recomputes each
- * user whose subscriptions grant two or more distinct plans now.
+ * user whose sources (subscriptions, grants, Enterprise membership, comp)
+ * grant two or more distinct plans now, using the recompute's own candidates.
  *
  * `dryRun` only counts. Counts carry no identities. Run page by page with
  * `npx convex run payments/subscriptionHelpers:backfillAddonPlanEntitlements`
- * passing `continueCursor` back until `isDone`.
+ * passing `continueCursor` back until `isDone`. `now` comes from the caller
+ * and must be the same on every page: a Convex cursor is bound to its query,
+ * and a range bound read from the clock per page makes page 2 a different
+ * query (InvalidCursor, see listPaidUserIds in convex/alertRules.ts).
  */
 export const backfillAddonPlanEntitlements = internalMutation({
   args: {
     cursor: v.optional(v.union(v.string(), v.null())),
     numItems: v.optional(v.number()),
     dryRun: v.boolean(),
+    now: v.number(),
   },
   handler: async (ctx, args) => {
-    const now = Date.now();
-    // Each row can read up to 50 subscriptions here and again in the
-    // recompute, so a page stays far under the per-transaction read limit.
+    const now = args.now;
+    // Each row reads its sources here and again in the recompute; a page of
+    // at most 50 rows stays far under the per-transaction read limit.
     const numItems = Math.min(Math.max(Math.floor(args.numItems ?? 25), 1), 50);
     const page = await ctx.db
       .query("entitlements")
@@ -934,11 +961,10 @@ export const backfillAddonPlanEntitlements = internalMutation({
     let proBusinessWithApi = 0;
     let recomputed = 0;
     for (const entitlement of page.page) {
-      const subs = await ctx.db
-        .query("subscriptions")
-        .withIndex("by_userId", (q) => q.eq("userId", entitlement.userId))
-        .take(50);
-      const planKeys = new Set(subs.filter((sub) => hasAccessAt(sub, now)).map((sub) => sub.planKey));
+      // The recompute leaves these rows as they are, so they are not counted.
+      if (hasLegacyCompOfUnknownSource(entitlement, now)) continue;
+      const { eligible } = await coverageCandidatesAt(ctx, entitlement.userId, entitlement, now);
+      const planKeys = new Set(eligible.map((candidate) => candidate.planKey));
       if (planKeys.size < 2) continue;
       multiPlan += 1;
       const groups = [...planKeys].map((planKey) => PRODUCT_CATALOG[planKey]?.tierGroup ?? "");

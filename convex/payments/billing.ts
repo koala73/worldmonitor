@@ -18,7 +18,7 @@ import { APIConnectionTimeoutError, DodoPayments } from "dodopayments";
 import type { Subscription as DodoSubscription } from "dodopayments/resources/subscriptions";
 import type { Doc, Id } from "../_generated/dataModel";
 import { resolveUserId, requireUserId } from "../lib/auth";
-import { getFeaturesForPlan, mergeEntitlementFeatures } from "../lib/entitlements";
+import { getFeaturesForPlan, mergeEntitlementFeatures, rowFeatures } from "../lib/entitlements";
 import { ANON_ID_V4_REGEX, verifyAnonClaimToken } from "../lib/identitySigning";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { findEmailSuppression } from "../emailSuppressions";
@@ -5210,7 +5210,7 @@ export const claimSubscription = mutation({
           {
             userId: realUserId,
             planKey: recomputedEntitlement.planKey,
-            features: recomputedEntitlement.features,
+            features: rowFeatures(recomputedEntitlement, Date.now()),
             validUntil: recomputedEntitlement.validUntil,
           },
         );
@@ -5496,7 +5496,7 @@ export const endSubscriptionCoverageNow = internalMutation({
         {
           userId: sub.userId,
           planKey: entitlementAfter.planKey,
-          features: entitlementAfter.features,
+          features: rowFeatures(entitlementAfter, Date.now()),
           validUntil: entitlementAfter.validUntil,
         },
       );
