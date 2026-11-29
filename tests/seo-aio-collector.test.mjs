@@ -102,4 +102,40 @@ describe('Google AI Overview citation collector', () => {
     });
     await assert.rejects(() => transport.fetchAioKeywords(), /HTTP 401/);
   });
+
+  it('rejects non-20000 top-level status, malformed payloads, and invalid --date values', async () => {
+    await assert.rejects(
+      () => collectAioSnapshot({
+        transport: { kind: 'test', fetchAioKeywords: async () => ({ status_code: 40100, status_message: 'Bad auth' }) },
+        observedAt: '2026-11-29T00:00:00.000Z',
+      }),
+      /Bad auth/,
+    );
+    await assert.rejects(
+      () => collectAioSnapshot({
+        transport: { kind: 'test', fetchAioKeywords: async () => ({ tasks: [] }) },
+        observedAt: '2026-11-29T00:00:00.000Z',
+      }),
+      /contains no task/,
+    );
+    await assert.rejects(
+      () => runCli(['--live', '--date', '2026-02-30'], {
+        env: { DATAFORSEO_LOGIN: 'u', DATAFORSEO_PASSWORD: 'p' },
+        fetchImpl: async () => new Response(JSON.stringify(SAMPLE_RESPONSE), { status: 200 }),
+      }),
+      /not a valid calendar date/,
+    );
+  });
+
+  it('marks truncated responses as partial when total_count exceeds returned items', async () => {
+    const truncated = structuredClone(SAMPLE_RESPONSE);
+    truncated.tasks[0].result[0].total_count = 350;
+    const snapshot = await collectAioSnapshot({
+      transport: { kind: 'test', fetchAioKeywords: async () => truncated },
+      observedAt: '2026-11-29T00:00:00.000Z',
+    });
+    assert.equal(snapshot.availability, 'partial');
+    assert.equal(snapshot.reportedTotalCount, 350);
+    assert.match(snapshot.reason, /350 matching rows/);
+  });
 });

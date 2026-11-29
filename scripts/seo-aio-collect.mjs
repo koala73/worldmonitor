@@ -98,13 +98,25 @@ export function createLiveTransport({ login, password, fetchImpl = fetch }) {
 }
 
 function extractItems(payload) {
-  if (Array.isArray(payload?.items)) return payload.items;
-  const task = payload?.tasks?.[0];
-  if (task?.status_code && task.status_code !== 20000) {
+  invariant(payload && typeof payload === 'object' && !Array.isArray(payload), 'DataForSEO response is not an object');
+  if (payload.status_code !== undefined && payload.status_code !== 20000) {
+    throw new Error(`[seo-aio] DataForSEO API failed: ${payload.status_message ?? payload.status_code}`);
+  }
+  if (Array.isArray(payload.items)) {
+    const totalCount = Number.isInteger(payload.total_count) ? payload.total_count : payload.items.length;
+    return { items: payload.items, totalCount };
+  }
+  const task = payload.tasks?.[0];
+  invariant(task && typeof task === 'object', 'DataForSEO response contains no task');
+  if (task.status_code !== undefined && task.status_code !== 20000) {
     throw new Error(`[seo-aio] DataForSEO task failed: ${task.status_message ?? task.status_code}`);
   }
-  const result = task?.result?.[0];
-  return Array.isArray(result?.items) ? result.items : [];
+  const result = task.result?.[0];
+  invariant(result && typeof result === 'object', 'DataForSEO task contains no result');
+  const items = result.items === null ? [] : result.items;
+  invariant(Array.isArray(items), 'DataForSEO result contains no items array');
+  const totalCount = Number.isInteger(result.total_count) ? result.total_count : items.length;
+  return { items, totalCount };
 }
 
 function normalizeRelativeUrl(raw) {
@@ -120,7 +132,8 @@ function normalizeRelativeUrl(raw) {
 
 export async function collectAioSnapshot({ transport, observedAt }) {
   const payload = await transport.fetchAioKeywords();
-  const rawItems = extractItems(payload);
+  const { items: rawItems, totalCount } = extractItems(payload);
+  const truncated = totalCount > rawItems.length;
   const rows = [];
   for (const item of rawItems) {
     const serpItem = item?.ranked_serp_element?.serp_item ?? item?.serp_item ?? {};
@@ -161,8 +174,12 @@ export async function collectAioSnapshot({ transport, observedAt }) {
     target: TARGET_DOMAIN,
     locationCode: LOCATION_CODE_US,
     languageCode: LANGUAGE_CODE,
-    availability: 'available',
+    availability: truncated ? 'partial' : 'available',
+    reason: truncated
+      ? `DataForSEO reported ${totalCount} matching rows but only ${rawItems.length} were returned; counts are lower bounds`
+      : null,
     totalCitations: rows.length,
+    reportedTotalCount: totalCount,
     uniqueUrls: byUrl.length,
     byUrl,
     keywords: rows,
@@ -219,6 +236,15 @@ export async function runCli(argv = process.argv.slice(2), {
   }
   invariant(Boolean(fixturesDir) !== live, 'pass exactly one of --fixtures <dir> or --live');
 
+  const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  if (dateOverride !== null) {
+    invariant(DATE_PATTERN.test(dateOverride), '--date must be YYYY-MM-DD');
+    const parsed = Date.parse(`${dateOverride}T00:00:00.000Z`);
+    invariant(
+      Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === dateOverride,
+      `--date is not a valid calendar date: ${dateOverride}`,
+    );
+  }
   const observedAt = dateOverride
     ? `${dateOverride}T00:00:00.000Z`
     : new Date(now()).toISOString();
@@ -250,7 +276,7 @@ export async function runCli(argv = process.argv.slice(2), {
   return { snapshot, markdown };
 }
 
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   runCli().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
