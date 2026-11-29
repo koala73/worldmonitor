@@ -41,7 +41,7 @@ The publisher's story key merges repeats of one headline. Each outlet's own word
 
 - Every relay news alert that a realtime rule can deliver (critical, importance 82 or more) and that reached at least one user (delivered on a channel, or held for quiet hours) becomes an anchor for 48 hours, together with the users it reached, each scored by when it last reached them. A receipt older than 48 hours never skips a rewrite. A skipped rewrite reached nobody new, so it never becomes an anchor.
 - A later deliverable alert is embedded with the cached embedding client and compared with up to 128 anchors from its edition. The eight closest at cosine 0.60 or more (or, when none reaches 0.60, at 0.45 or more; see Retrieval floor below) go to a language model (`anthropic/claude-sonnet-5.5` through OpenRouter, temperature 0, low reasoning effort, a JSON schema that allows only `{"same": N}`, 1,000 tokens), which answers whether the new headline is about an incident subscribers were already alerted to. It is asked twice at once, and the rewrite is skipped only when both replies name an earlier headline; a `0` or an unreadable reply from either keeps the alert. Each earlier headline is shown with how long ago it alerted. Headlines go in on one line with control characters and braces removed, and a headline longer than 300 characters is never judged, so a cut ending cannot hide its news. Only a reply that is exactly `{"same": N}` (optionally in a code fence) counts.
-- It counts as a repeat when the core event matches (same kind of event, same side, same place, about the same time) and the new headline adds only another wording, detail, attribution, updated figures, background, or the routine response such an incident draws (condemnation, "a violation" or "a provocation", jets scrambled, an investigation, an explainer). Any part that reports a separate event or a later day, the incident reaching a country no earlier headline about it named, a confirmation of something earlier called likely or unconfirmed (or a denial or reversal), a consequential response (retaliation, a leader's new threat or vow of retaliation, a formal alliance step, sanctions, an evacuation, a deployment, a declared emergency) or an outcome (a deal, an end of talks, a resignation, an arrest, a named death) is a new development and alerts.
+- It counts as a repeat when the core event matches (same kind of event, same side, same place, about the same time) and the new headline adds only another wording, detail, attribution, updated figures, background, or the routine response such an incident draws (condemnation, "a violation" or "a provocation", jets scrambled, an investigation, an explainer), or, on a repeated attack and death toll, an added claim by one side to have captured a village (see Village claims below). Any part that reports a separate event or a later day, the incident reaching a country no earlier headline about it named, a city or town captured, retaken or lost, a confirmation of something earlier called likely or unconfirmed (or a denial or reversal), a consequential response (retaliation, a leader's new threat or vow of retaliation, a formal alliance step, sanctions, an evacuation, a deployment, a declared emergency) or an outcome (a deal, an end of talks, a resignation, an arrest, a named death) is a new development and alerts.
 - Users who had the named anchor are skipped. Users it never reached (another rule scope, a newly enabled rule) still get the alert.
 - When a rewrite is matched, each wording's publisher history gets the union of both (`ZUNIONSTORE … AGGREGATE MAX` on the two `news:publisher-coverage:v2` keys), so the coverage line of the rewrite, a held summary and any later repeat counts every outlet that carried the story.
 - When OpenRouter refuses the judge call (a 402 for an empty account, a 5xx), the same question goes to `claude-sonnet-5-5` on the Anthropic API with the relay's `ANTHROPIC_API_KEY`, with the same JSON schema as structured output. When the embeddings fail, the eight earlier headlines that share the most content words with the new one (the digest's Jaccard tokenizer, any shared word) go to the same judge; see Embedding failures below. Every remaining failure keeps the alert: no key, both judge routes failing, a timeout, an unreadable reply or a Redis error. The relay logs one `[news-alert-rewrite]` record per checked alert: both titles, candidates, how they were retrieved (`retrieval`: `embedding` or `words`, with `embedError` when the embeddings failed), best score (a cosine, or a word overlap for `words`), whether the model was asked and its reply, the anchor it matched, any error, the time taken, and how many users were skipped and reached.
@@ -176,3 +176,39 @@ What the counts do not show:
 - **Judge load.** About 11 more checks a day are judged (56 to 67), so 21 more calls a day, at about $0.0006 each on OpenRouter. About a third of the newly judged checks are skipped (28 of 89 and 32 of 95 in the first two runs).
 
 Not changed: other-language wordings that score under 0.45 against the English alert they repeat. Translating headlines before embedding, or a multilingual embedding model, would be the next step, and it needs its own replay.
+
+## Village claims, 2026-11-29
+
+Two reports of the same three deaths in Ukraine reached every subscriber 62 minutes apart. The second added "as Moscow claims to capture village". The check showed the judge the first alert (cosine 0.60), and the two replies split 1 and 0, which keeps the alert. Asked about that pair again, the judge called it a repeat in 1 of 20 replies, and in 20 of 20 with the village clause removed. The prompt calls a headline new when any part reports a separate event, and nothing told the judge what to make of a village claim.
+
+The prompt gained two lines. One adds nothing: when the new headline repeats an earlier attack and its death toll, an added claim by one side to have captured a village. One is a development: a city or town reported captured, retaken or lost.
+
+**Wider wordings were rejected.** Small changes to this prompt move verdicts on headlines the change does not mention.
+
+| Wording tried | What it broke |
+|---|---|
+| Any routine war claim (drones shot down, village) adds nothing | "Putin offers ceasefire talks" added to the repeat went from 1 to 7 repeat replies in 40 |
+| The same, covering "only those two claims" | A village claim alone matched the deaths alert in 11 of 12; a Kremenchuk strike matched a strike reported 28 hours earlier in 6 of 12 on its logged list |
+| A battlefield tally, "diplomacy is never one of them" | A village claim alone matched in 10 of 12 |
+| An exception paragraph before "when unsure" (two forms), or the claim tied to "the same attack with the same death toll" | "Putin offers ceasefire talks" matched in 12 of 12 |
+
+**Controls.** Each headline was put to the judge 12 times against one earlier alert under each prompt. Figures are "repeat" replies. The first six rows were used to choose the wording.
+
+| Headline | Before | After |
+|---|---|---|
+| The repeat plus "Moscow claims to capture village", or "Russia says its forces seized another village" | 1, 0 | 12, 12 |
+| The repeat plus a 600-drone tally | 10 | 12 |
+| Must alert: Kramatorsk, a key eastern town or Kupiansk added | 0 | 0 |
+| Must alert: refinery ablaze in Moscow, drone into Romania, 12 killed in a Russian village, ceasefire offered or rejected | 0 | 0 |
+| Must alert: village claim alone, a later strike that kills nine | 0 | 0 |
+| Must alert, logged lists: the Kremenchuk strike, "At least nine reported killed across Ukraine, while Russia downs drones" | 0, 1 | 0, 1 |
+| Held out: a village claim added to a repeated toll, Kharkiv and El Obeid | 10, 0 | 12, 12 |
+| Held out, must alert (seven): sanctions, ceasefire, evacuation, two town captures, another city struck, a village claim alone | 0 or 1 | 0 |
+
+One held-out headline fails under both prompts: a repeated Kharkiv toll plus "Zelensky agrees to meet Putin" was a repeat in 12 of 12. A bare drone tally against an alert that already carried it was a repeat in 12 of 12 under both.
+
+**Closed loop.** The 246 checks logged from 2026-11-27 06:07 to 11-29 12:50 UTC were replayed in order per edition through the real `findRewriteAnchor`, three runs per prompt. The replay starts with no anchors, so it sends more than production's 76, and each logged title is treated as critical. The runs sent 92, 93 and 91 before and 92, 96 and 91 after, with no errors: the rule is too narrow to move the total.
+
+Every headline whose outcome differed in at least two runs was then put to both prompts on one identical candidate list. The village headline went from 0 to 12 repeat replies in 12. No other Ukraine toll headline changed outcome. The rest are Hormuz tanker, oil facility, Tula factory and intercepted ship wordings. On identical lists two tanker rewordings moved toward repeat (0 to 7, and 3 to 9), four checks moved toward alerting (11 to 2 or 4, 12 to 2 or 5), and the other six stayed within one reply of each other.
+
+The labelled developments of 11-18 to 11-26 were not rerun: their judged shortlists are not in the repository.
