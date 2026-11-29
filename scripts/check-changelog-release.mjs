@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 export const CHANGELOG_FILES = ['CHANGELOG.md', 'docs/changelog.mdx', 'docs/zh/changelog.mdx'];
 
-const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function hasReleaseHeading(file, source, version) {
-  const v = escape(version);
+  const v = escapeRegExp(version);
   const pattern = file.endsWith('.md')
     ? new RegExp(`^## \\[${v}\\] - \\d{4}-\\d{2}-\\d{2}\\s*$`, 'm')
     : new RegExp(`^<Update label="v${v} - [A-Z][a-z]+ \\d{1,2}, \\d{4}"`, 'm');
