@@ -389,58 +389,11 @@ describe("Pro welcome email", () => {
     expect(html.indexOf("Set Up Your Daily Brief")).toBeLessThan(html.indexOf("WM Analyst"));
   });
 
-  test("states the renewal price, period and date", async () => {
+  test("states no renewal price or date", async () => {
     const html = await welcomeFor({});
-    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
-  });
-
-  test("a spent discount names the renewal price Dodo reports", async () => {
-    const html = await welcomeFor({ discount_id: "dsc_blackfriday", discount_cycles_remaining: 0, recurring_pre_tax_amount: 3999 });
-    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
-  });
-
-  test("a discount with no cycle count states no renewal price", async () => {
-    const html = await welcomeFor({ discount_id: "dsc_unknown", recurring_pre_tax_amount: 1999 });
     expect(html).not.toContain("Renews at");
-  });
-
-  test("a first-period discount names the list renewal, not the discounted amount", async () => {
-    // Pro Monthly lists at $39.99; Dodo reports the discounted $19.99 while the cycle remains.
-    const html = await welcomeFor({ discount_id: "dsc_first", discount_cycles_remaining: 1, recurring_pre_tax_amount: 1999 });
-    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
-    expect(html).not.toContain("$19.99");
-  });
-
-  test("a first-period discount billed in another currency states no renewal price", async () => {
-    const html = await welcomeFor({ discount_id: "dsc_first", discount_cycles_remaining: 1, recurring_pre_tax_amount: 1899, currency: "EUR" });
-    expect(html).not.toContain("Renews at");
-  });
-
-  test("a first-period discount with no currency states no renewal price", async () => {
-    const html = await welcomeFor({ discount_id: "dsc_first", discount_cycles_remaining: 1, recurring_pre_tax_amount: 1999, currency: undefined });
-    expect(html).not.toContain("Renews at");
-  });
-
-  test("a multi-cycle discount states no renewal price", async () => {
-    const html = await welcomeFor({ discount_id: "dsc_three", discount_cycles_remaining: 3, recurring_pre_tax_amount: 1999 });
-    expect(html).not.toContain("Renews at");
-  });
-
-  test("omits the renewal line when Dodo sends no renewal price", async () => {
-    const html = await welcomeFor({ recurring_pre_tax_amount: undefined });
-    expect(html).not.toContain("Renews at");
-  });
-
-  test("a missing renewal date keeps the price and drops only the date", async () => {
-    const html = await welcomeFor({ next_billing_date: undefined });
-    expect(html).toContain("Renews at $39.99 USD / month (pre-tax). Cancel any time");
-    expect(html).not.toMatch(/Renews at [^<]* on /);
-  });
-
-  test("an unparsable renewal date is not replaced by a guessed one", async () => {
-    const html = await welcomeFor({ next_billing_date: "not-a-date" });
-    expect(html).toContain("Renews at $39.99 USD / month (pre-tax). Cancel any time");
-    expect(html).not.toMatch(/Renews at [^<]* on /);
+    expect(html).not.toContain("$39.99");
+    expect(html).not.toContain("21 April 2026");
   });
 
   test("links the World Monitor X account, not a personal one", async () => {

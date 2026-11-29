@@ -261,52 +261,7 @@ async function sendSignInPointer(
   }
 }
 
-/**
- * "Renews at $359.99 USD / year (pre-tax) on 21 April 2026", so a buyer on a
- * discounted first charge (BLACKFRIDAY: $144 now) learns the renewal amount
- * now, not on the card bill. Returns "" when the renewal price is unknown.
- *
- * While discount cycles remain, Dodo's `recurring_pre_tax_amount` is the
- * discounted price. With one cycle left (a first-period code) the renewal is
- * the catalog list price (USD), as in the plan-upgrade email, only when the
- * subscription is known to bill in USD; with more cycles left, or a discount
- * whose cycle count is unknown, no price is stated.
- */
-function renewalLine(args: {
-  planKey: string;
-  recurringPreTaxAmount?: number;
-  currency?: string;
-  taxInclusive?: boolean;
-  discountId?: string;
-  discountCyclesRemaining?: number;
-  renewsAt?: number;
-}): string {
-  let amount = args.recurringPreTaxAmount;
-  let currency = args.currency;
-  let taxInclusive = args.taxInclusive;
-  const cycles = args.discountCyclesRemaining;
-  if (args.discountId && typeof cycles !== "number") return "";
-  if (args.discountId && typeof cycles === "number" && cycles > 0) {
-    const list = PRODUCT_CATALOG[args.planKey]?.priceCents;
-    if (cycles !== 1 || typeof list !== "number" || list <= 0) return "";
-    if (args.currency?.toUpperCase() !== "USD") return "";
-    amount = list;
-    currency = "USD";
-    taxInclusive = false;
-  }
-  if (typeof amount !== "number" || !currency) return "";
-  const price = priceWithPeriod(amount, currency, args.planKey);
-  const tax = taxInclusive ? "tax incl." : "pre-tax";
-  const date = typeof args.renewsAt === "number" ? ` on ${formatAccessEndDate(args.renewsAt)}` : "";
-  return `Renews at ${price} (${tax})${date}. Cancel any time in Account settings.`;
-}
-
-function userWelcomeHtml(
-  planName: string,
-  planKey: string,
-  options: { signInEmail?: string; renewal?: string } = {},
-): string {
-  const { signInEmail, renewal } = options;
+function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string): string {
   const isPro = PRO_PLANS.has(planKey);
   // Pro path: one first step (pick when the daily brief arrives and which
   // countries alert), above the feature list, with a button that opens exactly
@@ -325,9 +280,6 @@ function userWelcomeHtml(
   const firstStepHtml = isPro
     ? `
     <p style="font-size: 14px; color: #ccc; margin: 0 0 16px; line-height: 1.5; text-align: center;">Start here: choose when your daily brief arrives and which countries send you alerts.</p>${ctaHtml}`
-    : "";
-  const renewalHtml = isPro && renewal
-    ? `<p style="font-size: 12px; color: #888; text-align: center; margin: 0 0 20px; line-height: 1.5;">${escapeHtml(renewal)}</p>`
     : "";
   const supportLine = isPro
     ? `<p style="font-size: 11px; color: #666; text-align: center; margin: 0 0 20px;">Questions? Reply to this email or ping <a href="mailto:${ADMIN_EMAIL}" style="color: #4ade80;">${ADMIN_EMAIL}</a>.</p>`
@@ -362,7 +314,6 @@ function userWelcomeHtml(
       ${featureCardsHtml(planKey)}
     </table>
     ${isPro ? "" : ctaHtml}
-    ${renewalHtml}
     ${supportLine}
   </div>
 
@@ -676,12 +627,6 @@ const sendSubscriptionEmailsArgs = {
   currency: v.optional(v.string()),
   taxInclusive: v.optional(v.boolean()),
   discountId: v.optional(v.string()),
-  // Dodo's next_billing_date as epoch ms, for the welcome email's renewal line.
-  // Optional so jobs queued before it still validate.
-  renewsAt: v.optional(v.number()),
-  // Dodo's discount_cycles_remaining: with cycles left, recurringPreTaxAmount
-  // is the discounted price, not the renewal. Optional for queued jobs.
-  discountCyclesRemaining: v.optional(v.number()),
   // The subscription.active event time, used to find the payment.succeeded
   // row for the admin alert. Optional so jobs queued before it still validate.
   eventAt: v.optional(v.number()),
@@ -748,10 +693,7 @@ export const sendSubscriptionEmails = internalAction({
         apiKey,
         args.userEmail,
         `Welcome to World Monitor ${planName}`,
-        userWelcomeHtml(planName, args.planKey, {
-          signInEmail: args.checkoutEmail ? args.userEmail : undefined,
-          renewal: renewalLine(args),
-        }),
+        userWelcomeHtml(planName, args.planKey, args.checkoutEmail ? args.userEmail : undefined),
         { replyTo: ADMIN_EMAIL },
       );
       if (sent) console.log(`[subscriptionEmails] Welcome email sent to ${args.userEmail}`);
