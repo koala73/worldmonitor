@@ -72,12 +72,15 @@ export const ENDPOINTS = Object.freeze({
   // ChatGPT appends ?utm_source=chatgpt.com to cited links and often sends no
   // Referer, so the referrer list misses most of its visits.
   utmSources: 'metrics?type=utmSource',
+  // Custom product events (dashboard-first-interaction, pro-cta, sign-up,
+  // checkout-success, api-action, agent-connect) feed the scorecard outcome row.
+  events: 'metrics?type=event',
 });
 const WINDOW_DAYS = 28;
 /** Far above the ~90 referrer domains of a day, so a full list never reaches it. */
 const REFERRER_ROW_LIMIT = 1_000;
 /** Endpoints asked for with `limit=REFERRER_ROW_LIMIT`. */
-const ROW_LIMITED_ENDPOINTS = Object.freeze([ENDPOINTS.referrers, ENDPOINTS.utmSources]);
+const ROW_LIMITED_ENDPOINTS = Object.freeze([ENDPOINTS.referrers, ENDPOINTS.utmSources, ENDPOINTS.events]);
 const MAX_TOP_REFERRERS = 25;
 /** Days of the window and the endpoints asked for per day. */
 const DAILY_ENDPOINTS = Object.freeze(Object.values(ENDPOINTS));
@@ -547,6 +550,40 @@ function buildReferrers(fetched, channels, utmFetched) {
   };
 }
 
+const MAX_TOP_EVENTS = 25;
+/** Live Umami custom event names mapped to scorecard referral outcome metrics. */
+const UMAMI_EVENT_OUTCOME_MAP = Object.freeze({
+  'dashboard-first-interaction': 'dashboardLaunches',
+  'pro-cta': 'pricingViews',
+  'sign-up': 'signUps',
+  'checkout-success': 'proConversions',
+  'api-action': 'apiActions',
+  'agent-connect': 'mcpActions',
+});
+
+function buildEvents(fetched) {
+  if (fetched.payload === null) return unavailable(ENDPOINTS.events, fetched.reason);
+  const rows = pickRows(fetched.payload, ENDPOINTS.events)
+    .filter((row) => row.key !== '')
+    .map(({ key, visitorDays }) => ({ event: key, count: visitorDays }))
+    .sort((left, right) => right.count - left.count || left.event.localeCompare(right.event));
+  const countsByEvent = new Map(rows.map((row) => [row.event, row.count]));
+  const outcomeMetrics = Object.fromEntries(
+    Object.entries(UMAMI_EVENT_OUTCOME_MAP).map(([eventName, metric]) => [
+      metric,
+      countsByEvent.get(eventName) ?? 0,
+    ]),
+  );
+  return {
+    endpoint: ENDPOINTS.events,
+    ...dailyStatus(fetched, fetched.capped
+      ? `Umami returned the ${REFERRER_ROW_LIMIT}-row limit on at least one day, so that day's event long tail is cut`
+      : null),
+    outcomeMetrics,
+    top: rows.slice(0, MAX_TOP_EVENTS),
+  };
+}
+
 export async function collectUmamiSnapshot({ transport, observedAt }) {
   const window = deriveWindow(observedAt);
   const raw = {
@@ -554,8 +591,9 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
     channels: await fetchDaily(transport, ENDPOINTS.channels, window),
     referrers: await fetchDaily(transport, ENDPOINTS.referrers, window),
   };
-  // utm_source only refines the AI families, so it alone cannot make a snapshot.
+  // utm_source and custom events enrich the snapshot; neither can abort it alone.
   const utmFetched = await fetchDaily(transport, ENDPOINTS.utmSources, window);
+  const eventsFetched = await fetchDaily(transport, ENDPOINTS.events, window);
   const failures = Object.values(raw).filter((entry) => entry.payload === null);
   invariant(
     failures.length < Object.keys(raw).length,
@@ -571,6 +609,7 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
   };
   const channels = guarded(ENDPOINTS.channels, () => buildChannels(raw.channels));
   const referrers = guarded(ENDPOINTS.referrers, () => buildReferrers(raw.referrers, channels, utmFetched));
+  const events = guarded(ENDPOINTS.events, () => buildEvents(eventsFetched));
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     snapshotId: `umami-${observedAt.slice(0, 10)}`,
@@ -582,6 +621,7 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
     referrers: referrers.referrerFamilies
       ? referrers
       : buildReferrers({ payload: null, reason: referrers.reason }, channels, utmFetched),
+    events,
     guardrails: [
       'Every count is a sum of 28 daily values. Visitors are visitor-days: a returning visitor counts once per day, and channel and referrer rows overlap.',
       'No previous window: Umami keeps 30 days of raw events, so week-over-week change comes from comparing weekly snapshots.',
@@ -623,16 +663,25 @@ const brief = (text) => {
  * session segments; the reason lists them against the classification instead.
  */
 export function toScorecardReferralExport(snapshot, { classification }) {
-  const { window, totals, referrers } = snapshot;
+  const { window, totals, referrers, events } = snapshot;
   const sessions = totals.availability === 'available' && Number.isInteger(totals.visits)
     ? totals.visits
     : null;
+  const eventOutcomes = events?.availability === 'available' && events.outcomeMetrics
+    ? events.outcomeMetrics
+    : null;
   const nullMetrics = Object.fromEntries(REFERRAL_METRICS.map((metric) => [metric, null]));
+  const currentMetrics = {
+    ...nullMetrics,
+    sessions,
+    ...(eventOutcomes ?? {}),
+  };
+  const missingMetrics = REFERRAL_METRICS.filter((metric) => currentMetrics[metric] === null);
   const windows = Object.entries(SCORECARD_WINDOWS).map(([label, days]) => ({
     label,
     startDate: isoDate(Date.parse(window.endDate) - (days - 1) * DAY_MS),
     endDate: window.endDate,
-    metrics: label === window.label ? { ...nullMetrics, sessions } : nullMetrics,
+    metrics: label === window.label ? currentMetrics : nullMetrics,
   }));
   // A partial section's reason lists every failed day. It is stated once below,
   // bounded, rather than repeated per family, so the whole reason stays inside
@@ -663,7 +712,9 @@ export function toScorecardReferralExport(snapshot, { classification }) {
     sessions === null
       ? `sessions is null: Umami totals are ${totals.availability} (${brief(totals.reason ?? 'no visits count was returned')}).`
       : 'sessions is Umami `visits`, summed over 28 one-day queries, so a visit that spans midnight UTC counts on both days. Umami visitors are visitor-days and are not reported as sessions.',
-    `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: the weekly Umami collection reads no landing-page or event breakdown.`,
+    eventOutcomes
+      ? `dashboardLaunches, pricingViews, signUps, proConversions, apiActions and mcpActions come from Umami custom event totals summed over 28 daily queries.${missingMetrics.length > 0 ? ` ${missingMetrics.join(', ')} remain null.` : ''}`
+      : `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: the weekly Umami collection reads no landing-page or event breakdown.`,
     'The 90d window is null: Umami keeps 30 days of raw events.',
     'There are no referrer by landing-page segments: Umami referrer counts are visitor-days with no landing-page dimension.',
     `Referrer families, ${window.label} visitor-days. Each AI family is the larger of its referrer count (the Umami collector's host rules) and its utm_source count, never their sum: the two cannot be joined per visit, so the figure is a lower bound. ${families.join('; ')}.`,

@@ -447,7 +447,7 @@ describe('Umami live transport', () => {
       now: () => Date.parse(OBSERVED_AT),
       fetchImpl,
     });
-    assert.equal(calls.length, 1 + 28 * 4);
+    assert.equal(calls.length, 1 + 28 * 5);
     assert.equal(calls.filter((call) => call.url.endsWith('/api/auth/login')).length, 1);
     for (const call of calls) assert.match(call.init.headers['User-Agent'], /Mozilla/);
     for (const call of calls.slice(1)) {
@@ -457,6 +457,7 @@ describe('Umami live transport', () => {
     assert.ok(calls.some((call) => call.url.includes(`/stats?startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}`)));
     assert.ok(calls.some((call) => call.url.includes(`type=referrer&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
     assert.ok(calls.some((call) => call.url.includes(`type=utmSource&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
+    assert.ok(calls.some((call) => call.url.includes(`type=event&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
     const serialized = JSON.stringify(snapshot) + markdown;
     for (const secret of ['tok-SECRET-123', 'viewer-name', 'hunter2-password']) assert.ok(!serialized.includes(secret), secret);
   });

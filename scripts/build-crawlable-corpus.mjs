@@ -732,7 +732,13 @@ const HUB_DASHBOARD_VIEWS = {
 
 function hubDashboardCta(hub, baseUrl) {
   const view = HUB_DASHBOARD_VIEWS[hub];
-  return `<a class="cta" data-dashboard-link href="${escapeHtml(absoluteUrl(baseUrl, view.path))}">${escapeHtml(view.label)}</a>`;
+  const url = new URL(absoluteUrl(baseUrl, view.path));
+  url.searchParams.set('wm_content_source', `worldmonitor-${hub}`);
+  url.searchParams.set('wm_content_medium', 'owned-content');
+  url.searchParams.set('wm_content_campaign', `${hub}-hub`);
+  url.searchParams.set('wm_content_destination', 'dashboard');
+  url.searchParams.set('wm_content_placement', 'hub-cta-dashboard');
+  return `<a class="cta" data-dashboard-link href="${escapeHtml(url.toString())}">${escapeHtml(view.label)}</a>`;
 }
 
 function dataCatalogId(baseUrl) {
