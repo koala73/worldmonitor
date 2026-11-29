@@ -50,6 +50,26 @@ describe('missingReleaseHeadings', () => {
     assert.deepEqual(missingReleaseHeadings('2.12.0', undated), CHANGELOG_FILES);
   });
 
+  it('does not count an impossible date as a release date', () => {
+    for (const [isoDate, label] of [['2026-99-99', 'November 99, 2026'], ['2026-02-30', 'February 30, 2026'], ['2026-13-01', 'Smarch 01, 2026']]) {
+      const impossible = {
+        'CHANGELOG.md': `## [2.12.0] - ${isoDate}\n\n- Entry.\n`,
+        'docs/changelog.mdx': `<Update label="v2.12.0 - ${label}" description="v2.12.0">\n</Update>\n`,
+        'docs/zh/changelog.mdx': `<Update label="v2.12.0 - ${label}" description="v2.12.0">\n</Update>\n`,
+      };
+      assert.deepEqual(missingReleaseHeadings('2.12.0', impossible), CHANGELOG_FILES, isoDate);
+    }
+  });
+
+  it('accepts a leap day and a single-digit day in the label', () => {
+    const leap = {
+      'CHANGELOG.md': '## [2.12.0] - 2028-02-29\n',
+      'docs/changelog.mdx': '<Update label="v2.12.0 - February 29, 2028" description="v2.12.0">\n</Update>\n',
+      'docs/zh/changelog.mdx': '<Update label="v2.12.0 - March 1, 2028" description="v2.12.0">\n</Update>\n',
+    };
+    assert.deepEqual(missingReleaseHeadings('2.12.0', leap), []);
+  });
+
   it('treats a missing file as missing its heading', () => {
     assert.deepEqual(
       missingReleaseHeadings('2.12.0', { 'CHANGELOG.md': md('2.12.0'), 'docs/changelog.mdx': mdx('2.12.0') }),

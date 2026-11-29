@@ -10,12 +10,26 @@ export const CHANGELOG_FILES = ['CHANGELOG.md', 'docs/changelog.mdx', 'docs/zh/c
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// The shape regex alone accepts 2026-99-99 or "February 30"; round-trip through
+// Date.UTC so only real calendar dates count.
+function isCalendarDate(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function hasReleaseHeading(file, source, version) {
   const v = escapeRegExp(version);
-  const pattern = file.endsWith('.md')
-    ? new RegExp(`^## \\[${v}\\] - \\d{4}-\\d{2}-\\d{2}\\s*$`, 'm')
-    : new RegExp(`^<Update label="v${v} - [A-Z][a-z]+ \\d{1,2}, \\d{4}"`, 'm');
-  return pattern.test(source);
+  if (file.endsWith('.md')) {
+    const pattern = new RegExp(`^## \\[${v}\\] - (\\d{4})-(\\d{2})-(\\d{2})\\s*$`, 'gm');
+    return [...source.matchAll(pattern)].some(([, y, m, d]) => isCalendarDate(+y, +m, +d));
+  }
+  const pattern = new RegExp(`^<Update label="v${v} - ([A-Z][a-z]+) (\\d{1,2}), (\\d{4})"`, 'gm');
+  return [...source.matchAll(pattern)].some(([, month, d, y]) => {
+    const m = MONTHS.indexOf(month) + 1;
+    return m > 0 && isCalendarDate(+y, m, +d);
+  });
 }
 
 /** @param {Record<string, string | undefined>} sources file path -> contents */
