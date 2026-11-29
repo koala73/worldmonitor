@@ -1097,11 +1097,6 @@ function alertFieldsForEvent(event, impact, channel) {
 const CLICK_NOTICE_TEXT = 'We record the links you click in this email.';
 const CLICK_OPT_OUT_LABEL = 'Turn this off';
 
-/**
- * `tracking` ({ channel, kind }) adds the click-recording notice and tags the
- * send for per-user capture (convex/emailEngagement.ts); both only when the
- * channel carries a tracking opt-out link.
- */
 async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html, tracking = null) {
   const payload = { from: RESEND_FROM, to: email, subject, text };
   const notice = tracking && unsubscribeUrl !== undefined

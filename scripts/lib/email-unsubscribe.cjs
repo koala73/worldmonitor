@@ -21,13 +21,7 @@ function unsubscribeUrlFor(channel, list) {
   return typeof url === 'string' && url.startsWith('https://') ? url : null;
 }
 
-/**
- * Resend tags that let the webhook store an open or click against the user
- * (convex/emailEngagement.ts). Only when the channel carries a tracking
- * opt-out link: /relay/channels withholds it once the user turned recording
- * off, so nobody is recorded without the footer notice and a working opt-out.
- * @param {unknown} channel @param {'brief' | 'alert' | 'digest'} kind
- */
+/** @param {unknown} channel @param {'brief' | 'alert' | 'digest'} kind */
 function engagementTagsFor(channel, kind) {
   const userId = channel && channel.userId;
   if (typeof userId !== 'string' || !userId || !unsubscribeUrlFor(channel, 'tracking')) return undefined;
@@ -38,8 +32,6 @@ function engagementTagsFor(channel, kind) {
 }
 
 /**
- * Footer notice that clicks are recorded, with its opt-out link, or null when
- * the channel has no tracking link (the send then also goes out untagged).
  * @param {unknown} channel @param {string} text @param {string} label
  * @returns {{ text: string, label: string, url: string } | null}
  */

@@ -77,8 +77,6 @@ export const EXCLUDED_PREFIXES = [
 // eyeballs the rendered output. Verified sufficient: the only such characters in
 // either catalog today are U+200B/200C/200D, and no bidi control anywhere.
 export const LOCALE_DATA_PREFIXES = ['src/locales/', 'pro-test/src/locales/'];
-// Locale catalogues that live as a single file outside those directories: the
-// brief's 28-language chrome table (Persian strings carry ZWNJ).
 export const LOCALE_DATA_FILES = ['shared/brief-strings.data.js'];
 const LOCALE_ALLOWED_CODEPOINTS = new Set([0x200c, 0x200d]);
 

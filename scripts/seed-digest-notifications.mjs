@@ -1380,16 +1380,12 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
 async function sendEmail(email, subject, text, html, channel = null, occurrence = '', lang = 'en') {
   const unsubscribeUrl = unsubscribeUrlFor(channel, 'brief');
   const label = briefT(lang, 'digest.unsubscribe');
-  // Footer line that clicks are recorded, with its opt-out; null once the
-  // user turned recording off (no tracking link on the channel).
   const notice = trackingNoticeFor(channel, briefT(lang, 'digest.clickNotice'), briefT(lang, 'digest.clickOptOut'));
   const payload = {
     from: RESEND_FROM, to: email, subject,
     text: appendUnsubscribeText(text, unsubscribeUrl, label, notice),
     html: injectUnsubscribeFooterHtml(html, unsubscribeUrl, label, notice),
     headers: listUnsubscribeHeaders(unsubscribeUrl),
-    // Tagged only alongside the notice, so the webhook can store the
-    // user's clicks (convex/emailEngagement.ts).
     tags: notice ? engagementTagsFor(channel, 'brief') : undefined,
   };
   // sendResendEmail bounds the call at 10s. A send Resend accepted but answered

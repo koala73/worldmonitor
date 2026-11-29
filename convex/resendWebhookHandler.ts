@@ -20,7 +20,6 @@ type ResendWebhookEvent = {
     id?: string;
     email_id?: string;
     broadcast_id?: string;
-    // Send-time tags, echoed on email.opened / email.clicked.
     tags?: unknown;
     unsubscribed?: boolean;
     // Present on email.bounced. Resend documents type as Permanent,
@@ -231,10 +230,6 @@ export const resendWebhookHandler = httpAction(async (ctx, request) => {
     });
   }
 
-  // Opens and clicks on brief, alert and digest sends (no broadcast_id),
-  // tagged with the user and kind at send time. Same svix-id idempotency and
-  // throw-to-5xx contract as the broadcast branch; only identifiers are
-  // forwarded, never the recipient, link, IP or user agent.
   if (!broadcastId && isEngagementEventType(event.type)) {
     const tagged = readEngagementTags(event.data?.tags);
     if (tagged) {

@@ -1226,10 +1226,7 @@ http.route({
     // by an operator, so those sends stop like every other Resend sender.
     // Email channels also carry pre-signed one-click unsubscribe URLs
     // (RFC 8058) so the workers never need the signing secret; all are null
-    // when EMAIL_UNSUBSCRIBE_SECRET is unset. `tracking` is the footer's
-    // "stop recording clicks" link; it is null once the user turned recording
-    // off, and the workers tag a send for engagement capture only when it is
-    // present, so nobody is recorded without the notice and a working opt-out.
+    // when EMAIL_UNSUBSCRIBE_SECRET is unset.
     const deliverable = [];
     let unsubscribeUrls: { brief: string | null; alerts: string | null; tracking: string | null } | null = null;
     for (const channel of channels) {

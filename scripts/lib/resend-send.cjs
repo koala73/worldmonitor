@@ -26,7 +26,6 @@ const DEFAULT_REPLY_TO = 'support@worldmonitor.app';
 // Resend rejects the whole email when a tag name or value falls outside this.
 const RESEND_TAG_RE = /^[A-Za-z0-9_-]{1,256}$/;
 
-/** Valid tags, or undefined; one bad tag drops the set so the send still goes out. */
 function sanitizeTags(tags) {
   if (!Array.isArray(tags) || tags.length === 0) return undefined;
   const ok = tags.every((t) => t && RESEND_TAG_RE.test(String(t.name ?? '')) && RESEND_TAG_RE.test(String(t.value ?? '')));

@@ -1,34 +1,19 @@
-/**
- * Per-user open and click capture for brief, alert and quiet-hours digest
- * emails (#11506).
- *
- * The Railway workers tag each send with `wm_uid` (the user id) and `wm_kind`
- * (brief | alert | digest) through scripts/lib/resend-send.cjs, and only when
- * the email carries the footer notice with a working opt-out link. Resend
- * echoes the send's tags on email.opened / email.clicked webhooks, so the
- * webhook maps an event to a user without an email_id lookup table.
- *
- * Opting out goes through the signed one-click link (list "tracking" in
- * lib/emailUnsubscribe.ts). It writes an emailEngagementOptOuts row; after
- * that the webhook stores nothing for the user, including for emails already
- * in their inbox, and /relay/channels stops handing the workers a tracking
- * link, so their sends go out untagged and without the notice.
- *
- * Resend's click tracking is a per-domain setting, so links in an opted-out
- * user's email are still rewritten; what the opt-out stops is our record.
- */
+// Resend echoes a send's tags on email.opened / email.clicked webhooks, which
+// is how an event maps to a user. Click tracking is a per-domain Resend
+// setting, so links in an opted-out user's email are still rewritten; the
+// opt-out stops our record.
 
 import { v } from "convex/values";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { isAccountDeleting } from "./accountDeletion/guard";
 
-export const ENGAGEMENT_EVENT_TYPES = ["email.opened", "email.clicked"] as const;
-export type EngagementEventType = (typeof ENGAGEMENT_EVENT_TYPES)[number];
-export const ENGAGEMENT_KINDS = ["brief", "alert", "digest"] as const;
-export type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
+const ENGAGEMENT_EVENT_TYPES = ["email.opened", "email.clicked"] as const;
+type EngagementEventType = (typeof ENGAGEMENT_EVENT_TYPES)[number];
+const ENGAGEMENT_KINDS = ["brief", "alert", "digest"] as const;
+type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
 
-export const ENGAGEMENT_UID_TAG = "wm_uid";
-export const ENGAGEMENT_KIND_TAG = "wm_kind";
+const ENGAGEMENT_UID_TAG = "wm_uid";
+const ENGAGEMENT_KIND_TAG = "wm_kind";
 
 export function isEngagementEventType(value: unknown): value is EngagementEventType {
   return typeof value === "string" && (ENGAGEMENT_EVENT_TYPES as readonly string[]).includes(value);
@@ -82,16 +67,12 @@ export const isEngagementTrackingOff = internalQuery({
   handler: async (ctx, args): Promise<boolean> => isOptedOut(ctx, args.userId),
 });
 
-/**
- * Record one open or click. Idempotent on the svix-id. The webhook lets a
- * throw here become a 5xx so Resend retries, as the broadcast path does.
- */
 export const recordEmailEngagement = internalMutation({
   args: {
     webhookEventId: v.string(),
     userId: v.string(),
-    kind: v.union(v.literal("brief"), v.literal("alert"), v.literal("digest")),
-    eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
+    kind: v.union(...ENGAGEMENT_KINDS.map((kind) => v.literal(kind))),
+    eventType: v.union(...ENGAGEMENT_EVENT_TYPES.map((type) => v.literal(type))),
     emailMessageId: v.optional(v.string()),
     occurredAt: v.number(),
   },
