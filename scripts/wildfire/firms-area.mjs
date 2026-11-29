@@ -1,5 +1,5 @@
 import { lookup } from 'node:dns';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent, Dispatcher1Wrapper } from 'undici';
 import { CHROME_UA, sleep } from '../_seed-utils.mjs';
 import { fireRegionAt } from './fire-country.mjs';
 
@@ -20,10 +20,10 @@ export function firmsConnectOptions({ dnsLookup = lookup } = {}) {
   };
 }
 
-let firmsAgent;
+let firmsDispatcher;
 function firmsFetch(url, init) {
-  firmsAgent ??= new Agent({ connect: firmsConnectOptions() });
-  return undiciFetch(url, { ...init, dispatcher: firmsAgent });
+  firmsDispatcher ??= new Dispatcher1Wrapper(new Agent({ connect: firmsConnectOptions() }));
+  return globalThis.fetch(url, { ...init, dispatcher: firmsDispatcher });
 }
 
 export const FIRMS_SOURCES = Object.freeze([
