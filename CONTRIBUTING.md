@@ -432,6 +432,15 @@ Use a descriptive title that summarizes the change:
 - Maintainers may request changes — this is normal and collaborative
 - Once approved, a maintainer will merge your PR
 
+### Cutting a release
+
+User-facing changes go under `Unreleased` in three files kept in step: `CHANGELOG.md`, `docs/changelog.mdx` (the public changelog and its RSS feed) and its Chinese copy `docs/zh/changelog.mdx`.
+
+The PR that bumps the version (`npm run version:sync` after editing `package.json`) also cuts the release in all three files:
+
+1. Move the `Unreleased` entries, unedited, under a new dated heading: `## [2.12.0] - 2026-12-01` in `CHANGELOG.md`, and `<Update label="v2.12.0 - December 01, 2026" description="v2.12.0">` in both `.mdx` files. Keep the `Unreleased` block for the next entries; in the `.mdx` files it holds the line "No changes since the latest release yet." until one lands.
+2. Run `npm run changelog:check`. It fails when any of the three files lacks a dated heading for the `package.json` version. `npm run version:check` (pre-push and the release build) and the `desktop-config` CI job run it too.
+
 ## AI-Assisted Development
 
 We fully embrace AI-assisted development. Many of our own PRs are labeled with the LLM that helped produce them (e.g., `claude`, `codex`, `cursor`), and contributors are welcome to use any AI tools they find helpful.

@@ -318,6 +318,9 @@ jobs:
             /^scripts\/fetch-with-retry\.sh$/ { count++; next }
             /^scripts\/check-desktop-build-env\.mjs$/ { count++; next }
             /^scripts\/sync-desktop-version\.mjs$/ { count++; next }
+            /^scripts\/check-changelog-release\.mjs$/ { count++; next }
+            /^CHANGELOG\.md$/ { count++; next }
+            /^docs\/(zh\/)?changelog\.mdx$/ { count++; next }
             /^scripts\/check-rust-security-floors\.mjs$/ { count++; next }
             /^scripts\/download-node\.sh$/ { count++; next }
             /^\.github\/workflows\/.*\.ya?ml$/ { count++ }
@@ -994,6 +997,10 @@ jobs:
             echo '::error::Desktop versions out of sync — run `npm run version:sync` and commit the result.'
             exit 1
           }
+      - name: Changelog heading for the package.json version (#11511)
+        # A version bump without a dated heading left 2.6.2 to 2.11.9 under
+        # "Unreleased" for eight months. Fails the bump PR, before the tag.
+        run: node scripts/check-changelog-release.mjs
       - name: Linux AppImage build scripts parse
         run: |
           bash -n scripts/repack-linux-appimage.sh

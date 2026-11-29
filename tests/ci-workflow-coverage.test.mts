@@ -648,6 +648,8 @@ const REQUIRED_DESKTOP_CONFIG_INPUTS = [
   'scripts/prefetch-appimage-tools.sh',
   'scripts/fetch-with-retry.sh',
   'scripts/sync-desktop-version.mjs',
+  'scripts/check-changelog-release.mjs',
+  'CHANGELOG.md',
   'scripts/check-desktop-build-env.mjs',
   'scripts/check-rust-security-floors.mjs',
   'scripts/download-node.sh',
@@ -2530,6 +2532,13 @@ describe('CI workflow coverage', () => {
       '0',
       'desktop_config must not trigger for an unrelated source file',
     );
+    for (const changelog of ['docs/changelog.mdx', 'docs/zh/changelog.mdx']) {
+      assert.equal(
+        evaluateDesktopConfigFilter(desktopConfigFilter, [changelog]),
+        '1',
+        `desktop_config must trigger for ${changelog}, which the release-heading check reads (#11511)`,
+      );
+    }
     for (const input of REQUIRED_DESKTOP_RUST_INPUTS) {
       assert.ok(
         desktopRustFilter.includes(workflowRegexNeedle(input)),
@@ -2576,6 +2585,21 @@ describe('CI workflow coverage', () => {
       'release workflow must verify the security floors of the lockfile it ships',
     );
     assert.doesNotMatch(releaseFloorStep, /^\s+continue-on-error:/m);
+    // A version bump must carry a dated changelog heading (#11511): the bump PR
+    // fails in desktop-config, and the release build fails through version:check.
+    const changelogStep = workflowStepBlock(testWorkflow, 'Changelog heading for the package.json version (#11511)');
+    assert.match(
+      changelogStep,
+      /^\s+run: node scripts\/check-changelog-release\.mjs\s*$/m,
+      'desktop-config job must run the changelog release-heading check',
+    );
+    assert.doesNotMatch(changelogStep, /^\s+continue-on-error:/m);
+    assert.match(
+      packageScripts['version:check'] ?? '',
+      /node scripts\/check-changelog-release\.mjs/,
+      'version:check, which the release build runs, must include the changelog release-heading check',
+    );
+    assert.match(desktopBuildWorkflow, /^\s+run: npm run version:check\s*$/m);
     assert.match(
       testJobBlock('desktop-rust'),
       /if: needs\.changes\.outputs\.desktop_rust == 'true'/,
