@@ -203,16 +203,24 @@ const hoursAgo = (at, now) => {
 // death toll new, since its prompt calls any separate event new (2026-11-29).
 // Each prompt wording tried against that moved verdicts on unrelated headlines,
 // so the judge is not shown the clause. Only an unnamed village at the end of a
-// headline that still states a death count is dropped; a trailing publisher name stays.
-const UNNAMED_VILLAGE_CLAIM = /\s+(?:as|while)\s+(?:Moscow|Russia|Kyiv|Ukraine)\s+(?:claims\s+(?:the\s+)?(?:capture|seizure)\s+of|(?:claims|says)\s+(?:to\s+(?:have\s+)?(?:captured?|seized?|taken?)|(?:it|its\s+forces)\s+(?:(?:has|have)\s+)?(?:captured|seized|took|taken)))\s+(?:(?:a|another)\s+)?(?:new\s+)?village(?=$|\s+[-|\u2013]\s+[^-|,;:\u2013]+$)/i;
-// A death word is not enough: "No one killed" has one.
-const DEATH_COUNT = '(?:[1-9][\\d,]*|(?<!\\b(?:no|not)\\s)one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozens|scores)';
+// headline that still states a death count is dropped. Only a capitalised publisher
+// name may follow it, and that name stays.
+const UNNAMED_VILLAGE_CLAIM = /\s+(?:as|while)\s+(?:Moscow|Russia|Kyiv|Ukraine)\s+(?:claims\s+(?:the\s+)?(?:capture|seizure)\s+of|(?:claims|says)\s+(?:to\s+(?:have\s+)?(?:captured?|seized?|taken?)|(?:it|its\s+forces)\s+(?:(?:has|have)\s+)?(?:captured|seized|took|taken)))\s+(?:(?:a|another)\s+)?(?:new\s+)?village\b/i;
+const PUBLISHER_SUFFIX = /^\s+[-|\u2013]\s+\p{Lu}[\p{L}\p{N}.'&]*(?:\s+(?:(?:of|the|and)\s+)?\p{Lu}[\p{L}\p{N}.'&]*){0,5}$/u;
+// A death word is not enough: "No one killed" has one. "one" is not a count
+// here, because it is also how a headline says nobody died.
+const DEATH_COUNT = '(?:[1-9][\\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozens|scores)';
 const STATED_DEATH_TOLL = new RegExp(`\\b(?:kill(?:s|ed|ing)?\\s+(?:(?:at\\s+least|more\\s+than|over)\\s+)?${DEATH_COUNT}\\b|${DEATH_COUNT}\\s+(?:(?:people|civilians|others)\\s+)?(?:(?:are|were|have\\s+been)\\s+)?(?:killed|dead|dies?|died)\\b)`, 'i');
 
 /** The new headline as the repeat judge is shown it. */
 export function judgedHeadline(title) {
-  const rest = String(title).replace(UNNAMED_VILLAGE_CLAIM, '');
-  return STATED_DEATH_TOLL.test(rest) ? rest : String(title);
+  const text = promptTitle(title);
+  const claim = UNNAMED_VILLAGE_CLAIM.exec(text);
+  if (!claim) return text;
+  const after = text.slice(claim.index + claim[0].length);
+  if (after && !PUBLISHER_SUFFIX.test(after)) return text;
+  const rest = text.slice(0, claim.index) + after;
+  return STATED_DEATH_TOLL.test(rest) ? rest : text;
 }
 
 /** The judge's prompt for a new headline and its ranked candidates. */
@@ -220,7 +228,7 @@ export function rewriteJudgePrompt(title, candidates, now = Date.now()) {
   const earlier = candidates
     .map((c, i) => `${i + 1}. ${Number.isFinite(c.at) ? `(${hoursAgo(c.at, now)}) ` : ''}${promptTitle(c.title)}`)
     .join('\n');
-  return `EARLIER:\n${earlier}\n\nNEW:\n${judgedHeadline(promptTitle(title))}`;
+  return `EARLIER:\n${earlier}\n\nNEW:\n${judgedHeadline(title)}`;
 }
 
 /**
