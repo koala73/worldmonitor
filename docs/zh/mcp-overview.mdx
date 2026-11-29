@@ -339,7 +339,7 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 | 工具 | 描述 |
 |------|-------------|
 | `search_intel_history` | 对存储的历史事件进行语义搜索，按与自由文本查询的相似度排序。可选 domain、country 及 `occurredAt` 时间窗。由 embeddings 支撑。 |
-| `get_intel_timeline` | 按时间倒序读取存储的历史。`domain` 与 `country` 至少需提供一个 —— 它们是仅有的两个索引范围。无嵌入、无排序。 |
+| `get_intel_timeline` | 按时间倒序读取存储的历史。`domain`、`country` 与 `region` 至少需提供一个（`region` 为最多 25 个国家的联合国 M49 次区域或宏观区域，合并为一页返回）。无嵌入、无排序。 |
 | `get_similar_events` | 为你描述的情境查找历史先例。相同的向量搜索但输入更长；结果集较小，按先例清单阅读。 |
 
 ### 移动与基础设施
@@ -653,7 +653,6 @@ MCP handler 在三个独立层次上发出失败信号 —— **HTTP 状态**、
 - [认证概览](/zh/authentication) —— 浏览器 vs bearer vs OAuth
 - [API 参考](/zh/api-reference) —— 通过 REST 获取同样的数据
 - [Pro 功能](https://www.worldmonitor.app/pro)
-
 
 ## 自然灾害面板请求
 
