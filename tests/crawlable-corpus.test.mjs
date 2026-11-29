@@ -1450,7 +1450,8 @@ function assertFreeOsintAnswer(outDir, snapshot) {
     return facts.length === 0 ? 'withheld' : 'partial';
   }
   assert.ok(lede.includes(`Its weekly snapshot counts ${wars.value}`), lede);
-  assert.ok(description.includes(wars.value), description);
+  assert.ok(description.includes(`${wars.value} in ${new Date(`${wars.asOf}-01T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })}.`), description);
+  assert.doesNotMatch(description, /this week/i, 'the UCDP count is monthly');
   return 'stated';
 }
 

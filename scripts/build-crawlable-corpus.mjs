@@ -5486,8 +5486,8 @@ function figureDateLabel(asOf) {
 function freeOsintDescription(wars) {
   const candidates = wars
     ? [
-      `Yes: World Monitor is a free, open-source OSINT dashboard for world events, no account needed. This week it counts ${wars.value}.`,
-      `Yes: World Monitor is a free, open-source OSINT dashboard. This week it counts ${wars.value}.`,
+      `Yes: World Monitor is a free, open-source OSINT dashboard for world events, no account needed. It counts ${wars.value} in ${figureDateLabel(wars.asOf)}.`,
+      `Yes: World Monitor is a free, open-source OSINT dashboard. It counts ${wars.value} in ${figureDateLabel(wars.asOf)}.`,
     ]
     : ['Yes: World Monitor is a free, open-source OSINT dashboard for conflicts, military flights, shipping and news, with no account needed.'];
   const description = candidates.find((candidate) => candidate.length <= META_DESCRIPTION_MAX);
