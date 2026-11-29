@@ -11,6 +11,7 @@ import {
   loadCarouselFonts,
   renderCarouselImageResponse,
 } from '../server/_shared/brief-carousel-render.ts';
+import { rtlWords } from '../server/_shared/brief-carousel-bidi.ts';
 import { CAROUSEL_FIXTURES } from './fixtures/brief-carousel-fonts/envelopes.mjs';
 import { installFontStub } from './fixtures/brief-carousel-fonts/stub.mjs';
 
@@ -60,8 +61,8 @@ describe('loadCarouselFonts', () => {
     }
   });
 
-  it('Russian, Greek, Japanese, Hindi and Thai each request their mapped family once', async () => {
-    const expected = { ru: 'Noto+Serif', el: 'Noto+Serif', ja: 'Noto+Sans+JP', hi: 'Noto+Sans+Devanagari', th: 'Noto+Sans+Thai', zh: 'Noto+Sans+SC', ko: 'Noto+Sans+KR' };
+  it('Russian, Greek, Japanese, Hindi, Thai, Arabic and Persian each request their mapped family once', async () => {
+    const expected = { ru: 'Noto+Serif', el: 'Noto+Serif', ja: 'Noto+Sans+JP', hi: 'Noto+Sans+Devanagari', th: 'Noto+Sans+Thai', zh: 'Noto+Sans+SC', ko: 'Noto+Sans+KR', ar: 'Noto+Sans+Arabic', fa: 'Noto+Sans+Arabic' };
     for (const [lang, family] of Object.entries(expected)) {
       const log = installFontStub();
       const fonts = await loadCarouselFonts(allText(unique(CAROUSEL_FIXTURES[lang], `${lang}-once`)), lang);
@@ -70,6 +71,8 @@ describe('loadCarouselFonts', () => {
       const cjk = fonts.find((f) => f.name === family.replaceAll('+', ''));
       if (lang === 'ja') assert.equal(cjk.lang, 'ja-JP');
       if (lang === 'zh') assert.equal(cjk.lang, 'zh-CN');
+      // Persian ZWNJ comes from the Arabic subset, not from a Noto Serif request.
+      if (lang === 'fa') assert.deepEqual(log.loader, ['Noto+Sans+Arabic']);
     }
   });
 
@@ -133,14 +136,14 @@ describe('localized carousel renders', () => {
   it('each fixture language renders to a valid PNG and the vendored fallback fetches no font', { timeout: RENDER_TIMEOUT }, async () => {
     const log = installFontStub();
     for (const [lang, env] of Object.entries(CAROUSEL_FIXTURES)) {
-      const pages = lang === 'en' || lang === 'ja' ? PAGES : ['story'];
+      const pages = ['en', 'ja', 'ar', 'fa'].includes(lang) ? PAGES : ['story'];
       for (const page of pages) await assertPng(await renderCarouselImageResponse(env, page), `${lang}/${page}`);
     }
     assert.deepEqual(log.vendored, [], 'every drawn character must be covered before Satori asks @vercel/og');
   });
 
   it('non-Latin scripts drop letter-spacing, uppercase and italic from the element tree', () => {
-    for (const lang of ['ja', 'zh', 'ko', 'hi', 'th']) {
+    for (const lang of ['ja', 'zh', 'ko', 'hi', 'th', 'ar', 'fa']) {
       for (const page of PAGES) {
         const all = styles(buildCarouselTree(CAROUSEL_FIXTURES[lang], page));
         assert.ok(all.every((s) => !('letterSpacing' in s) && !('textTransform' in s) && s.fontStyle !== 'italic'), `${lang}/${page}`);
@@ -169,5 +172,55 @@ describe('localized carousel renders', () => {
     assert.ok(cut.endsWith('…'));
     assert.equal(cut.slice(0, -1).length % 4, 0, 'flag emoji are never split');
     assert.equal(carouselPageText(CAROUSEL_FIXTURES.en, 'story')[3], CAROUSEL_FIXTURES.en.data.stories[0].headline);
+  });
+});
+
+describe('right-to-left carousel', () => {
+  const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+  // The words of `text` as drawn: the first piece of each word is its rightmost.
+  const drawn = (text) => rtlWords(text).map((w) => w.join('|'));
+
+  it('keeps word order, joins left-to-right runs and keeps their order', () => {
+    // Satori 0.33.5 drew this run in the wrong order (#10906).
+    assert.deepEqual(drawn('المصدر · Reuters 27.05'), ['المصدر', '·', 'Reuters 27.05']);
+    assert.deepEqual(drawn('27 مايو 2026'), ['27', 'مايو', '2026']);
+    assert.deepEqual(drawn('خام Brent عند 84.20 دولارًا'), ['خام', 'Brent', 'عند', '84.20', 'دولارًا']);
+  });
+
+  it('mirrors brackets and places neutrals by the bidi algorithm', () => {
+    // An opening bracket at the start of a right-to-left run is drawn as ")".
+    assert.deepEqual(drawn('(تقرير 27 مايو)'), [')|تقرير', '27', 'مايو|(']);
+    // After Arabic letters a number is an Arabic number, so "%" stays right to left (left of the number).
+    assert.deepEqual(drawn('بنسبة 12.5%'), ['بنسبة', '12.5|%']);
+    assert.deepEqual(drawn('معًا.'), ['معًا|.']);
+  });
+
+  it('draws Persian digits left to right, one by one, so HarfBuzz cannot reverse them', () => {
+    assert.deepEqual(drawn('در ۸۴٫۲۰ دلار'), ['در', '۰|۲|٫|۴|۸', 'دلار']);
+  });
+
+  it('keeps ZWNJ inside its word so the letters around it shape as one run', () => {
+    assert.deepEqual(drawn('می\u{200C}کند'), ['می\u{200C}کند']);
+  });
+
+  it('hands Satori only single-direction words and lays rows out right to left', () => {
+    for (const lang of ['ar', 'fa']) {
+      for (const page of PAGES) {
+        const tree = buildCarouselTree(CAROUSEL_FIXTURES[lang], page);
+        for (const text of carouselPageText(CAROUSEL_FIXTURES[lang], page)) {
+          if (!RTL_LETTER.test(text)) continue;
+          assert.ok(!/\s/u.test(text) && !/\p{Script=Latin}/u.test(text), `${lang}/${page}: ${JSON.stringify(text)}`);
+        }
+        const all = styles(tree);
+        assert.ok(all.every((s) => s.display !== 'flex' || s.flexDirection === 'row-reverse' || s.flexDirection === 'column'), `${lang}/${page}: a row runs left to right`);
+        assert.ok(all.some((s) => s.flexWrap === 'wrap'), `${lang}/${page}: text wraps`);
+      }
+    }
+  });
+
+  it('keeps the left-to-right layout for other languages', () => {
+    for (const lang of ['en', 'fr', 'ja']) {
+      assert.ok(styles(buildCarouselTree(CAROUSEL_FIXTURES[lang], 'story')).every((s) => s.flexDirection !== 'row-reverse'), lang);
+    }
   });
 });
