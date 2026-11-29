@@ -46,6 +46,20 @@ describe('adsb.lol transient-failure retry', () => {
     assert.deepEqual(states.map((row) => row[0]), ['ae1234']);
   });
 
+  it('retries an attempt that timed out', async (t) => {
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+    const calls = stubFetchSequence([
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      () => Response.json(MIL_PAYLOAD),
+    ]);
+
+    const states = await fetchAdsbLol();
+
+    assert.equal(calls.length, 2);
+    assert.equal(states.length, 1);
+  });
+
   it('retries a 503 and succeeds on the next attempt', async (t) => {
     process.env.WM_SEED_RETRY_DELAY_MS = '0';
     t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
