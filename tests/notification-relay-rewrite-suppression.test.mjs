@@ -661,6 +661,12 @@ describe('village claim on a repeated toll', () => {
     'Russian strikes hit Ukraine power grid as Moscow claims to capture village',
     'Moscow claims to capture village after strikes kill three',
     'Russian strikes on Ukraine kill three as drone hits Russian village',
+    'No one killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Not one dead after Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine kill no one as Moscow claims to capture village',
+    'Nobody killed in Russian strikes on Ukraine as Moscow claims to capture village',
+    'Russian strikes on Ukraine: 0 killed as Moscow claims to capture village',
+    'Russia denies its strikes killed civilians as Moscow claims to capture village',
   ]) {
     it(`shows the judge the whole headline: ${title}`, async () => {
       assert.equal(await judged(title), title);

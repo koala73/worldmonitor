@@ -203,14 +203,16 @@ const hoursAgo = (at, now) => {
 // death toll new, since its prompt calls any separate event new (2026-11-29).
 // Each prompt wording tried against that moved verdicts on unrelated headlines,
 // so the judge is not shown the clause. Only an unnamed village at the end of a
-// headline that still reports deaths is dropped; a trailing publisher name stays.
+// headline that still states a death count is dropped; a trailing publisher name stays.
 const UNNAMED_VILLAGE_CLAIM = /\s+(?:as|while)\s+(?:Moscow|Russia|Kyiv|Ukraine)\s+(?:claims\s+(?:the\s+)?(?:capture|seizure)\s+of|(?:claims|says)\s+(?:to\s+(?:have\s+)?(?:captured?|seized?|taken?)|(?:it|its\s+forces)\s+(?:(?:has|have)\s+)?(?:captured|seized|took|taken)))\s+(?:(?:a|another)\s+)?(?:new\s+)?village(?=$|\s+[-|\u2013]\s+[^-|,;:\u2013]+$)/i;
-const REPORTED_DEATHS = /\b(?:kill(?:s|ed|ing)?|dead|dies?)\b/i;
+// A death word is not enough: "No one killed" has one.
+const DEATH_COUNT = '(?:[1-9][\\d,]*|(?<!\\b(?:no|not)\\s)one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozens|scores)';
+const STATED_DEATH_TOLL = new RegExp(`\\b(?:kill(?:s|ed|ing)?\\s+(?:(?:at\\s+least|more\\s+than|over)\\s+)?${DEATH_COUNT}\\b|${DEATH_COUNT}\\s+(?:(?:people|civilians|others)\\s+)?(?:(?:are|were|have\\s+been)\\s+)?(?:killed|dead|dies?|died)\\b)`, 'i');
 
 /** The new headline as the repeat judge is shown it. */
 export function judgedHeadline(title) {
   const rest = String(title).replace(UNNAMED_VILLAGE_CLAIM, '');
-  return REPORTED_DEATHS.test(rest) ? rest : String(title);
+  return STATED_DEATH_TOLL.test(rest) ? rest : String(title);
 }
 
 /** The judge's prompt for a new headline and its ranked candidates. */
