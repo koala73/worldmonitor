@@ -58,11 +58,12 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
     }
   });
 
-  it('classifies a pathological 40,000-letter title in linear time', () => {
-    const title = 'a'.repeat(40_000);
+  it('classifies pathological 40,000-letter titles in linear time', () => {
     const started = performance.now();
-    classifyByKeyword(title);
-    classifyInBrowser(title);
-    assert.ok(performance.now() - started < 250, 'a quadratic idiom pattern took 700 ms here');
+    for (const title of ['a'.repeat(40_000), 'pren'.repeat(10_000), 'coup '.concat('pris'.repeat(10_000))]) {
+      classifyByKeyword(title);
+      classifyInBrowser(title);
+    }
+    assert.ok(performance.now() - started < 250, 'a quadratic idiom or context pattern took 350-700 ms here');
   });
 });
