@@ -1364,7 +1364,7 @@ export function validateVolatileInventoryClaims() {
     { path: 'docs/ai-intelligence.mdx', text: /8\+ feeds in 2 hours/ },
     { path: 'docs/data-sources.mdx', text: /Natural disasters from 3 sources/ },
     { path: 'docs/zh/data-sources.mdx', text: /来自 3 个数据源的自然灾害/ },
-    { path: 'docs/data-sources.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
+    { path: 'docs/data-sources/news-and-feed-aggregation.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
     { path: 'docs/tradingview-screener-integration.md', text: /41\/41 operations/ },
     { path: 'docs/api-versioning.mdx', text: /version 1 operation/ },
     { path: 'docs/architecture-topics/api-contracts-and-bootstrap.mdx', text: /protoc-gen-openapiv3.*OpenAPI 3\.1\.0 specs/ },

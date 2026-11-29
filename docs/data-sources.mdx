@@ -247,170 +247,16 @@ The news backbone: tiered RSS feeds across the published variants, a raw Telegra
 
 Publisher identity is the newsroom behind a feed, not the syndication transport that carries it. FeedBurner and Google News remain observed hosts; they are not catalog providers. Google News `site:` queries keep the named publisher (for example Reuters), while keyword aggregation queries do not invent one. Country of origin is the publisher's home country; countries covered are the geographies a named feed reports on, so BBC Hindi stays BBC (UK origin, India coverage) and an India-focused Reuters route stays Reuters.
 
-- Tiered global news network spanning politics, regional desks, finance, tech, energy, think tanks, and crisis monitors — the complete per-variant inventory is disclosed [below](#server-side-feed-aggregation)
+- Tiered global news network spanning politics, regional desks, finance, tech, energy, think tanks, and crisis monitors — the complete per-variant inventory is disclosed in [News & OSINT Feed Aggregation](/data-sources/news-and-feed-aggregation#server-side-feed-aggregation)
 - Curated Telegram OSINT feed with official, independent, and belligerent-party sources
 - Curated public news-account monitoring on X (official API user timelines; post text is R4)
 - Live TV news streams and a webcam surveillance grid from geopolitical hotspots
 - Curated positive-news network for the Happy variant (Good News Network, Positive.News, Reasons to be Cheerful, and more)
 - Every feed carries source tier, propaganda-risk rating, and state-affiliation metadata
 
-Deep dives: [News feeds panel](/panels/news-feeds) · [News digest & briefing methodology](/methodology/news-digest-and-briefing) · [Telegram intel panel](/panels/telegram-intel) · [X news accounts panel](/panels/x-intel)
+<span id="server-side-feed-aggregation"></span>
 
-### Server-Side Feed Aggregation
-
-Rather than each client browser independently fetching dozens of RSS feeds through individual edge function invocations, the `listFeedDigest` RPC endpoint aggregates all feeds server-side into a single categorized response.
-
-The public server digest feed inventory below is source-backed from `shared/news-catalog.json` (each feed's server placements); that catalog is the source of truth for exact URLs, Google News query wrappers, and locale-specific URL parameters. Feed choices are intentionally visible here so regional coverage, official-source inclusion, and politically sensitive inclusions such as `Trump - Truth Social` can be reviewed rather than hidden behind a generic "RSS" label. Language-scoped feeds are marked with their content language code. They are included when the request language matches, or when the catalog sets `strategicDefault` or `fetchInAllLanguages`. Deutschlandfunk and ZDFheute use `fetchInAllLanguages`: their content stays German, they default on only for German UI languages, and users in any UI language can enable them. The relay requests every edition and language pair the catalog places a feed in every 17 minutes, just past the digest's 15-minute cache (`scripts/shared/news-digest-warm-cells.json`), so a language-scoped feed is fetched even when no reader requests its language. The `full` variant also appends `INTEL_SOURCES` under the `intel` category.
-
-| Variant | Category | Server feed sources |
-| --- | --- | --- |
-| `full` | `politics` | BBC World; Guardian World; AP News; Reuters World; CNN World; Trump - Truth Social; New York Times World; Washington Post World; The Economist; The Independent; NPR World |
-| `full` | `us` | Reuters US; NPR News; PBS NewsHour; ABC News; CBS News; NBC News; Wall Street Journal; Politico; The Hill; Axios; Fox News; CBC News; Globe and Mail; Global News; Toronto Star; National Post; Financial Post; iPolitics; The Narwhal; The Tyee; Radio-Canada (fr); La Presse (fr); Le Devoir (fr); TVA Nouvelles (fr); Vancouver Sun; Calgary Herald; Winnipeg Free Press; Ottawa Citizen; Edmonton Journal; Maclean's; The Province; CTV News; CP24; Montreal Gazette; ProPublica; The Atlantic |
-| `full` | `europe` | France 24; EuroNews; Le Monde; DW News; Telegraph; Interfax EN; Tagesschau (de); Handelsblatt (de); Welt (de); Interfax RU (ru); ANSA (it); NOS Nieuws (nl); SVT Nyheter (sv); Yle News; NRK; Aftenposten; DR Nyheder; Arctic Today; Telex (hu); Index.hu (hu); HVG (hu); 444.hu (hu); 24.hu (hu); Híradó (hu); Portfolio.hu (hu); ATV (hu); Seznam Zprávy (cs); N1 Croatia (hr); Index.hr (hr); Jutarnji list (hr); Balkan Insight; Digi24 (ro); HotNews (ro); G4Media (ro); Dnevnik (bg); Kyiv Independent; Ukrinform; Suspilne; Ukrainska Pravda EN; NV EN; Hromadske EN; Ukrainska Pravda (uk); Hromadske (uk); Bihus.Info (uk); Slidstvo.Info (uk); ZN.UA (uk); TVN24; Rzeczpospolita; Meduza; Moscow Times; Civil.ge; OC Media; JAMnews; Azertag; Armenpress; Zerkalo; NewsMaker (ru); Ziarul de Gardă (ro); ERR News; LRT English; LSM English; Daily Sabah; Hurriyet (tr); Polsat News (pl); PAP (pl); Gazeta Wyborcza (pl); Polityka (pl); Onet (pl); OKO.press (pl); TVP Info (pl); Kathimerini (el); Naftemporiki (el); in.gr (el); iefimerida (el); Proto Thema (el); ERT (el); AMNA (el); Ta Nea (el); Liberal GR (el); CNN Greece (el); Sky News; BBC UK; BBC Northern Ireland; BBC Mundo (es); BBC Russian (ru); BBC Turkce (tr); Bild (de); Corriere della Sera (it); DW Turkish (tr); Dagens Nyheter (sv); De Telegraaf (nl); Der Spiegel (de); Die Zeit (de); El Mundo (es); El País (es); NRC (nl); Novaya Gazeta Europe (ru); RT; RT Russia; Repubblica (it); Svenska Dagbladet (sv); TASS; Deutschlandfunk (de); ZDFheute (de); 15min.lt (lt); 24.kg (ru); 24ur.com (sl); AP — Denmark (en); AP — Liechtenstein (en); AP — Montenegro (en); AP — North Macedonia (en); AP — Vatican City (en); ABC News Albania (sq); Akipress (en); Aktuality.sk (sk); Asia-Plus (ru); Avesta (ru); Azadliq Radiosu (RFE/RL - Azerbaijan) (az); BBC — Liechtenstein (en); BBC — Vatican City (en); Belsat TV (be); Bondia (ca); Chronicles of Turkmenistan (ru); CivilNet (hy); Cyprus Mail (en); Cyprus News Agency (en); DELFI Lithuania (lt); Dagsavisen (no); Danas (sr); De Standaard (nl); Delfi Latvia (lv); Delo (sl); Denník N (sk); Der Standard (de); Diari d'Andorra (ca); Die Presse (de); Diena (lv); EVN Report (en); El Periòdic d'Andorra (ca); Euroradio (be); Expresso (pt); Falter (de); Franceinfo (fr); Gazeta.uz (uz); Giornale.sm (it); Guardian — Liechtenstein (en); Helsingin Sanomat (fi); Hetq (hy); Hospodářské noviny (cs); Hufvudstadsbladet (sv); Iceland Review (en); Il Post (it); Informburo.kz (ru); Insajder (sr); Ir (lv); Irish Independent (en); Jyllands-Posten (da); KRIK (sr); Kallxo (sq); Klix.ba (bs); Kloop.kg (ru); Koha (sq); Kosovo 2.0 (sq); Kun.uz (uz); Le Soir (fr); Le Temps (fr); Libertas.sm (it); Libération (fr); Liechtensteiner Vaterland (de); Luxemburger Wort (de); Makfax (mk); Mediapool.bg (bg); Meta.mk (mk); Meydan TV (az); Moldova 1 (ro); Monaco Life (en); Monaco Tribune (fr); Monaco-Matin (fr); N1 Bosna i Hercegovina (bs); N1 Info (sr); Nasha Niva (be); Netgazeti (ka); Neue Zürcher Zeitung (de); Novi list (hr); ORF.at (de); Observador (pt); Oslobođenje (bs); Phileleftheros (el); Podrobno.uz (ru); Politis (el); Postimees (et); RTBF Info (fr); RTL Luxembourg (de); RTL Nieuws (nl); RTP Notícias (pt); RTV Slovenija (sl); RTVE Noticias (es); RTÉ News (en); Radio Azatlyk (tk); Radio Azattyk (ky); Radio Azattyq (kk); Radio Ozodi (tg); Radio Prague International (en); Recorder (ro); Reporter.al (sq); Reuters — Andorra (en); Reuters — Bulgaria (en); Reuters — Denmark (en); Reuters — Estonia (en); Reuters — Iceland (en); Reuters — Monaco (en); Reuters — Montenegro (en); Reuters — Portugal (en); Reuters — Vatican City (en); RÚV (Ríkisútvarpið) (is); San Marino Fixing (it); San Marino RTV (it); Schweizer Radio und Fernsehen (SRF) (de); Sme (sk); Sveriges Radio (sv); TA3 (sk); TV 2 (no); TV8 (ro); Tages-Anzeiger (de); The Insider (ru); The Irish Times (en); The Reykjavík Grapevine (en); The Sofia Globe (en); The Tashkent Times (en); TheJournal.ie (en); Tirana Times (en); Turan (az); Turkmen.news (ru); Turun Sanomat (fi); VRT NWS (nl); Vatican News English (en); Verslo žinios (lt); Vijesti (cnr); Vlast.kz (ru); Woxx (de); Your.tj (ru); de Volkskrant (nl); elDiario.es (es); Äripäev (et); ČT24 (cs); Le Quotidien Luxembourg (fr); N1 Slovenia (sl); BBC News; Guardian UK; Channel 4 News; Le Monde à la une (fr); Le Monde International (fr); Le Figaro (fr); L'Express (fr); Le Nouvel Obs (fr); Courrier international (fr); France 24 Français (fr); RFI (fr); TV5Monde Info (fr) |
-| `full` | `middleeast` | BBC Middle East; Al Jazeera; Al Arabiya; Guardian ME; BBC Persian (fa); Iran International; Haaretz; Jerusalem Post; Ynetnews; Arab News; The National; Oman Observer; Asharq Business; Rudaw; Yemen Online; Sana'a Center; Syria Direct; Enab Baladi English; +972 Magazine; WAFA English; Naharnet Lebanon; L'Orient Today; Annahar (ar); Libya Herald; Egypt Independent; Mada Masr; Times of Israel; Middle East Eye; Asharq News (ar); Fars News; IRNA; Mehr News; AP — Bahrain (en); Ahram Online (en); Al Mada Newspaper (ar); Al Wasat (ar); Al-Ayam (الأيام) (ar); Al-Jumhuriya (ar); Al-Quds Newspaper (ar); Al-Roya (ar); Al-Sumaria (ar); Algérie Presse Service (ar); Ammon News (ar); Arab Times Kuwait (en); Bahrain Mirror (ar); BirGün (tr); Cumhuriyet (tr); Daily News Egypt (en); Doha News (en); El Khabar (ar); Entekhab.ir (fa); Evrensel (tr); Gulf Daily News (en); Gulf News (en); Gulf Times (en); Hespress (ar); Inkyfada (fr); Jordan News (en); Khaleej Times (en); Kuwait News Agency (en); Kuwait Times (en); La Nation (fr); La Presse de Tunisie (fr); La Voix de Djibouti (fr); Le Desk (fr); MaltaToday (en); Morocco World News (en); Mosaique FM (ar); Muscat Daily (en); Nawaat (ar); Newsbook Malta (mt); Palestine News Network (en); RTD Djibouti (fr); Reuters — Algeria (en); Reuters — Bahrain (en); Reuters — Djibouti (en); Reuters — Jordan (en); Reuters — Kuwait (en); Reuters — Libya (en); Reuters — Palestinian Territories (en); Reuters — Saudi Arabia (en); Reuters — United Arab Emirates (en); Reuters — Yemen (en); Saudi Gazette (en); Shafaq News (ar); Shargh Daily (fa); TSA Algérie (Tout Sur l'Algérie) (fr); TelQuel (fr); The Jordan Times (en); The Libya Observer (en); The Peninsula Qatar (en); The Public Source (en); The Shift News (en); The Syrian Observer (en); Times of Malta (en); Times of Oman (en) |
-| `full` | `tech` | Hacker News; Ars Technica; The Verge; MIT Tech Review; Wired |
-| `full` | `ai` | AI News; VentureBeat AI; The Verge AI; MIT Tech Review; ArXiv AI |
-| `full` | `finance` | CNBC; MarketWatch; Yahoo Finance; Financial Times; Reuters Business; Fox Business; Business Insider; GlobeNewswire; Business Wire; PR Newswire; Chainwire; Coinbase Blog; Binance Announcements; Jin10 (zh) |
-| `full` | `commodities` | Oil & Gas; Gold & Metals; Agriculture; Commodity Trading |
-| `full` | `gov` | White House; White House Actions; State Dept; Pentagon; Federal Reserve; SEC; U.S. Trade Representative; UN News; CISA; Treasury; DOJ; CDC; DHS; FEMA |
-| `full` | `africa` | BBC Africa; Guardian Africa; France 24 Africa; Africa News; Sahel Crisis; News24; Africanews; Jeune Afrique (fr); Premium Times; Vanguard Nigeria; Channels TV; Daily Trust; ThisDay; Radio Tamazuj; The Reporter Ethiopia; Ethiopia Insight; Dabanga Sudan; Hiiraan Online; Actualite.cd (fr); Radio Okapi (fr); MyJoyOnline; Citi Newsroom; Le Quotidien (fr); RFI Afrique; Studio Tamani (fr); leFaso.net (fr); ActuNiger (fr); Aïr Info (fr); Daily Nation; The Guardian Post; Tchadinfos (fr); Alwihda Info (fr); Radio Ndeke Luka (fr); BBC Afrique (fr); 2424.mg (fr); A Nação (pt); AHORAEG Guinea Ecuatorial (es); AP — Comoros (en); AP — Equatorial Guinea (en); AP — Eritrea (en); AP — Eswatini (en); AP — Guinea-Bissau (en); AP — Seychelles (en); AP — Zambia (en); Addis Fortune (en); Addis Standard (en); Agence Ivoirienne de Presse (AIP) (fr); Agence de Presse Senegalaise (APS) (fr); Agência de Notícias da Guiné (ANG) (pt); Alakhbar (ar); Awate.com (en); Awoko (en); BBC — Angola (en); BBC — Central African Republic (en); BBC — Comoros (en); BBC — Côte d’Ivoire (en); BBC — Equatorial Guinea (en); BBC — Eswatini (en); Burkina24 (fr); CRTV (Cameroon Radio Television) (en); Carta de Moçambique (pt); Catholic Radio Network (en); Citizen TV (en); Club of Mozambique (en); CongoPage (fr); Connection Ivoirienne (fr); Corbeau News Centrafrique (fr); Daily Maverick (en); Daily News (en); Expresso das Ilhas (pt); Eye Radio (en); Foroyaa (en); Reuters — Benin (en); FrontPage Africa (en); Gabon Actu (fr); Gabonews (fr); Gabonreview (fr); Garowe Online (en); Ghana Business News (en); Goobjoog News (so); Graphic Online (en); GroundUp (en); Guardian — Angola (en); Guinee7.com (fr); Guineematin.com (fr); Guinéenews.org (fr); Habari Za Comores (fr); ITV Tanzania (sw); IciLome (fr); Inforpress (pt); Iwacu (fr); Jornal Tropical (pt); Journal de Brazza (fr); Journal du Mali (fr); KT Press (en); L'Express Mauritius (fr); L'Express de Madagascar (fr); L'Union (fr); La Nouvelle Tribune (fr); Le Calame (fr); Le Défi Media Group (fr); Le Jour (fr); Le Mauricien (fr); Le Pays Tchad (fr); Le Potentiel (fr); Reuters — Mali (en); Le Sahel (fr); Le Soleil (fr); Les Dépêches de Brazzaville (fr); Lesotho Times (en); Liberian Observer (en); Linfodrome (fr); Lusaka Times (en); Madagascar-Tribune.com (fr); Mail & Guardian (en); Malagen (en); Malawi Nyasa Times (en); Malawi24 (en); Matin Libre (fr); Midi Madagasikara (fr); Mmegi (en); Namibia Economist (en); New Era (en); News Diggers! (en); NewsDay Zimbabwe (en); Notícias do Norte (pt); O Democrata (pt); O País (pt); ORTB Benin (fr); PressAfrik (fr); Public Eye (en); Radio Ergo (so); Reuters — Angola (en); Reuters — Botswana (en); Reuters — Burkina Faso (en); Reuters — Burundi (en); Reuters — Cameroon (en); Reuters — Central African Republic (en); Reuters — Chad (en); Reuters — Comoros (en); Reuters — Congo - Brazzaville (en); Reuters — Congo - Kinshasa (en); Reuters — Equatorial Guinea (en); Reuters — Eritrea (en); Reuters — Guinea (en); Reuters — Guinea-Bissau (en); Reuters — Lesotho (en); Reuters — Liberia (en); Reuters — Mauritania (en); Reuters — Mauritius (en); Reuters — Namibia (en); Reuters — Rwanda (en); Reuters — Seychelles (en); Reuters — Sierra Leone (en); Reuters — Sudan (en); Reuters — Togo (en); Reuters — Zambia (en); Reuters — Zimbabwe (en); Rádio Nacional de Angola (RNA) (pt); Rádio Somos Todos Primos (RSTP) (pt); SOS Médias Burundi (fr); STP-Press (pt); Sahara Medias (ar); Sahelien.com (fr); Setit (en); Seychelles Broadcasting Corporation (crs); Seychelles Nation (en); Studio Kalangou (fr); Studio Yafa (fr); Sudan Tribune (ar); Sudan War Monitor (ar); Sudans Post (en); Swaziland News (en); Taarifa Rwanda (en); The Botswana Gazette (en); The Calabash Newspaper (en); The Chanzo (en); The Citizen Tanzania (en); The Financial Gazette (en); The Independent (Uganda) (en); The Monitor Uganda (en); The Namibian (en); The Nation Malawi (en); The New Dawn Liberia (en); The New Times Rwanda (en); The Observer (en); The Point (en); The Reporter Lesotho (en); The Sierra Leone Telegraph (en); The Standard (en); The Standard Kenya (en); The Star Kenya (en); The Times Group Malawi (en); The Voice (en); The Zimbabwe Independent (en); Times of Eswatini (en); Togotopnews (fr); Togo‑Presse (fr); Téla Nón (pt); Uganda Radio Network (URN) (en); Yaga Burundi (fr); Zitamar News (en) |
-| `full` | `latam` | BBC Latin America; Guardian Americas; Guardian Caribbean; France 24 LatAm; Mexico News Daily; Primicias (es); Infobae Americas (es); El Universo (es); Clarín (es); InSight Crime; HaitiLibre English; AyiboPost (fr); Caracas Chronicles; Efecto Cocuyo (es); Havana Times; 14ymedio (es); AP Mexico; Brasil Paralelo (pt); El Tiempo (es); Folha de S.Paulo (pt); La Silla Vacía (es); Latin America; Mexico Security; O Globo (pt); Reuters LatAm; Guardian Brazil; Brazil Reports; G1 Política (pt); Agência Brasil (pt); ABS TV Radio Antigua & Barbuda (en); AP — Dominica (en); AP — El Salvador (en); AP — Panama (en); AP — Paraguay (en); AP — St. Kitts & Nevis (en); AP — St. Vincent & Grenadines (en); AP — Suriname (en); AP — Trinidad & Tobago (en); Amandala (en); Antigua News Room (en); Antigua Observer (en); Antigua.news (en); BBC — Barbados (en); BBC — El Salvador (en); Barbados Today (en); BioBioChile (es); Brecha (es); CNC3 (en); CNN Chile (es); Caribbean Broadcasting Corporation (CBC) (en); Channel 5 Belize (en); Ciperchile (es); Confidencial (es); Criterio.hn (es); DBS TV St Lucia (en); De Ware Tijd (nl); De West (nl); Demerara Waves Online News (en); Diario Co Latino (es); Diario Libre (es); Diario de Cuba (es); Divergentes (es); Dominica News Online (en); El Comercio (es); El Comercio Peru (es); El Deber (es); El Día (es); El Espectador (es); El Faro (es); El País Uruguay (es); El Pitazo (es); Emonews (en); Expreso (es); Eyewitness News (en); Grenada Broadcasting Network (GBN) (en); Guardian — Barbados (en); Guardian — Bolivia (en); Hoy (es); IDL-Reporteros (es); Jamaica Information Service (JIS) (en); Jamaica Observer (en); Kaieteur News (en); La Diaria (es); La Hora (es); La Nación (es); La Nación Argentina (es); La Nación Paraguay (es); La Prensa (es); La Prensa Honduras (es); La Prensa Nicaragua (es); La República Colombia (es); La República Peru (es); La Tercera (es); Le Nouvelliste (en); Los Tiempos (es); Love FM (en); MercoPress (en); NBC Radio (en); NOW Grenada (en); News Room Guyana (en); Nicaragua Investiga (es); Plaza Pública (es); Prensa Comunitaria (es); Proceso Digital (es); Página/12 (es); RPP Noticias (es); Radio Jamaica News (en); Reforma (es); Reuters — Bolivia (en); Reuters — Costa Rica (en); Reuters — Cuba (en); Reuters — Dominica (en); Reuters — Dominican Republic (en); Reuters — Grenada (en); Reuters — Guatemala (en); Reuters — Guyana (en); Reuters — Honduras (en); Reuters — Mexico (en); Reuters — Panama (en); Reuters — Paraguay (en); Reuters — St. Kitts & Nevis (en); St Lucia Times (en); St Vincent Times (en); Suriname Herald (nl); TVN Noticias (es); Tal Cual (es); Guardian — Paraguay (en); Telenoticias (Teletica) (es); The Gleaner (en); The Haitian Times (en); The Nassau Guardian (en); The San Pedro Sun (en); The St Lucia Star (en); The St. Kitts-Nevis Observer (en); The Tico Times (en); The Tribune (en); The Voice of Saint Lucia (en); Trinidad Express (en); Trinidad Guardian (en); WEE FM Radio Grenada (en); WINNFM 98.9 (en); ZNS Bahamas (en); iWitness News (en); g1 (pt); g1 Mundo (pt); Folha Mundo (pt); Estadão Política (pt); Estadão Internacional (pt); BBC News Brasil (pt); Nexo Jornal (pt); DW Brasil (pt); RFI Brasil (pt) |
-| `full` | `asia` | BBC Asia; Guardian Pacific; France 24 Asia Pacific; The Diplomat; Reuters Asia; Reuters India; Japan Today; Nikkei Asia; CNA; NDTV; South China Morning Post; The Hindu; Asia News; Xinhua; Asahi Shimbun (ja); MIIT (China) (zh); MOFCOM (China) (zh); Bangkok Post (th); VnExpress (vi); Yonhap News (ko); BBC Hindi (hi); Aaj Tak (hi); NDTV India (hi); Amar Ujala (hi); Eurasianet; RFE/RL Central Asia; The Astana Times; The Times of Central Asia; Focus Taiwan; Taipei Times; Taiwan News; Dawn; Geo News; Jakarta Post; Rappler; The Star (Malaysia); Irrawaddy; Island Times (Palau); Amu TV; Pajhwok Afghan News; The Daily Star; Dhaka Tribune; Times of India (en); Japan Times; ABC News Australia; Chosun Ilbo (ko); Guardian Australia; India News Network; Indian Express; Thai PBS (th); Tuoi Tre News (vi); ABS-CBN News (en); ANTARA News (id); AP — Kiribati (en); AP — Marshall Islands (en); AP — Micronesia (en); AP — Myanmar (Burma) (en); AP — Nauru (en); AP — Palau (en); AP — Tonga (en); AP — Tuvalu (en); AP — Vanuatu (en); Al Jazeera — Micronesia (en); BBC Korean (ko); BBC — Kiribati (en); BBC — Laos (en); BBC — Micronesia (en); BBC — Nauru (en); BBC — Tonga (en); BBC — Tuvalu (en); BBC — Vanuatu (en); Bernama (en); Bhutan Broadcasting Service (en); Borneo Bulletin (en); Reuters — Bhutan (en); Business Recorder (en); Caixin Global (en); CamboJA News (en); Daily Mirror Sri Lanka (en); Daily NK (en); Dhauru (dv); EMTV Online (en); EconomyNext (en); Etilaat Roz (fa); Express Tribune (en); FBC News (en); Fiji Sun (en); Fiji Times (en); GMA News (en); GoGo Mongolia (mn); Guardian — Kiribati (en); Guardian — Laos (en); Guardian — Marshall Islands (en); Guardian — Micronesia (en); Guardian — Nauru (en); Guardian — Palau (en); Guardian — Tuvalu (en); Hankyoreh (ko); Island Sun (en); Islands Business (en); Japan Wire by Kyodo News (en); Khaosod English (en); Kiripost (en); Kompas (id); Korea Times (en); Kuensel (en); Laotian Times (en); Malay Mail (en); Malaysiakini (en); Maldives Independent (en); Matangi Tonga (en); Montsame (mn); Mothership (en); Myanmar Now (en); NHK (日本放送協会) (ja); NK News (en); Nepali Times (en); New Zealand Herald (en); News First Sri Lanka (en); News.MN (en); Newsroom (en); Online Khabar (ne); Papua New Guinea Post-Courier (en); Philippine Daily Inquirer (en); Phnom Penh Post (en); Prachatai (th); Prothom Alo (bn); RNZ (en); Reuters — Brunei (en); Reuters — Kiribati (en); Reuters — Laos (en); Reuters — Maldives (en); Reuters — Marshall Islands (en); Reuters — Myanmar (Burma) (en); Reuters — Nauru (en); Reuters — North Korea (en); Reuters — Palau (en); Reuters — Papua New Guinea (en); Reuters — Samoa (en); Reuters — Timor-Leste (en); Reuters — Tonga (en); Reuters — Tuvalu (en); Rukhshana Media (fa); SBS News (en); SIBC (en); Samoa Global News (en); Samoa Observer (en); Scroll.in (en); Setopati (ne); Sixth Tone (en); Solomon Star (en); Solomon Times (en); Straits Times (en); Stuff NZ (en); Sun Online (en); Sydney Morning Herald (en); Talamua Online News (en); Tatoli (tet); Tempo Indonesia (id); Thanh Niên (vi); The Bhutanese (en); The Bruneian (en); The Cambodia Daily (km); The Dili Weekly (tet); The Island (en); The Kathmandu Post (en); The Korea Herald (en); The Marshall Islands Journal (en); The National PNG (en); The Online Citizen (en); The Reporter (zh); The Scoop (en); The UB Post (en); Timor Post (tet); VBTC Vanuatu (bi); Vanuatu Daily Post (en); Vietnam News (en); bdnews24 (bn); Matichon (th) |
-| `full` | `energy` | Oil & Gas; Reuters Energy; Nuclear Energy; Mining & Resources |
-| `full` | `thinktanks` | Foreign Policy; Atlantic Council; Foreign Affairs; War on the Rocks; CSIS; ISW; FPRI; Jamestown; RAND; Responsible Statecraft; Brookings; Carnegie; RUSI |
-| `full` | `crisis` | CrisisWatch; IAEA; WHO; UNHCR |
-| `full` | `layoffs` | Layoffs.fyi; TechCrunch Layoffs; Layoffs News |
-| `full` | `science` | Reuters Science; Nature News; BBC Science; Guardian Science; ScienceDaily |
-| `full` | `intel` | Defense One; The War Zone; Defense News; Breaking Defense; Military Times; Task & Purpose; USNI News; gCaptain; Oryx OSINT; Foreign Policy; Foreign Affairs; Atlantic Council; Bellingcat; Krebs Security; Arms Control Assn; Bulletin of Atomic Scientists; FAO News; OCCRP; DFRLab; Lighthouse Reports; The Sentry; GITOC; VSquare; Correctiv; RAND; CSIS; Brookings; CNAS; Carnegie; Chatham House; ECFR; EU ISS; FAO GIEWS; FAS; GMF; Janes; Lowy Institute; Middle East Institute; NTI; RUSI; Ransomware.live; Stimson Center; UK MOD; Wilson Center |
-| `tech` | `tech` | TechCrunch; The Verge; Ars Technica; Hacker News; Wired; Engadget; Fast Company; TechMeme; ZDNet; MIT Tech Review |
-| `tech` | `ai` | AI News; VentureBeat AI; The Verge AI; ArXiv AI; AI Weekly; Anthropic News; ArXiv ML; MIT Research; MIT Tech Review AI; OpenAI News |
-| `tech` | `startups` | TechCrunch Startups; VentureBeat; Crunchbase News; AngelList News; CB Insights; Fortune Term Sheet; PitchBook News; SaaStr; TechCrunch Venture; The Information |
-| `tech` | `vcblogs` | Y Combinator Blog; a16z Blog; First Round Review; Sequoia Blog; Stratechery; FwdStart Newsletter; Lenny's Newsletter; Paul Graham Essays; VC Insights |
-| `tech` | `regionalStartups` | EU Startups; Tech.eu; Sifted (Europe); Tech in Asia; TechCabal (Africa); Inc42 (India); 36Kr English; Africa Startups; Africa Tech News; Asia VC News; Brazil Tech; China Startups; China Tech Giants; FinTech LATAM; India Startups; India Tech News; Indonesia Tech; Japan Startups; Japan Tech News; Korea Startups; Korea Tech News; KrASIA; LATAM Startups; MENA Startups; MENA Tech News; Nikkei Tech; SEA Startups; SEA Tech News; Startups LATAM; Taiwan Tech; The Next Web; Vietnam Tech; YourStory |
-| `tech` | `unicorns` | Unicorn News; Decacorn News; CB Insights Unicorn; New Unicorns |
-| `tech` | `accelerators` | YC News; Demo Day News; 500 Global News; Startup School; Techstars News |
-| `tech` | `security` | Krebs Security; Dark Reading; Schneier; The Hacker News |
-| `tech` | `policy` | Politico Tech; AI Regulation; Tech Antitrust; China Tech Policy; EFF News; EU Commission Digital; EU Digital Policy; India Tech Policy; UK Tech Policy |
-| `tech` | `github` | GitHub Blog; Dev Events; GitHub Trending; Open Source News; YC Launches |
-| `tech` | `funding` | VC News; IPO Filing News; Seed & Pre-Seed; Startup Funding |
-| `tech` | `cloud` | InfoQ; The New Stack; DevOps.com |
-| `tech` | `layoffs` | Layoffs.fyi; TechCrunch Layoffs |
-| `tech` | `finance` | CNBC Tech; Yahoo Finance; MarketWatch Tech; Seeking Alpha Tech |
-| `tech` | `dev` | Dev.to; Lobsters; Changelog; Show HN |
-| `tech` | `ipo` | IPO News; Tech IPO News; Renaissance IPO |
-| `tech` | `producthunt` | Product Hunt |
-| `tech` | `hardware` | Tom's Hardware; SemiAnalysis; Semiconductor News |
-| `tech` | `outages` | AWS Status; Cloud Outages |
-| `tech` | `thinktanks` | Brookings Tech; CSIS Tech; MIT Tech Policy; Stanford HAI; AI Now Institute; OECD Digital; EU Tech Policy; Chatham House Tech; ISEAS (Singapore); ORF Tech (India); RIETI (Japan); Asia Pacific Tech; China Tech Analysis; DigiChina |
-| `tech` | `podcasts` | Acquired Episodes; All-In Podcast; a16z Insights; TWIST Episodes; 20VC Episodes; Lex Fridman Tech; Verge Shows; Hard Fork (NYT); Pivot Podcast; Tech Newsletters; AI Podcasts; AI Interviews; How I Built This; Masters of Scale |
-| `finance` | `markets` | CNBC; Yahoo Finance; Seeking Alpha; Fox Business; Business Insider; GlobeNewswire; Business Wire; PR Newswire; MarketWatch; Bloomberg Markets; Investing.com News; Reuters Markets |
-| `finance` | `forex` | Forex News; Central Bank Rates; Dollar Watch |
-| `finance` | `bonds` | Bond Market; Corporate Bonds; Treasury Watch |
-| `finance` | `commodities` | Oil & Gas; Gold & Metals; Agriculture; Commodity Trading |
-| `finance` | `crypto` | CoinDesk; Cointelegraph; The Block; Decrypt; Chainwire; Coinbase Blog; Binance Announcements; Jin10 (zh); The Defiant; Bitcoin Magazine; DL News; CryptoSlate; Unchained; DeFi News; Bloomberg Crypto; Reuters Crypto; Wu Blockchain; Messari; NFT News; Stablecoin Policy; Crypto News |
-| `finance` | `centralbanks` | Federal Reserve; PBoC Watch; BoE Watch; BoJ Watch; ECB Watch; Global Central Banks |
-| `finance` | `economic` | Economic Data; Trade & Tariffs; Housing Market |
-| `finance` | `ipo` | IPO News; Earnings Reports; M&A News |
-| `finance` | `derivatives` | Options Market; Futures Trading |
-| `finance` | `fintech` | Fintech News; Trading Tech; Blockchain Finance |
-| `finance` | `fin-regulation` | SEC; Financial Regulation; Banking Rules; Crypto Regulation |
-| `finance` | `institutional` | Hedge Fund News; Private Equity; Sovereign Wealth |
-| `finance` | `analysis` | Market Outlook; Risk & Volatility; Bank Research |
-| `finance` | `gccNews` | Arabian Business; The National; Arab News; Gulf FDI; Gulf Investments; Vision 2030 |
-| `finance` | `nq-news` | Reuters Nasdaq Futures; Nasdaq-100 & QQQ; Federal Reserve; NQ Influence Basket; Semiconductors |
-| `commodity` | `commodity-news` | Kitco News; Mining.com; Bloomberg Commodities; Reuters Commodities; S&P Global Commodity; CNBC Commodities |
-| `commodity` | `gold-silver` | Kitco Gold; Gold Price News; Silver Price News; Precious Metals; World Gold Council; FX Empire Gold; Gold Silver Worlds; GoldSeek; SilverSeek |
-| `commodity` | `energy` | OilPrice.com; Rigzone; EIA Reports; OPEC News; Natural Gas News; Energy Intel; Reuters Energy |
-| `commodity` | `mining-news` | Mining Journal; Northern Miner; Mining Weekly; Mining Technology; Australian Mining; Mine Web (SNL); Resource World |
-| `commodity` | `critical-minerals` | Benchmark Mineral; Lithium Market; Cobalt Market; Rare Earths News; EV Battery Supply; IEA Critical Minerals; Uranium Market |
-| `commodity` | `base-metals` | LME Metals; Copper Market; Nickel News; Aluminum & Zinc; Iron Ore Market; Metals Bulletin |
-| `commodity` | `mining-companies` | BHP News; Rio Tinto News; Glencore & Vale; Gold Majors; Freeport & Copper Miners; Critical Mineral Companies |
-| `commodity` | `supply-chain` | Shipping & Freight; Trade Routes; China Commodity Imports; Port & Logistics |
-| `commodity` | `commodity-regulation` | Mining Regulation; ESG in Mining; Trade & Tariffs; Indonesia Nickel Policy; China Mineral Policy |
-| `commodity` | `markets` | Yahoo Finance Commodities; CNBC Markets; Seeking Alpha Metals; Commodity Futures |
-| `commodity` | `finance` | CNBC; MarketWatch; Yahoo Finance; Financial Times; Reuters Business |
-| `happy` | `positive` | Good News Network; Positive.News; Reasons to be Cheerful; Optimist Daily; DailyGood; GOOD Magazine; Good Good Good; Sunny Skyz; The Better India; Upworthy |
-| `happy` | `science` | ScienceDaily; Nature News; Singularity Hub; Human Progress; GNN Science; Greater Good (Berkeley); Live Science; New Scientist |
-| `happy` | `nature` | Mongabay; Conservation Optimism; GNN Animals; GNN Earth |
-| `happy` | `inspiring` | GNN Heroes; GNN Health; GNN Heroes Spotlight |
-| `happy` | `community` | Yes! Magazine; Shareable |
-| `energy` | `live-news` | OilPrice.com; Rigzone; Reuters Energy; Bloomberg Energy; FT Energy; IEA News; S&P Global Platts |
-| `energy` | `energy` | OilPrice.com; Rigzone; EIA Press Room; OPEC & Crude; Natural Gas & LNG; Pipelines & Chokepoints; Energy Crisis & Shortages; Refinery & Disruptions; Energy Intel |
-| `energy` | `supply-chain` | Tanker & Shipping; Strategic Chokepoints; Energy Sanctions; Port & Terminal |
-
-**Architecture**:
-
-```
-Client (1 RPC call) → listFeedDigest → Redis check (digest:v1:{variant}:{lang})
-                                              │
-                                    ┌─────────┴─── HIT → return cached digest
-                                    │
-                                    ▼ MISS
-                           ┌─────────────────────────┐
-                           │  buildDigest()           │
-                           │  20 concurrent fetches   │
-                           │  8s per-feed timeout     │
-                           │  25s overall deadline    │
-                           └────────┬────────────────┘
-                                    │
-                              ┌─────┴─────┐
-                              │ Per-feed   │ ← healthy 3600s, empty/failed 300s
-                              │ Redis      │
-                              └─────┬─────┘
-                                    │
-                                    ▼
-                           ┌─────────────────────────┐
-                           │  Categorized digest      │
-                           │  Cached 900s (15 min)    │
-                           │  Per-item keyword class.  │
-                           └─────────────────────────┘
-```
-
-The digest cache key is `news:digest:v1:{variant}:{lang}` with a 900-second TTL. Individual feed results are separately cached per URL: healthy parsed feeds use 3600 seconds, while empty or failed zero-item parses use 300 seconds so transient blocks are retried sooner. Items per feed are capped at 5, categories at 20 items each. XML parsing is edge-runtime-compatible (regex-based, no DOM parser), handling both RSS item and Atom entry formats. Each item is keyword-classified at aggregation time. An in-memory fallback cache (capped at 50 entries) provides last-known-good data if Redis fails.
-
-This eliminates per-client feed fan-out — 1,000 concurrent users each polling 25 feed categories would have generated 25,000 edge invocations per poll cycle. With server-side aggregation, they generate exactly 1 (or 0 if the digest is cached).
-
-### Telegram OSINT Intelligence Feed
-
-The enabled channels in the default `full` Telegram channel set provide a raw, low-latency intelligence feed covering conflict zones, OSINT analysis, and breaking news — sources that are often minutes ahead of traditional wire services during fast-moving events.
-
-| Tier       | Role in the `full` set |
-| ---------- | ---------------------- |
-| **Tier 1** | Highest-priority sources |
-| **Tier 2** | Established sources |
-| **Tier 3** | Specialist sources |
-
-The channel set intentionally includes official, state-affiliated, partisan, and belligerent-party channels — for example military, ministry, state-media, and faction-aligned sources alongside independent OSINT accounts. Telegram posts are ingested as raw OSINT leads, not endorsed truth. Each enabled channel is registered under its display label in the additive `TELEGRAM_SOURCE_TIERS` overlay and `shared/source-provenance.ts`, with an honest mapping from the private operational `tier` (poll priority in `data/telegram-channels.json`) onto the public editorial scale. The server, the browser and the alert relay merge that overlay (kept in `shared/telegram-source-tiers.json`) with the canonical RSS tier JSON, so Telegram identity changes cannot leave stale tier keys in the RSS registry and an alert scores on the tier the news digest shows. Official military publishers are government sources with high state-affiliated risk; anonymous OSINT aggregators stay specialty or aggregator tier and do not inherit a wire-service rating. Trust badges on Telegram Intel items reuse the same propaganda/tier CSS as news clusters.
-
-**Architecture**: A GramJS MTProto client running on the Railway relay polls all channels sequentially on a 60-second cycle. Each channel has a 15-second timeout (GramJS `getEntity`/`getMessages` can hang indefinitely on FLOOD_WAIT or MTProto stalls), and the entire cycle has a 3-minute hard timeout. A stuck-poll guard force-clears the mutex after 3.5 minutes, and FLOOD_WAIT errors from Telegram's API stop the cycle early rather than propagating to every remaining channel.
-
-Messages are deduplicated by ID, filtered to exclude media-only posts (images without text), truncated to 800 characters, and stored in a rolling 200-item buffer. The relay connects with a 60-second startup delay to prevent `AUTH_KEY_DUPLICATED` errors during Railway container restarts (the old container must fully disconnect before the new one authenticates). Topic classification (breaking, conflict, alerts, osint, politics, middleeast) and channel-based filtering happen at query time via the `/telegram/feed` relay endpoint.
-
-Message text is R4. The first-party panel (`GET /api/telegram-feed`) requires a dashboard session credential and is not publicly cacheable.
-
-### X News Accounts
-
-Product-managed public news-account monitoring on X. The registry in `data/x-accounts.json` is not user-configurable. The Railway ais-relay poller uses the official X API (`GET /2/users/:id/tweets` with `since_id`) on a 5–15 minute cadence, with 429 backoff. Scraping is prohibited.
-
-Post text is R4. The first-party panel (`GET /api/x-feed`) may show API-fresh posts. Alerts, MCP (`list_x_feed`), and embed partners receive derived facts plus a permalink only. Deleted posts are tombstoned and purged within 24 hours. `metadata_only` storage is the default.
-
-This is curated public news-account monitoring, not a general-purpose follow list.
-
-### Live Webcam Surveillance Grid
-
-The YouTube live-stream catalog covers geopolitical hotspots across global regions and provides continuous visual situational awareness:
-
-| Region           | Cities                                                                 |
-| ---------------- | ---------------------------------------------------------------------- |
-| **Middle East**  | Jerusalem (Western Wall), multi-camera Middle East feed, Mecca, Istanbul, Medina |
-| **Europe**       | Ukraine (Kyiv, Odesa, Kharkiv and more), Paris, St. Petersburg, London |
-| **Americas**     | Washington DC, New York, Los Angeles, Miami                            |
-| **Asia-Pacific** | Taipei, Shanghai, Tokyo, Seoul, Sydney                                 |
-| **Space**        | ISS Earth view, Earth from orbit                                       |
-
-The webcam panel supports two viewing modes: a 2×2 grid (default strategic selection: Jerusalem, Middle East, Ukraine, Washington DC) and a single-feed expanded view. Region tabs (ALL/MIDEAST/EUROPE/AMERICAS/ASIA/SPACE) filter the available feeds.
-
-Resource management is aggressive — iframes are lazy-loaded via Intersection Observer (only rendered when the panel scrolls into view), stopped with an explanatory notice after a configurable period without mouse, keyboard or touch input, and destroyed from the DOM entirely when the browser tab is hidden. On Tauri desktop, YouTube embeds load through the local sidecar (`/api/youtube-embed`), which gives the player an http parent origin that YouTube accepts. Each feed is a curated YouTube live stream; broadcasters end and restart streams, so the IDs are re-checked for liveness.
+Deep dives: [News & OSINT feed aggregation](/data-sources/news-and-feed-aggregation) · [News feeds panel](/panels/news-feeds) · [News digest & briefing methodology](/methodology/news-digest-and-briefing) · [Telegram intel panel](/panels/telegram-intel) · [X news accounts panel](/panels/x-intel)
 
 ### Source Credibility & Feed Tiering
 
@@ -485,26 +331,6 @@ Physical-economy fundamentals for the Energy and Commodity variants: storage, in
 
 <span id="grid-disruption-clock"></span>
 
-### US States Grid Disruption Clock
-
-The opt-in US States Grid Disruption Clock covers California, Tennessee, Texas, Florida, New York, and Washington. It shows current warnings, customers reported without electricity, and the change between comparable observations. State totals include only reporting providers. A missing state report is unavailable, not zero. The number of customers tracked within each state is unknown. A decrease is a net change in the reported total. It cannot identify individual restorations, prove a connection to a warning, or predict an outage duration.
-
-| Observation | Source and coverage |
-|---|---|
-| Customers without power | State aggregates from [MassOutage (massoutage.com)](https://massoutage.com/), refreshed by WorldMonitor every ten minutes. WorldMonitor calculates reported changes from stored snapshots. [Attribution and upstream terms](https://massoutage.com/terms) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| California grid notices | Active emergency notices for the California ISO operating footprint. [California ISO](https://www.caiso.com/emergency-notifications) |
-| Severe weather | Selected actual National Weather Service warnings in each state. The affected areas can cover only part of the state. [NWS](https://www.weather.gov/documentation/services-web-api) |
-| Tennessee grid notices | Consult [TVA releases](https://www.tva.com/news-media/releases/press-release-archive) for operator announcements. The clock monitors weather warnings automatically in Tennessee. |
-| Texas, Florida, New York, and Washington grid notices | Operator notices are not monitored. These states show reported outage totals and NWS warnings; an absence of weather warnings does not establish normal grid-operator conditions. |
-
-The clock retains up to 24 hours of observations. Missing, delayed, or stale outage reports interrupt the comparison. Earlier notices can remain visible after they drop out of the active list.
-
-Brent and WTI weekly EIA spot averages use the week-ending date. An observation becomes stale after the next week's scheduled EIA release plus a 24-hour grace for the daily cache refresh. The regular release is Wednesday at 10:30 ET; a US federal holiday on the Monday through Wednesday of that week moves it to Thursday at 12:00 ET, computed for any year. Two checked-in overrides record EIA's departures from that rule, including the December 29, 2025 release at 17:00 ET. All other weeks use the rule. Futures quotes use a 30-minute bound during trading. NYMEX daily breaks, weekends, and the checked-in CME energy holiday sessions for 2026–2027 extend that bound through 30 minutes after trading resumes. A quote already more than 30 minutes old at the halt remains stale. The CME table needs updates when CME revises its calendar; unlisted dates use regular hours, and exceptional closures are not detected automatically.
-
-EIA release times follow EIA's published rule, so that schedule does not expire. The Weekly Petroleum Status Report releases Wednesday at 10:30 ET, and a US federal holiday on the Monday through Wednesday of that week moves it to Thursday at 12:00 ET. Only publisher departures from the rule are listed as overrides. The CME table is hand-maintained and fail-closed. After its last listed entry, freshness continues using regular NYMEX session hours, so an unlisted holiday can mark a still-current price stale and expiry never grants indefinite freshness. The daily **Oil Calendar Horizon** GitHub Actions workflow fails when the CME table is within 45 days of its last date (or expired). It also fetches EIA's schedule page and fails when the computed release for any week disagrees with the published table, or when the page layout stops parsing. A failed EIA fetch is a warning, not a failure. Run `node scripts/check-oil-calendar-horizon.mts` to inspect the same status locally. An ISO timestamp argument injects the clock and skips the EIA fetch. CME’s last listed date is December 24, 2027.
-
-The dashboard recalculates oil-price freshness from the observation time. The REST `get-energy-prices` response can retain a previous `stale` flag for four hours in the CDN, plus one hour of stale-while-revalidate. During upstream errors, stale-if-error can extend this further. MCP recalculates oil-price freshness at each tool call, separately from cache transport freshness.
-
 - EU natural gas storage levels (GIE AGSI+) with country-level fill rates
 - US crude oil inventories, fuel prices, and energy statistics (EIA)
 - IEA oil stock coverage and OECD inventory context
@@ -512,7 +338,7 @@ The dashboard recalculates oil-price freshness from the observation time. The RE
 - SGE SHAU/SHAG physical benchmarks compared with seeded COMEX futures
 - CFTC Commitments of Traders positioning (reviewed US government data)
 - Global retail fuel prices from national sources and the EU Weekly Oil Bulletin
-- Commodity news network: precious metals, base metals, critical minerals, mining companies, and supply-chain feeds — see the [feed inventory](#server-side-feed-aggregation)
+- Commodity news network: precious metals, base metals, critical minerals, mining companies, and supply-chain feeds — see the [feed inventory](/data-sources/news-and-feed-aggregation#server-side-feed-aggregation)
 - Mineral production and processing shares by country and stage (USGS Mineral Commodity Summaries, BGS World Mineral Production fill). Complements the static critical-minerals deposits map layer: deposits are where it *could* come from; these shares are where it *does*, at mine vs refinery.
 - Energy chokepoint and tanker context via [maritime intelligence](/maritime-intelligence) and the [Hormuz tracker](/panels/hormuz-tracker)
 
@@ -533,51 +359,7 @@ The dashboard recalculates oil-price freshness from the observation time. The RE
 
 Licensing: USGS MCS data is U.S. public domain. BGS World Mineral Production requires attribution to the British Geological Survey; IEA critical-minerals datasets are not ingested because redistribution terms are stricter than USGS/BGS, so USGS-unpublished REE refining shares are omitted.
 
-The fuel-price seed preserves local prices and uses shared FX rates to produce
-USD/l for the table. Spain uses the publication date in Minetur's station feed
-when the date is within the last seven days. The EU Weekly Oil Bulletin provides
-a fallback. Mexico's CRE feed supplies no date.
-For each grade, WorldMonitor displays the day it first recorded the current
-national average in MXN/l. A change in the exchange rate leaves that date intact.
-
-Norway's date is
-the first day of the observed month; its monthly data has roughly three weeks
-of publication lag and expires 65 days after month end. Gasvaktin is an MIT-licensed
-community project scraping company websites, not an official national average.
-Its ordinary pump prices exclude discounts; the observation date is the last
-Git revision changing the station file (content is fetched at that exact revision),
-with a 14-day freshness limit. This date records a file change, not verification
-of every station. Credit: Gasvaktin and its contributors.
-
-Canada's row comes from Statistics Canada table 18-10-0001-01 (Statistics
-Canada Open Licence): the monthly Canada average for regular unleaded at
-self-service stations, dated to the first of the month and expired 65 days
-after month end. StatCan publishes diesel for 18 cities but not for Canada, so
-the row has no diesel price. StatCan refuses Railway's egress, so the request
-falls back to proxy exits, as the StatCan economic seeder does. Western
-Australia's row is the median of FuelWatch station prices (CC BY 4.0) on the
-newest day, labelled for that state only, with a 5-day freshness limit.
-
-Taiwan's derived national survey mean weights the published, rounded mainland,
-offshore and mountain group averages by their report counts. Missing groups with zero reports
-are excluded. The observation date is the survey week end, with a 21-day
-freshness limit. oil111 data is licensed by the site's open-data declaration
-(free reuse with attribution). SSB data is
-[CC BY 4.0](https://www.ssb.no/en/diverse/lisens); USD prices are derived by FX
-conversion from SSB's published NOK prices. These three optional sources are
-omitted on failure or expiry and recorded in the snapshot's source health
-metadata; old country rows are never carried forward. County ranges and LPG
-cylinder prices are outside the current petrol/diesel schema.
-
-The physical precious-metals comparison uses the latest valid SGE PM print and
-retains its own trade date through weekends and exchange holidays. SHAU is CNY
-per gram. SHAG is CNY per kilogram. The daily seed reads the existing COMEX
-`GC=F`/`SI=F` and `shared:fx-rates:v1` snapshots; it does not make a second
-COMEX or FX request. The conversion is `CNY per gram × CNY/USD × 31.1034768`.
-The stored payload includes both raw legs, their observation times, the FX
-input, and the derived USD-per-troy-ounce and percentage premiums.
-
-Deep dives: [Energy crisis panel](/panels/energy-crisis) · [Chokepoints methodology](/methodology/chokepoints) · [Pipelines methodology](/methodology/pipelines) · [Storage methodology](/methodology/storage)
+Deep dives: [Energy, fuel & aviation collection pipelines](/data-sources/energy-and-aviation-pipelines) · [Energy crisis panel](/panels/energy-crisis) · [Chokepoints methodology](/methodology/chokepoints) · [Pipelines methodology](/methodology/pipelines) · [Storage methodology](/methodology/storage)
 
 ---
 
@@ -740,49 +522,7 @@ Airport operations, airspace closures, live flight tracking, and airline intelli
 | FAA NOTAM Management Service | Worldwide NOTAMs for airport closures and the airspace areas on the Aviation layer (credentialed) | [faa.gov](https://www.faa.gov) |
 | AviationStack | International airport delay coverage | [aviationstack.com](https://aviationstack.com/) |
 
-Deep dives: [Airline intel panel](/panels/airline-intel)
-
-### Airport Delay & NOTAM Monitoring
-
-Airports across the Americas, Europe, Asia-Pacific, MENA, and Africa are continuously monitored for delays, ground stops, and closures through independent data sources:
-
-| Source             | Coverage                  | Method                                                                                                  |
-| ------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **FAA ASWS**       | 14 US hub airports        | Real-time XML feed from `nasstatus.faa.gov` — ground delays, ground stops, arrival/departure delays, closures |
-| **AviationStack**  | 56 international airports  | Last 100 flights per airport — cancellation rate and average delay duration computed from flight records  |
-| **ICAO NOTAM API** | Watchlist airports worldwide | Real-time NOTAM (Notice to Air Missions) query for active airport/airspace closures                      |
-| **FAA NMS-API**    | Same NOTAM watchlist      | Worldwide FAA NOTAM store (domestic, FDC, international, military), kept current by daily bulk loads and delta pulls |
-
-**NOTAM closure detection** targets MENA airports where airspace closures due to military activity or security events carry strategic significance. Detection uses two methods: ICAO Q-code matching (aerodrome/airspace closure codes `FA`, `AH`, `AL`, `AW`, `AC`, `AM` combined with closure qualifiers `LC`, `AS`, `AU`, `XX`, `AW`) and free-text regex scanning for closure keywords (`AD CLSD`, `AIRPORT CLOSED`, `AIRSPACE CLOSED`). When a NOTAM closure is detected, it overrides any existing delay alert for that airport with a `severe/closure` classification.
-
-Only a JSON array from ICAO counts as a NOTAM observation, and an empty array is a valid "no closures" result. An HTTP error, an HTML page, malformed or non-array JSON, a timeout, or ICAO's `Reach call limit` quota response leaves `seed-meta:aviation:notam` untouched. The seeder keeps renewing the last closure list while it is within the 240-minute `notamClosures` health budget. After that, `/api/health` reports the feed stale, the seeder stops renewing the list, and it expires at its 2-hour TTL instead of being shown as current.
-
-**FAA NOTAM Management Service.** `scripts/seed-notam-nms.mjs` authenticates with OAuth2 client credentials (`NOTAM_KEY`, `NOTAM_SECRET`). It loads each NOTAM classification in bulk at most once per 24 hours and pulls the changes since its last cursor on every other run, in line with the FAA limits of one bulk load per day and one delta pull per three minutes. Cancelled and replaced NOTAMs are removed, and so are NOTAMs past their end time. Two keys come out of the store:
-
-- `aviation:notam:nms:closures:v1`: aerodromes closed in full (Q-code `FALC` or an `AD CLSD` text) and aerodromes with restrictions in force. A closure with exceptions, such as `AD CLSD EXC MEDEVAC`, or one limited to IFR or night traffic counts as a restriction, and `AD CLSD TO ALL TFC` with no exception counts as closed. A closure to one traffic class that leaves airline service running, such as `AD AP CLSD TO NON SKED TRANSIENT GA ACFT EXC 24HR PPR` at Los Angeles, Boston or Las Vegas, is not counted. The aviation seeder merges this list ahead of ICAO when it is under 30 minutes old, filters it to the same watchlist, and attributes each alert to the source that reported it. The watchlist is the seeder's airport list in `scripts/seed-aviation.mjs`, the only list the Railway container ships, so it has to include every airport in `src/config/airports.ts`; a test enforces that. Once NMS has published in production, an NMS list that is missing or older than 30 minutes makes the aviation seeder keep its last-good closures instead of publishing ICAO alone, so closures do not vanish and re-alert when NMS recovers.
-- The same closures key also lists every aerodrome the FAA feed carries a NOTAM for, of any kind (`coveredIcaos`). The list is rebuilt on each bulk load and grows with each delta pull, so after a deploy that introduces it, the list is complete only from the next daily bulk load. A monitored airport that has no FAA or AviationStack delay data used to show **Coverage unavailable**. When the feed carries NOTAMs for that airport and none closes or restricts it, the airport now shows **Open**, with severity normal and source NOTAM. The label makes no claim about delays. An airport the feed carries nothing for still shows Coverage unavailable, because the absence of a closure NOTAM there says nothing. So does an airport whose flight information region (FIR) has an airspace closure in effect: a country-wide closure is filed against the FIR, not against each airport.
-- `aviation:notam:airspace:v1`: temporary flight restrictions and prohibited, restricted, danger, military and reserved areas, plus closed airspace, that are in effect now or start within 24 hours. They are drawn by the **Aviation** map layer (deck.gl renderer only). NOTAMs that give a radius are drawn as circles around the Q-line centre the radius is measured from, and radii above 250 NM are drawn as markers. NOTAMs that give a polygon are drawn as polygons. An FDC TFR without a radius, whose shape is described only in the text, is drawn as a marker.
-
-Both keys have a 20-minute health budget. The Railway service `seed-notam-nms` runs every 5 minutes against the FAA production host. The seeder runs a dry run against any non-production host, because staging serves FAA test NOTAMs. With `NMS_ALLOW_NONPROD_WRITE=1` a non-production run publishes the map layer only, never closures or the activation marker.
-
-**Severity thresholds**: Average delay ≥15min or ≥15% delayed flights = minor; ≥30min/30% = moderate; ≥45min/45% = major; ≥60min/60% = severe. Cancellation rate ≥80% with ≥10 flights = closure. AviationStack rates count each operating flight once (a codeshare row counts for the flight it names when that flight has no other row) and read departure times in the airport's own time zone. They are measured over flights already due (scheduled departure passed, or departed) when at least 10 are in the sample. With fewer due flights, the returned flights are the day's later departures, so they can show a closure (at least 80% cancelled) but no lower cancellation level: advance cancellations of later flights are schedule changes, not disruption. All results are cached for 30 minutes in Redis. When no AviationStack API key is configured, the system generates probabilistic simulated delays for demonstration — rush-hour windows and high-traffic airports receive higher delay probability.
-
-### Aviation Intelligence Panel
-
-The Airline Intel panel provides a comprehensive 6-tab aviation monitoring interface covering operations, flights, carriers, tracking, news, and pricing:
-
-| Tab | Data | Source |
-| --- | --- | --- |
-| **Ops** | Delay percentages, cancellation rates, NOTAM closures, ground stops | FAA ASWS, AviationStack, ICAO |
-| **Flights** | Specific flight status with scheduled vs estimated times, divert/cancel flags | AviationStack flight lookup |
-| **Airlines** | Per-carrier statistics at monitored airports (delay %, cancellation rate, flight count) | AviationStack carrier ops |
-| **Tracking** | Live ADS-B aircraft positions with altitude, ground speed, heading, on-ground status | adsb.lol (ODbL) / Wingbits / OpenSky |
-| **News** | 20+ recent aviation news items with entity matching (airlines, airports, aircraft types) | RSS feeds tagged `aviation` |
-| **Prices** | Multi-carrier price quotes with cabin selection (Economy/Business), currency conversion, non-stop filters | Travelpayouts cached data |
-
-**Aviation watchlist** — users customize a personal list of airports (IATA codes), airlines, and routes persisted to `localStorage` as `aviation:watchlist:v1`. The default watchlist includes IST, ESB, SAW, LHR, FRA, CDG airports and TK airline, reflecting common monitoring needs. The watchlist drives which airports appear in the Ops tab and which carriers are tracked in the Airlines tab.
-
-Delay severity is classified across five levels — normal, minor, moderate, major, severe — with each alert carrying a severity source (FAA, Eurocontrol, or computed from flight data). The panel auto-refreshes on a 5-minute polling cycle with a live indicator badge, and uses a `SmartPollLoop` with adaptive backoff on failures.
+Deep dives: [Airport delay & NOTAM monitoring](/data-sources/energy-and-aviation-pipelines#airport-delay-%26-notam-monitoring) · [Airline intel panel](/panels/airline-intel)
 
 ---
 
@@ -912,3 +652,12 @@ A singleton tracker monitors configured data sources (GDELT, GDELT Doc, RSS, AIS
 ## Full Source Inventory & Credits
 
 World Monitor is grateful to the organizations that make their data publicly accessible. The complete, machine-generated inventory of every observed upstream host — with its license posture, required attribution, and review status — is maintained on the [source attribution](/source-attribution) page. It is regenerated from URL literals in the source tree, so the disclosure cannot silently drift from what the code actually fetches.
+
+---
+
+## More data source topics
+
+| Page | Covers |
+|---|---|
+| [News & OSINT Feed Aggregation](/data-sources/news-and-feed-aggregation) | Server-side RSS and Atom digest aggregation, the complete per-variant server feed inventory, Telegram OSINT polling, X news-account monitoring, and the live webcam surveillance grid. |
+| [Energy, Fuel & Aviation Collection Pipelines](/data-sources/energy-and-aviation-pipelines) | US States Grid Disruption Clock, EIA and NYMEX oil-freshness schedules, national retail fuel-price and SGE precious-metals methodology, airport delay and NOTAM closure monitoring, and the Aviation Intelligence panel. |
