@@ -262,6 +262,34 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
   return COUP_SEIZURE_CONTEXT_RE.test(text) ? text : text.replace(POLITICAL_COUP_RE, ' ');
 }
 
+// Phrases that contain a critical keyword but name no invasion, coup or
+// genocide under way. Each one reached a daily brief as "Critical":
+//  - a "home invasion" is a burglary;
+//  - a German compound ("Migranteninvasion") is rhetoric, and the bare
+//    `invasion` keyword matches inside it;
+//  - French "coup de …"/"coup d'…" idioms ("coup de sifflet", "coup d'envoi")
+//    except "coup d'état" and "coup de force" (a seizure of power), and
+//    German "der/ein Coup" (a heist or stunt);
+//  - "genocide victims/memorial/…" is remembrance of a past genocide.
+const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
+  /\b(?:home|house)[- ]invasions?\b/g,
+  /\p{L}+invasion\p{L}*/gu,
+  /\bcoup\s+(?:de\s+(?!force\b)\p{L}+|d['’]\s*(?![eé]tat)\p{L}+)/gu,
+  /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\b/g,
+  /\bgenocide\s+(?:victims?|survivors?|memorial|museum|remembrance|commemoration|anniversary)\b/g,
+];
+
+/**
+ * Lowercased title with metaphorical coups and the idioms above blanked, for
+ * keyword matching. Both keyword classifiers (this module and the digest's
+ * server/worldmonitor/news/v1/_classifier.ts) call it.
+ */
+export function withoutNonThreatIdioms(titleLower: string): string {
+  let text = withoutMetaphoricalCoup(titleLower);
+  for (const re of NON_THREAT_IDIOM_RES) text = text.replace(re, ' ');
+  return text;
+}
+
 const EXCLUSIONS = [
   'protein', 'couples', 'relationship', 'dating', 'diet', 'fitness',
   'recipe', 'cooking', 'shopping', 'fashion', 'celebrity', 'movie',
@@ -324,7 +352,7 @@ function shouldEscalateToCritical(lower: string, matchCat: EventCategory): boole
 }
 
 export function classifyByKeyword(title: string, variant = 'full'): ThreatClassification {
-  const lower = withoutMetaphoricalCoup(title.toLowerCase());
+  const lower = withoutNonThreatIdioms(title.toLowerCase());
 
   if (EXCLUSIONS.some(ex => lower.includes(ex))) {
     return { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' };

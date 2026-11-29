@@ -1,0 +1,45 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
+import { classifyByKeyword as classifyInBrowser } from '../shared/threat-keyword-classifier';
+
+// Headlines that reached daily briefs as "Critical" on 2026-11-28/29 through a
+// bare `invasion`, `coup` or `genocide` keyword match.
+const NOT_CRITICAL = [
+  'California family attacked during early-morning home invasion',
+  '2 home invasions in 2 days in Markham',
+  'ÉDITORIAL : Coup de sifflet final : le Sénégal consacré vainqueur',
+  '21e Foire internationale de Lomé : Badanam Patoki donne le coup d’envoi de 17 jours',
+  'Ismaël Camara condamné pour violences : « Je reconnais lui avoir donné un coup de pied »',
+  'Der Coup der Galeristen: "Die Kunst des Betrugs" auf HBO Max',
+  'Spaniens Rechtspopulist Abascal wettert gegen „Migranteninvasion“ und nimmt sich Trump zum Vorbild',
+  'Uganda Army Delegation Pays Tribute to 1994 Genocide Victims at Kigali Memorial',
+];
+
+const STILL_CRITICAL = [
+  "Russia's invasion of Ukraine enters its fourth winter",
+  'Fears of a Chinese invasion of Taiwan grow after drills',
+  'Invasions of Lebanon: Israeli troops cross the border',
+  "Coup d'état in Gabon as soldiers seize state TV",
+  'Coup de force militaire au Niger : la junte suspend la Constitution',
+  'Military coup in Niger as soldiers seize presidential palace',
+  'UN experts say genocide is under way in Darfur',
+  'ICJ rules Myanmar committed genocide against Rohingya',
+];
+
+describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: crime, sport, culture and remembrance headlines are not critical`, () => {
+      for (const title of NOT_CRITICAL) {
+        assert.notEqual(classify(title).level, 'critical', title);
+      }
+    });
+
+    it(`${name}: real invasions, coups and genocide stay critical`, () => {
+      for (const title of STILL_CRITICAL) {
+        assert.equal(classify(title).level, 'critical', title);
+      }
+    });
+  }
+});

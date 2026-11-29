@@ -534,13 +534,16 @@ export async function writeDepartureBoards(boards, fetchFn = (...args) => global
 // material and the sample is big enough to mean something (#10873, #3936).
 // The old rule let the share alone reach 'severe' (a critical notification):
 // "GRU: Avg 28min delay, 100% delayed" and "BOG: 20 min delay" both went out
-// as critical. Severe now needs an hour's average delay; major needs 45
-// minutes, or 30 minutes on most flights. A sample under
-// AVIATION_MIN_FLIGHTS_FOR_CLOSURE flights is capped at moderate.
+// as critical. Severe now needs an hour's average delay on at least
+// AVIATION_SEVERE_MIN_DELAYED_PCT of flights (a handful of very late flights,
+// "URC: Avg 144min delay, 7% delayed", is major); major needs 45 minutes, or
+// 30 minutes on most flights. A sample under AVIATION_MIN_FLIGHTS_FOR_CLOSURE
+// flights is capped at moderate.
+const AVIATION_SEVERE_MIN_DELAYED_PCT = 20;
 export function aviationDetermineSeverity(avgDelay, delayedPct, sampleSize = AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
   const enoughFlights = sampleSize >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE;
   const pct = Number.isFinite(delayedPct) ? delayedPct : 0;
-  if (enoughFlights && avgDelay >= 60) return 'severe';
+  if (enoughFlights && avgDelay >= 60 && pct >= AVIATION_SEVERE_MIN_DELAYED_PCT) return 'severe';
   if (enoughFlights && (avgDelay >= 45 || (avgDelay >= 30 && pct >= 60))) return 'major';
   if (avgDelay >= 30 || (avgDelay >= 15 && pct >= 45)) return 'moderate';
   if (avgDelay >= 15 || (enoughFlights && pct >= 30)) return 'minor';
