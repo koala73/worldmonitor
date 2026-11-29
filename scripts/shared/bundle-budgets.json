@@ -132,6 +132,10 @@
         "raw": 17546,
         "files": 1
       },
+      "cloud-prefs-events": {
+        "raw": 163,
+        "files": 1
+      },
       "cloud-prefs-sync": {
         "raw": 6992,
         "files": 1
