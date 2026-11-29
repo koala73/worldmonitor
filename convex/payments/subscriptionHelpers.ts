@@ -1798,6 +1798,7 @@ export async function handleSubscriptionActive(
         taxInclusive: data.tax_inclusive,
         discountId: data.discount_id ?? undefined,
         renewsAt: renewalEpochMs(data.next_billing_date),
+        discountCyclesRemaining: data.discount_cycles_remaining ?? undefined,
         // Lets the admin alert find this purchase's payment.succeeded row:
         // the charge (e.g. $144 with BLACKFRIDAY) is not on this event.
         subscriptionId: data.subscription_id,

@@ -262,21 +262,38 @@ async function sendSignInPointer(
 }
 
 /**
- * "Renews at $359.99 USD / year (pre-tax) on 21 April 2026", or "" when Dodo
- * sent no renewal price. `recurringPreTaxAmount` is the full renewal price even
- * on a discounted first charge (a BLACKFRIDAY buyer pays $144, renews at
- * $359.99), so the buyer learns the renewal amount now, not on the card bill.
+ * "Renews at $359.99 USD / year (pre-tax) on 21 April 2026", so a buyer on a
+ * discounted first charge (BLACKFRIDAY: $144 now) learns the renewal amount
+ * now, not on the card bill. Returns "" when the renewal price is unknown.
+ *
+ * While discount cycles remain, Dodo's `recurring_pre_tax_amount` is the
+ * discounted price. With one cycle left (a first-period code) the renewal is
+ * the catalog list price, as in the plan-upgrade email; with more cycles left
+ * the next renewal is still discounted, so no price is stated.
  */
 function renewalLine(args: {
   planKey: string;
   recurringPreTaxAmount?: number;
   currency?: string;
   taxInclusive?: boolean;
+  discountId?: string;
+  discountCyclesRemaining?: number;
   renewsAt?: number;
 }): string {
-  if (typeof args.recurringPreTaxAmount !== "number" || !args.currency) return "";
-  const price = priceWithPeriod(args.recurringPreTaxAmount, args.currency, args.planKey);
-  const tax = args.taxInclusive ? "tax incl." : "pre-tax";
+  let amount = args.recurringPreTaxAmount;
+  let currency = args.currency;
+  let taxInclusive = args.taxInclusive;
+  const cycles = args.discountCyclesRemaining;
+  if (args.discountId && typeof cycles === "number" && cycles > 0) {
+    const list = PRODUCT_CATALOG[args.planKey]?.priceCents;
+    if (cycles !== 1 || typeof list !== "number" || list <= 0) return "";
+    amount = list;
+    currency = "USD";
+    taxInclusive = false;
+  }
+  if (typeof amount !== "number" || !currency) return "";
+  const price = priceWithPeriod(amount, currency, args.planKey);
+  const tax = taxInclusive ? "tax incl." : "pre-tax";
   const date = typeof args.renewsAt === "number" ? ` on ${formatAccessEndDate(args.renewsAt)}` : "";
   return `Renews at ${price} (${tax})${date}. Cancel any time in Account settings.`;
 }
@@ -659,6 +676,9 @@ const sendSubscriptionEmailsArgs = {
   // Dodo's next_billing_date as epoch ms, for the welcome email's renewal line.
   // Optional so jobs queued before it still validate.
   renewsAt: v.optional(v.number()),
+  // Dodo's discount_cycles_remaining: with cycles left, recurringPreTaxAmount
+  // is the discounted price, not the renewal. Optional for queued jobs.
+  discountCyclesRemaining: v.optional(v.number()),
   // The subscription.active event time, used to find the payment.succeeded
   // row for the admin alert. Optional so jobs queued before it still validate.
   eventAt: v.optional(v.number()),

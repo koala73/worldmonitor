@@ -399,6 +399,18 @@ describe("Pro welcome email", () => {
     expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
   });
 
+  test("a first-period discount names the list renewal, not the discounted amount", async () => {
+    // Pro Monthly lists at $39.99; Dodo reports the discounted $19.99 while the cycle remains.
+    const html = await welcomeFor({ discount_id: "dsc_first", discount_cycles_remaining: 1, recurring_pre_tax_amount: 1999 });
+    expect(html).toContain("Renews at $39.99 USD / month (pre-tax) on 21 April 2026");
+    expect(html).not.toContain("$19.99");
+  });
+
+  test("a multi-cycle discount states no renewal price", async () => {
+    const html = await welcomeFor({ discount_id: "dsc_three", discount_cycles_remaining: 3, recurring_pre_tax_amount: 1999 });
+    expect(html).not.toContain("Renews at");
+  });
+
   test("omits the renewal line when Dodo sends no renewal price", async () => {
     const html = await welcomeFor({ recurring_pre_tax_amount: undefined });
     expect(html).not.toContain("Renews at");
