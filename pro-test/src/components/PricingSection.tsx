@@ -730,7 +730,9 @@ export function PricingSection({
           className="mt-6 border border-dashed border-wm-border rounded-lg p-6 flex flex-col gap-3 md:flex-row md:items-center md:gap-8"
         >
           <div className="flex-1">
-            <h3 className="font-display text-base font-bold text-wm-text mb-1">{t('pricing.selfHost.title')}</h3>
+            {/* A <p>, not an <h3>: every h3 in #pricing is a plan title
+                (e2e/pro-pricing-anchor.spec.ts), and this is not a plan. */}
+            <p className="font-display text-base font-bold text-wm-text mb-1">{t('pricing.selfHost.title')}</p>
             <p className="text-sm text-wm-muted">{t('pricing.selfHost.body')}</p>
           </div>
           <a
