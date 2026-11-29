@@ -160,6 +160,20 @@ describe('content attribution contract', () => {
     assert.equal(attribution.landingPageFamily, 'use-cases');
   });
 
+  it('accepts crawlable hub sources and underscore-separated landing page families', () => {
+    const attribution = normalizeContentAttribution({
+      source: 'worldmonitor-crises',
+      medium: 'owned-content',
+      campaign: 'crises-hub',
+      destination: 'dashboard',
+      placement: 'hub-cta-dashboard',
+      landingPageFamily: 'country_pages',
+    });
+    assert.equal(attribution.source, 'worldmonitor-crises');
+    assert.equal(attribution.placement, 'hub-cta-dashboard');
+    assert.equal(attribution.landingPageFamily, 'country_pages');
+  });
+
   it('captures a direct handoff once, cleans the URL, and persists the record', () => {
     const storage = new MemoryStorage();
     const location = {

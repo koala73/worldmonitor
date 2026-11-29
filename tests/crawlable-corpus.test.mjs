@@ -2788,6 +2788,11 @@ describe('crawlable corpus generator', () => {
         const layers = (target.searchParams.get('layers') ?? '').split(',').filter(Boolean);
         for (const layer of expectedLayers) assert.ok(layers.includes(layer), `/${route}/ CTA missing ${layer}`);
         for (const layer of layers) assert.ok(knownLayers.has(layer), `/${route}/ CTA names unknown layer ${layer}`);
+        assert.equal(target.searchParams.get('wm_content_source'), `worldmonitor-${route}`, `/${route}/ CTA must carry content source`);
+        assert.equal(target.searchParams.get('wm_content_medium'), 'owned-content', `/${route}/ CTA must carry content medium`);
+        assert.equal(target.searchParams.get('wm_content_campaign'), `${route}-hub`, `/${route}/ CTA must carry content campaign`);
+        assert.equal(target.searchParams.get('wm_content_destination'), 'dashboard', `/${route}/ CTA must carry content destination`);
+        assert.equal(target.searchParams.get('wm_content_placement'), 'hub-cta-dashboard', `/${route}/ CTA must carry content placement`);
         assert.ok(
           hub.querySelector(`a[href="/use-cases/${useCase}/"]`),
           `/${route}/ must link /use-cases/${useCase}/`,
