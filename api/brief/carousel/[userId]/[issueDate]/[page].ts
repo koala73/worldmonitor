@@ -47,7 +47,7 @@ import { assertBriefEnvelope, selectBriefEnvelope } from '../../../../../server/
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../_sentry-edge.js';
 import { verifyBriefToken, BriefUrlError } from '../../../../../server/_shared/brief-url';
-import { CarouselFontError, carouselKeepsEnglish, renderCarouselImageResponse, pageFromIndex } from '../../../../../server/_shared/brief-carousel-render';
+import { CarouselFontError, renderCarouselImageResponse, pageFromIndex } from '../../../../../server/_shared/brief-carousel-render';
 
 // Matches the signer's slot format (YYYY-MM-DD-HHMM).
 const ISSUE_DATE_RE = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
@@ -182,10 +182,7 @@ async function respond(
     captureSilentError(err, { tags: { route: 'api/brief/carousel', step: 'malformed-envelope' }, fingerprint: ['api/brief/carousel', 'malformed-envelope', err instanceof Error ? err.name : 'Error'], ctx });
     return jsonError('not_found', 404, cors);
   }
-  // A sibling in a language the image renderer cannot draw yet counts as
-  // absent: the English image is then the intended output and is cached.
-  const stored = await siblingPromise;
-  const sibling = carouselKeepsEnglish(stored) ? null : stored;
+  const sibling = await siblingPromise;
   const canonicalEnvelope = envelope;
   envelope = selectBriefEnvelope(canonicalEnvelope, sibling);
   const cacheable = !siblingReadFailed && (sibling == null || envelope !== canonicalEnvelope);

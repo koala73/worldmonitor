@@ -102,10 +102,24 @@ export const CAROUSEL_FIXTURES = {
     threads: [{ tag: 'พลังงาน', teaser: 'ค่าระวาง ประกันภัย และค่าการกลั่นเคลื่อนไหวไปพร้อมกัน' }],
     story: { category: 'พลังงาน', headline: 'อิหร่านเปิดช่องแคบฮอร์มุซไว้ ขณะที่บริษัทประกันประเมินความเสี่ยงการเดินเรือในอ่าวใหม่' },
   }),
+  // Right to left: letter shaping, word order and spacing, wrapping, and
+  // mixed runs with Latin names, numbers, a percent sign and brackets.
   ar: localized('ar', {
     dateLong: '27 مايو 2026',
     greeting: 'مساء الخير',
-    threads: [{ tag: 'الطاقة', teaser: 'الشحن والتأمين وهوامش التكرير تتحرك معًا.' }],
-    story: { category: 'الطاقة', headline: 'إيران تبقي مضيق هرمز مفتوحًا بينما تعيد شركات التأمين تسعير مخاطر العبور في الخليج' },
+    threads: [
+      { tag: 'الطاقة', teaser: 'الشحن والتأمين وهوامش التكرير تتحرك معًا.' },
+      { tag: 'الأسواق', teaser: 'خام Brent عند 84.20 دولارًا (+1.5%) قبل اجتماع OPEC+ يوم 2 يونيو.' },
+    ],
+    story: { category: 'الطاقة', headline: 'إيران تبقي مضيق هرمز مفتوحًا بينما ترفع شركات التأمين مثل Lloyd’s أقساط العبور في الخليج بنسبة 12.5% (تقرير 27 مايو)' },
+  }),
+  fa: localized('fa', {
+    dateLong: '۲۷ مه ۲۰۲۶',
+    greeting: 'عصر بخیر',
+    threads: [
+      { tag: 'انرژی', teaser: 'کرایه حمل، بیمه و حاشیه پالایش با هم حرکت می\u200Cکنند.' },
+      { tag: 'بازارها', teaser: 'نفت Brent در ۸۴٫۲۰ دلار (+1.5%) پیش از نشست OPEC+ در ۲ ژوئن.' },
+    ],
+    story: { category: 'انرژی', headline: 'ایران تنگه هرمز را باز نگه می\u200Cدارد در حالی که بیمه\u200Cگرانی مانند Lloyd’s نرخ عبور در خلیج فارس را ۱۲٫۵٪ بالا می\u200Cبرند (گزارش ۲۷ مه)' },
   }),
 };

@@ -424,6 +424,27 @@
         ],
         "token_endpoint_auth_method": "none"
       }
+    },
+    "https://antigravity.google/oauth/client-metadata.json": {
+      "content_type": "application/json",
+      "cache_control": "public, max-age=0, s-maxage=60, stale-while-revalidate=60, stale-if-error=86400",
+      "body": {
+        "client_id": "https://antigravity.google/oauth/client-metadata.json",
+        "client_name": "Google Antigravity",
+        "client_uri": "https://antigravity.google",
+        "logo_uri": "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.png",
+        "redirect_uris": [
+          "https://antigravity.google/oauth-callback"
+        ],
+        "grant_types": [
+          "authorization_code",
+          "refresh_token"
+        ],
+        "response_types": [
+          "code"
+        ],
+        "token_endpoint_auth_method": "none"
+      }
     }
   }
 }

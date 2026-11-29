@@ -96,7 +96,7 @@ Dynamic Client Registration is **not** open to arbitrary redirects. A `redirect_
 | Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors)) |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` |
 | Devin | `https://api.devin.ai/mcp/oauth/callback` ([Devin MCP docs](https://docs.devin.ai/work-with-devin/mcp)) |
-| Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp)) |
+| Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp), [client metadata](https://antigravity.google/oauth/client-metadata.json)) |
 | Gemini (Connected Apps and custom apps) | Any path under `/r/` or `/a/` on `https://oauth-redirect.googleusercontent.com`, `https://oauth-redirect-sandbox.googleusercontent.com`, or `https://oauth-redirect-test.googleusercontent.com`. Google generates the rest of the path for each app or user. No query, fragment, port, or percent-encoding ([Google OAuth guide](https://developers.google.com/connected-apps/mcp/oauth)) |
 | Vercel Connect | `https://connect.vercel.com/callback` ([Vercel Connect provider docs](https://vercel.com/docs/connect/providers)) |
 | Glama | `https://glama.ai/api/app/mcp/oauth/callback` (connectors and test profiles), `https://glama.ai/mcp/inspector/oauth/callback` ([Glama MCP Inspector](https://glama.ai/mcp/inspector)) |
@@ -136,6 +136,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Cursor | `https://cursor.com/oauth/mcp-client.json` |
 | Grok | `https://grok.com/oauth/mcp-client.json` |
 | VS Code | `https://vscode.dev/oauth/client-metadata.json` |
+| Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` ([Antigravity MCP docs](https://antigravity.google/docs/mcp#oauth)) |
 | goose | `https://goose-docs.ai/oauth/client-metadata.json` |
 | Notion | `https://www.notion.so/oauth/mcp-client-metadata.json`, `https://app.notion.com/oauth/mcp-client-metadata.json` |
 | Linear | `https://linear.app/.well-known/oauth-client-metadata/mcp.json` |
