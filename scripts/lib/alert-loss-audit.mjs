@@ -308,17 +308,17 @@ export function dayCoverage(ticks, from, to) {
 }
 
 /**
- * Whether a score-log row carries a reference item's story: the same stems
- * match the story grouping uses, compared pairwise so score-log rows never
- * chain two reference stories together. A row counts from an hour before the
- * item was published or first seen, whichever is earlier, to a day after it
- * was first seen; a capture that started late still sees rows queued before it.
+ * Whether one of the rows carries an item's story: the stems match the story
+ * grouping uses, compared pairwise. Single-link groups chain different stories
+ * through shared boilerplate (a run of "2026 ELECTIONS ... wins ... race -
+ * Focus Taiwan" headlines), so whether a story was seen is never decided by
+ * group membership. `accepts(row, item)` narrows the rows by time.
  */
-function scoreLogMatcher(rows) {
+function titleMatcher(rows, accepts = () => true) {
   const byStem = new Map();
   for (const row of rows) {
-    if (typeof row?.title !== 'string' || !Number.isFinite(row.ts)) continue;
-    const entry = { ts: row.ts, words: stems(row.title) };
+    if (typeof row?.title !== 'string') continue;
+    const entry = { row, words: stems(row.title) };
     for (const word of entry.words) {
       if (!byStem.has(word)) byStem.set(word, []);
       byStem.get(word).push(entry);
@@ -326,19 +326,24 @@ function scoreLogMatcher(rows) {
   }
   return (item) => {
     const words = stems(item.title);
-    const from = Math.min(item.firstSeenAt, item.publishedAt ?? Infinity) - HOUR_MS;
-    const to = item.firstSeenAt + DAY_MS;
     const tried = new Set();
     for (const word of words) {
       for (const entry of byStem.get(word) ?? []) {
         if (tried.has(entry)) continue;
         tried.add(entry);
-        if (entry.ts >= from && entry.ts <= to && jaccardSimilarity(entry.words, words) >= STORY_MATCH_MIN) return true;
+        if (accepts(entry.row, item) && jaccardSimilarity(entry.words, words) >= STORY_MATCH_MIN) return true;
       }
     }
     return false;
   };
 }
+
+// A score-log row counts from an hour before the item was published or first
+// seen, whichever is earlier, to a day after it was first seen; a capture that
+// started late still sees rows queued before it.
+const inScoreLogWindow = (row, item) => Number.isFinite(row.ts)
+  && row.ts >= Math.min(item.firstSeenAt, item.publishedAt ?? Infinity) - HOUR_MS
+  && row.ts <= item.firstSeenAt + DAY_MS;
 
 // Where a lost story stopped, from its furthest member.
 const GATES = [
@@ -375,15 +380,16 @@ const furthest = (members) => members.reduce((a, b) => {
  */
 export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked, isCritical }) {
   const coverage = dayCoverage(ticks, from, to);
-  const reachedClassifier = scoreLogMatcher(scoreLogChecked ? scoreRows.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert') : []);
+  const inScoreLog = titleMatcher(scoreLogChecked ? scoreRows.filter((r) => r.eventType === undefined || r.eventType === 'rss_alert') : [], inScoreLogWindow);
   const english = items.filter((item) => item.lang === 'en');
-  const stories = groupStories(english);
-  const unseen = stories.filter((members) => !members.some((m) => m.stage === 'labelled' || reachedClassifier(m)));
+  const copyLabelled = titleMatcher(english.filter((m) => m.stage === 'labelled'));
   // A _skip row is written after the relay sent the title to its classifier, so
   // the story reached it; it is counted apart, not as a loss before it.
-  const isClassifierSkip = (members) => members.some((m) => m.skipped);
-  const lost = unseen
-    .filter((members) => !isClassifierSkip(members))
+  const copySkipped = titleMatcher(english.filter((m) => m.skipped));
+  const unseen = english.filter((m) => m.stage !== 'labelled' && !copyLabelled(m) && !inScoreLog(m));
+  const skipped = unseen.filter((m) => m.skipped || copySkipped(m));
+  const skippedSet = new Set(skipped);
+  const lost = groupStories(unseen.filter((m) => !skippedSet.has(m)))
     .map((members) => {
       const best = furthest(members);
       const kind = gateKind(best);
@@ -400,8 +406,8 @@ export function auditLosses({ from, to, items, ticks, scoreRows, scoreLogChecked
     .sort((a, b) => a.firstSeenAt - b.firstSeenAt);
   return {
     from, to, coverage, scoreLogChecked,
-    referenceStories: stories.length,
-    classifierSkipped: unseen.filter(isClassifierSkip).length,
+    referenceStories: groupStories(english).length,
+    classifierSkipped: groupStories(skipped).length,
     lost,
     critical: lost.filter((s) => s.critical),
     otherLanguageStories: groupStories(items.filter((item) => item.lang !== 'en')).length,

@@ -203,6 +203,17 @@ describe('daily loss audit', () => {
     assert.deepEqual([result.referenceStories, result.lost.length, result.otherLanguageStories], [0, 0, 1]);
   });
 
+  it('never hides a lost story behind a labelled one it only reaches through a third headline', () => {
+    const result = audit({ items: [
+      record('Earthquake drill held in Tokyo schools on Friday', { stage: 'labelled', label: 'low' }),
+      record('Earthquake drill held in Osaka schools after Tokyo drill', { stage: 'pastCap', bestRank: 8 }),
+      record('Earthquake strikes Osaka schools, killing dozens after drill', { stage: 'pastCap', bestRank: 9 }),
+    ] });
+    assert.deepEqual(result.lost.map((s) => s.title).sort(), [
+      'Earthquake strikes Osaka schools, killing dozens after drill',
+    ]);
+  });
+
   it('keeps two unrelated headlines that share one word apart', () => {
     const result = audit({ items: [record('Floods kill dozens across southern Brazil'), record('Brazil central bank raises interest rates again')] });
     assert.equal(result.lost.length, 2);
