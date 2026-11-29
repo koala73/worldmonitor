@@ -16,19 +16,17 @@ import {
 import { TRAFFIC_STATUS_BANDS } from './crawlable-live-tools.mjs';
 
 export const HOW_MANY_WARS_PATH = '/crises/how-many-wars/';
-// Pages built only to answer a question. They sit inside a page family's
-// directory but are not peers of its detail pages.
 export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH]);
 
 const CII_TOP_COUNT = 5;
 const CII_TIED_NAMES_MAX = 2;
 const CHOKEPOINT_RED_NAMES_MAX = 3;
 
-function plural(count, singular, pluralForm = `${singular}s`) {
+export function plural(count, singular, pluralForm = `${singular}s`) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
-function listPhrase(items) {
+export function listPhrase(items) {
   if (items.length <= 1) return items.join('');
   if (items.length === 2) return `${items[0]} and ${items[1]}`;
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
@@ -210,20 +208,21 @@ export const ANSWER_FACTS = Object.freeze([
   },
 ].map((spec) => Object.freeze(spec)));
 
+function readSpec({ id, path, question, label, read }, inputs) {
+  const reading = read(inputs);
+  return reading === null ? null : { id, path, question, label, ...reading };
+}
+
 /**
- * Every figure the inputs can state, in registry order.
  * @param {AnswerInputs} inputs
  * @returns {AnswerFact[]}
  */
 export function readAnswerFacts(inputs) {
-  return ANSWER_FACTS.flatMap(({ id, path, question, label, read }) => {
-    const reading = read(inputs);
-    return reading === null ? [] : [{ id, path, question, label, ...reading }];
-  });
+  return ANSWER_FACTS.flatMap((spec) => readSpec(spec, inputs) ?? []);
 }
 
 export function answerFact(id, inputs) {
   const spec = ANSWER_FACTS.find((entry) => entry.id === id);
   if (!spec) throw new Error(`unknown answer fact ${id}`);
-  return readAnswerFacts(inputs).find((fact) => fact.id === id) ?? null;
+  return readSpec(spec, inputs);
 }

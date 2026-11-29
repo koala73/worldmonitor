@@ -64,7 +64,7 @@ import {
   writeSituationPage,
 } from './build-situation-page.mjs';
 import { slugify } from './slugify.mjs';
-import { HOW_MANY_WARS_PATH, activeWarConflicts, answerFact } from './answer-facts.mjs';
+import { HOW_MANY_WARS_PATH, activeWarConflicts, answerFact, listPhrase, plural } from './answer-facts.mjs';
 import { sourceOriginFilterValue } from './source-origin.mjs';
 import {
   attachCoverageToCatalog,
@@ -4759,17 +4759,15 @@ function renderChokepointPage({
   const blurb = content.blurb
     || `${chokepoint.displayName} is one of the 13 canonical maritime chokepoints tracked by World Monitor.`;
   const pulse = livePulse?.chokepoints?.[chokepoint.id] || null;
-  const answerHead = content.answerHead === true
+  const isAnswerPage = content.answerHead === true;
+  const answerHead = isAnswerPage
     ? chokepointAnswerHead({ displayName: chokepoint.displayName, pulse })
     : null;
   const description = answerHead?.description
     ?? content.metaDescription ?? chokepointMetaDescription(chokepoint.displayName);
   const title = answerHead?.title
     ?? content.metaTitle ?? `${chokepoint.displayName} Chokepoint Status | World Monitor`;
-  // An answer page dates its WebPage node by the reading it states, the
-  // published pulse here and the request-time reading in the middleware. The
-  // reference Dataset below keeps the registry's own date.
-  const pageDateModified = content.answerHead === true
+  const pageDateModified = isAnswerPage
     ? (pulse?.asOf ? String(pulse.asOf).slice(0, 10) : lastmod)
     : undefined;
   const mapUrl = absoluteUrl(baseUrl, `/dashboard?chokepoint=${encodeURIComponent(chokepoint.id)}`);
@@ -4814,7 +4812,7 @@ function renderChokepointPage({
   const liveSection = renderChokepointLiveSection({
     chokepoint,
     pulse,
-    answerHead: content.answerHead === true,
+    answerHead: isAnswerPage,
   });
 
   const body = `      <p class="eyebrow">Chokepoint</p>
@@ -4980,12 +4978,6 @@ export function normalizeActiveWars(record, capturedAt) {
   const ageDays = (Date.parse(`${capturedAt}T00:00:00Z`) - monthEndMs) / 86_400_000;
   if (!(ageDays <= ACTIVE_WARS_MAX_AGE_DAYS) || conflicts.length === 0) return null;
   return { ...record, monthLabel: `${MONTHS[Number(month[2]) - 1]} ${month[1]}` };
-}
-
-function listPhrase(items) {
-  if (items.length <= 1) return items.join('');
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
 const UCDP_ACTOR_LABELS = Object.freeze({
@@ -5162,14 +5154,10 @@ ${trackers}`;
 
 const HOW_MANY_WARS_QUESTION = 'How many wars are there right now?';
 
-function countPhrase(count, singular, plural = `${singular}s`) {
-  return `${count} ${count === 1 ? singular : plural}`;
-}
-
 function howManyWarsTitle(activeWars, conflicts) {
   if (!activeWars) return 'How Many Wars Are There Right Now? | World Monitor';
   const candidates = ['Armed Conflict', 'Conflict'].map((noun) => (
-    `How Many Wars Are There? ${countPhrase(conflicts.length, noun)} in ${activeWars.monthLabel}`
+    `How Many Wars Are There? ${plural(conflicts.length, noun)} in ${activeWars.monthLabel}`
   ));
   return candidates.find((title) => [...title].length <= CRISIS_TITLE_MAX) ?? candidates.at(-1);
 }
@@ -5179,7 +5167,7 @@ function howManyWarsDescription(activeWars, conflicts) {
     return 'How many wars are there right now? World Monitor counts armed conflicts in UCDP\'s latest month by pair of warring sides, with its method and sources.';
   }
   const leaders = conflicts.map((conflict) => conflict.countries[0].name);
-  const head = `${countPhrase(conflicts.length, 'armed conflict')} in ${countPhrase(activeWars.countryCount, 'country', 'countries')} in ${activeWars.monthLabel}: each country had ${activeWars.threshold}+ deaths in state-based fighting (UCDP).`;
+  const head = `${plural(conflicts.length, 'armed conflict')} in ${plural(activeWars.countryCount, 'country', 'countries')} in ${activeWars.monthLabel}: each country had ${activeWars.threshold}+ deaths in state-based fighting (UCDP).`;
   for (let count = Math.min(3, leaders.length); count >= 0; count -= 1) {
     const description = count > 0 ? `${head} Deadliest: ${listPhrase(leaders.slice(0, count))}.` : head;
     if (description.length <= META_DESCRIPTION_MAX) return description;
@@ -5208,7 +5196,7 @@ function howManyWarsFaqs(activeWars, conflicts, fact, lede) {
     ? `${fact.sentence} ${fact.definition}`
     : lede;
   const differ = activeWars
-    ? `They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government. Counted by country, this page's figure is ${countPhrase(activeWars.countryCount, 'country', 'countries')}; counted by pair of sides, it is ${countPhrase(conflicts.length, 'armed conflict')}.`
+    ? `They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government. Counted by country, this page's figure is ${plural(activeWars.countryCount, 'country', 'countries')}; counted by pair of sides, it is ${plural(conflicts.length, 'armed conflict')}.`
     : 'They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government.';
   const current = activeWars
     ? `UCDP publishes each month about four weeks after it ends, and World Monitor reads its newest release into a weekly snapshot. The newest event in this release is dated ${prettyDate(activeWars.latestEventDate)}.`

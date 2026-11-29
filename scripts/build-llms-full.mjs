@@ -5,7 +5,7 @@
  *     which is rendered from the comparison-page registry and spliced in
  *     ahead of `## Live Instances` on every run, and its `## Current figures`
  *     section and the current values on the matching common-question links,
- *     rendered from the latest weekly pulse snapshot (#11509).
+ *     rendered from the latest weekly pulse snapshot.
  *   - public/llms-full.txt keeps its hand-authored brief above `## Generated
  *     corpus`; the comparisons index, glossary bodies, chokepoint
  *     methodology, published chokepoint explainers, the forecast accuracy
@@ -443,7 +443,7 @@ export function renderCurrentFigures(facts, capturedAt) {
  */
 export function withCurrentFigures(llmsTxt, { facts, capturedAt }) {
   const text = String(llmsTxt);
-  const headings = [...text.matchAll(/^## Current figures$/gm)];
+  const headings = [...text.matchAll(new RegExp(`^${CURRENT_FIGURES_HEADING}$`, 'gm'))];
   if (headings.length > 1) {
     throw new Error(`${LLMS_TXT_PATH} carries ${headings.length} "${CURRENT_FIGURES_HEADING}" headings; keep exactly one`);
   }
@@ -472,7 +472,6 @@ export function withCurrentFigures(llmsTxt, { facts, capturedAt }) {
   return `${rest.slice(0, at + 1)}${figures && `${figures}\n`}${valued}${sectionEnd === -1 ? '' : rest.slice(sectionEnd + 1)}`;
 }
 
-/** public/llms.txt as the generator writes it. */
 export function buildLlmsTxt({ rootDir = ROOT } = {}) {
   const inputs = loadAnswerInputs(rootDir);
   return withResilienceCoverage(

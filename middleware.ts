@@ -604,6 +604,10 @@ function liveChokepointPage(url: URL): Promise<Response> {
     const view = chokepointStatusViewModel(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), id);
     const pulse = chokepointPulseRecord(view);
     const answerHead = sectionAttribute(html, CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE) === 'true';
+    // The built head states the built reading. When the live reading cannot
+    // fill the head, the built page is served whole so head and answer agree.
+    const head = answerHead ? chokepointAnswerHead({ displayName, pulse }) : null;
+    if (answerHead && head === null) return null;
     const section = renderChokepointLiveSection({
       chokepoint: { id, displayName },
       pulse,
@@ -611,12 +615,8 @@ function liveChokepointPage(url: URL): Promise<Response> {
       answerHead,
     });
     const live = replaceChokepointLiveSection(html, section);
-    if (live === null || !answerHead) return live;
-    // The built head states the built reading. When the live reading cannot
-    // fill the head (no year-earlier share, or a head that does not parse),
-    // the built page is served whole so its head and answer still agree.
-    const head = chokepointAnswerHead({ displayName, pulse });
-    return head === null ? null : replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
+    if (live === null || head === null) return live;
+    return replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
   });
 }
 
