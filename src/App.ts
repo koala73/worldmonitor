@@ -279,6 +279,8 @@ import {
   captureBillingPortalIntentFromUrl,
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
+import { createAccountSettingsIntent } from '@/services/settings-account-intent';
+import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
   WM_FOLLOWED_COUNTRIES_CAP_DROP,
@@ -337,6 +339,19 @@ export class App {
       notify: (message) => showToast(message),
     }, capturedThisLoad);
   }
+
+  // /dashboard?settings=account: opens Settings on Account once the session settles.
+  private readonly accountSettingsIntent = createAccountSettingsIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    canSignIn: () => isClerkAuthEnabled(),
+    openAccount: () => this.state.unifiedSettings?.open('account'),
+    openSettings: () => this.state.unifiedSettings?.open(),
+    openSignIn: () => this.state.authModal?.open(),
+  });
+  private unsubAccountSettingsIntent: (() => void) | null = null;
 
   private pendingDeepLinkCountry: string | null = null;
   private pendingDeepLinkExpanded = false;
@@ -3238,6 +3253,20 @@ export class App {
     if (earlyParams.get('settings') === 'notifications') {
       void this.state.unifiedSettings?.open('notifications');
     }
+    // ?settings=account, or an intent stored before a sign-in redirect. It
+    // waits for the session (Clerk loads on idle), so act on every auth
+    // emission until it opens.
+    this.accountSettingsIntent.capture();
+    if (this.accountSettingsIntent.isPending()) {
+      this.unsubAccountSettingsIntent = subscribeAuthState(() => {
+        if (this.accountSettingsIntent.resume() !== 'opened') return;
+        // subscribeAuthState emits synchronously, before the assignment below.
+        queueMicrotask(() => {
+          this.unsubAccountSettingsIntent?.();
+          this.unsubAccountSettingsIntent = null;
+        });
+      });
+    }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
     this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
@@ -3892,6 +3921,7 @@ export class App {
       // Clean up subscriptions, map, AIS, and breaking news
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
+      this.unsubAccountSettingsIntent?.();
       this.unsubEntitlementPremiumLoaders?.();
       this.unsubWidgetAccessPremiumLoaders?.();
       this.unsubDesktopCloudAccess?.();
@@ -4175,7 +4205,7 @@ export class App {
     scheduleAfterFirstPaint(() => {
       this.refreshScheduler.scheduleRefresh(
         'health-freshness',
-        async () => { await refreshDataFreshnessFromHealth(); },
+        async (signal) => { await refreshDataFreshnessFromHealth({ signal }); },
         REFRESH_INTERVALS.healthFreshness,
         undefined,
         { runImmediately: true },
@@ -4184,7 +4214,7 @@ export class App {
 
     this.refreshScheduler.scheduleRefresh(
       'ukmtoIncidents',
-      () => this.dataLoader.loadUkmtoIncidents(),
+      (signal) => this.dataLoader.loadUkmtoIncidents(signal),
       60_000,
       () => (SITE_VARIANT === 'full' && this.state.mapLayers.ais) || this.state.panelSettings['ukmto-incidents']?.enabled === true,
     );
@@ -4226,7 +4256,7 @@ export class App {
         { name: 'canadaAlerts', fn: () => this.dataLoader.loadCanadaAlerts(), intervalMs: REFRESH_INTERVALS.canadaAlerts, condition: () => !!this.state.mapLayers.canadaAlerts },
         { name: 'fred', fn: () => this.dataLoader.loadFredData(), intervalMs: REFRESH_INTERVALS.fred, condition: () => this.isPanelNearViewport('economic') },
         { name: 'spending', fn: () => this.dataLoader.loadGovernmentSpending(), intervalMs: REFRESH_INTERVALS.spending, condition: () => this.isPanelNearViewport('economic') },
-        { name: 'global-tenders', fn: () => this.dataLoader.loadGlobalTenders(), intervalMs: REFRESH_INTERVALS.spending, condition: () => hasPremiumAccess() && this.isPanelNearViewport('global-procurement') },
+        { name: 'global-tenders', fn: (signal) => this.dataLoader.loadGlobalTenders(undefined, false, signal), intervalMs: REFRESH_INTERVALS.spending, condition: () => hasPremiumAccess() && this.isPanelNearViewport('global-procurement') },
         { name: 'bis', fn: () => this.dataLoader.loadBisData(), intervalMs: REFRESH_INTERVALS.bis, condition: () => this.isPanelNearViewport('economic') },
         { name: 'oil', fn: () => this.dataLoader.loadOilAnalytics(), intervalMs: REFRESH_INTERVALS.oil, condition: () => this.isPanelNearViewport('energy-complex') },
         // inFlight key 'fires' matches the hydration loader and loadDataForLayer
@@ -4281,7 +4311,7 @@ export class App {
     // Panel-level refreshes (moved from panel constructors into scheduler for hidden-tab awareness + jitter)
     this.refreshScheduler.scheduleRefresh(
       'service-status',
-      () => (this.state.panels['service-status'] as ServiceStatusPanel).fetchStatus(),
+      (signal) => (this.state.panels['service-status'] as ServiceStatusPanel).fetchStatus(signal),
       REFRESH_INTERVALS.serviceStatus,
       () => this.isPanelNearViewport('service-status')
     );
@@ -4379,7 +4409,7 @@ export class App {
     // Telegram Intel (near real-time, 60s refresh)
     this.refreshScheduler.scheduleRefresh(
       'telegram-intel',
-      () => this.dataLoader.loadTelegramIntel(),
+      (signal) => this.dataLoader.loadTelegramIntel(signal),
       REFRESH_INTERVALS.telegramIntel,
       () => this.isPanelNearViewport('telegram-intel')
     );

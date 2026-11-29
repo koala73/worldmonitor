@@ -42,16 +42,40 @@ function severityColor(severity) {
   return SEVERITY_COLORS[severityLabel(severity)] ?? ACCENT;
 }
 
+// Event types whose identifier reads wrong to a subscriber: aviation_closure
+// also carries delays, and rss_alert is a news report.
+const EVENT_TYPE_LABELS = { aviation_closure: 'airport disruption', rss_alert: 'news report' };
+
+function eventTypeLabel(eventType) {
+  return EVENT_TYPE_LABELS[eventType] ?? String(eventType).replace(/_/g, ' ');
+}
+
+/** "Iran" for an ISO 3166-1 alpha-2 code, or null. */
+function countryName(code) {
+  if (typeof code !== 'string' || !/^[A-Za-z]{2}$/.test(code.trim())) return null;
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(code.trim().toUpperCase()) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The inbox preview line. The subject already carries the title, so without a
+ * description the preview names the country, source and coverage instead.
+ */
+function alertPreheader(alert) {
+  if (alert.description) return alert.description;
+  const facts = [countryName(alert.countryCode), alert.source, alert.coverage].filter(Boolean);
+  return facts.length ? facts.join(' · ') : alert.title;
+}
+
 /** "Iran (IR)" for an ISO 3166-1 alpha-2 code, or null. */
 function describeCountry(code) {
   if (typeof code !== 'string' || !/^[A-Za-z]{2}$/.test(code.trim())) return null;
   const iso2 = code.trim().toUpperCase();
-  try {
-    const name = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(iso2);
-    return name ? `${name} (${iso2})` : iso2;
-  } catch {
-    return iso2;
-  }
+  const name = countryName(iso2);
+  return name ? `${name} (${iso2})` : iso2;
 }
 
 /**
@@ -168,7 +192,7 @@ function buildAlertEmailHtml(alert) {
     country ? factRow('Country', country) : '',
     alert.source ? factRow('Source', alert.source) : '',
     alert.coverage ? factRow('Coverage', alert.coverage) : '',
-    alert.eventType ? factRow('Type', alert.eventType.replace(/_/g, ' ')) : '',
+    alert.eventType ? factRow('Type', eventTypeLabel(alert.eventType)) : '',
   ].filter(Boolean).join('\n');
 
   const impact = alert.impact
@@ -199,7 +223,7 @@ ${facts}
         ${hostNote}
       </div>`;
 
-  return emailShell({ preheader: alert.description || alert.title, kicker: 'Real-time alert', body });
+  return emailShell({ preheader: alertPreheader(alert), kicker: 'Real-time alert', body });
 }
 
 /**

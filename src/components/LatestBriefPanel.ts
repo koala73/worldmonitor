@@ -105,14 +105,6 @@ const MAX_TRANSIENT_DENIALS = 8;
 export class LatestBriefPanel extends Panel {
   private refreshing = false;
   private refreshQueued = false;
-  /**
-   * Local mirror of Panel base `_locked`. The base doesn't expose a
-   * getter, so we track transitions by overriding showGatedCta() +
-   * unlockPanel() below. The flag lets renderReady/renderComposing
-   * detect a downgrade-while-fetching race and abort the render
-   * even if abort() on the fetch signal was too late.
-   */
-  private gateLocked = false;
   private inflightAbort: AbortController | null = null;
   private composingPollId: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -233,7 +225,7 @@ export class LatestBriefPanel extends Panel {
     this.clearComposingPoll();
     // Check #1: gate before starting.
     const authState = getAuthState();
-    if (this.gateLocked || !hasPremiumAccess(authState)) return;
+    if (this.isLocked || !hasPremiumAccess(authState)) return;
     // Per-user endpoint needs a Clerk userId. Desktop API key +
     // browser tester keys satisfy hasPremiumAccess but don't bind
     // to a Clerk user, so there's nothing to fetch.
@@ -278,7 +270,7 @@ export class LatestBriefPanel extends Panel {
       // await (A→B) would otherwise paint user A's brief into user
       // B's session because getClerkToken caches for up to 50s
       // across account changes.
-      if (this.gateLocked || !hasPremiumAccess(getAuthState())) return;
+      if (this.isLocked || !hasPremiumAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       // We have data — retire any auto-retry countdown a previous transient
       // denial (entitlement_desync / access_denied) left armed, and refund the
@@ -294,7 +286,7 @@ export class LatestBriefPanel extends Panel {
     } catch (err) {
       // AbortError comes from showGatedCta's abort() → render nothing.
       if ((err as { name?: string } | null)?.name === 'AbortError') return;
-      if (this.gateLocked || !hasPremiumAccess(getAuthState())) return;
+      if (this.isLocked || !hasPremiumAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       // Terminal access errors render a CTA — retrying can't flip a
       // missing session or a genuinely free plan. Transient ones fall
@@ -366,7 +358,6 @@ export class LatestBriefPanel extends Panel {
    * three-gate sequence above.
    */
   public override showGatedCta(reason: PanelGateReason, onAction: () => void): void {
-    this.gateLocked = true;
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     this.clearComposingPoll();
@@ -381,8 +372,7 @@ export class LatestBriefPanel extends Panel {
    * fresh fetch on transition.
    */
   public override unlockPanel(): void {
-    const wasLocked = this.gateLocked;
-    this.gateLocked = false;
+    const wasLocked = this.isLocked;
     super.unlockPanel();
     if (wasLocked) {
       this.renderLoading();

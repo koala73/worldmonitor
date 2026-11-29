@@ -195,6 +195,7 @@ export const SOURCE_CATALOG_LASTMOD_PATHS = Object.freeze([
   'scripts/source-catalog-identity.mjs',
   'shared/source-geography.json',
   'shared/publisher-families.js',
+  'shared/publisher-name.js',
   CRISIS_REGISTRY_PATH,
   ...FEED_DECLARATION_FILES,
 ]);
@@ -262,7 +263,7 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   crisis: '2026-09-03',
   tools: '2026-09-03',
 };
-export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-17';
+export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
@@ -731,7 +732,13 @@ const HUB_DASHBOARD_VIEWS = {
 
 function hubDashboardCta(hub, baseUrl) {
   const view = HUB_DASHBOARD_VIEWS[hub];
-  return `<a class="cta" data-dashboard-link href="${escapeHtml(absoluteUrl(baseUrl, view.path))}">${escapeHtml(view.label)}</a>`;
+  const url = new URL(absoluteUrl(baseUrl, view.path));
+  url.searchParams.set('wm_content_source', `worldmonitor-${hub}`);
+  url.searchParams.set('wm_content_medium', 'owned-content');
+  url.searchParams.set('wm_content_campaign', `${hub}-hub`);
+  url.searchParams.set('wm_content_destination', 'dashboard');
+  url.searchParams.set('wm_content_placement', 'hub-cta-dashboard');
+  return `<a class="cta" data-dashboard-link href="${escapeHtml(url.toString())}">${escapeHtml(view.label)}</a>`;
 }
 
 function dataCatalogId(baseUrl) {
@@ -4946,8 +4953,25 @@ function listPhrase(items) {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
+const UCDP_ACTOR_LABELS = Object.freeze({
+  SFA: 'Sudan Founding Alliance (SFA)',
+  EPFAS: 'Ethiopian Peoples’ Forces Alliance for Survival (EPFAS)',
+  SCEF: 'Resistance coalition (SCEF)',
+  FRN: 'Front for the Refoundation of the Nation (FRN)',
+  JNIM: 'JNIM (al-Qaeda affiliate)',
+  TTP: 'Tehrik-i-Taliban Pakistan (TTP)',
+  IS: 'Islamic State (IS)',
+  FLA: 'Azawad Liberation Front (FLA)',
+});
+
+function formatUcdpActor(actor) {
+  return UCDP_ACTOR_LABELS[actor] ?? actor;
+}
+
 function activeWarSides(row) {
-  return row.sideA && row.sideB ? `${row.sideA} vs ${row.sideB}` : 'Sides not yet identified by UCDP';
+  return row.sideA && row.sideB
+    ? `${formatUcdpActor(row.sideA)} vs ${formatUcdpActor(row.sideB)}`
+    : 'Sides not yet identified by UCDP';
 }
 
 function activeWarsAnswer(activeWars) {
@@ -4968,7 +4992,7 @@ function activeWarsDescription(activeWars, crisisCount) {
   throw new Error('crises hub description exceeds the meta description limit');
 }
 
-function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
+function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod }) {
   const rows = activeWars.conflicts.map((row, index) => {
     const country = row.code ? countryByCode.get(row.code) : null;
     const name = country
@@ -4984,7 +5008,13 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
   const belowSentence = below > 0
     ? `${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month. `
     : '';
+  const liveTrackers = crises.slice(0, 6).map(
+    (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`,
+  );
+  const updatedClause = lastmod ? ` Page updated ${timeMarkup(lastmod)}.` : '';
   return `      <p class="lede" data-active-wars-answer>${escapeHtml(activeWarsAnswer(activeWars))}</p>
+      <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${listPhrase(liveTrackers)} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
+      <p>${hubDashboardCta('crises', baseUrl)}</p>
       <div class="table-scroll"><table data-active-wars>
           <caption>Countries with at least ${activeWars.threshold} deaths in state-based armed conflict, ${escapeHtml(activeWars.monthLabel)}. Deaths are UCDP best estimates. Main sides are the pair with the most deaths in that country.</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">Country</th><th scope="col">Deaths</th><th scope="col">Main sides</th><th scope="col">Tracker</th></tr></thead>
@@ -4992,7 +5022,7 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
 ${rows.join('\n')}
           </tbody>
         </table></div>
-      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the list trails the news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
+      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the monthly fatality ledger trails breaking news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
       <p class="source">Source: <a href="https://ucdp.uu.se/">Uppsala Conflict Data Program</a>, Georeferenced Event Dataset candidate release, read through the World Monitor API (<code>/api/conflict/v1/list-ucdp-events</code>).</p>`;
 }
 
@@ -5029,7 +5059,7 @@ ${crises.map((crisis) => `        <a class="card" href="/crises/${escapeHtml(cri
   const head = activeWars
     ? `      <p class="eyebrow">Active armed conflicts, ${escapeHtml(activeWars.monthLabel)}</p>
       <h1>Wars happening right now</h1>
-${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode })}
+${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod })}
       <h2>Current crisis trackers</h2>
 ${trackers}`
     : `      <p class="eyebrow">Bounded trackers</p>
@@ -5080,6 +5110,7 @@ ${trackers}`;
         description,
         url: absoluteUrl(baseUrl, path),
         inLanguage: 'en-US',
+        ...(lastmod ? { dateModified: lastmod } : {}),
       },
       ...warsLd,
       dataCatalogLd(baseUrl),

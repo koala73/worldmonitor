@@ -34,12 +34,18 @@ function readSrc(path) {
 describe('cloud prefs panel sync guardrails', () => {
   it('notifies the running tab when cloud prefs are applied', () => {
     const cloudSyncSrc = readSrc('src/utils/cloud-prefs-sync.ts');
+    const cloudEventsSrc = readSrc('src/utils/cloud-prefs-events.ts');
     const appSrc = readSrc('src/App.ts');
 
     assert.match(
-      cloudSyncSrc,
+      cloudEventsSrc,
       /export const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied'/,
-      'cloud prefs sync should expose a same-tab applied event',
+      'cloud prefs events should define the same-tab applied event',
+    );
+    assert.match(
+      cloudSyncSrc,
+      /export \{ CLOUD_PREFS_APPLIED_EVENT \}/,
+      'cloud prefs sync should re-export the same-tab applied event',
     );
     assert.match(
       cloudSyncSrc,

@@ -439,6 +439,14 @@ describe('Umami live transport', () => {
       if (String(url).endsWith('/api/auth/login')) return json({ token: 'tok-SECRET-123', user: { role: 'view-only' } });
       if (String(url).includes('/stats?')) return json(STATS);
       if (String(url).includes('type=channel')) return json(CHANNELS);
+      if (String(url).includes('type=event')) {
+        return json([
+          { x: 'sign-up', y: 3 },
+          { x: 'checkout-success', y: 1 },
+          { x: 'api-action', y: 2 },
+          { x: 'Bearer visitor-noise', y: 1 },
+        ]);
+      }
       return json(REFERRERS);
     };
     const { snapshot, markdown } = await runCli(['--live', '--stdout'], {
@@ -447,7 +455,7 @@ describe('Umami live transport', () => {
       now: () => Date.parse(OBSERVED_AT),
       fetchImpl,
     });
-    assert.equal(calls.length, 1 + 28 * 4);
+    assert.equal(calls.length, 1 + 28 * 5);
     assert.equal(calls.filter((call) => call.url.endsWith('/api/auth/login')).length, 1);
     for (const call of calls) assert.match(call.init.headers['User-Agent'], /Mozilla/);
     for (const call of calls.slice(1)) {
@@ -457,6 +465,15 @@ describe('Umami live transport', () => {
     assert.ok(calls.some((call) => call.url.includes(`/stats?startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}`)));
     assert.ok(calls.some((call) => call.url.includes(`type=referrer&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
     assert.ok(calls.some((call) => call.url.includes(`type=utmSource&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
+    assert.ok(calls.some((call) => call.url.includes(`type=event&startAt=${window.startAt}&endAt=${window.startAt + 86_400_000}&limit=1000`)));
+    assert.equal(snapshot.events.availability, 'available');
+    assert.deepEqual(snapshot.events.outcomeMetrics, {
+      signUps: 28 * 3,
+      proConversions: 28,
+      apiActions: 28 * 2,
+      mcpActions: 0,
+    });
+    assert.ok(snapshot.events.top.some((row) => row.event === 'bearer visitor-noise'));
     const serialized = JSON.stringify(snapshot) + markdown;
     for (const secret of ['tok-SECRET-123', 'viewer-name', 'hunter2-password']) assert.ok(!serialized.includes(secret), secret);
   });

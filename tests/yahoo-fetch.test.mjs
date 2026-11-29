@@ -148,6 +148,18 @@ test('Retry-After beyond the 60s cap: skips direct retries and goes to the proxy
   assert.equal(curlCalls, 1);
 });
 
+test('Yahoo judges Retry-After against the same cap the shared parser sleeps on', async () => {
+  const yahoo = await import('../scripts/_yahoo-fetch.mjs');
+  const seedUtils = await import('../scripts/_seed-utils.mjs');
+  // One definition: the skip-or-wait decision and the capped wait cannot drift.
+  assert.equal(yahoo.retryAfterExceedsCap, seedUtils.retryAfterExceedsCap);
+  assert.equal(yahoo.MAX_RETRY_AFTER_MS, seedUtils.MAX_RETRY_AFTER_MS);
+  const atCap = String(seedUtils.MAX_RETRY_AFTER_MS / 1000);
+  assert.equal(yahoo.retryAfterExceedsCap(atCap), false);
+  assert.equal(yahoo.parseRetryAfterMs(atCap), seedUtils.MAX_RETRY_AFTER_MS);
+  assert.equal(yahoo.retryAfterExceedsCap(String(Number(atCap) + 1)), true);
+});
+
 test('retryAfterExceedsCap: seconds and HTTP-date forms', async () => {
   const { retryAfterExceedsCap } = await import('../scripts/_yahoo-fetch.mjs');
   assert.equal(retryAfterExceedsCap('60'), false);

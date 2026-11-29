@@ -13,6 +13,8 @@ import Module, { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { evalCommand } from './helpers/redis-lua.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
@@ -46,6 +48,7 @@ function vectorFor(text) {
 let relay;
 let originalFetch;
 let originalKey;
+let originalAnthropicKey;
 let seq = 0;
 
 before(() => {
@@ -55,7 +58,11 @@ before(() => {
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   originalKey = process.env.OPENROUTER_API_KEY;
+  originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
   process.env.OPENROUTER_API_KEY = 'stub-openrouter';
+  // Each test that wants the direct route sets it; a developer's own key must
+  // not reach a stubbed fetch.
+  delete process.env.ANTHROPIC_API_KEY;
   relay.__resetBlockedLinkCacheForTests();
 });
 
@@ -63,6 +70,8 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
   else process.env.OPENROUTER_API_KEY = originalKey;
+  if (originalAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+  else process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
 });
 
 function alert(title) {
@@ -77,15 +86,15 @@ function alert(title) {
   };
 }
 
-function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStatus = 200, coverage = {} } = {}) {
+function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStatus = 200, anthropicVerdict = null, anthropicStatus = 200, embedStatus = 200, coverage = {} } = {}) {
   const zsets = new Map();
   // Publisher history per exact headline, as the digest writes it.
   for (const [title, families] of Object.entries(coverage)) {
     zsets.set(newsPublisherCoverageKey(title), new Map(families.map(f => [f, Date.now() - 60_000])));
   }
   const sets = new Map();
-  const calls = { sends: [], judge: [], judgeBodies: [], embed: 0, anchorWrites: [] };
-  const state = { users, verdict, judgeStatus };
+  const calls = { sends: [], judge: [], judgeBodies: [], anthropicBodies: [], embed: 0, anchorWrites: [] };
+  const state = { users, verdict, judgeStatus, anthropicVerdict, anthropicStatus, embedStatus };
   const logs = [];
   const orig = { log: console.log, warn: console.warn, info: console.info, error: console.error };
   console.log = (...a) => logs.push(a.join(' '));
@@ -95,6 +104,11 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
 
   const run = ([cmd, key, ...args]) => {
     switch (cmd) {
+      case 'EVAL': return evalCommand([cmd, key, ...args], (verb, callArgs) => run([verb, ...callArgs]));
+      case 'ZSCORE': {
+        const z = zsets.get(key);
+        return z?.has(args[0]) ? String(z.get(args[0])) : null;
+      }
       case 'ZREVRANGEBYSCORE': {
         const max = Number(args[0]);
         const min = Number(String(args[1]).replace('(', ''));
@@ -113,15 +127,20 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
         const z = zsets.get(key) ?? new Map();
         zsets.set(key, z);
         const nx = args[0] === 'NX';
-        const pairs = nx ? args.slice(1) : args;
+        const gt = args[0] === 'GT';
+        const pairs = nx || gt ? args.slice(1) : args;
         let added = 0;
         for (let i = 0; i + 1 < pairs.length; i += 2) {
           const [score, member] = [Number(pairs[i]), pairs[i + 1]];
           if (key.startsWith('news:alert-anchors:')) calls.anchorWrites.push(JSON.parse(member).title);
           if (!z.has(member)) added += 1;
-          if (!nx || !z.has(member)) z.set(member, score);
+          if (nx ? !z.has(member) : !gt || !(z.get(member) >= score)) z.set(member, score);
         }
         return added;
+      }
+      case 'ZREM': {
+        const z = zsets.get(key) ?? new Map();
+        return args.filter(m => z.delete(m)).length;
       }
       case 'ZMSCORE': {
         const z = zsets.get(key) ?? new Map();
@@ -138,8 +157,10 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
         return args.map(a => (s.has(a) ? 1 : 0));
       }
       case 'ZRANGEBYSCORE': {
-        const min = Number(String(args[0]).replace('(', ''));
-        return [...(zsets.get(key) ?? [])].filter(([, sc]) => sc > min && sc <= Number(args[1])).map(([m]) => m);
+        const bound = raw => (raw === '-inf' ? -Infinity : raw === '+inf' ? Infinity : Number(String(raw).replace('(', '')));
+        const [min, max] = [bound(args[0]), bound(args[1])];
+        const hits = [...(zsets.get(key) ?? [])].filter(([, sc]) => (min === -Infinity ? sc >= min : sc > min) && sc <= max);
+        return args.includes('WITHSCORES') ? hits.flatMap(([m, s]) => [m, String(s)]) : hits.map(([m]) => m);
       }
       case 'GET': return null;
       default: return 1;
@@ -164,6 +185,7 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
     }
     if (host === 'openrouter.ai' && path.endsWith('/embeddings')) {
       calls.embed++;
+      if (state.embedStatus !== 200) return { ok: false, status: state.embedStatus, json: async () => ({}) };
       const { input } = JSON.parse(opts.body);
       return { ok: true, status: 200, json: async () => ({ data: input.map((t, index) => ({ index, embedding: vectorFor(t) })) }) };
     }
@@ -176,7 +198,19 @@ function installHarness({ users = ['user-1'], verdict = '{"same": 1}', judgeStat
       const content = Array.isArray(state.verdict) ? state.verdict.shift() : state.verdict;
       return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content }, finish_reason: 'stop' }] }) };
     }
-    if (path === '/pipeline') {
+    if (host === 'api.anthropic.com') {
+      const body = JSON.parse(String(opts.body));
+      calls.anthropicBodies.push(body);
+      if (state.anthropicStatus !== 200) {
+        return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'down' } }), { status: state.anthropicStatus, headers: { 'content-type': 'application/json' } });
+      }
+      const text = Array.isArray(state.anthropicVerdict) ? state.anthropicVerdict.shift() : state.anthropicVerdict;
+      return new Response(JSON.stringify({
+        id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text }],
+        stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 40, output_tokens: 6 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (path === '/pipeline' || path === '/multi-exec') {
       const body = JSON.parse(opts.body);
       return { ok: true, status: 200, json: async () => body.map(c => ({ result: run(c) })) };
     }
@@ -211,6 +245,23 @@ describe('reworded news alerts (#10916)', () => {
       assert.equal(record.skippedUsers, 1);
       assert.equal(record.reachedUsers, 0);
       assert.ok(record.anchor && record.anchor.score > 0.99);
+    } finally { h.restore(); }
+  });
+
+  // #10976: the miss audit read a skipped rewrite as a story nobody received,
+  // because it matched receipts to headlines by shared words.
+  it('records the skipped rewrite and the alert it repeats on the score-log row', async () => {
+    const h = installHarness();
+    try {
+      await relay.processEvent(alert(CNN));
+      await relay.processEvent(alert(SUN));
+      assert.equal(await relay.drainShadowLog(1_000), true);
+      const rows = [...(h.zsets.get('shadow:score-log:v5') ?? new Map()).keys()].map(m => JSON.parse(m));
+      const outcomeOf = title => rows.find(r => r.title === title.slice(0, 160))?.outcome;
+      assert.deepEqual(outcomeOf(CNN), { matched: 1, sent: 1 });
+      assert.deepEqual(outcomeOf(SUN), {
+        matched: 1, repeat: 1, repeatOf: { id: `full:${newsPublisherCoverageKey(CNN).split(':').pop()}`, title: CNN.slice(0, 160) },
+      });
     } finally { h.restore(); }
   });
 
@@ -295,7 +346,7 @@ describe('reworded news alerts (#10916)', () => {
     });
   }
 
-  it('sends the rewrite to a user whose copy of the story is over 24 hours old', async () => {
+  it('sends the rewrite to a user whose copy of the story is over 48 hours old', async () => {
     const h = installHarness();
     try {
       await relay.processEvent(alert(CNN));
@@ -304,7 +355,7 @@ describe('reworded news alerts (#10916)', () => {
       const anchorId = `full:${newsPublisherCoverageKey(CNN).split(':').pop()}`;
       const receipts = h.zsets.get(`news:alert-anchor-recipients:v1:${anchorId}`);
       assert.ok(receipts, 'receipts are kept per user with a time');
-      receipts.set('user-1', Date.now() - 25 * 3_600_000);
+      receipts.set('user-1', Date.now() - 49 * 3_600_000);
       await relay.processEvent(alert(SUN));
       assert.deepEqual(h.sentTo(), ['chat-user-1', 'chat-user-1']);
       assert.equal(h.record().skippedUsers, 0);
@@ -409,6 +460,87 @@ describe('reworded news alerts (#10916)', () => {
     });
   }
 
+  // 2026-11-23 05:46Z: the OpenRouter account ran out of credit, every judge
+  // call returned 402, and every rewrite went out again for the rest of the
+  // morning (a 0.99 match on the Sudan drone strikes among them).
+  it('asks Claude directly when OpenRouter refuses the judge', async () => {
+    const h = installHarness({ judgeStatus: 402, anthropicVerdict: '{"same": 1}' });
+    process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
+    try {
+      await relay.processEvent(alert(CNN));
+      await relay.processEvent(alert(SUN));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'the rewrite must not alert again');
+      assert.equal(h.calls.judgeBodies.length, 2, 'OpenRouter is still tried first');
+      assert.equal(h.calls.anthropicBodies.length, 2, 'both replies come from the direct route');
+      const body = h.calls.anthropicBodies[0];
+      assert.equal(body.model, 'claude-sonnet-5-5');
+      assert.deepEqual(body.output_config, {
+        effort: 'low',
+        format: { type: 'json_schema', schema: { type: 'object', properties: { same: { type: 'integer' } }, required: ['same'], additionalProperties: false } },
+      });
+      assert.equal(h.record().skippedUsers, 1);
+      assert.equal(h.record().error, null);
+    } finally { h.restore(); }
+  });
+
+  it('sends when OpenRouter and the direct route both fail', async () => {
+    const h = installHarness({ judgeStatus: 402, anthropicStatus: 500 });
+    process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
+    try {
+      await relay.processEvent(alert(CNN));
+      await relay.processEvent(alert(SUN));
+      assert.equal(h.calls.sends.length, 2);
+      assert.equal(h.record().error, 'judge returned nothing');
+    } finally { h.restore(); }
+  });
+
+  // 2026-11-24: embeddings failed for two checks 50 minutes apart, so neither
+  // wording of the Gaza security chief's killing was compared with anything
+  // and both reached every subscriber. On 2026-11-23 the same failure sent 42.
+  // Headlines that share words still go to the judge, which has its own
+  // fallback to the Anthropic API.
+  const GAZA = 'Israel kills Hamas internal security chief in Gaza';
+  const BERNAMA = 'Gaza Internal Security Chief Killed In Israeli Air Strike – Interior Ministry - bernama';
+  it('still judges a rewrite when embeddings fail, using shared words', async () => {
+    const h = installHarness({ embedStatus: 502 });
+    try {
+      await relay.processEvent(alert(KYIV));
+      await relay.processEvent(alert(GAZA));
+      await relay.processEvent(alert(BERNAMA));
+      assert.equal(h.calls.sends.length, 2, 'the second Gaza wording must not alert again');
+      assert.match(h.calls.judge.at(-1), /EARLIER:\n1\. \(under an hour earlier\) Israel kills Hamas internal security chief in Gaza/);
+      assert.doesNotMatch(h.calls.judge.at(-1), /Kyiv/, 'a headline that shares no words is not shown');
+      const record = h.record();
+      assert.equal(record.retrieval, 'words');
+      assert.equal(record.embedError, 'EmbeddingProviderError: embedBatch: OpenRouter returned HTTP 502');
+      assert.equal(record.error, null);
+      assert.equal(record.skippedUsers, 1);
+    } finally { h.restore(); }
+  });
+
+  it('reaches the direct judge when OpenRouter refuses both embeddings and the judge', async () => {
+    process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
+    const h = installHarness({ embedStatus: 402, judgeStatus: 402, anthropicVerdict: '{"same": 1}' });
+    try {
+      await relay.processEvent(alert(GAZA));
+      await relay.processEvent(alert(BERNAMA));
+      assert.equal(h.calls.sends.length, 1);
+      assert.equal(h.calls.anthropicBodies.length, 2);
+      assert.equal(h.record().retrieval, 'words');
+    } finally { h.restore(); }
+  });
+
+  it('does not ask the judge when embeddings fail and no earlier headline shares a word', async () => {
+    const h = installHarness({ embedStatus: 502 });
+    try {
+      await relay.processEvent(alert(KYIV));
+      await relay.processEvent(alert(GAZA));
+      assert.equal(h.calls.sends.length, 2);
+      assert.equal(h.calls.judge.length, 0);
+      assert.equal(h.record().judged, false);
+    } finally { h.restore(); }
+  });
+
   it('sends every alert, and asks nothing, without the OpenRouter key', async () => {
     const h = installHarness();
     delete process.env.OPENROUTER_API_KEY;
@@ -431,5 +563,140 @@ describe('reworded news alerts (#10916)', () => {
       assert.equal(h.calls.judge.length, 0);
       assert.equal(h.calls.embed, 0, 'an anchored story must not be embedded for a sighting nobody realtime gets');
     } finally { h.restore(); }
+  });
+});
+
+// #11156: the Dymer strike near Kyiv on 2026-11-22 reached every subscriber
+// six times. Each later wording's nearest earlier alert scored 0.53 to 0.58,
+// under the 0.60 floor, so the judge never saw them.
+describe('retrieval floor (#11156)', () => {
+  const RESCUERS = 'Rescuers Race To Find Survivors Of Russian Attack On Apartment Near Kyiv; At Least 2 Killed';
+  const DYMER = 'Death toll from Russian attack in Dymer rises to four – Zelensky';
+  // Unit vectors whose cosine with the new headline's is the given score.
+  const at = score => { const v = new Array(512).fill(0); v[0] = score; v[1] = Math.sqrt(1 - score * score); return v; };
+
+  async function check(title, earlier, judge = async () => '{"same": 1}') {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    const now = Date.now();
+    const raw = Object.keys(earlier).flatMap((t, i) => [JSON.stringify({ id: `full:earlier-${i}`, title: t }), String(now - (i + 1) * 3_600_000)]);
+    const pipeline = async () => [{ result: raw }];
+    const scores = [1, ...Object.values(earlier)];
+    const embed = async titles => titles.map((_, i) => at(scores[i]));
+    const prompts = [];
+    const decision = await lib.findRewriteAnchor(alert(title), {
+      now, pipeline, embed, judge: async (system, user, opts) => { prompts.push(user); return judge(system, user, opts); },
+    });
+    return { decision, prompts };
+  }
+
+  it('judges a rewording whose nearest earlier alert scores under 0.60', async () => {
+    const { decision, prompts } = await check(DYMER, { [RESCUERS]: 0.53, 'Gaza death toll rises to 74,736': 0.3 });
+    assert.equal(decision.judged, true);
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[0], /EARLIER:\n1\. \(1 hour earlier\) Rescuers Race/);
+    assert.doesNotMatch(prompts[0], /Gaza/, 'a headline under 0.45 is not shown');
+    assert.equal(decision.anchor?.title, RESCUERS);
+  });
+
+  it('does not show lower-scoring headlines when one clears 0.60', async () => {
+    // A longer list of weaker wordings makes the judge readier to merge: at a
+    // flat 0.45 floor it hid Putin's "painful response" threat (0.67).
+    const { decision, prompts } = await check(DYMER, { 'Two killed as Russian attack destroys apartment building near Kyiv': 0.65, [RESCUERS]: 0.53 });
+    assert.equal(decision.judged, true);
+    assert.doesNotMatch(prompts[0], /Rescuers Race/);
+    assert.match(prompts[0], /EARLIER:\n1\. .*Two killed/);
+  });
+
+  it('includes both floors themselves', async () => {
+    const low = await check(DYMER, { [RESCUERS]: 0.45 });
+    assert.equal(low.decision.judged, true, 'a score of exactly 0.45 is judged');
+    const high = await check(DYMER, { 'Two killed as Russian attack destroys apartment building near Kyiv': 0.6, [RESCUERS]: 0.55 });
+    assert.match(high.prompts[0], /Two killed/, 'a score of exactly 0.60 is shown');
+    assert.doesNotMatch(high.prompts[0], /Rescuers Race/, 'a 0.60 candidate keeps the fallback off');
+  });
+
+  it('does not ask the judge when the nearest earlier alert scores under 0.45', async () => {
+    const { decision, prompts } = await check(DYMER, { 'Israel steps up strikes across Middle East': 0.44 });
+    assert.equal(decision.judged, false);
+    assert.equal(prompts.length, 0);
+    assert.equal(decision.best.score.toFixed(2), '0.44');
+    assert.equal(decision.anchor, null);
+  });
+
+  // With the lower floor the judge saw "Russia fires about 100 missiles at
+  // Ukraine, with one likely crossing into Poland" next to the mass attack it
+  // belongs to, and called it a repeat in 13 of 16 runs.
+  it('tells the judge that an attack reaching another country is a development', async () => {
+    const { REWRITE_JUDGE_SYSTEM_PROMPT } = await import('../scripts/lib/news-alert-coverage.mjs');
+    const newList = REWRITE_JUDGE_SYSTEM_PROMPT.split('It is a new development when')[1];
+    assert.match(newList, /reaching another country/);
+  });
+});
+
+describe('rewrite judge deadline', () => {
+  // A reply after the check's deadline cannot change delivery, so the direct
+  // route must not start once the check has given up.
+  it('does not ask Claude directly after the check has expired', async () => {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
+    const hosts = [];
+    const aborted = [];
+    globalThis.fetch = async (url, opts = {}) => {
+      const host = new URL(String(url)).hostname;
+      hosts.push(host);
+      if (host === 'openrouter.ai') {
+        opts.signal?.addEventListener('abort', () => aborted.push(host));
+        // Hangs until the per-provider timeout aborts it.
+        return new Promise((_, reject) => opts.signal?.addEventListener('abort', () => reject(opts.signal.reason)));
+      }
+      return new Response('{}', { status: 500 });
+    };
+    const now = Date.now();
+    const anchor = JSON.stringify({ id: 'full:earlier', title: SUN });
+    const pipeline = async () => [{ result: [anchor, String(now - 60_000)] }];
+    const embed = async titles => titles.map(() => vectorFor('dirty bomb'));
+    const orig = { log: console.log, warn: console.warn };
+    console.log = () => {}; console.warn = () => {};
+    try {
+      const decision = await lib.findRewriteAnchor(alert(CNN), { now, pipeline, embed, deadlineMs: 300 });
+      assert.equal(decision.error, 'deadline');
+      // The OpenRouter attempts are cut at the check's deadline, not at their
+      // own 8 s timeout, and the chain then starts nothing more.
+      await new Promise(done => setTimeout(done, 1_000));
+      assert.equal(aborted.length, 2, 'both OpenRouter attempts end at the deadline');
+      assert.equal(hosts.includes('api.anthropic.com'), false, `hosts: ${hosts.join(',')}`);
+    } finally { Object.assign(console, orig); }
+  });
+
+  // The judge's calls abort at deadlineAt, the instant the check's own timer
+  // fires, so either can finish first. Empty replies that come back at or past
+  // the deadline are the deadline's doing; earlier ones are the judge's. The
+  // timer here is far off and the judge moves the clock, so neither case
+  // depends on timer order.
+  it('labels empty replies by the clock: deadline once it has passed, the judge before it', async () => {
+    const lib = await import('../scripts/lib/news-alert-coverage.mjs');
+    const realNow = Date.now;
+    const now = realNow();
+    const anchor = JSON.stringify({ id: 'full:earlier', title: SUN });
+    const pipeline = async () => [{ result: [anchor, String(now - 60_000)] }];
+    const embed = async titles => titles.map(() => vectorFor('dirty bomb'));
+    const orig = { log: console.log, warn: console.warn };
+    console.log = () => {}; console.warn = () => {};
+    try {
+      const deadlineMs = 60_000;
+      const late = await lib.findRewriteAnchor(alert(CNN), {
+        now, pipeline, embed, deadlineMs,
+        judge: async (_system, _user, { deadlineAt }) => { Date.now = () => deadlineAt; return null; },
+      });
+      Date.now = realNow;
+      assert.equal(late.error, 'deadline');
+      assert.equal(late.judged, true);
+
+      const early = await lib.findRewriteAnchor(alert(CNN), { now, pipeline, embed, deadlineMs, judge: async () => null });
+      assert.equal(early.error, 'judge returned nothing');
+    } finally {
+      Date.now = realNow;
+      Object.assign(console, orig);
+    }
   });
 });

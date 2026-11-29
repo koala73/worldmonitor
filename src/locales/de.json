@@ -301,6 +301,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "Upgraden Sie auf PRO für Waffenlieferanten-Abhängigkeiten und militärische Kapazität"
+    },
+    "intelMemory": {
+      "title": "Historisches Geheimdienst-Gedächtnis",
+      "help": "180-Tage-Archiv mit bemerkenswerten Konflikt-, Militär-, Energie-, Unruhe-, Cyber-, See-, Naturkatastrophen- und Luftfahrtereignissen, mit bedarfsgesteuerten semantischen Treffer-Vergleichen.",
+      "loading": "Historisches Geheimdienst-Gedächtnis wird geladen…",
+      "proLocked": "Upgrade auf PRO für 180-Tage-Geheimdienst-Gedächtnis und Präzedenzsuche",
+      "unavailable": "Historisches Geheimdienst-Gedächtnis ist vorübergehend nicht verfügbar.",
+      "retry": "Erneut versuchen",
+      "empty": "Keine archivierten Geheimdienst-Ereignisse entsprechen diesem Land und dieser Domäne im 180-Tage-Fenster.",
+      "partial": "Die Archivabdeckung für diese Abfrage ist teilweise; verfügbare Datensätze bleiben sichtbar.",
+      "domainFilterLabel": "Historisches Geheimdienst-Gedächtnis nach Domäne filtern",
+      "domains": {
+        "all": "Alle",
+        "conflict": "Konflikt",
+        "military": "Militär",
+        "energy": "Energie",
+        "unrest": "Unruhen",
+        "cyber": "Cyber",
+        "maritime": "Maritim",
+        "natural": "Naturgefahren",
+        "aviation": "Luftfahrt"
+      },
+      "loadMore": "Mehr laden",
+      "loadingMore": "Wird geladen…",
+      "loadMoreError": "Zusätzliche Ereignisse konnten nicht geladen werden. Versuchen Sie es erneut.",
+      "sourceLink": "Quelle ↗",
+      "similarTitle": "Ähnliche vergangene Ereignisse suchen",
+      "useLatestHeadline": "Neueste Schlagzeile verwenden",
+      "similarPlaceholder": "Beschreiben Sie eine sich entwickelnde Situation (mindestens 10 Zeichen)…",
+      "findSimilar": "Ähnliche Ereignisse suchen",
+      "similarMinLength": "Geben Sie mindestens 10 Zeichen ein, um historische Präzedenzfälle zu durchsuchen.",
+      "similarLoading": "Suche in historischen Präzedenzfällen…",
+      "similarEmpty": "Keine ähnlichen vergangenen Ereignisse haben die Ähnlichkeitsschwelle überschritten.",
+      "similarUnavailable": "Die Präzedenzsuche ist vorübergehend nicht verfügbar. Versuchen Sie es erneut."
     }
   },
   "header": {
@@ -977,8 +1011,10 @@
       "mineral": "Rohstoff",
       "topProducers": "Top-Produzenten",
       "risk": "Risiko",
-      "aisDisruptions": "Schiffsverfolgungsstörungen",
+      "aisDisruptions_one": "{{count}} Störung der Schiffsverfolgung",
+      "aisDisruptions_other": "{{count}} Störungen der Schiffsverfolgung",
       "wowChange": "Woche-über-Woche Veränderung",
+      "asOf": "Stand: {{date}}",
       "riskLevel": "Risikostufe",
       "flowUnavailable": "Flussdaten nicht verfügbar",
       "containerRates": "Containerraten",
@@ -1430,7 +1466,7 @@
       },
       "clickToViewMap": "Klicken, um es auf der Karte anzuzeigen",
       "refresh": "Aktualisieren",
-      "infoTooltip": "<strong>Methodik</strong><p>Aggregiert Militärflugzeuge und Kriegsschiffe nach Einsatzgebiet.</p><ul><li><strong>Normal:</strong> Baseline-Aktivität</li><li><strong>Erhöht:</strong> Über Schwellenwert (50+ Flugzeuge)</li><li><strong>Kritisch:</strong> Hohe Konzentration (100+ Flugzeuge)</li></ul><p><strong>Angriffsbereit:</strong> Tankflugzeuge + Frühwarnradar + Jagdflugzeuge in ausreichender Anzahl für anhaltende Operationen.</p>",
+      "infoTooltip": "<strong>Methodik</strong><p>Zählt Militärflugzeuge und überwachte Kriegsschiffe in jedem Einsatzgebiet.</p><ul><li><strong>Normal:</strong> Unter der Schwelle des Einsatzgebiets</li><li><strong>Erhöht:</strong> Anzahl erreicht 3 bis 8, je Einsatzgebiet</li><li><strong>Kritisch:</strong> Anzahl erreicht 8 bis 20, je Einsatzgebiet</li></ul><p>Schiffe zählen bis zur Hälfte der erhöhten Schwelle, daher können Schiffe allein ein Level nicht erhöhen.</p><p><strong>Luftschlagfähig:</strong> Tankflugzeuge + Frühwarnflugzeuge + Jagdflugzeuge in ausreichender Anzahl für anhaltende Operationen.</p>",
       "scanningTheaters": "Schauplätze werden gescannt",
       "positions": "Flugzeugpositionen",
       "navalVesselsLoading": "Marineschiffe",
@@ -1472,7 +1508,9 @@
       },
       "emojiKeyLabel": "Emoji-Legende",
       "emojiKeyAir": "Luftstreitkräfte",
-      "emojiKeyNaval": "Seestreitkräfte"
+      "emojiKeyNaval": "Seestreitkräfte",
+      "instabilityChip": "Instabilität {{score}}",
+      "instabilityNote": "{{nation}}-Instabilitätswert: {{score}} von 100. Nur zur Information angezeigt. Dieser beeinflusst nicht die Stufe, die sich nach der Anzahl der Flugzeuge und Schiffe im Einsatzgebiet richtet."
     },
     "techEvents": {
       "loading": "Tech-Events werden geladen...",
@@ -1583,7 +1621,8 @@
         "hoursAgo": "Vor {{count}}h",
         "daysAgo": "Vor {{count}}d"
       },
-      "hideFindings": "Erkenntnisse ausblenden"
+      "hideFindings": "Erkenntnisse ausblenden",
+      "breakingAlertsNotSaved": "Speichern fehlgeschlagen. Erlauben Sie Websitedaten für diese Website oder geben Sie Browserspeicher frei und versuchen Sie es dann erneut."
     },
     "satelliteFires": {
       "region": "Region",
@@ -1598,7 +1637,10 @@
       },
       "infoTooltip": "Die NASA FIRST die thermischen Erkennungen von VIIRS-Satelliten in überwachten Konfliktregionen. Hohe Intensität = Helligkeit >360K und Zuverlässigkeit >80 %.",
       "possibleExplosions": "{{count}} mögliche Explosion(en) erkannt",
-      "explosionTooltip": "Thermische Signatur vereinbar mit Explosion (Feuer-Strahlungsleistung >80 MW, Helligkeit >380 K)"
+      "explosionTooltip": "Thermische Signatur vereinbar mit Explosion (Feuer-Strahlungsleistung >80 MW, Helligkeit >380 K)",
+      "agencyReports": "Von Behörden gemeldete Brände",
+      "agencyDates": "Behördendatum",
+      "shownOfTotal": "{{shown}} von {{total}} Branddatensätzen angezeigt"
     },
     "giving": {
       "activityIndex": "Aktivitätsindex",
@@ -1651,6 +1693,7 @@
       "refugees": "Flüchtlinge",
       "asylumSeekers": "Asylbewerber",
       "idps": "Binnenvertriebene",
+      "stateless": "Staatenlose",
       "total": "Gesamt",
       "origins": "Herkunftsländer",
       "hosts": "Aufnahmeländer",
@@ -1836,7 +1879,7 @@
       "noData": "keine Daten",
       "enable": "Aktivieren",
       "convergenceMetric": "Konvergenz",
-      "ciiDeviation": "Länderinstabilitätsindex-Abweichung",
+      "topCiiScore": "Höchster Länderinstabilitätswert",
       "infraEvents": "Infra-Ereignisse",
       "highAlerts": "Hohe Warnstufen",
       "topRisks": "Top-Risiken",
@@ -1934,7 +1977,7 @@
       "briefFreshness": "Generiert vor {{minutes}}m · neueste Quelle {{hours}}h alt",
       "briefStoryDetails": "Details zur Meldung ({{count}})",
       "streamIdleStopLabel": "Live-Video bei Inaktivität stoppen",
-      "streamIdleStopDesc": "Stoppt Live News und Live Webcams nach dieser Zeit ohne Aktivität und zeigt einen Hinweis im Panel an.",
+      "streamIdleStopDesc": "Stoppt Live News und Live Webcams nach dieser Zeit ohne Aktivität und zeigt einen Hinweis im Panel an. Live News läuft weiter, solange der Ton eingeschaltet ist.",
       "streamIdleStopNever": "Nie",
       "liveNewsAutoplayLabel": "Live-News automatisch abspielen",
       "liveNewsAutoplayDesc": "Startet das Live-News-Video automatisch und stummgeschaltet, sobald es auf dem Bildschirm angezeigt wird. Deaktivieren Sie dies, um das Video nur zu laden, wenn Sie es selbst starten."
@@ -2294,6 +2337,7 @@
       "infoTooltip": "<strong>Finanzstressindikator</strong> World Monitor-Verhältnis von High-Yield-Kredit zu Long Treasuries, angepasst für Aktienvolatilität und High-Yield-Spread: (HYG / TLT) / (VIX × High-Yield-Spread / 100). Dies ist nicht der Kansas City Fed Financial Stress Index. Ein Wert von 1,5 oder höher ist niedriger Stress; unter 0,3 ist hoher Stress.",
       "title": "Finanzstress-Indikator",
       "usFsiValue": "US Financial Stress Indicator-Wert",
+      "asOf": "Stand: {{date}}",
       "cissTitle": "EU CISS (systemischer Stressindikator Euroraum)",
       "notAvailable": "N/V",
       "interpretation": {
@@ -2565,7 +2609,9 @@
     },
     "fuelPrices": {
       "infoTooltip": "<strong>Kraftstoffpreise</strong> Einzelhandelstankstellen-Preise für Benzin und Diesel in über 30 Ländern, normalisiert auf USD/Liter zum Vergleich. Die Preise stammen aus offiziellen staatlichen Open-Data-Programmen und werden wöchentlich aktualisiert. Billigste und teuerste Länder sind hervorgehoben. Veränderung Woche-für-Woche wird angezeigt, wenn Daten der Vorwoche verfügbar sind.",
-      "countries": "Länder"
+      "countries": "Länder",
+      "observedStale": "{{date}}, {{days}} Tage alt",
+      "monthlyMean": "Ø {{month}}"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>FAO-Lebensmittelpreisindex</strong> Der Lebensmittelpreisindex der UN-Ernährungs- und Landwirtschaftsorganisation verfolgt internationale Exportpreise für einen Lebensmittelkorb (Getreide, Milchprodukte, Fleisch, Öle, Zucker) mit Basis 2014–2016=100. Wird jeden ersten Freitag des Monats aktualisiert.",
@@ -2583,7 +2629,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Klima-Nachrichten</strong> Aktuelle Umwelt- und Klimainformationen von Carbon Brief, UNEP, NASA, The Guardian und anderen vertrauenswürdigen Quellen. Alle 30 Minuten aktualisiert.",
-      "loadError": "Klima-Nachrichten vorübergehend nicht verfügbar"
+      "loadError": "Klima-Nachrichten vorübergehend nicht verfügbar",
+      "restoreOriginal": "Originaltext wiederherstellen",
+      "translate": "Übersetzen"
     },
     "liquidityShifts": {
       "title": "Liquiditätsverlagerungen",
@@ -2618,7 +2666,13 @@
       "headline": "Tägliche AI-Briefings per E-Mail oder Slack",
       "tagline": "plus WM Analyst, Alert-Regeln und MCP für Claude",
       "cta": "Upgrade auf Pro →",
-      "dismiss": "Ausblenden"
+      "dismiss": "Ausblenden",
+      "promoBadge": "Black Friday",
+      "promoHeadline": "{{savings}}% Rabatt auf Pro im ersten Jahr",
+      "promoTagline": "{{perMonth}} pro Monat statt {{monthly}}, jährliche Abrechnung. Jederzeit kündbar. Endet {{date}}.",
+      "promoHeadlineYearlyOnly": "{{percent}}% Rabatt auf Pro Yearly im ersten Jahr",
+      "promoTaglineYearlyOnly": "Jederzeit kündbar. Endet {{date}}.",
+      "promoCta": "Angebot sichern"
     },
     "billingState": {
       "onHoldDesc": "Zahlung fehlgeschlagen. Aktualisieren Sie Ihre Zahlungsmethode, um den Premium-Zugriff wiederherzustellen.",
@@ -2853,7 +2907,21 @@
       "saved": "Letzte bekannte Aktualisierung {{time}} · Suche nach Aktualisierungen",
       "savedOffline": "Letzte bekannte Aktualisierung {{time}} · Offline",
       "localSignals": "Basierend auf geladenen Dashboard-Signalen",
-      "emptySaved": "Keine Konvergenz in der letzten bekannten Aktualisierung."
+      "emptySaved": "Keine Konvergenz in der letzten bekannten Aktualisierung.",
+      "signalTypes": {
+        "militaryFlight": "Militärflug",
+        "militaryVessel": "Militärschiff",
+        "aisGap": "AIS-Lücke",
+        "conflictEvent": "Konfliktereignis",
+        "escalationOutage": "Kommunikationsausfall",
+        "newsSeverity": "Schwere Nachrichten",
+        "sanctionsNews": "Sanktionsnachrichten",
+        "marketMove": "Marktbewegung",
+        "commoditySpike": "Rohstoffsprung",
+        "earthquake": "Erdbeben",
+        "infraOutage": "Infrastrukturausfall",
+        "other": "Signalereignis"
+      }
     },
     "thermalEscalation": {
       "title": "Thermische Eskalation",
@@ -3296,6 +3364,10 @@
       },
       "warningAge": "Seit der ersten noch gültigen Warnung",
       "days": "{{amount}} T."
+    },
+    "externalNavigation": {
+      "blocked": "Ihr Browser hat den neuen Tab blockiert.",
+      "openLink": "{{host}} öffnen"
     }
   },
   "popups": {
@@ -4379,7 +4451,13 @@
     "alert": "Warnung: {{location}}",
     "multipleRegions": "Mehrere Regionen",
     "trending": "\"{{term}}\" im Trend — {{count}} Erwähnungen in {{hours}}h",
-    "eventsDetected": "{{count}} Ereignisse in der Region erkannt ({{lat}}°, {{lon}}°)"
+    "eventsDetected": "{{count}} Ereignisse erkannt: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "Proteste",
+      "military_flight": "Militärflüge",
+      "military_vessel": "Marineschiffe",
+      "earthquake": "seismische Aktivität"
+    }
   },
   "intel": {
     "topics": {
@@ -5040,7 +5118,8 @@
     "current": "Quelle geprüft",
     "reportedClaims": "Meldungen des Herausgebers. Angaben werden möglicherweise noch untersucht.",
     "occurred": "Vorfall",
-    "reported": "Veröffentlicht"
+    "reported": "Veröffentlicht",
+    "listed": "Eingetragen"
   },
   "panelVariants": {
     "finance": {
@@ -5719,7 +5798,8 @@
           "seatCap": "Alle 4 Plätze sind belegt. Entfernen Sie zuerst einen Platz.",
           "ownerDomain": "Ihre Konto-E-Mail muss eine Unternehmensdomäne sein, um Teamkollegen einzuladen.",
           "self": "Sie können sich nicht selbst einladen.",
-          "inviteeDomain": "Die E-Mail des Eingeladenen muss eine Unternehmensdomäne sein."
+          "inviteeDomain": "Die E-Mail des Eingeladenen muss eine Unternehmensdomäne sein.",
+          "rateLimited": "Sie haben das Maximum von 20 Einladungen innerhalb eines rollierenden 24-Stunden-Zeitraums erreicht. Bitte warten Sie, bevor Sie weitere Teammitglieder einladen."
         }
       },
       "enterpriseSeats": {
@@ -5757,6 +5837,36 @@
           "tooMany": "Laden Sie maximal 10 Personen gleichzeitig ein.",
           "rateLimited": "Sie haben die maximale Anzahl von Einladungen pro Tag versendet. Versuchen Sie es morgen erneut."
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Auf jährlich umstellen",
+        "offerLine": "Black Friday: {{perMonth}} pro Monat statt {{monthly}}, jährlich abgerechnet. Das sind {{percent}}% weniger als bei monatlicher Zahlung im ersten Jahr. Danach Verlängerung für {{renewal}} pro Jahr. Jederzeit kündbar.",
+        "title": "Zu Pro Yearly wechseln",
+        "confirm": "Jetzt wechseln",
+        "dismiss": "Später",
+        "previewMoves": "Ihr Pro-Monthly-Abo wird jetzt auf Pro Yearly umgestellt.",
+        "previewChargeOffer": "Sie zahlen heute {{charge}}: Ihr erstes Jahr mit {{percent}}% Rabatt, abzüglich des ungenutzten Teils dieses Monats.",
+        "previewCharge": "Sie zahlen heute {{charge}}, abzüglich des ungenutzten Teils dieses Monats.",
+        "previewRestart": "Ihr Abrechnungszeitraum beginnt heute neu.",
+        "renewsPriceDate": "Am {{date}} verlängert es sich für {{price}} pro Jahr zuzüglich etwaiger Steuern.",
+        "renewsPrice": "Es verlängert sich für {{price}} pro Jahr zuzüglich etwaiger Steuern.",
+        "renewsListDate": "Am {{date}} verlängert es sich zum Preis von Pro Yearly.",
+        "renewsList": "Es verlängert sich zum Preis von Pro Yearly.",
+        "previewTerms": "Wenn Sie vorher kündigen, wird Ihnen nichts mehr berechnet. Schlägt die Zahlung fehl, bleiben Sie bei Pro Monthly.",
+        "offerNotApplied": "Das Angebot ist für diesen Wechsel nicht verfügbar. Hier ist der Preis ohne Rabatt.",
+        "quoteChanged": "Das Angebot ist nicht mehr verfügbar, und Ihr Plan wurde nicht geändert. Hier ist der Preis ohne Rabatt.",
+        "chargeChanged": "Der Preis hat sich seit der Berechnung geändert, und Ihr Plan wurde nicht geändert. Hier ist der neue Preis.",
+        "successTitle": "Zu Pro Yearly gewechselt",
+        "successBody": "Ihr Plan wird umgestellt, sobald die Zahlung bestätigt ist, meist innerhalb einer Minute.",
+        "done": "Fertig",
+        "cancelScheduledTitle": "Zuerst Pro Monthly fortsetzen",
+        "cancelScheduledBody": "Für Ihr Pro-Monthly-Abo ist die Kündigung zum Ende dieses Zeitraums geplant. Setzen Sie es zuerst im Abrechnungsportal fort und wechseln Sie dann zu Pro Yearly.",
+        "openPortal": "Abrechnungsportal öffnen",
+        "failedTitle": "Wechsel nicht bestätigt",
+        "failedBody": "Wir konnten den Wechsel nicht bestätigen. Prüfen Sie Ihren Plan im Abrechnungsportal, bevor Sie es erneut versuchen, oder schreiben Sie an support@worldmonitor.app.",
+        "accountChangedTitle": "Konto geändert",
+        "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
+        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
       }
     },
     "keywords": {

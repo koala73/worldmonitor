@@ -72,17 +72,18 @@ import {
   safeStorageSetChecked,
 } from '@/utils/safe-storage';
 
+import {
+  CLOUD_PREFS_APPLIED_EVENT,
+  type CloudPrefsAppliedDetail as CloudPrefsAppliedDetailOf,
+} from './cloud-prefs-events';
+export { CLOUD_PREFS_APPLIED_EVENT };
 export { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from './cloud-prefs-retry';
 
 
 const ENABLED = import.meta.env.VITE_CLOUD_PREFS_ENABLED === 'true';
-export const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied';
 export const CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT = 'wm:cloud-prefs-sign-in-terminal';
 
-export interface CloudPrefsAppliedDetail {
-  keys: CloudSyncKey[];
-  syncVersion?: number;
-}
+export type CloudPrefsAppliedDetail = CloudPrefsAppliedDetailOf<CloudSyncKey>;
 
 export interface CloudPrefsSignInTerminalDetail {
   accountId: string;

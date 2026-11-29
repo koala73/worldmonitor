@@ -33,7 +33,12 @@ import {
 } from './checkout-transport';
 import { createTimeoutSignal } from './timeout-signal';
 import { watchAuthModalDismissal } from './auth-modal-watch';
-import { IN_PLACE_UPGRADE_SOURCE_PLANS, runProBusinessUpgradeFlow } from './pro-business-upgrade';
+import {
+  IN_PLACE_UPGRADE_SOURCE_PLANS,
+  runApiStarterSwitchFlow,
+  runProAnnualSwitchFlow,
+  runProBusinessUpgradeFlow,
+} from './pro-business-upgrade';
 import {
   checkoutRetryAtMs,
   checkoutRetryRemainingSeconds,
@@ -445,6 +450,9 @@ async function confirmDesktopAccount(
 async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckoutOptions): Promise<boolean> {
   const confirmed = await confirmDesktopAccount(c, productId, options);
   if (!confirmed) return false;
+  // An individual Pro holder moves to API Starter in place instead of buying a
+  // second subscription. Every other account continues to checkout.
+  if (API_STARTER_PRODUCT_IDS.has(productId) && await offerApiStarterSwitch() === 'shown') return false;
   const { bypassPendingGuard: _dropped, ...fresh } = options;
   return doCheckout(productId, confirmed.options, confirmed.userId
     ? { userId: confirmed.userId, restart: () => checkoutAs(c, productId, fresh) }
@@ -621,11 +629,14 @@ async function doCheckout(
         // may spend longer than that reading the dialog before clicking.
         // Using a stale `token` would 401 at /customer-portal.
         const planKey = err?.subscription?.planKey;
+        // A paused hold is not an upgrade case: the card has to be fixed first.
+        const paused = err?.subscription?.status === 'on_hold';
         const showGuidedDuplicateDialog = (): void => showProDuplicateSubscriptionDialog({
           planDisplayName: resolveProPlanDisplayName(planKey),
           // Picks the guided cancel-then-rebuy copy for the Pro → Pro Business
           // pairing; every other pairing keeps the portal line.
           targetProductId: productId,
+          paused,
           onConfirm: async () => {
             // Pre-open the tab SYNCHRONOUSLY inside the click handler
             // BEFORE any await so the popup blocker treats it as a
@@ -644,9 +655,27 @@ async function doCheckout(
           },
           onDismiss: () => { /* stay on /pro */ },
         });
+        const openPortalFromDialog = (): void => {
+          const reservedWin = prereserveBillingPortalTab();
+          void getAuthToken().then((freshToken) => {
+            if (freshToken) void openBillingPortal(freshToken, reservedWin);
+            else if (reservedWin && !reservedWin.closed) reservedWin.close();
+          });
+        };
+        // An active Pro Monthly moves to Pro Yearly in place, with the offer
+        // while it runs; the guided dialog stays the fallback.
+        if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
+          void runProAnnualSwitchFlow({
+            apiBase: API_BASE,
+            getToken: getAuthToken,
+            getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
+            openPortal: openPortalFromDialog,
+            fallback: showGuidedDuplicateDialog,
+          });
         // An active Pro moves to Pro Business in place (prorated Dodo plan
         // change); the guided dialog stays the fallback when no preview comes back.
-        if (
+        } else if (
+          !paused &&
           PRO_BUSINESS_PRODUCT_IDS.has(productId) &&
           typeof planKey === 'string' &&
           IN_PLACE_UPGRADE_SOURCE_PLANS.has(planKey)
@@ -656,13 +685,7 @@ async function doCheckout(
             planDisplayName: resolveProPlanDisplayName(planKey),
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
-            openPortal: () => {
-              const reservedWin = prereserveBillingPortalTab();
-              void getAuthToken().then((freshToken) => {
-                if (freshToken) void openBillingPortal(freshToken, reservedWin);
-                else if (reservedWin && !reservedWin.closed) reservedWin.close();
-              });
-            },
+            openPortal: openPortalFromDialog,
             fallback: showGuidedDuplicateDialog,
           });
         } else {
@@ -1073,10 +1096,50 @@ const PRO_BUSINESS_PRODUCT_IDS: ReadonlySet<string> = new Set(
     .filter((id): id is string => typeof id === 'string' && id.length > 0),
 );
 
+/** API Starter's product ids, from the same tier data; the in-place switch target for an individual Pro. */
+const API_STARTER_PRODUCT_IDS: ReadonlySet<string> = new Set(
+  (fallbackTiers as Array<{ name?: string; monthlyProductId?: string; annualProductId?: string }>)
+    .filter((tier) => tier.name === 'API Starter')
+    .flatMap((tier) => [tier.monthlyProductId, tier.annualProductId])
+    .filter((id): id is string => typeof id === 'string' && id.length > 0),
+);
+
+/**
+ * Quotes the in-place API Starter switch. 'not-switchable' (no Pro to switch,
+ * an older deploy, any failure) lets the checkout run as before. The server
+ * keeps the cadence, so a Pro Yearly holder is quoted API Starter Annual
+ * whichever API Starter product was picked.
+ */
+async function offerApiStarterSwitch(): Promise<'shown' | 'not-switchable'> {
+  try {
+    return await runApiStarterSwitchFlow({
+      apiBase: API_BASE,
+      getToken: getAuthToken,
+      getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
+      openPortal: () => {
+        const reservedWin = prereserveBillingPortalTab();
+        void getAuthToken().then((freshToken) => {
+          if (freshToken) void openBillingPortal(freshToken, reservedWin);
+          else if (reservedWin && !reservedWin.closed) reservedWin.close();
+        });
+      },
+    });
+  } catch {
+    return 'not-switchable';
+  }
+}
+
+/** Pro Yearly's product id, from the same tier data; the Pro Monthly → Pro Yearly switch target. */
+const PRO_YEARLY_PRODUCT_ID: string | undefined =
+  (fallbackTiers as Array<{ name?: string; annualProductId?: string }>)
+    .find((tier) => tier.name === 'Pro')?.annualProductId;
+
 interface ProDuplicateDialogOptions {
   planDisplayName: string;
   /** Product the blocked checkout was for — selects the copy variant. */
   targetProductId?: string;
+  /** The blocking subscription is on_hold: its last payment failed. */
+  paused?: boolean;
   onConfirm: () => void;
   onDismiss: () => void;
 }
@@ -1084,6 +1147,9 @@ interface ProDuplicateDialogOptions {
 /** Mirrors src/services/checkout-duplicate-dialog.ts — keep the copy in sync. */
 function proDuplicateBodyHtml(options: ProDuplicateDialogOptions): string {
   const plan = escapeHtml(options.planDisplayName);
+  if (options.paused === true) {
+    return `Your ${plan} subscription is paused because its last payment failed, so a new checkout would bill you twice. Update your payment method in the billing portal and your access comes back right away.`;
+  }
   if (options.targetProductId !== undefined && PRO_BUSINESS_PRODUCT_IDS.has(options.targetProductId)) {
     return `Your account already has an active ${plan} subscription. Pro Business is a separate plan, so the upgrade takes two steps: cancel ${plan} in the billing portal, then start the Pro Business checkout again — you don't have to wait for your current term to end. Your ${plan} access continues until the term you've already paid for runs out, and Pro Business starts a new billing cycle as soon as you buy it. Need a hand? Email <a href="mailto:support@worldmonitor.app" style="color:#44ff88;">support@worldmonitor.app</a>.`;
   }
@@ -1125,13 +1191,13 @@ function showProDuplicateSubscriptionDialog(options: ProDuplicateDialogOptions):
   });
 
   card.innerHTML = `
-    <h2 style="font-size:16px;font-weight:600;margin:0 0 10px 0;color:#fff;">Subscription already active</h2>
+    <h2 style="font-size:16px;font-weight:600;margin:0 0 10px 0;color:#fff;">${options.paused === true ? 'Payment needs updating' : 'Subscription already active'}</h2>
     <p style="font-size:13px;line-height:1.5;margin:0 0 18px 0;color:#c8c8c8;">
       ${proDuplicateBodyHtml(options)}
     </p>
     <div style="display:flex;justify-content:flex-end;gap:10px;">
       <button id="${PRO_DUP_DIALOG_ID}-dismiss" type="button" style="background:transparent;color:#aaa;border:1px solid #2a2a2a;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Dismiss</button>
-      <button id="${PRO_DUP_DIALOG_ID}-confirm" type="button" style="background:#44ff88;color:#0a0a0a;border:none;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">Open billing portal</button>
+      <button id="${PRO_DUP_DIALOG_ID}-confirm" type="button" style="background:#44ff88;color:#0a0a0a;border:none;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">${options.paused === true ? 'Update payment method' : 'Open billing portal'}</button>
     </div>
   `;
 

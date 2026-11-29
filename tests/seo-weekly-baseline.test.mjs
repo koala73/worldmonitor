@@ -466,7 +466,7 @@ describe('weekly baseline: the committed template', () => {
 
   it('starts a new series, instead of failing, when query-set.json has moved past the template', async () => {
     assert.notEqual(template.querySetId, currentQuerySet.querySetId);
-    const { baseline, markdown, compared } = await weekOf('2026-11-17', template);
+    const { baseline, markdown, compared } = await weekOf('2026-12-01', template);
     assert.equal(compared, false);
     assert.equal(baseline.querySetId, currentQuerySet.querySetId);
     assert.match(markdown, new RegExp(`Not compared with \`${template.baselineId}\`: it was measured with query set`));
@@ -474,7 +474,7 @@ describe('weekly baseline: the committed template', () => {
   });
 
   it('carries the site-wide context and the reviewed queue forward, without the template edit note', async () => {
-    const { baseline } = await weekOf('2026-11-17', template);
+    const { baseline } = await weekOf('2026-12-01', template);
     for (const field of ['geography', 'locale', 'device']) {
       assert.match(baseline.collectionContext[field], /site-wide aggregates/);
       assert.equal(baseline.collectionContext[field], template.collectionContext[field]);
@@ -486,10 +486,10 @@ describe('weekly baseline: the committed template', () => {
   });
 
   it('compares the following week within the new series', async () => {
-    const first = await weekOf('2026-11-17', template);
-    const { markdown, compared } = await weekOf('2026-11-24', first.baseline);
+    const first = await weekOf('2026-12-01', template);
+    const { markdown, compared } = await weekOf('2026-12-08', first.baseline);
     assert.equal(compared, true);
-    assert.match(markdown, /Compared `2026-11-17` with `2026-11-24`\./);
+    assert.match(markdown, /Compared `2026-12-01` with `2026-12-08`\./);
     assert.match(markdown, /Geography: All countries \(site-wide aggregates\)/);
   });
 });

@@ -97,7 +97,6 @@ export class FxPanel extends Panel {
     super({
       id: 'fx',
       title: t('panels.fx'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.fx.infoTooltip'),
     });
 

@@ -37,6 +37,7 @@ import { MobilePanelNav } from '@/components/MobilePanelNav';
 import { debounce, loadFromStorage, saveToStorage } from '@/utils';
 import { escapeHtml } from '@/utils/sanitize';
 import { renderExpandIconSvg } from '@/utils/ui-icons';
+import { TIME_RANGE_MS } from '@/utils/time-range';
 import {
   DASHBOARD_EXTERNAL_SITE_LINKS,
   resolveDashboardSiteOrigin,
@@ -55,6 +56,10 @@ import {
   enforceFreePanelLimit,
 } from '@/config';
 import { BETA_MODE } from '@/config/beta';
+import {
+  DYNAMIC_PANEL_NATURAL_FOOTPRINTS,
+  PANEL_NATURAL_FOOTPRINTS,
+} from '@/config/panel-footprints';
 import { NQ_PULSE_DISCLOSURE } from '@/config/nq-context';
 import { t } from '@/services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
@@ -299,58 +304,6 @@ export function variantSwitcherHref(
   return isLocal || currentVariant === targetVariant ? '#' : VARIANT_SWITCHER_DASHBOARD_URLS[targetVariant];
 }
 
-// TEMPORARY MIRROR of each panel constructor's footprint (`defaultRowSpan` /
-// `className: 'panel-wide'`, declared in src/components/*Panel.ts). A deferred
-// shell never instantiates its component, so it cannot read that footprint
-// directly and must reproduce it here to reserve the right grid space.
-//
-// This duplicates the authoritative per-component declaration. Two guards keep
-// it honest: `tests/panel-config-guardrails.test.mjs` fails CI on drift, and
-// `warnOnDeferredFootprintDrift` (below) logs in dev if a hydrated panel ends
-// up wider/taller than its reserved shell. The intended long-term fix is to
-// lift these defaults into one shared table imported by both the `Panel`
-// constructor and this map, removing the duplication entirely (see #4490).
-export const DEFERRED_PANEL_NATURAL_FOOTPRINTS: Readonly<Record<string, DeferredPanelShellFootprint>> = {
-  cii: { rowSpan: 2 },
-  'chat-analyst': { rowSpan: 2 },
-  'china-corridors': { rowSpan: 2, className: 'panel-wide' },
-  'china-activity-nowcast': { rowSpan: 2, className: 'panel-wide' },
-  'consumer-prices': { rowSpan: 2 },
-  displacement: { rowSpan: 2 },
-  economic: { rowSpan: 2 },
-  'fao-food-price-index': { rowSpan: 3 },
-  'global-procurement': { rowSpan: 2 },
-  'energy-complex': { rowSpan: 2 },
-  'energy-crisis': { rowSpan: 2 },
-  'energy-disruptions': { rowSpan: 2 },
-  'grid-disruption-clock': { rowSpan: 2, className: 'panel-wide' },
-  'fuel-shortages': { rowSpan: 2 },
-  fx: { rowSpan: 2 },
-  'gdelt-intel': { rowSpan: 2 },
-  'internet-disruptions': { rowSpan: 2 },
-  'live-news': { className: 'panel-wide' },
-  'live-webcams': { className: 'panel-wide' },
-  'news-market-correlation': { rowSpan: 2, className: 'panel-wide' },
-  'oil-inventories': { rowSpan: 2 },
-  'pipeline-status': { rowSpan: 2 },
-  'sanctions-pressure': { rowSpan: 2 },
-  'security-advisories': { rowSpan: 2 },
-  'storage-facility-map': { rowSpan: 2 },
-  'strategic-posture': { rowSpan: 2 },
-  'supply-chain': { rowSpan: 2 },
-  'telegram-intel': { rowSpan: 2 },
-  'x-intel': { rowSpan: 2 },
-  'threat-timeline': { rowSpan: 2 },
-  'trade-policy': { rowSpan: 2 },
-  'ucdp-events': { rowSpan: 2 },
-  'windy-webcams': { className: 'panel-wide' },
-};
-
-const DEFERRED_DYNAMIC_PANEL_FOOTPRINTS: Readonly<Record<string, DeferredPanelShellFootprint>> = {
-  'cw-': { rowSpan: 2 },
-  'mcp-': { rowSpan: 2 },
-};
-
 const DEFERRED_PANEL_RETRY_DELAY_MS = 1_000;
 const DEFERRED_PANEL_MAX_RETRY_ATTEMPTS = 3;
 
@@ -378,11 +331,11 @@ function warnOnDeferredFootprintDrift(key: string, placeholder: HTMLElement, rea
   const realRows = readRowSpanClass(real);
   const realCols = readColSpanFootprint(real);
   if (realRows > reservedRows || realCols > reservedCols) {
-    console.warn(
-      `[PanelLayoutManager] Deferred shell footprint drift for "${key}": reserved ` +
-        `${reservedCols}x${reservedRows} (col x row) but panel hydrated to ${realCols}x${realRows}. ` +
-        'Update DEFERRED_PANEL_NATURAL_FOOTPRINTS to match the panel constructor.',
-    );
+      console.warn(
+        `[PanelLayoutManager] Deferred shell footprint drift for "${key}": reserved ` +
+          `${reservedCols}x${reservedRows} (col x row) but panel hydrated to ${realCols}x${realRows}. ` +
+          'Update PANEL_NATURAL_FOOTPRINTS in src/config/panel-footprints.ts to match the panel constructor.',
+      );
   }
 }
 
@@ -3218,8 +3171,8 @@ export class PanelLayoutManager implements AppModule {
   private getDeferredPanelShellFootprint(key: string): DeferredPanelShellFootprint {
     return resolveDeferredPanelShellFootprint({
       panelId: key,
-      naturalFootprints: DEFERRED_PANEL_NATURAL_FOOTPRINTS,
-      dynamicFootprints: DEFERRED_DYNAMIC_PANEL_FOOTPRINTS,
+      naturalFootprints: PANEL_NATURAL_FOOTPRINTS,
+      dynamicFootprints: DYNAMIC_PANEL_NATURAL_FOOTPRINTS,
       savedRowSpans: loadPanelSpans(),
       savedColSpans: loadPanelColSpans(),
       savedCollapsed: loadPanelCollapsed(),
@@ -4367,12 +4320,7 @@ export class PanelLayoutManager implements AppModule {
 
   private filterItemsByTimeRange(items: import('@/types').NewsItem[], range: import('@/components/MapContainer').TimeRange = this.ctx.currentTimeRange): import('@/types').NewsItem[] {
     if (range === 'all') return items;
-    const ranges: Record<string, number> = {
-      '1h': 60 * 60 * 1000, '6h': 6 * 60 * 60 * 1000,
-      '24h': 24 * 60 * 60 * 1000, '48h': 48 * 60 * 60 * 1000,
-      '7d': 7 * 24 * 60 * 60 * 1000, 'all': Infinity,
-    };
-    const cutoff = Date.now() - (ranges[range] ?? Infinity);
+    const cutoff = Date.now() - (TIME_RANGE_MS[range] ?? Infinity);
     return items.filter((item) => {
       // Recency gate routed through effectivePubDateMs so pubDateMissing
       // items fail the cutoff check rather than falsely claiming freshness.

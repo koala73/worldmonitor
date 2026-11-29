@@ -117,17 +117,12 @@ describe('SEO and AI visibility query registry', () => {
     }
   });
 
-  it('keeps the v1 decision queries unchanged and adds short searches Search Console reports', () => {
+  it('tracks active Search Console and AI Overview queries in seo-ai-visibility-v3 across all required intents and families', () => {
     assert.doesNotThrow(() => validateQuerySet(currentQuerySet));
-    assert.equal(currentQuerySet.querySetId, 'seo-ai-visibility-v2');
-    assert.deepEqual(currentQuerySet.queries.slice(0, querySet.queries.length), querySet.queries);
-    const added = currentQuerySet.queries.slice(querySet.queries.length);
-    assert.deepEqual(added.map((query) => query.id), ['q26', 'q27', 'q28', 'q29', 'q30', 'q31', 'q32', 'q33']);
-    for (const query of added) {
-      assert.ok(query.query.split(' ').length <= 3, `${query.id}: "${query.query}" is a short search, not a prompt`);
-    }
+    assert.equal(currentQuerySet.querySetId, 'seo-ai-visibility-v3');
+    assert.equal(currentQuerySet.queries.length, 25);
     assert.deepEqual(
-      [...new Set(added.map((query) => query.intent))].sort(),
+      [...new Set(currentQuerySet.queries.map((query) => query.intent))].sort(),
       ['branded_entity', 'category_definition', 'developer_agent', 'evaluation', 'use_case'],
     );
     for (const family of pageFamiliesForSchemaVersion(currentQuerySet.schemaVersion)) {

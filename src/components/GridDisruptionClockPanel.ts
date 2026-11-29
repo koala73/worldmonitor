@@ -102,8 +102,7 @@ export class GridDisruptionClockPanel extends Panel {
 
   constructor() {
     super({
-      id: 'grid-disruption-clock', title: t('panels.gridDisruptionClock'),
-      className: 'panel-wide', defaultRowSpan: 2, trackActivity: false,
+      id: 'grid-disruption-clock', title: t('panels.gridDisruptionClock'), trackActivity: false,
     });
     this.showLoading();
     this.clockTimer = setInterval(() => this.render(), 60_000);

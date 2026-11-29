@@ -16,6 +16,7 @@
 // invariants (monotonic, unique ranks, anchors in expected bands) against any
 // frozen snapshot committed into the repo.
 
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -41,6 +42,11 @@ const RESILIENCE_SCORER_PATH = path.join(
   'resilience',
   'v1',
   '_dimension-scorers.ts',
+);
+const RESILIENCE_CONSTANTS_PATH = path.join(
+  REPO_ROOT,
+  'shared',
+  'resilience-constants.ts',
 );
 
 const API_BASE = (process.env.API_BASE || '').replace(/\/$/, '');
@@ -142,13 +148,13 @@ function commitSha() {
   }
 }
 
-function getExportedStringCollection(sourceText, exportName) {
+function getExportedStringCollection(sourceText, exportName, sourcePath = RESILIENCE_SCORER_PATH) {
   const declarationRe = new RegExp(
-    `export\\s+const\\s+${exportName}\\b[\\s\\S]*?=\\s*(?:new\\s+Set\\s*\\()?\\s*\\[([\\s\\S]*?)\\]\\s*\\)?\\s*;`,
+    `export\\s+const\\s+${exportName}\\b[\\s\\S]*?=\\s*(?:new\\s+Set\\s*\\()?\\s*\\[([\\s\\S]*?)\\]\\s*(?:as\\s+const)?\\s*\\)?\\s*;`,
   );
   const match = sourceText.match(declarationRe);
   if (!match) {
-    throw new Error(`Could not find exported ${exportName} in ${RESILIENCE_SCORER_PATH}`);
+    throw new Error(`Could not find exported ${exportName} in ${sourcePath}`);
   }
 
   const arrayBody = match[1]
@@ -162,10 +168,24 @@ function getExportedStringCollection(sourceText, exportName) {
   return values;
 }
 
-export function computeResilienceMethodologyMetadataFromSource(sourceText) {
+export function computeResilienceMethodologyMetadataFromSource(sourceText, constantsText = null) {
   const domainOrder = getExportedStringCollection(sourceText, 'RESILIENCE_DOMAIN_ORDER');
   const dimensionOrder = getExportedStringCollection(sourceText, 'RESILIENCE_DIMENSION_ORDER');
-  const retiredDimensions = new Set(getExportedStringCollection(sourceText, 'RESILIENCE_RETIRED_DIMENSIONS'));
+  const retiredDimensions = new Set(
+    constantsText !== null
+      ? getExportedStringCollection(constantsText, 'RESILIENCE_RETIRED_DIMENSION_IDS', RESILIENCE_CONSTANTS_PATH)
+      : (() => {
+          try {
+            return getExportedStringCollection(sourceText, 'RESILIENCE_RETIRED_DIMENSIONS');
+          } catch {
+            return getExportedStringCollection(
+              fsSync.readFileSync(RESILIENCE_CONSTANTS_PATH, 'utf8'),
+              'RESILIENCE_RETIRED_DIMENSION_IDS',
+              RESILIENCE_CONSTANTS_PATH,
+            );
+          }
+        })(),
+  );
   const activeDimensionCount = dimensionOrder.filter((dimensionId) => !retiredDimensions.has(dimensionId)).length;
 
   if (activeDimensionCount <= 0) {
@@ -181,8 +201,11 @@ export function computeResilienceMethodologyMetadataFromSource(sourceText) {
 }
 
 async function loadResilienceMethodologyMetadata() {
-  const sourceText = await fs.readFile(RESILIENCE_SCORER_PATH, 'utf8');
-  return computeResilienceMethodologyMetadataFromSource(sourceText);
+  const [sourceText, constantsText] = await Promise.all([
+    fs.readFile(RESILIENCE_SCORER_PATH, 'utf8'),
+    fs.readFile(RESILIENCE_CONSTANTS_PATH, 'utf8'),
+  ]);
+  return computeResilienceMethodologyMetadataFromSource(sourceText, constantsText);
 }
 
 let resilienceCacheKeysPromise;

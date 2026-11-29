@@ -10,6 +10,7 @@ import type {
 export type { ScoreInterval };
 
 import { cachedFetchJson, getCachedJson, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
+import { STALENESS_CONFIDENCE_COVERAGE_FACTOR } from '../../../../shared/resilience-constants';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
 import { detectTrend, getResilienceStressFactor, round } from '../../../_shared/resilience-stats';
 import { isInRankableUniverse } from './_rankable-universe';
@@ -172,12 +173,6 @@ const RANK_STABLE_MAX_INTERVAL_WIDTH = 8;
 
 const LOW_CONFIDENCE_COVERAGE_THRESHOLD = 0.55;
 const LOW_CONFIDENCE_IMPUTATION_SHARE_THRESHOLD = 0.40;
-const STALENESS_CONFIDENCE_COVERAGE_FACTOR: Record<string, number> = {
-  '': 1.0,
-  fresh: 1.0,
-  aging: 0.7,
-  stale: 0.4,
-};
 
 // Cache formula tag. Stored inside score + ranking JSON payloads and as
 // a suffix in history sorted-set member strings so the reader can reject

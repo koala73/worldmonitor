@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-29",
+  "rules": {
+    "minFreezeDays": 14,
+    "maxMonthlySeoCommits": 15,
+    "requirePreRegisteredHypothesis": true
+  },
+  "experiments": [
+    {
+      "id": "exp-2026-11-homepage-freeze",
+      "family": "homepage",
+      "status": "active",
+      "shippedAt": "2026-11-17",
+      "freezeUntil": "2026-12-14",
+      "hypothesis": "Holding welcome.html and / metadata frozen until 2026-12-14 isolates the late-November Google non-brand drop (core-update rollout volatility vs. #10918 snippet change) and keeps forward predictions P1-P3 testable.",
+      "controlFamily": "tools",
+      "primaryMetric": "gsc_nonbrand_clicks_per_day",
+      "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits."
+    }
+  ]
+}

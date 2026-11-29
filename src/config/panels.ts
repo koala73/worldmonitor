@@ -16,6 +16,12 @@ const _desktop = isDesktopRuntime();
 // map-layer-definitions.ts and tests/browser-bundle-secret-guard (allowlist).
 const IRAN_ATTACKS_ENABLED = typeof window !== 'undefined' && import.meta.env.VITE_ENABLE_IRAN_ATTACKS === 'true';
 
+// Live News and Live Webcams embed YouTube and third-party HLS streams. A
+// self-hosted build sets VITE_LIVE_MEDIA_PANELS_ENABLED=false to ship them off
+// by default (#11477); visitors can still turn them on in Settings.
+const LIVE_MEDIA_PANELS_ENABLED = typeof import.meta.env === 'undefined'
+  || import.meta.env.VITE_LIVE_MEDIA_PANELS_ENABLED !== 'false';
+
 // ============================================
 // FULL VARIANT (Geopolitical)
 // ============================================
@@ -23,8 +29,8 @@ const IRAN_ATTACKS_ENABLED = typeof window !== 'undefined' && import.meta.env.VI
 // Desired order: live-news, AI Insights, AI Strategic Posture, cii, strategic-risk, then rest
 const FULL_PANELS: Record<string, PanelConfig> = {
   map: { name: 'Global Map', enabled: true, priority: 1 },
-  'live-news': { name: 'Live News', enabled: true, priority: 1 },
-  'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+  'live-news': { name: 'Live News', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
+  'live-webcams': { name: 'Live Webcams', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   'windy-webcams': { name: 'Windy Live Webcam', enabled: false, priority: 2 },
   insights: { name: 'AI Insights', enabled: true, priority: 1 },
   'threat-timeline': { name: 'Threat Timeline', enabled: true, priority: 1 },
@@ -287,8 +293,8 @@ const FULL_MOBILE_MAP_LAYERS: MapLayers = {
 // ============================================
 const TECH_PANELS: Record<string, PanelConfig> = {
   map: { name: 'Global Tech Map', enabled: true, priority: 1 },
-  'live-news': { name: 'Tech Headlines', enabled: true, priority: 1 },
-  'live-webcams': { name: 'Live Webcams', enabled: true, priority: 2 },
+  'live-news': { name: 'Tech Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
+  'live-webcams': { name: 'Live Webcams', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 2 },
   'windy-webcams': { name: 'Windy Live Webcam', enabled: false, priority: 2 },
   insights: { name: 'AI Insights', enabled: true, priority: 1 },
   ai: { name: 'AI/ML News', enabled: true, priority: 1 },
@@ -462,8 +468,8 @@ const TECH_MOBILE_MAP_LAYERS: MapLayers = {
 // ============================================
 const FINANCE_PANELS: Record<string, PanelConfig> = {
   map: { name: 'Global Markets Map', enabled: true, priority: 1 },
-  'live-news': { name: 'Market Headlines', enabled: true, priority: 1 },
-  'live-webcams': { name: 'Live Webcams', enabled: true, priority: 2 },
+  'live-news': { name: 'Market Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
+  'live-webcams': { name: 'Live Webcams', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 2 },
   'windy-webcams': { name: 'Windy Live Webcam', enabled: false, priority: 2 },
   insights: { name: 'AI Market Insights', enabled: true, priority: 1 },
   markets: { name: 'Live Markets', enabled: true, priority: 1 },
@@ -817,7 +823,7 @@ const HAPPY_MOBILE_MAP_LAYERS: MapLayers = {
 // ============================================
 const COMMODITY_PANELS: Record<string, PanelConfig> = {
   map: { name: 'Commodity Map', enabled: true, priority: 1 },
-  'live-news': { name: 'Commodity Headlines', enabled: true, priority: 1 },
+  'live-news': { name: 'Commodity Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Commodity Insights', enabled: true, priority: 1 },
   'commodity-news': { name: 'Commodity News', enabled: true, priority: 1 },
   'liquidity-shifts': { name: 'Liquidity Shifts', enabled: true, priority: 1 },
@@ -1000,7 +1006,7 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'storage-facility-map': { name: 'Strategic Storage Atlas', enabled: true, priority: 1 },
   'fuel-shortages': { name: 'Global Fuel Shortage Registry', enabled: true, priority: 1 },
   'energy-disruptions': { name: 'Energy Disruptions Log', enabled: true, priority: 1 },
-  'live-news': { name: 'Energy Headlines', enabled: true, priority: 1 },
+  'live-news': { name: 'Energy Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Energy Insights', enabled: true, priority: 1 },
   // Energy complex — existing panels reused at launch
   'energy-complex': { name: 'Oil & Gas Complex', enabled: true, priority: 1 },
@@ -1282,25 +1288,37 @@ export function isPanelInVariantDefaults(key: string): boolean {
 export const FREE_MAX_PANELS = 40;
 export const FREE_MAX_SOURCES = 80;
 
-export function isFreePanelCapCounted(key: string): boolean {
-  return key !== 'map' && !key.startsWith('cw-');
+export function isFreePanelCapCounted(
+  key: string,
+  config?: Pick<PanelConfig, 'premium'>,
+  variant: string = SITE_VARIANT,
+): boolean {
+  if (key === 'map' || key.startsWith('cw-')) return false;
+  const effectiveConfig = Object.prototype.hasOwnProperty.call(ALL_PANELS, key)
+    ? getEffectivePanelConfig(key, variant)
+    : config;
+  return effectiveConfig?.premium !== 'locked';
 }
 
-export function countFreePanelCapUsage(panelSettings: Record<string, PanelConfig>): number {
+export function countFreePanelCapUsage(
+  panelSettings: Record<string, PanelConfig>,
+  variant: string = SITE_VARIANT,
+): number {
   return Object.entries(panelSettings).filter(([key, panel]) =>
-    panel.enabled && isFreePanelCapCounted(key)
+    panel.enabled && isFreePanelCapCounted(key, panel, variant)
   ).length;
 }
 
 export function restoreFreeMapPanelAccess(
   panelSettings: Record<string, PanelConfig>,
+  variant: string = SITE_VARIANT,
 ): Record<string, PanelConfig> {
   const next: Record<string, PanelConfig> = {};
   for (const [key, config] of Object.entries(panelSettings)) {
     next[key] = { ...config };
   }
 
-  if (next.map?.enabled === false && countFreePanelCapUsage(next) > FREE_MAX_PANELS) {
+  if (next.map?.enabled === false && countFreePanelCapUsage(next, variant) > FREE_MAX_PANELS) {
     next.map = { ...next.map, enabled: true };
   }
 
@@ -1333,7 +1351,10 @@ export function isPanelEntitled(key: string, config: PanelConfig, isPro = false)
  * Returns a NEW map; the input is never mutated. For free users: cw-*
  * custom-widget panels are a pro
  * feature and are always disabled. The map is free baseline infrastructure
- * and never consumes a capped panel slot. Among the remaining enabled panels
+ * and never consumes a capped panel slot. Locked Pro teaser panels
+ * (`premium: 'locked'`) are also excluded from the count cap and left
+ * untouched so Free users keep 40 usable panels plus locked teasers. Among
+ * the remaining enabled panels
  * the lowest-priority ones past FREE_MAX_PANELS are disabled (priority asc,
  * key tiebreak — identical ordering to App.enforceFreeTierLimits).
  *
@@ -1346,6 +1367,7 @@ export function isPanelEntitled(key: string, config: PanelConfig, isPro = false)
 export function enforceFreePanelLimit(
   panelSettings: Record<string, PanelConfig>,
   isPro: boolean,
+  variant: string = SITE_VARIANT,
 ): Record<string, PanelConfig> {
   if (isPro) return restoreProGatedPanels(panelSettings);
 
@@ -1364,7 +1386,7 @@ export function enforceFreePanelLimit(
   }
 
   const enabledKeys = Object.entries(next)
-    .filter(([k, v]) => v.enabled && isFreePanelCapCounted(k))
+    .filter(([k, v]) => v.enabled && isFreePanelCapCounted(k, v, variant))
     .sort(([ka, a], [kb, b]) => (a.priority ?? 99) - (b.priority ?? 99) || ka.localeCompare(kb))
     .map(([k]) => k);
 

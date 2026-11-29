@@ -35,6 +35,11 @@ export type ContentLandingPageFamily =
   | 'documentation'
   | 'developer_mcp'
   | 'use-cases'
+  | 'crises'
+  | 'tools'
+  | 'chokepoints'
+  | 'country_pages'
+  | 'compare'
   | 'unknown';
 
 export interface ContentAttribution {
@@ -58,7 +63,17 @@ export interface ContentAttributionInput {
 
 const UNKNOWN = 'unknown';
 const CONTENT_DESTINATIONS = ['dashboard', 'pro', 'api', 'mcp'] as const;
-const CONTENT_SOURCES = ['worldmonitor-blog', 'worldmonitor-use-cases'] as const;
+const CONTENT_SOURCES = [
+  'worldmonitor-blog',
+  'worldmonitor-use-cases',
+  'worldmonitor-crises',
+  'worldmonitor-tools',
+  'worldmonitor-chokepoints',
+  'worldmonitor-countries',
+  'worldmonitor-compare',
+  'worldmonitor-docs',
+  'worldmonitor-sources',
+] as const;
 const CONTENT_MEDIA = ['owned-content'] as const;
 const CONTENT_PLACEMENTS = [
   'article-cta-dashboard',
@@ -73,8 +88,10 @@ const CONTENT_PLACEMENTS = [
   'header-dashboard',
   'header-primary',
   'header-pro',
+  'hub-cta-dashboard',
   'product-link',
   'pro-dashboard-cta',
+  'tool-cta-dashboard',
   'use-case-cta-dashboard',
   'use-case-cta-pro',
   'use-case-cta-api',
@@ -87,6 +104,11 @@ const CONTENT_LANDING_PAGE_FAMILIES = [
   'documentation',
   'developer_mcp',
   'use-cases',
+  'crises',
+  'tools',
+  'chokepoints',
+  'country_pages',
+  'compare',
   'unknown',
 ] as const;
 const TOKEN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -119,7 +141,6 @@ function normalizeClosedValue<T extends string>(
   if (
     normalized.length === 0
     || normalized.length > CONTENT_ATTRIBUTION_MAX_VALUE_LENGTH
-    || !TOKEN_PATTERN.test(normalized)
   ) return UNKNOWN;
   return isMember(values, normalized) ? normalized : UNKNOWN;
 }

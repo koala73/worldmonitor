@@ -210,7 +210,8 @@ async function loadCountryDeepDivePanel(options = {}) {
     ['ports-stub', `export const PORTS = [];`],
     ['trade-routes-stub', `export function getChokepointRoutes() { return []; } export const TRADE_ROUTES = [];`],
     ['geo-stub', `export const STRATEGIC_WATERWAYS = [];`],
-    ['analytics-stub', `export function trackGateHit(feature) { globalThis.__wmCountryDeepDiveTestState.gateHits.push(feature); }`],
+    ['analytics-stub', `export function trackGateHit(feature) { globalThis.__wmCountryDeepDiveTestState.gateHits.push(feature); }
+      export function trackCountryHistoryAction() {} export function trackCountryHistoryUpsellClick() {}`],
     ['chokepoint-registry-stub', `export const CHOKEPOINT_REGISTRY = [];`],
     ['supplier-route-risk-stub', `
       export function computeAlternativeSuppliers(exporters) {
@@ -309,6 +310,15 @@ async function loadCountryDeepDivePanel(options = {}) {
           error.name = 'ApiError';
           error.statusCode = scorecardMode === 'denied' ? 401 : 403;
           error.body = '';
+          throw error;
+        }
+        // A 403 the gateway never produced: the hosting platform refused the
+        // request upstream of our code and answered with its own HTML page.
+        if (scorecardMode === 'platform-blocked') {
+          const error = new Error('Request failed with status 403');
+          error.name = 'ApiError';
+          error.statusCode = 403;
+          error.body = '<!DOCTYPE html><html lang="en"><head><title>Synthetic block page</title></head></html>';
           throw error;
         }
         if (scorecardMode === 'timeout') {

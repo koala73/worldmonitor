@@ -95,7 +95,7 @@ describe('Panel keyboard resize accessibility', () => {
   it('synchronizes any panel whose natural span comes from CSS, not only the video panels', () => {
     // The span is owned by a stylesheet rule keyed on the panel id, so the
     // panel id must not decide whether the separator value tracks it.
-    const panel = new Panel({ id: 'threat-timeline', title: 'Threat timeline' });
+    const panel = new Panel({ id: 'custom-css-panel', title: 'Custom CSS panel' });
     const element = panel.getElement();
     const handle = element.querySelector('.panel-resize-handle');
 

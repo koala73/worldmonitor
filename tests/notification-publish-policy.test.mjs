@@ -27,6 +27,14 @@ describe('market move severity', () => {
     assert.equal(policy.marketMoveSeverity({ assetClass: 'commodity', symbol: '^VIX', changePct: 32 }), 'high');
   });
 
+  // 2026-11-28: "^VXN: -13% decline" reached 14 realtime subscribers as critical.
+  it('never makes the Nasdaq-100 volatility index or the 10-year yield critical', () => {
+    assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: '^VXN', changePct: -13 }), 'high');
+    assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: '^TNX', changePct: 11 }), 'high');
+    assert.equal(policy.isGlobalMarketMove({ assetClass: 'equity', symbol: '^VXN' }), false);
+    assert.equal(policy.isGlobalMarketMove({ assetClass: 'equity', symbol: '^TNX' }), false);
+  });
+
   it('keeps a 10% commodity move and a 20% crypto move critical', () => {
     assert.equal(policy.marketMoveSeverity({ assetClass: 'commodity', symbol: 'CL=F', changePct: -11 }), 'critical');
     assert.equal(policy.marketMoveSeverity({ assetClass: 'crypto', symbol: 'BTC', changePct: -21 }), 'critical');
@@ -73,7 +81,7 @@ describe('market move severity', () => {
     const indexes = stocks.symbols.filter((s) => /\b(?:composite|index|ftse|nikkei|hang seng|dax|cac|s&p|nasdaq|dow|kospi|sensex|nifty|tasi|ibex|aex|smi|stoxx)\b/i.test(s.name));
     assert.ok(indexes.some((s) => s.symbol === '000001.SS'));
     for (const { symbol, name } of indexes) {
-      if (symbol === '^VIX') continue;
+      if (policy.isVolatilitySymbol(symbol)) continue;
       assert.equal(policy.isEquityIndexSymbol(symbol), true, `${symbol} (${name})`);
     }
     assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: 'FTSEMIB.MI', changePct: -11 }), 'critical');

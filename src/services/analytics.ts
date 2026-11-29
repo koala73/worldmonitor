@@ -33,7 +33,8 @@ import {
   getContentAttributionForAnalytics,
   withContentAttribution,
 } from '../../shared/content-attribution';
-import { MISSION_PRESET_IDS } from '../../shared/mission-domain';
+import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
+import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
 import {
   isCheckoutSurface,
@@ -354,6 +355,16 @@ const EVENTS = {
   // copy, or a retry that recovered). Carries outcome, failure kind and
   // variant only. A failure that left empty panels goes to Sentry instead.
   'news-digest-degraded': true,
+  // Demand readout for server-side playback (#11410). Once per page load per
+  // action: the metric is the share of sessions that ever take it. Playback
+  // `action` is open | step | live (open carries a banded local snapshot
+  // count); country history `action` is window-change (days) | date-select.
+  // The history upsell click is its own event carrying `allowedDays`, so it
+  // can ride the durable pending-conversion replay across the /pro
+  // navigation. Never a country code or a date.
+  'playback-action': true,
+  'country-history-action': true,
+  'country-history-upsell-click': true,
 } as const;
 
 export type UmamiEvent = keyof typeof EVENTS;
@@ -435,6 +446,7 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
     outcome.eventName === 'checkout-start'
     || outcome.eventName === 'checkout-failed'
     || outcome.eventName === 'pro-banner-click'
+    || outcome.eventName === 'country-history-upsell-click'
   ) {
     forgetPendingConversion(outcome.eventName);
   }
@@ -749,7 +761,16 @@ export function trackContentHandoff(): void {
   track('content-handoff', getContentAttributionAnalyticsFields(attribution));
 }
 
+/**
+ * Self-hosted builds set VITE_ANALYTICS_ENABLED=false to keep the Umami
+ * script off the page (#11477). Read per call so tests can stub the env.
+ */
+function isAnalyticsBuildEnabled(): boolean {
+  return typeof import.meta.env === 'undefined' || import.meta.env.VITE_ANALYTICS_ENABLED !== 'false';
+}
+
 export function initAnalytics(): void {
+  if (!isAnalyticsBuildEnabled()) return;
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;
   umamiLoadScheduled = true;
   scheduleAfterFirstPaint(loadUmamiScript, 3000);
@@ -1051,6 +1072,7 @@ export function resetAnalyticsForTesting(): void {
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
   layoutCustomizationsSent.clear();
+  historyDemandSent.clear();
   landingUtm = [];
   landingUtmPageviewConsumed = false;
 }
@@ -1107,7 +1129,7 @@ const CONVERSION_PENDING_KEY = 'wm-conversion-pending';
 const CONVERSION_PENDING_LIMIT = 5;
 
 type PendingConversion = {
-  event: 'checkout-start' | 'checkout-failed' | 'pro-banner-click';
+  event: 'checkout-start' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
   data: Record<string, unknown>;
 };
 
@@ -1125,7 +1147,8 @@ function readPendingConversions(): PendingConversion[] {
     return items.filter((item): item is PendingConversion => {
       if (!item || typeof item !== 'object') return false;
       const { event, data } = item as { event?: unknown; data?: unknown };
-      return (event === 'checkout-start' || event === 'checkout-failed' || event === 'pro-banner-click')
+      return (event === 'checkout-start' || event === 'checkout-failed' || event === 'pro-banner-click'
+        || event === 'country-history-upsell-click')
         && Boolean(data) && typeof data === 'object';
     }).slice(0, CONVERSION_PENDING_LIMIT);
   } catch {
@@ -1175,7 +1198,10 @@ function sanitizePendingConversionData(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
   if (event === 'pro-banner-click') {
-    return { state: data.state === 'lapsed' ? 'lapsed' : 'upgrade' };
+    return { state: data.state === 'lapsed' || data.state === 'promo' ? data.state : 'upgrade' };
+  }
+  if (event === 'country-history-upsell-click') {
+    return { allowedDays: data.allowedDays === 90 ? 90 : 7 };
   }
   if (event === 'checkout-failed') {
     const status = data.status;
@@ -1480,7 +1506,7 @@ const CHECKOUT_FAILED_STATUSES = new Set(['failed', 'declined', 'cancelled', 'ca
  * before the deferred tracker loads, so a durable copy replays on the next
  * dashboard boot until the collector confirms the write.
  */
-export function trackProBannerClick(state: 'upgrade' | 'lapsed'): void {
+export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void {
   const data = { state };
   rememberPendingConversion('pro-banner-click', data);
   track('pro-banner-click', data);
@@ -1564,28 +1590,11 @@ export function trackEvent(_name: string, _props?: Record<string, unknown>): voi
 // Mission conversion funnel (ONBOARDING_STRATEGY.md, plan 2026-08-30-001)
 // ---------------------------------------------------------------------------
 
-/**
- * Keep 768 in sync with MOBILE_BREAKPOINT_PX in src/utils/index.ts (and the
- * matching media query noted in src/styles/main.css). Duplicated literally
- * rather than imported so the analytics module graph stays free of the utils
- * barrel, which is not safely importable under node for tests.
- */
-const MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = 768;
-
 function analyticsDeviceClass(): 'mobile' | 'desktop' {
   if (typeof window === 'undefined') return 'desktop';
-  return window.innerWidth <= MISSION_FUNNEL_MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  return window.innerWidth <= MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
 }
 
-/**
- * Mission-id vocabulary and storage key, duplicated literally from
- * src/services/mission-presets.ts and pinned against it by
- * tests/mission-funnel-events.test.mts. Importing mission-presets here would
- * drag config/panels' side-effectful chain (runtime-config registers window
- * listeners at import) into the analytics module graph — the same reason
- * KNOWN_PRODUCT_IDS is a separate generated module (#5165).
- */
-const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
 const KNOWN_MISSION_IDS = new Set<string>(MISSION_PRESET_IDS);
 
 /** Unknown mission ids collapse to 'unknown' — closed vocabulary, like productId. */
@@ -1919,6 +1928,59 @@ export function trackLayoutCustomized(kind: LayoutCustomizationKind): void {
   if (layoutCustomizationsSent.has(kind)) return;
   layoutCustomizationsSent.add(kind);
   track('layout-customize', { kind });
+}
+
+export type PlaybackAction = 'open' | 'step' | 'live';
+export type CountryHistoryAction = 'window-change' | 'date-select';
+
+// Once per page load per action (#11410). A slider drag fires `input` per
+// pixel; only the first one says anything about demand.
+const historyDemandSent = new Set<string>();
+
+function playbackSnapshotBand(count: number | null): string {
+  // null: the browser blocked site storage, so the count is unknown.
+  if (count === null) return 'blocked';
+  // The dashboard saves one snapshot per 15 minutes it is open: 96 is a day of
+  // open time, 672 the full 7-day retention.
+  if (count <= 0) return '0';
+  if (count < 96) return '1-95';
+  if (count < 672) return '96-671';
+  return '672+';
+}
+
+/** `snapshots` is the local snapshot count on open, or null when storage is blocked. */
+export function trackPlaybackAction(action: PlaybackAction, snapshots: number | null = 0): void {
+  // A blocked open is kept apart so a later open with storage allowed (the
+  // control rechecks on every open) still reports its real count.
+  const key = action === 'open' && snapshots === null ? 'playback:open:blocked' : `playback:${action}`;
+  if (historyDemandSent.has(key)) return;
+  historyDemandSent.add(key);
+  track('playback-action', action === 'open'
+    ? { action, snapshots: playbackSnapshotBand(snapshots) }
+    : { action });
+}
+
+export function trackCountryHistoryAction(
+  action: CountryHistoryAction,
+  data?: { days?: number },
+): void {
+  const key = `country-history:${action}`;
+  if (historyDemandSent.has(key)) return;
+  historyDemandSent.add(key);
+  track('country-history-action', { action, ...data });
+}
+
+/**
+ * The upsell link navigates to /pro in the same tab, often before the deferred
+ * tracker loads, so the click is kept durable and replayed on the next
+ * dashboard boot, like pro-banner-click.
+ */
+export function trackCountryHistoryUpsellClick(allowedDays: number): void {
+  if (historyDemandSent.has('country-history:upsell-click')) return;
+  historyDemandSent.add('country-history:upsell-click');
+  const data = { allowedDays };
+  rememberPendingConversion('country-history-upsell-click', data);
+  track('country-history-upsell-click', data);
 }
 
 // ---------------------------------------------------------------------------

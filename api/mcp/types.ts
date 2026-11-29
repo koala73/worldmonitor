@@ -565,6 +565,9 @@ export interface McpHandlerDeps {
   // `start_upgrade` checkout relay (#9144). Optional so existing fixtures keep
   // compiling; dispatch falls back to the production Convex relay.
   createCheckout?: import('./checkout').McpCreateCheckout;
+  // `start_upgrade` API Starter switch quote. Optional for the same reason;
+  // dispatch falls back to the production Convex relay.
+  previewApiStarterSwitch?: import('./checkout').McpPreviewApiStarterSwitch;
 }
 
 export interface AuthResolution {
@@ -610,6 +613,12 @@ export interface McpPreCheckPassed {
    * site only (#6716). Must never be set by relaxing `checkProMcpAccess`.
    */
   freeAccountAllowance?: true;
+  /**
+   * Set beside `freeAccountAllowance` when the owner's subscription is paused
+   * after a failed renewal (#11213). Denials then point at the billing portal,
+   * never at start_upgrade: checkout is blocked while the hold lasts.
+   */
+  paymentFailed?: true;
   /**
    * The entitlement's plan key, from the same read. Lets a denial recommend
    * the plan one step up (#9144). Omitted when the row carries none.

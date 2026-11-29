@@ -52,6 +52,7 @@ fi
 WM_PUSH_STDIN=$(cat || true)
 printf '%s\n' "$WM_PUSH_STDIN" | bash scripts/prepush-identity-gate.sh || exit 1
 printf '%s\n' "$WM_PUSH_STDIN" | bash scripts/prepush-unrelated-history-gate.sh || exit 1
+printf '%s\n' "$WM_PUSH_STDIN" | node scripts/check-sentry-resolve-markers.mjs --push-stdin || exit 1
 for _git_env in $(git rev-parse --local-env-vars 2>/dev/null); do
   unset "$_git_env" 2>/dev/null || true
 done
@@ -533,6 +534,7 @@ PROTO_INPUTS=(
   shared/source-provenance-declarations.ts
   shared/source-provenance.ts
   shared/telegram-channel-trust.ts
+  shared/telegram-source-tiers.json
   shared/x-account-source-tiers.json
   shared/x-account-trust.ts
   src/shared/premium-paths.ts

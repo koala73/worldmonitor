@@ -1,4 +1,4 @@
-import { countryBriefDirectViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
+import { countryBriefDirectViewSchema, countryPickerViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
 import { buildAttributionRider, mergeAttributionRider } from '../../shared/attribution-rider';
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.
@@ -540,6 +540,9 @@ export async function dispatchToolsCall(
   // The pre-check read `travelRiskAssessment: true` off the caller's
   // entitlement (#10451). Omitted → tools that require it are refused.
   travelRiskAssessment?: boolean,
+  // The free-allowance owner is paused after a failed renewal (#11213).
+  // Denials then name the billing portal and carry no checkout hint.
+  paymentFailed?: boolean,
 ): Promise<Response> {
   const id = body.id ?? null;
   // Every argument-validation failure goes through here. Protocol errors (a
@@ -552,10 +555,14 @@ export async function dispatchToolsCall(
     : rpcError(id, -32602, message, corsHeaders, data);
   // Only a user-bound caller can call start_upgrade, so only they get a
   // checkout hint. The free allowance is upgraded as free even when a lapsed
-  // paid row still carries its old plan key.
-  const upgradeFrom = context.kind === 'pro' || context.kind === 'user_key'
-    ? (freeAccountAllowance ? 'free' : planKey)
-    : undefined;
+  // paid row still carries its old plan key. A paused owner gets none:
+  // checkout is blocked until the card is fixed.
+  const pausedAfterPaymentFailure = freeAccountAllowance === true && paymentFailed === true;
+  const upgradeFrom = pausedAfterPaymentFailure
+    ? undefined
+    : context.kind === 'pro' || context.kind === 'user_key'
+      ? (freeAccountAllowance ? 'free' : planKey)
+      : undefined;
   const p = body.params as { name?: string; arguments?: Record<string, unknown> } | null;
   const dedicatedPanel = !freeAccountAllowance && budget?.allowance !== 'api'
     && (context.kind === 'pro' || context.kind === 'user_key');
@@ -653,7 +660,10 @@ export async function dispatchToolsCall(
         { plans: MCP_CHECKOUT_PLANS },
       );
     }
-    const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx);
+    const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
+      previewSwitch: deps.previewApiStarterSwitch,
+      callerPlanKey: planKey,
+    });
     if (upgrade instanceof Response) return upgrade;
     startUpgradeResult = upgrade;
   }
@@ -691,10 +701,11 @@ export async function dispatchToolsCall(
       const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
       if (limited) return limited;
     }
+    if (pausedAfterPaymentFailure) return mcpDenialResponse({ reason: 'payment-failed' }, -32002, 403, id, corsHeaders);
     return mcpDenialResponse({ reason: 'upgrade-required', planFeature: tool._planFeature, upgradeFrom }, -32002, 403, id, corsHeaders);
   }
   if (freeAccountAllowance && toolAccess(tool) === 'subscription') {
-    return mcpDenialResponse({ reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
+    return mcpDenialResponse(pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
   }
 
   // Panel allocation can also spend quota, so reject caller-input errors
@@ -739,6 +750,9 @@ export async function dispatchToolsCall(
   const spokenLanguage = spokenLanguageOf(p.arguments?.spoken_language);
   const callArguments = Object.fromEntries(Object.entries(p.arguments ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
   let sourceArguments = callArguments;
+  // An open with no country shows the view's country picker: nothing is admitted or charged.
+  const countryPickerOpen = tool.name === 'open_country_brief' && suppliedPanel === undefined
+    && countryPickerViewSchema.safeParse(Object.fromEntries(Object.entries(callArguments).filter(([key]) => key !== 'jmespath'))).success;
   // Callers without a dedicated panel allowance (API allowances, operator keys)
   // cannot hold a forecast panel_request; they read original evidence at the
   // tool's own weight instead. Free accounts and keyless callers never reach here.
@@ -903,7 +917,7 @@ export async function dispatchToolsCall(
       panelUsage = panelRequest.usage;
       const readArgs = forecastPanelReadSchema.parse(Object.fromEntries(Object.entries(admissionArgs).filter(([key]) => key !== 'refresh' && key !== 'request_id')));
       panelRead = await authorizePanelRead(context, deps.redisPipeline, tool.name, readArgs, panelRequest.token);
-    } else if (dedicatedPanel && tool.name === 'open_country_brief') {
+    } else if (dedicatedPanel && tool.name === 'open_country_brief' && !countryPickerOpen) {
       panelRequest = await admitCountryPanel(context, budget, deps.redisPipeline, Object.fromEntries(Object.entries(callArguments).filter(([key]) => key !== 'jmespath')));
     } else if (dedicatedPanel && tool.name === 'open_news_dashboard') {
       if (suppliedPanel !== undefined) throw new PanelRequestError('Open or refresh the dashboard without a reader token.', 'invalid');
@@ -957,6 +971,7 @@ export async function dispatchToolsCall(
     && !isMetadataTool
     && !panelRequest
     && !panelRead
+    && !countryPickerOpen
   ) {
     if (freeAccountAllowance) {
       const reservation = await reserveFreeAccountAllowance(
@@ -970,7 +985,10 @@ export async function dispatchToolsCall(
           // It must never be -32001/401: docs/mcp-error-catalog.mdx documents that
           // pair as "re-authenticate via OAuth", so an RFC-9728 client would loop
           // (OAuth succeeds, retry, 401 again) on a condition re-auth cannot fix.
-          return mcpDenialResponse({ reason: 'allowance-exhausted', upgradeFrom }, -32029, 429, id, corsHeaders, {
+          const exhausted = pausedAfterPaymentFailure
+            ? { reason: 'allowance-exhausted' as const, paymentFailed: true as const }
+            : { reason: 'allowance-exhausted' as const, upgradeFrom };
+          return mcpDenialResponse(exhausted, -32029, 429, id, corsHeaders, {
             retryAfter: String(secondsUntilUtcMidnight()),
           });
         }
@@ -1049,7 +1067,7 @@ export async function dispatchToolsCall(
         panelUsage = { used: reservation.newCount, limit, remaining: limit === null ? null : Math.max(0, limit - reservation.newCount), resetsAt: reset.toISOString(), unit: 'requests' };
       }
     }
-  } else if (context.kind === 'env_key' && tool._freeTier !== true && !isMetadataTool) {
+  } else if (context.kind === 'env_key' && tool._freeTier !== true && !isMetadataTool && !countryPickerOpen) {
     // Operator keys carry no account and used to skip the daily counter
     // entirely, so one leaked key had no ceiling. They now reserve on their own
     // per-key dedicated counter (one unit per call, as on Pro's) against a
