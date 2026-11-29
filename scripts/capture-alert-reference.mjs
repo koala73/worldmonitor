@@ -229,7 +229,7 @@ export async function captureTick({ dryRun = false } = {}) {
     const record = mergeObservation(prev, obs);
     return { day, record, changed: recordChanged(prev, record) };
   });
-  const late = await lateRecords(redis, latePending({ pending, observedIds: new Set(observed.map((obs) => obs.id)), now }), { poolRows, servedRows });
+  const late = await lateRecords(redis, latePending({ pending, observedIds: new Set(observed.map((obs) => obs.id)) }), { poolRows, servedRows });
   const changed = [...records, ...late].filter((r) => r.changed);
   const resolved = late.filter(({ record }) => record.label || record.skipped).map(({ record }) => record.id);
   const { set: pendingSet, del: pendingDel } = pendingChanges({ records, resolved, pending, now });

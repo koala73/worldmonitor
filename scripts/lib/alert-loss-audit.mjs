@@ -332,9 +332,13 @@ export function pendingChanges({ records, resolved = [], pending, now }) {
   return { set, del: [...del] };
 }
 
-/** Pending entries this tick did not observe and that may still move on. */
-export const latePending = ({ pending, observedIds, now }) => [...pending]
-  .filter(([id, entry]) => !observedIds.has(id) && now <= pendingDeadline(entry))
+/**
+ * Pending entries this tick did not observe. An entry past its deadline is
+ * still read once, on the tick that removes it, so a verdict written between
+ * the last tick and the deadline is not lost.
+ */
+export const latePending = ({ pending, observedIds }) => [...pending]
+  .filter(([id]) => !observedIds.has(id))
   .map(([id, entry]) => ({ id, ...entry }));
 
 /**
@@ -404,7 +408,9 @@ export function dayCoverage(ticks, from, to, settleTo = to) {
     : 0;
   const bucketTicks = Array.from({ length: COUNTRY_BUCKETS }, (_, b) => inDay.filter((t) => t.countryBucket === b));
   const largestCountryGapMs = Math.max(...bucketTicks.map((ticksOfBucket) => largestGap(ticksOfBucket.map((t) => t.ts), from, to)));
-  const holes = inDay.filter((t) => (t.feeds > 0 && t.storedMissing === t.feeds) || t.poolItems === null || t.servedItems === null).length;
+  // Holes count through the settle window too: late evidence comes from those ticks.
+  const holes = ticks.filter((t) => t.ts >= from && t.ts < Math.max(to, settleTo)
+    && ((t.feeds > 0 && t.storedMissing === t.feeds) || t.poolItems === null || t.servedItems === null)).length;
   const fetchFailures = countNames(inDay, 'fetchFailed');
   const emptyFetches = countNames(inDay, 'fetchEmpty');
   const truncatedFetches = countNames(inDay, 'fetchTruncated');

@@ -332,6 +332,8 @@ describe('daily loss audit', () => {
     assert.ok(formatLossAudit(stopped).includes('Largest gap in the settle window after the day (late labels): 360 min'));
     const settleTicks = Array.from({ length: 36 }, (_, i) => ({ ts: DAY_END + 5 * 60_000 + i * 10 * 60_000, feeds: 152, storedMissing: 0, fetchFailed: [] }));
     assert.equal(run([...fullDayTicks(), ...settleTicks]).coverage.complete, true);
+    const holed = run([...fullDayTicks(), ...settleTicks.map((t, i) => (i === 3 ? { ...t, poolItems: null } : t))]);
+    assert.deepEqual([holed.coverage.holes, holed.coverage.complete], [1, false]);
   });
 
   it('counts a feed as unread when its usable reads are further apart than the tick gap, even with few misses', () => {
@@ -415,7 +417,8 @@ describe('late labels', () => {
     assert.deepEqual(set.map(([id]) => id), ['new-pooled', 'new-served', 'kept']);
     assert.deepEqual(set[0][1], { day: '2026-11-29', title: 'title new-pooled', link: 'https://x/new-pooled', firstSeenAt: at('10:00') });
     assert.deepEqual(del.sort(), ['gone-expired', 'labelled-now', 'late-label']);
-    assert.deepEqual(latePending({ pending, observedIds: new Set(['labelled-now']), now }).map((e) => e.id), ['gone-waiting', 'late-label']);
+    // An expired entry is read once more, on the tick that removes it.
+    assert.deepEqual(latePending({ pending, observedIds: new Set(['labelled-now']) }).map((e) => e.id), ['gone-waiting', 'gone-expired', 'late-label']);
   });
 
   it('moves a record that left its feed on by the pool, the served digest or a label found later', () => {
