@@ -57,7 +57,7 @@ async function isOptedOut(ctx: QueryCtx | MutationCtx, userId: string): Promise<
 }
 
 export async function optOutOfEngagementTracking(ctx: MutationCtx, userId: string): Promise<boolean> {
-  if (await isOptedOut(ctx, userId)) return false;
+  if (await isOptedOut(ctx, userId) || await isAccountDeleting(ctx, userId)) return false;
   await ctx.db.insert("emailEngagementOptOuts", { userId, optedOutAt: Date.now() });
   return true;
 }

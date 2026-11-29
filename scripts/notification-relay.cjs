@@ -1094,7 +1094,7 @@ function alertFieldsForEvent(event, impact, channel) {
  * `text` stays as the plain-text part. The footer of the HTML always gets a
  * visible unsubscribe link, or a Settings link when there is no one-click URL.
  */
-const CLICK_NOTICE_TEXT = 'We record the links you click in this email.';
+const CLICK_NOTICE_TEXT = 'We record when you open this email and which links you click.';
 const CLICK_OPT_OUT_LABEL = 'Turn this off';
 
 async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html, tracking = null) {

@@ -1106,7 +1106,7 @@ const UNSUBSCRIBE_LIST_COPY = {
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
-  tracking: { ask: "Stop recording your clicks?", button: "Stop recording", doneTitle: "Click recording is off", done: "We no longer record which links you click in World Monitor brief and alert emails. You still get the emails." },
+  tracking: { ask: "Stop recording opens and clicks?", button: "Stop recording", doneTitle: "Recording is off", done: "We no longer record when you open World Monitor brief and alert emails or which links you click in them. You still get the emails." },
 } as const;
 
 function unsubscribePage(status: number, title: string, bodyHtml: string): Response {

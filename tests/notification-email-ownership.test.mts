@@ -114,11 +114,13 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     let channelReads = 0;
     let sends = 0;
     const unsubscribeUrl = `https://convex.test/email/unsubscribe?t=${'x'.repeat(4000)}`;
+    const trackingUrl = `https://convex.test/email/unsubscribe?t=${'y'.repeat(4000)}`;
+    const notice = trackingNoticeFor({ unsubscribeUrls: { tracking: trackingUrl } }, briefT('en', 'digest.clickNotice'), briefT('en', 'digest.clickOptOut'));
     const stories = Array.from({ length: 120 }, (_, i) => ({
       severity: 'critical', phase: 'developing', title: `Synthetic alert ${i}`, description: 'Synthetic details. '.repeat(15),
       link: `https://example.com/${i}`, sources: ['Synthetic wire'],
     }));
-    const fillFooter = (html: string) => injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from the daily brief');
+    const fillFooter = (html: string) => injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from the daily brief', notice);
     const unreserved = renderDigestEmailHtml({ stories, nowMs: Date.now() });
     assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
     const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
@@ -132,7 +134,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['email'] }]);
         assert.ok(url.endsWith('/relay/channels'));
         channelReads++;
-        return Response.json([{ channelType: 'email', email: 'owner@example.com', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
+        return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl, tracking: trackingUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
       },
       parseDigestOnlyUser: () => ({ kind: 'unset' }),
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
@@ -158,6 +160,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         const deliveredHtml = message.html;
         assert.ok(Buffer.byteLength(deliveredHtml) <= DIGEST_EMAIL_MAX_HTML_BYTES);
         assert.ok(deliveredHtml.includes(`href="${unsubscribeUrl}"`));
+        assert.ok(deliveredHtml.includes(`href="${trackingUrl}"`), 'the click-recording opt-out fits inside the cap');
         assert.ok(!deliveredHtml.includes('<!--wm-unsubscribe-slot-->'));
         sends++;
         return { ok: true };

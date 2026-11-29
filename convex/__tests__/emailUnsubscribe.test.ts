@@ -174,7 +174,7 @@ describe("/email/unsubscribe", () => {
     await seedRules(t);
     const url = (await buildUnsubscribeUrl(USER, "tracking"))!;
     const page = await (await t.fetch(pathOf(url), { method: "GET" })).text();
-    expect(page).toContain("Stop recording your clicks?");
+    expect(page).toContain("Stop recording opens and clicks?");
     expect(page).toContain(">Stop recording</button>");
     expect(page).not.toContain("Unsubscribe from");
     expect(await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).toEqual([]);
@@ -182,7 +182,7 @@ describe("/email/unsubscribe", () => {
     const res = await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" });
     expect(res.status).toBe(200);
     const done = await res.text();
-    expect(done).toContain("Click recording is off");
+    expect(done).toContain("Recording is off");
     expect(done).not.toContain("You are unsubscribed");
     expect((await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).map((r) => r.userId)).toEqual([USER]);
     expect((await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
@@ -192,6 +192,24 @@ describe("/email/unsubscribe", () => {
       tech: ["email", "slack"],
       finance: ["email"],
     });
+  });
+
+  test("tracking: an old link used after account deletion stores nothing", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: USER,
+        userIdHash: "a".repeat(64),
+        source: "self",
+        status: "complete",
+        step: "complete",
+        startedAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const url = (await buildUnsubscribeUrl(USER, "tracking"))!;
+    expect((await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
+    expect(await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).toEqual([]);
   });
 
   test("marketing unsubscribe never downgrades a bounce", async () => {
