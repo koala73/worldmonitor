@@ -86,19 +86,27 @@ jobs:
           touch audit.txt
           tr '`' "'" < audit.txt > clean.txt
           # The Coverage and per-feed cap sections close the report and judge
-          # the counts above, so a cut drops story lines, never them.
-          awk '/^Coverage: /{t=1} !t' clean.txt > body.txt
-          awk '/^Coverage: /{t=1} t' clean.txt | head -c 12000 > tail.txt
+          # the counts above, so the story lines are cut first. A headline can
+          # carry its own "Coverage:" line, so the split is at the last one;
+          # the lines after the real one name catalog feeds, never headlines.
+          split=$(grep -n '^Coverage: ' clean.txt | tail -n 1 | cut -d: -f1)
+          if [ -n "$split" ]; then
+            head -n "$((split - 1))" clean.txt > body.txt
+            tail -n "+$split" clean.txt > tail.txt
+          else
+            cp clean.txt body.txt
+            : > tail.txt
+          fi
+          cut_notice() { printf '\n[... %s cut; the full report is the run artifact ...]\n\n' "$1"; }
           {
             echo "Daily pre-classifier audit for **$DAY** ($OUTCOME, [run]($RUN_URL))"
             echo
             echo '```text'
             [ -s clean.txt ] || echo 'no output'
             head -c 45000 body.txt
-            if [ "$(wc -c < body.txt)" -gt 45000 ]; then
-              printf '\n[... story lines cut; the full report is the run artifact ...]\n\n'
-            fi
-            cat tail.txt
+            [ "$(wc -c < body.txt)" -le 45000 ] || cut_notice 'story lines'
+            head -c 12000 tail.txt
+            [ "$(wc -c < tail.txt)" -le 12000 ] || cut_notice 'coverage and per-feed cap lines'
             echo '```'
           } > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
