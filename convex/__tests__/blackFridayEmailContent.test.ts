@@ -238,7 +238,19 @@ describe.each(CASES)("%s in %s", (version, locale) => {
   test("lists what shipped where it should, as a letter signed by Elie for buyers", () => {
     const copy = BLACK_FRIDAY_COPY[locale];
     const html = visibleText(email.html).replace(/\s+/g, " ");
-    const listed = BLACK_FRIDAY_FEATURES_BY_VERSION[version];
+    // Written out, not read from the module, so dropping or reordering an item fails here.
+    const EXPECTED: Record<BlackFridayVersion, number[]> = {
+      "new-buyer": [0, 1, 2, 3, 4, 5],
+      lapsed: [0, 1, 2, 3, 4, 5],
+      "monthly-switch": [],
+      "last-day": [0, 2, 3],
+      "last-day-switch": [],
+    };
+    const listed = EXPECTED[version];
+    expect(BLACK_FRIDAY_FEATURES_BY_VERSION[version]).toEqual(listed);
+    // The rendered order follows the list.
+    const positions = listed.map((index) => email.text.indexOf(copy.features[index]!.title));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
     for (const [index, feature] of copy.features.entries()) {
       const expected = listed.includes(index);
       for (const part of [feature.title, feature.body]) {

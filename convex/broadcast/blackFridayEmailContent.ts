@@ -241,11 +241,11 @@ const EN: BlackFridayLocaleCopy = {
     },
     {
       title: "Satellite passes for any place.",
-      body: "Right-click the map to see which imaging satellites pass overhead and when, with before/after images and a time-lapse back to 2015.",
+      body: "Right-click the map to see which imaging satellites pass overhead and when, with recent images and a before/after compare.",
     },
     {
       title: "Alerts that find you.",
-      body: "Chokepoint disruptions, nationwide flight collapses and falling reservoirs, sent to Telegram, Slack, Discord, Teams, email or push. Each alert says how many independent outlets carry the story.",
+      body: "Chokepoint disruptions, nationwide flight collapses and falling reservoirs, sent to Telegram, Slack, Discord, Teams, email or push. News alerts say how many independent outlets carry the story.",
     },
     {
       title: "A deeper Country Brief.",
@@ -344,11 +344,11 @@ const ZH: BlackFridayLocaleCopy = {
     },
     {
       title: "任意地点的卫星过境信息。",
-      body: "在地图上右键单击，即可查看哪些成像卫星会从上空经过、何时经过，并附有前后对比图像和可追溯至 2015 年的延时影像。",
+      body: "在地图上右键单击，即可查看哪些成像卫星会从上空经过、何时经过，并可查看近期图像和前后对比。",
     },
     {
       title: "主动找到您的告警。",
-      body: "咽喉要道中断、全国性航班骤减和水库水位下降，可发送至 Telegram、Slack、Discord、Teams、电子邮件或推送通知。每条告警都会注明有多少家独立媒体报道了该事件。",
+      body: "咽喉要道中断、全国性航班骤减和水库水位下降，可发送至 Telegram、Slack、Discord、Teams、电子邮件或推送通知。新闻告警会注明有多少家独立媒体报道了该事件。",
     },
     {
       title: "更深入的国家简报。",
@@ -442,11 +442,11 @@ const FR: BlackFridayLocaleCopy = {
     },
     {
       title: "Les passages de satellites pour n'importe quel lieu.",
-      body: "Faites un clic droit sur la carte pour voir quels satellites d'imagerie passent au-dessus et quand, avec des images avant/après et un accéléré remontant à 2015.",
+      body: "Faites un clic droit sur la carte pour voir quels satellites d'imagerie passent au-dessus et quand, avec des images récentes et une comparaison avant/après.",
     },
     {
       title: "Des alertes qui viennent à vous.",
-      body: "Perturbations des détroits stratégiques, effondrement du trafic aérien d'un pays et baisse des réservoirs, envoyés sur Telegram, Slack, Discord, Teams, par e-mail ou en notification push. Chaque alerte indique combien de médias indépendants couvrent l'information.",
+      body: "Perturbations des détroits stratégiques, effondrement du trafic aérien d'un pays et baisse des réservoirs, envoyés sur Telegram, Slack, Discord, Teams, par e-mail ou en notification push. Les alertes d'actualité indiquent combien de médias indépendants couvrent l'information.",
     },
     {
       title: "Une fiche pays plus complète.",
@@ -547,11 +547,11 @@ const TR: BlackFridayLocaleCopy = {
     },
     {
       title: "Her yer için uydu geçişleri.",
-      body: "Haritada sağ tıklayarak hangi görüntüleme uydularının ne zaman üzerinden geçeceğini görün; önce/sonra görüntüleri ve 2015'e uzanan hızlandırılmış bir çekimle.",
+      body: "Haritada sağ tıklayarak hangi görüntüleme uydularının ne zaman üzerinden geçeceğini görün; son görüntüler ve önce/sonra karşılaştırmasıyla.",
     },
     {
       title: "Size ulaşan uyarılar.",
-      body: "Kritik geçitlerdeki aksamalar, ülke çapında uçuş çöküşleri ve düşen baraj seviyeleri; Telegram, Slack, Discord, Teams, e-posta veya anlık bildirimle. Her uyarı, haberi kaç bağımsız yayın kuruluşunun verdiğini belirtir.",
+      body: "Kritik geçitlerdeki aksamalar, ülke çapında uçuş çöküşleri ve düşen baraj seviyeleri; Telegram, Slack, Discord, Teams, e-posta veya anlık bildirimle. Haber uyarıları, haberi kaç bağımsız yayın kuruluşunun verdiğini belirtir.",
     },
     {
       title: "Daha kapsamlı Ülke Özeti.",
@@ -653,11 +653,11 @@ const ES: BlackFridayLocaleCopy = {
     },
     {
       title: "Pasos de satélites sobre cualquier lugar.",
-      body: "Haz clic derecho en el mapa para ver qué satélites de imágenes pasan por encima y cuándo, con imágenes de antes y después y un timelapse desde 2015.",
+      body: "Haz clic derecho en el mapa para ver qué satélites de imágenes pasan por encima y cuándo, con imágenes recientes y una comparación de antes y después.",
     },
     {
       title: "Alertas que te encuentran.",
-      body: "Interrupciones en pasos estratégicos, desplomes del tráfico aéreo de todo un país y embalses en descenso, enviadas a Telegram, Slack, Discord, Teams, correo o notificación push. Cada alerta indica cuántos medios independientes cubren la noticia.",
+      body: "Interrupciones en pasos estratégicos, desplomes del tráfico aéreo de todo un país y embalses en descenso, enviadas a Telegram, Slack, Discord, Teams, correo o notificación push. Las alertas de noticias indican cuántos medios independientes cubren la noticia.",
     },
     {
       title: "Un informe de país más completo.",
@@ -758,11 +758,11 @@ const DE: BlackFridayLocaleCopy = {
     },
     {
       title: "Satellitenüberflüge für jeden Ort.",
-      body: "Ein Rechtsklick auf die Karte zeigt, welche Erdbeobachtungssatelliten wann darüber hinwegziehen, mit Vorher-nachher-Bildern und einem Zeitraffer bis 2015.",
+      body: "Ein Rechtsklick auf die Karte zeigt, welche Erdbeobachtungssatelliten wann darüber hinwegziehen, mit aktuellen Bildern und einem Vorher-nachher-Vergleich.",
     },
     {
       title: "Warnungen, die Sie erreichen.",
-      body: "Störungen an Meerengen, landesweite Einbrüche im Flugverkehr und sinkende Stauseen, per Telegram, Slack, Discord, Teams, E-Mail oder Push. Jede Warnung nennt, wie viele unabhängige Medien über die Meldung berichten.",
+      body: "Störungen an Meerengen, landesweite Einbrüche im Flugverkehr und sinkende Stauseen, per Telegram, Slack, Discord, Teams, E-Mail oder Push. Nachrichtenwarnungen nennen, wie viele unabhängige Medien über die Meldung berichten.",
     },
     {
       title: "Ein ausführlicheres Länder-Briefing.",
