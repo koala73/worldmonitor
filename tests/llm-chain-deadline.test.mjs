@@ -15,16 +15,17 @@ const originalNow = Date.now;
 const originalConsole = { log: console.log, warn: console.warn };
 
 /**
- * OpenRouter hangs until its attempt's timeout aborts it; Anthropic answers.
+ * The `hang` hosts wait until their attempt's timeout aborts them; Anthropic
+ * otherwise answers.
  * `wallClockLagMs` sets how far Date.now still trails the deadline when that
  * abort fires, which libuv's cached loop time allows on a busy event loop.
  */
-function stubProviders({ deadlineAt, wallClockLagMs = null }) {
+function stubProviders({ deadlineAt, wallClockLagMs = null, hang = ['openrouter.ai'] }) {
   const hosts = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     hosts.push(url.host);
-    if (url.host === 'openrouter.ai') {
+    if (hang.includes(url.host)) {
       return new Promise((_, reject) => init.signal.addEventListener('abort', () => {
         if (wallClockLagMs !== null) Date.now = () => deadlineAt - wallClockLagMs;
         reject(init.signal.reason);
@@ -65,6 +66,21 @@ describe('llm-chain deadlineAt', () => {
     const out = await callLLM('sys', 'user', { deadlineAt, allowedProviders: ['openrouter', 'anthropic'], onAttempt });
     assert.equal(out, null);
     assert.deepEqual(hosts, ['openrouter.ai']);
+    assert.deepEqual(reasons, ['deadline']);
+  });
+
+  it('stops the chain when the deadline cap applied inside the Anthropic call cuts it off', async () => {
+    // The chain's first clock read leaves 100 ms; the SDK import then uses
+    // 30 ms, so only callAnthropic's own cap holds the request to the deadline.
+    const base = originalNow();
+    let reads = 0;
+    Date.now = () => (reads++ === 0 ? base : base + 30);
+    const hosts = stubProviders({ deadlineAt: base + 100, hang: ['api.anthropic.com', 'openrouter.ai'] });
+    const reasons = [];
+    const onAttempt = ({ reason }) => reasons.push(reason);
+    const out = await callLLM('sys', 'user', { deadlineAt: base + 100, timeoutMs: 90, allowedProviders: ['anthropic', 'openrouter'], onAttempt });
+    assert.equal(out, null);
+    assert.deepEqual(hosts, ['api.anthropic.com']);
     assert.deepEqual(reasons, ['deadline']);
   });
 
