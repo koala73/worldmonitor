@@ -13,7 +13,7 @@ import {
   chokepointScoreReading,
   formatScoreNumber,
 } from './crawlable-chokepoint-live.mjs';
-import { TRAFFIC_STATUS_BANDS } from './crawlable-live-tools.mjs';
+import { CHOKEPOINT_SCORE_BANDS, TRAFFIC_STATUS_BANDS } from './crawlable-live-tools.mjs';
 
 export const HOW_MANY_WARS_PATH = '/crises/how-many-wars/';
 export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH]);
@@ -36,6 +36,16 @@ function isoDay(value) {
   const day = String(value ?? '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
+
+const SCORE_BAND_DEFINITION = (() => {
+  const clauses = CHOKEPOINT_SCORE_BANDS.map((band, index) => {
+    const floor = index === 0 ? null : CHOKEPOINT_SCORE_BANDS[index - 1].below;
+    if (floor === null) return `Below ${band.below} is ${band.label}`;
+    if (!Number.isFinite(band.below)) return `${floor} or higher is ${band.label}`;
+    return `${floor} to ${band.below - 1} is ${band.label}`;
+  });
+  return `${clauses.slice(0, -1).join(', ')}, and ${clauses.at(-1)}`;
+})();
 
 /**
  * The UCDP war list grouped into conflicts. A conflict is a pair of warring
@@ -157,7 +167,7 @@ export const ANSWER_FACTS = Object.freeze([
         sentence: `Chokepoints rated Red: ${red.length} of ${rows.length}${named ? ` (${named})` : ''}. ${count('Yellow')} and ${count('Green')}.`,
         asOf: rows.map((row) => row.asOf).sort().at(-1),
         source: 'World Monitor disruption score',
-        definition: 'The disruption score runs from 0 to 100. Below 20 is Green, 20 to 49 is Yellow, and 50 or higher is Red. It is a risk signal, not an official open or closed declaration.',
+        definition: `The disruption score runs from 0 to 100. ${SCORE_BAND_DEFINITION}. It is a risk signal, not an official open or closed declaration.`,
       };
     },
   },

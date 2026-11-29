@@ -177,12 +177,16 @@ function chokepointScoreNumber(value) {
   return Number.NaN;
 }
 
+export const CHOKEPOINT_SCORE_BANDS = Object.freeze([
+  Object.freeze({ below: 20, label: 'Green' }),
+  Object.freeze({ below: 50, label: 'Yellow' }),
+  Object.freeze({ below: Infinity, label: 'Red' }),
+]);
+
 function chokepointBandLabel(score) {
   const numeric = chokepointScoreNumber(score);
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) return null;
-  if (numeric < 20) return 'Green';
-  if (numeric < 50) return 'Yellow';
-  return 'Red';
+  return CHOKEPOINT_SCORE_BANDS.find((band) => numeric < band.below).label;
 }
 
 // Segments of the live status note that are NEITHER the threat baseline NOR

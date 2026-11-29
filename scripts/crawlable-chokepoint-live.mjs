@@ -7,6 +7,7 @@
 // Pure module: no Node or DOM APIs, so middleware.ts can bundle it.
 
 import {
+  CHOKEPOINT_SCORE_BANDS,
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
   chokepointOfficialMetrics,
@@ -283,7 +284,7 @@ export function replaceChokepointLiveSection(html, section) {
 
 const ANSWER_DESCRIPTION_MIN = 155;
 const ANSWER_DESCRIPTION_MAX = 160;
-const SCORE_BANDS = new Set(['Green', 'Yellow', 'Red']);
+const SCORE_BANDS = new Set(CHOKEPOINT_SCORE_BANDS.map((band) => band.label));
 // Interchangeable wordings, most preferred first, that let the description
 // land in the 155-160 character window every chokepoint page meets whatever
 // the width of the reading (band, share, score, day and name all vary).

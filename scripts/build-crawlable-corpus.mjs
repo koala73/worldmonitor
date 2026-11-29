@@ -5205,7 +5205,7 @@ function howManyWarsFaqs(activeWars, conflicts, fact, lede) {
     { question: HOW_MANY_WARS_QUESTION, answer },
     {
       question: 'Is every armed conflict counted here a war?',
-      answer: 'No. UCDP calls a conflict a war when it causes at least 1,000 battle-related deaths in a calendar year. This page counts every conflict that caused at least 25 deaths in one country in one month, so it includes conflicts below that level.',
+      answer: `No. UCDP calls a conflict a war when it causes at least 1,000 battle-related deaths in a calendar year. This page counts every conflict that caused ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above its monthly threshold'} in one country in one month, so it includes conflicts below that level.`,
     },
     { question: 'Why do other counts of wars differ?', answer: differ },
     { question: 'How current is the count?', answer: current },
@@ -5252,14 +5252,14 @@ ${conflicts.map((conflict) => `            <tr data-conflict><td>${escapeHtml(ac
 ${dated}
 ${table}
       <h2>Why counts of wars differ</h2>
-      <p>A count depends on its threshold, its unit and its period. UCDP's <a href="${definitionsHref}">definitions</a> call a state-based armed conflict one with at least 25 battle-related deaths in a calendar year and a government on at least one side, and a war one with at least 1,000 battle-related deaths in a calendar year. This page applies the 25-death threshold to one month and to each country. A conflict that is active but caused fewer deaths that month drops out, and a war fought in two countries counts once only when the same pair of sides is the deadliest in both.${counted}</p>
+      <p>A count depends on its threshold, its unit and its period. UCDP's <a href="${definitionsHref}">definitions</a> call a state-based armed conflict one with at least 25 battle-related deaths in a calendar year and a government on at least one side, and a war one with at least 1,000 battle-related deaths in a calendar year. This page applies ${activeWars ? `a ${activeWars.threshold}-death threshold` : 'a death threshold'} to one month and to each country. A conflict that is active but caused fewer deaths that month drops out, and a war fought in two countries counts once only when the same pair of sides is the deadliest in both.${counted}</p>
       <p>When no government takes part, UCDP files the violence in its own non-state category; deliberate killing of civilians goes in a third, one-sided violence. Neither is in this count, so lists that include them count more.</p>
       <h2>How World Monitor counts</h2>
       <ol>
         <li>Read UCDP's newest monthly candidate release of the Georeferenced Event Dataset and take its latest complete month.</li>
         <li>Keep state-based events: fighting with a government on at least one side.</li>
         <li>Add up deaths, using UCDP's best estimates, by the country where each event happened. Events UCDP files under Israel that took place in Gaza or the West Bank count for Palestine.</li>
-        <li>Keep each country with at least 25 deaths that month and name the pair of sides that caused the most deaths there.</li>
+        <li>Keep each country with ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above the threshold'} that month and name the pair of sides that caused the most deaths there.</li>
         <li>Count each distinct pair once, whichever side UCDP lists first. A country whose deadliest pair UCDP has not yet identified counts on its own.</li>
       </ol>
       <p>When the latest UCDP month ended more than ${ACTIVE_WARS_MAX_AGE_DAYS} days before the weekly snapshot, the page withholds the count rather than call an old month current.</p>

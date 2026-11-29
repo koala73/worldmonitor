@@ -4787,6 +4787,19 @@ describe('crawlable corpus generator', () => {
         assert.ok(rewritten, 'the built Hormuz head can be rewritten by the middleware');
         assert.match(rewritten, /<title>T<\/title>/);
         assert.equal(jsonLdObjects(rewritten).find((entry) => entry['@type'] === 'WebPage').dateModified, requestDay);
+        const head = { title: 'T', description: 'D', dateModified: requestDay };
+        const broken = {
+          'a repeated title': hormuz.replace(/<title>[^<]*<\/title>/, (tag) => `${tag}${tag}`),
+          'a missing og:description': hormuz.replace(/<meta property="og:description" content="[^"]*">/, ''),
+          'a missing twitter:title': hormuz.replace(/<meta name="twitter:title" content="[^"]*">/, ''),
+          'no WebPage node': hormuz.replace(/("@id":"[^"]*)#webpage"/, '$1#page"'),
+          'a WebPage without dateModified': hormuz.replace(/("@type":"WebPage"[^<]*?),"dateModified":"[^"]*"/, '$1'),
+        };
+        for (const [label, page] of Object.entries(broken)) {
+          assert.notEqual(page, hormuz, `${label}: the fixture changes the page`);
+          assert.equal(replaceChokepointAnswerHead(page, head), null, `${label}: the middleware serves the built page whole`);
+        }
+        assert.equal(replaceChokepointAnswerHead(hormuz, { ...head, dateModified: '2026-11' }), null, 'a malformed date leaves the head alone');
       }
       assert.ok(hormuzDescription.includes('ships'), 'the description keeps the ship-count query words (#11421)');
       assert.ok(/ships/i.test(hormuzTitle), 'the title keeps the ship-count query words (#11421)');
