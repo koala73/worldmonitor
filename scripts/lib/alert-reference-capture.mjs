@@ -18,6 +18,25 @@ export const DIGEST_COUNTRY_ROWS_END = 100;
 const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Google News searches cover a 1-day or longer window, so one fetch an hour
+// loses nothing, and fewer requests keep Railway's egress under Google's
+// throttle. A 429 or 503 holds them off for the next hour.
+export const REFERENCE_GOOGLE_KEY = 'shadow:alert-reference-google:v1';
+export const GOOGLE_INTERVAL_S = 55 * 60;
+export const GOOGLE_BACKOFF_S = 60 * 60;
+
+/**
+ * Whether a run fetches the Google News searches, given the stored gate
+ * `{reason:'schedule'|'backoff', until}` (Redis keeps it with an expiry, the
+ * file store with `until`). A run that fetches claims the next interval.
+ */
+export function googleDecision(gate, now) {
+  if (gate && gate.until > now) return { fetch: false, skip: gate.reason === 'backoff' ? 'backoff' : 'schedule' };
+  return { fetch: true, skip: null, claim: { reason: 'schedule', until: now + GOOGLE_INTERVAL_S * 1000 } };
+}
+export const googleBackoffGate = (now) => ({ reason: 'backoff', until: now + GOOGLE_BACKOFF_S * 1000 });
+export const isGoogleNews = (url) => new URL(url).hostname === 'news.google.com';
+
 export const rssFeedKey = (edition, url) => `rss:feed:v11:${edition}:${url}`;
 export const rssFeedCountryKey = (edition, url) => `rss:feed-country:v1:${edition}:${url}`;
 export const referenceDayKey = (day) => `${REFERENCE_KEY_PREFIX}${day}`;
@@ -86,10 +105,12 @@ function tagText(block, tag) {
   return match ? decodeXmlEntities((match[1] ?? match[2] ?? '').trim()) : '';
 }
 
+// RSS <source> names the origin publisher (Google News searches); the
+// digest's title gates strip it from the headline, as feedItemOriginPublisher does.
 const DIALECTS = {
-  item: { title: 'title', link: (b) => tagText(b, 'link'), dates: ['pubDate', 'dc:date', 'dc:Date.Issued', 'published'] },
-  entry: { title: 'title', link: (b) => decodeXmlEntities(b.match(/<link[^<>]+href=["']([^"']+)["']/)?.[1] ?? ''), dates: ['published', 'updated', 'dc:date', 'dc:Date.Issued'] },
-  url: { title: 'news:title', link: (b) => tagText(b, 'loc'), dates: ['news:publication_date'] },
+  item: { title: 'title', link: (b) => tagText(b, 'link'), dates: ['pubDate', 'dc:date', 'dc:Date.Issued', 'published'], source: (b) => tagText(b, 'source') },
+  entry: { title: 'title', link: (b) => decodeXmlEntities(b.match(/<link[^<>]+href=["']([^"']+)["']/)?.[1] ?? ''), dates: ['published', 'updated', 'dc:date', 'dc:Date.Issued'], source: () => '' },
+  url: { title: 'news:title', link: (b) => tagText(b, 'loc'), dates: ['news:publication_date'], source: () => '' },
 };
 
 /**
@@ -97,7 +118,7 @@ const DIALECTS = {
  * sitemap urls, whichever the body has. `publishedAt` is null when the date is
  * missing, unparseable or more than an hour ahead of `now`, as the digest
  * treats it.
- * @returns {Array<{title:string,link:string,publishedAt:number|null,rank:number}>}
+ * @returns {Array<{title:string,link:string,originPublisher:string,publishedAt:number|null,rank:number}>}
  */
 export function parseFeedItems(xml, now = Date.now()) {
   const tag = ['item', 'entry', 'url'].find((t) => blocks(xml, t).length > 0);
@@ -113,6 +134,7 @@ export function parseFeedItems(xml, now = Date.now()) {
     items.push({
       title,
       link: /^https?:\/\//i.test(link) ? link : '',
+      originPublisher: dialect.source(block),
       publishedAt: Number.isFinite(ms) && ms <= now + FUTURE_DATE_TOLERANCE_MS ? ms : null,
       rank: items.length,
     });
@@ -197,7 +219,7 @@ export function observeDigest(item, entriesByEdition, observedAt) {
  * One capture folded into the stored record. Idempotent: folding the same
  * observation twice gives the same record.
  * @param {object|null} prev stored record
- * @param {{feed:string,url:string,lang:string,editions:string[],title:string,link:string,publishedAt:number|null,seenAt:number,rank:number,digest:{state:string,rank:number|null,observedAt:number}}} obs
+ * @param {{feed:string,url:string,lang:string,editions:string[],title:string,link:string,originPublisher:string,publishedAt:number|null,seenAt:number,rank:number,digest:{state:string,rank:number|null,observedAt:number}}} obs
  */
 export function mergeRecord(prev, obs) {
   const { seenAt, rank, digest, ...identity } = obs;
@@ -207,6 +229,7 @@ export function mergeRecord(prev, obs) {
     ...prev,
     editions: [...new Set([...prev.editions, ...identity.editions])].sort(),
     publishedAt: prev.publishedAt ?? identity.publishedAt,
+    originPublisher: prev.originPublisher ?? identity.originPublisher,
     firstSeenAt: Math.min(prev.firstSeenAt, seenAt),
     lastSeenAt: Math.max(prev.lastSeenAt, seenAt),
     bestRank: Math.min(prev.bestRank, rank),

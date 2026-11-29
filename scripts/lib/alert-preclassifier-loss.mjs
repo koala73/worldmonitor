@@ -54,8 +54,6 @@ export function keywordRecall(scoredRows, keywordLevel) {
   return { critical: titles.length, keywordCritical: titles.filter((t) => keywordLevel(t) === 'critical').length };
 }
 
-const stateRank = (state) => DIGEST_STATES.indexOf(state);
-
 /** Exact and fuzzy lookups over every headline the pipeline saw. */
 function pipelineIndex(titles) {
   const exact = new Map();
@@ -80,95 +78,142 @@ function pipelineIndex(titles) {
   };
 }
 
-/** Stories of the day's records; identical wordings are grouped once. */
-function referenceStories(records) {
-  const byWording = Map.groupBy(records, (r) => normalizeTitle(r.title) || r.title);
-  const wordings = [...byWording.values()].map((copies) => ({ title: copies[0].title, copies }));
-  return groupStories(wordings).map((group) => group.flatMap((w) => w.copies));
+/**
+ * Records the digest drops on purpose before any cap, split off so they never
+ * count as lost: a title that is only an attribution suffix, and quote, tag
+ * and section pages (list-feed-digest.ts hasHeadlineText, isReferencePageTitle).
+ */
+export function withoutDigestDroppedPages(records, { hasHeadlineText, isReferencePageTitle }) {
+  const dropped = (r) => !hasHeadlineText(r.title, r.originPublisher ?? '') || isReferencePageTitle(r.title, r.originPublisher ?? '');
+  return { records: records.filter((r) => !dropped(r)), excluded: records.filter(dropped) };
+}
+
+// An unknown stored state (a renamed state, a hand-edited row) sorts last and
+// is reported under its own gate instead of borrowing a known one.
+const UNKNOWN_GATE = 'unknown_digest_state';
+const stateOrder = (state) => {
+  const rank = DIGEST_STATES.indexOf(state);
+  return rank < 0 ? DIGEST_STATES.length : rank;
+};
+
+function runGaps(start, end, stamps) {
+  const marks = [start, ...stamps, end];
+  return Math.max(...marks.slice(1).map((ts, i) => ts - marks[i]));
 }
 
 function coverage(runs, day) {
   const start = Date.parse(`${day}T00:00:00Z`);
   const end = start + DAY_MS;
   const inDay = runs.filter((r) => r.ts >= start && r.ts < end).sort((a, b) => a.ts - b.ts);
-  const marks = [start, ...inDay.map((r) => r.ts), end];
-  const largestGapMs = Math.max(...marks.slice(1).map((ts, i) => ts - marks[i]));
+  // Runs logged before the hourly Google schedule fetched every feed.
+  const googleRuns = inDay.filter((r) => r.googleFetched ?? true);
   const failures = new Map();
   for (const run of inDay) for (const feed of run.failed ?? []) failures.set(feed, (failures.get(feed) ?? 0) + 1);
   return {
     runs: inDay.length,
-    largestGapMs,
+    largestGapMs: runGaps(start, end, inDay.map((r) => r.ts)),
     firstRunAt: inDay[0]?.ts ?? null,
     partial: inDay.length === 0 || inDay[0].ts - start > PARTIAL_START_MS,
-    googleBackoffRuns: inDay.filter((r) => r.googleBackoff).length,
+    googleRuns: googleRuns.length,
+    googleLargestGapMs: runGaps(start, end, googleRuns.map((r) => r.ts)),
+    googleBackoffRuns: inDay.filter((r) => r.googleBackoff || r.googleSkip === 'backoff').length,
     feedFailures: [...failures].map(([feed, runCount]) => ({ feed, runs: runCount })).sort((a, b) => b.runs - a.runs || a.feed.localeCompare(b.feed)),
   };
 }
 
-const emptyCounts = () => ({ reference: 0, seenExact: 0, seenFuzzy: 0, lost: 0, lostCritical: 0, lostHigh: 0 });
+const emptyCounts = () => ({ wordings: 0, seenExact: 0, seenFuzzy: 0, unseen: 0, lost: 0, lostCritical: 0, lostHigh: 0 });
+const langOf = (copies) => (copies.some((c) => c.lang === 'en') ? 'en' : 'other');
 
 /**
+ * Whether the pipeline saw each wording is decided on its own copies, so a
+ * seen wording cannot vouch for a different story it chains to. Lost stories
+ * are the unseen wordings grouped.
  * @param {{ records: Array<{feed:string,url:string,lang:string,title:string,link:string,publishedAt:number|null,firstSeenAt:number,digest:{state:string,rank:number|null}}>,
- *           runs: Array<{ts:number,failed:string[],googleBackoff:boolean}>,
+ *           runs: Array<{ts:number,failed:string[],googleFetched?:boolean,googleSkip?:string|null,googleBackoff:boolean}>,
  *           day: string,
  *           pipeline: { trackedHashes: Set<string>, titles: Array<{title:string,origin:'served'|'scored'}> },
  *           labels: (title:string) => {cached:string|null, keyword:string},
  *           llmLevels?: Map<string,string> }} input
  *   `trackedHashes` holds every copy hash with a story:track or story:alias key.
  *   `labels` gives a headline's shared LLM label and keyword level;
- *   `llmLevels` holds fresh verdicts keyed by a lost story's representative
- *   title (`lostTitles` of a first pass names them).
- * @returns Counts (all, `en` feeds, other languages; `lostHigh` is lost stories
- *   whose verdict is high), lost critical stories by verdict source, the
- *   representative title of every lost story, each lost critical story
- *   with its gate, each critical story seen only by a fuzzy match with the
- *   pipeline title it matched, capture coverage, and per feed the cap that
- *   would have kept every critical story the feed cap lost.
+ *   `llmLevels` holds fresh verdicts keyed by each unseen wording's
+ *   representative title (`lostTitles` of a first pass names them).
+ * @returns Counts (all, `en` feeds, other languages): wordings and how many
+ *   were seen exactly, seen only fuzzily or not at all, then lost stories,
+ *   lost critical and lost high stories. Also lost critical stories by verdict
+ *   source, the representative title of every unseen wording, the largest lost
+ *   story, each lost critical story with its gate, each critical wording seen
+ *   only by a fuzzy match with the pipeline title it matched, capture
+ *   coverage, and per feed a lower bound on the cap that would have kept every
+ *   critical story the feed cap lost.
  */
 export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llmLevels = new Map() }) {
-  const index = pipelineIndex(pipeline.titles);
-  const lostTitles = [];
-  const lostCriticalBySource = {};
+  const exactIndex = pipelineIndex(pipeline.titles);
+  const wordings = [...Map.groupBy(records, (r) => normalizeTitle(r.title) || r.title).values()];
+  const seenExact = new Set(wordings.filter((copies) => copies.some((c) => pipeline.trackedHashes.has(titleHash(c.title)) || exactIndex.exact(c.title))));
+  // A tracked wording's title was in the pipeline even when no served or
+  // scored row carries it, so other wordings may match it directly (one hop).
+  const index = pipelineIndex([...pipeline.titles, ...[...seenExact].map((copies) => ({ title: copies[0].title, origin: 'tracked' }))]);
   const counts = { all: emptyCounts(), en: emptyCounts(), other: emptyCounts() };
-  const lostCritical = [];
-  const fuzzyCritical = [];
-  const gates = {};
-  const capNeed = new Map();
+  const bump = (lang, key) => { counts.all[key]++; counts[lang][key]++; };
+  const verdictOf = (copies, llm) => {
+    const labels = copies.map((c) => labelsFor(c.title));
+    return storyVerdict({ cached: bestLevel(labels.map((l) => l.cached)), llm, keyword: bestLevel(labels.map((l) => l.keyword)) ?? 'info' });
+  };
+  // Single-link groups can chain distinct stories, so each wording is judged
+  // on its own and the group takes its most severe wording.
+  const groupVerdict = (group) => group
+    .map((w) => {
+      const title = representativeCopy(w.copies).title;
+      return { ...verdictOf(w.copies, llmLevels.get(title) ?? null), title };
+    })
+    .reduce((a, b) => (LEVELS.indexOf(b.level) > LEVELS.indexOf(a.level) ? b : a));
 
-  for (const copies of referenceStories(records)) {
-    const lang = copies.some((c) => c.lang === 'en') ? 'en' : 'other';
-    const first = copies.reduce((a, b) => (a.firstSeenAt <= b.firstSeenAt ? a : b));
-    const bump = (key) => { counts.all[key]++; counts[lang][key]++; };
-    bump('reference');
-    if (copies.some((c) => pipeline.trackedHashes.has(titleHash(c.title)) || index.exact(c.title))) {
-      bump('seenExact');
+  const fuzzyCritical = [];
+  const unseen = [];
+  for (const copies of wordings) {
+    const lang = langOf(copies);
+    bump(lang, 'wordings');
+    if (seenExact.has(copies)) {
+      bump(lang, 'seenExact');
       continue;
     }
-    const representative = representativeCopy(copies);
-    const labels = copies.map((c) => labelsFor(c.title));
-    const verdict = storyVerdict({
-      cached: bestLevel(labels.map((l) => l.cached)),
-      llm: llmLevels.get(representative.title) ?? null,
-      keyword: bestLevel(labels.map((l) => l.keyword)) ?? 'info',
-    });
-    const critical = verdict.level === 'critical' ? verdict : null;
     const matched = copies.map((c) => index.fuzzy(c.title)).find(Boolean);
     if (matched) {
-      bump('seenFuzzy');
-      if (critical) fuzzyCritical.push({ title: first.title, matched: { title: matched.title, origin: matched.origin }, classSource: critical.source });
+      bump(lang, 'seenFuzzy');
+      const verdict = verdictOf(copies, null);
+      if (verdict.level === 'critical') fuzzyCritical.push({ title: copies[0].title, matched: { title: matched.title, origin: matched.origin }, classSource: verdict.source });
       continue;
     }
-    bump('lost');
-    lostTitles.push(representative.title);
-    const bestState = DIGEST_STATES[Math.min(...copies.map((c) => stateRank(c.digest.state)))];
-    const gate = GATES[bestState];
+    bump(lang, 'unseen');
+    unseen.push({ title: copies[0].title, copies });
+  }
+
+  const lostTitles = [];
+  const lostCriticalBySource = {};
+  const lostCritical = [];
+  const gates = {};
+  const capNeed = new Map();
+  let largestLost = null;
+  for (const group of groupStories(unseen)) {
+    const copies = group.flatMap((w) => w.copies);
+    const lang = langOf(copies);
+    const first = copies.reduce((a, b) => (a.firstSeenAt <= b.firstSeenAt ? a : b));
+    const representative = representativeCopy(copies);
+    bump(lang, 'lost');
+    lostTitles.push(...group.map((w) => representativeCopy(w.copies).title));
+    if (!largestLost || group.length > largestLost.wordings) largestLost = { wordings: group.length, title: representative.title };
+    const bestRank = Math.min(...copies.map((c) => stateOrder(c.digest.state)));
+    const bestState = DIGEST_STATES[bestRank] ?? copies.find((c) => stateOrder(c.digest.state) === bestRank).digest.state;
+    const gate = GATES[bestState] ?? UNKNOWN_GATE;
     gates[gate] = (gates[gate] ?? 0) + 1;
-    if (!critical) {
-      if (verdict.level === 'high') bump('lostHigh');
+    const verdict = groupVerdict(group);
+    if (verdict.level !== 'critical') {
+      if (verdict.level === 'high') bump(lang, 'lostHigh');
       continue;
     }
-    bump('lostCritical');
-    lostCriticalBySource[critical.source] = (lostCriticalBySource[critical.source] ?? 0) + 1;
+    bump(lang, 'lostCritical');
+    lostCriticalBySource[verdict.source] = (lostCriticalBySource[verdict.source] ?? 0) + 1;
     const best = copies.filter((c) => c.digest.state === bestState);
     const ranks = best.map((c) => c.digest.rank).filter((r) => r !== null);
     lostCritical.push({
@@ -179,8 +224,8 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
       state: bestState,
       feeds: [...new Set(best.map((c) => c.feed))],
       rank: ranks.length ? Math.min(...ranks) : null,
-      classSource: critical.source,
-      classifiedTitle: representative.title,
+      classSource: verdict.source,
+      classifiedTitle: verdict.title,
       lang,
     });
     if (gate !== 'feed_cap') continue;
@@ -200,6 +245,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     lostCritical: lostCritical.sort((a, b) => a.firstSeenAt - b.firstSeenAt),
     lostCriticalBySource,
     lostTitles,
+    largestLost,
     fuzzyCritical,
     coverage: coverage(runs, day),
     capNeed: [...capNeed.values()].sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.feed.localeCompare(b.feed)),

@@ -34,8 +34,9 @@ describe('seen exact, seen fuzzy, lost', () => {
     ],
   });
 
-  it('counts each story once', () => {
-    assert.deepEqual(result.counts.all, { reference: 4, seenExact: 2, seenFuzzy: 1, lost: 1, lostCritical: 1, lostHigh: 0 });
+  it('counts wordings by how they were seen, and lost stories', () => {
+    assert.deepEqual(result.counts.all, { wordings: 4, seenExact: 2, seenFuzzy: 1, unseen: 1, lost: 1, lostCritical: 1, lostHigh: 0 });
+    assert.deepEqual(result.largestLost, { wordings: 1, title: lost.title });
   });
 
   it('keeps the pipeline title a fuzzy story matched', () => {
@@ -61,11 +62,29 @@ describe('seen exact, seen fuzzy, lost', () => {
 });
 
 describe('grouping', () => {
-  it('two wordings of one story from two feeds are one story, and any seen copy makes it seen', () => {
+  it('two unseen wordings of one story from two feeds are one lost story', () => {
     const a = record('Reuters World', 'Missile strike hits Kharkiv apartment block, killing five', 'beyondCap', { rank: 8 });
     const b = record('AP News', 'Missile strike on Kharkiv apartment block kills five people', 'kept', { rank: 2 });
-    assert.deepEqual(audit([a, b]).counts.all, { reference: 1, seenExact: 0, seenFuzzy: 0, lost: 1, lostCritical: 1, lostHigh: 0 });
-    assert.equal(audit([a, b], { trackedHashes: new Set([titleHash(b.title)]) }).counts.all.seenExact, 1);
+    const r = audit([a, b]);
+    assert.deepEqual(r.counts.all, { wordings: 2, seenExact: 0, seenFuzzy: 0, unseen: 2, lost: 1, lostCritical: 1, lostHigh: 0 });
+    assert.equal(r.largestLost.wordings, 2);
+  });
+
+  it('a tracked wording makes a close rewording seen by a direct fuzzy match', () => {
+    const a = record('Reuters World', 'Missile strike hits Kharkiv apartment block, killing five', 'beyondCap', { rank: 8 });
+    const b = record('AP News', 'Missile strike on Kharkiv apartment block kills five people', 'kept', { rank: 2 });
+    const r = audit([a, b], { trackedHashes: new Set([titleHash(b.title)]) });
+    assert.deepEqual(r.counts.all, { wordings: 2, seenExact: 1, seenFuzzy: 1, unseen: 0, lost: 0, lostCritical: 0, lostHigh: 0 });
+  });
+
+  it('a seen wording does not hide a different story that only chains to it', () => {
+    const seen = record('BBC World', 'Zebra quartz violin', 'kept', { rank: 0 });
+    const bridge = record('AP News', 'Zebra quartz cobalt', 'beyondCap', { rank: 7 });
+    const critical = record('Reuters World', 'Quartz cobalt mine', 'beyondCap', { rank: 9 });
+    const r = audit([seen, bridge, critical], { trackedHashes: new Set([titleHash(seen.title)]) });
+    assert.equal(r.counts.all.lostCritical, 1);
+    assert.equal(r.lostCritical[0].title, critical.title);
+    assert.equal(r.counts.all.seenFuzzy, 1);
   });
 
   it('the gate comes from the best digest state over the copies', () => {
@@ -75,6 +94,25 @@ describe('grouping', () => {
     assert.equal(story.gate, 'feed_cap');
     assert.deepEqual(story.feeds, ['AP News']);
     assert.equal(story.rank, 6);
+  });
+});
+
+describe('fuzzy match boundary', () => {
+  const wording = record('Reuters World', 'Zebra quartz violin maple', 'beyondCap', { rank: 7 });
+  const seenBy = (title) => audit([wording], { titles: [{ title, origin: 'served' }] }).counts.all;
+
+  it(`matches at exactly the story threshold (2 of 5 stems)`, () => {
+    assert.equal(seenBy('Zebra quartz ember').seenFuzzy, 1);
+  });
+
+  it('does not match just under it (2 of 6 stems)', () => {
+    assert.equal(seenBy('Zebra quartz ember cobalt').unseen, 1);
+  });
+
+  it('a pipeline title with no content words matches nothing, even a wording with none', () => {
+    assert.equal(seenBy('!!! — ???').unseen, 1);
+    const empty = record('Reuters World', '?!', 'notListed');
+    assert.equal(audit([empty], { titles: [{ title: '!!!', origin: 'served' }] }).counts.all.unseen, 1);
   });
 });
 
@@ -94,6 +132,22 @@ describe('gate mapping', () => {
       assert.deepEqual(r.gates, { [gate]: 1 });
     });
   }
+});
+
+describe('unknown stored digest state', () => {
+  it('reports its own gate instead of borrowing a known one', () => {
+    const r = audit([record('Reuters World', 'Mine explodes near Odesa harbour', 'retiredState')]);
+    assert.deepEqual(r.gates, { unknown_digest_state: 1 });
+    assert.equal(r.lostCritical[0].state, 'retiredState');
+  });
+
+  it('a known state on another copy still wins', () => {
+    const r = audit([
+      record('Reuters World', 'Mine explodes near Odesa harbour', 'retiredState'),
+      record('AP News', 'Mine explodes near Odesa harbour, port says', 'beyondCap', { rank: 8 }),
+    ]);
+    assert.deepEqual(r.gates, { feed_cap: 1 });
+  });
 });
 
 describe('cap recommendation', () => {
@@ -148,6 +202,25 @@ describe('coverage', () => {
     assert.deepEqual(c.feedFailures, [{ feed: 'CBC News', runs: 2 }, { feed: 'Reuters World', runs: 1 }]);
   });
 
+  it('Google searches fetched hourly are not a gap; a backoff hour is reported', () => {
+    const runs = Array.from({ length: 72 }, (_, i) => {
+      const ts = at('00:05') + i * 20 * 60_000;
+      const hour = Math.floor(i / 3);
+      if (hour === 10) return { ts, failed: [], googleFetched: false, googleSkip: 'backoff', googleBackoff: i % 3 === 0 };
+      return { ts, failed: [], googleFetched: i % 3 === 0, googleSkip: i % 3 === 0 ? null : 'schedule', googleBackoff: false };
+    });
+    const c = audit([], {}, runs).coverage;
+    assert.equal(c.runs, 72);
+    assert.ok(c.largestGapMs <= 20 * 60_000);
+    assert.equal(c.googleRuns, 23);
+    assert.equal(c.googleLargestGapMs, 2 * 60 * 60_000);
+    assert.equal(c.googleBackoffRuns, 3);
+  });
+
+  it('runs logged before the Google schedule count as Google fetches', () => {
+    assert.equal(audit([]).coverage.googleRuns, 72);
+  });
+
   it('a day with no runs is partial, not empty', () => {
     const c = audit([], {}, []).coverage;
     assert.equal(c.partial, true);
@@ -176,9 +249,9 @@ describe('fresh verdicts on lost stories', () => {
     assert.equal(representativeCopy([blog]).feed, 'Gulf Desk');
   });
 
-  it('names each lost story\'s representative title, and a fresh verdict makes it critical with source llm', () => {
+  it('names every unseen wording\'s title, and a fresh verdict makes the story critical with source llm', () => {
     const first = audit([blog, quiet, wire]);
-    assert.deepEqual(first.lostTitles, [quiet.title]);
+    assert.deepEqual(new Set(first.lostTitles), new Set([blog.title, quiet.title, wire.title]));
     assert.equal(first.counts.all.lostCritical, 0);
     const second = audit([blog, quiet, wire], {}, fullDay, { llmLevels: new Map([[quiet.title, 'critical']]) });
     assert.equal(second.counts.all.lostCritical, 1);
@@ -187,13 +260,20 @@ describe('fresh verdicts on lost stories', () => {
     assert.equal(second.lostCritical[0].classifiedTitle, quiet.title);
   });
 
-  it('a shared label on any copy outranks the fresh verdict', () => {
+  it('a shared label on a wording outranks that wording\'s fresh verdict', () => {
     const r = audit([blog, quiet, wire], {}, fullDay, {
-      labels: (title) => ({ cached: title === blog.title ? 'high' : null, keyword: 'info' }),
+      labels: (title) => ({ cached: title === quiet.title ? 'high' : null, keyword: 'info' }),
       llmLevels: new Map([[quiet.title, 'critical']]),
     });
     assert.equal(r.counts.all.lostCritical, 0);
     assert.equal(r.counts.all.lostHigh, 1);
+  });
+
+  it('a critical wording chained into a group of quieter ones still makes the story critical', () => {
+    const r = audit([blog, quiet, wire], {}, fullDay, { llmLevels: new Map([[blog.title, 'critical'], [quiet.title, 'low'], [wire.title, 'low']]) });
+    assert.equal(r.counts.all.lost, 1);
+    assert.equal(r.counts.all.lostCritical, 1);
+    assert.equal(r.lostCritical[0].classifiedTitle, blog.title);
   });
 });
 

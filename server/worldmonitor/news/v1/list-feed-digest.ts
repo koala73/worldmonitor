@@ -4579,4 +4579,6 @@ export const __testing__ = {
   normalizeTitle,
   ITEMS_PER_FEED,
   COUNTRY_ITEMS_PER_FEED,
+  hasHeadlineText,
+  isReferencePageTitle,
 };

@@ -7,13 +7,20 @@
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --store /tmp/reference.json
  *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-28 --no-llm   # keyword floor only
+ *   npx tsx scripts/audit-alert-preclassifier-loss.mjs --date 2026-11-29 --store /tmp/reference.json --unsettled   # local check before the 12 h settle
  *
  * Reads the day's reference records (scripts/record-alert-reference-feeds.mjs),
  * then everything the pipeline saw: story:track:v1 and story:alias:v1 for each
  * copy, the headline history the digest served, and shadow:score-log:v5.
- * Prints the reference, seen and lost story counts, each lost critical story
- * with the gate that dropped it, capture gaps, and per feed the cap that would
- * have kept the critical stories the per-feed cap lost.
+ * Whether the pipeline saw a wording is decided per wording; the unseen ones
+ * are grouped into lost stories. Records the digest drops on purpose before
+ * any cap (attribution-only titles, quote and section pages) are left out.
+ * Prints the wording and lost story counts, each lost critical story with the
+ * gate that dropped it, capture gaps, and per feed a lower bound on the cap
+ * that would have kept the critical stories the per-feed cap lost.
+ *
+ * A day can be audited 12 hours after it ends: the recorder keeps items from
+ * the last 36 hours, so copies dated on the day keep arriving until then.
  *
  * A lost story's severity is the shared LLM label when the relay classified
  * any copy, else a fresh classify-event verdict on one copy per lost story,
@@ -27,38 +34,43 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { loadEnvFile } from './_env-file.mjs';
-import { auditLoss, keywordRecall } from './lib/alert-preclassifier-loss.mjs';
+import { auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
 import { REFERENCE_RUNS_KEY, referenceDayKey, titleHash } from './lib/alert-reference-capture.mjs';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared.ts';
 import { classifyEvent } from '../server/worldmonitor/intelligence/v1/classify-event.ts';
+import { __testing__ as digest } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 
 const SCORE_LOG_KEY = 'shadow:score-log:v5';
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The recorder's last copies of the day's items land within one 20-minute tick.
-const SETTLE_MS = 30 * 60 * 1000;
+// The recorder keeps items published in the last 36 hours, so a copy dated on
+// the day can first appear up to 12 hours after it ends.
+const SETTLE_MS = 12 * 60 * 60 * 1000;
 // The score log and story:track keep 7 days.
 const RETENTION_DAYS = 7;
 const MAX_PIPELINE_COMMANDS = 500;
 const LLM_CONCURRENCY = 4;
-const USAGE = 'usage: audit-alert-preclassifier-loss.mjs --date YYYY-MM-DD [--store <file.json>] [--no-llm]';
+const USAGE = 'usage: audit-alert-preclassifier-loss.mjs --date YYYY-MM-DD [--store <file.json> [--unsettled]] [--no-llm]';
 
 function parseArgs(argv) {
   const args = { llm: true };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s);
     if (flag === '--no-llm' && inline === undefined) args.llm = false;
+    else if (flag === '--unsettled' && inline === undefined) args.unsettled = true;
     else if (flag === '--date' || flag === '--store') args[flag.slice(2)] = inline ?? argv[++i];
     else throw new Error(USAGE);
   }
-  const { date, store = null, llm } = args;
+  const { date, store = null, llm, unsettled = false } = args;
+  if (unsettled && !store) throw new Error('--unsettled is for a local --store check; a Redis audit waits for the settle');
   const from = Date.parse(`${date}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || !Number.isFinite(from) || new Date(from).toISOString().slice(0, 10) !== date) {
     throw new Error('--date needs a real YYYY-MM-DD day');
   }
   if (from < Date.now() - RETENTION_DAYS * DAY_MS) throw new Error(`--date ${date} is older than the score log's ${RETENTION_DAYS}-day retention`);
-  if (from + DAY_MS + SETTLE_MS > Date.now()) throw new Error(`--date ${date} has not finished and settled for ${SETTLE_MS / 60_000} minutes yet`);
-  return { day: date, from, store, llm };
+  if (!unsettled && from + DAY_MS + SETTLE_MS > Date.now()) throw new Error(`--date ${date} can be audited from ${new Date(from + DAY_MS + SETTLE_MS).toISOString()}, 12 hours after it ends, when its late copies have arrived`);
+  if (from + DAY_MS > Date.now()) throw new Error(`--date ${date} has not ended yet`);
+  return { day: date, from, store, llm, unsettled };
 }
 
 function redisClient() {
@@ -178,11 +190,13 @@ const iso = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16) : '--:--');
 const minutes = (ms) => `${Math.round(ms / 60_000)} min`;
 
 async function main() {
-  const { day, from, store, llm } = parseArgs(process.argv.slice(2));
+  const { day, from, store, llm, unsettled } = parseArgs(process.argv.slice(2));
   loadEnvFile(import.meta.url);
   const redis = redisClient();
 
-  const { records, runs } = await readReference(redis, day, store);
+  const reference = await readReference(redis, day, store);
+  const { records, excluded } = withoutDigestDroppedPages(reference.records, digest);
+  const { runs } = reference;
   const pipelineTitles = await readPipelineTitles(redis, day, from);
   const trackedHashes = await readTrackedHashes(redis, records);
   const labels = await readLabels(redis, records);
@@ -194,17 +208,21 @@ async function main() {
   const fallbacks = llm ? lostTitles.filter((title) => !llmLevels.has(title)).length : 0;
 
   const { counts, coverage } = audit;
-  console.log(`${day}: ${records.length} reference copies; pipeline saw ${trackedHashes.size} tracked copy hashes, ${pipelineTitles.served} served headlines (${pipelineTitles.buckets} history buckets), ${pipelineTitles.scored} scored rows`);
-  console.log('\n            reference  seen-exact  seen-fuzzy-only  lost  lost-critical  lost-high');
+  if (unsettled && from + DAY_MS + SETTLE_MS > Date.now()) console.log(`WARNING: --unsettled: copies dated ${day} may still arrive until 12 hours after it ends.`);
+  console.log(`${day}: ${records.length} reference copies (${excluded.length} more left out: pages the digest drops before any cap); pipeline saw ${trackedHashes.size} tracked copy hashes, ${pipelineTitles.served} served headlines (${pipelineTitles.buckets} history buckets), ${pipelineTitles.scored} scored rows`);
+  console.log('\n            ------------- wordings -------------  ------- lost stories -------');
+  console.log('            total  seen-exact  seen-fuzzy  unseen  stories  critical  high');
+  const pad = (n, w) => String(n).padStart(w);
   for (const [label, c] of [['all', counts.all], ['en feeds', counts.en], ['other', counts.other]]) {
-    console.log(`  ${label.padEnd(9)} ${String(c.reference).padStart(9)}  ${String(c.seenExact).padStart(10)}  ${String(c.seenFuzzy).padStart(15)}  ${String(c.lost).padStart(4)}  ${String(c.lostCritical).padStart(13)}  ${String(c.lostHigh).padStart(9)}`);
+    console.log(`  ${label.padEnd(9)} ${pad(c.wordings, 5)}  ${pad(c.seenExact, 10)}  ${pad(c.seenFuzzy, 10)}  ${pad(c.unseen, 6)}  ${pad(c.lost, 7)}  ${pad(c.lostCritical, 8)}  ${pad(c.lostHigh, 4)}`);
   }
+  if (audit.largestLost) console.log(`  Largest lost story: ${audit.largestLost.wordings} wordings ("${audit.largestLost.title}")`);
   const recall = keywordRecall(pipelineTitles.dayRows, (title) => classifyByKeyword(title, 'full').level);
   const bySource = Object.entries(audit.lostCriticalBySource).map(([source, n]) => `${source}=${n}`).join(', ') || 'none';
   console.log(`  Lost critical by verdict source: ${bySource}. Severity is the shared LLM label, else a fresh classify-event verdict, else keyword.`);
   if (!llm) console.log(`  --no-llm: lost stories without a shared label use the keyword level only.`);
-  else if (!llmReady) console.log(`  WARNING: no LLM provider key set; all ${lostTitles.length} lost stories fell back to the keyword level.`);
-  else console.log(`  Fresh verdicts: ${llmLevels.size} of ${lostTitles.length} lost stories; ${fallbacks} fell back to the keyword level after a failed call.`);
+  else if (!llmReady) console.log(`  WARNING: no LLM provider key set; all ${lostTitles.length} unseen wordings fell back to the keyword level.`);
+  else console.log(`  Fresh verdicts: ${llmLevels.size} of ${lostTitles.length} unseen wordings; ${fallbacks} fell back to the keyword level after a failed call.`);
   console.log(`  The keyword classifier called ${recall.keywordCritical} of the day's ${recall.critical} relay-critical headlines critical; a keyword-only count is a floor.`);
   console.log('  Non-English matching is weaker: fuzzy stems do not cross languages and their headline history keeps 1-3 days.');
   console.log(`\nLost stories by gate: ${Object.entries(audit.gates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
@@ -218,17 +236,20 @@ async function main() {
     console.log('  parse_gate also covers an item the upstream did not serve the digest; Google News searches return different lists per request.');
   }
 
-  console.log(`\nCritical stories seen only by a fuzzy match: ${audit.fuzzyCritical.length}`);
+  console.log(`\nCritical wordings seen only by a fuzzy match: ${audit.fuzzyCritical.length}`);
   for (const s of audit.fuzzyCritical) console.log(`  ${s.title}\n    ~ [${s.matched.origin}] ${s.matched.title}  class=${s.classSource}`);
 
-  console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}, Google backoff in ${coverage.googleBackoffRuns} runs`);
+  console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}`);
+  console.log(`  Google News searches fetched in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}, held off by a 429/503 backoff in ${coverage.googleBackoffRuns} runs`);
+  if (coverage.googleLargestGapMs > 90 * 60_000) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
   if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
   if (coverage.largestGapMs > 60 * 60_000) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);
   for (const f of coverage.feedFailures.slice(0, 15)) console.log(`  recorder fetch failed: ${f.feed} in ${f.runs} of ${coverage.runs} runs`);
 
   console.log('\nPer-feed cap that would have kept every critical story the feed cap lost (current 5):');
+  console.log('  A lower bound: digest ranks come from country rows, which leave out items a parse gate dropped.');
   if (audit.capNeed.length === 0) console.log('  none needed');
-  for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap ?? 'unknown'} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
+  for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap === null ? 'unknown' : `at least ${n.cap}`} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
 }
 
 main().catch((err) => {

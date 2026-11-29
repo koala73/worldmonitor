@@ -7,8 +7,9 @@
  *   node scripts/record-alert-reference-feeds.mjs
  *   node scripts/record-alert-reference-feeds.mjs --store /tmp/reference.json   # records and runs in a local file
  *
- * Fetches every reference feed directly, keeps the items published in the last
- * 36 hours (or undated), and folds each into shadow:alert-reference:v1:<day>
+ * Fetches every native reference feed each run and the Google News searches
+ * at most once every 55 minutes (an hour after a 429 or 503), keeps the items
+ * published in the last 36 hours (or undated), and folds each into shadow:alert-reference:v1:<day>
  * with what the digest's cache entry for that feed showed for it at this
  * moment. A feed's items change through the day, so the reference set can
  * only be captured while the day runs. Each run is logged to
@@ -17,9 +18,16 @@
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { loadEnvFile } from './_env-file.mjs';
+import { isMainModule } from './lib/main-module.mjs';
 import {
+  GOOGLE_BACKOFF_S,
+  GOOGLE_INTERVAL_S,
+  REFERENCE_GOOGLE_KEY,
   REFERENCE_RETENTION_DAYS,
   REFERENCE_RUNS_KEY,
+  googleBackoffGate,
+  googleDecision,
+  isGoogleNews,
   mergeRecord,
   observeDigest,
   parseFeedItems,
@@ -34,15 +42,15 @@ import {
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitor/1.0; +https://worldmonitor.app)';
 const FETCH_TIMEOUT_MS = 10_000;
 const FETCH_CONCURRENCY = 4;
+const GOOGLE_FETCH_CONCURRENCY = 2;
 const WINDOW_MS = 36 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_S = REFERENCE_RETENTION_DAYS * 24 * 60 * 60;
 const MAX_PIPELINE_COMMANDS = 500;
 const MAX_PIPELINE_BYTES = 800_000;
 // Google News answers a burst with 429 or 503 for every later search; more
-// requests in the same run only extend the block.
+// requests only extend the block.
 const GOOGLE_BACKOFF_STATUSES = new Set([429, 503]);
-const isGoogleNews = (url) => new URL(url).hostname === 'news.google.com';
 
 const readJson = (relative) => JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8'));
 
@@ -133,12 +141,33 @@ function redisStore(redis) {
       commands.push(['ZREMRANGEBYSCORE', REFERENCE_RUNS_KEY, '-inf', `(${run.ts - REFERENCE_RETENTION_DAYS * DAY_MS}`]);
       await redis(commands);
     },
+    async claimGoogle(now) {
+      const { claim } = googleDecision(null, now);
+      const [claimed, current] = await redis([
+        ['SET', REFERENCE_GOOGLE_KEY, JSON.stringify(claim), 'NX', 'EX', String(GOOGLE_INTERVAL_S)],
+        ['GET', REFERENCE_GOOGLE_KEY],
+      ]);
+      // The key's expiry is the schedule; its value only says why it is held.
+      if (claimed === 'OK') return { fetch: true, skip: null };
+      return { fetch: false, skip: parseJson(current)?.reason === 'backoff' ? 'backoff' : 'schedule' };
+    },
+    async backoffGoogle(now) {
+      await redis([['SET', REFERENCE_GOOGLE_KEY, JSON.stringify(googleBackoffGate(now)), 'EX', String(GOOGLE_BACKOFF_S)]]);
+    },
   };
 }
 
 function fileStore(path) {
   const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { records: {}, runs: [] };
   return {
+    async claimGoogle(now) {
+      const decision = googleDecision(data.google, now);
+      if (decision.fetch) data.google = decision.claim;
+      return decision;
+    },
+    async backoffGoogle(now) {
+      data.google = googleBackoffGate(now);
+    },
     async read(fieldsByDay) {
       const found = new Map();
       for (const [day, fields] of fieldsByDay) {
@@ -154,33 +183,40 @@ function fileStore(path) {
   };
 }
 
-async function fetchFeeds(feeds, now) {
+/**
+ * Fetches native feeds four at a time and, when `fetchGoogle`, Google News
+ * searches two at a time. After a Google 429 or 503 the remaining searches
+ * are not requested. A feed that answers but yields no item is a failure.
+ * @returns {Promise<{results: Map<string, {items?: object[], error?: string}>, googleBackoff: boolean}>}
+ */
+export async function fetchFeeds(feeds, { now, fetchGoogle, fetchImpl = (...args) => globalThis.fetch(...args) }) {
   let googleBackoff = false;
   const results = new Map();
-  const queue = [...feeds];
-  async function worker() {
-    for (let feed = queue.shift(); feed; feed = queue.shift()) {
-      if (googleBackoff && isGoogleNews(feed.url)) {
-        results.set(feed.url, { error: 'google backoff' });
-        continue;
-      }
-      try {
-        const res = await fetch(feed.url, {
-          headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        });
-        if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
-        if (!res.ok) {
-          results.set(feed.url, { error: `HTTP ${res.status}` });
-          continue;
-        }
-        results.set(feed.url, { items: parseFeedItems(await res.text(), now) });
-      } catch (err) {
-        results.set(feed.url, { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) });
-      }
+  async function fetchOne(feed) {
+    if (googleBackoff && isGoogleNews(feed.url)) return { error: 'google backoff' };
+    try {
+      const res = await fetchImpl(feed.url, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && isGoogleNews(feed.url)) googleBackoff = true;
+      if (!res.ok) return { error: `HTTP ${res.status}` };
+      const items = parseFeedItems(await res.text(), now);
+      return items.length > 0 ? { items } : { error: 'no items parsed' };
+    } catch (err) {
+      return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
   }
-  await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker));
+  const pool = async (queue, concurrency) => {
+    const worker = async () => {
+      for (let feed = queue.shift(); feed; feed = queue.shift()) results.set(feed.url, await fetchOne(feed));
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+  };
+  await Promise.all([
+    pool(feeds.filter((f) => !isGoogleNews(f.url)), FETCH_CONCURRENCY),
+    fetchGoogle ? pool(feeds.filter((f) => isGoogleNews(f.url)), GOOGLE_FETCH_CONCURRENCY) : null,
+  ]);
   return { results, googleBackoff };
 }
 
@@ -216,9 +252,12 @@ async function main() {
   const now = Date.now();
 
   const feeds = referenceFeeds(readJson('./shared/news-catalog.json'), readJson('./shared/source-tiers.json'));
-  const { results, googleBackoff } = await fetchFeeds(feeds, now);
-  const fetched = feeds.filter((feed) => results.get(feed.url)?.items);
-  const failed = feeds.filter((feed) => !results.get(feed.url)?.items);
+  const google = await store.claimGoogle(now);
+  const { results, googleBackoff } = await fetchFeeds(feeds, { now, fetchGoogle: google.fetch });
+  if (googleBackoff) await store.backoffGoogle(now);
+  const attempted = feeds.filter((feed) => results.has(feed.url));
+  const fetched = attempted.filter((feed) => results.get(feed.url).items);
+  const failed = attempted.filter((feed) => !results.get(feed.url).items);
 
   const items = fetched.flatMap((feed) => results.get(feed.url).items
     .filter((item) => item.publishedAt === null || item.publishedAt >= now - WINDOW_MS)
@@ -237,7 +276,7 @@ async function main() {
     const digest = observeDigest({ ...item, firstSeenAt: prev?.firstSeenAt ?? now }, digestEntries.get(feed.url) ?? {}, now);
     const record = mergeRecord(prev, {
       feed: feed.name, url: feed.url, lang: feed.lang, editions: feed.editions,
-      title: item.title, link: item.link, publishedAt: item.publishedAt,
+      title: item.title, link: item.link, originPublisher: item.originPublisher, publishedAt: item.publishedAt,
       seenAt: now, rank: item.rank, digest,
     });
     if (!recordsByDay.has(day)) recordsByDay.set(day, new Map());
@@ -245,14 +284,16 @@ async function main() {
     states[digest.state] = (states[digest.state] ?? 0) + 1;
   }
 
-  const run = { ts: now, feeds: feeds.length, fetched: fetched.length, failed: failed.map((feed) => feed.name), googleBackoff };
+  const run = { ts: now, feeds: feeds.length, fetched: fetched.length, failed: failed.map((feed) => feed.name), googleFetched: google.fetch, googleSkip: google.skip, googleBackoff };
   await store.write(recordsByDay, run);
 
-  console.log(`feeds=${feeds.length} fetched=${fetched.length} failed=${failed.length} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
+  console.log(`feeds=${feeds.length} attempted=${attempted.length} fetched=${fetched.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
   for (const feed of failed) console.log(`  failed: ${feed.name}: ${results.get(feed.url)?.error ?? 'unknown'}`);
 }
 
-main().catch((err) => {
-  console.error(err?.message || err);
-  process.exit(1);
-});
+if (isMainModule(import.meta.url, process.argv[1])) {
+  main().catch((err) => {
+    console.error(err?.message || err);
+    process.exit(1);
+  });
+}

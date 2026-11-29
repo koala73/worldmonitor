@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  GOOGLE_BACKOFF_S,
+  GOOGLE_INTERVAL_S,
+  googleBackoffGate,
+  googleDecision,
   mergeRecord,
   observeDigest,
   parseFeedItems,
@@ -39,14 +43,14 @@ describe('parseFeedItems', () => {
   it('reads RSS items in document order with decoded titles', () => {
     const xml = `<rss><channel><title>Feed</title>
       <item><title><![CDATA[Sudan&apos;s capital shelled]]></title><link>https://x/1</link><pubDate>Sat, 28 Nov 2026 10:00:00 GMT</pubDate></item>
-      <item><title>Oil &amp; gas talks</title><link>https://x/2</link></item>
+      <item><title>Oil &amp; gas talks - Reuters</title><link>https://x/2</link><source url="https://www.reuters.com">Reuters</source></item>
       <item><title></title><link>https://x/untitled</link></item>
       <item><title>Too far ahead</title><link>javascript:alert(1)</link><pubDate>Sat, 28 Nov 2026 14:00:00 GMT</pubDate></item>
     </channel></rss>`;
     assert.deepEqual(parseFeedItems(xml, NOW), [
-      { title: "Sudan's capital shelled", link: 'https://x/1', publishedAt: at('10:00'), rank: 0 },
-      { title: 'Oil & gas talks', link: 'https://x/2', publishedAt: null, rank: 1 },
-      { title: 'Too far ahead', link: '', publishedAt: null, rank: 2 },
+      { title: "Sudan's capital shelled", link: 'https://x/1', originPublisher: '', publishedAt: at('10:00'), rank: 0 },
+      { title: 'Oil & gas talks - Reuters', link: 'https://x/2', originPublisher: 'Reuters', publishedAt: null, rank: 1 },
+      { title: 'Too far ahead', link: '', originPublisher: '', publishedAt: null, rank: 2 },
     ]);
   });
 
@@ -61,14 +65,14 @@ describe('parseFeedItems', () => {
       <entry><title>Second</title><link href="https://a/2"/></entry>
     </feed>`;
     assert.deepEqual(parseFeedItems(xml, NOW), [
-      { title: 'First', link: 'https://a/1', publishedAt: at('08:00'), rank: 0 },
-      { title: 'Second', link: 'https://a/2', publishedAt: null, rank: 1 },
+      { title: 'First', link: 'https://a/1', originPublisher: '', publishedAt: at('08:00'), rank: 0 },
+      { title: 'Second', link: 'https://a/2', originPublisher: '', publishedAt: null, rank: 1 },
     ]);
   });
 
   it('reads news sitemaps', () => {
     const xml = `<urlset><url><loc>https://s/1</loc><news:news><news:publication_date>2026-11-28T07:00:00Z</news:publication_date><news:title>Sitemap story</news:title></news:news></url></urlset>`;
-    assert.deepEqual(parseFeedItems(xml, NOW), [{ title: 'Sitemap story', link: 'https://s/1', publishedAt: at('07:00'), rank: 0 }]);
+    assert.deepEqual(parseFeedItems(xml, NOW), [{ title: 'Sitemap story', link: 'https://s/1', originPublisher: '', publishedAt: at('07:00'), rank: 0 }]);
   });
 });
 
@@ -135,10 +139,31 @@ describe('observeDigest', () => {
 });
 
 describe('mergeRecord', () => {
-  const obs = (seenAt, state, rank, digestRank = null) => ({
+  const obs = (seenAt, state, rank, digestRank = null, over = {}) => ({
     feed: 'Reuters World', url: 'https://r/world', lang: 'en', editions: ['full'],
-    title: 'T', link: 'https://r/t', publishedAt: at('09:00'),
+    title: 'T', link: 'https://r/t', originPublisher: '', publishedAt: at('09:00'),
     seenAt, rank, digest: { state, rank: digestRank, observedAt: seenAt },
+    ...over,
+  });
+
+  it('unions editions across captures, sorted', () => {
+    let record = mergeRecord(null, obs(at('09:20'), 'kept', 1, 1, { editions: ['tech'] }));
+    record = mergeRecord(record, obs(at('09:40'), 'kept', 1, 1, { editions: ['full', 'tech'] }));
+    assert.deepEqual(record.editions, ['full', 'tech']);
+  });
+
+  it('backfills a publication date and origin publisher a first capture lacked, and keeps the first ones after', () => {
+    let record = mergeRecord(null, obs(at('09:20'), 'kept', 1, 1, { publishedAt: null, originPublisher: undefined }));
+    record = mergeRecord(record, obs(at('09:40'), 'kept', 1, 1, { publishedAt: at('09:00'), originPublisher: 'Reuters' }));
+    assert.equal(record.publishedAt, at('09:00'));
+    assert.equal(record.originPublisher, 'Reuters');
+    record = mergeRecord(record, obs(at('10:00'), 'kept', 1, 1, { publishedAt: at('09:30') }));
+    assert.equal(record.publishedAt, at('09:00'));
+  });
+
+  it('a stored record with an unknown digest state yields to any known state', () => {
+    const stored = { ...mergeRecord(null, obs(at('09:20'), 'kept', 1, 1)), digest: { state: 'retiredState', rank: null, observedAt: at('09:20') } };
+    assert.equal(mergeRecord(stored, obs(at('09:40'), 'notParsedSince', 1)).digest.state, 'notParsedSince');
   });
 
   it('is idempotent', () => {
@@ -181,5 +206,18 @@ describe('record placement', () => {
     assert.equal(days.length, 9);
     assert.equal(days[0], '2026-11-20');
     assert.equal(days.at(-1), '2026-11-28');
+  });
+});
+
+describe('Google schedule', () => {
+  it('a run with no live gate fetches and claims the next 55 minutes', () => {
+    assert.deepEqual(googleDecision(null, NOW), { fetch: true, skip: null, claim: { reason: 'schedule', until: NOW + GOOGLE_INTERVAL_S * 1000 } });
+    assert.equal(googleDecision({ reason: 'schedule', until: NOW }, NOW).fetch, true);
+  });
+
+  it('a live gate skips the searches and says why', () => {
+    assert.deepEqual(googleDecision({ reason: 'schedule', until: NOW + 1 }, NOW), { fetch: false, skip: 'schedule' });
+    assert.deepEqual(googleDecision(googleBackoffGate(NOW), NOW + 30 * 60_000), { fetch: false, skip: 'backoff' });
+    assert.equal(googleDecision(googleBackoffGate(NOW), NOW + GOOGLE_BACKOFF_S * 1000).fetch, true);
   });
 });
