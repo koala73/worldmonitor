@@ -65,7 +65,10 @@ freshness limit. oil111 data is licensed by the site's open-data declaration
 [CC BY 4.0](https://www.ssb.no/en/diverse/lisens); USD prices are derived by FX
 conversion from SSB's published NOK prices. These three optional sources are
 omitted on failure or expiry and recorded in the snapshot's source health
-metadata; old country rows are never carried forward. County ranges and LPG
+metadata. A newly published snapshot never carries old country rows forward. When
+the publish gate rejects a run, for example because a required source failed,
+nothing is published and the previous snapshot, with its rows, keeps serving
+until its 10-day cache TTL expires. County ranges and LPG
 cylinder prices are outside the current petrol/diesel schema.
 
 The physical precious-metals comparison uses the latest valid SGE PM print and
