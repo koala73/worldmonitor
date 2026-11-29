@@ -2,10 +2,14 @@ import type { Clerk } from '@clerk/clerk-js';
 import { protectClerkDomFromTranslators } from './clerk-dom-safety';
 import { EULA_PATH, PRIVACY_PATH } from '../../../shared/legal';
 import {
+  SIGN_IN_CODE_SUBTITLE,
   SIGN_UP_CODE_SUBTITLE,
+  installSignInSignUpEscape,
   installSignUpSignInEscape,
+  createSignInToSignUpSwitch,
   createSignUpToSignInSwitch,
   type SignInSwitchDeps,
+  type SignUpSwitchDeps,
 } from '../../../shared/clerk-sign-up-escape';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
@@ -50,6 +54,22 @@ export function createSignInEscape(instance: LoadedClerk, switchDeps?: SignInSwi
     const emailAddress = instance.client?.signUp?.emailAddress ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignIn({
+      ...(returnUrls ?? {}),
+      ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+    }));
+  };
+}
+
+/**
+ * The Create an account action for the sign-in code card: a new email typed
+ * into sign-in. A second click while the switch runs is ignored.
+ */
+export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwitchDeps): () => void {
+  const escapeSwitch = createSignInToSignUpSwitch(instance, switchDeps);
+  return () => {
+    const emailAddress = instance.client?.signIn?.identifier ?? null;
+    const returnUrls = authReturnUrls;
+    escapeSwitch.run(() => instance.openSignUp({
       ...(returnUrls ?? {}),
       ...(emailAddress ? { initialValues: { emailAddress } } : {}),
     }));
@@ -135,7 +155,7 @@ async function loadClerk(): Promise<LoadedClerk> {
   try {
     await instance.load({
       // Signed-out checkout opens sign-up (#10842). English only, like the rest
-      // of the modal; sign-in strings stay Clerk's defaults for the nav button.
+      // of the modal; sign-in keeps Clerk's defaults apart from its code card.
       localization: {
         signUp: {
           start: {
@@ -143,6 +163,9 @@ async function loadClerk(): Promise<LoadedClerk> {
             subtitle: 'If you picked a plan, secure checkout opens next.',
           },
           emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
+        },
+        signIn: {
+          emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
         },
       },
       appearance: {
@@ -187,6 +210,7 @@ async function loadClerk(): Promise<LoadedClerk> {
   clerk = instance;
   if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
     installSignUpSignInEscape(document, createSignInEscape(instance));
+    installSignInSignUpEscape(document, createSignUpEscape(instance));
   }
   publishClerkLoaded(clerk);
   return clerk;
