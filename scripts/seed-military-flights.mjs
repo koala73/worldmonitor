@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, renewLockIfHeld, isSeedLockLostError, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
 import { summarizeMilitaryTheaters, buildMilitarySurges, appendMilitaryHistory } from './_military-surges.mjs';
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { lookupPlaneAlertAircraft } from './_plane-alert-registry.mjs';
@@ -1918,6 +1918,21 @@ async function requestForecastRefreshIfEnabled(runId, assessedAt, source) {
 }
 
 // ── Main ───────────────────────────────────────────────────
+const MILITARY_LOCK_TTL_MS = 120_000;
+
+// The provider waterfall can use up to 105s of the lease, so renew it for the
+// publish. Returns false when another run already holds the lock.
+export async function renewPublishLease(runId) {
+  try {
+    await renewLockIfHeld('military:flights', runId, MILITARY_LOCK_TTL_MS);
+    return true;
+  } catch (err) {
+    if (!isSeedLockLostError(err)) throw err;
+    console.warn(`  SKIPPED publish: ${err.message}`);
+    return false;
+  }
+}
+
 async function main() {
   const startMs = Date.now();
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1927,8 +1942,8 @@ async function main() {
   console.log('=== military:flights Seed (OpenSky disabled) ===');
 
   // The provider waterfall is capped at 105s (40s adsb.lol phase + 20s Wingbits
-  // + optional 45s gap-fill), leaving the rest of this lease for publish work.
-  const lockResult = await acquireLockSafely('military:flights', runId, 120_000, { label: 'military:flights' });
+  // + optional 45s gap-fill); renewPublishLease extends the lease before publish.
+  const lockResult = await acquireLockSafely('military:flights', runId, MILITARY_LOCK_TTL_MS, { label: 'military:flights' });
   if (lockResult.skipped) {
     process.exit(0);
   }
@@ -1977,6 +1992,19 @@ async function main() {
     await preserveMilitaryPublicationTtls();
     await releaseLock('military:flights', runId);
     lockReleased = true;
+    process.exit(0);
+  }
+
+  let leaseHeld = false;
+  try {
+    leaseHeld = await renewPublishLease(runId);
+  } catch (err) {
+    console.error(`  LEASE RENEWAL FAILED: ${err.message || err}`);
+  }
+  if (!leaseHeld) {
+    await preserveMilitaryPublicationTtls();
+    await releaseLock('military:flights', runId);
+    console.log(`\n=== Skipped publish (${Math.round(Date.now() - startMs)}ms) ===`);
     process.exit(0);
   }
 

@@ -10,6 +10,7 @@ import {
   fetchGapFillStates,
   filterMilitaryFlights,
   parseAircraftResponse,
+  renewPublishLease,
 } from '../scripts/seed-military-flights.mjs';
 
 const originalFetch = globalThis.fetch;
@@ -120,6 +121,26 @@ describe('adsb.lol transient-failure retry', () => {
     assert.ok(timeouts[0] <= 4_000, `attempt timeout ${timeouts[0]}ms exceeds the 4000ms phase budget`);
   });
 
+  it('shrinks each attempt timeout to the budget left and stops once it is spent', async (t) => {
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+    let now = 1_800_000_000_000;
+    t.mock.method(Date, 'now', () => now);
+    const timeouts = [];
+    const realTimeout = AbortSignal.timeout;
+    t.mock.method(AbortSignal, 'timeout', (ms) => { timeouts.push(ms); return realTimeout.call(AbortSignal, ms); });
+    const elapsedPerAttempt = [22_000, 12_000];
+    let attempt = 0;
+    globalThis.fetch = async () => {
+      now += elapsedPerAttempt[attempt++] ?? 0;
+      throw networkFailure();
+    };
+
+    await assert.rejects(fetchAdsbLol({ budgetMs: 40_000 }), /fetch failed/);
+    assert.equal(attempt, 2, 'a third attempt started after the phase budget was spent');
+    assert.deepEqual(timeouts, [20_000, 18_000]);
+  });
+
   it('logs the network cause when adsb.lol finally fails and falls through to regional sources', async (t) => {
     process.env.WM_SEED_RETRY_DELAY_MS = '0';
     t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
@@ -225,5 +246,43 @@ describe('ADSBExchange-compatible military provider normalization', () => {
 
     assert.deepEqual(callTimes, [0, 1_000, 2_000]);
     assert.equal(clock, 2_500, 'the optional provider loop exceeded its configured wall-clock budget');
+  });
+});
+
+describe('military publish lease', () => {
+  function stubRedis(t, reply) {
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    t.after(() => {
+      if (savedUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      if (savedToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    });
+    const commands = [];
+    globalThis.fetch = async (_url, init) => {
+      commands.push(JSON.parse(init.body));
+      return Response.json(reply);
+    };
+    return commands;
+  }
+
+  it('renews the seed lock for a full lease before publishing', async (t) => {
+    const commands = stubRedis(t, { result: [1, ''] });
+
+    assert.equal(await renewPublishLease('run-1'), true);
+    assert.equal(commands.length, 1);
+    const [verb, , , lockKey, runId, ttlMs] = commands[0];
+    assert.equal(verb, 'EVAL');
+    assert.equal(lockKey, 'seed-lock:military:flights');
+    assert.equal(runId, 'run-1');
+    assert.equal(ttlMs, 120_000);
+  });
+
+  it('reports a lost lock so the run skips publishing over the new holder', async (t) => {
+    stubRedis(t, { result: [0, 'run-2'] });
+    t.mock.method(console, 'warn', () => {});
+
+    assert.equal(await renewPublishLease('run-1'), false);
   });
 });
