@@ -196,6 +196,17 @@ async function seedPersonalRow(
       updatedAt: now,
       syncVersion: 1,
     });
+    await ctx.db.insert("userDashboardTabs", {
+      userId,
+      variant: "full",
+      tabId: "tab-abc-def",
+      version: 1,
+      deleted: false,
+      record: { name: "Markets", panels: [{ key: "markets", on: true }] },
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.insert("userDashboardTabVersionFloors", { userId, variant: "full", version: 3, updatedAt: now });
     await ctx.db.insert("notificationChannels", {
       userId,
       channelType: "email",
@@ -306,6 +317,8 @@ async function rowsForUser(
   table:
     | "users"
     | "userPreferences"
+    | "userDashboardTabs"
+    | "userDashboardTabVersionFloors"
     | "notificationChannels"
     | "userApiKeys"
     | "entitlements"
@@ -323,6 +336,16 @@ async function rowsForUser(
       case "userPreferences":
         return ctx.db
           .query("userPreferences")
+          .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+          .collect();
+      case "userDashboardTabs":
+        return ctx.db
+          .query("userDashboardTabs")
+          .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+          .collect();
+      case "userDashboardTabVersionFloors":
+        return ctx.db
+          .query("userDashboardTabVersionFloors")
           .withIndex("by_user_variant", (q) => q.eq("userId", userId))
           .collect();
       case "notificationChannels":
@@ -421,6 +444,13 @@ const PERSONAL_ROW_SEEDERS: Record<
   }),
   userPreferenceWriteRateLimits: (ctx, userId, _email, now) => ctx.db.insert("userPreferenceWriteRateLimits", {
     userId, windowStart: now, count: 1, updatedAt: now,
+  }),
+  userDashboardTabs: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabs", {
+    userId, variant: "coverage", tabId: "tab-cov-erage", version: 1, deleted: false,
+    record: { name: "Coverage", panels: [{ key: "markets", on: true }] }, createdAt: now, updatedAt: now,
+  }),
+  userDashboardTabVersionFloors: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabVersionFloors", {
+    userId, variant: "coverage", version: 1, updatedAt: now,
   }),
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
@@ -618,6 +648,8 @@ describe("account deletion — Convex cascade", () => {
 
     expect(await rowsForUser(t, "users", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "userPreferences", USER_A.subject)).toHaveLength(0);
+    expect(await rowsForUser(t, "userDashboardTabs", USER_A.subject)).toHaveLength(0);
+    expect(await rowsForUser(t, "userDashboardTabVersionFloors", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "notificationChannels", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "userApiKeys", USER_A.subject)).toHaveLength(0);
     expect(await rowsForUser(t, "entitlements", USER_A.subject)).toHaveLength(0);
@@ -629,6 +661,8 @@ describe("account deletion — Convex cascade", () => {
 
     expect(await rowsForUser(t, "users", USER_B.subject)).toHaveLength(1);
     expect(await rowsForUser(t, "userPreferences", USER_B.subject)).toHaveLength(1);
+    expect(await rowsForUser(t, "userDashboardTabs", USER_B.subject)).toHaveLength(1);
+    expect(await rowsForUser(t, "userDashboardTabVersionFloors", USER_B.subject)).toHaveLength(1);
     expect(await rowsForUser(t, "followedCountries", USER_B.subject)).toHaveLength(1);
     expect(await rawCountryCount(t, "US")).toBe(1);
 
