@@ -2292,7 +2292,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "MarketWatch",
-          "url": "https://news.google.com/rss/search?q=site%3Amarketwatch.com%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories"
         },
         {
           "name": "Yahoo Finance",
@@ -5701,7 +5701,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "The Information",
-          "url": "https://news.google.com/rss/search?q=site:theinformation.com+startup+OR+funding+when:3d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.theinformation.com/feed"
         },
         {
           "name": "Fortune Term Sheet",
@@ -5769,7 +5769,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "The Next Web",
-          "url": "https://news.google.com/rss/search?q=site:thenextweb.com+when:7d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://thenextweb.com/feed"
         },
         {
           "name": "Tech in Asia",
@@ -5991,7 +5991,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "EFF News",
-          "url": "https://news.google.com/rss/search?q=site:eff.org+OR+\"Electronic+Frontier+Foundation\"+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.eff.org/rss.xml"
         },
         {
           "name": "EU Digital Policy",
@@ -5999,7 +5999,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "EU Commission Digital",
-          "url": "https://news.google.com/rss/search?q=site:digital-strategy.ec.europa.eu+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://digital-strategy.ec.europa.eu/en/rss.xml"
         },
         {
           "name": "China Tech Policy",
@@ -6115,7 +6115,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "DevOps.com",
-          "url": "https://news.google.com/rss/search?q=site:devops.com+when:7d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://devops.com/feed.xml"
         }
       ],
       "dev": [
@@ -6193,15 +6193,15 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "All-In Podcast",
-          "url": "https://news.google.com/rss/search?q=\"All-In+podcast\"+(Chamath+OR+Sacks+OR+Friedberg)+when:7d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://rss.libsyn.com/shows/254861/destinations/1928300.xml"
         },
         {
           "name": "a16z Insights",
-          "url": "https://news.google.com/rss/search?q=(\"a16z\"+OR+\"Andreessen+Horowitz\")+podcast+OR+interview+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.simplecast.com/JGE3yC0V"
         },
         {
           "name": "TWIST Episodes",
-          "url": "https://news.google.com/rss/search?q=\"This+Week+in+Startups\"+Jason+Calacanis+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.megaphone.fm/LTANT7633840743"
         },
         {
           "name": "20VC Episodes",
@@ -6209,15 +6209,15 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Lex Fridman Tech",
-          "url": "https://news.google.com/rss/search?q=(\"Lex+Fridman\"+interview)+(AI+OR+tech+OR+startup+OR+CEO)+when:7d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://lexfridman.com/feed/podcast/"
         },
         {
           "name": "Verge Shows",
-          "url": "https://news.google.com/rss/search?q=(\"Vergecast\"+OR+\"Decoder+podcast\"+Verge)+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.megaphone.fm/vergecast"
         },
         {
           "name": "Hard Fork (NYT)",
-          "url": "https://news.google.com/rss/search?q=\"Hard+Fork\"+podcast+NYT+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.simplecast.com/l2i9YnTd"
         },
         {
           "name": "Pivot Podcast",
@@ -6237,7 +6237,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "How I Built This",
-          "url": "https://news.google.com/rss/search?q=\"How+I+Built+This\"+Guy+Raz+when:14d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.megaphone.fm/VMP2035168248"
         },
         {
           "name": "Masters of Scale",
@@ -6253,7 +6253,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "MarketWatch",
-          "url": "https://news.google.com/rss/search?q=site%3Amarketwatch.com%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories"
         },
         {
           "name": "Yahoo Finance",
@@ -6269,7 +6269,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Bloomberg Markets",
-          "url": "https://news.google.com/rss/search?q=site:bloomberg.com+markets+when:1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.bloomberg.com/feeds/markets/news.rss"
         },
         {
           "name": "Investing.com News",
@@ -6353,7 +6353,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "The Block",
-          "url": "https://news.google.com/rss/search?q=site:theblock.co+when:1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.theblock.co/rss.xml"
         },
         {
           "name": "Crypto News",
@@ -6397,7 +6397,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Bloomberg Crypto",
-          "url": "https://news.google.com/rss/search?q=bloomberg%20(intitle:crypto%20OR%20intitle:bitcoin%20OR%20intitle:cryptocurrency%20OR%20intitle:stablecoin%20OR%20intitle:ether%20OR%20intitle:blockchain)%20when:1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.bloomberg.com/feeds/crypto/news.rss"
         },
         {
           "name": "Chainwire",
@@ -6437,15 +6437,15 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ECB Watch",
-          "url": "https://news.google.com/rss/search?q=(\"European+Central+Bank\"+OR+ECB+OR+Lagarde)+monetary+policy+when:3d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.ecb.europa.eu/rss/press.html"
         },
         {
           "name": "BoJ Watch",
-          "url": "https://news.google.com/rss/search?q=(\"Bank+of+Japan\"+OR+BoJ)+monetary+policy+when:3d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.boj.or.jp/en/rss/whatsnew.xml"
         },
         {
           "name": "BoE Watch",
-          "url": "https://news.google.com/rss/search?q=(\"Bank+of+England\"+OR+BoE)+monetary+policy+when:3d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.bankofengland.co.uk/rss/news"
         },
         {
           "name": "PBoC Watch",
@@ -6453,7 +6453,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Global Central Banks",
-          "url": "https://news.google.com/rss/search?q=(\"rate+hike\"+OR+\"rate+cut\"+OR+\"interest+rate+decision\")+central+bank+when:3d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.bis.org/doclist/cbspeeches.rss"
         }
       ],
       "economic": [
@@ -6777,7 +6777,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "EIA Reports",
-          "url": "https://www.eia.gov/rss/press_room.xml"
+          "url": "https://www.eia.gov/rss/todayinenergy.xml"
         },
         {
           "name": "OPEC News",
@@ -6959,7 +6959,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Seeking Alpha Metals",
-          "url": "https://news.google.com/rss/search?q=site%3Aseekingalpha.com%20(gold%20OR%20silver%20OR%20copper%20OR%20mining)%20when%3A2d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://seekingalpha.com/tag/gold-and-precious-metals.xml"
         },
         {
           "name": "Commodity Futures",
@@ -6973,7 +6973,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "MarketWatch",
-          "url": "https://news.google.com/rss/search?q=site%3Amarketwatch.com%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories"
         },
         {
           "name": "Yahoo Finance",
@@ -7009,7 +7009,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "FT Energy",
-          "url": "https://news.google.com/rss/search?q=site:ft.com+(oil+OR+gas+OR+energy+OR+LNG+OR+OPEC)+when:1d&hl=en-US&gl=US&ceid=US:en"
+          "url": "https://www.ft.com/energy?format=rss"
         },
         {
           "name": "IEA News",

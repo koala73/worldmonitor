@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1393 active source hosts** representing **1361 active providers** (**408 structured/API**, **968 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1397 active source hosts** representing **1362 active providers** (**408 structured/API**, **974 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -121,7 +121,8 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | aps.sn (aps.sn) | feed — shared/news-catalog.json |
 | Arab News (arabnews.com) | feed — shared/news-catalog.json |
 | Arab News (www.arabnews.com) | feed — shared/news-catalog.json |
-| arabianbusiness.com (arabianbusiness.com) | feed — shared/news-catalog.json |
+| Arabian Business (arabianbusiness.com) | feed — shared/news-catalog.json |
+| Arabian Business (www.arabianbusiness.com) | feed — shared/news-catalog.json |
 | arabtimesonline.com (arabtimesonline.com) | feed — shared/news-catalog.json |
 | archive-api.open-meteo.com (archive-api.open-meteo.com) | structured — scripts/_open-meteo-archive.mjs |
 | arctictoday.com (arctictoday.com) | feed — shared/news-catalog.json |
@@ -173,7 +174,8 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | Binance (binance.com) | feed — shared/news-catalog.json |
 | bitbucket.status.atlassian.com (bitbucket.status.atlassian.com) | operational-status — server/worldmonitor/infrastructure/v1/list-service-statuses.ts |
 | bitcoinmagazine.com (bitcoinmagazine.com) | feed — shared/news-catalog.json |
-| bloomberg.com (bloomberg.com) | feed — shared/news-catalog.json |
+| Bloomberg (bloomberg.com) | feed — shared/news-catalog.json |
+| Bloomberg (www.bloomberg.com) | feed — shared/news-catalog.json, src/config/live-video-sources.ts |
 | borneobulletin.com.bn (borneobulletin.com.bn) | feed — shared/news-catalog.json |
 | bothsidesofthetable.com (bothsidesofthetable.com) | Excluded / candidate — No current fetch observed |
 | Brave Search API (api.search.brave.com) | structured — scripts/ais-relay.cjs, server/worldmonitor/market/v1/stock-news-search.ts |
@@ -339,9 +341,7 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | economynext.com (economynext.com) | feed — shared/news-catalog.json |
 | edmontonjournal.com (edmontonjournal.com) | feed — shared/news-catalog.json |
 | Efecto Cocuyo (efectococuyo.com) | feed — shared/news-catalog.json |
-| eff.org (eff.org) | feed — shared/news-catalog.json |
 | Egypt Independent (www.egyptindependent.com) | feed — shared/news-catalog.json |
-| eia.gov (eia.gov) | feed — shared/news-catalog.json |
 | elcomercio.pe (elcomercio.pe) | feed — shared/news-catalog.json |
 | eldeber.com.bo (eldeber.com.bo) | feed — shared/news-catalog.json |
 | eldia.com.do (eldia.com.do) | feed — shared/news-catalog.json |
@@ -417,6 +417,7 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | feeds.news24.com (feeds.news24.com) | feed — shared/news-catalog.json |
 | feeds.nos.nl (feeds.nos.nl) | feed — shared/news-catalog.json |
 | feeds.npr.org (feeds.npr.org) | feed — shared/news-catalog.json |
+| feeds.simplecast.com (feeds.simplecast.com) | feed — shared/news-catalog.json |
 | fema.gov (fema.gov) | feed — shared/news-catalog.json |
 | feodotracker.abuse.ch (feodotracker.abuse.ch) | structured — scripts/seed-cyber-threats.mjs |
 | fijisun.com.fj (fijisun.com.fj) | feed — shared/news-catalog.json |
@@ -440,7 +441,6 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | fred.stlouisfed.org (fred.stlouisfed.org) | structured — scripts/seed-oecd-lt-rates.mjs |
 | freeipapi.com (freeipapi.com) | structured — scripts/seed-cyber-threats.mjs |
 | frontpageafricaonline.com (frontpageafricaonline.com) | feed — shared/news-catalog.json |
-| ft.com (ft.com) | feed — shared/news-catalog.json |
 | fwdstart.me (fwdstart.me) | feed — shared/news-catalog.json |
 | fxempire.com (fxempire.com) | feed — shared/news-catalog.json |
 | g1.globo.com (g1.globo.com) | feed — shared/news-catalog.json |
@@ -573,7 +573,8 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | kh.usembassy.gov (kh.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
 | khaosodenglish.com (khaosodenglish.com) | feed — shared/news-catalog.json |
 | kiripost.com (kiripost.com) | feed — shared/news-catalog.json |
-| kitco.com (kitco.com) | feed — shared/news-catalog.json |
+| Kitco (kitco.com) | feed — shared/news-catalog.json |
+| Kitco (www.kitco.com) | feed — shared/news-catalog.json |
 | kloop.kg (kloop.kg) | feed — shared/news-catalog.json |
 | koha.net (koha.net) | feed — shared/news-catalog.json |
 | kompas.com (kompas.com) | feed — shared/news-catalog.json |
@@ -606,6 +607,7 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | lesoir.be (lesoir.be) | feed — shared/news-catalog.json |
 | lesoleil.sn (lesoleil.sn) | feed — shared/news-catalog.json |
 | lestimes.com (lestimes.com) | feed — shared/news-catalog.json |
+| lexfridman.com (lexfridman.com) | feed — shared/news-catalog.json |
 | lexpress.mu (lexpress.mu) | feed — shared/news-catalog.json |
 | liberal.gr (liberal.gr) | feed — shared/news-catalog.json |
 | liberianobserver.com (liberianobserver.com) | feed — shared/news-catalog.json |
@@ -732,7 +734,6 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | nicaraguainvestiga.com (nicaraguainvestiga.com) | feed — shared/news-catalog.json |
 | nmxlive.akamaized.net (nmxlive.akamaized.net) | feed — src/config/live-video-sources.ts |
 | nominatim.openstreetmap.org (nominatim.openstreetmap.org) | structured — api/reverse-geocode.js, server/worldmonitor/infrastructure/v1/reverse-geocode.ts, server/worldmonitor/infrastructure/v1/search-place.ts |
-| northernminer.com (northernminer.com) | feed — shared/news-catalog.json |
 | noticiasdonorte.publ.cv (noticiasdonorte.publ.cv) | feed — shared/news-catalog.json |
 | novayagazeta.eu (novayagazeta.eu) | feed — shared/news-catalog.json |
 | nowgrenada.com (nowgrenada.com) | feed — shared/news-catalog.json |
@@ -1011,7 +1012,6 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | the-star.co.ke (the-star.co.ke) | feed — shared/news-catalog.json |
 | thebetterindia.com (thebetterindia.com) | feed — shared/news-catalog.json |
 | thebhutanese.bt (thebhutanese.bt) | feed — shared/news-catalog.json |
-| theblock.co (theblock.co) | feed — shared/news-catalog.json |
 | thebruneian.news (thebruneian.news) | feed — shared/news-catalog.json |
 | thebulletin.org (thebulletin.org) | feed — shared/news-catalog.json |
 | thecalabashnewspaper.com (thecalabashnewspaper.com) | feed — shared/news-catalog.json |
@@ -1022,7 +1022,6 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | theguardian.com (theguardian.com) | feed — shared/news-catalog.json |
 | thehill.com (thehill.com) | feed — shared/news-catalog.json |
 | theindependent.co.zw (theindependent.co.zw) | feed — shared/news-catalog.json |
-| theinformation.com (theinformation.com) | feed — shared/news-catalog.json |
 | theins.ru (theins.ru) | feed — shared/news-catalog.json |
 | theislandsun.com.sb (theislandsun.com.sb) | feed — shared/news-catalog.json |
 | thenarwhal.ca (thenarwhal.ca) | feed — shared/news-catalog.json |
@@ -1187,13 +1186,14 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | www.aviationweek.com (www.aviationweek.com) | structured — scripts/seed-aviation.mjs, server/worldmonitor/aviation/v1/list-aviation-news.ts |
 | www.azadliq.org (www.azadliq.org) | feed — shared/news-catalog.json |
 | www.azattyk.org (www.azattyk.org) | feed — shared/news-catalog.json |
-| www.bankofengland.co.uk (www.bankofengland.co.uk) | structured — scripts/seed-yield-curve-gb.mjs |
+| www.bankofengland.co.uk (www.bankofengland.co.uk) | feed+structured — scripts/seed-yield-curve-gb.mjs, shared/news-catalog.json |
 | www.bbs.bt (www.bbs.bt) | feed — shared/news-catalog.json |
 | www.bi.go.id (www.bi.go.id) | structured — scripts/lib/food-prices-fetch.mjs |
 | www.bild.de (www.bild.de) | feed — shared/news-catalog.json |
 | www.bing.com (www.bing.com) | Excluded / candidate — No current fetch observed |
 | www.birgun.net (www.birgun.net) | feed — shared/news-catalog.json |
-| www.bloomberg.com (www.bloomberg.com) | feed — src/config/live-video-sources.ts |
+| www.bis.org (www.bis.org) | feed — shared/news-catalog.json |
+| www.boj.or.jp (www.boj.or.jp) | feed — shared/news-catalog.json |
 | www.bondia.ad (www.bondia.ad) | feed — shared/news-catalog.json |
 | www.brasilparalelo.com.br (www.brasilparalelo.com.br) | feed — shared/news-catalog.json |
 | www.cac.gov.cn (www.cac.gov.cn) | structured — scripts/china-policy/adapters.mjs |
@@ -1260,9 +1260,10 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | www.dnevnik.bg (www.dnevnik.bg) | feed — shared/news-catalog.json |
 | www.dockerstatus.com (www.dockerstatus.com) | operational-status — server/worldmonitor/infrastructure/v1/list-service-statuses.ts |
 | www.dr.dk (www.dr.dk) | feed — shared/news-catalog.json |
-| www.ecb.europa.eu (www.ecb.europa.eu) | structured — scripts/seed-economic-calendar.mjs |
+| www.ecb.europa.eu (www.ecb.europa.eu) | feed+structured — scripts/seed-economic-calendar.mjs, shared/news-catalog.json |
 | www.ecdc.europa.eu (www.ecdc.europa.eu) | structured — scripts/seed-disease-outbreaks.mjs, scripts/seed-security-advisories.mjs |
 | www.economia-sniim.gob.mx (www.economia-sniim.gob.mx) | structured — scripts/lib/food-prices-fetch.mjs |
+| www.eff.org (www.eff.org) | feed — shared/news-catalog.json |
 | www.eia.gov (www.eia.gov) | feed+structured — scripts/seed-oil-trade-series.mjs, shared/news-catalog.json |
 | www.elcomercio.com (www.elcomercio.com) | feed — shared/news-catalog.json |
 | www.eldiario.es (www.eldiario.es) | feed — shared/news-catalog.json |
@@ -1541,11 +1542,13 @@ This generated inventory covers **1393 active source hosts** representing **1361
 | www.telanon.info (www.telanon.info) | feed — shared/news-catalog.json |
 | www.teletica.com (www.teletica.com) | feed — shared/news-catalog.json |
 | www.theatlantic.com (www.theatlantic.com) | feed — shared/news-catalog.json |
+| www.theblock.co (www.theblock.co) | feed — shared/news-catalog.json |
 | www.thecitizen.co.tz (www.thecitizen.co.tz) | feed — shared/news-catalog.json |
 | www.thegazette.news (www.thegazette.news) | feed — shared/news-catalog.json |
 | www.theglobeandmail.com (www.theglobeandmail.com) | feed — shared/news-catalog.json |
 | www.theguardian.com (www.theguardian.com) | feed+structured — scripts/seed-climate-news.mjs, shared/news-catalog.json |
 | www.thehindu.com (www.thehindu.com) | feed — shared/news-catalog.json |
+| www.theinformation.com (www.theinformation.com) | feed — shared/news-catalog.json |
 | www.thejournal.ie (www.thejournal.ie) | feed — shared/news-catalog.json |
 | www.themoscowtimes.com (www.themoscowtimes.com) | feed — shared/news-catalog.json |
 | www.thenationalnews.com (www.thenationalnews.com) | feed — shared/news-catalog.json |

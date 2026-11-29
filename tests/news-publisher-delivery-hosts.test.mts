@@ -73,6 +73,34 @@ describe('publisher-link gate: feeds served from a delivery host keep their arti
     assert.equal(dropped?.items[0]?.link, '');
   });
 
+  it('keeps episode links for direct podcast feeds on shared podcast hosts and rejects unrelated hosts', () => {
+    const cases: Array<[string, string, string[] | undefined]> = [
+      ['All-In Podcast', 'https://allinchamathjason.libsyn.com/episode-1', ['allinchamathjason.libsyn.com']],
+      ['a16z Insights', 'https://a16z.simplecast.com/episodes/episode-1', ['a16z.simplecast.com']],
+      ['Hard Fork (NYT)', 'https://www.nytimes.com/column/hard-fork', undefined],
+    ];
+    for (const [name, episode, expectedLinkHosts] of cases) {
+      const feed = (Object.values(VARIANT_FEEDS.tech ?? {}).flat() as Array<{ name: string; url: string; linkHosts?: string[] }>)
+        .find((entry) => entry.name === name);
+      assert.ok(feed, `${name} has a server placement`);
+      if (expectedLinkHosts) assert.deepEqual(feed.linkHosts, expectedLinkHosts);
+      const kept = __testing__.parseRssXml(rssWithLink(episode), feed, 'tech');
+      assert.equal(kept?.items[0]?.link, episode, `${name} keeps episode link at parse`);
+      assert.equal(
+        __testing__.storyTrackLinkForPersist({ link: episode, source: feed.name, originPublisher: '', originPublisherTrusted: false }),
+        episode,
+        `${name} keeps episode link at persist`,
+      );
+      const dropped = __testing__.parseRssXml(rssWithLink('https://evil.example/episode'), feed, 'tech');
+      assert.equal(dropped?.items[0]?.link, '', `${name} drops unrelated host at parse`);
+      assert.equal(
+        __testing__.storyTrackLinkForPersist({ link: 'https://evil.example/episode', source: feed.name, originPublisher: '', originPublisherTrusted: false }),
+        '',
+        `${name} drops unrelated host at persist`,
+      );
+    }
+  });
+
   it('still blanks a link that leaves the publisher', () => {
     const [name, url] = DELIVERY_HOST_FEEDS[0];
     const result = __testing__.parseRssXml(rssWithLink('https://evil.example/npr.org'), { name, url, lang: 'en' }, 'full');
@@ -85,7 +113,7 @@ describe('publisher-link gate: feeds served from a delivery host keep their arti
 describe('every server feed on a delivery host names its publisher domains', () => {
   // Podcast hosts serve many shows and name no publisher; their items are
   // episodes, usually with no article link at all.
-  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm']);
+  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm', 'feeds.simplecast.com']);
   const DELIVERY_HOST = /^(feeds?|rss|newsfeed|moxie)\./;
 
   it('has a curated family domain for each one', () => {

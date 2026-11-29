@@ -370,6 +370,7 @@ export const CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS: Readonly<
   "Efecto Cocuyo": { risk: 'reviewed', type: 'reviewed' },
   "EFF News": { risk: 'unknown', type: 'reviewed' },
   "Egypt Independent": { risk: 'reviewed', type: 'reviewed' },
+  "EIA Press Room": { risk: 'unknown', type: 'unknown' },
   "EIA Reports": { risk: 'unknown', type: 'unknown' },
   "El Comercio": { risk: 'reviewed', type: 'reviewed' },
   "El Comercio Peru": { risk: 'reviewed', type: 'reviewed' },

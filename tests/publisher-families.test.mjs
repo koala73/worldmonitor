@@ -44,7 +44,10 @@ const NON_PUBLISHER_HOSTS = new Set([
   'news.google.com',
   'feeds.feedburner.com',
   'feedburner.com',
+  'feeds.content.dowjones.io',
   'feeds.megaphone.fm',
+  'feeds.simplecast.com',
+  'rss.libsyn.com',
   'rss.app',
   'mshibanami.github.io',
 ]);

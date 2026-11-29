@@ -170,6 +170,24 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
     reviewReference: 'PR #11522',
   }),
+  'arabian-business': Object.freeze({
+    provider: 'Arabian Business',
+    memberHosts: Object.freeze(['arabianbusiness.com', 'www.arabianbusiness.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11525',
+  }),
+  bloomberg: Object.freeze({
+    provider: 'Bloomberg',
+    memberHosts: Object.freeze(['bloomberg.com', 'www.bloomberg.com']),
+    reason: 'The publisher supplies the direct Markets and Crypto RSS feeds and the articles indexed by its remaining Google News topic searches.',
+    reviewReference: 'PR #11525',
+  }),
+  kitco: Object.freeze({
+    provider: 'Kitco',
+    memberHosts: Object.freeze(['kitco.com', 'www.kitco.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its Google News fallback and gold queries.',
+    reviewReference: 'PR #11525',
+  }),
   'world-bank-open-data': Object.freeze({
     provider: 'World Bank Open Data',
     memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
@@ -449,6 +467,13 @@ const PROVIDER_OVERRIDES = {
   'd24qbtp4vooyzi.cloudfront.net': { provider: 'doe.gov.ph', identityGroup: 'doe-ph' },
   'api.gdeltproject.org': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
   'storage.googleapis.com': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
+  // Vertical direct publisher feeds (Batch 2): deduplicate direct www. feed/sitemap hosts with surviving apex Google News hosts; terms-review stays.
+  'arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'www.arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'www.bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
+  'www.kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
   'www.sonabhy.bf': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
   'king-prawn-app-6bsvl.ondigitalocean.app': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
   'api.adsb.lol': { provider: 'adsb.lol' },
@@ -1329,6 +1354,9 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
+  // 2026-11-29 (PR #11525): group Batch 2 direct www. vertical feed/sitemap
+  // hosts with surviving apex Google News hosts (Arabian Business, Bloomberg,
+  // Kitco; terms review unchanged).
   // 2026-11-29 (PR #11522): migrate Batch 1 publishers (PR Newswire, Polityka,
   // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
   // to direct publisher RSS feeds and news sitemaps, and group each surviving
@@ -1336,7 +1364,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
   // review unchanged).
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: '42c742c0ff41cc1357427c328a730b4ba54b10a3595652fc790e64566c7c7dd1',
+  sha256: '1009247df29679c17ba9fac337ed8b9a4ef47ced01dcbf6365be6746356d5f4a',
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
   // one Brazil food-price publisher; its licence stays under terms review.
   // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price
