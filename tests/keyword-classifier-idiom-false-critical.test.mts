@@ -42,4 +42,12 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
       }
     });
   }
+
+  it('classifies a pathological 40,000-letter title in linear time', () => {
+    const title = 'a'.repeat(40_000);
+    const started = performance.now();
+    classifyByKeyword(title);
+    classifyInBrowser(title);
+    assert.ok(performance.now() - started < 250, 'a quadratic idiom pattern took 700 ms here');
+  });
 });

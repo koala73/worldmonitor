@@ -273,7 +273,9 @@ export function withoutMetaphoricalCoup(titleLower: string): string {
 //  - "genocide victims/memorial/…" is remembrance of a past genocide.
 const NON_THREAT_IDIOM_RES: readonly RegExp[] = [
   /\b(?:home|house)[- ]invasions?\b/g,
-  /\p{L}+invasion\p{L}*/gu,
+  // Lookbehind, not `\p{L}+invasion`: a leading `+` backtracks quadratically
+  // on a long run of letters.
+  /(?<=\p{L})invasion\p{L}*/gu,
   /\bcoup\s+(?:de\s+(?!force\b)\p{L}+|d['’]\s*(?![eé]tat)\p{L}+)/gu,
   /\b(?:der|den|dem|des|ein|einen|einem|eines)\s+coup\b/g,
   /\bgenocide\s+(?:victims?|survivors?|memorial|museum|remembrance|commemoration|anniversary)\b/g,
