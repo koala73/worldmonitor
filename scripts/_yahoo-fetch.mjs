@@ -26,9 +26,9 @@
 // the CONNECT pool), add a second leg following the
 // scripts/_open-meteo-archive.mjs cascade pattern.
 
-import { CHROME_UA, sleep, resolveProxy, curlFetch, parseYahooChart, parseRetryAfterMs, roundSparkline, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { CHROME_UA, sleep, resolveProxy, curlFetch, parseYahooChart, parseRetryAfterMs, retryAfterExceedsCap, MAX_RETRY_AFTER_MS, roundSparkline, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
 
-export { parseRetryAfterMs };
+export { parseRetryAfterMs, retryAfterExceedsCap, MAX_RETRY_AFTER_MS };
 import {
   PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
 } from './shared/yahoo-closed-session.cjs';
@@ -36,7 +36,6 @@ import { crudeOilQuoteProvenance } from './shared/oil-quote-provenance.cjs';
 import { SPARKLINE_HISTORY_QUERY, SPARKLINE_HISTORY_RETRY_SECONDS, buildQuoteSparkline } from './shared/quote-sparkline.cjs';
 
 const RETRYABLE_STATUSES = new Set([429, 503]);
-const MAX_RETRY_AFTER_MS = 60_000;
 
 /**
  * Production defaults. Exported so tests can lock the wiring at the
@@ -48,15 +47,6 @@ export const _PROXY_DEFAULTS = Object.freeze({
   curlProxyResolver: resolveProxy,
   curlFetcher: curlFetch,
 });
-
-/** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
-export function retryAfterExceedsCap(value) {
-  if (!value) return false;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return seconds * 1000 > MAX_RETRY_AFTER_MS;
-  const retryAt = Date.parse(value);
-  return Number.isFinite(retryAt) && retryAt - Date.now() > MAX_RETRY_AFTER_MS;
-}
 
 /**
  * Fetch JSON from a Yahoo Finance endpoint with retry + proxy fallback.

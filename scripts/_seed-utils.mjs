@@ -1007,7 +1007,7 @@ export const PUBLISH_BLOCKED_EXIT_CODE = 76;
 
 // Cap upstream Retry-After hints so a stuck/abusive header can't park the
 // bundle past its section timeoutMs.
-const MAX_RETRY_AFTER_MS = 60_000;
+export const MAX_RETRY_AFTER_MS = 60_000;
 
 /**
  * Parse `Retry-After` header value (seconds OR HTTP-date). Returns null
@@ -1037,6 +1037,12 @@ function parseRetryAfterUncappedMs(value) {
   const retryAt = Date.parse(value);
   if (Number.isFinite(retryAt)) return Math.max(retryAt - Date.now(), 1000);
   return null;
+}
+
+/** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
+export function retryAfterExceedsCap(value) {
+  const retryAfterMs = parseRetryAfterUncappedMs(value);
+  return retryAfterMs != null && retryAfterMs > MAX_RETRY_AFTER_MS;
 }
 
 export async function withRetry(fn, maxRetries = 3, delayMs = 1000) {
