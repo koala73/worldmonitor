@@ -631,6 +631,15 @@ describe('retrieval floor (#11156)', () => {
     const newList = REWRITE_JUDGE_SYSTEM_PROMPT.split('It is a new development when')[1];
     assert.match(newList, /reaching another country/);
   });
+
+  // On 2026-11-29 a repeat of one day's death toll alerted again because it
+  // added Moscow's claim to a village: 19 of 20 replies called that new.
+  it('tells the judge that a village claim on a repeated toll adds nothing, and a town changing hands does', async () => {
+    const { REWRITE_JUDGE_SYSTEM_PROMPT } = await import('../scripts/lib/news-alert-coverage.mjs');
+    const [sameList, newList] = REWRITE_JUDGE_SYSTEM_PROMPT.split('It is a new development when');
+    assert.match(sameList, /earlier attack and its death toll, an added claim by one side to have captured a village/);
+    assert.match(newList, /city or town reported captured, retaken or lost/);
+  });
 });
 
 describe('rewrite judge deadline', () => {
