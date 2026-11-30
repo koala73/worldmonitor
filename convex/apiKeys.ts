@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireUserId, resolveUserId } from "./lib/auth";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { activeAccountForOwner } from "./companyMonitoring/_shared";
 import { ensureActiveAccount } from "./companyMonitoring/accounts";
 import {
@@ -233,7 +233,7 @@ async function createDesktopKey(
     .first();
   const merged = entitlement
     ? {
-        features: mergeEntitlementFeatures(entitlement.planKey, entitlement.features),
+        features: rowFeatures(entitlement, Date.now()),
         validUntil: entitlement.validUntil,
       }
     : null;

@@ -563,6 +563,8 @@ The per-user record granting feature access — a plan key, feature flags with a
 
 Feature flags are resolved by merging the plan's catalog defaults under the stored row, so a record written before a flag existed still reports that flag's current default for its plan — "the row predates the field" is therefore never on its own a reason a capability would read as absent.
 
+A user can hold more than one paid source at once, such as Pro Business beside an API plan. The entitlement names the highest-ranked source as its plan and lists the others as add-ons, each with its own end. Readers grant every capability and the larger allowance from any source still live, so buying a second plan never takes away what the first one gave. MCP metering is the exception: when one source has an API budget, MCP calls charge that budget.
+
 ### Affirmative Denial
 
 The rule governing every client-side premium gate: a surface may be withheld only on positive evidence that the session is unentitled — a settled signed-out session, or a loaded entitlement snapshot that fails the access predicate — never on the mere absence of evidence. Reading "no snapshot yet" as "not entitled" is what locks paying customers out, because a snapshot that has not arrived is indistinguishable from one that never will.

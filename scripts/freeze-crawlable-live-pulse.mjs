@@ -40,6 +40,7 @@ import {
   publishedPizzaIndex,
 } from './live-pages/pentagon-pizza-index.mjs';
 import { activeWarsReading, palestineLocator } from './active-wars.mjs';
+import { crisisMapReading } from './crisis-map.mjs';
 import { loadEnvFile } from './_seed-utils.mjs';
 import {
   briefCitationGroundingGap,
@@ -384,6 +385,14 @@ async function loadCrises() {
       name: country.name,
     })),
   }));
+}
+
+// Crisis pages that draw a map (#11513): the editorial entries with a `map` view.
+async function loadCrisisMapViews() {
+  const entries = JSON.parse(
+    await fs.readFile(path.join(REPO_ROOT, 'scripts', 'data', 'crisis-editorial.json'), 'utf8'),
+  );
+  return new Map(entries.filter((entry) => entry.map).map((entry) => [entry.slug, entry.map]));
 }
 
 async function loadChokepointIds() {
@@ -832,6 +841,12 @@ async function retainedHorizonGrades(rootDir, generatedAt) {
 // week's capture is still the current answer when this week's read fails.
 // The corpus build drops a carried reading once its month ages out
 // (normalizeActiveWars).
+async function retainedCrisisMap(rootDir, slug) {
+  return findInPreviousSnapshots(rootDir, (snapshot) => (
+    snapshot?.crisisMaps?.[slug]?.windowEnd ? snapshot.crisisMaps[slug] : null
+  ));
+}
+
 async function retainedActiveWars(rootDir) {
   return findInPreviousSnapshots(rootDir, (snapshot) => (
     snapshot?.activeWars?.referenceMonth ? snapshot.activeWars : null
@@ -1076,6 +1091,7 @@ export async function freezeCrawlableLivePulse({
   const authOpts = keyed ? { serviceKey } : {};
   const { relativePath: resilienceSnapshotPath, codes } = await resolveLatestResilienceSnapshot();
   const crises = await loadCrises();
+  const crisisMapViews = await loadCrisisMapViews();
   const chokepointIds = await loadChokepointIds();
 
   const countries = {};
@@ -1176,6 +1192,7 @@ export async function freezeCrawlableLivePulse({
   let activeWars = null;
   let activeWarsRetained = false;
   const activeWarErrors = [];
+  let ucdpPayload = null;
   try {
     const payload = await authedGet('/api/conflict/v1/list-ucdp-events', token, base, authOpts);
     // The seeder publishes the surviving pages of a release whose candidate
@@ -1185,6 +1202,7 @@ export async function freezeCrawlableLivePulse({
     if (!candidateVersion || candidateVersion.endsWith('+partial')) {
       throw new Error(`UCDP candidate release ${candidateVersion || 'absent'} is not complete`);
     }
+    ucdpPayload = payload;
     activeWars = {
       ...activeWarsReading(payload.events, freezeStartedAt, { inPalestine: palestineLocator(REPO_ROOT) }),
       candidateVersion,
@@ -1193,6 +1211,34 @@ export async function freezeCrawlableLivePulse({
     activeWarErrors.push({ message: error instanceof Error ? error.message : String(error) });
     activeWars = await retainedActiveWars(rootDir);
     activeWarsRetained = activeWars !== null;
+  }
+
+  // The same release draws the pilot crisis maps. A crisis whose read fails
+  // carries its last map, dated by its own window, rather than losing it.
+  const crisisMaps = {};
+  const crisisMapErrors = [];
+  const crisisMapsRetained = [];
+  for (const crisis of crises.filter((entry) => crisisMapViews.has(entry.slug))) {
+    try {
+      if (!ucdpPayload) throw new Error('no complete UCDP release read');
+      crisisMaps[crisis.slug] = crisisMapReading(
+        ucdpPayload.events,
+        crisis.coverage.map((country) => country.code),
+        freezeStartedAt,
+        {
+          bbox: crisisMapViews.get(crisis.slug).bbox,
+          inPalestine: palestineLocator(REPO_ROOT),
+          candidateVersion: String(ucdpPayload.candidateVersion),
+        },
+      );
+    } catch (error) {
+      crisisMapErrors.push({ slug: crisis.slug, message: error instanceof Error ? error.message : String(error) });
+      const retained = await retainedCrisisMap(rootDir, crisis.slug);
+      if (retained) {
+        crisisMaps[crisis.slug] = retained;
+        crisisMapsRetained.push(crisis.slug);
+      }
+    }
   }
   await sleep(requestGapMs);
 
@@ -1556,6 +1602,7 @@ export async function freezeCrawlableLivePulse({
     liveTopics,
     ...(pizzaIndex ? { pizzaIndex } : {}),
     crises: crisisSnapshots,
+    crisisMaps,
     activeWars,
     headlines,
     quotes,
@@ -1640,6 +1687,8 @@ export async function freezeCrawlableLivePulse({
       serviceKeyPresent: keyed,
       activeWarsCaptured: activeWarErrors.length === 0,
       activeWarsRetained,
+      crisisMapsCaptured: Object.keys(crisisMaps).length - crisisMapsRetained.length,
+      crisisMapsRetained,
       developmentsErrorCount: developmentsErrors.length,
       // Captured means THIS run read the scorecard. A retained older payload
       // still publishes, so `retained` distinguishes the two rather than
@@ -1665,6 +1714,7 @@ export async function freezeCrawlableLivePulse({
       pizzaIndex: pizzaIndexError ? [pizzaIndexError] : [],
       crises: crisisErrors,
       activeWars: activeWarErrors,
+      crisisMaps: crisisMapErrors,
       headlines: headlineErrors,
       quotes: quoteErrors,
       developments: developmentsErrors,

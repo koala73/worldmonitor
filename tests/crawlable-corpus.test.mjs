@@ -277,7 +277,7 @@ function assertPulseCountryRecords(countries) {
 // whichever side carries one must carry it well-formed.
 // Optional because captures before them lack the key, and the freeze writes
 // pizzaIndex only when it has a reading.
-const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex', 'militaryAir']);
+const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex', 'militaryAir', 'crisisMaps']);
 
 function assertPulseFixtureShape(fixture, live) {
   const requiredKeys = (snapshot) => Object.keys(snapshot).filter((key) => !OPTIONAL_LIVE_PULSE_KEYS.has(key)).sort();

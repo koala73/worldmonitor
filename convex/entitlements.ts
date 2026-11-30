@@ -13,7 +13,7 @@ import type { QueryCtx } from "./_generated/server";
 import { query, internalQuery, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { getFeaturesForPlan, mergeEntitlementFeatures } from "./lib/entitlements";
+import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
 
@@ -50,10 +50,7 @@ async function getEntitlementsHandler(
   // `mcpAccess` post-plan-2026-05-10-001 U10) inherit the catalog default
   // for the user's plan.
   // `planLimits` is nested, so the shared helper merges it independently.
-  const mergedFeatures = mergeEntitlementFeatures(
-    entitlement.planKey,
-    entitlement.features,
-  );
+  const mergedFeatures = rowFeatures(entitlement, Date.now());
   return {
     planKey: entitlement.planKey,
     features: mergedFeatures,

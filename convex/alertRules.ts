@@ -23,7 +23,7 @@ import {
   type ResolvedRuleEnabled,
   type RuleSaveResult,
 } from "../shared/alert-rule-shape";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { assertAlertCapabilities, freeAccountCountryUnionCount, loadAlertCapabilities } from "./lib/alertCapabilities";
 import { seedCountriesForRule } from "./lib/alertScopeSeed";
 import { ALERT_CAPABILITY_VIOLATION_CODES } from "../shared/alert-capabilities";
@@ -941,7 +941,7 @@ export const listPaidUserIds = internalQuery({
       .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return {
       page: result.page
-        .filter((e) => (mergeEntitlementFeatures(e.planKey, e.features).tier ?? 0) >= 1)
+        .filter((e) => (rowFeatures(e, args.now).tier ?? 0) >= 1)
         .map((e) => e.userId),
       continueCursor: result.continueCursor,
       isDone: result.isDone,
