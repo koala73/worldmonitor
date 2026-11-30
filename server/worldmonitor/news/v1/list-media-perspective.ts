@@ -295,7 +295,7 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
       group.links.add(row.link);
       const stored = framing?.labels[framingUrlHash(row.link)];
       const label = stored && isFramingLabel(stored.framing) && typeof stored.model === 'string'
-        && stored.titleHash === framingTitleHash(row.title) ? stored : null;
+        && stored.link === row.link && stored.titleHash === framingTitleHash(row.title) ? stored : null;
       group.items.push({ headline: headlineFor(row, profile, label), model: label?.model ?? '' });
     }
   }

@@ -4,6 +4,7 @@ import {
   FRAMING_MODELS,
   FRAMING_PROVIDERS,
   FRAMING_TTL_SECONDS,
+  MAX_CALLS_PER_RUN,
   buildFramingPrompt,
   labelFraming,
   mediaFramingFeeds,
@@ -102,7 +103,7 @@ describe('seed-media-framing', () => {
     assert.match(calls[0].user, /Subject country: France \(FR\)/);
     assert.deepEqual(calls[0].opts.allowedProviders, FRAMING_PROVIDERS);
     assert.equal(FRAMING_PROVIDERS[0], 'openrouter', 'the paid model is tried first');
-    assert.deepEqual(first.stores.FR.labels, { a: { framing: 'favorable', model: FRAMING_MODELS['openrouter-free'], titleHash: framingTitleHash(items[0].title), publishedAt: NOW - 1000 } });
+    assert.deepEqual(first.stores.FR.labels, { a: { framing: 'favorable', model: FRAMING_MODELS['openrouter-free'], link: items[0].link, titleHash: framingTitleHash(items[0].title), publishedAt: NOW - 1000 } });
     assert.equal(first.stores.FR.promptVersion, MEDIA_FRAMING_PROMPT_VERSION);
     assert.equal(first.pendingAfterRun, 1, 'an invalid label stays unlabeled');
 
@@ -121,15 +122,16 @@ describe('seed-media-framing', () => {
     const existing = {
       FR: { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: {
         old: { framing: 'neutral', model: 'm', publishedAt: NOW - 200 * 3600_000 },
-        kept: { framing: 'critical', model: 'm', titleHash: 't', publishedAt: NOW - 3600_000 },
+        kept: { framing: 'critical', model: 'm', link: 'https://x.test/kept', titleHash: 't', publishedAt: NOW - 3600_000 },
       } },
       DE: { promptVersion: 'v0', method: 'm', labels: { x: { framing: 'neutral', model: 'm', publishedAt: NOW } } },
     };
     const { llm, calls } = stubLlm(() => 'neutral');
     const run = await labelFraming({ candidates: {}, existing, now: NOW, llm });
     assert.equal(calls.length, 0);
-    assert.deepEqual(Object.keys(run.stores), ['FR']);
+    assert.deepEqual(Object.keys(run.stores).sort(), ['DE', 'FR']);
     assert.deepEqual(Object.keys(run.stores.FR.labels), ['kept']);
+    assert.deepEqual(run.stores.DE.labels, {}, 'a subject with no labels left is republished empty');
   });
 
   it('caps a run newest first and batches one subject per call', async () => {
@@ -140,6 +142,13 @@ describe('seed-media-framing', () => {
     assert.equal(run.classified, 27);
     assert.equal(run.pendingAfterRun, 3);
     assert.ok(!run.stores.FR.labels.h29, 'the oldest pairs wait for the next run');
+
+    const spread = Object.fromEntries(Array.from({ length: MAX_CALLS_PER_RUN + 5 }, (_, index) =>
+      [String.fromCharCode(65 + Math.floor(index / 26), 65 + (index % 26)), [{ hash: `s${index}`, link: `https://x.test/s${index}`, title: `Story ${index}`, language: 'en', publishedAt: NOW - index }]]));
+    const capped = stubLlm(() => 'neutral');
+    const cappedRun = await labelFraming({ candidates: spread, existing: {}, now: NOW, llm: capped.llm });
+    assert.equal(capped.calls.length, MAX_CALLS_PER_RUN, 'partly filled per-subject batches still respect the call cap');
+    assert.equal(cappedRun.pendingAfterRun, 5);
   });
 
   it('publishes per-subject keys with a TTL of at least three cron intervals', async () => {

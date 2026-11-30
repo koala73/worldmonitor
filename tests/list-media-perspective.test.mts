@@ -73,7 +73,7 @@ function storeFraming(subject: string, labels: Array<[headline: { link: string; 
     method: MEDIA_FRAMING_METHOD,
     updatedAt: Date.now(),
     labels: Object.fromEntries(labels.map(([headline, framing, model = 'fixture/model']) =>
-      [framingUrlHash(headline.link), { framing, model, titleHash: framingTitleHash(headline.title), publishedAt: Date.now() }])),
+      [framingUrlHash(headline.link), { framing, model, link: headline.link, titleHash: framingTitleHash(headline.title), publishedAt: Date.now() }])),
   });
 }
 

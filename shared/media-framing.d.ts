@@ -12,6 +12,7 @@ export function isFramingLabel(value: unknown): value is FramingLabel;
 export interface StoredFramingLabel {
   framing: FramingLabel;
   model: string;
+  link: string;
   titleHash: string;
   publishedAt: number;
 }

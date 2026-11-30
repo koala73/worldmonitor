@@ -35,6 +35,7 @@ const FUTURE_TOLERANCE_MS = HOUR;
 const FEED_READ_BATCH = 100;
 const LABEL_READ_BATCH = 50;
 export const MAX_PAIRS_PER_RUN = 1500;
+export const MAX_CALLS_PER_RUN = 60;
 export const HEADLINES_PER_CALL = 25;
 const LLM_CONCURRENCY = 4;
 const RUN_BUDGET_MS = (CRON_MINUTES - 5) * 60_000;
@@ -277,7 +278,7 @@ function keptLabels(stored, now) {
   if (!stored || typeof stored !== 'object' || stored.promptVersion !== MEDIA_FRAMING_PROMPT_VERSION || !stored.labels) return {};
   return Object.fromEntries(Object.entries(stored.labels).filter(([, label]) =>
     label && isFramingLabel(label.framing) && typeof label.model === 'string' && label.model
-    && typeof label.titleHash === 'string'
+    && typeof label.link === 'string' && typeof label.titleHash === 'string'
     && typeof label.publishedAt === 'number' && now - label.publishedAt <= LABEL_RETENTION_MS));
 }
 
@@ -315,6 +316,7 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
     const items = chosen.filter(pair => pair.subject === subject).map(pair => pair.item);
     for (let index = 0; index < items.length; index += HEADLINES_PER_CALL) batches.push({ subject, items: items.slice(index, index + HEADLINES_PER_CALL) });
   }
+  batches.splice(MAX_CALLS_PER_RUN);
   let classified = 0;
   let failedCalls = 0;
   const results = await mapLimit(batches, LLM_CONCURRENCY, async batch => {
@@ -328,13 +330,14 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
   for (const { batch, labels } of results) {
     if (!labels.length) failedCalls++;
     for (const { item, framing, model } of labels) {
-      stores[batch.subject][item.hash] = { framing, model, titleHash: framingTitleHash(item.title), publishedAt: item.publishedAt };
+      stores[batch.subject][item.hash] = { framing, model, link: item.link, titleHash: framingTitleHash(item.title), publishedAt: item.publishedAt };
       classified++;
     }
   }
   const out = {};
   for (const [subject, labels] of Object.entries(stores)) {
-    if (Object.keys(labels).length) out[subject] = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: MEDIA_FRAMING_METHOD, updatedAt: now, labels };
+    // A subject whose last label aged out is republished empty so its old record cannot outlive retention.
+    if (Object.keys(labels).length || existing[subject]) out[subject] = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: MEDIA_FRAMING_METHOD, updatedAt: now, labels };
   }
   return { stores: out, classified, calls: batches.length, failedCalls, pendingAfterRun: pending.length - classified };
 }
