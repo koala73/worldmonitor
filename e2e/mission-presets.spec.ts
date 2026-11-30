@@ -417,6 +417,26 @@ test.describe('mission presets', () => {
     }
     await evidenceScreenshot(page, { path: testInfo.outputPath('mobile-first-visit-prompt.png') });
 
+    // Short landscape viewport (740x390) keeps right-aligned map controls unobstructed.
+    await page.setViewportSize({ width: 740, height: 390 });
+    const landscapeSheet = await popover.boundingBox();
+    const landscapeTab = await page.locator('#mobileTabBar').boundingBox();
+    const landscapeControls = await page.locator('#mapSection .map-controls').first().boundingBox();
+    expect(landscapeSheet).not.toBeNull();
+    expect(landscapeTab).not.toBeNull();
+    expect(landscapeSheet!.y + landscapeSheet!.height).toBeLessThanOrEqual(landscapeTab!.y + 2);
+    if (landscapeControls) {
+      const overlapsControls =
+        landscapeSheet!.x < landscapeControls.x + landscapeControls.width - 2 &&
+        landscapeSheet!.x + landscapeSheet!.width > landscapeControls.x + 2 &&
+        landscapeSheet!.y < landscapeControls.y + landscapeControls.height - 2 &&
+        landscapeSheet!.y + landscapeSheet!.height > landscapeControls.y + 2;
+      expect(overlapsControls).toBe(false);
+    }
+
+    // Restore portrait viewport for the 1-tap quick country jump check.
+    await page.setViewportSize({ width: 390, height: 844 });
+
     // One-tap quick country jump opens Country Brief without needing Pro Business focus.
     await popover.locator('[data-mission-country="UA"]').click();
     await expect(popover).toHaveCount(0);

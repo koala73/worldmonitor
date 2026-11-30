@@ -545,6 +545,16 @@ canvas,
   max-height: min(45dvh, 376px);
 }
 
+/* On short landscape mobile viewports (e.g. 740x390), anchor the auto sheet
+   to the lower-left corridor so right-aligned .map-controls stay unobstructed. */
+@media (max-width: 768px) and (max-height: 520px) {
+  .mission-preset-popover--mobile-auto {
+    right: auto;
+    width: min(360px, calc(100vw - 88px));
+    max-height: calc(100dvh - var(--wm-bottom-base, 0px) - var(--wm-bottom-banner, 0px) - 56px);
+  }
+}
+
 .mission-preset-popover__header {
   display: flex;
   align-items: flex-start;

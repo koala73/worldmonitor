@@ -1495,6 +1495,101 @@ describe('mission preset shell integration', () => {
     const preStrippedTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
     for (const run of preStrippedTasks) run();
     assert.deepEqual(preStrippedOpened, [], 'pre-stripped ineligible arrival URL must suppress auto-open');
+
+    // 5. Saved map-side or Settings panel visibility changes suppress auto-open,
+    //    whereas free-tier proGated clamps alone do not count as user customization.
+    const mapSideHarness = createMissionHarness({ mobile: true });
+    localStorage.setItem('map-side', 'right');
+    const mapSideOpened: unknown[] = [];
+    mapSideHarness.manager.openMissionPresetPopover = (...args: unknown[]) => mapSideOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    mapSideHarness.manager.setupMissionPresets();
+    for (const run of (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? []) run();
+    assert.deepEqual(mapSideOpened, [], 'saved map-side preference must suppress auto-open');
+
+    const panelToggleHarness = createMissionHarness({ mobile: true });
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({ 'live-news': { name: 'Live News', enabled: false, priority: 1 } }));
+    const panelToggleOpened: unknown[] = [];
+    panelToggleHarness.manager.openMissionPresetPopover = (...args: unknown[]) => panelToggleOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    panelToggleHarness.manager.setupMissionPresets();
+    for (const run of (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? []) run();
+    assert.deepEqual(panelToggleOpened, [], 'explicitly toggled panel visibility must suppress auto-open');
+
+    const proGatedHarness = createMissionHarness({ mobile: true });
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({ 'live-news': { name: 'Live News', enabled: false, priority: 1, proGated: true } }));
+    const proGatedOpened: unknown[] = [];
+    proGatedHarness.manager.openMissionPresetPopover = (...args: unknown[]) => proGatedOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    proGatedHarness.manager.setupMissionPresets();
+    for (const run of (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? []) run();
+    assert.equal(proGatedOpened.length, 1, 'free-tier proGated panel clamps must not suppress first-visit auto-open');
+  });
+
+  it('does not reopen in the same load after manual open/outside close, preserves pending manual opens, and rechecks exclusions after import (#11542)', async () => {
+    const readAnalytics = () =>
+      ((globalThis as { __missionAnalytics?: Array<{ name: string; args: unknown[] }> }).__missionAnalytics ?? []);
+
+    // 1. Manual open followed by outside close prevents deferred auto-open in the same load,
+    //    without persisting permanent dismissal for future loads.
+    resetMissionGlobals();
+    const manualFirst = createMissionHarness();
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    manualFirst.manager.setupMissionPresets();
+    const idleTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    assert.equal(idleTasks.length, 1);
+
+    await manualFirst.manager.openMissionPresetPopover(null, false, 'manual');
+    await wait(10);
+    const outside = document.createElement('div');
+    document.body.appendChild(outside);
+    const outsideClick = new Event('click');
+    Object.defineProperty(outsideClick, 'target', { value: outside });
+    document.dispatchEvent(outsideClick);
+    assert.equal(isMissionPresetPromptDismissed(), false, 'outside click must stay non-persistent');
+
+    idleTasks[0]!();
+    await wait(10);
+    assert.deepEqual(
+      readAnalytics().filter((entry) => entry.name === 'trackMissionPickerShown'),
+      [{ name: 'trackMissionPickerShown', args: ['manual', 'desktop'] }],
+      'deferred auto-open must not reopen after picker was already shown this load',
+    );
+    manualFirst.manager.closeMissionPresetPopover();
+
+    // 2. Pending manual open is preserved when the deferred idle callback fires mid-load
+    resetMissionGlobals();
+    const pendingManual = createMissionHarness();
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    pendingManual.manager.setupMissionPresets();
+    const pendingIdle = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    const manualPromise = pendingManual.manager.openMissionPresetPopover(null, false, 'manual');
+    pendingIdle[0]!(); // fires synchronously while dynamic import is pending
+    await manualPromise;
+    await wait(10);
+    assert.deepEqual(
+      readAnalytics().filter((entry) => entry.name === 'trackMissionPickerShown'),
+      [{ name: 'trackMissionPickerShown', args: ['manual', 'desktop'] }],
+      'idle callback must not preempt an in-flight manual open',
+    );
+    pendingManual.manager.closeMissionPresetPopover();
+
+    // 3. Intervening overlay opening while auto-open dynamic import resolves cancels auto-open
+    resetMissionGlobals();
+    const raceHarness = createMissionHarness();
+    raceHarness.manager.setupMissionPresets();
+    const autoPromise = raceHarness.manager.openMissionPresetPopover(null, false, 'auto');
+    const briefPanel = document.createElement('aside');
+    briefPanel.id = 'country-deep-dive-panel';
+    briefPanel.className = 'country-deep-dive active';
+    document.body.appendChild(briefPanel);
+    await autoPromise;
+    assert.deepEqual(
+      readAnalytics().filter((entry) => entry.name === 'trackMissionPickerShown'),
+      [],
+      'auto-open must cancel after import if an overlay opened while loading',
+    );
+    raceHarness.manager.closeMissionPresetPopover();
   });
 
   it('skips delayed auto-open when Country Brief or MapPopup opens before idle fires (#11542)', () => {

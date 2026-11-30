@@ -21,6 +21,7 @@ import {
   FREE_MAX_SOURCES,
   countFreePanelCapUsage,
   enforceFreePanelLimit,
+  getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
   isPanelEntitled,
   userSetPanelEnabled,
@@ -399,6 +400,7 @@ export class EventHandlerManager implements AppModule {
   private destroyMissionPresetPopover: (() => void) | null = null;
   private missionPopoverOpenToken = 0;
   private missionPopoverOpening = false;
+  private missionPresetShownThisLoad = false;
   private missionPresetReturnFocus: HTMLElement | null = null;
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
@@ -1008,10 +1010,65 @@ export class EventHandlerManager implements AppModule {
   }
 
   private hasStoredCustomLayout(): boolean {
-    // Note: PanelLayoutManager.initPanelTabs() seeds PANEL_ORDER_KEY on first
-    // boot, so panel-order presence alone does not indicate user customization.
-    // PANEL_SPANS_KEY is only persisted when a user explicitly resizes panels.
-    return readStorageValue(this.ctx.PANEL_SPANS_KEY) !== null;
+    // PanelLayoutManager.initPanelTabs() seeds PANEL_ORDER_KEY on first boot,
+    // so panel-order presence alone does not indicate user customization.
+    if (
+      readStorageValue(this.ctx.PANEL_SPANS_KEY) !== null ||
+      readStorageValue('map-side') !== null ||
+      readStorageValue('map-col-width') !== null
+    ) {
+      return true;
+    }
+    const rawPanels = readStorageValue(STORAGE_KEYS.panels);
+    if (!rawPanels) return false;
+    try {
+      const stored = JSON.parse(rawPanels) as Record<string, Partial<PanelConfig>>;
+      const defaults = getInitialPanelSettingsForVariant(SITE_VARIANT);
+      for (const [key, def] of Object.entries(defaults)) {
+        const saved = stored[key];
+        if (!saved || typeof saved.enabled !== 'boolean') continue;
+        // Free-tier cap enforcement marks clamped panels with proGated; skip those
+        // so only deliberate Settings visibility edits count as user customization.
+        if (saved.proGated) continue;
+        if (saved.enabled !== def.enabled) return true;
+      }
+    } catch {
+      // Ignore malformed stored panel settings
+    }
+    return false;
+  }
+
+  private canAutoOpenMissionPrompt(): boolean {
+    if (this.ctx.isDestroyed) return false;
+    if (
+      this.missionPresetShownThisLoad ||
+      this.missionPresetPopover ||
+      loadStoredMissionPreset() ||
+      isMissionPresetPromptDismissed() ||
+      this.hasStoredCustomLayout()
+    ) {
+      return false;
+    }
+    const countryBriefOpen =
+      document.getElementById('country-deep-dive-panel')?.classList.contains('active') ?? false;
+    const mapPopupOpen = document.querySelector('.map-popup') !== null;
+    if (
+      isModalOpen(document) ||
+      isOrbitalLookupOpen() ||
+      isAboutYouCardPresent(document) ||
+      isPasskeyOfferPresent(document) ||
+      countryBriefOpen ||
+      mapPopupOpen ||
+      overlayHistory.top() !== null
+    ) {
+      return false;
+    }
+    if (this.ctx.isMobile) {
+      const mobileMenuOpen = document.getElementById('mobileMenu')?.classList.contains('open') ?? false;
+      const regionSheetOpen = document.getElementById('regionBottomSheet')?.classList.contains('open') ?? false;
+      if (mobileMenuOpen || regionSheetOpen) return false;
+    }
+    return true;
   }
 
   private setupMissionPresets(): void {
@@ -1038,37 +1095,10 @@ export class EventHandlerManager implements AppModule {
       // swallow the modal's Escape. Skipping costs nothing: an undismissed
       // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
-        if (this.ctx.isDestroyed) return;
-        if (
-          this.missionPresetPopover ||
-          loadStoredMissionPreset() ||
-          isMissionPresetPromptDismissed() ||
-          this.hasStoredCustomLayout()
-        ) {
-          return;
-        }
-        const countryBriefOpen =
-          document.getElementById('country-deep-dive-panel')?.classList.contains('active') ?? false;
-        const mapPopupOpen = document.querySelector('.map-popup') !== null;
-        if (
-          isModalOpen(document) ||
-          isOrbitalLookupOpen() ||
-          isAboutYouCardPresent(document) ||
-          isPasskeyOfferPresent(document) ||
-          countryBriefOpen ||
-          mapPopupOpen ||
-          overlayHistory.top() !== null
-        ) {
-          return;
-        }
+        if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
         const mobile = this.ctx.isMobile;
-        if (mobile) {
-          const mobileMenuOpen = document.getElementById('mobileMenu')?.classList.contains('open') ?? false;
-          const regionSheetOpen = document.getElementById('regionBottomSheet')?.classList.contains('open') ?? false;
-          if (mobileMenuOpen || regionSheetOpen) return;
-        }
         const anchor = mobile ? null : document.getElementById('missionPresetBtn');
-        this.openMissionPresetPopover(anchor, mobile, 'auto');
+        void this.openMissionPresetPopover(anchor, mobile, 'auto');
       });
     }
     // One onboarding prompt per load: when the mission picker owns a fresh
@@ -1198,6 +1228,8 @@ export class EventHandlerManager implements AppModule {
       .then(({ createMissionPickerPopover, getMissionCountryJumpOptions, getMissionPickerGroups }) => {
         if (this.ctx.isDestroyed || openToken !== this.missionPopoverOpenToken) return;
         this.missionPopoverOpening = false;
+        if (trigger === 'auto' && !this.canAutoOpenMissionPrompt()) return;
+        this.missionPresetShownThisLoad = true;
         const surface: 'desktop' | 'mobile' = mobile ? 'mobile' : 'desktop';
         // One emission site covers every path onto the picker: the desktop button,
         // the mobile menu item, the deferred auto-open, and the WebMCP entry
