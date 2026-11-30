@@ -341,10 +341,11 @@ async function fetchHeadlines(): Promise<{ items: TeaserHeadline[]; live: boolea
   // A failed or stalled chunk load keeps the published snapshot; the wait is
   // bounded like the API requests so one slow download cannot hold back the
   // other cards in fetchLiveTeasers' Promise.all.
+  let stall: ReturnType<typeof setTimeout> | undefined;
   const storyDedupe = Promise.race([
     import('../../../shared/story-dedupe.js').catch(() => null),
-    new Promise<null>(resolve => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
-  ]);
+    new Promise<null>(resolve => { stall = setTimeout(() => resolve(null), FETCH_TIMEOUT_MS); }),
+  ]).finally(() => clearTimeout(stall));
   const resp = await fetchJson<FeedDigestResponse>('/api/news/v1/list-feed-digest?variant=full&lang=en');
   if (!resp || !resp.categories) return null;
   const dedupe = await storyDedupe;
