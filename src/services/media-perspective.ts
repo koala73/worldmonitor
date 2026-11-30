@@ -22,12 +22,16 @@ let client: InstanceType<typeof NewsServiceClient> | null = null;
  * (ListMediaPerspective, a Pro route). `locked` means the account is not
  * entitled; `unavailable` means the read failed or the server had no data.
  */
-export async function fetchCountryPerspective(subjectCountry: string, signal?: AbortSignal): Promise<CountryPerspectiveResult> {
+export async function fetchCountryPerspective(
+  subjectCountry: string,
+  outletRegion: string,
+  signal?: AbortSignal,
+): Promise<CountryPerspectiveResult> {
   client ??= new NewsServiceClient(getRpcBaseUrl(), { fetch: premiumFetch });
   const timeout = AbortSignal.timeout(COUNTRY_PERSPECTIVE_TIMEOUT_MS);
   try {
     const perspective = await client.listMediaPerspective(
-      { subjectCountry, outletCountries: [], audience: '', windowHours: 0, outletRegions: [] },
+      { subjectCountry, outletCountries: [], audience: '', windowHours: 0, outletRegions: outletRegion ? [outletRegion] : [] },
       { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
     );
     return perspective.state === 'unavailable' ? { kind: 'unavailable' } : { kind: 'ok', perspective };

@@ -1,6 +1,5 @@
 import { Panel } from './Panel';
 import { lockSvg } from './gate-icons';
-import { TIER1_COUNTRIES } from '@/config/countries';
 import type { ClusteredEvent } from '@/types';
 import { t } from '@/services/i18n';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
@@ -16,7 +15,7 @@ import {
   type CountryPerspective,
   type CountryPerspectiveResult,
 } from '@/services/media-perspective';
-import { iso2ToCountryName } from '@/utils/country-codes';
+import unM49 from '../../shared/un-m49-regions.json';
 import { type DomChild, h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { validateUrl } from '@/utils/sanitize';
 
@@ -29,8 +28,31 @@ type CountryState =
 
 const HEADLINES_PER_COUNTRY_GROUP = 3;
 
+let regionNames: Intl.DisplayNames | null | undefined;
+
 function countryName(code: string): string {
-  return TIER1_COUNTRIES[code] ?? iso2ToCountryName(code);
+  if (regionNames === undefined) {
+    try {
+      regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    } catch {
+      regionNames = null;
+    }
+  }
+  return regionNames?.of(code) ?? code;
+}
+
+const OUTLET_REGIONS = Object.entries(unM49.regions)
+  .filter(([, region]) => region.level !== 'intermediate-region')
+  .map(([id, region]) => ({ id, name: region.name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+let subjectCountries: Array<{ code: string; name: string }> | undefined;
+
+function listSubjectCountries(): Array<{ code: string; name: string }> {
+  subjectCountries ??= [...new Set(Object.values(unM49.regions).flatMap((region) => region.countries))]
+    .map((code) => ({ code, name: countryName(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return subjectCountries;
 }
 
 function audienceLabel(audience: string): string {
@@ -53,6 +75,7 @@ export class MediaPerspectivePanel extends Panel {
   private stories: StoryPerspective[] = [];
   private _hasData = false;
   private country: CountryState = { kind: 'idle' };
+  private outletRegion = '';
   private countryRequest: AbortController | null = null;
   private premium = hasPremiumAccess(getAuthState());
   private readonly unsubscribers: Array<() => void> = [];
@@ -179,7 +202,7 @@ export class MediaPerspectivePanel extends Panel {
     if (!this.premium || (this.country.kind === 'done' && this.country.result.kind === 'locked')) {
       return [this.renderUpgradeGate()];
     }
-    const nodes: DomChild[] = [this.renderCountryPicker()];
+    const nodes: DomChild[] = [this.renderCountryPicker(), this.renderRegionPicker()];
     const state = this.country;
     if (state.kind === 'idle') {
       nodes.push(h('div', { className: 'media-perspective-empty' }, 'Choose a country to see how outlets in each country covered it.'));
@@ -199,9 +222,7 @@ export class MediaPerspectivePanel extends Panel {
     const selected = this.country.kind === 'idle' ? '' : this.country.country;
     const select = h('select', { className: 'media-perspective-select', 'aria-label': 'Country covered' },
       h('option', { value: '' }, 'Choose a country'),
-      ...Object.entries(TIER1_COUNTRIES)
-        .sort((a, b) => a[1].localeCompare(b[1]))
-        .map(([code, name]) => h('option', { value: code }, name)),
+      ...listSubjectCountries().map(({ code, name }) => h('option', { value: code }, name)),
     ) as HTMLSelectElement;
     select.value = selected;
     select.addEventListener('change', () => {
@@ -214,6 +235,20 @@ export class MediaPerspectivePanel extends Panel {
     return h('label', { className: 'media-perspective-picker' }, h('span', {}, 'Country covered'), select);
   }
 
+  private renderRegionPicker(): HTMLElement {
+    const select = h('select', { className: 'media-perspective-select', 'aria-label': 'Outlets from' },
+      h('option', { value: '' }, 'All countries'),
+      ...OUTLET_REGIONS.map(({ id, name }) => h('option', { value: id }, name)),
+    ) as HTMLSelectElement;
+    select.value = this.outletRegion;
+    select.addEventListener('change', () => {
+      this.outletRegion = select.value;
+      if (this.country.kind === 'idle') this.render();
+      else void this.loadCountry(this.country.country);
+    });
+    return h('label', { className: 'media-perspective-picker' }, h('span', {}, 'Outlets from'), select);
+  }
+
   private async loadCountry(country: string): Promise<void> {
     this.countryRequest?.abort();
     const request = new AbortController();
@@ -222,7 +257,7 @@ export class MediaPerspectivePanel extends Panel {
     this.render();
     let result: CountryPerspectiveResult;
     try {
-      result = await fetchCountryPerspective(country, request.signal);
+      result = await fetchCountryPerspective(country, this.outletRegion, request.signal);
     } catch {
       return;
     }
@@ -265,6 +300,9 @@ export class MediaPerspectivePanel extends Panel {
       nodes.push(h('div', { className: 'media-perspective-missing' },
         h('span', { className: 'media-perspective-subhead' }, 'No coverage from outlets in '),
         perspective.noCoverageCountries.map(countryName).join(', ')));
+    }
+    if (!this.outletRegion && perspective.groups.length > 0) {
+      nodes.push(h('div', { className: 'media-perspective-note' }, 'Choose where outlets are from to see which countries had no coverage.'));
     }
     if (perspective.unattributedCount > 0) {
       nodes.push(h('div', { className: 'media-perspective-note' },
