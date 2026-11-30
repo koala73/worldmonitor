@@ -874,9 +874,10 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
     if (!OSINERGMIN_PRODUCTS.includes(r.PRODUCTO)) continue;
     if (r.UNIDAD !== 'Galones') throw new Error(`Changed Osinergmin unit ${r.UNIDAD}`);
     considered++;
-    const when = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})(?:\.\d+)?$/.exec(r.FECHA_DE_REGISTRO);
+    const when = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d+))?$/.exec(r.FECHA_DE_REGISTRO);
     const isoDay = when ? `${when[1]}-${when[2]}-${when[3]}` : '';
-    const rawMs = when ? Date.parse(`${isoDay}T${when[4]}${OSINERGMIN_OFFSET}`) : NaN;
+    const frac = when?.[5] ? `.${when[5].slice(0, 3).padEnd(3, '0')}` : '';
+    const rawMs = when ? Date.parse(`${isoDay}T${when[4]}${frac}${OSINERGMIN_OFFSET}`) : NaN;
     const ms = Number.isFinite(rawMs) && new Date(rawMs - 5 * 3600000).toISOString().slice(0, 10) === isoDay ? rawMs : NaN;
     const min = osinergminPrice(r.PRECIO_MIN_SOLES);
     const max = osinergminPrice(r.PRECIO_MAX_SOLES);
@@ -895,14 +896,16 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
   const declarations = [...latest.values()];
   const newest = declarations.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
   if (!Number.isFinite(newest)) throw new Error('Osinergmin distributor sample is incomplete');
-  const period = validDay(new Date(newest - 5 * 3600000).toISOString().slice(0, 10));
   const points = new Map();
   for (const product of OSINERGMIN_PRODUCTS) {
-    const mids = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS).map(d => rawMedian(d.mids));
-    if (product === OSINERGMIN_HEADLINE && mids.length < minDistributors) {
+    const sample = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS);
+    if (product === OSINERGMIN_HEADLINE && sample.length < minDistributors) {
       throw new Error('Osinergmin distributor sample is incomplete');
     }
-    if (!mids.length) continue;
+    if (!sample.length) continue;
+    const mids = sample.map(d => rawMedian(d.mids));
+    const productNewest = sample.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
+    const period = validDay(new Date(productNewest - 5 * 3600000).toISOString().slice(0, 10));
     addUnique(points, positive(observation('fuel.distributor_price', period, seargMedian(mids), 'PEN/gal', `${product}; median of distributors`), 1, 200, 'Osinergmin price'));
   }
   return [...points.values()];

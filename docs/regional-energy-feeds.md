@@ -56,7 +56,7 @@ cards only as images. Kenya still timed out on 2026-11-26.
 
 Peru's Osinergmin SCOP daily retail-distributor register (#11559) publishes each
 registered distributor's minimum and maximum prices in soles per gallon
-(`PEN/gal`), not station pump prices. The file is fixed-width space-padded (~27
+(`PEN/gal`), not station pump prices. The file is semicolon-separated with space-padded cells (~27
 MB for ~1,300 rows) and includes a few service-station rows; the parser keeps
 only `DISTRIBUIDORES MINORISTAS DE COMBUSTIBLE LIQUIDOS` rows, retains each
 distributor's newest registration per product, and publishes the midpoint median

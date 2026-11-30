@@ -25,11 +25,23 @@ describe('Peru Osinergmin distributor fuel prices', () => {
   it('publishes distributor midpoint medians over declarations within 30 days of the newest registration', () => {
     const points = parseOsinergminPrices(csv, NOW);
     assert.equal(points.length, 4);
-    assert.ok(points.every(p => p.unit === 'PEN/gal' && p.period === '2026-11-29'), 'dated by the newest declaration in Peru time');
-    assert.equal(value(points, 'Diesel B5 S-50; median of distributors').value, 23.55);
-    assert.equal(value(points, 'DIESEL B5; median of distributors').value, 22.98);
-    assert.equal(value(points, 'PETRÓLEO INDUSTRIAL Nº 6; median of distributors').value, 15.63);
-    assert.equal(value(points, 'PETRÓLEO INDUSTRIAL Nº 500; median of distributors').value, 15.36);
+    assert.ok(points.every(p => p.unit === 'PEN/gal'));
+    assert.deepEqual(
+      { value: value(points, 'Diesel B5 S-50; median of distributors').value, period: value(points, 'Diesel B5 S-50; median of distributors').period },
+      { value: 23.55, period: '2026-11-29' },
+    );
+    assert.deepEqual(
+      { value: value(points, 'DIESEL B5; median of distributors').value, period: value(points, 'DIESEL B5; median of distributors').period },
+      { value: 22.98, period: '2026-11-26' },
+    );
+    assert.deepEqual(
+      { value: value(points, 'PETRÓLEO INDUSTRIAL Nº 6; median of distributors').value, period: value(points, 'PETRÓLEO INDUSTRIAL Nº 6; median of distributors').period },
+      { value: 15.63, period: '2026-11-26' },
+    );
+    assert.deepEqual(
+      { value: value(points, 'PETRÓLEO INDUSTRIAL Nº 500; median of distributors').value, period: value(points, 'PETRÓLEO INDUSTRIAL Nº 500; median of distributors').period },
+      { value: 15.36, period: '2026-11-26' },
+    );
   });
 
   it('ignores non-distributor rows, future-dated rows, and older declarations outside the 30-day window', () => {
@@ -84,6 +96,14 @@ describe('Peru Osinergmin distributor fuel prices', () => {
     const reversed = dieselMedian(parseOsinergminPrices(synthetic([...rows].reverse()), NOW, ONE));
     assert.equal(forward.value, 23);
     assert.deepEqual(reversed, forward);
+  });
+
+  it('orders same-second declarations by fractional seconds', () => {
+    const rows = [
+      row('REG-1', 'Diesel B5 S-50', '29,0', '31,0', '2026/11/28 12:00:00.900'), // newer (mid 30)
+      row('REG-1', 'Diesel B5 S-50', '10,0', '10,0', '2026/11/28 12:00:00.100'), // older (mid 10)
+    ];
+    assert.equal(dieselMedian(parseOsinergminPrices(synthetic(rows), NOW, ONE)).value, 30);
   });
 
   it('counts a registration exactly 30 days before the newest one, not a second earlier', () => {
