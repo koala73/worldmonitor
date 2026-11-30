@@ -41,6 +41,11 @@ test('GASTAT skips an item whose unit changed this month', () => {
   assert.ok(!parseGastat([sheet], OCT).some(row => row.item === 'Local Lettuce'));
 });
 
+test('GASTAT reads group headings whose blank cells are empty strings, as in the January and February 2026 workbooks', () => {
+  const [sheet] = edit(row => row[3] == null && !String(row[8] ?? '').trim(), row => { row[3] = ''; row[8] = ''; return row; });
+  assert.deepEqual(parseGastat([sheet], OCT), parseGastat([rows], OCT));
+});
+
 test('GASTAT fails closed on the wrong month, moved columns, a missing food section or a broken row', () => {
   assert.throws(() => parseGastat([rows], { year: 2026, month: 11 }), /workbook is for Oct 2026, not nov 2026/);
   assert.throws(() => parseGastat([[]], OCT), /table missing/);
