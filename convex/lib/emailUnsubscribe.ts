@@ -23,7 +23,7 @@ export const EMAIL_UNSUBSCRIBE_PATH = "/email/unsubscribe";
 const TOKEN_VERSION = "v1";
 const MAX_TOKEN_LENGTH = 512;
 
-export const UNSUBSCRIBE_LISTS = ["brief", "alerts", "marketing"] as const;
+export const UNSUBSCRIBE_LISTS = ["brief", "alerts", "marketing", "discovery_drop"] as const;
 export type UnsubscribeList = (typeof UNSUBSCRIBE_LISTS)[number];
 
 export function isUnsubscribeList(value: unknown): value is UnsubscribeList {

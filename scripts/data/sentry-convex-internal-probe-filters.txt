@@ -238,10 +238,12 @@
 *Could not find public function for 'investigations:listRecentBrier'*
 *Could not find public function for 'investigations:listSensorsByStatus'*
 *Could not find public function for 'investigations:listSensorsPage'*
+*Could not find public function for 'investigations:listTripwireSubscribers'*
 *Could not find public function for 'investigations:listWorkerState'*
 *Could not find public function for 'investigations:recordBrierCalibration'*
 *Could not find public function for 'investigations:recordTripwireObservation'*
 *Could not find public function for 'investigations:recordVoteInternal'*
+*Could not find public function for 'investigations:resolveDiscoveryDropTargetsBatch'*
 *Could not find public function for 'investigations:retractInvestigation'*
 *Could not find public function for 'investigations:subscribeTripwire'*
 *Could not find public function for 'investigations:transitionInvestigationStatus'*

@@ -15,13 +15,13 @@
 const SETTINGS_URL = 'https://www.worldmonitor.app/dashboard?settings=notifications';
 const UNSUBSCRIBE_SLOT = '<!--wm-unsubscribe-slot-->';
 
-/** @param {unknown} channel @param {'brief' | 'alerts'} list */
+/** @param {unknown} channel @param {'brief' | 'alerts' | 'discovery_drop'} list */
 function unsubscribeUrlFor(channel, list) {
   const url = channel && channel.unsubscribeUrls && channel.unsubscribeUrls[list];
   return typeof url === 'string' && url.startsWith('https://') ? url : null;
 }
 
-/** @param {unknown} channel @param {'brief' | 'alert' | 'digest'} kind */
+/** @param {unknown} channel @param {'brief' | 'alert' | 'digest' | 'discovery_drop'} kind */
 function engagementTagsFor(channel, kind) {
   const userId = channel && channel.userId;
   if (typeof userId !== 'string' || !userId) return undefined;

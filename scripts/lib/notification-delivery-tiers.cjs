@@ -62,6 +62,7 @@ const EVENT_TIERS = Object.freeze({
   orbital_imaging_window: TIER_OPT_IN,
   orbital_site_change: TIER_OPT_IN,
   reservoir_level_alert: TIER_OPT_IN,
+  investigation_tripwire_triggered: TIER_OPT_IN,
 });
 
 // Template-literal types (china-decision-alerts.mjs `china_${domain}_decision_signal`).

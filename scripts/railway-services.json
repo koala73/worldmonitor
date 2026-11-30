@@ -291,6 +291,7 @@
       "scripts/lib/crypto.cjs",
       "scripts/lib/email-unsubscribe.cjs",
       "scripts/lib/free-tier-delivery.cjs",
+      "scripts/lib/investigation-tripwire-relay.cjs",
       "scripts/lib/llm-chain.cjs",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/llm-telemetry.cjs",
@@ -395,6 +396,7 @@
       "api/_upstash-json.js",
       "scripts/_digest-markdown.mjs",
       "scripts/clear-delivered-entry.mjs",
+      "scripts/lib/discovery-drops.mjs",
       "scripts/lib/_upstash-pipeline.mjs",
       "scripts/lib/ai-routing-policy.cjs",
       "scripts/lib/brief-compose.mjs",
@@ -2887,12 +2889,13 @@
   {
     "entry": "scripts/seed-investigations.mjs",
     "deployMode": "nixpacks-root-scripts",
-    "lifecycle": "planned",
     "service": "seed-investigations",
     "startCommand": "node seed-investigations.mjs",
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
-      "UPSTASH_REDIS_REST_TOKEN"
+      "UPSTASH_REDIS_REST_TOKEN",
+      "CONVEX_SITE_URL",
+      "RELAY_SHARED_SECRET"
     ],
     "watchPatterns": [
       "scripts/_env-file.mjs",
