@@ -291,6 +291,46 @@ describe('callLlm', () => {
     assert.equal(result.finishReason, 'length');
   });
 
+  it('skips the generic endpoint, naming LLM_MODEL once, when no model is configured', async () => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    delete process.env.LLM_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    const posts: Array<{ url: string; model: unknown }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      posts.push({ url, model: JSON.parse(String(init?.body || '{}')).model });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: 'OpenRouter answer.' }, finish_reason: 'stop' }],
+        usage: { total_tokens: 20, completion_tokens: 4 },
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+    try {
+      for (let i = 0; i < 2; i++) {
+        const result = await callLlm({
+          messages: [{ role: 'user', content: 'Summarize.' }],
+          providerOrder: ['generic', 'openrouter'],
+        });
+        assert.equal(result?.provider, 'openrouter');
+      }
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    assert.deepEqual(posts.map((p) => p.url), [
+      'https://openrouter.ai/api/v1/chat/completions',
+      'https://openrouter.ai/api/v1/chat/completions',
+    ], 'no request is sent to the generic endpoint without a model');
+    assert.equal(warnings.filter((w) => w.includes('LLM_MODEL')).length, 1, 'the cause is logged once, not per request');
+  });
+
   it('retries the provider chain on token-limited completions only when opted in', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     process.env.LLM_API_URL = GENERIC_URL;
