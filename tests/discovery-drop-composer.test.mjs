@@ -488,7 +488,7 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     );
     assert.equal(ok, true);
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].keys, ['tripwire:enqueued:tripwire:inv-enqueue-1:100', 'wm:events:queue']);
+    assert.deepEqual(calls[0].keys, ['tripwire:enqueued:tripwire:inv-enqueue-1:100:rev1', 'wm:events:queue']);
     assert.deepEqual(calls[0].opts, { timeoutMs: 3_000 });
 
     // Transition retry on the next tick gets 'EXISTS' without duplicating queue append.
@@ -665,5 +665,62 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
       globalThis.fetch = origFetch;
     }
     assert.deepEqual(deferredEnqueued, ['inv-deferred-first']);
+
+    // Stale condition revision refusal on transition must NOT enqueue a tripwire alert
+    const staleEnqueued = [];
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'STALE_CONDITION_REVISION' }), { status: 409 });
+    try {
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS + 72 * 3_600_000,
+        env: { SHADOW_ENABLED: 'false', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'secret' },
+        creds: null,
+        correlationCards: null,
+        newsInsights: null,
+        candidateProposals: [],
+        convexState: {
+          investigations: [
+            makeActiveInvestigation({
+              investigationId: 'inv-stale-rev',
+              status: 'resolution_deferred',
+              sensorId: 'ukmto-test-sensor',
+              tripwireCondition: 'dwell exceeds 1',
+              triggeredConfirmed: false,
+              tripwireDeadline: NOW_MS + 24 * 3_600_000,
+            }),
+          ],
+          sensors: [{
+            sensorId: 'ukmto-test-sensor',
+            status: 'active',
+            lastRunAt: NOW_MS,
+            spec: {
+              sensorId: 'ukmto-test-sensor',
+              sourceUrl: 'https://feeds.example.org/dwell.json',
+              format: 'json',
+              pollIntervalMin: 30,
+              timeoutMs: 4000,
+              maxBytes: 65536,
+              attribution: { countryIso2Field: 'country', regionFallback: 'EG' },
+              extractor: {
+                rowsPath: 'items',
+                fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+              },
+              freshness: { maxContentAgeMin: 180 },
+            },
+          }],
+          tripwires: [
+            { investigationId: 'inv-stale-rev', status: 'resolution_deferred', signalTriggeredSince: NOW_MS, deadlineAt: NOW_MS + 24 * 3_600_000, conditionRevision: 1, coalesceKey: 'tripwire:inv-stale-rev:1' },
+          ],
+          recentBrierRecords: [],
+        },
+        sensorSandboxOptions: {
+          requestImpl: okRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        enqueueTripwireEvent: async (ev) => { staleEnqueued.push(ev.investigationId); },
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    assert.deepEqual(staleEnqueued, []);
   });
 });

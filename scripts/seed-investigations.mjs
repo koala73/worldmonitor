@@ -149,8 +149,17 @@ const ENQUEUE_TRIPWIRE_SCRIPT = [
   "return 'OK'",
 ].join('\n');
 
-function tripwireOccurrenceClaimKey(coalesceKey) {
-  return `tripwire:enqueued:${coalesceKey}`;
+function tripwireOccurrenceClaimKey(coalesceKey, conditionRevision = 1) {
+  return `tripwire:enqueued:${coalesceKey}:rev${conditionRevision}`;
+}
+
+function canEnqueueTripwireWithDeps(creds, deps = {}) {
+  return Boolean(
+    typeof deps.enqueueTripwireEvent === 'function'
+    || typeof deps.redisEval === 'function'
+    || typeof deps.redisPipeline === 'function'
+    || ((creds?.restUrl ?? creds?.url) && creds?.token),
+  );
 }
 
 export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds, deps = {}) {
@@ -163,6 +172,7 @@ export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds,
       investigationId: inv.investigationId,
       title: inv.title,
       condition: inv.tripwireCondition,
+      conditionRevision: tripwire.conditionRevision ?? 1,
       domain: inv.domain,
       countryCode: inv.countryIso2,
       coalesceKey: tripwire.coalesceKey,
@@ -177,7 +187,7 @@ export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds,
   const hasRestCreds = Boolean((creds?.restUrl ?? creds?.url) && creds?.token);
   if (!deps.redisEval && !hasRestCreds) return false;
   const evalFn = deps.redisEval ?? defaultRedisEval;
-  const occKey = tripwireOccurrenceClaimKey(tripwire.coalesceKey);
+  const occKey = tripwireOccurrenceClaimKey(tripwire.coalesceKey, tripwire.conditionRevision ?? 1);
   try {
     // Atomic check + RPUSH + 30d claim avoids duplicate appends across transition retries
     // as well as lost pushes if the process exits between claim and append.
@@ -467,6 +477,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     });
 
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
+      // Retry durable idempotent enqueue if a prior committed tripwire_triggered transition
+      // failed while enqueueing; atomic Lua EVAL returns 'EXISTS' when already queued.
+      const invShadow = Boolean(inv.shadowOnly ?? inv.status === 'shadow_only');
+      if (inv.status === 'tripwire_triggered' && !invShadow && existingTripwire.triggeredConfirmed === true && canEnqueueTripwireWithDeps(creds, deps)) {
+        await enqueueTripwireTriggeredEvent(inv, existingTripwire, nowMs, creds, deps);
+      }
       const nextSince = rawTriggered ? (existingTripwire.signalTriggeredSince ?? nowMs) : undefined;
       if (nextSince !== existingTripwire.signalTriggeredSince) {
         const obsRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
@@ -513,12 +529,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         conditionRevision: prevTripwire?.conditionRevision ?? 1,
         coalesceKey: prevTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
       };
-      const canEnqueueTripwire = Boolean(
-        typeof deps.enqueueTripwireEvent === 'function'
-        || typeof deps.redisEval === 'function'
-        || typeof deps.redisPipeline === 'function'
-        || ((creds?.restUrl ?? creds?.url) && creds?.token),
-      );
+      const canEnqueueTripwire = canEnqueueTripwireWithDeps(creds, deps);
       const priorTriggered = Boolean(
         investigations[i].triggeredConfirmed === true
         || prevTripwire?.triggeredConfirmed === true,
@@ -526,10 +537,6 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       const shouldEnqueueTripwire =
         stepStatus === 'tripwire_triggered'
         || (stepStatus === 'resolved_true' && !priorTriggered);
-      if (shouldEnqueueTripwire && !currentShadow && canEnqueueTripwire) {
-        const enqueued = await enqueueTripwireTriggeredEvent(investigations[i], pendingTripwire, nowMs, creds, deps);
-        if (!enqueued) break;
-      }
       const transitioned = await postConvexRelay('/relay/investigations/transition', {
         investigationId: inv.investigationId,
         nextStatus: stepStatus,
@@ -539,6 +546,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       }, env);
       if (!transitioned) break;
       const preservedShadow = stepStatus === 'active' ? false : currentShadow;
+      if (shouldEnqueueTripwire && !preservedShadow && canEnqueueTripwire) {
+        await enqueueTripwireTriggeredEvent(investigations[i], pendingTripwire, nowMs, creds, deps);
+      }
       const confirmedTrigger = Boolean(
         stepStatus === 'tripwire_triggered'
         || stepStatus === 'resolved_true'
