@@ -597,6 +597,7 @@ describe('fetchYahooAnalystData', () => {
     process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
     process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';
     process.env.LLM_API_KEY = 'test-generic-key';
+    process.env.LLM_MODEL = 'test-generic-model';
     const llmPostUrls: string[] = [];
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

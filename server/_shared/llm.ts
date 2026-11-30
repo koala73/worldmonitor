@@ -108,6 +108,8 @@ function isLocalDeployment(): boolean {
 // slower than the timeout allowed, and every market_implications run failed. One
 // source of truth so a consumer cannot pick up the timeout without the routing.
 
+let warnedGenericModelMissing = false;
+
 export function getProviderCredentials(
   provider: string,
   overrides: ProviderCredentialOverrides = {},
@@ -176,14 +178,25 @@ export function getProviderCredentials(
     };
   }
 
-  // Generic OpenAI-compatible endpoint via LLM_API_URL/LLM_API_KEY/LLM_MODEL
+  // Generic OpenAI-compatible endpoint via LLM_API_URL/LLM_API_KEY/LLM_MODEL.
+  // There is no default model: the old gpt-3.5-turbo fallback is retired at
+  // OpenAI and unknown to Ollama and vLLM, so every request failed without
+  // naming the cause. The forecast seeder requires all three the same way.
   if (provider === 'generic') {
     const apiUrl = process.env.LLM_API_URL;
     const apiKey = process.env.LLM_API_KEY;
     if (!apiUrl || !apiKey) return null;
+    const model = overrides.model || process.env.LLM_MODEL;
+    if (!model) {
+      if (!warnedGenericModelMissing) {
+        warnedGenericModelMissing = true;
+        console.warn('[llm:generic] LLM_API_URL is set but LLM_MODEL is empty; skipping the generic provider until LLM_MODEL names the model to call');
+      }
+      return null;
+    }
     return {
       apiUrl,
-      model: overrides.model || process.env.LLM_MODEL || 'gpt-3.5-turbo',
+      model,
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -319,7 +332,9 @@ function normalizeFinishReason(finishReason: string | null): string | null {
   return normalized || null;
 }
 
-function isLengthLimitedCompletion(
+// Exported for callers that fetch a provider directly instead of through
+// callLlm (summarize-article's unrestricted path).
+export function isLengthLimitedCompletion(
   finishReason: string | null,
   completionTokens: number,
   maxTokens: number,
