@@ -418,6 +418,7 @@ test('built welcome root hides no SSR content and links every primary reference 
     '/tools/',
     '/blog/',
     '/docs/documentation',
+    '/docs/mcp-tools-reference',
     '/pro#pricing',
     'https://github.com/koala73/worldmonitor',
   ]) {
