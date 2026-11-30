@@ -70,7 +70,7 @@ Scoping decisions keeps the meaning of an approval intact: an exception is evide
 - `tests/rust-advisory-audit.test.mjs` compares `RUST_LOCKFILES` with `git ls-files -- Cargo.lock '**/Cargo.lock'` and asserts the job's sparse checkout fetches each one. Committing a third `Cargo.lock` fails the test until it is audited.
 - The same file requires every recorded decision to name a lockfile in `RUST_LOCKFILES`, and asserts that a scoped decision does not excuse the same advisory elsewhere.
 - When a job audits "the lockfile", ask how many lockfiles of that ecosystem are committed: `git ls-files | grep -E '(Cargo\.lock|go\.sum|package-lock\.json)$'`. `sdk/go` and `sdk/python` have no dependency advisory audit in `security-audit.yml` as of this writing.
-- Before acting on any scanner report, check how far the scanned checkout is from `origin/main` (`git fetch origin main && git rev-list --count HEAD..origin/main`; without the fetch a stale remote-tracking ref also reports zero). Rerun in a fresh worktree if it is not zero.
+- Before acting on any scanner report, check how far the scanned checkout is from `origin/main` (`git fetch origin main && git rev-list --count HEAD..FETCH_HEAD`; comparing against the commit just fetched avoids a stale remote-tracking ref, which also reports zero). Rerun in a fresh worktree if it is not zero.
 - Prove a coverage test bites: with `RUST_LOCKFILES` reduced to the desktop lockfile, the coverage test and the CLI test both fail.
 
 ## Related Issues
