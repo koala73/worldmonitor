@@ -87,8 +87,16 @@ export interface EntitlementState {
      * is fail-closed on `undefined`. The MCP tool enforces it on the server.
      */
     travelRiskAssessment?: boolean;
+    alertMaxCountries?: number;
+    alertChannels?: readonly string[];
+    alertSensitivities?: readonly string[];
+    alertDigestModes?: readonly string[];
+    aiDigestAccess?: boolean;
+    allowUnscopedDigest?: boolean;
   };
   validUntil: number;
+  digestTrialStartedAt?: number;
+  digestTrialEndsAt?: number;
 }
 
 /**

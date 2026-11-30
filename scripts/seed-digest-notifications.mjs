@@ -98,6 +98,8 @@ import {
   DIGEST_EMAIL_MAX_HTML_BYTES,
   DIGEST_HIGH_LIMIT,
   DIGEST_MEDIUM_LIMIT,
+  evaluateDigestDeliveryAccess,
+  formatTrialDayBannerText,
   renderDigestEmailHtml,
 } from './lib/digest-email-html.mjs';
 import { issueSlotInTz } from '../shared/brief-filter.js';
@@ -1449,30 +1451,116 @@ async function sendWebhook(userId, webhookEnvelope, stories, aiSummary, webhookS
  * widens a ranking bias, so a transient outage must not demote a
  * paying user's brief.
  */
-async function getUserTier(userId) {
-  const cacheKey = `relay:entitlement:${userId}`;
+const runDigestAccessCache = new Map();
+
+/**
+ * Best-effort Redis cache write kept outside fail-closed try blocks so a
+ * transient Redis SET error never turns a valid entitlement into a denial.
+ */
+async function cacheRelayValue(key, value, ttlSeconds) {
   try {
-    const cached = await upstashRest('GET', cacheKey);
-    if (cached !== null) {
-      const n = Number(cached);
-      if (Number.isFinite(n)) return n;
+    await upstashRest('SET', key, value, 'EX', String(ttlSeconds));
+  } catch (err) {
+    console.warn(`[digest] relay cache SET failed for ${key}:`, err?.message ?? String(err));
+  }
+}
+
+function parseTrialCacheValue(raw) {
+  if (raw === 'none') return { hit: true, digestTrialStartedAt: null, digestTrialEndsAt: null };
+  if (typeof raw !== 'string') return { hit: false, digestTrialStartedAt: null, digestTrialEndsAt: null };
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof parsed.startedAt === 'number' &&
+      typeof parsed.endsAt === 'number'
+    ) {
+      return {
+        hit: true,
+        digestTrialStartedAt: parsed.startedAt,
+        digestTrialEndsAt: parsed.endsAt,
+      };
     }
-  } catch { /* miss */ }
+  } catch { /* treat malformed cache entry as miss */ }
+  return { hit: false, digestTrialStartedAt: null, digestTrialEndsAt: null };
+}
+
+async function getUserDigestAccessRecord(userId) {
+  if (runDigestAccessCache.has(userId)) {
+    return runDigestAccessCache.get(userId);
+  }
+  const tierKey = `relay:entitlement:${userId}`;
+  const trialKey = `relay:digest-trial:${userId}`;
+  try {
+    const [cachedTier, cachedTrial] = await Promise.all([
+      upstashRest('GET', tierKey),
+      upstashRest('GET', trialKey),
+    ]);
+    const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
+    const trialParsed = parseTrialCacheValue(cachedTrial);
+    if (Number.isFinite(tierNum) && trialParsed.hit) {
+      const record = {
+        tier: tierNum,
+        digestTrialStartedAt: trialParsed.digestTrialStartedAt,
+        digestTrialEndsAt: trialParsed.digestTrialEndsAt,
+      };
+      runDigestAccessCache.set(userId, record);
+      return record;
+    }
+  } catch { /* cache miss — fall through to Convex */ }
+
+  let record = null;
   try {
     const res = await fetch(`${CONVEX_SITE_URL}/relay/entitlement`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${RELAY_SECRET}`,
+        'User-Agent': 'worldmonitor-digest/1.0',
+      },
       body: JSON.stringify({ userId }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return null; // unknown — caller decides fail-open polarity
-    const { tier } = await res.json();
-    const safeTier = Number.isFinite(tier) ? tier : 0;
-    await upstashRest('SET', cacheKey, String(safeTier), 'EX', String(ENTITLEMENT_CACHE_TTL));
-    return safeTier;
+    if (!res.ok) return null; // unknown — caller decides fail-open/fail-closed polarity
+    const data = await res.json();
+    const safeTier = Number.isFinite(data?.tier) ? data.tier : 0;
+    const digestTrialStartedAt =
+      typeof data?.digestTrialStartedAt === 'number' && Number.isFinite(data.digestTrialStartedAt)
+        ? data.digestTrialStartedAt
+        : null;
+    const digestTrialEndsAt =
+      typeof data?.digestTrialEndsAt === 'number' && Number.isFinite(data.digestTrialEndsAt)
+        ? data.digestTrialEndsAt
+        : null;
+    record = { tier: safeTier, digestTrialStartedAt, digestTrialEndsAt };
   } catch {
     return null;
   }
+
+  // Keep relay:entitlement:${userId} as a bare numeric tier string because
+  // scripts/notification-relay.cjs parses Number(cached). Trial timestamps
+  // live in relay:digest-trial:${userId} (or explicit "none" sentinel).
+  const trialCachePayload =
+    record.digestTrialStartedAt !== null && record.digestTrialEndsAt !== null
+      ? JSON.stringify({ startedAt: record.digestTrialStartedAt, endsAt: record.digestTrialEndsAt })
+      : 'none';
+  await Promise.all([
+    cacheRelayValue(tierKey, String(record.tier), ENTITLEMENT_CACHE_TTL),
+    cacheRelayValue(trialKey, trialCachePayload, ENTITLEMENT_CACHE_TTL),
+  ]);
+  runDigestAccessCache.set(userId, record);
+  return record;
+}
+
+async function getUserTier(userId) {
+  const record = await getUserDigestAccessRecord(userId);
+  return record ? record.tier : null;
+}
+
+async function getDigestDeliveryAccess(userId, nowMs = Date.now()) {
+  const record = await getUserDigestAccessRecord(userId);
+  return evaluateDigestDeliveryAccess(record, nowMs);
 }
 
 async function isUserPro(userId) {
@@ -1499,7 +1587,11 @@ function teamsDigestLabels(lang) {
   };
 }
 
-function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
+function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', trialDay = null) {
+  const trialPrefixPlain =
+    typeof trialDay === 'number' && trialDay >= 1 && trialDay <= 7
+      ? `Pro Digest — Trial day ${trialDay} of 7\n\n`
+      : '';
   // storyLists: formatDigest output per target. The chat lists are already
   // channel-escaped and carry per-story links, so they are not escaped again.
   const { plain: storyListPlain, telegram, slack, discord } = storyLists;
@@ -1533,14 +1625,14 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
     : '';
   if (!aiSummary) {
     return {
-      text: `${storyListPlain}${briefFooterPlain}`,
+      text: `${trialPrefixPlain}${storyListPlain}${briefFooterPlain}`,
       telegramText: `${telegram}${briefFooterTelegram}`,
       slackText: `${slack}${briefFooterSlack}`,
       discordText: `${discord}${briefFooterDiscord}`,
     };
   }
   return {
-    text: `${execCaps}\n\n${aiSummary}\n\n${DIVIDER}\n\n${storyListPlain}${briefFooterPlain}`,
+    text: `${trialPrefixPlain}${execCaps}\n\n${aiSummary}\n\n${DIVIDER}\n\n${storyListPlain}${briefFooterPlain}`,
     telegramText: `<b>${escapeDigestText(execCaps, 'telegram')}</b>\n\n${markdownToTelegramHtml(aiSummary)}\n\n${DIVIDER}\n\n${telegram}${briefFooterTelegram}`,
     slackText: `*${execCaps}*\n\n${markdownToSlackMrkdwn(aiSummary)}\n\n${DIVIDER}\n\n${slack}${briefFooterSlack}`,
     discordText: `**${execCaps}**\n\n${markdownToDiscord(aiSummary)}\n\n${DIVIDER}\n\n${discord}${briefFooterDiscord}`,
@@ -1627,6 +1719,11 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   // lastSentAt for every rule.
   const annotatedByUser = new Map();
   for (const [userId, candidates] of groupEligibleRulesByUser(rules)) {
+    const allBriefOnly = candidates.every((r) => r.briefOnly);
+    if (!allBriefOnly) {
+      const access = await getDigestDeliveryAccess(userId, nowMs);
+      if (!access.eligible) continue;
+    }
     const annotated = [];
     for (const rule of candidates) {
       // Brief-only rules are never sent, so they have no last-sent record.
@@ -2491,9 +2588,11 @@ async function main() {
 
       if (!isDue(rule, lastSentAt)) continue;
 
-      const pro = await isUserPro(rule.userId);
-      if (!pro) {
-        console.log(`[digest] Skipping ${rule.userId} — not PRO`);
+      const deliveryAccess = typeof getDigestDeliveryAccess === 'function'
+        ? await getDigestDeliveryAccess(rule.userId, nowMs)
+        : { eligible: await isUserPro(rule.userId), isPro: true, trialDay: null };
+      if (!deliveryAccess.eligible) {
+        console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
         continue;
       }
 
@@ -2610,6 +2709,7 @@ async function main() {
         channelLead,
         magazineUrl,
         channelLang,
+        deliveryAccess.trialDay,
       );
       // Email gets the FULL structured synthesis (lead + threads +
       // signals) so the editorial block matches the old Brain B
@@ -2635,6 +2735,7 @@ async function main() {
         magazineUrl,
         maxBytes: DIGEST_EMAIL_MAX_HTML_BYTES - unsubscribeBytes,
         lang: channelLang,
+        trialDay: deliveryAccess.trialDay,
       });
       if (htmlTruncated) {
         console.warn(

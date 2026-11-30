@@ -71,7 +71,29 @@ export const getEntitlementsForUser = query({
     if (!userId) {
       return FREE_TIER_DEFAULTS;
     }
-    return getEntitlementsHandler(ctx, userId);
+    const base = await getEntitlementsHandler(ctx, userId);
+    if ((base.features?.tier ?? 0) >= 1) {
+      return base;
+    }
+    const trial = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    const now = Date.now();
+    if (trial && now < trial.endsAt) {
+      return {
+        ...base,
+        features: {
+          ...base.features,
+          alertDigestModes: ["realtime", "daily"] as const,
+          aiDigestAccess: true,
+          allowUnscopedDigest: true,
+        },
+        digestTrialStartedAt: trial.startedAt,
+        digestTrialEndsAt: trial.endsAt,
+      };
+    }
+    return base;
   },
 });
 

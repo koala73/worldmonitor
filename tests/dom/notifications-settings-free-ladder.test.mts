@@ -16,6 +16,7 @@ import { initTestI18n } from './helpers/i18n.mts';
 
 const gate = vi.hoisted(() => ({
   tier: false,
+  trialEndsAt: null as number | null,
   // Mirrors the real service: when true, subscribing replays the current
   // snapshot synchronously before onEntitlementChange returns.
   replayOnSubscribe: false,
@@ -71,7 +72,22 @@ vi.mock('@/services/clerk', () => ({
 
 vi.mock('@/services/entitlements', () => ({
   hasTier: () => gate.tier,
-  getEntitlementState: () => (gate.tier ? { features: { tier: 1 } } : null),
+  getEntitlementState: () => {
+    if (gate.tier) return { features: { tier: 1 } };
+    if (gate.trialEndsAt !== null) {
+      return {
+        features: {
+          tier: 0,
+          alertDigestModes: ['realtime', 'daily'],
+          aiDigestAccess: true,
+          allowUnscopedDigest: true,
+        },
+        digestTrialStartedAt: gate.trialEndsAt - 7 * 24 * 60 * 60 * 1000,
+        digestTrialEndsAt: gate.trialEndsAt,
+      };
+    }
+    return null;
+  },
   onEntitlementChange: (cb: (state: unknown) => void) => {
     gate.listeners.push(cb);
     if (gate.replayOnSubscribe && gate.tier) cb({ features: { tier: 1 } });
@@ -603,5 +619,36 @@ describe('free alert ladder UI (#4273)', () => {
     expect(container.querySelector('#usConnectSlack')).not.toBeNull();
     expect(container.querySelector('#usCountryScopeWarn')).toBeNull();
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
+  });
+
+  it('unlocks daily digest during an active 7-day trial, keeps twice_daily/weekly locked, and locks live at expiry (#11548)', async () => {
+    vi.useFakeTimers();
+    const now = Date.parse('2026-12-10T12:00:00Z');
+    vi.setSystemTime(now);
+    gate.tier = false;
+    gate.trialEndsAt = now + 5_000;
+
+    const container = await mount(data({
+      alertRules: [{
+        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+        channels: ['email'], digestMode: 'daily', countries: [],
+      }],
+    } as Partial<ChannelsData>));
+
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).toContain('7-day Pro digest trial active');
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="twice_daily"]').disabled).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="weekly"]').disabled).toBe(true);
+
+    // Advance wall clock past trial expiry on the open tab: timer re-renders locked Pro upgrade state
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => {
+      expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(true);
+    });
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).toContain('Free plan:');
+    expect(container.querySelector('[data-ladder-upgrade]')).not.toBeNull();
+
+    gate.trialEndsAt = null;
+    vi.useRealTimers();
   });
 });

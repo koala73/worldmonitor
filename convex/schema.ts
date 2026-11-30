@@ -1305,6 +1305,17 @@ export default defineSchema({
     // New accounts per window, for the sign-up collapse alarm (#11546).
     .index("by_firstSeenAt", ["firstSeenAt"]),
 
+  // One row per account that has explicitly started the 7-day Pro digest trial (#11548).
+  // Immutable once inserted so each account gets at most one trial ever, and stored
+  // separately from `users` to avoid OCC contention on the hot user document.
+  digestTrials: defineTable({
+    userId: v.string(),
+    startedAt: v.number(),
+    endsAt: v.number(),
+    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
+    provisionedRuleId: v.optional(v.id("alertRules")),
+  }).index("by_userId", ["userId"]),
+
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({

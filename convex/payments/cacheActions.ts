@@ -126,6 +126,14 @@ async function writeEntitlementCacheToRedis(
           `[cacheActions] Redis SET failed: HTTP ${resp.status} for user ${userId}`,
         );
       }
+      // Best-effort drop of the Railway relay tier cache (`relay:entitlement:<userId>`)
+      // so a mid-trial Pro upgrade drops the trial label on the next digest tick
+      // instead of waiting out the 15-minute TTL.
+      await fetch(`${url}/del/${encodeURIComponent(`relay:entitlement:${userId}`)}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      }).catch(() => {});
     } catch (err) {
       console.warn(
         "[cacheActions] Redis cache sync failed:",
@@ -315,5 +323,18 @@ export const invalidateEmbedKeyCaches = internalAction({
       "embed key cache",
       args.keyHashes.map((keyHash) => `embed-key:${keyHash}`),
     );
+  },
+});
+
+/**
+ * Drops the Railway digest worker's cached trial state (`relay:digest-trial:<userId>`)
+ * when a user starts a 7-day Pro digest trial so the next digest tick sees it immediately.
+ */
+export const invalidateDigestTrialCache = internalAction({
+  args: { userId: v.string() },
+  handler: async (_ctx, args) => {
+    await deleteRedisKeysOrThrow("digest trial cache", [
+      `relay:digest-trial:${args.userId}`,
+    ]);
   },
 });
