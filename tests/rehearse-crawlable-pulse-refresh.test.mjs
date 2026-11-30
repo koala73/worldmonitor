@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
+import { answerFact } from '../scripts/answer-facts.mjs';
 import {
   REFRESH_WORKFLOW_PATH,
   driftLivePulseCapture,
@@ -113,6 +114,21 @@ describe('crawlable pulse refresh rehearsal', () => {
 
     const dropped = driftLivePulseCapture(added, { targetDate: '2026-10-26' });
     assert.equal(Object.hasOwn(dropped, 'pizzaIndex'), false, 'a capture with a reading is rehearsed without one');
+  });
+
+  it('flips the military air reading between a stated and a failed capture (#11509)', () => {
+    const added = driftLivePulseCapture(capture(), { targetDate: '2026-10-26' });
+    assert.equal(added.militaryAir.coverage, 'global');
+    assert.ok(Number.isInteger(added.militaryAir.total) && added.militaryAir.total > 0);
+    assert.ok(Date.parse(added.militaryAir.capturedAt) > added.capturedAtMs, 'read after the freeze started, as the freeze reads it');
+    assert.equal(added.militaryAir.capturedAt.slice(0, 10), '2026-10-26');
+    assert.equal(answerFact('military-air', { livePulse: added }).asOf, '2026-10-26', 'the rehearsed reading is one the page states');
+
+    const failed = driftLivePulseCapture(added, { targetDate: '2026-10-26' });
+    assert.equal(failed.militaryAir.total, null);
+    assert.equal(failed.militaryAir.failureCode, 'not-global');
+    assert.equal(answerFact('military-air', { livePulse: failed }), null, 'a capture with a reading is rehearsed without one');
+    assert.equal(driftLivePulseCapture(failed, { targetDate: '2026-10-26' }).militaryAir.coverage, 'global');
   });
 
   it('drifts values but not dates when the capture is already today', () => {

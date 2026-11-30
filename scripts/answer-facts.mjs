@@ -16,11 +16,16 @@ import {
 import { CHOKEPOINT_SCORE_BANDS, TRAFFIC_STATUS_BANDS } from './crawlable-live-tools.mjs';
 
 export const HOW_MANY_WARS_PATH = '/crises/how-many-wars/';
-export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH]);
+export const MILITARY_FLIGHTS_PATH = '/tools/live-military-flights/';
+export const FREE_OSINT_TOOL_PATH = '/tools/free-osint-tool/';
+export const ANSWER_PAGE_ROUTES = Object.freeze([HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH, FREE_OSINT_TOOL_PATH]);
 
 const CII_TOP_COUNT = 5;
 const CII_TIED_NAMES_MAX = 2;
 const CHOKEPOINT_RED_NAMES_MAX = 3;
+// The freeze carries an earlier reading forward no further than this.
+const MILITARY_AIR_MAX_AGE_MS = 14 * 86_400_000;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export function plural(count, singular, pluralForm = `${singular}s`) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -89,6 +94,31 @@ export const ACTIVE_WARS_DEFINITION = 'Each country counts under the pair of war
 function activeWarsSource(activeWars) {
   const version = String(activeWars.candidateVersion ?? '').trim();
   return `UCDP GED, candidate release${version ? ` ${version}` : ''}`;
+}
+
+export const MILITARY_AIR_CREDIT = 'adsb.lol (ODbL, https://adsb.lol/) and Wingbits';
+
+export const MILITARY_AIR_DEFINITION = 'It counts aircraft whose transponder address adsb.lol lists as military, plus Wingbits tracks that World Monitor matches to a military address block or call sign. Aircraft flying with transponders switched off or beyond receiver range are not counted, and the figure is one instant: it rises and falls through the day.';
+
+/**
+ * The pulse's global military air reading with its instant split out, or null
+ * when the pulse holds none it can state: not worldwide, no aircraft, or older
+ * than the freeze would carry. Aged against the capture, never the clock.
+ */
+export function militaryAirReading(livePulse) {
+  const reading = livePulse?.militaryAir;
+  const capturedMs = Date.parse(String(reading?.capturedAt ?? ''));
+  const pulseMs = livePulse?.capturedAtMs;
+  if (reading?.coverage !== 'global' || !Number.isInteger(reading.total) || reading.total <= 0) return null;
+  if (!Number.isFinite(capturedMs) || !Number.isFinite(pulseMs) || pulseMs - capturedMs > MILITARY_AIR_MAX_AGE_MS) return null;
+  const instant = new Date(capturedMs);
+  const iso = instant.toISOString();
+  return {
+    ...reading,
+    day: iso.slice(0, 10),
+    time: `${iso.slice(11, 16)} UTC`,
+    dayLabel: `${MONTH_NAMES[instant.getUTCMonth()]} ${instant.getUTCDate()}, ${instant.getUTCFullYear()}`,
+  };
 }
 
 const TRAFFIC_BAND_DEFINITION = (() => {
@@ -213,6 +243,23 @@ export const ANSWER_FACTS = Object.freeze([
         asOf,
         source: 'World Monitor crisis registry',
         definition: `A tracker is a fixed set of countries, not a count of wars. For the war count, see ${HOW_MANY_WARS_PATH}.`,
+      };
+    },
+  },
+  {
+    id: 'military-air',
+    path: MILITARY_FLIGHTS_PATH,
+    question: 'Where can I see live military flights?',
+    label: 'Military aircraft tracked',
+    read({ livePulse }) {
+      const reading = militaryAirReading(livePulse);
+      if (reading === null) return null;
+      return {
+        value: `${reading.total} worldwide at ${reading.time}`,
+        sentence: `At ${reading.time} on ${reading.dayLabel}, World Monitor tracked ${reading.total} military aircraft worldwide in adsb.lol and Wingbits flight-tracking data, leaving out any reported on the ground.`,
+        asOf: reading.day,
+        source: MILITARY_AIR_CREDIT,
+        definition: MILITARY_AIR_DEFINITION,
       };
     },
   },

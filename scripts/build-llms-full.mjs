@@ -61,6 +61,7 @@ export const CURRENT_FIGURE_LINE_MAX = Object.freeze({
   'chokepoints-disrupted': 200,
   'cii-top-five': 260,
   'crisis-trackers': 155,
+  'military-air': 180,
 });
 
 export function currentFigureLineMax(id) {

@@ -763,6 +763,7 @@ describe('llms.txt current figures (#11509)', () => {
     });
     const worst = withCurrentFigures(llmsTxt(), { facts: longest, capturedAt: asOf });
     assert.equal(worst.match(/^- \[[^\]]+\]\([^)]+\): v+ \(; 2026-11-24\)$/gm)?.length, ANSWER_FACTS.length, 'every figure line is kept');
+    assert.match(worst, /^- \[Where can I see live military flights\?\]\([^)]+\): [^\n]* Now: v+ \(2026-11-24\)\.$/m, 'the military question carries its value');
     const chars = [...worst].length;
     assert.ok(chars < LLMS_TXT_CHARACTER_CEILING, `public/llms.txt reaches ${chars} characters with the longest figures; trim a hand-written section`);
     const tooLong = { ...longest[0], value: `${longest[0].value}v` };
@@ -803,9 +804,15 @@ describe('llms.txt current figures (#11509)', () => {
         conflicts: Array.from({ length: 100 }, (_, index) => ({ name: `C${index}`, code: null, deaths: 1000 - index, events: 1, sideA: `Government of C${index}`, sideB: `R${index}` })),
       } }),
       answerFact('crisis-trackers', { ...base, crises: Array.from({ length: 100 }, (_, index) => ({ slug: `c${index}` })) }),
+      answerFact('military-air', { ...base, livePulse: {
+        capturedAt: capture, capturedAtMs: Date.parse(`${capture}T04:41:00Z`),
+        militaryAir: { coverage: 'global', total: 9999, capturedAt: `${capture}T23:59:00.000Z`, byType: {}, theaters: [] },
+      } }),
     ];
     assert.match(longest[3].value, /^3 of \d+ rated Red: /, 'the chokepoint line names its Red chokepoints');
     assert.match(longest[4].value, /^Severely restricted, /, 'the Hormuz line carries the longest traffic label');
+    assert.equal(longest[7].value, '9999 worldwide at 23:59 UTC', 'the military line carries a four-digit count');
+    assert.doesNotMatch(currentFigureLine(longest[7]), VOLATILE_INVENTORY_CLAIM_RE, 'the military line makes no inventory claim');
     for (const fact of longest) {
       assert.equal(statableFacts([fact]).length, 1, `${fact.id}: ${currentFigureLine(fact)}`);
     }
@@ -845,6 +852,17 @@ describe('llms.txt current figures (#11509)', () => {
       assert.ok(block.includes(`- [${fact.label}](https://www.worldmonitor.app${fact.path}): ${fact.value} (${fact.source}; ${fact.asOf})\n`), `${fact.id} line`);
     }
     assert.match(body, /^- \[How many wars are there right now\?\]\(https:\/\/www\.worldmonitor\.app\/crises\/how-many-wars\/\)/m);
+    assert.match(body, /^- \[Where can I see live military flights\?\]\(https:\/\/www\.worldmonitor\.app\/tools\/live-military-flights\/\): /m);
+  });
+
+  it('states the military air count with its UTC time on the figure line and the question link', () => {
+    const fact = answerFact('military-air', { livePulse: {
+      capturedAtMs: Date.parse('2026-12-07T04:41:00Z'),
+      militaryAir: { coverage: 'global', total: 52, capturedAt: '2026-12-07T04:43:00.000Z', byType: {}, theaters: [] },
+    } });
+    const text = withCurrentFigures(llmsTxt(), { facts: [fact], capturedAt: '2026-12-07' });
+    assert.ok(text.includes('\n- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 52 worldwide at 04:43 UTC (adsb.lol (ODbL, https://adsb.lol/) and Wingbits; 2026-12-07)\n'));
+    assert.match(text, /^- \[Where can I see live military flights\?\]\([^)]+\): [^\n]* Now: 52 worldwide at 04:43 UTC \(2026-12-07\)\.$/m);
   });
 
   it('states a compact value when the full one is too long, and drops a figure neither fits', () => {
