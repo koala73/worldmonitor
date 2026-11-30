@@ -414,7 +414,7 @@
     "panelCatHappyNews": "好訊息",
     "panelCatHappyPlanet": "地球與慈善",
     "embed": "嵌入",
-    "searchPlaceholder": "搜尋國家、主題、程式碼、面板…",
+    "searchPlaceholder": "搜尋國家、主題、股票、面板…",
     "searchMobilePlaceholder": "搜尋國家、主題…"
   },
   "panels": {
@@ -679,7 +679,10 @@
       "sentAlerts": "傳送給您的警報",
       "sentAlertTime": "傳送於 {{time}}",
       "trySearching": "嘗試搜尋",
-      "searchAllIntel": "搜尋全部情報"
+      "searchAllIntel": "搜尋全部情報",
+      "countryBrief": "國家簡報",
+      "oilEnergy": "石油與能源",
+      "popularSearches": "熱門搜尋"
     },
     "signal": {
       "title": "情報發現",

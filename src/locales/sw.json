@@ -751,7 +751,10 @@
       "sentAlerts": "Arifa zilizokupelekwa",
       "sentAlertTime": "Zilipelekwa {{time}}",
       "trySearching": "Jaribu kutafuta",
-      "searchAllIntel": "Tafuta taarifa zote"
+      "searchAllIntel": "Tafuta taarifa zote",
+      "countryBrief": "Muhtasari wa nchi",
+      "oilEnergy": "Mafuta na nishati",
+      "popularSearches": "Utafutaji maarufu"
     },
     "signal": {
       "title": "KUTAFUTA AKILI",

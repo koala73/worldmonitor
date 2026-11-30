@@ -1072,6 +1072,10 @@ export class SearchManager implements AppModule {
 
     const seen = new Set(liveItems.map((item) => item.id.toUpperCase()));
     const staticItems: { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] = [];
+    // searchText keeps the English category so it still matches under a translated subtitle.
+    const marketsLabel = t('panels.markets', { defaultValue: 'Markets' });
+    const commoditiesLabel = t('header.panelCatCommodities', { defaultValue: 'Commodities' });
+    const cryptoLabel = t('panels.crypto', { defaultValue: 'Crypto' });
     for (const sym of MARKET_SYMBOLS) {
       const key = sym.symbol.toUpperCase();
       if (seen.has(key)) continue;
@@ -1079,8 +1083,8 @@ export class SearchManager implements AppModule {
       staticItems.push({
         id: sym.symbol,
         title: `${sym.display} - ${sym.name}`,
-        subtitle: 'Markets',
-        searchText: `${sym.symbol} ${sym.display} ${sym.name}`,
+        subtitle: marketsLabel,
+        searchText: `${sym.symbol} ${sym.display} ${sym.name} Markets`,
         data: { symbol: sym.symbol, name: sym.name },
       });
     }
@@ -1091,8 +1095,8 @@ export class SearchManager implements AppModule {
       staticItems.push({
         id: comm.symbol,
         title: `${comm.display} - ${comm.name}`,
-        subtitle: 'Commodities',
-        searchText: `${comm.symbol} ${comm.display} ${comm.name}`,
+        subtitle: commoditiesLabel,
+        searchText: `${comm.symbol} ${comm.display} ${comm.name} Commodities`,
         data: { symbol: comm.symbol, name: comm.name },
       });
     }
@@ -1103,8 +1107,8 @@ export class SearchManager implements AppModule {
       staticItems.push({
         id: meta.symbol,
         title: `${meta.symbol} - ${meta.name}`,
-        subtitle: 'Crypto',
-        searchText: `${id} ${meta.symbol} ${meta.name}`,
+        subtitle: cryptoLabel,
+        searchText: `${id} ${meta.symbol} ${meta.name} Crypto`,
         data: { symbol: meta.symbol, name: meta.name },
       });
     }

@@ -682,7 +682,10 @@
       "sentAlerts": "Ειδοποιήσεις που σας στάλθησαν",
       "sentAlertTime": "Στάλθη {{time}}",
       "trySearching": "Δοκιμάστε αναζήτηση",
-      "searchAllIntel": "Αναζήτηση σε όλα τα δεδομένα"
+      "searchAllIntel": "Αναζήτηση σε όλα τα δεδομένα",
+      "countryBrief": "Επισκόπηση χώρας",
+      "oilEnergy": "Πετρέλαιο και ενέργεια",
+      "popularSearches": "Δημοφιλείς αναζητήσεις"
     },
     "signal": {
       "title": "ΕΥΡΗΜΑ ΠΛΗΡΟΦΟΡΙΩΝ",

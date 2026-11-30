@@ -3,7 +3,7 @@
     "liveNews": "Notícias ao vivo",
     "markets": "Mercados",
     "heatmap": "Mapa de calor do setor",
-    "crypto": "Criptografia",
+    "crypto": "Cripto",
     "strategicPosture": "Strategic Posture",
     "cii": "Country Instability Index",
     "status": "Status do sistema",
@@ -263,7 +263,10 @@
       "sentAlerts": "Alertas enviados para você",
       "sentAlertTime": "Enviado {{time}}",
       "trySearching": "Tente pesquisar",
-      "searchAllIntel": "Pesquisar em toda a intel"
+      "searchAllIntel": "Pesquisar em toda a intel",
+      "countryBrief": "Resumo do país",
+      "oilEnergy": "Petróleo e energia",
+      "popularSearches": "Pesquisas populares"
     },
     "signal": {
       "source": "Source",

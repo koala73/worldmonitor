@@ -751,7 +751,10 @@
       "sentAlerts": "هشدارهایی که برای شما ارسال شده‌اند",
       "sentAlertTime": "ارسال شده {{time}}",
       "trySearching": "این جستجوها را امتحان کنید",
-      "searchAllIntel": "جستجو در همه اطلاعات"
+      "searchAllIntel": "جستجو در همه اطلاعات",
+      "countryBrief": "گزارش کشور",
+      "oilEnergy": "نفت و انرژی",
+      "popularSearches": "جستجوهای پرطرفدار"
     },
     "signal": {
       "title": "یافته اطلاعاتی",

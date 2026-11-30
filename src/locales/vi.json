@@ -679,7 +679,10 @@
       "sentAlerts": "Cảnh báo được gửi cho bạn",
       "sentAlertTime": "Được gửi {{time}}",
       "trySearching": "Thử tìm kiếm",
-      "searchAllIntel": "Tìm trong tất cả dữ liệu"
+      "searchAllIntel": "Tìm trong tất cả dữ liệu",
+      "countryBrief": "Tổng quan quốc gia",
+      "oilEnergy": "Dầu mỏ và năng lượng",
+      "popularSearches": "Tìm kiếm phổ biến"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",

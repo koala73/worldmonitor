@@ -1,10 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18next from 'i18next';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as analytics from '@/services/analytics';
 import { SearchModal } from '@/components/SearchModal';
+import en from '@/locales/en.json';
 
 describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
   let container: HTMLDivElement;
   let modal: SearchModal;
+
+  beforeAll(async () => {
+    await i18next.init({
+      lng: 'en',
+      resources: { en: { translation: en as Record<string, unknown> } },
+      interpolation: { escapeValue: false },
+    });
+  });
 
   beforeEach(() => {
     localStorage.clear();

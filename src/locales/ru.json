@@ -688,7 +688,10 @@
       "sentAlerts": "Отправленные вам оповещения",
       "sentAlertTime": "Отправлено {{time}}",
       "trySearching": "Попробуйте поискать",
-      "searchAllIntel": "Искать во всех данных"
+      "searchAllIntel": "Искать во всех данных",
+      "countryBrief": "Обзор страны",
+      "oilEnergy": "Нефть и энергетика",
+      "popularSearches": "Популярные запросы"
     },
     "signal": {
       "title": "РАЗВЕДЫВАТЕЛЬНОЕ ОБНАРУЖЕНИЕ",

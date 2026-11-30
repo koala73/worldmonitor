@@ -688,7 +688,10 @@
       "sentAlerts": "Výstrahy odeslané vám",
       "sentAlertTime": "Odesláno {{time}}",
       "trySearching": "Zkuste vyhledat",
-      "searchAllIntel": "Hledat ve všech datech"
+      "searchAllIntel": "Hledat ve všech datech",
+      "countryBrief": "Přehled země",
+      "oilEnergy": "Ropa a energie",
+      "popularSearches": "Oblíbená hledání"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",

@@ -420,7 +420,7 @@
     "searchMobilePlaceholder": "Ülke, konu ara…"
   },
   "panels": {
-    "liveNews": "Canli Haberler",
+    "liveNews": "Canlı Haberler",
     "markets": "Piyasalar",
     "map": "Kuresel Durum",
     "techHubs": "Populer Teknoloji Merkezleri",
@@ -682,7 +682,10 @@
       "sentAlerts": "Size gönderilen uyarılar",
       "sentAlertTime": "{{time}} tarihinde gönderildi",
       "trySearching": "Şunları aramayı deneyin",
-      "searchAllIntel": "Tüm verilerde ara"
+      "searchAllIntel": "Tüm verilerde ara",
+      "countryBrief": "Ülke özeti",
+      "oilEnergy": "Petrol ve enerji",
+      "popularSearches": "Popüler aramalar"
     },
     "signal": {
       "title": "ISTIHBARAT BULGULARI",

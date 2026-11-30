@@ -682,7 +682,10 @@
       "sentAlerts": "Получени известия",
       "sentAlertTime": "Изпратено {{time}}",
       "trySearching": "Опитайте да потърсите",
-      "searchAllIntel": "Търсене във всички данни"
+      "searchAllIntel": "Търсене във всички данни",
+      "countryBrief": "Обзор на страната",
+      "oilEnergy": "Петрол и енергия",
+      "popularSearches": "Популярни търсения"
     },
     "signal": {
       "title": "РАЗУЗНАВАТЕЛНА НАХОДКА",

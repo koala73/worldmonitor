@@ -132,13 +132,18 @@ const SCOPE_LABELS: Record<SearchScope, string> = {
   actions: 'Actions',
 };
 
-const STARTER_QUICK_JUMPS: readonly { label: string; query: string }[] = [
-  { label: 'Country Brief', query: 'brief' },
-  { label: 'Markets', query: 'markets' },
-  { label: 'Middle East', query: 'middle east' },
-  { label: 'Oil & Energy', query: 'oil' },
-  { label: 'Live News', query: 'live news' },
+// `query` stays English in every language: command keywords are English.
+const STARTER_QUICK_JUMPS: readonly { labelKey: string; defaultLabel: string; query: string }[] = [
+  { labelKey: 'modals.search.countryBrief', defaultLabel: 'Country Brief', query: 'brief' },
+  { labelKey: 'panels.markets', defaultLabel: 'Markets', query: 'markets' },
+  { labelKey: 'header.sourceRegionMiddleEast', defaultLabel: 'Middle East', query: 'middle east' },
+  { labelKey: 'modals.search.oilEnergy', defaultLabel: 'Oil & Energy', query: 'oil' },
+  { labelKey: 'panels.liveNews', defaultLabel: 'Live News', query: 'live news' },
 ];
+
+function starterLabel(chip: (typeof STARTER_QUICK_JUMPS)[number]): string {
+  return t(chip.labelKey, { defaultValue: chip.defaultLabel });
+}
 
 export class SearchModal {
   private container: HTMLElement;
@@ -911,8 +916,8 @@ export class SearchModal {
 
     const showStarterChips = this.activeScope === 'all' && this.getVisibleCommandCount() > 0;
     const starterChipsHtml = showStarterChips
-      ? `<div class="search-starter-chips" aria-label="Popular searches">${STARTER_QUICK_JUMPS.map((chip) => (
-          `<button type="button" class="search-starter-chip" data-starter-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
+      ? `<div class="search-starter-chips" aria-label="${escapeHtml(t('modals.search.popularSearches', { defaultValue: 'Popular searches' }))}">${STARTER_QUICK_JUMPS.map((chip) => (
+          `<button type="button" class="search-starter-chip" data-starter-query="${escapeHtml(chip.query)}">${escapeHtml(starterLabel(chip))}</button>`
         )).join('')}</div>`
       : '';
 
@@ -1230,7 +1235,7 @@ export class SearchModal {
       )).join('');
     } else if (hasCommands) {
       suggestionButtonsHtml = STARTER_QUICK_JUMPS.map((chip) => (
-        `<button type="button" class="search-empty-suggestion" data-suggest-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
+        `<button type="button" class="search-empty-suggestion" data-suggest-query="${escapeHtml(chip.query)}">${escapeHtml(starterLabel(chip))}</button>`
       )).join('');
     }
 
