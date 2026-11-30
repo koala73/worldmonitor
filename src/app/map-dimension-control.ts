@@ -1,4 +1,5 @@
 import type { AppContext } from './app-context';
+import type { MapRendererSwitchResult } from '@/components/MapContainer';
 import { STORAGE_KEYS, type MapModePreference } from '@/config/variants/base';
 import { isQuotaError, markStorageQuotaExceeded } from '@/utils/storage-quota';
 import { safeStorageHandle } from '@/utils/safe-storage';
@@ -137,9 +138,16 @@ export async function applyVisibleMapDimension(
   // actually settles on so a globe init fallback cannot leave storage/toggle
   // on 3d while SVG is visible.
   syncMapDimensionToggle(preference);
-  const switchResult = wantGlobe
-    ? await ctx.map?.switchToGlobe()
-    : await ctx.map?.switchToFlat();
+  let switchResult: MapRendererSwitchResult | undefined;
+  try {
+    switchResult = wantGlobe
+      ? await ctx.map?.switchToGlobe()
+      : await ctx.map?.switchToFlat();
+  } catch (error) {
+    // No renderer could load (MapContainer shows its unavailable state).
+    // Reconcile the toggle with the mode the container actually settled on.
+    console.warn('[map-dimension] Map renderer switch failed', error);
+  }
   const effective = currentDashboardMapMode(ctx);
   const renderer = currentMapRenderer(ctx);
   const fellBack = Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d');
