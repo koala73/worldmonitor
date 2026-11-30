@@ -2461,6 +2461,45 @@
     "documentedAt": "docs/country-history-operations.md"
   },
   {
+    "entry": "scripts/seed-media-framing.mjs",
+    "deployMode": "nixpacks-root-scripts",
+    "lifecycle": "planned",
+    "service": "seed-media-framing",
+    "startCommand": "node seed-media-framing.mjs",
+    "requiredEnv": [
+      "UPSTASH_REDIS_REST_URL",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "OPENROUTER_API_KEY"
+    ],
+    "watchPatterns": [
+      "scripts/_env-file.mjs",
+      "scripts/_llm-json.mjs",
+      "scripts/_proxy-utils.cjs",
+      "scripts/_seed-contract.mjs",
+      "scripts/_seed-envelope-source.mjs",
+      "scripts/_seed-payload-codec.mjs",
+      "scripts/_seed-utils.mjs",
+      "scripts/lib/llm-chain.cjs",
+      "scripts/lib/llm-model-policy.cjs",
+      "scripts/lib/llm-telemetry.cjs",
+      "scripts/nixpacks.toml",
+      "scripts/package-lock.json",
+      "scripts/package.json",
+      "scripts/railpack.json",
+      "scripts/seed-media-framing.mjs",
+      "scripts/shared/article-url.js",
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/shared/country-mention.js",
+      "scripts/shared/media-framing.js",
+      "scripts/shared/news-catalog.json",
+      "scripts/shared/outlet-profile.json",
+      "scripts/shared/rankable-universe.mjs",
+      "scripts/shared/sovereign-status.json"
+    ],
+    "cronSchedule": "*/30 * * * *",
+    "documentedAt": "docs/mcp-tools/news.mdx"
+  },
+  {
     "entry": "scripts/seed-military-cii.mjs",
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-military-cii",
