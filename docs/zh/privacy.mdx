@@ -5,7 +5,7 @@ description: "World Monitor 如何处理个人数据的完整说明：我们收�
 
 {/* REVIEW — operator based in Dubai, UAE; effective date 10 July 2026. Still optional: (1) name the specific registered legal entity if one exists; (2) a dedicated privacy@ inbox vs support@; (3) confirm the subprocessor list matches production. NOT legal advice — a legal review is still recommended. */}
 
-_最后更新：2026 年 11 月 1 日_
+_最后更新：2026 年 11 月 30 日_
 
 **下载：**[PDF](https://www.worldmonitor.app/legal/privacy.pdf) · [Markdown](https://www.worldmonitor.app/docs/privacy.md)（英文原本，具有约束力的版本）
 
@@ -68,7 +68,7 @@ _最后更新：2026 年 11 月 1 日_
 | Axiom | 应用日志和可观测性 | IP 地址及大致位置（城市、地区）、用户代理、来源页、请求元数据和你的账户标识符 |
 | Anthropic | 用于分析、简报和小组件生成器的 AI 模型提供商 | 你的 AI 查询文本及随附的上下文 |
 | OpenRouter | 用于分析和预测的 AI 模型路由；它会把每个请求转交给其路由到的模型提供商 | 你的 AI 查询文本及随附的上下文 |
-| Resend | 事务性电子邮件投递 | 收件人电子邮件地址和邮件内容 |
+| Resend | 事务性邮件及新账户生命周期邮件投递 | 收件人电子邮件地址、邮件内容，以及投递和链接点击元数据 |
 
 在新的子处理方开始处理个人数据之前，我们会至少提前 30 天发出通知，具体见[数据处理附录](/zh/dpa)中的“次级处理方”条款（具有约束力的英文版第 8 节）。
 
@@ -81,6 +81,10 @@ _最后更新：2026 年 11 月 1 日_
 ## 我们如何使用信息
 
 我们使用上述信息来运营和保护服务、验证用户身份、处理订阅、生成您请求的 AI 分析、就您的账户与您沟通，以及改进可靠性和性能。我们以正当利益、合同履行，以及在适用情况下您的同意作为此类处理的法律依据。
+
+**面向新账户的产品与生命周期邮件。** 对于在本次更新之后创建的账户，我们会基于帮助新账户完成设置并使用服务的正当利益，发送少量产品与生命周期邮件——包括欢迎邮件、设置引导和摘要试用提醒。本次更新之前创建的现有账户不会被纳入该新账户邮件序列。另外，未完成结账提醒属于事务性邮件，可能会发送给任何发起结账但未完成的账户。每封生命周期及结账提醒邮件均包含一键退订链接，您可随时选择退出。
+
+**按用户记录的邮件链接点击。** 当您点击简报、告警、生命周期或未完成结账提醒邮件中的链接时，Resend 会向我们回传该点击事件，我们在 Convex 中将其与您的账户标识符关联记录，以便了解哪些邮件对用户有帮助。我们的发信域名未启用邮件打开追踪。点击邮件中的一键退订链接即可停止接收该类别的后续邮件（从而停止对后续邮件的点击记录）；您也可以随时致信 [support@worldmonitor.app](mailto:support@worldmonitor.app) 请求退出或删除已记录的点击事件，或直接删除您的账户。
 
 ## 数据保留
 
