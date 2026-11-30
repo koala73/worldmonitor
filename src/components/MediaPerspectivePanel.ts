@@ -279,7 +279,10 @@ export class MediaPerspectivePanel extends Panel {
     }
     const unlabelled = isFramingUnlabelled(perspective.groups);
     if (perspective.groups.length === 0) {
-      nodes.push(h('div', { className: 'media-perspective-empty' }, `No outlet covered ${countryName(perspective.subjectCountry)} in this window.`));
+      const region = OUTLET_REGIONS.find(({ id }) => id === this.outletRegion)?.name;
+      nodes.push(h('div', { className: 'media-perspective-empty' }, region
+        ? `No outlet from ${region} covered ${countryName(perspective.subjectCountry)} in this window.`
+        : `No outlet covered ${countryName(perspective.subjectCountry)} in this window.`));
     } else {
       if (unlabelled) nodes.push(h('div', { className: 'media-perspective-note' }, 'Framing is not labelled yet.'));
       nodes.push(...perspective.groups.map((group) =>
