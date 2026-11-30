@@ -3367,4 +3367,155 @@ http.route({
   }),
 });
 
+function investigationErrorResponse(err: unknown): Response {
+  const code = extractConvexErrorCode(err);
+  if (
+    code === "INVALID_INVESTIGATION_TRANSITION" ||
+    code === "INVALID_SENSOR_SPEC" ||
+    code === "INVALID_SENSOR_STATUS"
+  ) {
+    return intelJson({ error: code }, 400);
+  }
+  if (code === "INVESTIGATION_NOT_FOUND") {
+    return intelJson({ error: code }, 404);
+  }
+  const msg = err instanceof Error ? err.message : "investigation relay failed";
+  return intelJson({ error: msg }, 500);
+}
+
+http.route({
+  path: "/relay/investigations/upsert",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    try {
+      const result = await ctx.runMutation(internal.investigations.upsertCandidate, body as never);
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/sensor",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    try {
+      const result = await ctx.runMutation(internal.investigations.upsertSensor, body as never);
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/brier",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    try {
+      const result = await ctx.runMutation(internal.investigations.recordBrierCalibration, body as never);
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/retract",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: true })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body || typeof body.investigationId !== "string" || typeof body.reason !== "string") {
+      return intelJson({ error: "INVALID_BODY" }, 400);
+    }
+    try {
+      const result = await ctx.runMutation(internal.investigations.retractInvestigation, {
+        investigationId: body.investigationId,
+        reason: body.reason,
+        updatedAt: Date.now(),
+      });
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/delivery-list",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["delivery"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const status = typeof body?.status === "string" ? body.status : "active";
+    try {
+      const items = await ctx.runQuery(internal.investigations.listByStatus, {
+        status: status as never,
+        limit: typeof body?.limit === "number" ? body.limit : 50,
+      });
+      return intelJson({ investigations: items }, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/api/internal-investigations-query",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const providedSecret = request.headers.get("x-convex-shared-secret") ?? "";
+    const expectedSecret = process.env.CONVEX_SERVER_SHARED_SECRET ?? "";
+    if (!expectedSecret || !(await timingSafeEqualStrings(providedSecret, expectedSecret))) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    try {
+      if (typeof body.investigationId === "string") {
+        const detail = await ctx.runQuery(internal.investigations.getByInvestigationId, {
+          investigationId: body.investigationId,
+        });
+        return intelJson({ detail }, 200);
+      }
+      if (body.kind === "sensors") {
+        const sensors = await ctx.runQuery(internal.investigations.listSensorsByStatus, {
+          ...(typeof body.status === "string" ? { status: body.status as never } : {}),
+          ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
+        });
+        return intelJson({ sensors }, 200);
+      }
+      const items = await ctx.runQuery(internal.investigations.listByStatus, {
+        ...(typeof body.status === "string" ? { status: body.status as never } : {}),
+        ...(typeof body.countryIso2 === "string" ? { countryIso2: body.countryIso2 } : {}),
+        ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
+      });
+      return intelJson({ investigations: items }, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
 export default http;

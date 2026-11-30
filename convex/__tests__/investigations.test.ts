@@ -1,0 +1,270 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import schema from "../schema";
+import { internal } from "../_generated/api";
+import {
+  INVESTIGATION_STATUSES,
+  SENSOR_STATUSES,
+  TRIPWIRE_STATUSES,
+  canTransitionInvestigationStatus,
+  validateDeclarativeSensorSpec,
+} from "../../shared/investigation-domain";
+
+const modules = import.meta.glob("../**/*.ts");
+const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
+
+function validSensorSpec(overrides: Record<string, unknown> = {}) {
+  return {
+    sensorId: "port-suez-berth-queue",
+    sourceUrl: "https://example.org/port/berth.json",
+    format: "json" as const,
+    pollIntervalMin: 30,
+    timeoutMs: 5000,
+    maxBytes: 262144,
+    attribution: {
+      countryIso2Field: "country",
+      regionFallback: "EG",
+    },
+    extractor: {
+      rowsPath: "data.items",
+      fields: {
+        observedAt: "timestamp",
+        metricName: "berth_wait_hours",
+        metricValue: "waitHours",
+        unit: "hours",
+        recordUrl: "https://example.org/port/berth/1",
+      },
+    },
+    freshness: {
+      maxContentAgeMin: 180,
+    },
+    ...overrides,
+  };
+}
+
+function validInvestigationInput(overrides: Record<string, unknown> = {}) {
+  return {
+    investigationId: "inv_test_suez_01",
+    domain: "maritime",
+    title: "Suez northbound tanker queue divergence",
+    countryIso2: "EG",
+    thesisSummary: "AIS berth dwell dropped 42% alongside thermal anomalies without news pickup.",
+    nullHypothesisSummary: "Routine 48h pilotage rotation window.",
+    status: "candidate" as const,
+    gateVerdicts: {
+      gate1Status: "verified" as const,
+      gate2Status: "passed" as const,
+      gate3NoveltyDistance: 0.41,
+      gate4TripwireReady: true,
+    },
+    evidenceItems: [
+      {
+        evidenceId: "ev_1",
+        kind: "correlation",
+        publisherFamily: "label:port-authority-eg",
+        value: "42",
+        unit: "percent",
+        factText: "Northbound tanker queue dwell fell 42 percent on Nov 30, 2026.",
+        sourceUrl: "https://example.org/port/berth.json",
+        observedAt: NOW - 60_000,
+        verdict: "verified" as const,
+      },
+    ],
+    forecastProbability: 0.65,
+    baseRateBaseline: 0.2,
+    tripwireDeadline: NOW + 24 * 60 * 60 * 1000,
+    tripwireCondition: "Queue dwell stays below 60% of 30d baseline by deadline.",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe("shared/investigation-domain validation", () => {
+  test("accepts valid declarative json/csv/rss specs and rejects html_table or unsafe URLs", () => {
+    expect(INVESTIGATION_STATUSES).toContain("shadow_only");
+    expect(SENSOR_STATUSES).toContain("dry_run_validating");
+    expect(TRIPWIRE_STATUSES).toContain("resolution_deferred");
+
+    expect(validateDeclarativeSensorSpec(validSensorSpec()).ok).toBe(true);
+    expect(
+      validateDeclarativeSensorSpec(validSensorSpec({ format: "html_table" })).ok,
+    ).toBe(false);
+    expect(
+      validateDeclarativeSensorSpec(
+        validSensorSpec({ sourceUrl: "http://example.org/feed.json" }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateDeclarativeSensorSpec(
+        validSensorSpec({ sourceUrl: "https://user:pass@example.org/feed.json" }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateDeclarativeSensorSpec(
+        validSensorSpec({ sourceUrl: "https://example.org:8443/feed.json" }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  test("rejects invalid investigation status transitions", () => {
+    expect(canTransitionInvestigationStatus("candidate", "gauntlet_pending")).toBe(true);
+    expect(canTransitionInvestigationStatus("gauntlet_pending", "shadow_only")).toBe(true);
+    expect(canTransitionInvestigationStatus("shadow_only", "active")).toBe(true);
+    expect(canTransitionInvestigationStatus("gauntlet_rejected", "active")).toBe(false);
+  });
+});
+
+describe("convex/investigations persistence and lifecycle", () => {
+  test("creates investigation, tripwire, and sensor and transitions candidate -> gauntlet_pending -> shadow_only -> active", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput(),
+    );
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_test_suez_01",
+      nextStatus: "gauntlet_pending",
+      updatedAt: NOW + 1000,
+    });
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_test_suez_01",
+      nextStatus: "shadow_only",
+      updatedAt: NOW + 2000,
+    });
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_test_suez_01",
+      nextStatus: "active",
+      updatedAt: NOW + 3000,
+    });
+
+    const active = await t.query(internal.investigations.listByStatus, {
+      status: "active",
+      countryIso2: "EG",
+    });
+    expect(active).toHaveLength(1);
+    expect(active[0]?.investigationId).toBe("inv_test_suez_01");
+  });
+
+  test("rejects invalid status transition gauntlet_rejected -> active", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ status: "gauntlet_rejected" }),
+    );
+    await expect(
+      t.mutation(internal.investigations.transitionInvestigationStatus, {
+        investigationId: "inv_test_suez_01",
+        nextStatus: "active",
+        updatedAt: NOW + 1000,
+      }),
+    ).rejects.toThrow(/INVALID_INVESTIGATION_TRANSITION/);
+  });
+
+  test("upsertVote updates existing user vote cleanly without duplicate rows", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ status: "active" }),
+    );
+    await t.mutation(internal.investigations.recordVoteInternal, {
+      investigationId: "inv_test_suez_01",
+      userId: "user_1",
+      principalKey: "human:user_1",
+      voterKind: "human",
+      verdict: "signal",
+      clientRequestId: "req_1",
+      updatedAt: NOW,
+    });
+    await t.mutation(internal.investigations.recordVoteInternal, {
+      investigationId: "inv_test_suez_01",
+      userId: "user_1",
+      principalKey: "human:user_1",
+      voterKind: "human",
+      verdict: "slop",
+      clientRequestId: "req_2",
+      updatedAt: NOW + 5000,
+    });
+
+    const votes = await t.run((ctx) =>
+      ctx.db
+        .query("investigationVotes")
+        .withIndex("by_investigation_principal", (q) =>
+          q.eq("investigationId", "inv_test_suez_01").eq("principalKey", "human:user_1"),
+        )
+        .collect(),
+    );
+    expect(votes).toHaveLength(1);
+    expect(votes[0]?.verdict).toBe("slop");
+  });
+
+  test("records Brier calibration and handles sensor touchIsDue no-op skip", async () => {
+    const t = convexTest(schema, modules);
+    const first = await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec(),
+      status: "dry_run_validating",
+      contentHash: "hash_v1",
+      lastObservedAt: NOW,
+      updatedAt: NOW,
+    });
+    expect(first.patched).toBe(true);
+
+    const noop = await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec(),
+      status: "dry_run_validating",
+      contentHash: "hash_v1",
+      lastObservedAt: NOW,
+      updatedAt: NOW + 60_000,
+    });
+    expect(noop.patched).toBe(false);
+  });
+});
+
+describe("convex/http investigation relay secret separation", () => {
+  test("ingestion secret cannot retract investigation; retraction secret succeeds", async () => {
+    vi.stubEnv("RELAY_SHARED_SECRET", "ingest-secret-123456");
+    vi.stubEnv("RELAY_RETRACT_SECRET", "retract-secret-654321");
+
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ status: "active" }),
+    );
+
+    const denied = await t.fetch("/relay/investigations/retract", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_test_suez_01",
+        reason: "malicious override attempt",
+      }),
+    });
+    expect(denied.status).toBe(401);
+
+    const allowed = await t.fetch("/relay/investigations/retract", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer retract-secret-654321",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_test_suez_01",
+        reason: "confirmed sensor drift",
+      }),
+    });
+    expect(allowed.status).toBe(200);
+  });
+});

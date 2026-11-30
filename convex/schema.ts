@@ -1263,6 +1263,7 @@ export default defineSchema({
     // send. Separate from proLaunchWave so the campaigns never block each other.
     blackFridayLaunchWave: v.optional(v.string()),
     blackFridayLaunchWaveAssignedAt: v.optional(v.number()),
+    discoveryDropOptOut: v.optional(v.boolean()),
     blackFridayLastDayWave: v.optional(v.string()),
     blackFridayLastDayWaveAssignedAt: v.optional(v.number()),
     // About-you answers (what the account uses WorldMonitor for, personal or
@@ -2180,7 +2181,12 @@ export default defineSchema({
   emailEngagementEvents: defineTable({
     webhookEventId: v.string(),
     userId: v.string(),
-    kind: v.union(v.literal("brief"), v.literal("alert"), v.literal("digest")),
+    kind: v.union(
+      v.literal("brief"),
+      v.literal("alert"),
+      v.literal("digest"),
+      v.literal("discovery_drop"),
+    ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),
     occurredAt: v.number(),
@@ -2360,4 +2366,175 @@ export default defineSchema({
   })
     .index("by_dedupeKey", ["dedupeKey"])
     .index("by_retractedAt", ["retractedAt"]),
+
+  investigations: defineTable({
+    investigationId: v.string(),
+    domain: v.string(),
+    title: v.string(),
+    countryIso2: v.optional(v.string()),
+    region: v.optional(v.string()),
+    thesisSummary: v.string(),
+    nullHypothesisSummary: v.string(),
+    status: v.union(
+      v.literal("candidate"),
+      v.literal("gauntlet_pending"),
+      v.literal("gauntlet_rejected"),
+      v.literal("shadow_only"),
+      v.literal("active"),
+      v.literal("tripwire_triggered"),
+      v.literal("tripwire_expired"),
+      v.literal("resolved_true"),
+      v.literal("resolved_false"),
+      v.literal("resolution_deferred"),
+      v.literal("retracted"),
+    ),
+    gateVerdicts: v.object({
+      gate1Status: v.union(
+        v.literal("verified"),
+        v.literal("unverified"),
+        v.literal("no-content"),
+      ),
+      gate2Status: v.union(v.literal("passed"), v.literal("rejected")),
+      gate3NoveltyDistance: v.number(),
+      gate4TripwireReady: v.boolean(),
+      rejectionReason: v.optional(v.string()),
+    }),
+    evidenceItems: v.array(
+      v.object({
+        evidenceId: v.string(),
+        kind: v.string(),
+        publisherFamily: v.string(),
+        value: v.string(),
+        unit: v.string(),
+        factText: v.string(),
+        sourceUrl: v.optional(v.string()),
+        observedAt: v.number(),
+        verdict: v.union(
+          v.literal("verified"),
+          v.literal("unverified"),
+          v.literal("no-content"),
+        ),
+      }),
+    ),
+    sensorId: v.optional(v.string()),
+    forecastProbability: v.number(),
+    baseRateBaseline: v.number(),
+    tripwireDeadline: v.number(),
+    tripwireCondition: v.string(),
+    retractionReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_investigationId", ["investigationId"])
+    .index("by_status_updatedAt", ["status", "updatedAt"])
+    .index("by_country_status", ["countryIso2", "status"])
+    .index("by_domain_status", ["domain", "status"]),
+
+  investigationSensors: defineTable({
+    sensorId: v.string(),
+    spec: v.object({
+      sensorId: v.string(),
+      sourceUrl: v.string(),
+      format: v.union(v.literal("json"), v.literal("csv"), v.literal("rss")),
+      pollIntervalMin: v.number(),
+      timeoutMs: v.number(),
+      maxBytes: v.number(),
+      attribution: v.object({
+        countryIso2Field: v.union(v.string(), v.null()),
+        regionFallback: v.union(v.string(), v.null()),
+      }),
+      extractor: v.object({
+        rowsPath: v.string(),
+        fields: v.object({
+          observedAt: v.string(),
+          metricName: v.string(),
+          metricValue: v.string(),
+          unit: v.string(),
+          recordUrl: v.union(v.string(), v.null()),
+        }),
+      }),
+      freshness: v.object({
+        maxContentAgeMin: v.number(),
+      }),
+    }),
+    status: v.union(
+      v.literal("discovered"),
+      v.literal("dry_run_validating"),
+      v.literal("shadow_running"),
+      v.literal("active"),
+      v.literal("quarantined"),
+      v.literal("retired"),
+    ),
+    cleanShadowCount: v.number(),
+    consecutiveFailures: v.number(),
+    lastErrorCode: v.optional(v.string()),
+    contentHash: v.optional(v.string()),
+    lastObservedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_sensorId", ["sensorId"])
+    .index("by_status_updatedAt", ["status", "updatedAt"]),
+
+  investigationTripwires: defineTable({
+    investigationId: v.string(),
+    deadlineAt: v.number(),
+    condition: v.string(),
+    status: v.union(
+      v.literal("armed"),
+      v.literal("triggered"),
+      v.literal("expired"),
+      v.literal("resolved_true"),
+      v.literal("resolved_false"),
+      v.literal("resolution_deferred"),
+      v.literal("retracted"),
+    ),
+    coalesceKey: v.string(),
+    deferralCount: v.number(),
+    lastCheckedAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_investigationId", ["investigationId"])
+    .index("by_status_deadline", ["status", "deadlineAt"]),
+
+  investigationSubscriptions: defineTable({
+    investigationId: v.string(),
+    userId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_investigationId", ["investigationId"])
+    .index("by_user_investigation", ["userId", "investigationId"]),
+
+  investigationVotes: defineTable({
+    investigationId: v.string(),
+    userId: v.string(),
+    principalKey: v.string(),
+    voterKind: v.union(v.literal("human"), v.literal("agent")),
+    verdict: v.union(v.literal("signal"), v.literal("slop")),
+    reasonCode: v.optional(v.string()),
+    clientRequestId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_investigation_principal", ["investigationId", "principalKey"])
+    .index("by_userId", ["userId"])
+    .index("by_investigationId", ["investigationId"]),
+
+  brierCalibrations: defineTable({
+    investigationId: v.string(),
+    domain: v.string(),
+    forecastProbability: v.number(),
+    baseRateBaseline: v.number(),
+    outcome: v.union(v.literal(0), v.literal(1)),
+    brierScore: v.number(),
+    baselineBrierScore: v.number(),
+    resolvedAt: v.number(),
+    isShadow: v.boolean(),
+  })
+    .index("by_domain_resolvedAt", ["domain", "resolvedAt"])
+    .index("by_investigationId", ["investigationId"]),
 });
