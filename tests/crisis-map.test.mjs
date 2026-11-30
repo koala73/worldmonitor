@@ -42,6 +42,15 @@ describe('crisis map reading (#11513)', () => {
     assert.deepEqual(reading.events.map(([, , deaths]) => deaths), [9, 2]);
   });
 
+  it('counts only events inside the map area, so every counted event is drawn', () => {
+    const reading = crisisMapReading([
+      event('Russia (Soviet Union)', 31, { lat: 43.3, lon: 45.7, deaths: 99 }),
+      event('Ukraine', 30, { deaths: 1 }),
+    ], ['UA', 'RU'], CAPTURED_MS, { bbox: [22, 44, 41, 53] });
+    assert.equal(reading.eventCount, 1);
+    assert.equal(reading.windowEnd, '2026-10-30');
+  });
+
   it('places Gaza fighting UCDP files under Israel in Palestine, off the Israel map', () => {
     const inGaza = (lat) => lat < 31.6;
     const reading = crisisMapReading([

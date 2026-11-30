@@ -34,19 +34,22 @@ function eventCountryCode(event, inPalestine) {
 }
 
 /**
- * The newest CRISIS_MAP_WINDOW_DAYS of events in the crisis countries, as
+ * The newest CRISIS_MAP_WINDOW_DAYS of events in the crisis countries and
+ * inside the map's [west, south, east, north] bbox, as
  * `[lat, lon, deaths, kind]` rows, deadliest first. Throws when the crisis has
  * no event or its newest event is older than the war count accepts, so a
  * stalled feed carries last week's map rather than publishing an empty one.
  */
-export function crisisMapReading(events, coverageCodes, capturedAtMs, { inPalestine = () => false, candidateVersion = '' } = {}) {
+export function crisisMapReading(events, coverageCodes, capturedAtMs, { bbox = [-180, -85, 180, 85], inPalestine = () => false, candidateVersion = '' } = {}) {
   const codes = new Set(coverageCodes);
+  const [west, south, east, north] = bbox;
   const located = (Array.isArray(events) ? events : []).flatMap((event) => {
     const lat = Number(event?.location?.latitude);
     const lon = Number(event?.location?.longitude);
     const dateMs = Number(event?.dateStart);
     const kind = VIOLENCE_KINDS[event?.violenceType];
     if (!kind || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(dateMs)) return [];
+    if (lon < west || lon > east || lat < south || lat > north) return [];
     if (!codes.has(eventCountryCode(event, inPalestine))) return [];
     return [{ lat, lon, dateMs, kind: kind.key, deaths: Math.max(0, Math.round(Number(event.deathsBest) || 0)) }];
   });

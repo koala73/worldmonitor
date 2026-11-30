@@ -388,11 +388,11 @@ async function loadCrises() {
 }
 
 // Crisis pages that draw a map (#11513): the editorial entries with a `map` view.
-async function loadCrisisMapSlugs() {
+async function loadCrisisMapViews() {
   const entries = JSON.parse(
     await fs.readFile(path.join(REPO_ROOT, 'scripts', 'data', 'crisis-editorial.json'), 'utf8'),
   );
-  return new Set(entries.filter((entry) => entry.map).map((entry) => entry.slug));
+  return new Map(entries.filter((entry) => entry.map).map((entry) => [entry.slug, entry.map]));
 }
 
 async function loadChokepointIds() {
@@ -1091,7 +1091,7 @@ export async function freezeCrawlableLivePulse({
   const authOpts = keyed ? { serviceKey } : {};
   const { relativePath: resilienceSnapshotPath, codes } = await resolveLatestResilienceSnapshot();
   const crises = await loadCrises();
-  const crisisMapSlugs = await loadCrisisMapSlugs();
+  const crisisMapViews = await loadCrisisMapViews();
   const chokepointIds = await loadChokepointIds();
 
   const countries = {};
@@ -1195,7 +1195,6 @@ export async function freezeCrawlableLivePulse({
   let ucdpPayload = null;
   try {
     const payload = await authedGet('/api/conflict/v1/list-ucdp-events', token, base, authOpts);
-    ucdpPayload = payload;
     // The seeder publishes the surviving pages of a release whose candidate
     // pages partly failed, tagged "+partial". Counting those would drop or
     // shrink countries, so only a complete monthly release is read.
@@ -1203,6 +1202,7 @@ export async function freezeCrawlableLivePulse({
     if (!candidateVersion || candidateVersion.endsWith('+partial')) {
       throw new Error(`UCDP candidate release ${candidateVersion || 'absent'} is not complete`);
     }
+    ucdpPayload = payload;
     activeWars = {
       ...activeWarsReading(payload.events, freezeStartedAt, { inPalestine: palestineLocator(REPO_ROOT) }),
       candidateVersion,
@@ -1218,14 +1218,18 @@ export async function freezeCrawlableLivePulse({
   const crisisMaps = {};
   const crisisMapErrors = [];
   const crisisMapsRetained = [];
-  for (const crisis of crises.filter((entry) => crisisMapSlugs.has(entry.slug))) {
+  for (const crisis of crises.filter((entry) => crisisMapViews.has(entry.slug))) {
     try {
-      if (!ucdpPayload) throw new Error('UCDP release not read');
+      if (!ucdpPayload) throw new Error('no complete UCDP release read');
       crisisMaps[crisis.slug] = crisisMapReading(
         ucdpPayload.events,
         crisis.coverage.map((country) => country.code),
         freezeStartedAt,
-        { inPalestine: palestineLocator(REPO_ROOT), candidateVersion: String(ucdpPayload.candidateVersion ?? '') },
+        {
+          bbox: crisisMapViews.get(crisis.slug).bbox,
+          inPalestine: palestineLocator(REPO_ROOT),
+          candidateVersion: String(ucdpPayload.candidateVersion),
+        },
       );
     } catch (error) {
       crisisMapErrors.push({ slug: crisis.slug, message: error instanceof Error ? error.message : String(error) });
