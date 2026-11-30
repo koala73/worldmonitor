@@ -1450,10 +1450,10 @@ describe('EVALSHA-unsupported fallback (#7c — self-hosted redis-rest proxy blo
     assert.equal(otherCaller.allowed, true, 'a different identifier has its own fixed-window counter');
   });
 
-  it('falls back when the bundled proxy answers the full-script EVAL with its 403 pinned-allowlist error', async () => {
+  it('falls back when the bundled proxy rejects the full-script EVAL with its pinned-allowlist error', async () => {
     // @upstash/ratelimit 2.2+ sends EVAL with the whole script (not EVALSHA)
-    // to non-Upstash hosts. docker/redis-rest-proxy.mjs rejects an unpinned
-    // EVAL in a pipeline with HTTP 403 and this exact message.
+    // to non-Upstash hosts. docker/redis-rest-proxy.mjs's /pipeline route
+    // answers HTTP 200 with a per-command { error } carrying this exact text.
     const pipelineHandler = makeProxyPipelineHandler();
     const evalVerbs: string[] = [];
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -1461,7 +1461,9 @@ describe('EVALSHA-unsupported fallback (#7c — self-hosted redis-rest proxy blo
       const lua = commands.find((c) => /^(EVAL|EVALSHA|SCRIPT)$/i.test(String(c[0])));
       if (lua) {
         evalVerbs.push(String(lua[0]).toUpperCase());
-        return new Response(JSON.stringify({ error: 'Command not allowed: EVAL (script not in the pinned allowlist)' }), { status: 403 });
+        return new Response(JSON.stringify(commands.map(() => ({
+          error: 'Command not allowed: EVAL (script not in the pinned allowlist)',
+        }))), { status: 200 });
       }
       return new Response(JSON.stringify(pipelineHandler(commands)), { status: 200 });
     }) as typeof fetch;
