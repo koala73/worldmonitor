@@ -568,4 +568,41 @@ describe("7-day Pro digest trial (#11548)", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await fullRule(t))?.digestMode).toBe("daily");
   });
+
+  test("the provisioned rule fits the account-wide free country cap with another variant's countries", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: VERIFIED_USER.subject,
+        variant: "tech",
+        enabled: true,
+        eventTypes: [],
+        sensitivity: "critical",
+        channels: ["web_push"],
+        digestMode: "realtime",
+        countries: ["US", "CN", "IN"],
+        updatedAt: POST_LAUNCH_NOW - 5_000,
+      });
+      for (const country of ["CN", "UA", "TW"]) {
+        await ctx.db.insert("followedCountries", { userId: VERIFIED_USER.subject, country, addedAt: POST_LAUNCH_NOW });
+      }
+    });
+    await t.withIdentity(VERIFIED_USER).mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+
+    const rules = await t.run((ctx) =>
+      ctx.db.query("alertRules").withIndex("by_user", (q) => q.eq("userId", VERIFIED_USER.subject)).collect(),
+    );
+    const union = new Set(rules.filter((r) => r.enabled).flatMap((r) => r.countries ?? []));
+    expect(union.size).toBeLessThanOrEqual(3);
+    const full = rules.find((r) => r.variant === "full");
+    // CN is already in the account's scope, so it is the one followed country that fits.
+    expect(full?.countries).toEqual(["CN"]);
+  });
 });

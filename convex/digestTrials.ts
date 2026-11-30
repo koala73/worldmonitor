@@ -240,7 +240,26 @@ export const startDigestTrial = mutation({
       .query("followedCountries")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .take(FREE_ALERT_MAX_COUNTRIES);
-    const followedCountries = followedRows.map((row) => row.country);
+    // A free account is judged on the union of its enabled rules' countries
+    // (freeAccountCountryUnionCount), so a new "full" rule keeps only the
+    // followed countries that fit beside its other variants' scopes. Ones
+    // already in that scope cost nothing. With none left the digest is
+    // unscoped, which the trial allows for a daily rule.
+    const otherVariantCountries = new Set<string>();
+    for (const row of await ctx.db
+      .query("alertRules")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect()) {
+      if (row.variant === "full" || row.enabled === false) continue;
+      for (const country of row.countries ?? []) otherVariantCountries.add(country);
+    }
+    const scopeUnion = new Set(otherVariantCountries);
+    const followedCountries: string[] = [];
+    for (const { country } of followedRows) {
+      if (!scopeUnion.has(country) && scopeUnion.size >= FREE_ALERT_MAX_COUNTRIES) continue;
+      scopeUnion.add(country);
+      followedCountries.push(country);
+    }
 
     const existingRule = await ctx.db
       .query("alertRules")
