@@ -37,6 +37,7 @@ message ZeroDaySensorSummary {
 
 // GetInvestigationRequest fetches one investigation by its public identifier.
 message GetInvestigationRequest {
+  // Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
   string investigation_id = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 3,

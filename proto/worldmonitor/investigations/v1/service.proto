@@ -13,26 +13,30 @@ import "worldmonitor/investigations/v1/get_sensor_health.proto";
 service InvestigationsService {
   option (sebuf.http.service_config) = {base_path: "/api/investigations/v1"};
 
-  // ListInvestigations returns indexed living investigations filtered by
-  // status or country.
+  // ListInvestigations returns indexed public living investigations with their
+  // evidence citations, verification verdicts, and tripwire deadlines,
+  // optionally filtered by status, ISO-2 country code, and result limit.
   rpc ListInvestigations(ListInvestigationsRequest) returns (ListInvestigationsResponse) {
     option (sebuf.http.config) = {path: "/list-investigations", method: HTTP_METHOD_GET};
   }
 
-  // GetInvestigation returns a single investigation record alongside its
-  // tripwire and sanitized sensor summary.
+  // GetInvestigation returns the full public dossier for a single living
+  // investigation alongside its tripwire state and sanitized summary metadata
+  // for any linked zero-day declarative sensor.
   rpc GetInvestigation(GetInvestigationRequest) returns (GetInvestigationResponse) {
     option (sebuf.http.config) = {path: "/get-investigation", method: HTTP_METHOD_GET};
   }
 
-  // ListZeroDaySensors returns sanitized operational summaries for tracked
-  // zero-day declarative sensors.
+  // ListZeroDaySensors returns sanitized operational health summaries for
+  // tracked zero-day declarative sensors, excluding raw credentials and paths
+  // while surfacing quarantine reasons and polling cadence.
   rpc ListZeroDaySensors(ListZeroDaySensorsRequest) returns (ListZeroDaySensorsResponse) {
     option (sebuf.http.config) = {path: "/list-zero-day-sensors", method: HTTP_METHOD_GET};
   }
 
-  // GetSensorHealth returns sanitized health telemetry for a single zero-day
-  // sensor by sensorId.
+  // GetSensorHealth returns sanitized operational health telemetry for a
+  // single declarative zero-day sensor identified by sensorId, including host
+  // domain, status, poll cadence, and last closed error code.
   rpc GetSensorHealth(GetSensorHealthRequest) returns (GetSensorHealthResponse) {
     option (sebuf.http.config) = {path: "/get-sensor-health", method: HTTP_METHOD_GET};
   }

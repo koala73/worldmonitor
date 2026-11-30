@@ -20758,20 +20758,26 @@ paths:
                 - InvestigationsService
             summary: ListInvestigations
             description: |-
-                ListInvestigations returns indexed living investigations filtered by
-                 status or country.
+                ListInvestigations returns indexed public living investigations with their
+                 evidence citations, verification verdicts, and tripwire deadlines,
+                 optionally filtered by status, ISO-2 country code, and result limit.
             operationId: ListInvestigations
             security: []
             parameters:
                 - name: status
                   in: query
+                  description: |-
+                    Optional lifecycle status filter; allowed values are active,
+                     tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                     resolution_deferred, and retracted.
                   required: false
-                  example: "example"
+                  example: "active"
                   schema:
                     type: string
                     pattern: '^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$'
                 - name: countryIso2
                   in: query
+                  description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
                   required: false
                   example: "US"
                   schema:
@@ -20779,6 +20785,7 @@ paths:
                     pattern: '^([A-Z]{2})?$'
                 - name: limit
                   in: query
+                  description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
                   required: false
                   example: 25
                   schema:
@@ -20861,13 +20868,15 @@ paths:
                 - InvestigationsService
             summary: GetInvestigation
             description: |-
-                GetInvestigation returns a single investigation record alongside its
-                 tripwire and sanitized sensor summary.
+                GetInvestigation returns the full public dossier for a single living
+                 investigation alongside its tripwire state and sanitized summary metadata
+                 for any linked zero-day declarative sensor.
             operationId: GetInvestigation
             security: []
             parameters:
                 - name: investigationId
                   in: query
+                  description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
                   required: true
                   example: "example-id"
                   schema:
@@ -20960,20 +20969,25 @@ paths:
                 - InvestigationsService
             summary: ListZeroDaySensors
             description: |-
-                ListZeroDaySensors returns sanitized operational summaries for tracked
-                 zero-day declarative sensors.
+                ListZeroDaySensors returns sanitized operational health summaries for
+                 tracked zero-day declarative sensors, excluding raw credentials and paths
+                 while surfacing quarantine reasons and polling cadence.
             operationId: ListZeroDaySensors
             security: []
             parameters:
                 - name: status
                   in: query
+                  description: |-
+                    Optional sensor lifecycle filter; allowed values are shadow_running,
+                     active, quarantined, retired, discovered, and dry_run_validating.
                   required: false
-                  example: "example"
+                  example: "shadow_running"
                   schema:
                     type: string
                     pattern: '^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$'
                 - name: limit
                   in: query
+                  description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
                   required: false
                   example: 25
                   schema:
@@ -21051,13 +21065,15 @@ paths:
                 - InvestigationsService
             summary: GetSensorHealth
             description: |-
-                GetSensorHealth returns sanitized health telemetry for a single zero-day
-                 sensor by sensorId.
+                GetSensorHealth returns sanitized operational health telemetry for a
+                 single declarative zero-day sensor identified by sensorId, including host
+                 domain, status, poll cadence, and last closed error code.
             operationId: GetSensorHealth
             security: []
             parameters:
                 - name: sensorId
                   in: query
+                  description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
                   required: true
                   example: "example1"
                   schema:
@@ -55197,14 +55213,20 @@ components:
                 status:
                     type: string
                     pattern: ^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$
+                    description: |-
+                        Optional lifecycle status filter; allowed values are active,
+                         tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                         resolution_deferred, and retracted.
                 countryIso2:
                     type: string
                     pattern: ^([A-Z]{2})?$
+                    description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
                 limit:
                     type: integer
                     maximum: 100
                     minimum: 0
                     format: int32
+                    description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
             description: |-
                 ListInvestigationsRequest filters investigations by lifecycle status, country,
                  and maximum page size.
@@ -55326,6 +55348,7 @@ components:
                     type: string
                     maxLength: 128
                     minLength: 3
+                    description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
             required:
                 - investigationId
             description: GetInvestigationRequest fetches one investigation by its public identifier.
@@ -55416,11 +55439,15 @@ components:
                 status:
                     type: string
                     pattern: ^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$
+                    description: |-
+                        Optional sensor lifecycle filter; allowed values are shadow_running,
+                         active, quarantined, retired, discovered, and dry_run_validating.
                 limit:
                     type: integer
                     maximum: 100
                     minimum: 0
                     format: int32
+                    description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
             description: |-
                 ListZeroDaySensorsRequest filters declarative zero-day sensors by status and
                  maximum count.
@@ -55446,6 +55473,7 @@ components:
                 sensorId:
                     type: string
                     pattern: ^[a-z0-9][a-z0-9-]{2,47}$
+                    description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
             required:
                 - sensorId
             description: GetSensorHealthRequest queries sanitized health telemetry for one sensorId.

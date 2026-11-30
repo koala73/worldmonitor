@@ -2884,6 +2884,7 @@
   {
     "entry": "scripts/seed-investigations.mjs",
     "deployMode": "nixpacks-root-scripts",
+    "lifecycle": "planned",
     "service": "seed-investigations",
     "startCommand": "node seed-investigations.mjs",
     "requiredEnv": [

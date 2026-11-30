@@ -900,10 +900,10 @@ const STANDALONE_KEYS = {
   // Official Toronto Fire Services live CAD (#6682). Own key; not folded into
   // canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTfs: 'safety:toronto-tfs:v1',
+  investigationsIndex: 'investigations:index:v1',
   // Official TPS public-safety calls for service (#6682). Own key; not folded
   // into canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTps: 'safety:toronto-tps:v1',
-  investigationsIndex: 'investigations:index:v1',
 };
 
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';

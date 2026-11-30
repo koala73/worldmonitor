@@ -55,14 +55,19 @@ message InvestigationRecord {
 // ListInvestigationsRequest filters investigations by lifecycle status, country,
 // and maximum page size.
 message ListInvestigationsRequest {
+  // Optional lifecycle status filter; allowed values are active,
+  // tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+  // resolution_deferred, and retracted.
   string status = 1 [
     (buf.validate.field).string.pattern = "^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$",
     (sebuf.http.query) = {name: "status"}
   ];
+  // Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
   string country_iso2 = 2 [
     (buf.validate.field).string.pattern = "^([A-Z]{2})?$",
     (sebuf.http.query) = {name: "countryIso2"}
   ];
+  // Maximum number of investigation records to return (1-100; defaults server-side to 50).
   int32 limit = 3 [
     (buf.validate.field).int32.gte = 0,
     (buf.validate.field).int32.lte = 100,
