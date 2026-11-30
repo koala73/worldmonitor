@@ -25,6 +25,8 @@ import {
 } from '@/config/map-layer-definitions';
 import type { MapVariant, RendererKind } from '@/config/map-layer-definitions';
 import { LAYER_PRESETS, LAYER_KEY_MAP } from '@/config/commands';
+import { CURATED_COUNTRIES } from '@/config/countries';
+import { MARKET_SYMBOLS, COMMODITIES, CRYPTO_MAP } from '@/config/markets';
 import { TIER1_COUNTRIES } from '@/services/country-instability';
 import { getCachedCountryScores } from '@/services/cached-risk-scores';
 import { getCountryBbox } from '@/services/country-geometry';
@@ -511,6 +513,9 @@ export class SearchManager implements AppModule {
     }
 
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems());
+    if (this.ctx.panelSettings.markets) {
+      this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems());
+    }
 
     this.syncPanelSearchIndex();
     // Filter CMD+K layer commands by (a) variant-allowed, (b) renderer-kind
@@ -1016,12 +1021,7 @@ export class SearchManager implements AppModule {
       data: p,
     })), sourceOptions);
 
-    this.ctx.searchModal.registerSource('market', this.ctx.latestMarkets.map(m => ({
-      id: m.symbol,
-      title: `${m.symbol} - ${m.name}`,
-      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
-      data: m,
-    })), sourceOptions);
+    this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems(), sourceOptions);
 
     if (SITE_VARIANT === 'tech') {
       this.ctx.searchModal.registerSource('techevent', this.ctx.latestTechEvents.map((e) => ({
@@ -1059,7 +1059,57 @@ export class SearchManager implements AppModule {
     );
   }
 
-  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; data: { code: string; name: string } }[] {
+  private buildMarketSearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] {
+    const liveItems = this.ctx.latestMarkets.map((m) => ({
+      id: m.symbol,
+      title: `${m.symbol} - ${m.name}`,
+      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
+      data: m as unknown,
+    }));
+    if (!this.ctx.panelSettings.markets) return liveItems;
+
+    const seen = new Set(liveItems.map((item) => item.id.toUpperCase()));
+    const staticItems: { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] = [];
+    for (const sym of MARKET_SYMBOLS) {
+      const key = sym.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: sym.symbol,
+        title: `${sym.display} - ${sym.name}`,
+        subtitle: 'Markets',
+        searchText: `${sym.symbol} ${sym.display} ${sym.name}`,
+        data: { symbol: sym.symbol, name: sym.name },
+      });
+    }
+    for (const comm of COMMODITIES) {
+      const key = comm.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: comm.symbol,
+        title: `${comm.display} - ${comm.name}`,
+        subtitle: 'Commodities',
+        searchText: `${comm.symbol} ${comm.display} ${comm.name}`,
+        data: { symbol: comm.symbol, name: comm.name },
+      });
+    }
+    for (const [id, meta] of Object.entries(CRYPTO_MAP)) {
+      const key = meta.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: meta.symbol,
+        title: `${meta.symbol} - ${meta.name}`,
+        subtitle: 'Crypto',
+        searchText: `${id} ${meta.symbol} ${meta.name}`,
+        data: { symbol: meta.symbol, name: meta.name },
+      });
+    }
+    return [...liveItems, ...staticItems];
+  }
+
+  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: { code: string; name: string } }[] {
     const cachedScores = getCachedCountryScores();
     const panelScores = (this.ctx.panels.cii as CIIPanel | undefined)?.getScores() ?? [];
     const scores = cachedScores.length > 0
@@ -1068,10 +1118,15 @@ export class SearchManager implements AppModule {
     const ciiByCode = new Map(scores.map((score) => [score.code, score]));
     return Object.entries(TIER1_COUNTRIES).map(([code, name]) => {
       const score = ciiByCode.get(code);
+      const aliases = CURATED_COUNTRIES[code]?.searchAliases
+        .map((alias) => alias.trim())
+        .filter(Boolean)
+        .join(' ');
       return {
         id: code,
         title: `${CountryIntelManager.toFlagEmoji(code)} ${name}`,
         subtitle: score ? `Country instability: ${score.score}/100 • ${score.level}` : 'Country Brief',
+        ...(aliases ? { searchText: aliases } : {}),
         data: { code, name },
       };
     });

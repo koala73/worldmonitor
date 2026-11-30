@@ -25,6 +25,7 @@ import {
 import {
   querySearchIndex,
   searchSourceItemsEqual,
+  suggestZeroResultCommands,
   type SearchIndexQueryResult,
 } from '@/components/search-engine';
 import { decorateSearchResultOptions } from '@/components/search-result-options';
@@ -130,6 +131,14 @@ const SCOPE_LABELS: Record<SearchScope, string> = {
   panels: 'Panels',
   actions: 'Actions',
 };
+
+const STARTER_QUICK_JUMPS: readonly { label: string; query: string }[] = [
+  { label: 'Country Brief', query: 'brief' },
+  { label: 'Markets', query: 'markets' },
+  { label: 'Middle East', query: 'middle east' },
+  { label: 'Oil & Energy', query: 'oil' },
+  { label: 'Live News', query: 'live news' },
+];
 
 export class SearchModal {
   private container: HTMLElement;
@@ -895,10 +904,18 @@ export class SearchModal {
     const tips = this.getVisibleCommandCount() > 0 ? allTips[this.activeScope].slice(0, tipLimit) : [];
     this.quickLaunchExamples = tips.map((tip) => t(tip.exampleKey));
 
+    const showStarterChips = this.activeScope === 'all' && this.getVisibleCommandCount() > 0;
+    const starterChipsHtml = showStarterChips
+      ? `<div class="search-starter-chips" aria-label="Popular searches">${STARTER_QUICK_JUMPS.map((chip) => (
+          `<button type="button" class="search-starter-chip" data-starter-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
+        )).join('')}</div>`
+      : '';
+
     let html = `
       <div class="search-section-header search-launch-header">
         <span>${this.getVisibleCommandCount() > 0 ? t('modals.search.empty') : escapeHtml(this.placeholder)}</span>
       </div>
+      ${starterChipsHtml}
       <div class="search-launch-grid">`;
     tips.forEach((tip, i) => {
       const example = t(tip.exampleKey);
@@ -915,6 +932,13 @@ export class SearchModal {
     html += '</div>';
 
     setTrustedHtml(this.resultsList, trustedHtml(html, "legacy direct innerHTML migration"));
+
+    this.resultsList.querySelectorAll<HTMLButtonElement>('.search-starter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const query = btn.dataset.starterQuery || '';
+        if (query) this.applyProgrammaticQuery(query);
+      });
+    });
 
     this.resultsList.querySelectorAll('.tip-item').forEach((el) => {
       el.addEventListener('click', () => {
@@ -1072,12 +1096,7 @@ export class SearchModal {
         `, "legacy direct innerHTML migration"));
         return;
       }
-      setTrustedHtml(this.resultsList, trustedHtml(`
-        <div class="search-empty">
-          <div class="search-empty-icon">\u2205</div>
-          <div>${t('modals.search.noResults')}</div>
-        </div>
-      `, "legacy direct innerHTML migration"));
+      this.renderZeroResultsFallback();
       this.announceResultCount(0);
       return;
     }
@@ -1179,6 +1198,75 @@ export class SearchModal {
    * command list) leave the last announcement standing, which is correct —
    * those views are not search outcomes.
    */
+  private renderZeroResultsFallback(): void {
+    if (!this.resultsList) return;
+    const rawInput = this.input?.value || '';
+    const fuzzyMatches = suggestZeroResultCommands({
+      rawInput,
+      scope: this.activeScope,
+      commands: getAllCommands(),
+      isPanelCommandVisible: (panelId) => this.isPanelCommandVisible(panelId),
+      isLayerCommandExecutable: (layerKey) => this.layerExecutableFn(layerKey),
+      isCommandVisible: (command) => this.commandVisibleFn(command),
+      resolveCommandLabel,
+      resolveCommandCategoryLabel: resolveCategoryLabel,
+    }, 5);
+
+    const hasCommands = this.getVisibleCommandCount() > 0;
+    const scopeResetBtn = this.activeScope !== 'all'
+      ? `<button type="button" class="search-empty-suggestion search-empty-suggestion--scope" data-reset-scope="true">${escapeHtml(t('modals.search.searchAllIntel', { defaultValue: 'Search all intel' }))}</button>`
+      : '';
+
+    let suggestionButtonsHtml = '';
+    if (fuzzyMatches.length > 0) {
+      suggestionButtonsHtml = fuzzyMatches.map(({ command, title }) => (
+        `<button type="button" class="search-empty-suggestion" data-suggest-command="${escapeHtml(command.id)}">${escapeHtml(title)}</button>`
+      )).join('');
+    } else if (hasCommands) {
+      suggestionButtonsHtml = STARTER_QUICK_JUMPS.map((chip) => (
+        `<button type="button" class="search-empty-suggestion" data-suggest-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
+      )).join('');
+    }
+
+    const suggestionsSection = (suggestionButtonsHtml || scopeResetBtn)
+      ? `<div class="search-empty-suggestions">
+          <div class="search-empty-suggestions-label">${escapeHtml(t('modals.search.trySearching', { defaultValue: 'Try searching' }))}</div>
+          <div class="search-empty-suggestions-list">${scopeResetBtn}${suggestionButtonsHtml}</div>
+        </div>`
+      : '';
+
+    setTrustedHtml(this.resultsList, trustedHtml(`
+      <div class="search-empty">
+        <div class="search-empty-icon">\u2205</div>
+        <div>${t('modals.search.noResults')}</div>
+        ${suggestionsSection}
+      </div>
+    `, "legacy direct innerHTML migration"));
+
+    this.resultsList.querySelector<HTMLButtonElement>('[data-reset-scope]')?.addEventListener('click', () => {
+      this.setActiveScope('all');
+    });
+
+    this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-command]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.suggestCommand;
+        const command = getAllCommands().find((c) => c.id === id);
+        if (command) {
+          this.saveRecentSearch(this.input?.value.trim() || '');
+          this.close();
+          this.onCommand?.(command);
+        }
+      });
+    });
+
+    this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-query]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const query = btn.dataset.suggestQuery || '';
+        if (query) this.applyProgrammaticQuery(query);
+      });
+    });
+  }
+
   private announceResultCount(count: number): void {
     if (!this.resultsStatus) return;
     const query = this.lastSearchedQuery ?? '';

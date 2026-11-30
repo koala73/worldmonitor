@@ -13,6 +13,8 @@
     "cached": "CACHED",
     "unavailable": "UNAVAILABLE",
     "search": "Search",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…",
     "settings": "SETTINGS",
     "sources": "SOURCES",
     "copyLink": "Link",

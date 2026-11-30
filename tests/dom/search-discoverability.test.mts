@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SearchModal } from '@/components/SearchModal';
+
+describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
+  let container: HTMLDivElement;
+  let modal: SearchModal;
+
+  beforeEach(() => {
+    localStorage.clear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    modal = new SearchModal(container);
+    modal.setActivePanels(['live-news', 'markets', 'energy', 'middleeast', 'commodities']);
+    modal.setAvailablePanels(['live-news', 'markets', 'energy', 'middleeast', 'commodities']);
+  });
+
+  afterEach(() => {
+    modal.close();
+    container.remove();
+  });
+
+  it('renders starter quick-jump chips in the empty state and runs the query on click', () => {
+    modal.open();
+
+    const chips = [...container.querySelectorAll<HTMLButtonElement>('.search-starter-chip')];
+    const labels = chips.map((el) => el.textContent?.trim());
+    expect(labels).toEqual([
+      'Country Brief',
+      'Markets',
+      'Middle East',
+      'Oil & Energy',
+      'Live News',
+    ]);
+
+    const marketsChip = chips.find((el) => el.textContent?.trim() === 'Markets')!;
+    marketsChip.click();
+
+    const input = container.querySelector<HTMLInputElement>('.search-input')!;
+    expect(input.value).toBe('markets');
+    expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
+  });
+
+  it('renders fuzzy suggestions on zero-result typos and keeps polite status announcement', () => {
+    const onCommand = vi.fn();
+    modal.setOnCommand(onCommand);
+    modal.open();
+
+    modal.applyQuery('ukriane');
+
+    const status = container.querySelector('.search-results-status');
+    expect(status?.textContent).toContain('ukriane');
+
+    const suggestions = [...container.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion')];
+    expect(suggestions.length).toBeGreaterThan(0);
+    expect(suggestions.some((btn) => /ukraine/i.test(btn.textContent ?? ''))).toBe(true);
+  });
+
+  it('renders starter fallback suggestions for completely unknown queries (including 3-4 char gibberish) and offers scope reset when scoped', () => {
+    modal.open();
+    for (const unknown of ['zxqvbnm12345', 'xyz', 'zzzz']) {
+      modal.applyQuery(unknown);
+      const suggestions = [...container.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion')];
+      expect(suggestions.map((b) => b.textContent?.trim()), `starter fallback for "${unknown}"`).toEqual([
+        'Country Brief',
+        'Markets',
+        'Middle East',
+        'Oil & Energy',
+        'Live News',
+      ]);
+    }
+
+    // Switch to a narrow scope where a valid country query returns zero results
+    const panelsScopeBtn = container.querySelector<HTMLButtonElement>('[data-search-scope="panels"]')!;
+    panelsScopeBtn.click();
+    modal.applyQuery('ukraine');
+
+    const resetBtn = container.querySelector<HTMLButtonElement>('.search-empty-suggestion--scope');
+    expect(resetBtn).not.toBeNull();
+    resetBtn!.click();
+
+    // After resetting to 'all', 'ukraine' now finds results
+    expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
+  });
+});

@@ -752,6 +752,9 @@ export class EventHandlerManager implements AppModule {
         // also toggle search; .toLowerCase() still tolerates CapsLock. (#4403)
         if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
           e.preventDefault();
+          if (!this.ctx.searchModal?.isOpen()) {
+            track('search-open', { source: 'keyboard' });
+          }
           // A keyboard toggle can arrive while the mobile tab is still
           // loading Search. Reuse that pending marker so the eventual modal
           // replaces it instead of pushing a second history entry.
