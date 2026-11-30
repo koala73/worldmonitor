@@ -1609,9 +1609,10 @@ export default defineSchema({
         unsubscribeUrl: v.union(v.string(), v.null()),
         // No longer written or read. The owner notice that used them was
         // removed; they stay optional so a claim stored while it existed
-        // still validates. Safe to drop once no `claimed` row carries them,
-        // which is at most 6 hours after this deploys (a claim is sent or
-        // abandoned by then, and both clear `payload`).
+        // still validates. Before dropping them, confirm no `claimed` row
+        // still carries a `payload`: sending or abandoning a claim clears
+        // it, but abandoning runs in capped batches on the 15-minute scan,
+        // so elapsed time alone is not proof.
         planName: v.optional(v.string()),
         price: v.optional(v.string()),
         ctaUrl: v.optional(v.string()),
