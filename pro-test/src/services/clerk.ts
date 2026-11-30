@@ -11,6 +11,7 @@ import {
   type SignInSwitchDeps,
   type SignUpSwitchDeps,
 } from '../../../shared/clerk-sign-up-escape';
+import type { SignUpEscapeFunnel } from '../../../shared/sign-up-escape-funnel';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
 
@@ -61,12 +62,37 @@ export function createSignInEscape(instance: LoadedClerk, switchDeps?: SignInSwi
 }
 
 /**
+ * Analytics for the sign-in code card's Create an account action. checkout.ts
+ * registers it with its queued Umami tracker; this module cannot import that
+ * one, which imports this.
+ */
+let signUpEscapeFunnel: SignUpEscapeFunnel | null = null;
+
+export function registerSignUpEscapeFunnel(funnel: SignUpEscapeFunnel | null): void {
+  signUpEscapeFunnel = funnel;
+  // The funnel loads apart from Clerk; a sign-in Clerk already reported
+  // would otherwise wait for an auth change this page may never see.
+  if (clerk) reportSignedIn(clerk);
+}
+
+function reportSignedIn(instance: LoadedClerk): void {
+  try {
+    const createdAt = instance.user?.createdAt;
+    signUpEscapeFunnel?.signedIn(createdAt ? new Date(createdAt).getTime() : null);
+  } catch {
+    /* analytics can never break sign-in */
+  }
+}
+
+/**
  * The Create an account action for the sign-in code card: a new email typed
  * into sign-in. A second click while the switch runs is ignored.
  */
 export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwitchDeps): () => void {
   const escapeSwitch = createSignInToSignUpSwitch(instance, switchDeps);
   return () => {
+    if (escapeSwitch.inFlight()) return;
+    signUpEscapeFunnel?.clicked();
     const emailAddress = instance.client?.signIn?.identifier ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignUp({
@@ -210,8 +236,18 @@ async function loadClerk(): Promise<LoadedClerk> {
   clerk = instance;
   if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
     installSignUpSignInEscape(document, createSignInEscape(instance));
-    installSignInSignUpEscape(document, createSignUpEscape(instance));
+    installSignInSignUpEscape(
+      document,
+      createSignUpEscape(instance),
+      () => signUpEscapeFunnel?.shown(instance.client?.signIn?.id ?? null),
+    );
   }
+  try {
+    instance.addListener(() => reportSignedIn(instance));
+  } catch {
+    /* analytics can never break sign-in */
+  }
+  reportSignedIn(instance);
   publishClerkLoaded(clerk);
   return clerk;
 }

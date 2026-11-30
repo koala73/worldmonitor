@@ -11,9 +11,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   createSignInEscape,
   createSignUpEscape,
+  registerSignUpEscapeFunnel,
   setAuthReturnUrls,
   type LoadedClerk,
 } from '../pro-test/src/services/clerk.ts';
+import { createSignUpEscapeFunnel } from '../shared/sign-up-escape-funnel.ts';
 
 function fakeClerk(emailAddress: string | null) {
   const calls: Array<{ op: string; props?: unknown }> = [];
@@ -141,5 +143,31 @@ describe('pro sign-in code card escape', () => {
         initialValues: { emailAddress: 'new-buyer@example.com' },
       },
     });
+  });
+
+  it('counts one click while the switch runs, for the pro page, without the email', async () => {
+    const events: Array<{ event: string; data: Record<string, unknown> }> = [];
+    registerSignUpEscapeFunnel(createSignUpEscapeFunnel({
+      surface: 'pro-page',
+      track: (event, data) => events.push({ event, data }),
+      store: () => null,
+    }));
+    try {
+      const calls: string[] = [];
+      const instance = {
+        client: { signIn: { identifier: 'new-buyer@example.com' } },
+        closeSignUp: () => calls.push('closeSignUp'),
+        closeSignIn: () => calls.push('closeSignIn'),
+        openSignUp: () => calls.push('openSignUp'),
+      } as unknown as LoadedClerk;
+      const signUpEscape = createSignUpEscape(instance, { ...switchDeps, signUpMounted: () => false });
+      signUpEscape();
+      signUpEscape();
+      await nextTask();
+      assert.deepEqual(calls, ['closeSignUp', 'closeSignIn', 'openSignUp']);
+      assert.deepEqual(events, [{ event: 'sign-up-escape-clicked', data: { surface: 'pro-page' } }]);
+    } finally {
+      registerSignUpEscapeFunnel(null);
+    }
   });
 });

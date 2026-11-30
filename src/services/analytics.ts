@@ -12,7 +12,8 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
-import { getClerkUserCreatedAt } from './clerk';
+import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
+import { createSignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { DODO_PRODUCT_IDS } from '@/config/product-ids.generated';
 import type { McpAgentClientId } from '@/config/mcp-agent-clients';
 import { SITE_VARIANT, isSiteVariant } from '@/config/variant';
@@ -274,6 +275,14 @@ const EVENTS = {
   'sign-up-started': true,
   'sign-up-resumed': true,
   'sign-up-resume-dismissed': true,
+  // "New here? Create an account" on Clerk's sign-in code card (#11510):
+  // shown once per sign-in attempt, clicked, and completed when the account
+  // that signs in next was created after the click. `surface` is dashboard |
+  // pro-page: where the card was shown or clicked, and for completed, where
+  // the click happened. /pro sends the same names via its tracker.
+  'sign-up-escape-shown': true,
+  'sign-up-escape-clicked': true,
+  'sign-up-escape-completed': true,
   'gate-hit': true,
   'panel-gate-click': true,
   // Free-user Pro strip call to action. Views are gate-hit feature=pro-banner;
@@ -830,12 +839,14 @@ function _syncIdentity(): void {
  */
 export function initAuthAnalytics(): void {
   if (_unsubAuth) return;
+  registerSignInEscapeFunnel({ shown: trackSignUpEscapeShown, clicked: trackSignUpEscapeClicked });
 
   _unsubAuth = subscribeAuthState((state) => {
     const prevUserId = _lastAuth?.user?.id ?? null;
     const nextUserId = state.user?.id ?? null;
     if (prevUserId !== nextUserId) {
       _lastSub = null;
+      if (nextUserId !== null) trackSignUpEscapeSignedIn(getClerkUserCreatedAt());
       // Detect a genuine sign-UP (not a sign-in). Null→non-null id transition
       // plus a createdAt within FRESH_SIGNUP_WINDOW_MS of now means Clerk
       // just created this account. Firing trackSignUp on the button click
@@ -926,6 +937,26 @@ export function consumeSignUpResumed(): boolean {
   const resumed = safeStorageGet(SIGNUP_RESUMED_KEY) === '1';
   if (resumed) safeStorageRemove(SIGNUP_RESUMED_KEY);
   return resumed;
+}
+
+const signUpEscapeFunnel = createSignUpEscapeFunnel({
+  surface: 'dashboard',
+  track: (event, data) => track(event, data),
+  // track() only queues in memory until the Umami script loads; keep the
+  // marker until then so an unload cannot drop the completion.
+  canDeliver: () => typeof window !== 'undefined' && Boolean(window.umami),
+});
+
+export function trackSignUpEscapeShown(signInAttemptId: string | null): void {
+  signUpEscapeFunnel.shown(signInAttemptId);
+}
+
+export function trackSignUpEscapeClicked(): void {
+  signUpEscapeFunnel.clicked();
+}
+
+export function trackSignUpEscapeSignedIn(createdAtMs: number | null): void {
+  signUpEscapeFunnel.signedIn(createdAtMs);
 }
 
 export function trackAnalystControlAction(actionType: string, status: string, reason?: string): void {
