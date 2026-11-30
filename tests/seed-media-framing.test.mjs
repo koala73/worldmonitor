@@ -149,6 +149,13 @@ describe('seed-media-framing', () => {
     const cappedRun = await labelFraming({ candidates: spread, existing: {}, now: NOW, llm: capped.llm });
     assert.equal(capped.calls.length, MAX_CALLS_PER_RUN, 'partly filled per-subject batches still respect the call cap');
     assert.equal(cappedRun.pendingAfterRun, 5);
+
+    const busy = Array.from({ length: 26 }, (_, index) => ({ hash: `fr${index}`, link: `https://x.test/fr${index}`, title: `France ${index}`, language: 'en', publishedAt: NOW - index * 60_000 }));
+    const fresh = [{ hash: 'de', link: 'https://x.test/de', title: 'Germany story', language: 'en', publishedAt: NOW - 10 * 60_000 }];
+    const ordered = stubLlm(() => 'neutral');
+    const orderedRun = await labelFraming({ candidates: { FR: busy, DE: fresh }, existing: {}, now: NOW, llm: ordered.llm, maxCalls: 2 });
+    assert.equal(orderedRun.stores.DE.labels.de?.framing, 'neutral', 'a newer headline for another subject outranks an older overflow batch');
+    assert.ok(!orderedRun.stores.FR.labels.fr25, 'the overflow batch with only an older headline waits');
   });
 
   it('publishes per-subject keys with a TTL of at least three cron intervals', async () => {

@@ -298,7 +298,7 @@ async function mapLimit(items, limit, fn) {
  * Labels new (subject, headline) pairs, newest first up to `maxPairs`, and
  * merges them into the existing labels. Pure apart from `llm`.
  */
-export async function labelFraming({ candidates, existing, now, llm = callLLM, maxPairs = MAX_PAIRS_PER_RUN, deadlineAt }) {
+export async function labelFraming({ candidates, existing, now, llm = callLLM, maxPairs = MAX_PAIRS_PER_RUN, maxCalls = MAX_CALLS_PER_RUN, deadlineAt }) {
   const stores = {};
   const pending = [];
   for (const subject of Object.keys(candidates).sort()) {
@@ -316,7 +316,8 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
     const items = chosen.filter(pair => pair.subject === subject).map(pair => pair.item);
     for (let index = 0; index < items.length; index += HEADLINES_PER_CALL) batches.push({ subject, items: items.slice(index, index + HEADLINES_PER_CALL) });
   }
-  batches.splice(MAX_CALLS_PER_RUN);
+  batches.sort((a, b) => b.items[0].publishedAt - a.items[0].publishedAt);
+  batches.splice(maxCalls);
   let classified = 0;
   let failedCalls = 0;
   const results = await mapLimit(batches, LLM_CONCURRENCY, async batch => {
