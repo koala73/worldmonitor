@@ -11,7 +11,7 @@ import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared
 import { truncateForDisplay } from '../shared/brief-text.js';
 
 const require = createRequire(import.meta.url);
-const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, trackingNoticeFor, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 const originalFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
 afterEach(() => {
@@ -114,18 +114,16 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     let channelReads = 0;
     let sends = 0;
     const unsubscribeUrl = `https://convex.test/email/unsubscribe?t=${'x'.repeat(4000)}`;
-    const trackingUrl = `https://convex.test/email/unsubscribe?t=${'y'.repeat(4000)}`;
-    const notice = trackingNoticeFor({ unsubscribeUrls: { tracking: trackingUrl } }, briefT('en', 'digest.clickNotice'), briefT('en', 'digest.clickOptOut'));
     const stories = Array.from({ length: 120 }, (_, i) => ({
       severity: 'critical', phase: 'developing', title: `Synthetic alert ${i}`, description: 'Synthetic details. '.repeat(15),
       link: `https://example.com/${i}`, sources: ['Synthetic wire'],
     }));
-    const fillFooter = (html: string) => injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from the daily brief', notice);
+    const fillFooter = (html: string) => injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from the daily brief');
     const unreserved = renderDigestEmailHtml({ stories, nowMs: Date.now() });
     assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
     const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
       Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {} }, console: { log() {}, warn() {} },
-      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, trackingNoticeFor, engagementTagsFor,
+      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
       appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
@@ -134,7 +132,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['email'] }]);
         assert.ok(url.endsWith('/relay/channels'));
         channelReads++;
-        return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl, tracking: trackingUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
+        return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
       },
       parseDigestOnlyUser: () => ({ kind: 'unset' }),
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
@@ -160,7 +158,6 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         const deliveredHtml = message.html;
         assert.ok(Buffer.byteLength(deliveredHtml) <= DIGEST_EMAIL_MAX_HTML_BYTES);
         assert.ok(deliveredHtml.includes(`href="${unsubscribeUrl}"`));
-        assert.ok(deliveredHtml.includes(`href="${trackingUrl}"`), 'the click-recording opt-out fits inside the cap');
         assert.ok(!deliveredHtml.includes('<!--wm-unsubscribe-slot-->'));
         sends++;
         return { ok: true };

@@ -447,49 +447,33 @@ describe('sent-alert record shape', () => {
   });
 });
 
-describe('relay alert and held-digest emails record clicks per user (#11506)', () => {
-  const TRACK = 'https://synthetic.convex.site/email/unsubscribe?t=v1.trk.sig';
+describe('relay alert and held-digest emails record opens and clicks per user (#11506)', () => {
   const ALERTS = 'https://synthetic.convex.site/email/unsubscribe?t=v1.alr.sig';
   const tagsOf = (payload) => Object.fromEntries((payload.tags ?? []).map((t) => [t.name, t.value]));
 
-  it('a real-time alert email is tagged as an alert and says opens and clicks are recorded, with the opt-out link', async () => {
+  it('a real-time alert email is tagged as an alert and has no recording notice', async () => {
     const h = harness({
       rules: [rule('user-a', { channels: ['email'] })],
       email: true,
-      emailUrls: { brief: ALERTS, alerts: ALERTS, tracking: TRACK },
+      emailUrls: { brief: ALERTS, alerts: ALERTS },
     });
     await relay.processEvent(rssEvent());
     assert.equal(h.emailPayloads.length, 1);
     const [payload] = h.emailPayloads;
     assert.deepEqual(tagsOf(payload), { wm_uid: 'user-a', wm_kind: 'alert' });
-    assert.ok(payload.html.includes('We record when you open this email and which links you click.'));
-    assert.ok(payload.html.includes(`href="${TRACK}"`));
-    assert.ok(payload.text.includes(`Turn this off: ${TRACK}`));
+    assert.ok(!payload.html.includes('We record'));
+    assert.ok(!payload.text.includes('We record'));
   });
 
   it('a quiet-hours batch email is tagged as a digest', async () => {
     const h = harness({
       rules: [rule('user-a', { channels: ['email'] })],
       email: true,
-      emailUrls: { brief: ALERTS, alerts: ALERTS, tracking: TRACK },
+      emailUrls: { brief: ALERTS, alerts: ALERTS },
       held: { 'digest:quiet-held:user-a:full': [rssEvent(), rssEvent()] },
     });
     await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-a', variant: 'full' });
     assert.equal(h.emailPayloads.length, 1);
     assert.deepEqual(tagsOf(h.emailPayloads[0]), { wm_uid: 'user-a', wm_kind: 'digest' });
-    assert.ok(h.emailPayloads[0].html.includes(`href="${TRACK}"`));
-  });
-
-  it('without a tracking link (opted out) the email has no tags and no notice', async () => {
-    const h = harness({
-      rules: [rule('user-a', { channels: ['email'] })],
-      email: true,
-      emailUrls: { brief: ALERTS, alerts: ALERTS, tracking: null },
-    });
-    await relay.processEvent(rssEvent());
-    assert.equal(h.emailPayloads.length, 1);
-    assert.equal('tags' in h.emailPayloads[0], false);
-    assert.ok(!h.emailPayloads[0].html.includes('We record when you open'));
-    assert.ok(!h.emailPayloads[0].text.includes('We record when you open'));
   });
 });

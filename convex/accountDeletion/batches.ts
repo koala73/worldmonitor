@@ -53,7 +53,6 @@ export const PERSONAL_DELETE_TABLES = [
   "userDashboardTabs",
   "userDashboardTabVersionFloors",
   "emailEngagementEvents",
-  "emailEngagementOptOuts",
   "users",
 ] as const;
 
@@ -118,11 +117,6 @@ async function takePersonalRows(
     case "emailEngagementEvents":
       return ctx.db
         .query("emailEngagementEvents")
-        .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
-    case "emailEngagementOptOuts":
-      return ctx.db
-        .query("emailEngagementOptOuts")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(limit);
     case "alertScopeNotices":
