@@ -94,6 +94,7 @@ describe('crisis map reading (#11513)', () => {
 
 describe('crisis map pages (#11513)', () => {
   const fixture = JSON.parse(readFileSync(join(repoRoot, 'tests', 'fixtures', 'crawlable-live-pulse-fixture.json'), 'utf8'));
+  // The fixture carries this reading, so every corpus build from it draws one map.
   const ukraineMap = {
     source: 'UCDP Georeferenced Event Dataset (candidate release)',
     candidateVersion: '25.0.12',
@@ -122,7 +123,8 @@ describe('crisis map pages (#11513)', () => {
   }
 
   it('puts a dated map above the tracker and says "map" in the title and heading', async () => {
-    const { ukraine, syria, image } = await build({ ...fixture, crisisMaps: { 'ukraine-war': ukraineMap } });
+    assert.deepEqual(fixture.crisisMaps, { 'ukraine-war': ukraineMap }, 'the fixture carries the Ukraine reading');
+    const { ukraine, syria, image } = await build(fixture);
     assert.match(ukraine, /<title>Ukraine war map and tracker \d{4} \| World Monitor<\/title>/);
     assert.match(ukraine, /<h1>Ukraine war map: what is happening in Ukraine\?<\/h1>/);
     const figure = ukraine.indexOf('data-crisis-map');
@@ -138,7 +140,7 @@ describe('crisis map pages (#11513)', () => {
   });
 
   it('keeps the question title when the snapshot has no map or only a stale one', async () => {
-    for (const snapshot of [fixture, { ...fixture, crisisMaps: { 'ukraine-war': { ...ukraineMap, windowEnd: '2025-09-30' } } }]) {
+    for (const snapshot of [{ ...fixture, crisisMaps: {} }, { ...fixture, crisisMaps: { 'ukraine-war': { ...ukraineMap, windowEnd: '2025-09-30' } } }]) {
       const { ukraine, image } = await build(snapshot);
       assert.match(ukraine, /<h1>What is happening in Ukraine\?<\/h1>/);
       assert.doesNotMatch(ukraine, /war map/);
