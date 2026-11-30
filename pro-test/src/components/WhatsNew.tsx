@@ -24,32 +24,30 @@ const ITEMS: ReadonlyArray<{ key: string; pro: boolean }> = [
 
 export function WhatsNew() {
   return (
-    <section aria-labelledby="whats-new-title" data-last-rotated={LAST_ROTATED} className="max-w-5xl mx-auto px-6 py-16 border-t border-wm-border">
-      <p className="font-mono text-xs text-wm-muted mb-2">
-        {t('whatsNew.eyebrow')}
-      </p>
-      <h2 id="whats-new-title" className="text-2xl md:text-3xl font-display font-medium tracking-tight mb-2">
-        {t('whatsNew.title')}
-      </h2>
-      <p className="text-sm text-wm-muted mb-8">{t('whatsNew.subtitle')}</p>
-      <ul className="grid gap-3 sm:grid-cols-2 rounded-xl border border-wm-border bg-wm-card p-6">
-        {ITEMS.map(({ key, pro }) => (
-          <li key={key} className="flex items-start gap-3 text-sm text-wm-text leading-relaxed">
-            <span
-              className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${pro ? 'bg-wm-green' : 'bg-wm-muted/60'}`}
-              aria-hidden="true"
-            />
-            <span>
-              {t(`whatsNew.${key}`)}
-              {pro && (
-                <span className="ml-2 font-mono text-xs text-wm-green">
-                  {t('whatsNew.proTag')}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <section aria-labelledby="whats-new-title" data-last-rotated={LAST_ROTATED} className="py-24 px-4 sm:px-6 border-t border-wm-border">
+      <div className="max-w-6xl mx-auto">
+        <p className="font-mono text-xs text-wm-muted mb-2">{t('whatsNew.eyebrow')}</p>
+        <h2 id="whats-new-title" className="text-2xl md:text-3xl font-display font-medium">
+          {t('whatsNew.title')}
+        </h2>
+        <p className="mt-3 text-sm text-wm-muted mb-8">{t('whatsNew.subtitle')}</p>
+        <ul className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+          {ITEMS.map(({ key, pro }) => (
+            <li key={key} className="flex items-start gap-2 text-sm">
+              <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-wm-muted" aria-hidden="true" />
+              <span>
+                {t(`whatsNew.${key}`)}
+                {pro && ' '}
+                {pro && (
+                  <span className="ms-1 inline-block align-middle font-mono text-xs text-wm-green border border-wm-green/40 rounded px-1 py-px">
+                    {t('whatsNew.proTag')}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
