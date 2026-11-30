@@ -111,6 +111,7 @@ const STATES = Object.freeze({ NORMAL: 'normal', COLLAPSED: 'collapsed' });
 const BLIND_VERDICTS = new Set(['blocked-feed', 'blocked-coverage']);
 const BLIND_HOLD_VERDICTS = new Set(['quiet', 'gap']);
 const BLIND_ALERT_BINS = 12;
+const NO_READINGS = Object.freeze({ ratio: undefined, control: undefined, coverage: undefined, coverageAgainst: undefined, baseline: undefined });
 // Health watches this heartbeat (api/health.js airTrafficDetector). The relay
 // writes it after every run that saved the markets' state.
 const HEALTH_KEY = 'seed-meta:aviation:traffic-detector';
@@ -232,7 +233,9 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, pe
     if (BLIND_VERDICTS.has(verdict)) return (current.blindBins || 0) + 1;
     return BLIND_HOLD_VERDICTS.has(verdict) ? current.blindBins || 0 : 0;
   };
-  const next = (verdict, extra = {}) => ({ ...current, ...extra, lastT: t, prior: prev ? prevFlat : null, verdict, blindBins: blindBins(verdict) });
+  // A bin's readings are its own: a verdict that stops before a reading leaves
+  // it unset rather than showing the last bin that reached it.
+  const next = (verdict, extra = {}) => ({ ...current, ...NO_READINGS, ...extra, lastT: t, prior: prev ? prevFlat : null, verdict, blindBins: blindBins(verdict) });
 
   const { signal, coverage: seen, control, window: size } = market;
   const at = (bin) => (bin === t ? point : getPoint(bin));
@@ -265,7 +268,7 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, pe
   const checked = controlRatio >= CONTROL_MIN && coverage.ratio >= coverage.min;
   const covered = checked ? Math.min((current.covered || 0) + 1, size) : 0;
 
-  if (base < QUIET_SHARE * peakBaseline || base < market.minBaseline || base === 0) return { state: next('quiet', { covered }), event: null };
+  if (base < QUIET_SHARE * peakBaseline || base < market.minBaseline || base === 0) return { state: next('quiet', { covered, ...detail }), event: null };
 
   if (current.state === STATES.COLLAPSED) {
     // The feed checks guard entry only. Parked aircraft switch their

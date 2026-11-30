@@ -274,3 +274,19 @@ test('detector health counts the markets still able to judge and names the blind
   assert.deepEqual(detector.detectorHealth(states), { judging: 5, markets: 6, blind: [{ market: 'ES', bins: detector.BLIND_ALERT_BINS }] });
   assert.equal(detector.detectorHealth({}).judging, 6, 'a market with no state yet is not blind');
 });
+
+test('each bin reports only its own readings, never the last busy bin', () => {
+  const busy = run([at(1, { usSeen: 1500 })]).state;
+  assert.equal(busy.coverage, 0.5);
+  const quiet = evaluateCollapse(busy, { t: T0 + BIN, point: at(0.9), getPoint: history(), peakBaseline: 500 }).state;
+  assert.equal(quiet.verdict, 'quiet');
+  assert.ok(Math.abs(quiet.ratio - 0.9) < 1e-9, 'a quiet bin logs its own ratio');
+  assert.equal(quiet.coverage, 1);
+  const gap = evaluateCollapse(busy, { t: T0 + BIN, point: { status: 'gap' }, getPoint: history(), peakBaseline: 100 }).state;
+  assert.equal(gap.verdict, 'gap');
+  assert.equal(gap.ratio, undefined);
+  assert.equal(gap.coverage, undefined);
+  const feed = evaluateCollapse(busy, { t: T0 + BIN, point: at(1, { euAirborne: 500 }), getPoint: history(), peakBaseline: 100 }).state;
+  assert.equal(feed.verdict, 'blocked-feed');
+  assert.equal(feed.coverage, undefined, 'a feed block does not reach the coverage check');
+});
