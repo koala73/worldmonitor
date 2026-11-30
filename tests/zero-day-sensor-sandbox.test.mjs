@@ -1,0 +1,283 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+
+import {
+  MAX_SENSOR_BYTES,
+  SENSOR_FETCH_TIMEOUT_MS,
+  pollDeclarativeSensor,
+  validateSensorSpec,
+} from '../scripts/lib/zero-day-sensor-sandbox.mjs';
+
+function makeValidSpec(overrides = {}) {
+  return {
+    sensorId: 'ukmto-test-sensor',
+    sourceUrl: 'https://feeds.example.org/data.json',
+    format: 'json',
+    pollIntervalMin: 30,
+    timeoutMs: 4000,
+    maxBytes: 65536,
+    attribution: {
+      countryIso2Field: 'country',
+      regionFallback: 'YE',
+    },
+    extractor: {
+      rowsPath: 'data.items',
+      fields: {
+        observedAt: 'ts',
+        metricName: 'metric',
+        metricValue: 'value',
+        unit: 'unit',
+        recordUrl: 'url',
+      },
+    },
+    freshness: {
+      maxContentAgeMin: 180,
+    },
+    ...overrides,
+  };
+}
+
+function createMockHttpsRequest(routes) {
+  const calls = [];
+  const requestImpl = (options, onResponse) => {
+    calls.push(options);
+    const req = new EventEmitter();
+    req.destroyed = false;
+    req.destroy = (err) => {
+      req.destroyed = true;
+      if (err) {
+        queueMicrotask(() => req.emit('error', err));
+      }
+    };
+    req.setTimeout = (_ms, _cb) => {};
+    req.end = () => {
+      const targetKey = `https://${options.hostname}${options.path || '/'}`;
+      const scripted = routes[targetKey] ?? routes[options.hostname];
+      if (!scripted) {
+        req.destroy(new Error(`Unexpected target: ${targetKey}`));
+        return;
+      }
+      if (typeof options.lookup === 'function') {
+        const lookupIp = scripted.resolvedIp ?? '93.184.216.34';
+        options.lookup(options.hostname, { all: false }, (lookupErr) => {
+          if (lookupErr) {
+            req.destroy(lookupErr);
+            return;
+          }
+          emitResponse(scripted, req, onResponse);
+        });
+        return;
+      }
+      emitResponse(scripted, req, onResponse);
+    };
+    return req;
+  };
+  return { requestImpl, calls };
+}
+
+function emitResponse(scripted, req, onResponse) {
+  const res = new EventEmitter();
+  res.statusCode = scripted.statusCode ?? 200;
+  res.headers = scripted.headers ?? {};
+  queueMicrotask(() => {
+    onResponse(res);
+    if (req.destroyed) return;
+    if (Array.isArray(scripted.chunks)) {
+      for (const chunk of scripted.chunks) {
+        if (req.destroyed) break;
+        res.emit('data', Buffer.from(chunk));
+      }
+    } else if (scripted.body !== undefined) {
+      res.emit('data', Buffer.from(scripted.body));
+    }
+    if (!req.destroyed) {
+      res.emit('end');
+    }
+  });
+}
+
+describe('Zero-Day Declarative Sensor Sandbox', () => {
+  it('rejects non-HTTPS, non-443 ports, and embedded credentials before any network call', () => {
+    assert.equal(validateSensorSpec(makeValidSpec({ sourceUrl: 'http://feeds.example.org/a.json' })).ok, false);
+    assert.equal(validateSensorSpec(makeValidSpec({ sourceUrl: 'https://feeds.example.org:8443/a.json' })).ok, false);
+    assert.equal(validateSensorSpec(makeValidSpec({ sourceUrl: 'https://user:pass@feeds.example.org/a.json' })).ok, false);
+    assert.equal(validateSensorSpec(makeValidSpec({ sourceUrl: 'https://169.254.169.254/latest/meta-data/' })).ok, false);
+    assert.equal(validateSensorSpec(makeValidSpec({ sourceUrl: 'https://127.0.0.1/internal' })).ok, false);
+  });
+
+  it('blocks DNS resolving to private/link-local IPs via guarded lookup', async () => {
+    const { requestImpl } = createMockHttpsRequest({
+      'https://rebind.example.org/data.json': {
+        resolvedIp: '169.254.169.254',
+        statusCode: 200,
+        body: '{}',
+      },
+    });
+    const lookupDns = async (host) => (
+      host === 'rebind.example.org'
+        ? [{ address: '169.254.169.254', family: 4 }]
+        : [{ address: '93.184.216.34', family: 4 }]
+    );
+
+    const res = await pollDeclarativeSensor(
+      makeValidSpec({ sourceUrl: 'https://rebind.example.org/data.json' }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs: 1_796_010_000_000 },
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, 'ssrf_blocked');
+    assert.equal(res.quarantineImmediate, true);
+  });
+
+  it('blocks 302 redirects hopping to loopback or metadata IPs', async () => {
+    const { requestImpl, calls } = createMockHttpsRequest({
+      'https://feeds.example.org/data.json': {
+        statusCode: 302,
+        headers: { location: 'https://127.0.0.1/secret' },
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const res = await pollDeclarativeSensor(makeValidSpec(), {
+      requestImpl,
+      resolveHostnameRecords: lookupDns,
+      nowMs: 1_796_010_000_000,
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, 'ssrf_blocked');
+    assert.equal(calls.length, 1);
+  });
+
+  it('aborts streaming responses exceeding 1 MiB cutoff', async () => {
+    const oversizedChunk = 'A'.repeat(MAX_SENSOR_BYTES + 128);
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/data.json': {
+        statusCode: 200,
+        chunks: [oversizedChunk],
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const res = await pollDeclarativeSensor(
+      makeValidSpec({ maxBytes: MAX_SENSOR_BYTES }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs: 1_796_010_000_000 },
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, 'payload_too_large');
+  });
+
+  it('quarantines on CAPTCHA/WAF challenge and strips unsafe non-HTTPS recordUrl values', async () => {
+    const nowMs = 1_796_010_000_000;
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/data.json': {
+        statusCode: 403,
+        body: '<html><title>Just a moment... Cloudflare Turnstile</title></html>',
+      },
+      'https://feeds.example.org/mixed.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          data: {
+            items: [
+              {
+                country: 'YE',
+                ts: new Date(nowMs - 60_000).toISOString(),
+                metric: 'ais_gap_pct',
+                value: 48,
+                unit: '%',
+                url: 'javascript:alert(1)',
+              },
+              {
+                country: 'YE',
+                ts: new Date(nowMs - 120_000).toISOString(),
+                metric: 'ais_gap_pct',
+                value: 20,
+                unit: '%',
+                url: 'https://reports.example.org/r2',
+              },
+            ],
+          },
+        }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const wafRes = await pollDeclarativeSensor(makeValidSpec(), {
+      requestImpl,
+      resolveHostnameRecords: lookupDns,
+      nowMs,
+    });
+    assert.equal(wafRes.ok, false);
+    assert.equal(wafRes.errorCode, 'captcha_or_waf');
+    assert.equal(wafRes.quarantineImmediate, true);
+
+    const parsedRes = await pollDeclarativeSensor(
+      makeValidSpec({ sourceUrl: 'https://feeds.example.org/mixed.json' }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(parsedRes.ok, true);
+    assert.equal(parsedRes.signalTriggered, true);
+    assert.equal(parsedRes.observations[0]?.recordUrl, null);
+    assert.equal(parsedRes.observations[1]?.recordUrl, 'https://reports.example.org/r2');
+  });
+
+  it('supports CSV and RSS declarative extraction and suppresses low-delta noise', async () => {
+    const nowMs = 1_796_010_000_000;
+    const recentIso = new Date(nowMs - 30_000).toISOString();
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/data.csv': {
+        statusCode: 200,
+        body: `country,ts,metric,value,unit,url\nDE,${recentIso},congestion,102,idx,https://feeds.example.org/1\nDE,${recentIso},congestion,100,idx,https://feeds.example.org/2\n`,
+      },
+      'https://feeds.example.org/feed.xml': {
+        statusCode: 200,
+        body: `<?xml version="1.0"?><rss><channel><item><pubDate>${new Date(nowMs - 40_000).toUTCString()}</pubDate><title>Port slowdown</title><value>75</value><link>https://feeds.example.org/rss-1</link></item></channel></rss>`,
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const csvRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sensorId: 'csv-port-sensor',
+        sourceUrl: 'https://feeds.example.org/data.csv',
+        format: 'csv',
+        extractor: {
+          rowsPath: '$',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'metric',
+            metricValue: 'value',
+            unit: 'unit',
+            recordUrl: 'url',
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.15 },
+    );
+    assert.equal(csvRes.ok, true);
+    assert.equal(csvRes.signalTriggered, false);
+    assert.equal(csvRes.reason, 'low_delta');
+
+    const rssRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sensorId: 'rss-port-sensor',
+        sourceUrl: 'https://feeds.example.org/feed.xml',
+        format: 'rss',
+        extractor: {
+          rowsPath: 'rss.channel.item',
+          fields: {
+            observedAt: 'pubDate',
+            metricName: 'title',
+            metricValue: 'value',
+            unit: 'score',
+            recordUrl: 'link',
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(rssRes.ok, true);
+    assert.equal(rssRes.observations.length, 1);
+    assert.equal(rssRes.observations[0]?.countryIso2, 'YE');
+    assert.ok(SENSOR_FETCH_TIMEOUT_MS <= 8000);
+  });
+});
