@@ -636,8 +636,8 @@
       "a12": "World Monitor è un'opzione gratuita e open source: trasmette {{feeds}} feed di notizie e OSINT da {{providers}} provider identificati su un'unica mappa mondiale in tempo reale con {{mapLayers}} tipi di livelli cartografici, coprendo geopolitica, mercati, trasporto marittimo, aviazione e cyber. Li mette in correlazione in modo che le perturbazioni concomitanti emergano prima di arrivare sui titoli. Per confrontarlo con altri strumenti, vedi worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Come inizio a monitorare la mappa mondiale?",
-      "subtitle": "Apri worldmonitor.app/dashboard in qualsiasi browser per $0, senza account: {{mapLayers}} tipi di layer cartografico, tutti gratuiti tranne Resilience. Clicca su qualsiasi paese per il suo briefing, o premi ⌘K / Ctrl-K per la palette dei comandi. La mappa ha continuato ad aggiornarsi mentre leggevi questa pagina.",
+      "title": "La mappa mondiale non ti aspetta.",
+      "subtitle": "Mentre leggi questa pagina continuava a muoversi — stretti, hotspot, mercati, feed curati. Uno di loro sarà la prima pagina di domani.",
       "button": "Scoprilo per primo",
       "note": "Gratuito · Senza iscrizione · Si carica in secondi",
       "secondary": "Oppure visualizza i piani Pro →"

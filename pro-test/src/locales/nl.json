@@ -636,8 +636,8 @@
       "a12": "World Monitor is een gratis open-sourceoptie: het streamt {{feeds}} nieuws- en OSINT-feeds van {{providers}} bij naam genoemde bronnen naar één live wereldkaart met {{mapLayers}} soorten kaartlagen, over geopolitiek, markten, scheepvaart, luchtvaart en cyber. Het brengt ze met elkaar in verband, zodat samenvallende verstoringen zichtbaar worden voordat ze de krantenkoppen halen. Vergelijk het met andere tools op worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Hoe begin ik met het wereldwijde kaartvolgen?",
-      "subtitle": "Open worldmonitor.app/dashboard in elke browser voor $0, zonder account: {{mapLayers}} kaartlaagtypen, allemaal gratis om in te schakelen behalve Resilience. Klik op elk land voor zijn briefing, of druk op ⌘K / Ctrl-K voor het command palette. De kaart is blijven updaten terwijl je deze pagina las.",
+      "title": "De wereldkaart wacht niet op je.",
+      "subtitle": "Terwijl je deze pagina las, bleef het bewegen — zeestraten, hotspots, markten, gecureerde feeds. Een ervan is de voorpagina van morgen.",
       "button": "Vind het eerst",
       "note": "Gratis · Geen registratie · Laadt in seconden",
       "secondary": "Of bekijk Pro-plannen →"
