@@ -171,6 +171,7 @@
     { "source": "/desktop-sign-in", "destination": "/desktop-sign-in.html" },
     { "source": "/verify", "destination": "/verify.html" },
     { "source": "/oauth/token", "destination": "/api/oauth/token" },
+    { "source": "/oauth/revoke", "destination": "/api/oauth/revoke" },
     { "source": "/oauth/register", "destination": "/api/oauth/register" },
     { "source": "/oauth/authorize", "destination": "/api/oauth/authorize" },
     { "source": "/oauth/authorize-pro", "destination": "/api/oauth/authorize-pro" },

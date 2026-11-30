@@ -545,11 +545,13 @@ describe('KTD7: the API-only set is named once and pinned', () => {
       '/api/oauth/authorize',
       '/api/oauth/authorize-pro',
       '/api/oauth/register',
+      '/api/oauth/revoke',
       '/api/oauth/token',
       '/mcp',
       '/oauth/authorize',
       '/oauth/authorize-pro',
       '/oauth/register',
+      '/oauth/revoke',
       '/oauth/token',
     ]);
     for (const { path } of API_ONLY_ROUTES) assert.equal(isApiOnlyPath(path), true, path);

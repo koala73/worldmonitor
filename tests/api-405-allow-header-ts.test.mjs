@@ -45,6 +45,7 @@ const CASES = [
   },
   { name: 'referral/me', path: '/api/referral/me', module: '../api/referral/me.ts', allow: 'GET, OPTIONS', refused: 'POST', preflight: true },
   { name: 'oauth/token', path: '/oauth/token', module: '../api/oauth/token.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
+  { name: 'oauth/revoke', path: '/oauth/revoke', module: '../api/oauth/revoke.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'internal/brief-why-matters', path: '/api/internal/brief-why-matters', module: '../api/internal/brief-why-matters.ts', allow: 'POST', refused: 'GET', preflight: false },
   { name: 'brief/share-url', path: '/api/brief/share-url', module: '../api/brief/share-url.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: true },
   { name: 'skills/fetch-agentskills', path: '/api/skills/fetch-agentskills', module: '../api/skills/fetch-agentskills.ts', allow: 'POST, OPTIONS', refused: 'GET', preflight: false },

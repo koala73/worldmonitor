@@ -32,10 +32,12 @@ export const API_ONLY_EXACT_PATHS: ReadonlySet<string> = new Set([
   '/oauth/authorize',
   '/oauth/authorize-pro',
   '/oauth/token',
+  '/oauth/revoke',
   '/oauth/register',
   '/api/oauth/authorize',
   '/api/oauth/authorize-pro',
   '/api/oauth/token',
+  '/api/oauth/revoke',
   '/api/oauth/register',
 ]);
 
