@@ -85,6 +85,8 @@ export function createSignUpEscapeFunnel(opts: {
   const canDeliver = opts.canDeliver ?? (() => true);
   const schedule = opts.schedule ?? ((cb: () => void) => { setTimeout(cb, DELIVERY_RETRY_MS); });
   const seenAttempts = new Set<string>();
+  // The marker a delivery retry holds a verdict for; other reports leave it be.
+  let pendingRaw: string | null = null;
 
   const withStore = <T>(fn: (s: MarkerStore) => T): T | null => {
     try {
@@ -99,10 +101,12 @@ export function createSignUpEscapeFunnel(opts: {
   /**
    * Consume the marker this observation read and report its verdict. The
    * verdict is fixed when the sign-in is seen, so a delivery retry neither
-   * re-applies the max age nor touches a marker a later click wrote.
+   * re-applies the max age nor touches a marker a later click wrote, and a
+   * later auth report cannot drop a verdict that is waiting to be delivered.
    */
   const settle = (raw: string, credit: SignUpEscapeSurface | null, retries: number): void => {
     if (credit !== null && !canDeliver()) {
+      pendingRaw = raw;
       if (retries < DELIVERY_MAX_RETRIES) {
         schedule(() => settle(raw, credit, retries + 1));
       }
@@ -113,6 +117,7 @@ export function createSignUpEscapeFunnel(opts: {
       s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
       return true;
     });
+    if (pendingRaw === raw) pendingRaw = null;
     if (owned && credit !== null) track('sign-up-escape-completed', { surface: credit });
   };
 
@@ -130,7 +135,7 @@ export function createSignUpEscapeFunnel(opts: {
     signedIn(createdAtMs) {
       const observed = withStore((s) => {
         const raw = s.getItem(SIGN_UP_ESCAPE_MARKER_KEY);
-        if (raw === null) return null;
+        if (raw === null || raw === pendingRaw) return null;
         const marker = readMarker(raw, now());
         if (marker !== null && createdAtMs === null) return null; // signed out: keep waiting
         const credit = marker !== null && createdAtMs !== null

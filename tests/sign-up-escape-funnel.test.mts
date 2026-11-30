@@ -190,6 +190,21 @@ describe('sign-up escape funnel', () => {
     assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
   });
 
+  it('a later auth report after the max age leaves a pending completion to its retry', () => {
+    const { f, state, timers, events } = deferredFunnel();
+    f.clicked();
+    clock += SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS - 100;
+    f.signedIn(clock - 1_000); // qualifies; tracker not ready
+    clock += 500; // the marker is now past its max age
+    f.signedIn(clock - 1_500); // Clerk reports the same session again
+    f.signedIn(null); // and a sign-out
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true);
+    state.ready = true;
+    timers.shift()!();
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
+  });
+
   it('a pending retry never removes a marker written by a later click', () => {
     const { f, state, timers, events } = deferredFunnel();
     f.clicked();
