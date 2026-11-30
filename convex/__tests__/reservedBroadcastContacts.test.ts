@@ -104,11 +104,65 @@ describe("reserved test domains never enter a Resend segment", () => {
     const run = await t.run(async (ctx) => ctx.db.query("waveRuns").first());
     expect(run?.status).not.toBe("failed");
     expect(run?.failedCount).toBe(0);
+    expect(run?.suppressedCount ?? 0).toBe(0);
 
     const text = logs.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
     expect(text).toContain("skippedReserved=1");
     expect(text).toContain("example.com:1");
     expect(text).not.toContain(RESERVED);
+  });
+
+  test("a reserved skip does not push five failures over the 5% ceiling", async () => {
+    const t = convexTest(schema, modules);
+    const runId = "reserved-ceiling";
+    const waveLabel = "reserved-ceiling-1";
+    const failed = Array.from({ length: 5 }, (_, i) => `fail-${i}@example.com.au`);
+    const delivered = Array.from({ length: 94 }, (_, i) => `reader-${i}@example.com.au`);
+    const contacts = [...delivered, ...failed, RESERVED];
+    await t.run(async (ctx) => {
+      await ctx.db.insert("broadcastRampConfig", {
+        key: "current",
+        active: true,
+        rampCurve: [100],
+        currentTier: 0,
+        waveLabelPrefix: "reserved-ceiling",
+        waveLabelOffset: 1,
+        bounceKillThreshold: 0.04,
+        complaintKillThreshold: 0.001,
+        killGateTripped: false,
+      });
+    });
+    await t.mutation(internal.broadcast.waveRuns._claimWaveRunLease, {
+      runId,
+      waveLabel,
+      requestedCount: contacts.length,
+      batchSize: contacts.length,
+    });
+    await t.mutation(internal.broadcast.waveRuns._persistPickedBatch, { runId, contacts });
+    await t.mutation(internal.broadcast.waveRuns._markPickComplete, {
+      runId,
+      segmentId: "seg_ceiling",
+      totalCount: contacts.length,
+      underfilled: false,
+    });
+
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubGlobal("fetch", async (_input: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { email?: string };
+      if (body.email?.startsWith("fail-")) return new Response("no", { status: 400 });
+      return new Response(JSON.stringify({ id: "contact_1" }), { status: 201 });
+    });
+
+    const pushed = await t.action(internal.broadcast.waveRuns.pushBatchAction, { runId, batchN: 0 });
+
+    expect(pushed).toMatchObject({ ok: true });
+    const run = await t.run(async (ctx) => ctx.db.query("waveRuns").first());
+    expect(run?.status).not.toBe("failed");
+    expect(run?.failedCount).toBe(5);
+    expect(run?.suppressedCount ?? 0).toBe(0);
+    const rows = await t.run(async (ctx) => ctx.db.query("wavePickedContacts").collect());
+    expect(rows.find((row) => row.normalizedEmail === RESERVED)?.status).toBe("suppressed");
+    expect(rows.filter((row) => row.status === "failed")).toHaveLength(5);
   });
 
   test("an audience export skips a reserved contact and still pushes a real one", async () => {
