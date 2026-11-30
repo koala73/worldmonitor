@@ -173,7 +173,7 @@ export async function hasPaidLifecycleAccess(
   ]);
   if (subscriptions.some((sub) => isCoveringAt(sub, now))) return true;
   if (enterpriseAccount) return true;
-  if (grants.some((g) => g.status === "accepted" && g.revokedAt === undefined)) return true;
+  if (grants.some((g) => g.status === "accepted")) return true;
   if (!entitlement) return false;
   return (
     (entitlement.planKey !== "free" && entitlement.validUntil > now) ||
