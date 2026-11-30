@@ -74,15 +74,31 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
     const s2CustomPrice = buildLifecycleEmail({
       stage: "s2",
       proMonthlyPriceCents: 4999,
+      trialEndsAt: Date.parse("2026-12-17T12:00:00Z"),
       unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
     });
     expect(s2CustomPrice.html).toContain("$49.99");
     expect(s2CustomPrice.html).not.toContain("$39.99");
+    expect(s2CustomPrice.subject).toContain("17 Dec 2026");
+    expect(s2CustomPrice.html).toContain("17 Dec 2026");
+    expect(s2CustomPrice.subject.toLowerCase()).not.toContain("tomorrow");
 
     const s4 = buildLifecycleEmail(sampleInputFor("s4"));
     expect(s4.ctaUrl).toContain("/dashboard?country=UA");
     expect(s4.html).toContain("Ukraine");
     expect(s4.text).toContain("5");
+
+    const s4Capped = buildLifecycleEmail({
+      stage: "s4",
+      countryCode: "UA",
+      countryName: "Ukraine",
+      eventCount: 50,
+      eventCountCapped: true,
+      highlights: ["Corridor update"],
+      unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+    });
+    expect(s4Capped.subject).toContain("50+ new developments");
+    expect(s4Capped.text).toContain("50+ developments");
 
     const s4Escaped = buildLifecycleEmail({
       stage: "s4",

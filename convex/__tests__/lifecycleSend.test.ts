@@ -386,6 +386,90 @@ describe("signup lifecycle Resend sender (#11549)", () => {
       },
     });
     expect(stored).toBeNull();
+
+    // 5. Paused retry with an existing stored payload preserves claimed status, payload, and original claimedAt
+    const tPaused = convexTest(schema, modules);
+    const pausedUser = await findTreatmentUserId("user_paused_payload");
+    await seedClaimedLifecycleUser(tPaused, { userId: pausedUser, stage: "s4" });
+    const savedPayload = {
+      to: "reader@worldmonitor-inbox.io",
+      subject: "Original S4 subject",
+      html: "<p>Original S4</p>",
+      text: "Original S4",
+      unsubscribeUrl: null,
+    };
+    await tPaused.run(async (ctx) => {
+      const claim = await ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", pausedUser).eq("stage", "s4"))
+        .first();
+      await ctx.db.patch(claim!._id, { payload: savedPayload });
+    });
+
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    vi.setSystemTime(POST_LAUNCH_NOW + 60 * 60_000);
+    const pausedRes = await tPaused.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: pausedUser,
+      stage: "s4",
+    });
+    expect(pausedRes).toEqual({ sent: false, reason: "disabled" });
+    const pausedRow = await tPaused.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", pausedUser).eq("stage", "s4"))
+        .first(),
+    );
+    expect(pausedRow?.status).toBe("claimed");
+    expect(pausedRow?.claimedAt).toBe(POST_LAUNCH_NOW);
+    expect(pausedRow?.payload).toEqual(savedPayload);
+    expect(pausedRow?.nextAttemptAt).toBeGreaterThan(POST_LAUNCH_NOW + 60 * 60_000);
+
+    // Once past the original 6h retry deadline, holding a claim with stored payload abandons it
+    vi.setSystemTime(POST_LAUNCH_NOW + 6 * 3_600_000 + 1_000);
+    await tPaused.mutation(internal.lifecycle.send.holdLifecycleClaim, {
+      userId: pausedUser,
+      stage: "s4",
+      reason: "disabled",
+    });
+    const expiredPausedRow = await tPaused.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", pausedUser).eq("stage", "s4"))
+        .first(),
+    );
+    expect(expiredPausedRow?.status).toBe("abandoned");
+    expect(expiredPausedRow?.payload).toBeUndefined();
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "true");
+
+    // 6. selectS4CountrySummary marks eventCountCapped when >50 events exist in the past 7 days
+    const tCap = convexTest(schema, modules);
+    const capUser = await findTreatmentUserId("user_s4_cap");
+    await tCap.run(async (ctx) => {
+      await ctx.db.insert("followedCountries", {
+        userId: capUser,
+        country: "UA",
+        addedAt: POST_LAUNCH_NOW - 10 * 86_400_000,
+      });
+      for (let i = 0; i < 52; i += 1) {
+        await ctx.db.insert("intelHistory", {
+          domain: "conflict",
+          resource: "acled",
+          country: "UA",
+          title: `Event ${i}`,
+          occurredAt: POST_LAUNCH_NOW - (i + 1) * 60_000,
+          ingestedAt: POST_LAUNCH_NOW - (i + 1) * 60_000,
+          runId: `run_${i}`,
+          dedupeKey: `dk_cap_${i}`,
+          embedding: new Array(512).fill(0),
+        });
+      }
+    });
+    const { selectS4CountrySummary } = await import("../lifecycle/send");
+    const summary = await tCap.run((ctx) =>
+      selectS4CountrySummary(ctx, capUser, POST_LAUNCH_NOW),
+    );
+    expect(summary?.eventCount).toBe(50);
+    expect(summary?.eventCountCapped).toBe(true);
   });
 
   test("sendLifecycleTestPreview renders and sends S0-S4 to an explicit test inbox even when LIFECYCLE_EMAILS_ENABLED is off", async () => {

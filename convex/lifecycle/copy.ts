@@ -27,6 +27,7 @@ export type LifecycleEmailInput =
       stage: "s2";
       proMonthlyPriceCents: number;
       promoPriceCents?: number;
+      trialEndsAt?: number;
       unsubscribeUrl: string | null;
     }
   | {
@@ -39,9 +40,20 @@ export type LifecycleEmailInput =
       countryCode: string;
       countryName: string;
       eventCount: number;
+      eventCountCapped?: boolean;
       highlights: readonly string[];
       unsubscribeUrl: string | null;
     };
+
+const UTC_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+function formatUtcDate(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${UTC_MONTHS[d.getUTCMonth()]!} ${d.getUTCFullYear()}`;
+}
 
 export type BuiltLifecycleEmail = {
   stage: LifecycleStage;
@@ -127,20 +139,23 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
         input.promoPriceCents !== undefined
           ? `${formatUsd(input.promoPriceCents)} first month, then ${formatUsd(input.proMonthlyPriceCents)}/month`
           : `${formatUsd(input.proMonthlyPriceCents)} a month`;
+      const endDate =
+        input.trialEndsAt !== undefined ? formatUtcDate(input.trialEndsAt) : null;
       return {
         kicker: "Trial day 6 of 7",
         accent: EMAIL_AMBER,
-        subject: `Your Pro digest trial ends tomorrow (${formatUsd(input.promoPriceCents ?? input.proMonthlyPriceCents)}/mo to keep it)`,
-        preheader: `One day left on your 7-day digest trial. Upgrade to Pro at ${priceText} to keep daily briefs running.`,
-        heading: "Your digest trial ends tomorrow",
-        intro: "Tomorrow is day 7 of your Pro digest trial. After day 7, daily AI briefs pause automatically and you will not be charged.",
+        subject: `Your Pro digest trial ends ${endDate ? `on ${endDate}` : "in under two days"} (${formatUsd(input.promoPriceCents ?? input.proMonthlyPriceCents)}/mo to keep it)`,
+        preheader: `Day 6 of your 7-day digest trial${endDate ? ` (ends ${endDate} UTC)` : ""}. Upgrade to Pro at ${priceText} to keep daily briefs running.`,
+        heading: endDate ? `Your digest trial ends on ${endDate}` : "Your digest trial wraps up soon",
+        intro: `You are on day 6 of your 7-day Pro digest trial${endDate ? `, which ends on ${endDate} (UTC)` : ""}. Once day 7 finishes, daily AI briefs pause automatically and you will not be charged.`,
         cardLabel: "Keep daily briefs with Pro",
         facts: [
+          ...(endDate ? ([["Trial ends", `${endDate} (UTC)`]] as [string, string][]) : []),
           ["Pro Monthly", priceText],
           ["What continues", "Daily, twice-daily, and weekly AI briefs plus full Pro dashboard access"],
         ],
         cardNote: "Your country may add tax at checkout.",
-        body: "Upgrade before tomorrow's cutoff if you want your morning brief to continue without interruption.",
+        body: `Upgrade before ${endDate ?? "day 7 finishes"} if you want your morning brief to continue without interruption.`,
         buttonLabel: "Keep the digest",
         ctaUrl,
         note: "If you do not upgrade, your free live map, country pages, and free critical alerts keep working.",
@@ -176,17 +191,22 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
     case "s4": {
       const code = input.countryCode.toUpperCase();
       const ctaUrl = lifecycleUrl("/dashboard", "s4", { country: code });
-      const noun = input.eventCount === 1 ? "development" : "developments";
+      const countLabel = input.eventCountCapped
+        ? `${input.eventCount}+`
+        : String(input.eventCount);
+      const noun = !input.eventCountCapped && input.eventCount === 1
+        ? "development"
+        : "developments";
       const safeHighlights = input.highlights
         .map((item) => item.trim())
         .filter((item) => item.length > 0)
         .slice(0, 3);
       return {
         kicker: input.countryName,
-        subject: `${input.eventCount} new ${noun} in ${input.countryName} over the past 7 days`,
+        subject: `${countLabel} new ${noun} in ${input.countryName} over the past 7 days`,
         preheader: safeHighlights[0] ?? `Recent activity recorded in ${input.countryName} on WorldMonitor.`,
         heading: `What changed in ${input.countryName}`,
-        intro: `WorldMonitor logged ${input.eventCount} ${noun} in ${input.countryName} over the past week while you were away.`,
+        intro: `WorldMonitor logged ${countLabel} ${noun} in ${input.countryName} over the past week while you were away.`,
         cardLabel: `Recent ${input.countryName} activity`,
         bullets: safeHighlights,
         body: `Open the ${input.countryName} view on WorldMonitor to review the full timeline, map layers, and source links.`,

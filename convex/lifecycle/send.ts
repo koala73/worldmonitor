@@ -100,6 +100,7 @@ export type S4CountrySummary = {
   countryCode: string;
   countryName: string;
   eventCount: number;
+  eventCountCapped: boolean;
   highlights: string[];
 };
 
@@ -132,6 +133,7 @@ export type LifecycleVerdict =
       userId: string;
       stage: LifecycleStage;
       email: string;
+      trialEndsAt?: number;
       s4Country?: S4CountrySummary;
     }
   | {
@@ -256,14 +258,16 @@ export async function selectS4CountrySummary(
           q.eq("country", countryCode).gte("occurredAt", since),
         )
         .order("desc")
-        .take(INTEL_HISTORY_PER_COUNTRY_LIMIT);
+        .take(INTEL_HISTORY_PER_COUNTRY_LIMIT + 1);
       return { countryCode, events };
     }),
   );
 
   let best: {
     countryCode: string;
+    rankCount: number;
     eventCount: number;
+    eventCountCapped: boolean;
     latestOccurredAt: number;
     highlights: string[];
   } | null = null;
@@ -273,8 +277,8 @@ export async function selectS4CountrySummary(
     const latestOccurredAt = events[0]!.occurredAt;
     if (
       !best ||
-      events.length > best.eventCount ||
-      (events.length === best.eventCount && latestOccurredAt > best.latestOccurredAt)
+      events.length > best.rankCount ||
+      (events.length === best.rankCount && latestOccurredAt > best.latestOccurredAt)
     ) {
       const seenTitles = new Set<string>();
       const highlights: string[] = [];
@@ -285,9 +289,12 @@ export async function selectS4CountrySummary(
         highlights.push(title);
         if (highlights.length >= 3) break;
       }
+      const eventCountCapped = events.length > INTEL_HISTORY_PER_COUNTRY_LIMIT;
       best = {
         countryCode,
-        eventCount: events.length,
+        rankCount: events.length,
+        eventCount: eventCountCapped ? INTEL_HISTORY_PER_COUNTRY_LIMIT : events.length,
+        eventCountCapped,
         latestOccurredAt,
         highlights,
       };
@@ -299,6 +306,7 @@ export async function selectS4CountrySummary(
     countryCode: best.countryCode,
     countryName: resolveCountryDisplayName(best.countryCode),
     eventCount: best.eventCount,
+    eventCountCapped: best.eventCountCapped,
     highlights: best.highlights,
   };
 }
@@ -437,7 +445,7 @@ export async function evaluateLifecycleEligibility(
       if (now >= trial.startedAt + LIFECYCLE_S2_END_OFFSET_MS) {
         return reject("window_closed", false);
       }
-      return { ok: true, userId, stage, email };
+      return { ok: true, userId, stage, email, trialEndsAt: trial.endsAt };
     }
 
     case "s3": {
@@ -620,6 +628,33 @@ export const holdLifecycleClaim = internalMutation({
       return;
     }
     const now = Date.now();
+    // Once a payload was stored on this claim, a Resend POST under this
+    // Idempotency-Key may already have been attempted. Never discard the saved
+    // payload or reset claimedAt; keep it claimed within the original 6h retry
+    // window (well inside Resend's 24h idempotency retention), or abandon once
+    // that window has elapsed.
+    if (claim.payload !== undefined) {
+      const retryDeadline = claim.claimedAt + LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS;
+      if (now >= retryDeadline) {
+        await ctx.db.patch(claim._id, {
+          status: "abandoned",
+          skippedReason: "retry_window_expired",
+          payload: undefined,
+          expiresAt: undefined,
+          nextAttemptAt: undefined,
+        });
+        return;
+      }
+      await ctx.db.patch(claim._id, {
+        skippedReason: args.reason,
+        nextAttemptAt: Math.min(
+          retryDeadline,
+          now + holdRetryDelayMs(args.stage, args.reason),
+        ),
+      });
+      return;
+    }
+
     const expiresAt = await computeStageWindowExpiresAt(ctx, args.userId, args.stage);
     if (expiresAt !== undefined && expiresAt > now) {
       await ctx.db.patch(claim._id, {
@@ -667,6 +702,7 @@ function buildCopyInputForVerdict(
         ...(promo
           ? { promoPriceCents: promoPriceCents(proMonthlyPriceCents, promo.percentOff) }
           : {}),
+        ...(verdict.trialEndsAt !== undefined ? { trialEndsAt: verdict.trialEndsAt } : {}),
         unsubscribeUrl,
       };
     }
@@ -678,6 +714,7 @@ function buildCopyInputForVerdict(
         countryCode: verdict.s4Country!.countryCode,
         countryName: verdict.s4Country!.countryName,
         eventCount: verdict.s4Country!.eventCount,
+        eventCountCapped: verdict.s4Country!.eventCountCapped,
         highlights: verdict.s4Country!.highlights,
         unsubscribeUrl,
       };
@@ -702,6 +739,7 @@ function buildPreviewInputForStage(
       return {
         stage: "s2",
         proMonthlyPriceCents: opts.proMonthlyPriceCents,
+        trialEndsAt: Date.now() + 2 * DAY_MS,
         unsubscribeUrl: opts.unsubscribeUrl,
       };
     case "s3":
