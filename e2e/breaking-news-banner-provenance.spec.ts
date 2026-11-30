@@ -57,7 +57,7 @@ async function assertBadgeColourSemantics(page: Page, theme: 'dark' | 'light'): 
   const alJazeera = banner.locator('.breaking-alert', { hasText: 'Al Jazeera' });
   await expect(alJazeera.locator('.tier-badge.tier-2')).toBeVisible();
   await expect(alJazeera.locator('.propaganda-badge.medium')).toContainText('Caution');
-  await expect(alJazeera.locator('.propaganda-badge.medium')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 170, 0)' : 'rgb(133, 77, 14)');
+  await expect(alJazeera.locator('.propaganda-badge.medium')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 170, 0)' : 'rgb(146, 64, 14)');
 
   const miit = banner.locator('.breaking-alert', { hasText: 'MIIT (China)' });
   await expect(miit.locator('.tier-badge.tier-1')).toHaveText('★');
