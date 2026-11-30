@@ -617,7 +617,7 @@ describe("D1: the recovery email", () => {
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
   });
 
-  test("a retry sends the stored email even when the address and the price have changed since", async () => {
+  test("a retry sends the stored email even when the price has changed since", async () => {
     // Inside the Black Friday 2026 window, so the first attempt quotes the offer.
     vi.setSystemTime(Date.UTC(2026, 11, 4, 20, 0, 0));
     const t = convexTest(schema, modules);
@@ -632,20 +632,68 @@ describe("D1: the recovery email", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await runScan(t);
 
-    // The offer ends (23:45 UTC) and the account's address changes.
+    // The offer ends at 23:45 UTC; a freshly built email would quote list price.
     vi.setSystemTime(Date.UTC(2026, 11, 5, 0, 30, 0));
-    await t.run(async (ctx) => {
-      const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
-      await ctx.db.patch(user!._id, { email: "new@example.com", normalizedEmail: "new@example.com" });
-    });
     expect((await runScan(t)).retried).toBe(1);
 
     const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);
     expect(sends).toHaveLength(2);
     expect(sends[1]!.rawBody).toBe(sends[0]!.rawBody);
-    expect(sends[1]!.to).toEqual([EMAIL]);
     expect(sends[1]!.html).toContain("$144.00 for the first year");
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("a stored email is never replayed to an address the account has replaced", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        throw new TypeError("socket hang up");
+      })
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_6" }), { status: 200 }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await runScan(t);
+    expect(await ledgerRows(t)).toMatchObject([{ status: "claimed", payload: { to: EMAIL } }]);
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
+      await ctx.db.patch(user!._id, { email: "new@example.com", normalizedEmail: "new@example.com" });
+    });
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    await runScan(t);
+
+    // No second request, to either address; the row stays, without the email.
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    const rows = await ledgerRows(t);
+    expect(rows).toMatchObject([{ step: "d1", status: "abandoned" }]);
+    expect(rows[0]!.payload).toBeUndefined();
+
+    // And it is not picked up again.
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+  });
+
+  test("an address replaced while Resend is rate limiting stops the repeat", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => new Response("slow down", { status: 429 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_7" }), { status: 200 }));
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await t.run(async (ctx) => {
+        const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
+        await ctx.db.patch(user!._id, { email: "new@example.com", normalizedEmail: "new@example.com" });
+      });
+    });
+    try {
+      await runScan(t);
+    } finally {
+      restoreSleep();
+    }
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
   });
 
   test("Resend accepted the email but recording it failed: the retry records it and D2 follows", async () => {
@@ -720,6 +768,117 @@ describe("D1: the recovery email", () => {
   });
 });
 
+describe("a step held for something temporary", () => {
+  test("D1: a payment still processing holds it, and it goes out once the payment fails", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "held" }]);
+
+    // The cursor has passed the session; only the held row brings it back.
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 5 * MINUTE_MS });
+    const result = await runScan(t);
+    expect(result.d1).toMatchObject({ scheduled: 1 });
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("D1: the hold is dropped when the payment succeeds", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+    await runScan(t);
+
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 5 * MINUTE_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("D1: the hold ends with the send window", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+    await runScan(t);
+
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D1_MAX_AGE_MS + MINUTE_MS);
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 5 * MINUTE_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("a held step does not count as an email: it leaves the episode and the cap alone", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS, dodoPaymentId: "pay_held" });
+    await runScan(t);
+    await runScan(t);
+    expect(await ledgerRows(t)).toHaveLength(1);
+
+    // The payment fails and the buyer tries again an hour later: one D1.
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 55 * MINUTE_MS, dodoPaymentId: "pay_held" });
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    await runScan(t);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect((await ledgerRows(t)).map((row) => row.status)).toEqual(["sent"]);
+  });
+
+  test("D1: a second session passing the cursor while still held adds no second hold", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+    await runScan(t);
+
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    await runScan(t);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "held" }]);
+  });
+
+  test("D2: a buyer mid-checkout when it comes due gets it once they have gone quiet", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await seedSession(t, { occurredAt: Date.now() - 10 * MINUTE_MS });
+
+    const first = await runScan(t);
+    expect(first.d2.skipped).toEqual({ not_quiet: 1 });
+    expect(resendSends(fetchMock)).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + 45 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+    expect((await ledgerRows(t)).map((row) => `${row.step}:${row.status}`).sort()).toEqual(["d1:sent", "d2:sent"]);
+  });
+
+  test("D2: the hold is dropped when the buyer pays", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await seedSession(t, { occurredAt: Date.now() - 10 * MINUTE_MS });
+    await runScan(t);
+
+    vi.setSystemTime(Date.now() + 45 * MINUTE_MS);
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 30 * MINUTE_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect((await ledgerRows(t)).map((row) => `${row.step}:${row.status}`)).toEqual(["d1:sent"]);
+  });
+});
+
 describe("the scan cursor", () => {
   test("D1: accounts past one batch are reached on the next tick, not left to age out", async () => {
     mockResend();
@@ -784,6 +943,23 @@ describe("the scan cursor", () => {
     expect(await scan()).toMatchObject({ more: true, d2: { scheduled: CHECKOUT_RECOVERY_SCAN_BATCH } });
     expect(await scan()).toMatchObject({ more: false, d2: { scheduled: 50 } });
     expect((await ledgerRows(t)).filter((row) => row.step === "d2")).toHaveLength(total);
+  });
+
+  test("with the switch on but no Resend key, nothing is claimed and the cursor does not move", async () => {
+    vi.stubEnv("RESEND_API_KEY", undefined);
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    expect(await runScan(t)).toMatchObject({ enabled: false, d1: { wouldSend: 1, scheduled: 0 } });
+    expect(await ledgerRows(t)).toHaveLength(0);
+    expect(await t.run(async (ctx) => ctx.db.query("counters").collect())).toHaveLength(0);
+
+    // The key arrives before the next tick: the checkout is still mailed.
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
   });
 
   test("a dry run does not move the cursor", async () => {
@@ -1122,6 +1298,28 @@ describe("a claim its send never settled", () => {
     vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS);
     expect((await runScan(t)).retried).toBe(1);
     expect(resendSends(fetchMock).map((send) => send.to)).toEqual([[EMAIL]]);
+  });
+
+  test("past the retry window it is abandoned and its stored email is cleared", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: USER_ID,
+        step: "d1",
+        episodeAt: Date.now() - 8 * HOUR_MS,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - MINUTE_MS,
+        payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+      });
+    });
+
+    await runScan(t);
+    const rows = await ledgerRows(t);
+    expect(rows).toMatchObject([{ status: "abandoned" }]);
+    expect(rows[0]!.payload).toBeUndefined();
   });
 
   test("is still reached when older open claims fill the capped read", async () => {

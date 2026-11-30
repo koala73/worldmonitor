@@ -1573,7 +1573,10 @@ export default defineSchema({
     episodeAt: v.number(),
     // The Dodo product the email's button opens.
     productId: v.string(),
-    status: v.union(v.literal("claimed"), v.literal("sent")),
+    // held: due, waiting on something temporary. claimed: send scheduled.
+    // sent: Resend accepted it. abandoned: will never be sent, kept for the cap.
+    status: v.union(v.literal("held"), v.literal("claimed"), v.literal("sent"), v.literal("abandoned")),
+    // When the row was claimed, or first held.
     claimedAt: v.number(),
     // When the send was last scheduled. Absent on rows from before it existed.
     attemptAt: v.optional(v.number()),

@@ -304,6 +304,7 @@
 *Could not find public function for 'payments/checkout:internalCreateCheckout'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutRateLimited'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutTimedOut'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:abandonCheckoutRecoveryClaim'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:getCheckoutRecoveryContext'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:markCheckoutRecoverySent'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:previewCheckoutRecovery'*
