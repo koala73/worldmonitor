@@ -46,7 +46,7 @@ export interface SearchSelectionDispatcherBindings {
   suppressNextAgentPanelView(panelId: string): void;
   resolveExecutableNewsPanel(
     link: string,
-  ): [string, AppContext['newsPanels'][string]] | null;
+  ): [string, AppContext['newsPanels'][string] | null] | null;
   /** Open a publisher article in a new tab. False when the URL is not openable. */
   openArticle(url: string): boolean;
   saveToStorage(key: string, value: unknown): void;
@@ -213,17 +213,40 @@ export class SearchSelectionDispatcher {
       case 'news': {
         const item = result.data as NewsItem;
         const target = this.bindings.resolveExecutableNewsPanel(item.link);
-        if (!target) return false;
-        const [targetPanelId] = target;
-        if (!this.scrollToPanel(targetPanelId, trackDetailedAnalytics)) return false;
-        return this.schedule((commitMatch) => {
-          const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
-          if (!commitItem) return false;
-          const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
-          if (!commitTarget) return false;
-          commitTarget[1].scrollToNewsItem(commitItem.link);
-          return true;
-        }, 300, epoch);
+        if (!target) {
+          // Human selection falls back to opening the publisher article directly
+          // when no enabled live panel carries the story (e.g. disabled panel,
+          // time-range or focus filter, or happy variant). Agent selections stay
+          // strictly inside the dashboard and never navigate externally.
+          return epoch === undefined ? this.bindings.openArticle(item.link) : false;
+        }
+        const [targetPanelId, mountedPanel] = target;
+        if (mountedPanel) {
+          if (epoch === undefined && mountedPanel.isCollapsed?.()) {
+            mountedPanel.setCollapsed?.(false);
+          }
+          if (!this.scrollToPanel(targetPanelId, trackDetailedAnalytics)) {
+            return epoch === undefined ? this.bindings.openArticle(item.link) : false;
+          }
+          return this.schedule((commitMatch) => {
+            const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
+            if (!commitItem) return false;
+            const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
+            if (!commitTarget?.[1]) {
+              return epoch === undefined ? this.bindings.openArticle(commitItem.link) : false;
+            }
+            commitTarget[1].scrollToNewsItem(commitItem.link);
+            return true;
+          }, 300, epoch);
+        }
+        return this.revealDeferredNewsPanel(
+          result,
+          targetPanelId,
+          trackDetailedAnalytics,
+          epoch,
+          options.signal,
+          options.cancelPanelWaitOnNextHumanSelection,
+        );
       }
       case 'headline': {
         // A headline from the server history is not in any panel, so there is
@@ -711,6 +734,45 @@ export class SearchSelectionDispatcher {
     return true;
   }
 
+  private async revealDeferredNewsPanel(
+    result: SearchResult,
+    panelId: string,
+    trackDetailedAnalytics: boolean,
+    epoch?: number,
+    signal?: AbortSignal,
+    cancelOnNextHumanSelection = false,
+  ): Promise<boolean> {
+    const presented = await this.scrollToPanelWhenReady(
+      panelId,
+      trackDetailedAnalytics,
+      epoch,
+      signal,
+      cancelOnNextHumanSelection,
+    );
+    if (!presented || !this.isProgrammaticSelectionCurrent(epoch)) return false;
+    const commitMatch = epoch === undefined
+      ? undefined
+      : this.programmaticMatchResolvers.get(epoch)?.();
+    if (epoch !== undefined && !commitMatch) return false;
+    const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
+    if (!commitItem) return false;
+    const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
+    if (commitTarget?.[1]) {
+      if (epoch === undefined && commitTarget[1].isCollapsed?.()) {
+        commitTarget[1].setCollapsed?.(false);
+      }
+      commitTarget[1].scrollToNewsItem(commitItem.link);
+      return true;
+    }
+    return epoch === undefined ? this.bindings.openArticle(commitItem.link) : false;
+  }
+
+  private dispatchRevealPanel(panelId: string): void {
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId } }));
+    }
+  }
+
   private async scrollToPanelWhenReady(
     panelId: string,
     trackDetailedAnalytics = true,
@@ -718,6 +780,7 @@ export class SearchSelectionDispatcher {
     signal?: AbortSignal,
     cancelOnNextHumanSelection = false,
   ): Promise<boolean> {
+    this.dispatchRevealPanel(panelId);
     let panel = this.findConnectedPanel(panelId);
     if (panel?.isConnected) {
       if (!trackDetailedAnalytics) this.bindings.suppressNextAgentPanelView(panelId);
@@ -911,6 +974,7 @@ export class SearchSelectionDispatcher {
 
   private scrollToPanel(panelId: string, trackDetailedAnalytics = true): boolean {
     if (!trackDetailedAnalytics) this.bindings.suppressNextAgentPanelView(panelId);
+    this.dispatchRevealPanel(panelId);
     const panel = document.querySelector(`[data-panel="${panelId}"]`);
     if (!panel) return false;
     panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
