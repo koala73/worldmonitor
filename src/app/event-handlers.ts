@@ -1221,10 +1221,11 @@ export class EventHandlerManager implements AppModule {
         isPasskeyOfferPresent(document) ||
         isSignupLifecycleOverlayPresent(document)
       ) {
-        // Keep the account retryable when `state === null` (failed/unavailable load).
+        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // or when activation timed out (`'unknown'`) rather than definitively opening.
         if (
           stillCurrent() &&
-          ((state !== null && !state.eligible) || isEntitled() || activation !== 'not-due')
+          ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
         ) {
           this.d0EvaluatedUserIds.add(userId);
         }

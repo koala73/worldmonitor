@@ -3389,7 +3389,17 @@ export class App {
     if (this.digestTrialIntent.isPending()) {
       this.digestTrialD0Reservation = reserveD0Prompt();
       this.unsubDigestTrialIntent = subscribeAuthState(() => {
-        if (this.digestTrialIntent.resume() !== 'opened') return;
+        const outcome = this.digestTrialIntent.resume();
+        if (outcome === 'none') {
+          this.digestTrialD0Reservation?.release();
+          this.digestTrialD0Reservation = null;
+          queueMicrotask(() => {
+            this.unsubDigestTrialIntent?.();
+            this.unsubDigestTrialIntent = null;
+          });
+          return;
+        }
+        if (outcome !== 'opened') return;
         queueMicrotask(() => {
           this.unsubDigestTrialIntent?.();
           this.unsubDigestTrialIntent = null;
