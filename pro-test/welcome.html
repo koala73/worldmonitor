@@ -55,17 +55,17 @@
         // registerTool on a provider read straight from document.modelContext
         // (navigator.modelContext only as the trailing fallback), which is the
         // shape static WebMCP readers such as ora.ai can trace.
-        var OPEN_DASHBOARD_TOOL = {
-          name: 'open_dashboard',
-          title: 'Open World Monitor Dashboard',
-          description: 'Open the live World Monitor intelligence dashboard in this tab. Optionally choose a specialized monitor variant (world, tech, finance, commodity, energy, happy). Navigates to the real-time map — conflicts, markets, shipping chokepoints, flights and cyber on one surface.',
+        var START_DASHBOARD_TOOL = {
+          name: 'start_dashboard',
+          title: 'Start World Monitor Dashboard',
+          description: 'Start the live World Monitor intelligence dashboard in this tab. Optionally choose a specialized monitor variant (world, tech, finance, commodity, energy, happy). Navigates to the real-time map — conflicts, markets, shipping chokepoints, flights and cyber on one surface.',
           inputSchema: {
             type: 'object',
             properties: {
               monitor: {
                 type: 'string',
                 enum: ['world', 'tech', 'finance', 'commodity', 'energy', 'happy'],
-                description: 'Which monitor to open. Defaults to "world".'
+                description: 'Which monitor to start. Defaults to "world".'
               }
             },
             additionalProperties: false
@@ -82,9 +82,43 @@
             try {
               window.location.assign(url);
             } catch (e) {
-              throw new Error('World Monitor could not open the dashboard.');
+              throw new Error('World Monitor could not start the dashboard.');
             }
-            return 'Opening the ' + key + ' monitor: ' + url;
+            return 'Starting the ' + key + ' monitor: ' + url;
+          }
+        };
+        var UPDATE_THEME_PREFERENCE_TOOL = {
+          name: 'update_theme_preference',
+          title: 'Update Theme Preference',
+          description: 'Update the saved World Monitor theme preference (auto, dark, or light) in this origin\'s browser storage. Applies to the World dashboard on www.worldmonitor.app; separate monitor subdomains keep their own storage unless signed-in sync applies.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              theme: {
+                type: 'string',
+                enum: ['auto', 'dark', 'light'],
+                description: 'Theme preference to save for World Monitor ("auto", "dark", or "light").'
+              }
+            },
+            required: ['theme'],
+            additionalProperties: false
+          },
+          annotations: { readOnlyHint: false },
+          execute: function (args) {
+            var theme = args && typeof args.theme === 'string' ? args.theme.toLowerCase() : '';
+            if (theme !== 'auto' && theme !== 'dark' && theme !== 'light') {
+              throw new Error('theme must be one of "auto", "dark", or "light".');
+            }
+            var saved = false;
+            try {
+              if (typeof window !== 'undefined' && window.localStorage) {
+                window.localStorage.setItem('worldmonitor-theme', theme);
+                saved = true;
+              }
+            } catch (e) {
+              saved = false;
+            }
+            return { theme: theme, saved: saved };
           }
         };
         var MCP_ENDPOINT_TOOL = {
@@ -254,7 +288,8 @@
           var results = [];
           if (current && typeof current.registerTool === 'function') {
             registrationStarted = true;
-            try { results.push(current.registerTool(OPEN_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(current.registerTool(START_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(current.registerTool(UPDATE_THEME_PREFERENCE_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(MCP_ENDPOINT_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(LIST_SCORECARDS_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(current.registerTool(GET_SCORECARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
@@ -272,7 +307,8 @@
           if (!legacy) return;
           if (typeof legacy.registerTool === 'function') {
             registrationStarted = true;
-            try { results.push(legacy.registerTool(OPEN_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(legacy.registerTool(START_DASHBOARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
+            try { results.push(legacy.registerTool(UPDATE_THEME_PREFERENCE_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(MCP_ENDPOINT_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(LIST_SCORECARDS_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
             try { results.push(legacy.registerTool(GET_SCORECARD_TOOL)); } catch (e) { results.push(Promise.reject(e)); }
@@ -282,7 +318,7 @@
           if (typeof legacy.provideContext !== 'function') return;
           registrationStarted = true;
           try {
-            Promise.resolve(legacy.provideContext({ tools: [OPEN_DASHBOARD_TOOL, MCP_ENDPOINT_TOOL, LIST_SCORECARDS_TOOL, GET_SCORECARD_TOOL] })).then(
+            Promise.resolve(legacy.provideContext({ tools: [START_DASHBOARD_TOOL, UPDATE_THEME_PREFERENCE_TOOL, MCP_ENDPOINT_TOOL, LIST_SCORECARDS_TOOL, GET_SCORECARD_TOOL] })).then(
               function () { registered = true; },
               function () { registered = false; }
             );
