@@ -64,7 +64,7 @@ export const PricingTeaser = () => (
             href="/pro#pricing"
             data-umami-event="welcome-cta"
             data-umami-event-target="welcome-pricing-pro"
-            className="inline-flex min-h-10 py-2 items-center justify-center gap-2 rounded-md bg-wm-green px-5 text-sm font-medium text-wm-bg transition-colors hover:bg-green-300"
+            className="inline-flex min-h-10 py-2 items-center justify-center gap-2 rounded-md border border-wm-border px-5 text-sm font-medium text-wm-text transition-colors hover:border-wm-green hover:text-wm-green"
           >
             {t('welcome.pricing.cta')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
           </a>

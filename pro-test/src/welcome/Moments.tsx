@@ -15,16 +15,15 @@ interface MomentConfig {
 }
 
 const MOMENTS: MomentConfig[] = [
-  { key: 'm1', twoLineTitle: true, signals: ['RISK', 'FLOW', 'MACRO', 'PRICE'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://finance.worldmonitor.app/dashboard' },
-  { key: 'm2', twoLineTitle: true, signals: ['AIS', 'WEATHER', 'SUPPLY', 'SPREAD'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://commodity.worldmonitor.app/dashboard' },
-  { key: 'm3', twoLineTitle: true, signals: ['AI', 'GRID', 'CLIMATE', 'MARKET'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://tech.worldmonitor.app/dashboard' },
-  { key: 'm4', twoLineTitle: false, signals: ['CABLE', 'BGP', 'PORTS', 'RISK'], chips: ['free', 'free', 'free', 'free'], href: DASHBOARD_PATH },
+  { key: 'm1', twoLineTitle: true, signals: ['Risk', 'Flow', 'Macro', 'Price'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://finance.worldmonitor.app/dashboard' },
+  { key: 'm2', twoLineTitle: true, signals: ['AIS', 'Weather', 'Supply', 'Spread'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://commodity.worldmonitor.app/dashboard' },
+  { key: 'm3', twoLineTitle: true, signals: ['AI', 'Grid', 'Climate', 'Market'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://tech.worldmonitor.app/dashboard' },
+  { key: 'm4', twoLineTitle: false, signals: ['Cable', 'BGP', 'Ports', 'Risk'], chips: ['free', 'free', 'free', 'free'], href: DASHBOARD_PATH },
 ];
 
-const CHIP_CLASS: Record<ChipTier, string> = {
-  free: 'border-wm-green/30 bg-wm-green/10 text-wm-green',
-  pro: 'border-amber-400/30 bg-amber-400/10 text-amber-400',
-};
+// Tags are neutral hairlines: tier is named in words ("Pro") on the chip,
+// not carried by an unexplained green/amber color.
+const TAG_CLASS = 'border-wm-border bg-white/[0.03] text-wm-muted';
 
 export const Moments = () => (
   <section id="moments" className="py-24 px-4 sm:px-6 border-t border-wm-border">
@@ -37,8 +36,7 @@ export const Moments = () => (
       <div className="grid md:grid-cols-2 gap-6">
         {MOMENTS.map(({ key, twoLineTitle, signals, chips, href }, mi) => {
           const signalRows = signals.slice(0, -1);
-          const correlationCode = signals[signals.length - 1] ?? 'SYNC';
-          const correlationTier = chips[chips.length - 1] ?? 'free';
+          const correlationCode = signals[signals.length - 1] ?? 'Sync';
           return (
             <motion.article
               key={key}
@@ -70,7 +68,7 @@ export const Moments = () => (
                 <div className="space-y-3">
                   {signalRows.map((signal, si) => (
                     <div key={signal} className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-3 items-start">
-                      <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${CHIP_CLASS[chips[si] ?? 'free']}`}>
+                      <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${TAG_CLASS}`}>
                         {signal}
                       </span>
                       <p className="text-sm text-wm-muted leading-relaxed break-words hyphens-auto">
@@ -81,7 +79,7 @@ export const Moments = () => (
                 </div>
                 <div className="mt-5 border-t border-wm-border pt-5">
                   <div className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-3 items-start">
-                    <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${CHIP_CLASS[correlationTier]}`}>
+                    <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${TAG_CLASS}`}>
                       {correlationCode}
                     </span>
                     <div>
@@ -97,8 +95,9 @@ export const Moments = () => (
               </div>
               <div className="flex flex-wrap gap-2 mb-6">
                 {chips.map((tier, ci) => (
-                  <span key={ci} className={`px-2.5 py-1 rounded-full border text-xs font-mono ${CHIP_CLASS[tier]}`}>
+                  <span key={ci} className={`px-2.5 py-1 rounded-md border text-xs font-mono ${TAG_CLASS}`}>
                     {t(`welcome.moments.${key}.c${ci + 1}`)}
+                    {tier === 'pro' && <span className="ms-2 text-wm-text">{t('whatsNew.proTag')}</span>}
                   </span>
                 ))}
               </div>
