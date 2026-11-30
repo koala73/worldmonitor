@@ -4321,7 +4321,21 @@ export type ProBusinessUpgradeResult =
       /** The offer is running, but this quote is at list price. */
       offerNotApplied?: true;
     }
-  | { kind: "upgraded"; fromPlanKey: string; toPlanKey: string };
+  | { kind: "upgraded"; fromPlanKey: string; toPlanKey: string }
+  /**
+   * API Starter previews only: the account has no Pro to switch, so the
+   * caller sells API Starter as a new plan. Every API Starter checkout asks
+   * first, so this is an answer, not an error.
+   */
+  | { kind: "not_switchable"; reason: ApiStarterNotSwitchableReason };
+
+/** Refusals that mean "buy API Starter normally". PRO_CANCEL_SCHEDULED is not one: that Pro must be resumed first. */
+export type ApiStarterNotSwitchableReason = "NO_UPGRADEABLE_PRO" | "ALREADY_API_PLAN" | "ACCOUNT_DELETION_IN_PROGRESS";
+const API_STARTER_NOT_SWITCHABLE: ReadonlySet<string> = new Set<ApiStarterNotSwitchableReason>([
+  "NO_UPGRADEABLE_PRO",
+  "ALREADY_API_PLAN",
+  "ACCOUNT_DELETION_IN_PROGRESS",
+]);
 
 /** Charged now; the change restarts the billing period on the upgrade day. A failed charge keeps the Pro plan. */
 const PRO_BUSINESS_CHANGE_PARAMS = {
@@ -4507,6 +4521,9 @@ export async function runPlanChange(
     { userId, kind },
   );
   if (!candidate.ok) {
+    if (kind === "api_starter" && !confirm && API_STARTER_NOT_SWITCHABLE.has(candidate.reason)) {
+      return { kind: "not_switchable", reason: candidate.reason as ApiStarterNotSwitchableReason };
+    }
     throw new ConvexError({ kind: candidate.reason });
   }
   const admitted = await ctx.runMutation(internal.payments.billing.admitProBusinessUpgrade, {

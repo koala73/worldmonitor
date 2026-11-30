@@ -246,7 +246,7 @@ export async function runProAnnualSwitchFlow(options: ProAnnualSwitchFlowOptions
             });
             // Only a reply that says the plan is now Pro Yearly is a switch.
             if (applied.kind !== 'upgraded' || applied.toPlanKey !== 'pro_annual') {
-              options.reportError('applyProAnnualSwitch', new Error(`unexpected switch result: ${applied.kind}/${applied.toPlanKey}`));
+              options.reportError('applyProAnnualSwitch', new Error(`unexpected switch result: ${applied.kind}/${'toPlanKey' in applied ? applied.toPlanKey : 'none'}`));
               showResult(copy.failedTitle, copy.failedBody);
               return;
             }
