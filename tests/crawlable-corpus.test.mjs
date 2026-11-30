@@ -106,6 +106,7 @@ import {
   COMPARISON_PAGES,
 } from '../scripts/build-comparison-pages.mjs';
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
+import { OPTIONAL_PULSE_READINGS } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
 import { answerFact } from '../scripts/answer-facts.mjs';
 import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
@@ -277,7 +278,9 @@ function assertPulseCountryRecords(countries) {
 // whichever side carries one must carry it well-formed.
 // Optional because captures before them lack the key, and the freeze writes
 // pizzaIndex only when it has a reading.
-const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex', 'militaryAir', 'crisisMaps']);
+// The list lives with the rehearsal, which flips each key, so a key made
+// optional here is rehearsed in both states.
+const OPTIONAL_LIVE_PULSE_KEYS = new Set(Object.keys(OPTIONAL_PULSE_READINGS));
 
 function assertPulseFixtureShape(fixture, live) {
   const requiredKeys = (snapshot) => Object.keys(snapshot).filter((key) => !OPTIONAL_LIVE_PULSE_KEYS.has(key)).sort();

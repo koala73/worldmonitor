@@ -173,6 +173,10 @@ jobs:
         # freshness monitor reports, but the PR below opens anyway as a draft
         # carrying the capture, so the fix lands in that branch instead of
         # costing a re-freeze.
+        # llms-txt-mcp-tools holds the llms.txt this job rewrites to its
+        # Markdown contract: the first capture with a military air reading put
+        # a bare URL there, no listed test checked it, and the PR went red on
+        # unit-shards instead (#11545).
         if: steps.reconcile.outputs.skip != 'true'
         run: |
           node --import tsx --test --test-concurrency=1 \
@@ -188,7 +192,8 @@ jobs:
             tests/freeze-crawlable-live-pulse.test.mjs \
             tests/welcome-teasers.test.mjs \
             tests/sitemap-generation.test.mjs \
-            tests/country-corpus-slugs-freshness.test.mjs
+            tests/country-corpus-slugs-freshness.test.mjs \
+            tests/llms-txt-mcp-tools.test.mjs
       - name: Open the weekly pulse PR
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

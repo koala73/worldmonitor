@@ -14,9 +14,9 @@
 // derives a capture from the committed one: re-dated to today, every
 // methodology version bumped, CII scores rotated across the scored countries,
 // chokepoint readings rotated across chokepoints, and PortWatch days all
-// published or all withheld, the optional Pizza Index reading present
-// when the capture has none and absent when it has one, and the military air
-// reading stated when the capture states none and failed when it states one.
+// published or all withheld, and every optional reading in
+// OPTIONAL_PULSE_READINGS flipped: stated when the capture states none, absent
+// when it states one.
 // Every record keeps its shape, so the build accepts it the way it accepts a
 // real capture. It then runs the refresh workflow's own "Rebuild published
 // artifacts" and "Verify published artifacts" steps, read from the workflow
@@ -34,6 +34,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
+import { CRISIS_MAP_SOURCE, CRISIS_MAP_WINDOW_DAYS, VIOLENCE_KINDS } from './crisis-map.mjs';
 import { PIZZINT_LEVEL_LABELS } from './crawlable-live-tools.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +42,21 @@ const SNAPSHOT_DIR = 'docs/snapshots';
 const LIVE_PULSE_SNAPSHOT_RE = /^crawlable-live-pulse-(\d{4}-\d{2}-\d{2})\.json$/;
 export const REFRESH_WORKFLOW_PATH = '.github/workflows/crawlable-pulse-refresh.yml';
 export const REHEARSED_STEPS = ['Rebuild published artifacts', 'Verify published artifacts'];
+const CRISIS_EDITORIAL_PATH = 'scripts/data/crisis-editorial.json';
+
+// The capture keys whose reading comes and goes between weeks, each with the
+// test for "this capture states a reading". A page branch that only renders
+// when one is stated never runs on a PR while the committed capture states
+// none, so the first capture that does fails the unattended refresh: Pizza
+// Index (#11151), the military air count and the crisis war maps (#11545).
+// driftLivePulseCapture flips every key listed here, and the corpus shape test
+// reads this list as its optional keys, so a new optional key cannot reach the
+// shape test without being rehearsed in both states.
+export const OPTIONAL_PULSE_READINGS = Object.freeze({
+  pizzaIndex: (capture) => Boolean(capture.pizzaIndex),
+  militaryAir: (capture) => capture.militaryAir?.coverage === 'global',
+  crisisMaps: (capture) => Object.keys(capture.crisisMaps ?? {}).length > 0,
+});
 
 const DAY_MS = 86_400_000;
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -83,12 +99,45 @@ function bumpMethodologyVersions(value) {
   }));
 }
 
+// A war-map reading for each pilot view, its newest event ten days before the
+// drifted capture, as the freeze writes one from a current UCDP release.
+function rehearsalCrisisMaps(crisisMapViews, targetDate, candidateVersion) {
+  const endMs = Date.parse(`${targetDate}T00:00:00Z`) - 10 * DAY_MS;
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const kinds = Object.values(VIOLENCE_KINDS).map((kind) => kind.key);
+  return Object.fromEntries(Object.entries(crisisMapViews).map(([slug, { bbox }]) => {
+    const [west, south, east, north] = bbox;
+    const events = [[0.5, 0.5, 12], [0.3, 0.6, 5], [0.7, 0.4, 2]].map(([x, y, deaths], index) => [
+      Math.round((south + (north - south) * y) * 1000) / 1000,
+      Math.round((west + (east - west) * x) * 1000) / 1000,
+      deaths,
+      kinds[index % kinds.length],
+    ]);
+    return [slug, {
+      source: CRISIS_MAP_SOURCE,
+      candidateVersion,
+      windowStart: day(endMs - (CRISIS_MAP_WINDOW_DAYS - 1) * DAY_MS),
+      windowEnd: day(endMs),
+      eventCount: events.length,
+      deaths: events.reduce((sum, event) => sum + event[2], 0),
+      events,
+    }];
+  }));
+}
+
+/** The pilot crisis map views ({ slug: { bbox } }) the editorial declares. */
+export function readCrisisMapViews(root = REPO_ROOT) {
+  const editorial = JSON.parse(readFileSync(join(root, CRISIS_EDITORIAL_PATH), 'utf8'));
+  return Object.fromEntries(editorial.filter((entry) => entry.map).map((entry) => [entry.slug, { bbox: entry.map.bbox }]));
+}
+
 /**
  * Returns a copy of a committed live-pulse capture with every value a weekly
  * refresh routinely moves moved, so tests pinned to the committed values fail.
- * Pure; `targetDate` is the YYYY-MM-DD the drifted capture claims.
+ * Pure; `targetDate` is the YYYY-MM-DD the drifted capture claims, and
+ * `crisisMapViews` the pilot map views a capture without maps is given.
  */
-export function driftLivePulseCapture(capture, { targetDate }) {
+export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {} }) {
   const deltaMs = Date.parse(`${targetDate}T00:00:00Z`) - Date.parse(`${capture.capturedAt}T00:00:00Z`);
   const drifted = bumpMethodologyVersions(shiftTimestamps(capture, deltaMs, capture.capturedAt, targetDate));
   if (typeof drifted.capturedAtMs === 'number') drifted.capturedAtMs += deltaMs;
@@ -171,6 +220,12 @@ export function driftLivePulseCapture(capture, { targetDate }) {
       retained: false,
     };
   }
+  // The freeze always writes crisisMaps, empty when no pilot has a current
+  // UCDP reading. The first capture with readings retitled the pilot pages
+  // under a test written while the committed capture had none (#11545).
+  drifted.crisisMaps = OPTIONAL_PULSE_READINGS.crisisMaps(drifted)
+    ? {}
+    : rehearsalCrisisMaps(crisisMapViews, targetDate, String(drifted.activeWars?.candidateVersion ?? ''));
   return drifted;
 }
 
@@ -212,7 +267,7 @@ function main() {
   // merged the date cannot move without claiming a capture from the future,
   // so only the values drift.
   const targetDate = new Date().toISOString().slice(0, 10);
-  const drifted = driftLivePulseCapture(capture, { targetDate });
+  const drifted = driftLivePulseCapture(capture, { targetDate, crisisMapViews: readCrisisMapViews() });
   const driftedName = `crawlable-live-pulse-${targetDate}.json`;
 
   const steps = readRehearsedSteps(readFileSync(join(REPO_ROOT, REFRESH_WORKFLOW_PATH), 'utf8'));
@@ -220,7 +275,7 @@ function main() {
   try {
     for (const filename of snapshots) rmSync(join(REPO_ROOT, SNAPSHOT_DIR, filename));
     writeFileSync(join(REPO_ROOT, SNAPSHOT_DIR, driftedName), `${JSON.stringify(drifted, null, 2)}\n`);
-    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'})`);
+    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
     for (const step of steps) {
       console.log(`[rehearse-pulse] ${step.name}`);
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', step.run], {
