@@ -1378,6 +1378,23 @@ export const resolveDiscoveryDropTargetsBatch = internalQuery({
   },
 });
 
+export const isAlertsEmailOptedOut = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (user?.alertsEmailOptOut === true) return true;
+    const rules = await ctx.db
+      .query("alertRules")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    const realtimeRules = rules.filter((r) => r.digestMode === undefined || r.digestMode === "realtime");
+    return realtimeRules.length > 0 && !realtimeRules.some((r) => r.enabled && r.channels.includes("email"));
+  },
+});
+
 export type TripwireSubscriberDeliveryPolicy = {
   userId: string;
   emailOptedOut: boolean;

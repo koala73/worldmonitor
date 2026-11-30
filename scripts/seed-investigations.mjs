@@ -141,6 +141,11 @@ async function postConvexRelayResult(path, payload, env = process.env) {
 }
 
 const TRIPWIRE_EVENTS_QUEUE_KEY = 'wm:events:queue';
+const TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS = 30 * 86_400;
+
+function tripwireOccurrenceClaimKey(coalesceKey) {
+  return `tripwire:enqueued:${coalesceKey}`;
+}
 
 export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds, deps = {}) {
   const eventPayload = {
@@ -165,15 +170,33 @@ export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds,
   }
   const hasRestCreds = Boolean((creds?.restUrl ?? creds?.url) && creds?.token);
   if (!deps.redisPipeline && !hasRestCreds) return false;
+  const pipe = deps.redisPipeline ?? defaultRedisPipeline;
+  const occKey = tripwireOccurrenceClaimKey(tripwire.coalesceKey);
   try {
-    const pipe = deps.redisPipeline ?? defaultRedisPipeline;
+    // Durable occurrence-level claim prevents duplicate queue pushes across runs
+    // if enqueue succeeds but the subsequent Convex status transition fails.
+    const claimRes = await pipe(
+      [['SET', occKey, '1', 'NX', 'EX', String(TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS)]],
+      { timeoutMs: 3_000 },
+    );
+    if (!Array.isArray(claimRes) || claimRes.length === 0 || claimRes[0]?.error) {
+      console.warn(`[investigations] tripwire occurrence claim failed (${inv.investigationId}): ${claimRes === null ? 'null' : JSON.stringify(claimRes[0]?.error)}`);
+      return false;
+    }
+    if (claimRes[0]?.result !== 'OK') {
+      // Already durably claimed and pushed on an earlier run for this occurrence.
+      return true;
+    }
+
     const res = await pipe([['RPUSH', TRIPWIRE_EVENTS_QUEUE_KEY, JSON.stringify(eventPayload)]], { timeoutMs: 3_000 });
     if (!Array.isArray(res) || res.length === 0 || res[0]?.error) {
+      await pipe([['DEL', occKey]], { timeoutMs: 3_000 }).catch(() => {});
       console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): pipeline returned ${res === null ? 'null' : JSON.stringify(res[0]?.error)}`);
       return false;
     }
     return true;
   } catch (err) {
+    await pipe([['DEL', occKey]], { timeoutMs: 3_000 }).catch(() => {});
     console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): ${err.message}`);
     return false;
   }

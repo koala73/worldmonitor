@@ -233,6 +233,7 @@
 *Could not find public function for 'investigations:getSensorById'*
 *Could not find public function for 'investigations:getTripwiresForInvestigations'*
 *Could not find public function for 'investigations:getUserInvestigationState'*
+*Could not find public function for 'investigations:isAlertsEmailOptedOut'*
 *Could not find public function for 'investigations:listByStatus'*
 *Could not find public function for 'investigations:listOpenStatusPage'*
 *Could not find public function for 'investigations:listRecentBrier'*

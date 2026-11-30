@@ -672,7 +672,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
-      body: JSON.stringify({ userId, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
+      body: JSON.stringify({ userId, forAlerts: true, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
       signal: AbortSignal.timeout(10000),
     });
     if (chRes.ok) channels = await chRes.json();
@@ -2431,17 +2431,23 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
         continue;
       }
       if (quietAction === 'hold') {
+        const holdClaim = {
+          key: dedupKeyFor(userId, 'investigation_tripwire_triggered', content.subject, content.coalesceKey),
+          token: randomUUID(),
+          fallbackKey: `held:tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+        };
         const heldDedupResult = await checkDedupFn(
           userId,
           'investigation_tripwire_triggered',
           content.subject,
           content.coalesceKey,
+          holdClaim.token,
         );
         const heldDecision = recordDedupOutcome(heldDedupResult, {
           surface: 'notification-relay-held',
           eventType: 'investigation_tripwire_triggered',
           severity: eventSeverity,
-          fallbackKey: `held:tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+          fallbackKey: holdClaim.fallbackKey,
           fallbackTtlSeconds: DEDUP_TTL_SECONDS,
           emitTelemetry: ({ line }) => console.warn(line),
         });
@@ -2449,9 +2455,19 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
           deduped += 1;
           continue;
         }
-        if (await holdEventFn(userId, sub.quietPolicy.variant ?? 'full', JSON.stringify(event))) {
+        const heldVariant = sub.quietPolicy.variant ?? 'full';
+        const heldPayload = JSON.stringify(event);
+        let heldOk = false;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (await holdEventFn(userId, heldVariant, heldPayload)) {
+            heldOk = true;
+            break;
+          }
+        }
+        if (heldOk) {
           quietHeld += 1;
         } else {
+          await releaseClaimFn(heldDecision, holdClaim);
           failed += 1;
         }
         continue;

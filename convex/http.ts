@@ -1242,7 +1242,7 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
 
-    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown; forAlerts?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -1262,13 +1262,22 @@ http.route({
       || deliveryChannels.length > CHANNEL_TYPES.size || !deliveryChannels.every(isChannelType))) {
       return Response.json({ error: "INVALID_DELIVERY_CHANNELS" }, { status: 400 });
     }
+    const alertsEmailOptedOut = body.forAlerts === true
+      ? await ctx.runQuery(internal.investigations.isAlertsEmailOptedOut, { userId: body.userId })
+      : false;
+    const effectiveChannels = alertsEmailOptedOut && deliveryChannels !== undefined
+      ? deliveryChannels.filter((c) => c !== "email")
+      : deliveryChannels;
     const deliverable = await resolveDeliverableChannelsForUser(
       ctx,
       body.userId,
-      deliveryChannels,
+      effectiveChannels,
     );
+    const filtered = alertsEmailOptedOut
+      ? deliverable.filter((c) => c.channelType !== "email")
+      : deliverable;
 
-    return new Response(JSON.stringify(deliverable), {
+    return new Response(JSON.stringify(filtered), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });

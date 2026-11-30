@@ -214,6 +214,23 @@ describe("/relay/channels", () => {
       .toEqual({ userId: USER, list: "discovery_drop" });
     expect(channels.find((c) => c.channelType === "telegram")!.unsubscribeUrls).toBeUndefined();
 
+    // forAlerts: true omits opted-out alerts email while regular /relay/channels preserves email for briefs
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { userId: USER, email: EMAIL, alertsEmailOptOut: true, firstSeenAt: 1, lastSeenAt: 1 });
+    });
+    const briefChannels = (await (await t.fetch("/relay/channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER }),
+    })).json()) as Array<{ channelType: string }>;
+    expect(briefChannels.some((c) => c.channelType === "email")).toBe(true);
+
+    const alertChannels = (await (await t.fetch("/relay/channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER, forAlerts: true, deliveryChannels: ["email", "telegram"] }),
+    })).json()) as Array<{ channelType: string }>;
+    expect(alertChannels.map((c) => c.channelType)).toEqual(["telegram"]);
   });
 });
 

@@ -215,7 +215,10 @@ export async function runDiscoveryDropsPass(deps = {}) {
     return { enabled: false, sent: 0, failed: 0, skipped: { disabled: 1 } };
   }
 
-  const nowMs = Number.isFinite(deps.nowMs) ? deps.nowMs : Date.now();
+  const clock = typeof deps.now === 'function'
+    ? deps.now
+    : (Number.isFinite(deps.nowMs) ? () => deps.nowMs : () => Date.now());
+  const nowMs = clock();
   const fetchImpl = deps.fetchImpl ?? fetch;
   const convexSiteUrl = String(
     deps.convexSiteUrl ?? env.CONVEX_SITE_URL ?? (env.CONVEX_URL ?? '').replace('.convex.cloud', '.convex.site'),
@@ -364,8 +367,9 @@ export async function runDiscoveryDropsPass(deps = {}) {
         continue;
       }
 
+      const reservationMs = clock();
       const weeklyTtlSeconds = Math.ceil(DISCOVERY_DROPS_WEEKLY_WINDOW_MS / 1000) + 86_400;
-      const updated = [...currentTimestamps, nowMs];
+      const updated = [...currentTimestamps, reservationMs];
       try {
         const stored = await redis.set(
           weeklyRedisKey(uid),

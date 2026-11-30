@@ -457,9 +457,25 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     assert.equal(fetchCalls[1].init.body, JSON.stringify({ userId: 'user_pro_1' }));
   });
 
-  it('enqueues tripwire events via defaultRedisPipeline command shape and restUrl creds', async () => {
+  it('enqueues tripwire events durably once per occurrence and records live weekly timestamps + released hold claims', async () => {
     const { enqueueTripwireTriggeredEvent } = await import('../scripts/seed-investigations.mjs');
     const calls = [];
+    let claimSet = false;
+    const pipe = async (commands, opts) => {
+      calls.push({ commands, opts });
+      const cmd = commands[0][0];
+      if (cmd === 'SET') {
+        if (claimSet) return [{ result: null }];
+        claimSet = true;
+        return [{ result: 'OK' }];
+      }
+      if (cmd === 'DEL') {
+        claimSet = false;
+        return [{ result: 1 }];
+      }
+      return [{ result: 1 }];
+    };
+
     const ok = await enqueueTripwireTriggeredEvent(
       {
         investigationId: 'inv-enqueue-1',
@@ -472,26 +488,95 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
       { coalesceKey: 'tripwire:inv-enqueue-1:100' },
       NOW_MS,
       { restUrl: 'https://redis.example', token: 'tok' },
+      { redisPipeline: pipe },
+    );
+    assert.equal(ok, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].commands[0][0], 'SET');
+    assert.equal(calls[1].commands[0][0], 'RPUSH');
+    assert.deepEqual(calls[1].opts, { timeoutMs: 3_000 });
+
+    // Transition retry on the next tick skips duplicate RPUSH because durable claim exists.
+    const dup = await enqueueTripwireTriggeredEvent(
       {
-        redisPipeline: async (commands, opts) => {
-          calls.push({ commands, opts });
+        investigationId: 'inv-enqueue-1',
+        title: 'Test investigation',
+        tripwireCondition: 'AIS > 12',
+        domain: 'maritime',
+        countryIso2: 'EG',
+      },
+      { coalesceKey: 'tripwire:inv-enqueue-1:100' },
+      NOW_MS + 60_000,
+      { restUrl: 'https://redis.example', token: 'tok' },
+      { redisPipeline: pipe },
+    );
+    assert.equal(dup, true);
+    assert.equal(calls.length, 3);
+
+    // Failed RPUSH rolls back durable claim so next tick retries.
+    const rollbackCalls = [];
+    const fail = await enqueueTripwireTriggeredEvent(
+      { investigationId: 'inv-enqueue-2', title: 'Test', tripwireCondition: 'c', domain: 'd', countryIso2: 'EG' },
+      { coalesceKey: 'tripwire:inv-enqueue-2:100' },
+      NOW_MS,
+      { restUrl: 'https://redis.example', token: 'tok' },
+      {
+        redisPipeline: async (commands) => {
+          rollbackCalls.push(commands[0][0]);
+          if (commands[0][0] === 'SET') return [{ result: 'OK' }];
+          if (commands[0][0] === 'RPUSH') return null;
           return [{ result: 1 }];
         },
       },
     );
-    assert.equal(ok, true);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].commands[0][0], 'RPUSH');
-    assert.equal(calls[0].commands[0][1], 'wm:events:queue');
-    assert.deepEqual(calls[0].opts, { timeoutMs: 3_000 });
-
-    const fail = await enqueueTripwireTriggeredEvent(
-      { investigationId: 'inv-enqueue-1', title: 'Test', tripwireCondition: 'c', domain: 'd', countryIso2: 'EG' },
-      { coalesceKey: 'tripwire:inv-enqueue-1:100' },
-      NOW_MS,
-      { restUrl: 'https://redis.example', token: 'tok' },
-      { redisPipeline: async () => null },
-    );
     assert.equal(fail, false);
+    assert.deepEqual(rollbackCalls, ['SET', 'RPUSH', 'DEL']);
+
+    // Hold failure retries holdEvent once then releases tokenized claim
+    const heldClaims = [];
+    const releasedHolds = [];
+    let holdCalls = 0;
+    const holdFailRes = await processTripwireTriggeredEvent(
+      {
+        eventType: 'investigation_tripwire_triggered',
+        investigationId: 'inv-hold-1',
+        payload: { investigationId: 'inv-hold-1', title: 'H', condition: 'C', domain: 'd', countryCode: 'EG' },
+      },
+      {
+        subscribers: [{ userId: 'u_hold', quietPolicy: { quietHoursEnabled: true }, channels: [{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: '1' }] }],
+        getUserTier: async () => 1,
+        resolveQuietAction: () => 'hold',
+        checkDedup: async (_u, _e, _t, _c, token) => {
+          heldClaims.push(token);
+          return 'new';
+        },
+        holdEvent: async () => {
+          holdCalls += 1;
+          return false;
+        },
+        releaseRealtimeClaim: async (decision, claim) => {
+          releasedHolds.push({ decision, claim });
+          return true;
+        },
+      },
+    );
+    assert.equal(holdFailRes.failed, 1);
+    assert.equal(holdCalls, 2);
+    assert.equal(releasedHolds.length, 1);
+    assert.equal(releasedHolds[0].claim.token, heldClaims[0]);
+
+    // Clock timestamp at reservation is stored in weekly Redis key instead of pass start time
+    let tick = NOW_MS;
+    const clockRedis = createMemoryRedis();
+    await runDiscoveryDropsPass({
+      env: { DISCOVERY_DROPS_ENABLED: 'true' },
+      now: () => (tick += 480_000),
+      investigations: [makeActiveInvestigation()],
+      recipients: [makeProRecipient()],
+      redis: clockRedis,
+      sendResendEmail: async () => ({ ok: true }),
+    });
+    const storedWeekly = JSON.parse(await clockRedis.get('discovery-drop:weekly:user_pro_eg'));
+    assert.equal(storedWeekly[0], NOW_MS + 960_000);
   });
 });

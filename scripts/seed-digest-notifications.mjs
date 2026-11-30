@@ -3249,7 +3249,6 @@ async function main() {
   // is unset/false until PR1 shadow validation satisfies SC1 and SC2.
   try {
     const dropResult = await runDiscoveryDropsPass({
-      nowMs,
       resend,
       from: RESEND_FROM,
       convexSiteUrl: CONVEX_SITE_URL,
