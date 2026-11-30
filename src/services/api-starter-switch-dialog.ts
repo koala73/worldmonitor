@@ -157,7 +157,7 @@ export async function runApiStarterSwitchFlow(options: ApiStarterSwitchFlowOptio
             });
             // Only a reply that says the plan is now API Starter is a switch.
             if (applied.kind !== 'upgraded' || !API_STARTER_SWITCH_TARGET_PLANS.has(applied.toPlanKey)) {
-              options.reportError('applyApiStarterSwitch', new Error(`unexpected switch result: ${applied.kind}/${applied.toPlanKey}`));
+              options.reportError('applyApiStarterSwitch', new Error(`unexpected switch result: ${applied.kind}/${'toPlanKey' in applied ? applied.toPlanKey : 'none'}`));
               showResult(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
               return;
             }

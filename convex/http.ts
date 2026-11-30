@@ -2541,9 +2541,21 @@ const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
 ]);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */
+function isNotSwitchableResult(result: unknown): result is { kind: "not_switchable"; reason: string } {
+  return typeof result === "object" && result !== null
+    && (result as { kind?: unknown }).kind === "not_switchable"
+    && typeof (result as { reason?: unknown }).reason === "string";
+}
+
 async function planChangeRelayResponse(label: string, run: () => Promise<unknown>): Promise<Response> {
   try {
-    return Response.json(await run(), { status: 200 });
+    const result = await run();
+    // /pro and MCP read "no Pro to switch" as the 409 refusal it was before
+    // the action returned it as a value.
+    if (isNotSwitchableResult(result)) {
+      return Response.json({ error: result.reason }, { status: 409 });
+    }
+    return Response.json(result, { status: 200 });
   } catch (err) {
     const code = extractConvexErrorCode(err);
     if (code && PRO_BUSINESS_UPGRADE_REFUSALS.has(code)) {

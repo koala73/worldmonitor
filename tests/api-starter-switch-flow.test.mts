@@ -107,6 +107,19 @@ describe('runApiStarterSwitchFlow', () => {
     assert.equal(h.dialogs[1]?.title, 'Switched to API Starter');
   });
 
+  // The server answers a preview for an account with no Pro to switch with a
+  // value; a Convex deployed before that change throws the same reason. The
+  // caller continues to the normal checkout either way, and reports nothing.
+  for (const reason of ['NO_UPGRADEABLE_PRO', 'ALREADY_API_PLAN', 'ACCOUNT_DELETION_IN_PROGRESS'] as const) {
+    it(`is not switchable when the server answers ${reason}, and reports nothing`, async () => {
+      const h = harness(async () => ({ kind: 'not_switchable', reason }));
+      assert.equal(await runApiStarterSwitchFlow(h.options), 'not-switchable');
+      assert.deepEqual(h.dialogs, []);
+      assert.deepEqual(h.reported, []);
+      assert.equal(h.calls.length, 1);
+    });
+  }
+
   // Refusals that mean the account holds no Pro the server would switch, plus
   // every failure that says nothing about the account (an older Convex, the
   // network, a bad reply). The caller continues to the normal checkout.

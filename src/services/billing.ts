@@ -630,7 +630,9 @@ export type ProBusinessUpgradeResponse =
       /** The offer runs, but this quote is at list price. */
       offerNotApplied?: boolean;
     }
-  | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string };
+  | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string }
+  /** API Starter previews: no Pro to switch, so API Starter is bought as a new plan. */
+  | { kind: 'not_switchable'; reason: 'NO_UPGRADEABLE_PRO' | 'ALREADY_API_PLAN' | 'ACCOUNT_DELETION_IN_PROGRESS' };
 
 /**
  * Preview (confirm=false) or apply (confirm=true) the in-place Pro → Pro
@@ -679,8 +681,9 @@ export async function requestProAnnualSwitch(
 /**
  * Preview or apply the in-place individual Pro → API Starter switch. Every
  * confirm names the charge the quote showed; the server refuses a higher one
- * with CHARGE_CHANGED, and an account with no Pro to switch with
- * NO_UPGRADEABLE_PRO or ALREADY_API_PLAN.
+ * with CHARGE_CHANGED. A preview for an account with no Pro to switch resolves
+ * { kind: 'not_switchable' }; a Convex deployed before that answer throws
+ * NO_UPGRADEABLE_PRO or ALREADY_API_PLAN instead.
  */
 export async function requestApiStarterSwitch(
   request:
