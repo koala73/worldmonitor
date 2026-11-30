@@ -7687,8 +7687,24 @@ const storedDetectorPoint = (series) => (bin) => airTrafficDetectorDays[series].
 const detectorPoint = storedDetectorPoint('opensky');
 const detectorWingbitsPoint = storedDetectorPoint('wingbits');
 
+// Both loops tick at the same offset into a bin, and the Wingbits request
+// usually finishes after the OpenSky one. Without its point the window has no
+// Wingbits count and coverage falls back to the looser baseline floor, so the
+// detector waits for the same bin's Wingbits tick, bounded by one attempt.
+const WINGBITS_DETECTOR_WAIT_MS = 30_000;
+const wingbitsTicks = new Map();
+
+function waitForWingbitsTick(t) {
+  const tick = wingbitsTicks.get(t);
+  if (!tick) return undefined;
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, WINGBITS_DETECTOR_WAIT_MS / AIR_TRAFFIC_CLOCK_RATE); });
+  return Promise.race([tick, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function runAirTrafficDetector(t) {
   try {
+    await waitForWingbitsTick(t);
     // The bins before t that the widest market window reads.
     const recentBins = Array.from({ length: AIR_TRAFFIC_DETECTOR_MAX_WINDOW - 1 }, (_, i) => t - (i + 1) * 300_000);
     const [stateRes, legacyRes, pointRes, wingbitsRes, ...recentRes] = (await upstashPipeline([
@@ -7856,7 +7872,11 @@ async function attemptWingbitsTrafficPoint(fetchedAt) {
 }
 
 function seedWingbitsTrafficPoint() {
-  return seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  const t = airTrafficBinStart(Date.now());
+  const tick = seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  wingbitsTicks.set(t, tick.catch(() => {}));
+  for (const bin of wingbitsTicks.keys()) if (bin < t) wingbitsTicks.delete(bin);
+  return tick;
 }
 
 function startWingbitsTrafficLoop() {

@@ -206,12 +206,12 @@ function get(port, requestPath) {
 
 // Every bin of the UTC days from..to holds the same ordinary OpenSky point, the
 // detector's four weeks of history.
-function historyHashes(from, to, point) {
+function historyHashes(from, to, point, prefix = 'aviation:traffic:history:v1') {
   const hashes = new Map();
   for (let day = Date.parse(`${from}T00:00:00Z`); day <= Date.parse(`${to}T00:00:00Z`); day += 86_400_000) {
     const bins = new Map();
     for (let t = day; t < day + 86_400_000; t += 300_000) bins.set(String(t), JSON.stringify({ t, status: 'ok', ...point }));
-    hashes.set(`aviation:traffic:history:v1:${new Date(day).toISOString().slice(0, 10)}`, bins);
+    hashes.set(`${prefix}:${new Date(day).toISOString().slice(0, 10)}`, bins);
   }
   return hashes;
 }
@@ -715,4 +715,31 @@ test('lane 33: a market blind for an hour of busy bins drops out of the heartbea
     assert.equal(meta().recordCount, 5);
     assert.deepEqual(meta().blind.map((b) => b.market), ['US']);
   }, { seedHashes, seedStrings: [['aviation:traffic:detector:v2', JSON.stringify({ US: blinded })]] });
+});
+
+test('lane 34: a Wingbits point written after the OpenSky tick still judges coverage against Wingbits', async () => {
+  // Wingbits saw 2 of the US aircraft OpenSky saw 1,500 of, live and in four
+  // weeks of history, so the share holds at 1.00.
+  const seedHashes = new Map([
+    ...historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY),
+    ...historyHashes('2026-10-14', '2026-11-08', { usSeen: 2, euAirborne: 1 }, WINGBITS_PREFIX),
+  ]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingbits-race-'));
+  const file = path.join(dir, 'flights.json');
+  fs.writeFileSync(file, JSON.stringify(WINGBITS_FLIGHTS));
+  try {
+    await lane([GLOBAL_SNAPSHOT], {
+      RELAY_TEST_WINGBITS_TRAFFIC_LOOP: 'true',
+      RELAY_TEST_WINGBITS_TRAFFIC_FILE: file,
+      WINGBITS_API_KEY: 'test-wingbits-key',
+      // 18 simulated seconds: the Wingbits point lands well after the OpenSky one.
+      RELAY_TEST_WINGBITS_TRAFFIC_FIRST_DELAY_MS: '60',
+    }, async ({ relay }) => {
+      const line = () => relay.output().split('\n').find((l) => l.startsWith('[AirTrafficDetector] t=2026-11-13T20:30:00.000Z market=US '));
+      await relay.waitFor(() => line(), 'the 20:30 US verdict');
+      assert.match(line(), /verdict=normal .* coverage=1\.00\(wingbits\)$/, relay.output());
+    }, { seedHashes });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
