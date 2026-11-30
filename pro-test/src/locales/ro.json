@@ -416,7 +416,7 @@
       "trustUsers": "2M+ utilizatori",
       "trustOpenSource": "Sursă deschisă · AGPL-3.0",
       "screenshotAlt": "Tabloul de bord de inteligență live World Monitor — hartă globală cu straturi de conflict, transport și piață",
-      "plateNote": "Capturat din harta în direct — faceți clic pentru a o deschide",
+      "plateNote": "Instantaneu al tabloului de bord — deschideți harta în direct",
       "trustBuild": "Construiți pe ea:",
       "positioningLink": "World Monitor nu este un Palantir open-source",
       "asOf": "Din {{date}}",

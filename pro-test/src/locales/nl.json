@@ -416,7 +416,7 @@
       "trustUsers": "2M+ gebruikers",
       "trustOpenSource": "Open broncode · AGPL-3.0",
       "screenshotAlt": "World Monitor live inlichtingendashboard — wereldkaart met conflicten, scheepvaart- en marktlagen",
-      "plateNote": "Vastgelegd van de live kaart — klik om deze te openen",
+      "plateNote": "Momentopname van het dashboard — open de live kaart",
       "trustBuild": "Bouw erop:",
       "positioningLink": "World Monitor is geen open-source Palantir",
       "asOf": "Per {{date}}",

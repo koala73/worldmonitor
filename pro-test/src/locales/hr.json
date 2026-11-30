@@ -416,7 +416,7 @@
       "trustUsers": "2M+ korisnika",
       "trustOpenSource": "Otvoreni kod · AGPL-3.0",
       "screenshotAlt": "World Monitor živa obavještajna nadzorna ploča — globalna karta sa slojevima sukoba, transporta i tržišta",
-      "plateNote": "Snimljeno sa živih karti — klikni da je otvoriš",
+      "plateNote": "Snimka nadzorne ploče — otvori kartu uživo",
       "trustBuild": "Izgradi na njoj:",
       "positioningLink": "World Monitor nije otvoreni kod Palantira",
       "asOf": "Stanje od {{date}}",
