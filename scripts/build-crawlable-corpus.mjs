@@ -15,7 +15,11 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import sharp from 'sharp';
+
+import { MAX_REFERENCE_MONTH_AGE_DAYS } from './active-wars.mjs';
 import { UMAMI_SCRIPT_TAG, writeResearchSection } from './build-research-reports.mjs';
+import { CRISIS_MAP_HEIGHT, CRISIS_MAP_WIDTH, crisisMapDashboardPath, crisisMapLegend, crisisMapSvg } from './crisis-map.mjs';
 import {
   COUNTRY_CENTROIDS_PATH,
   TENSION_PAIRS_PATH,
@@ -1742,6 +1746,24 @@ export function crisisPageTitle(question, lastReviewed) {
   return [...branded].length <= CRISIS_TITLE_MAX ? branded : tracker;
 }
 
+// A pilot page with a map says so in its title and heading (#11513).
+function normalizeCrisisMapView(map, where, question, lastReviewed) {
+  const place = editorialText(map.place, `${where} map place`);
+  const bbox = Array.isArray(map.bbox) ? map.bbox.map(Number) : [];
+  const [west, south, east, north] = bbox;
+  if (bbox.length !== 4 || !bbox.every(Number.isFinite) || west >= east || south >= north
+    || west < -180 || east > 180 || south < -85 || north > 85) {
+    throw new Error(`${where} map needs a [west, south, east, north] bbox`);
+  }
+  const zoom = Number(map.zoom);
+  if (!Number.isFinite(zoom) || zoom < 1 || zoom > 10) throw new Error(`${where} map zoom must be 1-10`);
+  const tracker = `${place} war map and tracker ${lastReviewed.slice(0, 4)}`;
+  const branded = `${tracker} | World Monitor`;
+  const pageTitle = [...branded].length <= CRISIS_TITLE_MAX ? branded : tracker;
+  if ([...pageTitle].length > CRISIS_TITLE_MAX) throw new Error(`${where} map title "${pageTitle}" exceeds ${CRISIS_TITLE_MAX} characters`);
+  return { place, bbox, zoom, pageTitle, heading: `${place} war map: ${question.charAt(0).toLowerCase()}${question.slice(1)}` };
+}
+
 // Sourced, dated editorial copy for each crisis tracker (#8605). Build-only, so
 // it lives in scripts/data rather than the shared registry the seeders read.
 // Every factual item carries the URL it was checked against; a missing,
@@ -1806,7 +1828,8 @@ export function normalizeCrisisEditorial(entries, crises) {
       };
     });
     if (whatToWatch.length < 3 || whatToWatch.length > 5) throw new Error(`${where} needs 3-5 watch items`);
-    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch });
+    const map = entry.map ? normalizeCrisisMapView(entry.map, where, question, lastReviewed) : null;
+    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch, map });
   }
   const missing = crises.filter((crisis) => !bySlug.has(crisis.slug)).map((crisis) => crisis.slug);
   if (missing.length) throw new Error(`Crisis editorial missing for ${missing.join(', ')}`);
@@ -5768,6 +5791,7 @@ function renderCrisisPage({
   livePulse = null,
   livePulseSnapshotPath = null,
   publishedTotals,
+  map = null,
 }) {
   const path = `/crises/${crisis.slug}/`;
   const dashboardUrl = absoluteUrl(baseUrl, crisis.dashboardPath);
@@ -5828,8 +5852,8 @@ function renderCrisisPage({
     : '';
   const faqs = crisisFaqs({ crisis, pulse: hasPulse ? pulse : null, publishedTotals, publishedDate });
   const body = `      <p class="eyebrow">${escapeHtml(crisis.title)}</p>
-      <h1>${escapeHtml(crisis.editorial.question)}</h1>
-      <p class="lede">${escapeHtml(crisis.description)}</p>
+      <h1>${escapeHtml(map ? crisis.editorial.map.heading : crisis.editorial.question)}</h1>
+${map ? `${renderCrisisMapFigure(crisis, map, baseUrl)}\n` : ''}      <p class="lede">${escapeHtml(crisis.description)}</p>
       <p>${escapeHtml(crisis.overview)}</p>
 ${renderChokepointStatusLinks(relatedChokepoints)}
       <section class="live-tool" data-live-crisis data-state="${escapeHtml(liveState)}"${hasPulse ? ' data-published-pulse' : ''}>
@@ -5917,7 +5941,7 @@ ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.qu
   return pageDocument({
     baseUrl,
     path,
-    title: crisis.editorial.pageTitle,
+    title: map ? crisis.editorial.map.pageTitle : crisis.editorial.pageTitle,
     description: crisis.description,
     lastmod,
     jsonLd: [
@@ -5957,6 +5981,7 @@ ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.qu
     ]),
     body,
     scriptSrcs: ['/tools/live-tools.js'],
+    ...(map ? { extraStyles: CRISIS_MAP_STYLES } : {}),
   });
 }
 
@@ -6478,6 +6503,7 @@ export async function buildCorpus({
   searchLinksRootDir = rootDir,
 } = {}) {
   const data = await loadCorpusData({ rootDir, livePulseSnapshotPath, now });
+  const crisisMapImages = await renderCrisisMapImages(data, rootDir);
   const blogPostPaths = blogPostPathsIn(rootDir);
   const changelogPages = chunk(data.changelog, CHANGELOG_PAGE_SIZE);
   const manifest = buildManifest({
@@ -6490,7 +6516,7 @@ export async function buildCorpus({
     resolves: createTargetResolver({ rootDir, manifest, blogPostPaths }),
   });
   try {
-    writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages });
+    writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages, crisisMapImages });
   } finally {
     searchLinksByPath = new Map();
   }
@@ -6498,7 +6524,54 @@ export async function buildCorpus({
   return manifest;
 }
 
-function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages }) {
+const DAY_MS_CRISIS_MAP = 24 * 60 * 60 * 1000;
+
+// Drawn before the synchronous page writes because sharp encodes asynchronously.
+// A crisis gets a map only with a published snapshot reading whose newest
+// event is no older than the war count accepts.
+async function renderCrisisMapImages(data, rootDir) {
+  const images = new Map();
+  const capturedAt = data.livePulse?.capturedAt;
+  let topology = null;
+  for (const crisis of data.crises) {
+    const view = crisis.editorial.map;
+    const reading = view ? data.livePulse?.crisisMaps?.[crisis.slug] : null;
+    if (!view || !capturedAt || !Array.isArray(reading?.events) || reading.events.length === 0) continue;
+    const ageDays = (Date.parse(capturedAt) - Date.parse(reading.windowEnd)) / DAY_MS_CRISIS_MAP;
+    if (!Number.isFinite(ageDays) || ageDays > MAX_REFERENCE_MONTH_AGE_DAYS) continue;
+    topology ??= JSON.parse(readFileSync(join(rootDir, 'public', 'data', 'countries-50m.json'), 'utf8'));
+    const svg = crisisMapSvg({ bbox: view.bbox, coverageCodes: crisis.coverage.map((country) => country.code), reading, topology });
+    images.set(crisis.slug, {
+      path: `/crises/${crisis.slug}/map-${reading.windowEnd}.webp`,
+      width: CRISIS_MAP_WIDTH,
+      height: CRISIS_MAP_HEIGHT,
+      bytes: await sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer(),
+      reading,
+      capturedAt,
+      dashboardPath: crisisMapDashboardPath(view),
+    });
+  }
+  return images;
+}
+
+function renderCrisisMapFigure(crisis, map, baseUrl) {
+  const { reading } = map;
+  const { place } = crisis.editorial.map;
+  const count = new Intl.NumberFormat('en-US').format(reading.eventCount);
+  const drawn = reading.events.length < reading.eventCount ? ` The ${reading.events.length} deadliest are drawn.` : '';
+  const legend = crisisMapLegend(reading)
+    .map((kind) => `<span data-kind="${escapeHtml(kind.key)}"><i></i>${escapeHtml(kind.label)}</span>`)
+    .join(' ');
+  const alt = `${place} war map: ${count} violent events recorded by UCDP from ${prettyDate(reading.windowStart)} to ${prettyDate(reading.windowEnd)}`;
+  return `      <figure class="crisis-map" data-crisis-map>
+        <a href="${escapeHtml(absoluteUrl(baseUrl, map.dashboardPath))}"><img src="${escapeHtml(map.path)}" width="${map.width}" height="${map.height}" alt="${escapeHtml(alt)}" fetchpriority="high" decoding="async"></a>
+        <figcaption><p class="crisis-map-legend">${legend}</p><p>${escapeHtml(count)} violent events recorded from <time datetime="${escapeHtml(reading.windowStart)}">${escapeHtml(prettyDate(reading.windowStart))}</time> to <time datetime="${escapeHtml(reading.windowEnd)}">${escapeHtml(prettyDate(reading.windowEnd))}</time>, the newest 30 days in the <a href="https://ucdp.uu.se/downloads/">UCDP candidate events</a> release.${escapeHtml(drawn)} Dot size shows reported deaths. Map drawn from the World Monitor snapshot of <time datetime="${escapeHtml(map.capturedAt)}">${escapeHtml(prettyDate(map.capturedAt))}</time>.</p><p><a href="${escapeHtml(absoluteUrl(baseUrl, map.dashboardPath))}">Open this area on the live map →</a></p></figcaption>
+      </figure>`;
+}
+
+const CRISIS_MAP_STYLES = `.crisis-map{margin:0 0 1.5rem}.crisis-map img{display:block;width:100%;height:auto;border-radius:8px}.crisis-map figcaption{font-size:.9rem}.crisis-map-legend span{margin-right:1rem;white-space:nowrap}.crisis-map-legend i{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.35em}.crisis-map-legend [data-kind="state"] i{background:#ef4444}.crisis-map-legend [data-kind="non-state"] i{background:#f59e0b}.crisis-map-legend [data-kind="one-sided"] i{background:#c084fc}`;
+
+function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages, crisisMapImages = new Map() }) {
   const countrySlugByCode = new Map(data.countries.map((country) => [country.code, country.slug]));
   const chokepointPageLinks = buildChokepointPageLinks({ ...data, blogPostPaths });
   const relatedReading = loadRelatedReading({ rootDir, blogPostPaths });
@@ -6898,6 +6971,8 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
     const pagePath = `/crises/${crisis.slug}/`;
     const crisisPulse = data.livePulse.crises?.[crisis.slug] || null;
     const crisisPulseTotals = crisisPulse ? pulseTotals(crisisPulse) : null;
+    const crisisMap = crisisMapImages.get(crisis.slug) || null;
+    if (crisisMap) writeGeneratedFile(outDir, crisisMap.path.slice(1), crisisMap.bytes);
     writeGeneratedFile(
       outDir,
       routeFile(pagePath),
@@ -6914,6 +6989,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
         livePulse: data.livePulse,
         livePulseSnapshotPath: data.sources.livePulseSnapshot,
         publishedTotals: crisisPulseTotals,
+        map: crisisMap,
       }),
     );
     writeGeneratedFile(
