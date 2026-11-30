@@ -605,6 +605,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/investigations/v1/get-investigation': 'fast',
   '/api/investigations/v1/list-zero-day-sensors': 'fast',
   '/api/investigations/v1/get-sensor-health': 'fast',
+  '/api/investigations/v1/get-investigation-user-state': 'no-store',
 };
 
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
@@ -630,6 +631,10 @@ import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
  */
 export const ACCOUNT_PRIVATE_RPC_PATHS = new Set<string>([
   '/api/news/v1/list-sent-alerts',
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);
 const ACCOUNT_PRIVATE_SESSION_ERROR = 'Sign in to read account data; an API key cannot select the account';
 
@@ -2387,9 +2392,14 @@ export function createDomainGateway(
       return response;
     }
     const isServerSubRequest = subRequestAdmission === 'admitted';
-    // Google searches need their tighter upstream budget even after MCP admission.
-    if (!isServerSubRequest && internalMcpVerified && (pathname === '/api/aviation/v1/search-google-flights'
-      || pathname === '/api/aviation/v1/search-google-dates')) {
+    // Google searches and Living Investigations write RPCs keep their tighter
+    // per-endpoint budget even after verified MCP admission.
+    const enforceMcpEndpointLimit = pathname === '/api/aviation/v1/search-google-flights'
+      || pathname === '/api/aviation/v1/search-google-dates'
+      || pathname === '/api/investigations/v1/subscribe-investigation-tripwire'
+      || pathname === '/api/investigations/v1/pin-investigation'
+      || pathname === '/api/investigations/v1/vote-investigation';
+    if (!isServerSubRequest && internalMcpVerified && enforceMcpEndpointLimit) {
       const endpointRlResponse = await checkEndpointRateLimit(request, pathname, corsHeaders, {
         principalUserId: request.headers.get(TRUSTED_USER_ID_HEADER)!,
         principalScope: 'session',

@@ -478,6 +478,60 @@ describe('bounded panel reads with an enabled minute limiter', () => {
       });
     }
   }
+  for (const kind of ['pro', 'user_key']) {
+    for (const withPanel of [false, true]) {
+      it(`limits write-scope denials for ${kind} calls ${withPanel ? 'with' : 'without'} panel_request under the user burst`, async () => {
+        const { deps, pipe } = makeProDeps({
+          resolveBearerToContext: async () => ({
+            kind,
+            userId: PRO_USER_ID,
+            scope: 'mcp',
+            ...(kind === 'pro' ? { mcpTokenId: 'k57mcptokenid' } : {}),
+          }),
+          pipelineOpts: { initialCount: 2 },
+        });
+        const args = {
+          investigation_id: 'inv-suez-ais-2026',
+          pinned: true,
+          ...(withPanel ? { panel_request: 'forged' } : {}),
+        };
+        counts.set(userBucket, 59);
+        const deniedScope = await invoke(deps, 'pin_investigation', args);
+        assert.equal(deniedScope.response.status, 403);
+        assert.equal(deniedScope.body.error?.data?.code, 'INSUFFICIENT_SCOPE');
+        const limited = await invoke(deps, 'pin_investigation', args);
+        assert.equal(limited.body.error?.code, -32029);
+        assert.equal(limited.response.headers.get('X-RateLimit-Limit'), '60');
+        assert.equal(counts.get(userBucket), 61);
+        assert.equal(calls.length, 2);
+        assert.ok(calls.every(call => call.key === userBucket && call.tokens === 60));
+        assert.equal(pipe.count, 2);
+        assert.deepEqual(pipe.ops, []);
+        assert.equal(fetched.length, 0);
+      });
+    }
+  }
+  it('meters write-scoped calls carrying panel_request once even when validation fails downstream', async () => {
+    const { deps, pipe } = makeProDeps({
+      resolveBearerToContext: async () => ({
+        kind: 'pro',
+        userId: PRO_USER_ID,
+        mcpTokenId: 'k57mcptokenid',
+        scope: 'mcp_pro mcp:write',
+      }),
+      pipelineOpts: { initialCount: 2 },
+    });
+    const result = await invoke(deps, 'pin_investigation', {
+      investigation_id: 'inv-suez-ais-2026',
+      pinned: true,
+      panel_request: 'forged',
+    });
+    assert.equal(result.body.error?.code, -32602);
+    assert.equal(counts.get(userBucket), 1);
+    assert.equal(calls.length, 1);
+    assert.equal(pipe.count, 2);
+    assert.equal(fetched.length, 0);
+  });
   it('retains revocation checks before replaying paid data', async () => {
     let revoked = false;
     const { deps } = makeProDeps({ getEntitlements: async () => ({ planKey: 'pro', features: { tier: 1, mcpAccess: !revoked }, validUntil: Date.now() + 86400000 }) });

@@ -5,6 +5,7 @@ package worldmonitor.investigations.v1;
 import "buf/validate/validate.proto";
 import "sebuf/http/annotations.proto";
 import "worldmonitor/investigations/v1/list_investigations.proto";
+import "worldmonitor/investigations/v1/investigation_actions.proto";
 
 // InvestigationTripwireSummary exposes the falsifiable deadline and status
 // bound to an investigation.
@@ -54,4 +55,5 @@ message GetInvestigationResponse {
   ZeroDaySensorSummary sensor = 3;
   bool data_available = 4;
   bool unavailable = 5;
+  InvestigationVoteTallies vote_tallies = 6;
 }

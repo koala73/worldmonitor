@@ -268,6 +268,45 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     intro:
       'Check US import exposure for HS ${hs_code} from ${partner}. Step 1 is the duty in force today; it includes Section 301 and 232 duties only when additionalDutiesLoaded is true, so say so when it is false. Lead with the step 1 estimated rate and whether it is complete, then list each additional duty with its status. When estimateComplete is false the estimated rate is a floor: it adds only APPLIES duties, and a specific (non-ad-valorem) duty, a CONDITIONAL duty or an unresolved preference program leaves the total open. Even a complete estimate leaves out the excludedDutyTypes (IEEPA, anti-dumping, countervailing), so never call it the all-in duty. Steps 2 and 3 are schedule history through about 2023 that excludes unilateral duties: use them for context and trend, never as the current rate, and quote the data year with any schedule rate. A step 2 rate with tariffLines 0, or a null rate, is absent, and one with nonAdValoremLines above 0 leaves out specific duties, so never read either as 0%. Step 3 is the average over all goods from ${partner}, not a rate for this product. If any step returns upstreamUnavailable true or an unavailableReason ending in UPSTREAM_UNAVAILABLE, report a temporary outage to retry later, never a zero rate. If any step returns an unavailableReason ending in NOT_COVERED, say the data does not cover it; step 3 can still answer when step 2 is not covered.',
   },
+  {
+    name: 'investigate-anomaly',
+    description:
+      'Triage a living blind-spot investigation: inspect active anomalies, examine the two-sided thesis vs. null hypothesis, verify primary-source citations, and review tripwire/sensor health.',
+    arguments: [
+      {
+        name: 'investigation_id',
+        description: 'Public investigation identifier to inspect (e.g. "inv-suez-ais-2026").',
+        required: true,
+      },
+      {
+        name: 'country_code',
+        description: 'Optional ISO 3166-1 alpha-2 country code to list related investigations alongside the target.',
+        required: false,
+      },
+    ],
+    steps: [
+      {
+        tool: 'get_investigation',
+        args: { investigation_id: '${investigation_id}' },
+        jmespath: '{investigation: investigation, tripwire: tripwire, sensor: sensor, voteTallies: voteTallies, dataAvailable: dataAvailable}',
+        purpose: 'Retrieve the full two-sided thesis, adversarial null hypothesis, verified evidence items, tripwire deadline, sensor health, and vote tallies for ${investigation_id}.',
+      },
+      {
+        tool: 'list_investigations',
+        args: { country_code: '${country_code}', limit: 10 },
+        jmespath: '{investigations: investigations[*].{id: investigationId, title: title, status: status, domain: domain, forecastProbability: forecastProbability, tripwireDeadline: tripwireDeadline}, dataAvailable: dataAvailable}',
+        purpose: 'List active and recent living investigations for regional context.',
+      },
+    ],
+    intro:
+      'Investigate anomaly ${investigation_id}${country_suffix}. Review the thesis alongside the adversarial null hypothesis, check Gate 1 citation verdicts and zero-day sensor health, and report the falsifiable tripwire condition and forecast vs. base rate.',
+    intro_substitutions: {
+      country_suffix: {
+        when_present: ' with regional context for ${country_code}',
+        when_absent: '',
+      },
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------

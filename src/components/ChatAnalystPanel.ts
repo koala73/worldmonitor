@@ -612,6 +612,34 @@ export class ChatAnalystPanel extends Panel {
       void this.renderDashboardControlAction(bubble, parsedAction);
       return;
     }
+    if (parsedAction.type === 'pin_investigation') {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chat-action-chip';
+      chip.dataset.actionType = 'pin_investigation';
+      chip.dataset.investigationId = parsedAction.investigationId;
+      chip.textContent = `${parsedAction.label ?? `Pin ${parsedAction.investigationId}`} →`;
+      chip.addEventListener('click', () => {
+        chip.disabled = true;
+        window.dispatchEvent(new CustomEvent('wm:pin-investigation-request', {
+          detail: {
+            investigationId: parsedAction.investigationId,
+            onSuccess: () => {
+              chip.textContent = `Pinned: ${parsedAction.investigationId}`;
+            },
+            onError: () => {
+              chip.disabled = false;
+              chip.textContent = `Pin failed — retry ${parsedAction.investigationId}`;
+            },
+          },
+        }));
+      });
+      const body = bubble.querySelector('.chat-msg-body');
+      if (body) bubble.insertBefore(chip, body);
+      else bubble.appendChild(chip);
+      return;
+    }
+
     if (parsedAction.type !== 'suggest-widget') return;
 
     const chip = document.createElement('button');

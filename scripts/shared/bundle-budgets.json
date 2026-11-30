@@ -7,15 +7,15 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 464759
+    "raw": 473632
   },
   "chunks": {
     "analytics": {
-      "raw": 57333,
+      "raw": 57477,
       "files": 1
     },
     "auth-state": {
-      "raw": 542,
+      "raw": 615,
       "files": 1
     },
     "clerk": {
@@ -31,7 +31,7 @@
       "files": 1
     },
     "dom-utils": {
-      "raw": 3039,
+      "raw": 3046,
       "files": 1
     },
     "entitlements": {
@@ -55,7 +55,7 @@
       "files": 1
     },
     "main": {
-      "raw": 144791,
+      "raw": 151407,
       "files": 1
     },
     "map-layer-definitions": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "panels": {
-      "raw": 38470,
+      "raw": 39338,
       "files": 1
     },
     "runtime-config": {
@@ -79,7 +79,7 @@
       "files": 1
     },
     "tab-store": {
-      "raw": 14894,
+      "raw": 15703,
       "files": 1
     },
     "tauri-bridge": {
@@ -87,7 +87,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 73234,
+      "raw": 73590,
       "files": 1
     },
     "theme-manager": {
@@ -101,11 +101,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1937611
+      "raw": 1960230
     },
     "chunks": {
       "App": {
-        "raw": 1093807,
+        "raw": 1115249,
         "files": 1
       },
       "ai-flow-settings": {
@@ -125,11 +125,11 @@
         "files": 1
       },
       "cached-risk-scores": {
-        "raw": 20148,
+        "raw": 20183,
         "files": 1
       },
       "checkout": {
-        "raw": 17701,
+        "raw": 17718,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -161,7 +161,7 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1565,
+        "raw": 1582,
         "files": 1
       },
       "feeds": {
@@ -181,7 +181,7 @@
         "files": 1
       },
       "markets": {
-        "raw": 9623,
+        "raw": 10035,
         "files": 1
       },
       "news-credibility": {
@@ -193,7 +193,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6314,
+        "raw": 6587,
         "files": 1
       },
       "panel-storage": {
@@ -225,7 +225,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8243,
+        "raw": 8655,
         "files": 1
       },
       "source-provenance": {
@@ -245,7 +245,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28269,
+        "raw": 28280,
         "files": 1
       }
     }

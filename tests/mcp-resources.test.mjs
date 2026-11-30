@@ -1390,6 +1390,7 @@ describe('api/mcp.ts — resources capability + stability + auth-symmetry', () =
       'worldmonitor://countries/{iso2}/risk',
       'worldmonitor://chokepoints/{slug}/status',
       'worldmonitor://markets/{symbol}/quote',
+      'worldmonitor://investigations/{id}',
     ];
     const actualTemplates = body.result.resourceTemplates.map((r) => r.uriTemplate);
     assert.deepEqual(actualTemplates, expectedTemplates,

@@ -88,8 +88,8 @@ WorldMonitor registers the full dashboard inventory, then applies one cancellati
 | Class | Tools | Behavior when the host omits the target-side `AbortSignal` |
 |---|---|---|
 | `read-only` | `get_dashboard_context`, `get_access_context`, `list_map_layers`, `list_dashboard_panels`, `search_dashboard`, `list_dashboard_tabs`, `get_panel_layout`, `list_mission_presets`, `list_followed_countries` | Runs normally. |
-| `view-state` | `openSearch`, `open_settings`, `open_alerts`, `open_sign_in`, `open_dashboard_panel`, `set_map_view`, `set_time_range`, `focus_country`, `set_panel_fullscreen`, `open_mission_picker` | Runs normally, but caller cancellation cannot stop a visible change that is already in progress. |
-| `cancellation-required` | `openCountryBrief`, `switch_monitor`, `set_panel_enabled`, `set_panel_collapsed`, `move_panel`, `set_map_layers`, `set_map_mode`, `select_dashboard_tab`, `create_dashboard_tab`, `rename_dashboard_tab`, `delete_dashboard_tab`, `apply_mission_preset`, `set_country_followed` | Returns `target_cancellation_unsupported` before starting the action. |
+| `view-state` | `openSearch`, `open_settings`, `open_alerts`, `open_sign_in`, `open_dashboard_panel`, `set_map_view`, `set_time_range`, `focus_country`, `set_panel_fullscreen`, `open_mission_picker`, `open_investigation` | Runs normally, but caller cancellation cannot stop a visible change that is already in progress. |
+| `cancellation-required` | `openCountryBrief`, `switch_monitor`, `set_panel_enabled`, `set_panel_collapsed`, `move_panel`, `set_map_layers`, `set_map_mode`, `select_dashboard_tab`, `create_dashboard_tab`, `rename_dashboard_tab`, `delete_dashboard_tab`, `apply_mission_preset`, `set_country_followed`, `pin_investigation_panel`, `set_investigation_tripwire`, `vote_investigation` | Returns `target_cancellation_unsupported` before starting the action. |
 | `result-dependent` | `open_search_result` | Runs a view-state result. Rejects a persistent, quota-consuming, or external-navigation result. |
 
 <Warning>
@@ -122,7 +122,7 @@ The static `https://www.worldmonitor.app/` welcome page registers five imperativ
 
 ### Dashboard imperative tools
 
-Every dashboard variant registers the same thirty-three imperative tools. Registration is stable across sign-in and entitlement changes. Each invocation rechecks live state and the [host's cancellation support](#host-support-and-cancellation).
+Every dashboard variant registers the same thirty-seven imperative tools. Registration is stable across sign-in and entitlement changes. Each invocation rechecks live state and the [host's cancellation support](#host-support-and-cancellation).
 
 | Tool | Input schema | Visible result |
 |---|---|---|
@@ -159,6 +159,10 @@ Every dashboard variant registers the same thirty-three imperative tools. Regist
 | `set_country_followed` | Required string `iso2`, pattern `^[A-Z]{2}$`; required boolean `followed`; no additional properties. | Follows or unfollows one country through the same service as the dashboard. The service enforces supported countries, access loading, free-tier limits, sign-in handoff, and persistence. Repeating the requested state is an idempotent success. Requires target-side cancellation. |
 | `get_access_context` | Empty object; no additional properties. | Read-only snapshot of whether this tab is signed out, still loading account state, or signed in, plus product tier, capability flags, panel and dashboard-tab limits, and whether the host can cancel tools. Contains no names, emails, account IDs, tokens, or session details. |
 | `open_sign_in` | Empty object; no additional properties. | Opens the existing Clerk sign-in dialog. Does not accept credentials, one-time codes, or provider choices. Returns a stable reason when Clerk is unavailable or the dialog is already open. |
+| `open_investigation` | Required string `investigation_id`, pattern `^[a-z0-9][a-z0-9_-]{2,127}$`; no additional properties. | Opens a public living investigation in the transient scoped Investigation War Room panel without mutating saved workspace tabs or map layers. |
+| `pin_investigation_panel` | Required string `investigation_id`, required boolean `pinned`, required boolean `confirmed`; no additional properties. | Pins or unpins a living investigation in the signed-in Pro workspace after explicit confirmation. Requires target-side cancellation. |
+| `set_investigation_tripwire` | Required string `investigation_id`, required boolean `subscribed`, required boolean `confirmed`; no additional properties. | Subscribes or unsubscribes the signed-in Pro account from tripwire alerts for an investigation after explicit confirmation. Requires target-side cancellation. |
+| `vote_investigation` | Required string `investigation_id`, required string `verdict` (`signal` or `slop`), required boolean `confirmed`, optional string `reason_code`; no additional properties. | Submits or updates a Signal vs. Slop vote on a living investigation after explicit confirmation. Requires target-side cancellation. |
 
 `search_dashboard` returns concise descriptors rather than raw hidden dashboard state. Its opaque result keys are one-use, expire after two minutes, are bounded to the most recent 64 entries, and are invalidated when relevant runtime, authentication, entitlement, variant, or widget access changes. A stale or invalid key is denied instead of being treated as a URL or command. `executable` is true only when the live dashboard can run the result *and* the host signal on that `search_dashboard` call can satisfy the bound effect's cancellation requirement. `open_search_result` re-checks the host signal on the open call, so a later open without a target-side `AbortSignal` is still denied for persistent, quota-consuming, and external-navigation results. The effect class is bound to the opaque token at issuance; callers cannot supply or downgrade it.
 

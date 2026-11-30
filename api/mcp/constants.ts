@@ -107,8 +107,9 @@ export const SERVER_NAME = 'worldmonitor';
 // get_country_imagery_evidence (Orbital Watch, #10615); 1.56.0 → 1.57.0 to
 // unlist them while Orbital Watch is dark (#10721); 1.57.0 → 1.58.0 to list the
 // orbital tools again at launch (#10768); 1.58.0 → 1.59.0 for the
-// get_point_satellite_passes tiers/limit filter that keeps it under budget (#10849).
-export const SERVER_VERSION = '1.59.0';
+// get_point_satellite_passes tiers/limit filter that keeps it under budget (#10849);
+// 1.59.0 → 1.60.0 for Living Investigations read/write tools (#11556).
+export const SERVER_VERSION = '1.60.0';
 
 // MCP `Implementation` (initialize serverInfo, and the modern-era
 // _meta["io.modelcontextprotocol/serverInfo"]). `title`, `description`,
@@ -253,7 +254,7 @@ export const AGENT_GUIDE = [
   '',
   ACCESS_GUIDE_PARAGRAPH,
   '',
-  'Issue prompts/list to discover pre-built workflow templates (country-view, country-briefing, energy-shock-watch, market-open-prep, conflict-pulse, route-risk-check, freshness-audit, trade-exposure-check). Each prompt pre-bakes a JMESPath projection per step so the first execution lands on the right shape. prompts/list + prompts/get are quota-exempt (per-minute limit only).',
+  'Issue prompts/list to discover pre-built workflow templates (country-view, country-briefing, energy-shock-watch, market-open-prep, conflict-pulse, route-risk-check, freshness-audit, trade-exposure-check, investigate-anomaly). Each prompt pre-bakes a JMESPath projection per step so the first execution lands on the right shape. prompts/list + prompts/get are quota-exempt (per-minute limit only).',
   '',
   `Issue resources/list for concrete read-only resources (seed-meta freshness and this guide — anonymous + quota-free) and resources/templates/list for parameterised URI templates (country risk, chokepoint status, market quote). Substitute the template placeholder, then resources/read the concrete URI; a template read is metered IDENTICALLY to the equivalent tools/call — same \`_meta["worldmonitor/access"]\` rules, spending the free-account allowance or the Pro daily quota according to the caller. There is no unmetered path around the cap via those resources.`,
   '',

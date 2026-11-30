@@ -998,6 +998,29 @@ describe('mintGrantHandler live-session gate', () => {
     assert.equal(nonceReads, 0);
   });
 
+  it('mcp-grant-context surfaces requests_write_scope and mcp-grant-mint binds approvedWriteScope only on explicit opt-in', async () => {
+    const redis = new Map();
+    redis.set('oauth:nonce:nonce_write', { ...BASE_NONCE_DATA, requested_scope: 'mcp mcp:write' });
+    redis.set('oauth:client:client_abc', BASE_CLIENT_DATA);
+
+    const { deps: ctxDeps } = makeContextDeps({ redisGet: async (k) => redis.get(k) ?? null });
+    const ctxRes = await grantContextHandler(makeGetReq('nonce_write'), ctxDeps);
+    assert.equal(ctxRes.status, 200);
+    const ctxJson = await ctxRes.json();
+    assert.equal(ctxJson.requests_write_scope, true);
+
+    const { deps: mintDeps, setNxExCalls } = makeMintDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+    });
+    const mintRes = await mintGrantHandler(
+      makePostReq({ nonce: 'nonce_write', approve_write_scope: true }),
+      mintDeps,
+    );
+    assert.equal(mintRes.status, 200);
+    assert.equal(setNxExCalls.length, 1);
+    assert.equal(setNxExCalls[0].value.approvedWriteScope, true);
+  });
+
   it('refuses a session Clerk reports inactive before reading the nonce', async () => {
     const checks = [];
     let nonceReads = 0;

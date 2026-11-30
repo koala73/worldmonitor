@@ -25,6 +25,7 @@ const LAYER_OWNERSHIP = 'worldmonitor-free-tier-layer-ownership';
 const FONT_SCALE = 'wm-font-scale';
 const LIVE_MEDIA_IDLE_STOP = 'wm-live-media-idle-stop';
 const LIVE_NEWS_AUTOPLAY = 'wm-live-news-autoplay';
+const PINNED_INVESTIGATIONS = 'wm-pinned-investigations';
 
 describe('cloud blob absent-key tolerance', () => {
   it('keeps both ownership sidecars when the row predates them', () => {
@@ -100,7 +101,7 @@ describe('cloud blob absent-key tolerance', () => {
     // representation, so preserving omission cannot resurrect cleared state.
     assert.deepEqual(
       [...ABSENCE_TOLERANT_SYNC_KEYS].sort(),
-      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, SOURCE_OWNERSHIP].sort(),
+      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
     );
     for (const key of ABSENCE_TOLERANT_SYNC_KEYS) {
       assert.ok(
@@ -124,7 +125,7 @@ describe('cloud blob absent-key tolerance', () => {
     );
     assert.deepEqual(
       notDeletable.sort(),
-      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, SOURCE_OWNERSHIP].sort(),
+      [FONT_SCALE, LAYER_OWNERSHIP, LIVE_MEDIA_IDLE_STOP, LIVE_NEWS_AUTOPLAY, PINNED_INVESTIGATIONS, SOURCE_OWNERSHIP].sort(),
     );
   });
 });

@@ -978,6 +978,10 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // per-user 5/min fail-closed budget as the customer portal, enforced
   // in-handler after JWT validation. A Redis outage must not lift it.
   '/api/create-checkout': { limit: 5, window: '60 s' },
+  // Living Investigations account-private writes (Convex tenant relay mutations).
+  '/api/investigations/v1/pin-investigation': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/subscribe-investigation-tripwire': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/vote-investigation': { limit: 30, window: '60 s' },
 };
 
 // Second, per-client-IP checkout budget on top of the per-user one above. Dodo
@@ -1171,6 +1175,15 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   },
   '/api/create-checkout': {
     reason: 'Checkout session creation relays to the paid Dodo provider. A Redis outage must not lift the per-user cap.',
+  },
+  '/api/investigations/v1/pin-investigation': {
+    reason: 'Account-private mutation writing pinnedInvestigationIds to Convex userPreferences; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/subscribe-investigation-tripwire': {
+    reason: 'Account-private mutation writing investigationSubscriptions to Convex; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/vote-investigation': {
+    reason: 'Account-private mutation writing investigationVotes to Convex and refreshing vote tally cache; fail closed so a Redis outage cannot lift the per-caller write cap.',
   },
 };
 

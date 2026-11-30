@@ -319,7 +319,7 @@ async function storeNewTokens(
   successor?: RefreshSuccessorWrite,
 ): Promise<boolean> {
   const results = await pipeline([
-    ['SET', `oauth:token:${accessUuid}`, JSON.stringify(kind === 'user_key' ? { kind, api_key_hash: apiKeyHash } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
+    ['SET', `oauth:token:${accessUuid}`, JSON.stringify(kind === 'user_key' ? { kind, api_key_hash: apiKeyHash, scope } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
     ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
     [
       'SET',
@@ -384,7 +384,7 @@ async function storeProTokens(
     [
       'SET',
       `oauth:token:${accessUuid}`,
-      JSON.stringify({ kind: 'pro', userId, mcpTokenId }),
+      JSON.stringify({ kind: 'pro', userId, mcpTokenId, scope }),
       'EX',
       TOKEN_TTL_SECONDS,
     ],

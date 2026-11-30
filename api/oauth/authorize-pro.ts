@@ -268,6 +268,8 @@ export interface NonceData {
   state?: string;
   /** RFC 9207 issuer captured by GET /oauth/authorize; absent on older nonces. */
   iss?: string;
+  /** Requested scope captured by GET /oauth/authorize (e.g. 'mcp' or 'mcp mcp:write'). */
+  requested_scope?: string;
   created_at?: number;
 }
 
@@ -281,6 +283,7 @@ export interface ClientData {
 export interface GrantRedisData {
   userId: string;
   exp: number;
+  approvedWriteScope?: boolean;
 }
 
 export interface AuthorizeProDeps {
@@ -430,8 +433,12 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
     );
   }
   // Strict tuple equality with the signed payload. Even a valid HMAC can't
-  // forge a record that doesn't exist in Redis under the matching userId+exp.
-  if (grantRedis.userId !== grantPayload.userId || grantRedis.exp !== grantPayload.exp) {
+  // forge a record that doesn't exist in Redis under the matching userId+exp+write-approval.
+  if (
+    grantRedis.userId !== grantPayload.userId ||
+    grantRedis.exp !== grantPayload.exp ||
+    Boolean(grantRedis.approvedWriteScope) !== Boolean(grantPayload.approvedWriteScope)
+  ) {
     return htmlError(
       'Authorization Mismatch',
       'This authorization link is no longer valid. Please start over from your dashboard.',
@@ -558,6 +565,11 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
 
   // ----- 9. Mint OAuth code + write oauth:code:<code> -----
   const code = deps.randomCode();
+  const requestsWriteScope = typeof nonceData.requested_scope === 'string'
+    && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+  const writeScopeApproved = requestsWriteScope
+    && grantPayload.approvedWriteScope === true
+    && grantRedis.approvedWriteScope === true;
   const codeData = {
     kind: 'pro' as const,
     userId,
@@ -565,7 +577,7 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
     client_id,
     redirect_uri,
     code_challenge,
-    scope: 'mcp_pro' as const,
+    scope: writeScopeApproved ? 'mcp_pro mcp:write' : 'mcp_pro',
   };
 
   let codeStored = false;

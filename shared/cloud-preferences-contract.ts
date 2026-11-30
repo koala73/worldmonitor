@@ -16,4 +16,5 @@ export const ROLLING_DEPLOYMENT_PREFERENCE_KEYS = [
   'wm-font-scale',
   'wm-live-media-idle-stop',
   'wm-live-news-autoplay',
+  'wm-pinned-investigations',
 ] as const;

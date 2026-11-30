@@ -50,6 +50,10 @@ export const WEBMCP_SPA_TOOL = Object.freeze({
   setCountryFollowed: 'set_country_followed',
   getAccessContext: 'get_access_context',
   openSignIn: 'open_sign_in',
+  openInvestigation: 'open_investigation',
+  pinInvestigationPanel: 'pin_investigation_panel',
+  setInvestigationTripwireSubscription: 'set_investigation_tripwire',
+  voteInvestigation: 'vote_investigation',
 } as const);
 
 export const WEBMCP_SPA_TOOL_NAMES = [
@@ -86,6 +90,10 @@ export const WEBMCP_SPA_TOOL_NAMES = [
   WEBMCP_SPA_TOOL.setCountryFollowed,
   WEBMCP_SPA_TOOL.getAccessContext,
   WEBMCP_SPA_TOOL.openSignIn,
+  WEBMCP_SPA_TOOL.openInvestigation,
+  WEBMCP_SPA_TOOL.pinInvestigationPanel,
+  WEBMCP_SPA_TOOL.setInvestigationTripwireSubscription,
+  WEBMCP_SPA_TOOL.voteInvestigation,
 ] as const;
 
 /**

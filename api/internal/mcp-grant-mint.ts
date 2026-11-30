@@ -114,6 +114,7 @@ interface NonceData {
   code_challenge: string;
   state?: string;
   bind_hash?: string;
+  requested_scope?: string;
   created_at?: number;
 }
 
@@ -221,7 +222,7 @@ export interface MintDeps {
   /** Same allowlist DCR uses. */
   isAllowedRedirectUri: (uri: string) => boolean;
   /** Signs the wire-format grant token. Throws GrantConfigError if env unset. */
-  signGrant: (payload: { userId: string; nonce: string; exp: number }) => Promise<string>;
+  signGrant: (payload: { userId: string; nonce: string; exp: number; approvedWriteScope?: boolean }) => Promise<string>;
   /** Injectable for deterministic tests. */
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
@@ -339,10 +340,19 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   if (gate && gate.kind !== 'free_account') return proMcpGateDenialResponse(gate);
 
   // Mint the signed grant first (cheaper to fail before the Redis write).
+  const requestsWriteScope = typeof nonceData.requested_scope === 'string'
+    && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+  const approvedWriteScope = requestsWriteScope
+    && (body as { approve_write_scope?: unknown })?.approve_write_scope === true;
   const exp = now + GRANT_TTL_MS;
   let grantToken: string;
   try {
-    grantToken = await deps.signGrant({ userId, nonce, exp });
+    grantToken = await deps.signGrant({
+      userId,
+      nonce,
+      exp,
+      ...(approvedWriteScope ? { approvedWriteScope: true } : {}),
+    });
   } catch (err) {
     if (err instanceof GrantConfigError) {
       console.warn('[mcp-grant-mint] missing MCP_PRO_GRANT_HMAC_SECRET');
@@ -370,13 +380,13 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   // different users for the same nonce can't both win. The loser's GET
   // sees the winner's record and either succeeds (same userId) or 403s.
   const grantKey = `mcp-grant:${nonce}`;
-  const claim = { userId, exp };
+  const claim = approvedWriteScope ? { userId, exp, approvedWriteScope: true } : { userId, exp };
   const claimed = await deps.redisSetNxEx(grantKey, claim, GRANT_TTL_SECONDS);
   if (!claimed) {
     // Either NX collision or transport failure. Disambiguate via GET.
-    let existing: { userId?: unknown; exp?: unknown } | null;
+    let existing: { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown } | null;
     try {
-      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown } | null;
+      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown } | null;
     } catch {
       return jsonError('SERVICE_UNAVAILABLE', 'Could not persist the authorization grant.', 503);
     }
@@ -395,13 +405,14 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
       );
     }
     // Same userId — idempotent multi-tab retry. Re-sign the grant with
-    // the EXISTING claim's exp so `/oauth/authorize-pro`'s strict tuple
-    // equality on (userId, exp) succeeds against the Redis record.
+    // the EXISTING claim's exp and approvedWriteScope so `/oauth/authorize-pro`'s
+    // strict tuple equality succeeds against the Redis record.
     try {
       grantToken = await deps.signGrant({
         userId,
         nonce,
         exp: existing.exp as number,
+        ...(existing.approvedWriteScope === true ? { approvedWriteScope: true } : {}),
       });
     } catch (err) {
       if (err instanceof GrantConfigError) {

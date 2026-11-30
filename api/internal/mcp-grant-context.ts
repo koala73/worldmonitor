@@ -69,6 +69,7 @@ interface NonceData {
   client_id: string;
   redirect_uri: string;
   bind_hash?: string;
+  requested_scope?: string;
 }
 
 interface ClientData {
@@ -220,9 +221,16 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
   // CIMD clients add the host that published their document, and whether
   // this authorization goes to localhost (the consent page warns on that).
   const display = clientDisplayInfo(clientData, nonceData.redirect_uri);
-  const body = clientData.cimd
-    ? { client_name, redirect_host: redirectHost, client_host: display.client_host, localhost_redirect: display.localhost_redirect }
-    : { client_name, redirect_host: redirectHost };
+  const requestsWriteScope = typeof nonceData.requested_scope === 'string'
+    && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+  const body = {
+    client_name,
+    redirect_host: redirectHost,
+    ...(clientData.cimd
+      ? { client_host: display.client_host, localhost_redirect: display.localhost_redirect }
+      : {}),
+    ...(requestsWriteScope ? { requests_write_scope: true } : {}),
+  };
   return new Response(JSON.stringify(body), {
     status: 200, headers: NO_STORE_JSON,
   });

@@ -193,8 +193,8 @@ export const PUBLIC_PRODUCT_FACTS = {
     "aiDatacenters": 313,
     "hotspots": 29,
     "stockExchanges": 29,
-    "mcpTools": 100,
-    "commands": 627,
+    "mcpTools": 108,
+    "commands": 628,
     "languages": 28
   },
   "resilienceCoverage": {

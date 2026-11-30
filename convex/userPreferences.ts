@@ -17,6 +17,15 @@ import {
 import { PREFERENCE_VARIANTS, ROLLING_DEPLOYMENT_PREFERENCE_KEYS } from "../shared/cloud-preferences-contract";
 import { normalizeWebcamPreferences } from "../shared/pinned-webcams";
 import {
+  INVESTIGATION_PINNED_MAX,
+  PINNED_INVESTIGATIONS_PREF_KEY,
+  SAFE_INVESTIGATION_ID_RE,
+  isPublicInvestigationRecord,
+  normalizeInvestigationPreferences,
+  normalizePinnedInvestigationIds,
+} from "../shared/investigation-domain";
+import { rowFeatures } from "./lib/entitlements";
+import {
   MAX_DASHBOARD_TAB_CHANGES_PER_CALL,
   MAX_DASHBOARD_TAB_TOMBSTONES,
   MAX_SYNCED_DASHBOARD_TABS,
@@ -33,6 +42,10 @@ import type { Doc } from "./_generated/dataModel";
 
 const preferenceVariant = v.union(...PREFERENCE_VARIANTS.map(variant => v.literal(variant)));
 
+function normalizePreferenceData(data: unknown): unknown {
+  return normalizeInvestigationPreferences(normalizeWebcamPreferences(data));
+}
+
 export const getPreferencesByUserId = internalQuery({
   args: { userId: v.string(), variant: preferenceVariant },
   handler: async (ctx, args) => {
@@ -42,7 +55,7 @@ export const getPreferencesByUserId = internalQuery({
         q.eq("userId", args.userId).eq("variant", args.variant),
       )
       .unique();
-    return prefs ? { ...prefs, data: normalizeWebcamPreferences(prefs.data) } : null;
+    return prefs ? { ...prefs, data: normalizePreferenceData(prefs.data) } : null;
   },
 });
 
@@ -58,7 +71,7 @@ export const getPreferences = query({
         q.eq("userId", userId).eq("variant", args.variant),
       )
       .unique();
-    return prefs ? { ...prefs, data: normalizeWebcamPreferences(prefs.data) } : null;
+    return prefs ? { ...prefs, data: normalizePreferenceData(prefs.data) } : null;
   },
 });
 
@@ -275,7 +288,7 @@ export const setPreferences = mutation({
       .unique();
 
     const mergedData = preserveOmittedRollingDeploymentFields(existing?.data, args.data);
-    const data = normalizeWebcamPreferences(mergedData);
+    const data = normalizePreferenceData(mergedData);
     const blobSize = Math.max(JSON.stringify(mergedData).length, JSON.stringify(data).length);
     if (blobSize > MAX_PREFS_BLOB_SIZE) {
       return {
@@ -499,5 +512,120 @@ export const syncDashboardTabs = mutation({
     }
 
     return { ok: true, results };
+  },
+});
+
+export const setPinnedInvestigation = internalMutation({
+  args: {
+    userId: v.string(),
+    variant: preferenceVariant,
+    investigationId: v.string(),
+    pinned: v.boolean(),
+    clientRequestId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    const now = Date.now();
+    const entitlement = await ctx.db
+      .query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .unique();
+    const tier = entitlement && entitlement.validUntil >= now
+      ? rowFeatures(entitlement, now).tier
+      : 0;
+    if (tier < 1) {
+      throw new ConvexError({
+        code: "ENTITLEMENT_REQUIRED",
+        message: "Pro subscription required to pin investigations",
+      });
+    }
+
+    if (!SAFE_INVESTIGATION_ID_RE.test(args.investigationId)) {
+      throw new ConvexError({
+        code: "INVALID_INVESTIGATION_ID",
+        message: "Invalid investigationId",
+      });
+    }
+
+    if (args.pinned) {
+      const investigation = await ctx.db
+        .query("investigations")
+        .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+        .first();
+      if (!investigation || !isPublicInvestigationRecord(investigation) || investigation.status === "retracted") {
+        throw new ConvexError({
+          code: "INVESTIGATION_NOT_PINNABLE",
+          status: investigation?.status ?? "not_found",
+          message: "Only active or resolved public investigations can be pinned",
+        });
+      }
+    }
+
+    const existing = await ctx.db
+      .query("userPreferences")
+      .withIndex("by_user_variant", (q) =>
+        q.eq("userId", args.userId).eq("variant", args.variant),
+      )
+      .unique();
+
+    const baseData: Record<string, unknown> = existing?.data && isRecord(existing.data)
+      ? { ...(existing.data as Record<string, unknown>) }
+      : {};
+    const currentIds = normalizePinnedInvestigationIds(baseData[PINNED_INVESTIGATIONS_PREF_KEY]);
+    const alreadyPinned = currentIds.includes(args.investigationId);
+
+    if (args.pinned && alreadyPinned) {
+      return {
+        investigationId: args.investigationId,
+        pinned: true,
+        pinnedInvestigationIds: currentIds,
+        idempotent: true,
+      };
+    }
+    if (!args.pinned && !alreadyPinned) {
+      return {
+        investigationId: args.investigationId,
+        pinned: false,
+        pinnedInvestigationIds: currentIds,
+        idempotent: true,
+      };
+    }
+
+    const nextIds = args.pinned
+      ? [args.investigationId, ...currentIds.filter((id) => id !== args.investigationId)].slice(
+          0,
+          INVESTIGATION_PINNED_MAX,
+        )
+      : currentIds.filter((id) => id !== args.investigationId);
+
+    const nextData = normalizePreferenceData({
+      ...baseData,
+      [PINNED_INVESTIGATIONS_PREF_KEY]: JSON.stringify(nextIds),
+    });
+
+    const nextSyncVersion = (existing?.syncVersion ?? 0) + 1;
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        data: nextData,
+        updatedAt: now,
+        syncVersion: nextSyncVersion,
+      });
+    } else {
+      await ctx.db.insert("userPreferences", {
+        userId: args.userId,
+        variant: args.variant,
+        data: nextData,
+        schemaVersion: CURRENT_PREFS_SCHEMA_VERSION,
+        updatedAt: now,
+        syncVersion: nextSyncVersion,
+      });
+    }
+
+    return {
+      investigationId: args.investigationId,
+      pinned: args.pinned,
+      pinnedInvestigationIds: nextIds,
+      idempotent: false,
+    };
   },
 });

@@ -3410,23 +3410,40 @@ async function internalSharedSecretUnauthorized(request: Request): Promise<boole
 }
 
 function investigationErrorResponse(err: unknown): Response {
-  const code = extractConvexErrorCode(err);
-  if (code === "FORBIDDEN_RETRACTION") {
-    return intelJson({ error: code }, 403);
+  const parsed = parseConvexErrorData(err);
+  const parsedObj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  const code = extractConvexErrorCode(err) ?? (typeof parsedObj?.kind === "string" ? parsedObj.kind : null);
+  const message = typeof parsedObj?.message === "string" ? parsedObj.message : undefined;
+  if (
+    code === "FORBIDDEN_RETRACTION" ||
+    code === "ENTITLEMENT_REQUIRED" ||
+    code === "ACCOUNT_DELETION_IN_PROGRESS"
+  ) {
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 403);
   }
   if (
     code === "INVALID_INVESTIGATION_TRANSITION" ||
     code === "INVALID_SENSOR_SPEC" ||
     code === "INVALID_SENSOR_STATUS" ||
+    code === "INVALID_INVESTIGATION_ID" ||
+    code === "INVALID_CLIENT_REQUEST_ID" ||
+    code === "INVALID_REASON_CODE" ||
+    code === "INVESTIGATION_NOT_SUBSCRIBABLE" ||
+    code === "INVESTIGATION_NOT_VOTABLE" ||
+    code === "INVESTIGATION_NOT_PINNABLE" ||
     (err instanceof Error && err.message.includes("ArgumentValidationError"))
   ) {
-    return intelJson({ error: code ?? "INVALID_BODY" }, 400);
+    return intelJson({ error: code ?? "INVALID_BODY", ...(message ? { message } : {}) }, 400);
   }
   if (code === "INVESTIGATION_NOT_FOUND") {
-    return intelJson({ error: code }, 404);
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 404);
   }
-  if (code === "SENSOR_SOURCE_CONFLICT" || code === "STALE_CONDITION_REVISION") {
-    return intelJson({ error: code }, 409);
+  if (
+    code === "SENSOR_SOURCE_CONFLICT" ||
+    code === "STALE_CONDITION_REVISION" ||
+    code === "SUBSCRIPTION_LIMIT_REACHED"
+  ) {
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 409);
   }
   const msg = err instanceof Error ? err.message : "investigation relay failed";
   return intelJson({ error: msg }, 500);
@@ -3734,6 +3751,108 @@ http.route({
         ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
       });
       return intelJson({ investigations: items }, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/action",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["gateway"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+
+    const action = typeof body.action === "string" ? body.action : "";
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    if (!userId) return intelJson({ error: "MISSING_USER_ID" }, 400);
+
+    try {
+      if (action === "subscribe_tripwire") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        const result = await ctx.runMutation(internal.investigations.subscribeTripwire, {
+          userId,
+          investigationId: body.investigationId,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "unsubscribe_tripwire") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        const result = await ctx.runMutation(internal.investigations.unsubscribeTripwire, {
+          userId,
+          investigationId: body.investigationId,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "vote") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        if (body.verdict !== "signal" && body.verdict !== "slop") {
+          return intelJson({ error: "INVALID_VERDICT" }, 400);
+        }
+        if (body.voterKind !== "human" && body.voterKind !== "agent") {
+          return intelJson({ error: "INVALID_VOTER_KIND" }, 400);
+        }
+        const clientRequestId = typeof body.clientRequestId === "string" && body.clientRequestId.trim()
+          ? body.clientRequestId.trim()
+          : `vote-${Date.now()}`;
+        const result = await ctx.runMutation(internal.investigations.voteInvestigation, {
+          userId,
+          investigationId: body.investigationId,
+          voterKind: body.voterKind,
+          verdict: body.verdict,
+          ...(typeof body.reasonCode === "string" ? { reasonCode: body.reasonCode } : {}),
+          clientRequestId,
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "pin") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        if (typeof body.pinned !== "boolean") {
+          return intelJson({ error: "INVALID_PINNED" }, 400);
+        }
+        const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : "full";
+        if (!isPreferenceVariant(variant)) {
+          return intelJson({ error: "INVALID_VARIANT" }, 400);
+        }
+        const result = await ctx.runMutation(internal.userPreferences.setPinnedInvestigation, {
+          userId,
+          variant,
+          investigationId: body.investigationId,
+          pinned: body.pinned,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "user_state") {
+        const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : "full";
+        if (!isPreferenceVariant(variant)) {
+          return intelJson({ error: "INVALID_VARIANT" }, 400);
+        }
+        const result = await ctx.runQuery(internal.investigations.getUserInvestigationState, {
+          userId,
+          variant,
+        });
+        return intelJson(result, 200);
+      }
+
+      return intelJson({ error: "INVALID_ACTION" }, 400);
     } catch (err) {
       return investigationErrorResponse(err);
     }

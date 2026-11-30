@@ -358,7 +358,10 @@ async function erasePersonal(
     const table = PERSONAL_DELETE_TABLES[tableIndex];
     if (!table) break;
     const remaining = budget - writes;
-    const rows = await takePersonalRows(ctx, table, deletion.userId, remaining);
+    const takeLimit = table === "investigationVotes"
+      ? Math.max(1, Math.floor(remaining / 2))
+      : remaining;
+    const rows = await takePersonalRows(ctx, table, deletion.userId, takeLimit);
     if (table === "userApiKeys") {
       writes += await mergeDeletionStrings(
         ctx,
@@ -381,11 +384,51 @@ async function erasePersonal(
         rows.map((row) => String(row._id)),
       );
     }
+    const voteDecrements = table === "investigationVotes"
+      ? new Map<string, { humanSignal: number; humanSlop: number; agentSignal: number; agentSlop: number }>()
+      : null;
     for (const row of rows) {
+      if (voteDecrements) {
+        const vote = row as Doc<"investigationVotes">;
+        const entry = voteDecrements.get(vote.investigationId) ?? {
+          humanSignal: 0,
+          humanSlop: 0,
+          agentSignal: 0,
+          agentSlop: 0,
+        };
+        if (vote.voterKind === "agent") {
+          if (vote.verdict === "signal") entry.agentSignal += 1;
+          else if (vote.verdict === "slop") entry.agentSlop += 1;
+        } else if (vote.verdict === "signal") {
+          entry.humanSignal += 1;
+        } else if (vote.verdict === "slop") {
+          entry.humanSlop += 1;
+        }
+        voteDecrements.set(vote.investigationId, entry);
+      }
       await ctx.db.delete(row._id);
       writes += 1;
     }
-    if (rows.length < remaining) {
+    if (voteDecrements && voteDecrements.size > 0) {
+      for (const [investigationId, dec] of voteDecrements) {
+        const inv = await ctx.db
+          .query("investigations")
+          .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+          .first();
+        if (inv?.voteTallies) {
+          await ctx.db.patch(inv._id, {
+            voteTallies: {
+              humanSignal: Math.max(0, inv.voteTallies.humanSignal - dec.humanSignal),
+              humanSlop: Math.max(0, inv.voteTallies.humanSlop - dec.humanSlop),
+              agentSignal: Math.max(0, inv.voteTallies.agentSignal - dec.agentSignal),
+              agentSlop: Math.max(0, inv.voteTallies.agentSlop - dec.agentSlop),
+            },
+          });
+          writes += 1;
+        }
+      }
+    }
+    if (rows.length < takeLimit) {
       tableIndex += 1;
     } else {
       break;

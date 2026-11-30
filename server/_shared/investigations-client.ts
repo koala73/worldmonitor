@@ -3,32 +3,53 @@ import type {
   InvestigationGateVerdicts,
   InvestigationRecord,
   InvestigationTripwireSummary,
+  InvestigationVoteTallies,
+  ServerContext,
 } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
-import { ValidationError } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
+import { ApiError, ValidationError } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
+import { attachApiErrorHttpResponseMetadata } from '../error-mapper';
 import { isRecord } from './cache-contract';
+import {
+  INTERNAL_MCP_VERIFIED_HEADER,
+  TRUSTED_USER_ID_HEADER,
+  getInternalMcpVerifiedNonce,
+} from './mcp-internal-hmac';
+import { isPreferenceVariant } from '../../shared/cloud-preferences-contract';
 import {
   INVESTIGATION_STATUSES,
   PUBLIC_INVESTIGATION_STATUSES,
+  SAFE_CLIENT_REQUEST_ID_RE,
+  SAFE_INVESTIGATION_ID_RE,
+  SAFE_SENSOR_ID_RE,
+  SAFE_VOTE_REASON_CODE_RE,
   SENSOR_STATUSES,
   isPublicInvestigationRecord,
   isPublicInvestigationStatus,
   projectSensorSummary,
 } from '../../shared/investigation-domain';
 
-export { projectSensorSummary, isPublicInvestigationRecord, isPublicInvestigationStatus };
+export {
+  projectSensorSummary,
+  isPublicInvestigationRecord,
+  isPublicInvestigationStatus,
+  SAFE_INVESTIGATION_ID_RE,
+  SAFE_SENSOR_ID_RE,
+};
 
 export const INVESTIGATIONS_INDEX_KEY = 'investigations:index:v1';
 export const INVESTIGATIONS_DETAIL_KEY_PREFIX = 'investigations:detail:v1:';
+export const INVESTIGATIONS_TALLIES_KEY_PREFIX = 'investigations:tallies:v1:';
+export const INVESTIGATIONS_TALLIES_TTL_SECONDS = 900;
 export const INVESTIGATIONS_SENSORS_KEY = 'investigations:sensors:v1';
 export const INVESTIGATIONS_SENSOR_KEY_PREFIX = 'investigations:sensor:v1:';
+export const VOTER_KIND_HEADER = 'x-worldmonitor-voter-kind';
 
 const CONVEX_INTERNAL_QUERY_PATH = '/api/internal-investigations-query';
+const CONVEX_INVESTIGATIONS_ACTION_PATH = '/relay/investigations/action';
 const CONVEX_TIMEOUT_MS = 5_000;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
-export const SAFE_INVESTIGATION_ID_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
-export const SAFE_SENSOR_ID_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const ISO2_RE = /^[A-Z]{2}$/;
 const PUBLIC_STATUS_SET = new Set<string>(PUBLIC_INVESTIGATION_STATUSES);
 const INVESTIGATION_STATUS_SET = new Set<string>(INVESTIGATION_STATUSES);
@@ -212,6 +233,149 @@ export function collectBounded<T>(
     if (items.length >= limit) break;
   }
   return items;
+}
+
+export function projectVoteTallies(raw: unknown): InvestigationVoteTallies | undefined {
+  if (!isRecord(raw)) return undefined;
+  return {
+    humanSignal: Math.max(0, Math.trunc(asFiniteNumber(raw.humanSignal))),
+    humanSlop: Math.max(0, Math.trunc(asFiniteNumber(raw.humanSlop))),
+    agentSignal: Math.max(0, Math.trunc(asFiniteNumber(raw.agentSignal))),
+    agentSlop: Math.max(0, Math.trunc(asFiniteNumber(raw.agentSlop))),
+  };
+}
+
+export function requireTrustedUserId(ctx: ServerContext): string {
+  const userId = ctx.request.headers.get(TRUSTED_USER_ID_HEADER)?.trim();
+  if (!userId) {
+    throw new ApiError(401, 'Sign in to manage investigations', 'UNAUTHENTICATED');
+  }
+  return userId;
+}
+
+export function isVerifiedInternalMcpRequest(request: Request): boolean {
+  const header = request.headers.get(INTERNAL_MCP_VERIFIED_HEADER);
+  if (!header) return false;
+  const expected = getInternalMcpVerifiedNonce();
+  if (header.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < header.length; i += 1) {
+    diff |= header.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function normalizeOptionalClientRequestId(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim() === '') return '';
+  const trimmed = raw.trim();
+  if (!SAFE_CLIENT_REQUEST_ID_RE.test(trimmed)) {
+    throw new ValidationError([
+      { field: 'clientRequestId', description: 'Invalid clientRequestId' },
+    ]);
+  }
+  return trimmed;
+}
+
+export function normalizeOptionalReasonCode(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+  const trimmed = raw.trim();
+  if (!SAFE_VOTE_REASON_CODE_RE.test(trimmed)) {
+    throw new ValidationError([
+      { field: 'reasonCode', description: 'Invalid reasonCode' },
+    ]);
+  }
+  return trimmed;
+}
+
+export function normalizePreferenceVariant(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.trim() === '') return 'full';
+  const trimmed = raw.trim();
+  if (!isPreferenceVariant(trimmed)) {
+    throw new ValidationError([
+      { field: 'variant', description: 'Invalid variant' },
+    ]);
+  }
+  return trimmed;
+}
+
+export type ConvexActionResult =
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; status: number; error: string; message: string };
+
+export async function callConvexInvestigationAction(
+  body: Record<string, unknown>,
+): Promise<ConvexActionResult> {
+  const siteUrl = process.env.CONVEX_SITE_URL ?? '';
+  const relaySecret = process.env.CONVEX_TENANT_RELAY_SECRET ?? '';
+  if (!siteUrl || !relaySecret) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'SERVICE_UNAVAILABLE',
+      message: 'Investigation actions backend is not configured',
+    };
+  }
+
+  try {
+    const endpoint = new URL(CONVEX_INVESTIGATIONS_ACTION_PATH, siteUrl).toString();
+    const fetchFn = (...args: Parameters<typeof globalThis.fetch>) => globalThis.fetch(...args);
+    const resp = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${relaySecret}`,
+        'User-Agent': 'WorldMonitor-API/1.0 (+https://www.worldmonitor.app)',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CONVEX_TIMEOUT_MS),
+    });
+    const json: unknown = await resp.json().catch(() => null);
+    const data = isRecord(json) ? json : {};
+    if (!resp.ok) {
+      const code = typeof data.error === 'string' && data.error ? data.error : 'ACTION_FAILED';
+      const msg = typeof data.message === 'string' && data.message ? data.message : code;
+      return {
+        ok: false,
+        status: resp.status,
+        error: code,
+        message: `${code}: ${msg}`,
+      };
+    }
+    return { ok: true, data };
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: 'UPSTREAM_UNAVAILABLE',
+      message: 'Investigation actions backend unavailable',
+    };
+  }
+}
+
+/**
+ * Map a failed Convex investigation action result onto the right HTTP / MCP
+ * error class:
+ *   - 400 domain/input rejections throw ValidationError naming the snake_case
+ *     MCP argument so both REST and MCP map them to actionable 400 / -32602
+ *     errors rather than -32603 Internal error.
+ *   - 403 / 404 / 409 domain refusals opt into the public `{ error }` REST
+ *     envelope matching OpenAPI so downstream callers can distinguish them.
+ *   - 5xx stays a plain ApiError (masked as generic 5xx by error-mapper).
+ */
+export function throwInvestigationActionError(
+  result: { status: number; error: string; message: string },
+  field = 'investigation_id',
+): never {
+  if (result.status === 400) {
+    throw new ValidationError([
+      { field, description: result.message || result.error },
+    ]);
+  }
+  const err = new ApiError(result.status, result.message, result.error);
+  if (result.status === 403 || result.status === 404 || result.status === 409) {
+    attachApiErrorHttpResponseMetadata(err, { envelope: 'error' });
+  }
+  throw err;
 }
 
 export async function queryConvexInvestigations(

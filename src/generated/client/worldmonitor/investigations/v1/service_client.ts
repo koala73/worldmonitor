@@ -65,6 +65,7 @@ export interface GetInvestigationResponse {
   sensor?: ZeroDaySensorSummary;
   dataAvailable: boolean;
   unavailable: boolean;
+  voteTallies?: InvestigationVoteTallies;
 }
 
 export interface InvestigationTripwireSummary {
@@ -92,6 +93,13 @@ export interface ZeroDaySensorSummary {
   updatedAt: number;
 }
 
+export interface InvestigationVoteTallies {
+  humanSignal: number;
+  humanSlop: number;
+  agentSignal: number;
+  agentSlop: number;
+}
+
 export interface ListZeroDaySensorsRequest {
   status: string;
   limit: number;
@@ -112,6 +120,67 @@ export interface GetSensorHealthResponse {
   sensor?: ZeroDaySensorSummary;
   dataAvailable: boolean;
   unavailable: boolean;
+}
+
+export interface SubscribeInvestigationTripwireRequest {
+  investigationId: string;
+  subscribed: boolean;
+  clientRequestId: string;
+}
+
+export interface SubscribeInvestigationTripwireResponse {
+  investigationId: string;
+  subscribed: boolean;
+  activeSubscriptionCount: number;
+  maxSubscriptions: number;
+  idempotent: boolean;
+}
+
+export interface VoteInvestigationRequest {
+  investigationId: string;
+  verdict: string;
+  reasonCode: string;
+  clientRequestId: string;
+}
+
+export interface VoteInvestigationResponse {
+  investigationId: string;
+  verdict: string;
+  voterKind: string;
+  tallies?: InvestigationVoteTallies;
+  idempotent: boolean;
+}
+
+export interface PinInvestigationRequest {
+  investigationId: string;
+  pinned: boolean;
+  variant: string;
+  clientRequestId: string;
+}
+
+export interface PinInvestigationResponse {
+  investigationId: string;
+  pinned: boolean;
+  pinnedInvestigationIds: string[];
+  idempotent: boolean;
+}
+
+export interface GetInvestigationUserStateRequest {
+  variant: string;
+}
+
+export interface GetInvestigationUserStateResponse {
+  pinnedInvestigationIds: string[];
+  subscribedInvestigationIds: string[];
+  maxSubscriptions: number;
+  votes: UserInvestigationVote[];
+}
+
+export interface UserInvestigationVote {
+  investigationId: string;
+  verdict: string;
+  voterKind: string;
+  updatedAt: number;
 }
 
 export interface FieldViolation {
@@ -263,6 +332,103 @@ export class InvestigationsServiceClient {
     }
 
     return await resp.json() as GetSensorHealthResponse;
+  }
+
+  async subscribeInvestigationTripwire(req: SubscribeInvestigationTripwireRequest, options?: InvestigationsServiceCallOptions): Promise<SubscribeInvestigationTripwireResponse> {
+    let path = "/api/investigations/v1/subscribe-investigation-tripwire";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as SubscribeInvestigationTripwireResponse;
+  }
+
+  async voteInvestigation(req: VoteInvestigationRequest, options?: InvestigationsServiceCallOptions): Promise<VoteInvestigationResponse> {
+    let path = "/api/investigations/v1/vote-investigation";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as VoteInvestigationResponse;
+  }
+
+  async pinInvestigation(req: PinInvestigationRequest, options?: InvestigationsServiceCallOptions): Promise<PinInvestigationResponse> {
+    let path = "/api/investigations/v1/pin-investigation";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as PinInvestigationResponse;
+  }
+
+  async getInvestigationUserState(req: GetInvestigationUserStateRequest, options?: InvestigationsServiceCallOptions): Promise<GetInvestigationUserStateResponse> {
+    let path = "/api/investigations/v1/get-investigation-user-state";
+    const params = new URLSearchParams();
+    if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as GetInvestigationUserStateResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

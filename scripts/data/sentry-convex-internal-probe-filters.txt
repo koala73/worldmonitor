@@ -232,6 +232,7 @@
 *Could not find public function for 'investigations:getDomainBaseRate'*
 *Could not find public function for 'investigations:getSensorById'*
 *Could not find public function for 'investigations:getTripwiresForInvestigations'*
+*Could not find public function for 'investigations:getUserInvestigationState'*
 *Could not find public function for 'investigations:listByStatus'*
 *Could not find public function for 'investigations:listOpenStatusPage'*
 *Could not find public function for 'investigations:listRecentBrier'*
@@ -242,9 +243,12 @@
 *Could not find public function for 'investigations:recordTripwireObservation'*
 *Could not find public function for 'investigations:recordVoteInternal'*
 *Could not find public function for 'investigations:retractInvestigation'*
+*Could not find public function for 'investigations:subscribeTripwire'*
 *Could not find public function for 'investigations:transitionInvestigationStatus'*
+*Could not find public function for 'investigations:unsubscribeTripwire'*
 *Could not find public function for 'investigations:upsertCandidate'*
 *Could not find public function for 'investigations:upsertSensor'*
+*Could not find public function for 'investigations:voteInvestigation'*
 *Could not find public function for 'mcpProTokens:internalRevokeProMcpToken'*
 *Could not find public function for 'mcpProTokens:issueProMcpToken'*
 *Could not find public function for 'mcpProTokens:touchProMcpTokenLastUsed'*
@@ -376,5 +380,6 @@
 *Could not find public function for 'telegramPairingTokens:cleanupExpired'*
 *Could not find public function for 'userPreferences:getPreferencesByUserId'*
 *Could not find public function for 'userPreferences:pruneStaleWriteRateLimits'*
+*Could not find public function for 'userPreferences:setPinnedInvestigation'*
 *Could not find public function for 'users:getBriefLanguageForUser'*
 *Could not find public function for 'users:recordTermsAcceptance'*

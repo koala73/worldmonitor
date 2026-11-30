@@ -337,6 +337,10 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/investigations/v1/get-investigation': 'Budget: shadow-mode living investigation dossier read (PR1; War Room UI gated to PR2) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
   '/api/investigations/v1/list-zero-day-sensors': 'Budget: shadow-mode zero-day sensor catalog and quarantine telemetry (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
   '/api/investigations/v1/get-sensor-health': 'Budget: shadow-mode sensor probe and Brier calibration health summary (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/subscribe-investigation-tripwire': 'Budget: account-private War Room tripwire subscription mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/vote-investigation': 'Budget: account-private War Room Signal-vs-Slop vote mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/pin-investigation': 'Budget: account-private War Room workspace pin mutation would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-investigation-user-state': 'Budget: account-private War Room bootstrap user state read would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
 });
 
 /**

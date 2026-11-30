@@ -70,7 +70,7 @@ export default function handler(req: Request): Response {
     // DCR stays available; clients choose one at discovery and do not fall
     // back, so this flag must stay true only while that flow works end to end.
     client_id_metadata_document_supported: true,
-    scopes_supported: ['mcp'],
+    scopes_supported: ['mcp', 'mcp:write'],
     // RFC 9207: /oauth/authorize and /oauth/authorize-pro append `iss` to the
     // authorization response. ChatGPT registers its stable redirect URI only
     // with authorization servers that advertise this.

@@ -21144,6 +21144,712 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/subscribe-investigation-tripwire:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: SubscribeInvestigationTripwire
+            description: |-
+                SubscribeInvestigationTripwire subscribes or unsubscribes the calling
+                 entitled account to threshold-crossing alerts for an investigation. PRO-gated. Requires entitlement tier >= 1.
+            operationId: SubscribeInvestigationTripwire
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "subscribed": true
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_SubscribeInvestigationTripwireRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "activeSubscriptionCount": 1
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "maxSubscriptions": 1
+                                "subscribed": true
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_SubscribeInvestigationTripwireResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/vote-investigation:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: VoteInvestigation
+            description: |-
+                VoteInvestigation records or toggles the calling entitled account's
+                 Signal-vs-Slop curation vote for an investigation. PRO-gated. Requires entitlement tier >= 1.
+            operationId: VoteInvestigation
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "reasonCode": "example"
+                            "verdict": "example"
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_VoteInvestigationRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "tallies":
+                                    "agentSignal": 1
+                                    "agentSlop": 1
+                                    "humanSignal": 1
+                                    "humanSlop": 1
+                                "verdict": "example"
+                                "voterKind": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_VoteInvestigationResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/pin-investigation:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - InvestigationsService
+            summary: PinInvestigation
+            description: |-
+                PinInvestigation pins or unpins an investigation to the calling entitled
+                 account's synced War Room workspace preferences. PRO-gated. Requires entitlement tier >= 1.
+            operationId: PinInvestigation
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "clientRequestId": "example-id"
+                            "investigationId": "example-id"
+                            "pinned": true
+                            "variant": "example"
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_investigations_v1_PinInvestigationRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "idempotent": true
+                                "investigationId": "example-id"
+                                "pinned": true
+                                "pinnedInvestigationIds":
+                                    - "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_PinInvestigationResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-investigation-user-state:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetInvestigationUserState
+            description: |-
+                GetInvestigationUserState returns the calling entitled account's pinned
+                 investigations, active tripwire subscriptions, and recorded votes. PRO-gated. Requires entitlement tier >= 1.
+            operationId: GetInvestigationUserState
+            security:
+                - WorldMonitorKey: []
+                - ApiKeyHeader: []
+                - BearerAuth: []
+            parameters:
+                - name: variant
+                  in: query
+                  description: Optional dashboard variant key ("full", "tech", "finance", "commodity", "energy", or "happy").
+                  required: false
+                  example: "example"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "maxSubscriptions": 1
+                                "pinnedInvestigationIds":
+                                    - "example"
+                                "subscribedInvestigationIds":
+                                    - "example"
+                                "votes":
+                                    - "investigationId": "example-id"
+                                      "updatedAt": 1717200000000
+                                      "verdict": "example"
+                                      "voterKind": "example"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_investigations_v1_GetInvestigationUserStateResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: PRO entitlement access denied.
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
     /api/leads/v1/submit-contact:
         post:
             parameters:
@@ -55365,6 +56071,8 @@ components:
                     type: boolean
                 unavailable:
                     type: boolean
+                voteTallies:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationVoteTallies'
             description: |-
                 GetInvestigationResponse returns an investigation with optional tripwire and
                  sensor summaries when present.
@@ -55433,6 +56141,24 @@ components:
             description: |-
                 ZeroDaySensorSummary reports sanitized operational telemetry for a
                  declarative zero-day sensor without leaking raw endpoints or traces.
+        worldmonitor_investigations_v1_InvestigationVoteTallies:
+            type: object
+            properties:
+                humanSignal:
+                    type: integer
+                    format: int32
+                humanSlop:
+                    type: integer
+                    format: int32
+                agentSignal:
+                    type: integer
+                    format: int32
+                agentSlop:
+                    type: integer
+                    format: int32
+            description: |-
+                InvestigationVoteTallies separates human and agent curation tallies for an
+                 investigation so automated votes never skew human signal metrics.
         worldmonitor_investigations_v1_ListZeroDaySensorsRequest:
             type: object
             properties:
@@ -55487,6 +56213,158 @@ components:
                 unavailable:
                     type: boolean
             description: GetSensorHealthResponse returns the sanitized sensor telemetry summary.
+        worldmonitor_investigations_v1_SubscribeInvestigationTripwireRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                subscribed:
+                    type: boolean
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+            description: |-
+                SubscribeInvestigationTripwireRequest follows or unfollows threshold alerts
+                 for a single living investigation.
+        worldmonitor_investigations_v1_SubscribeInvestigationTripwireResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                subscribed:
+                    type: boolean
+                activeSubscriptionCount:
+                    type: integer
+                    format: int32
+                maxSubscriptions:
+                    type: integer
+                    format: int32
+                idempotent:
+                    type: boolean
+            description: |-
+                SubscribeInvestigationTripwireResponse reports updated subscription state and
+                 active quota usage.
+        worldmonitor_investigations_v1_VoteInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                verdict:
+                    type: string
+                    maxLength: 16
+                    minLength: 4
+                    description: Must be "signal" or "slop".
+                reasonCode:
+                    type: string
+                    maxLength: 64
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+                - verdict
+            description: |-
+                VoteInvestigationRequest submits or toggles the caller's Signal-vs-Slop
+                 curation vote for an investigation.
+        worldmonitor_investigations_v1_VoteInvestigationResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                verdict:
+                    type: string
+                voterKind:
+                    type: string
+                tallies:
+                    $ref: '#/components/schemas/worldmonitor_investigations_v1_InvestigationVoteTallies'
+                idempotent:
+                    type: boolean
+            description: |-
+                VoteInvestigationResponse returns the recorded vote and refreshed aggregate
+                 tallies.
+        worldmonitor_investigations_v1_PinInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                pinned:
+                    type: boolean
+                variant:
+                    type: string
+                    maxLength: 32
+                clientRequestId:
+                    type: string
+                    maxLength: 128
+            required:
+                - investigationId
+            description: |-
+                PinInvestigationRequest pins or unpins an investigation to the caller's
+                 synced workspace preferences.
+        worldmonitor_investigations_v1_PinInvestigationResponse:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                pinned:
+                    type: boolean
+                pinnedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                idempotent:
+                    type: boolean
+            description: PinInvestigationResponse returns the updated pinned investigation list.
+        worldmonitor_investigations_v1_GetInvestigationUserStateRequest:
+            type: object
+            properties:
+                variant:
+                    type: string
+                    maxLength: 32
+                    description: Optional dashboard variant key ("full", "tech", "finance", "commodity", "energy", or "happy").
+            description: |-
+                GetInvestigationUserStateRequest fetches the authenticated user's pinned
+                 investigations, followed tripwires, and recorded votes.
+        worldmonitor_investigations_v1_GetInvestigationUserStateResponse:
+            type: object
+            properties:
+                pinnedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                subscribedInvestigationIds:
+                    type: array
+                    items:
+                        type: string
+                maxSubscriptions:
+                    type: integer
+                    format: int32
+                votes:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_investigations_v1_UserInvestigationVote'
+            description: GetInvestigationUserStateResponse returns account-private War Room state.
+        worldmonitor_investigations_v1_UserInvestigationVote:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                verdict:
+                    type: string
+                voterKind:
+                    type: string
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: UserInvestigationVote summarizes one vote previously cast by the caller.
         worldmonitor_leads_v1_SubmitContactRequest:
             type: object
             properties:

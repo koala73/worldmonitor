@@ -15,24 +15,8 @@ import type { SpokenNarrator } from './spoken';
 
 export type McpAuthContext =
   | { kind: 'env_key'; apiKey: string }
-  | { kind: 'pro'; userId: string; mcpTokenId: string }
-  // Customer-issued dashboard key (Convex userApiKeys, #4859). Carries BOTH
-  // the presented inbound key (auth-resolution identity) AND the resolved
-  // owner userId (per-user rate limit + daily quota + the mcpAccess
-  // entitlement pre-check — a user_key context must NEVER skip that gate the
-  // way env_key does). Downstream `_execute` fetches sign as this userId via
-  // the same internal HMAC as the OAuth door, so the gateway does not
-  // increment the shared daily account meter a second time.
-  // OAuth resolves the stored hash without recovering the plaintext key.
-  | { kind: 'user_key'; apiKey?: string; userId: string }
-  // U7 (R7): an uncredentialed caller admitted to the always-free tool subset.
-  // Carries NO identity by construction — it is the absence of a principal,
-  // modelled as its own kind rather than a synthesised `env_key`/`pro` so every
-  // kind-switch is forced by the compiler to decide what it means instead of
-  // silently inheriting an authenticated arm's behaviour. Two arms that would
-  // have been wrong by default: `setUsageContext` labelled the fallthrough
-  // `enterprise_api_key` (free traffic would have reported as enterprise in
-  // Axiom) and `buildAuthHeaders` fell through to HMAC-signing as `pro`.
+  | { kind: 'pro'; userId: string; mcpTokenId: string; scope?: string }
+  | { kind: 'user_key'; apiKey?: string; userId: string; scope?: string }
   | { kind: 'free' };
 
 export type McpInboundHostClass =
@@ -166,6 +150,9 @@ export interface BaseToolDef {
   _freeTier?: true;
   // Cache-backed tools can require the same paid access as their REST route.
   _subscriptionOnly?: true;
+  // User-scoped write tools require an explicit `mcp:write` OAuth scope (or a
+  // direct user-bound `user_key`) and reject operator `env_key` and `free_account`.
+  _requiresWriteScope?: true;
   // A named plan flag the caller's entitlement must carry on top of MCP access
   // (#10451). Dispatch refuses the call before validation and metering unless
   // the pre-check read the flag as true; operator keys are exempt.
