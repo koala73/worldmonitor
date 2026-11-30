@@ -424,8 +424,8 @@
     "panelCatHappyNews": "أخبار إيجابية",
     "panelCatHappyPlanet": "الكوكب والعطاء",
     "embed": "تضمين",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "ابحث عن دولة أو موضوع أو رمز أو لوحة…",
+    "searchMobilePlaceholder": "ابحث عن دولة أو موضوع…"
   },
   "panels": {
     "liveNews": "أخبار مباشرة",
@@ -693,8 +693,8 @@
       "addPanel": "إضافة",
       "sentAlerts": "التنبيهات المرسلة إليك",
       "sentAlertTime": "تم الإرسال {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "جرّب البحث",
+      "searchAllIntel": "ابحث في كل المعلومات"
     },
     "signal": {
       "title": "نتيجة استخباراتية",

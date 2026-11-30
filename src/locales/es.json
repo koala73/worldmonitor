@@ -418,8 +418,8 @@
     "panelCatHappyNews": "Buenas Noticias",
     "panelCatHappyPlanet": "Planeta y Donaciones",
     "embed": "Insertar",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Buscar país, tema, ticker, panel…",
+    "searchMobilePlaceholder": "Buscar país, tema…"
   },
   "panels": {
     "liveNews": "Noticias en vivo",
@@ -684,8 +684,8 @@
       "addPanel": "Añadir",
       "sentAlerts": "Alertas enviadas",
       "sentAlertTime": "Enviada {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Prueba a buscar",
+      "searchAllIntel": "Buscar en toda la intel"
     },
     "signal": {
       "title": "ENCUENTRO DE INTELIGENCIA",

@@ -418,8 +418,8 @@
     "panelCatHappyNews": "Buone Notizie",
     "panelCatHappyPlanet": "Pianeta e Beneficenza",
     "embed": "Incorpora",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Cerca paese, argomento, ticker, pannello…",
+    "searchMobilePlaceholder": "Cerca paese, argomento…"
   },
   "panels": {
     "liveNews": "Notizie in diretta",
@@ -684,8 +684,8 @@
       "addPanel": "Aggiungi",
       "sentAlerts": "Avvisi inviati a te",
       "sentAlertTime": "Inviato {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Prova a cercare",
+      "searchAllIntel": "Cerca in tutta l’intel"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",

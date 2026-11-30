@@ -261,8 +261,8 @@
       "addPanel": "Lägg till",
       "sentAlerts": "Aviseringar skickade till dig",
       "sentAlertTime": "Skickat {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Prova att söka",
+      "searchAllIntel": "Sök i all intel"
     },
     "signal": {
       "source": "Source",
@@ -4270,8 +4270,8 @@
     "panelCatHappyNews": "Goda Nyheter",
     "panelCatHappyPlanet": "Planet & Välgörenhet",
     "embed": "Bädda in",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Sök land, ämne, ticker, panel…",
+    "searchMobilePlaceholder": "Sök land, ämne…"
   },
   "countryBrief": {
     "identifying": "Identifierar land...",

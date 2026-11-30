@@ -418,8 +418,8 @@
     "panelCatHappyNews": "Bonnes Nouvelles",
     "panelCatHappyPlanet": "Planète & Solidarité",
     "embed": "Intégrer",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Rechercher un pays, sujet, symbole, panneau…",
+    "searchMobilePlaceholder": "Rechercher pays, sujet…"
   },
   "panels": {
     "liveNews": "Actualités en direct",
@@ -684,8 +684,8 @@
       "addPanel": "Ajouter",
       "sentAlerts": "Alertes qui vous ont été envoyées",
       "sentAlertTime": "Envoyée {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Essayez de rechercher",
+      "searchAllIntel": "Rechercher dans tout"
     },
     "signal": {
       "title": "DÉCOUVERTE RENSEIGNEMENT",

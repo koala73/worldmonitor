@@ -489,8 +489,8 @@
     "panelCatCommodityEcon": "Економіка та торгівля",
     "panelCatHappyNews": "Хорошi новини",
     "panelCatHappyPlanet": "Планета та благодійність",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Пошук країни, теми, тікера, панелі…",
+    "searchMobilePlaceholder": "Пошук країни, теми…"
   },
   "panels": {
     "liveNews": "Прямі новини",
@@ -756,8 +756,8 @@
       "flightNotFound": "Живу позицію для {{callsign}} не знайдено",
       "sentAlerts": "Сповіщення, надіслані вам",
       "sentAlertTime": "Надіслано {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Спробуйте пошукати",
+      "searchAllIntel": "Шукати в усіх даних"
     },
     "signal": {
       "title": "РОЗВІДУВАЛЬНА ЗНАХІДКА",

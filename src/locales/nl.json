@@ -261,8 +261,8 @@
       "addPanel": "Toevoegen",
       "sentAlerts": "Meldingen die naar u zijn verzonden",
       "sentAlertTime": "Verzonden {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Probeer te zoeken",
+      "searchAllIntel": "Zoek in alle intel"
     },
     "signal": {
       "source": "Source",
@@ -4270,8 +4270,8 @@
     "panelCatHappyNews": "Goed Nieuws",
     "panelCatHappyPlanet": "Planeet & Geven",
     "embed": "Insluiten",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Zoek land, onderwerp, ticker, paneel…",
+    "searchMobilePlaceholder": "Zoek land, onderwerp…"
   },
   "countryBrief": {
     "identifying": "Land identificeren...",

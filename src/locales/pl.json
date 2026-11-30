@@ -420,8 +420,8 @@
     "panelCatHappyNews": "Dobre Wiadomości",
     "panelCatHappyPlanet": "Planeta i Filantropia",
     "embed": "Osadź",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Szukaj kraju, tematu, tickera, panelu…",
+    "searchMobilePlaceholder": "Szukaj kraju, tematu…"
   },
   "panels": {
     "liveNews": "Wiadomości na żywo",
@@ -687,8 +687,8 @@
       "addPanel": "Dodaj",
       "sentAlerts": "Wysłane Ci alerty",
       "sentAlertTime": "Wysłano {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Spróbuj wyszukać",
+      "searchAllIntel": "Szukaj we wszystkich danych"
     },
     "signal": {
       "title": "WYKONANIE INTELIGENCJI",

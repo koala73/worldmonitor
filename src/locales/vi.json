@@ -414,8 +414,8 @@
     "panelCatHappyNews": "Tin tốt",
     "panelCatHappyPlanet": "Hành tinh & Trao tặng",
     "embed": "Nhúng",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Tìm quốc gia, chủ đề, mã, bảng…",
+    "searchMobilePlaceholder": "Tìm quốc gia, chủ đề…"
   },
   "panels": {
     "liveNews": "Tin tức Trực tiếp",
@@ -678,8 +678,8 @@
       "addPanel": "Thêm",
       "sentAlerts": "Cảnh báo được gửi cho bạn",
       "sentAlertTime": "Được gửi {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Thử tìm kiếm",
+      "searchAllIntel": "Tìm trong tất cả dữ liệu"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",

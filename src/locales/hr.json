@@ -487,8 +487,8 @@
     "panelCatHappyNews": "Dobre vijesti",
     "panelCatHappyPlanet": "Planet i pomoć",
     "embed": "Ugradi",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Pretraži državu, temu, oznaku, ploču…",
+    "searchMobilePlaceholder": "Pretraži državu, temu…"
   },
   "panels": {
     "liveNews": "Vijesti uživo",
@@ -753,8 +753,8 @@
       "addPanel": "Dodaj",
       "sentAlerts": "Upozorenja poslana vama",
       "sentAlertTime": "Poslano {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Pokušajte pretražiti",
+      "searchAllIntel": "Pretraži sve podatke"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",

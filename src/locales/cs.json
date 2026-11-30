@@ -420,8 +420,8 @@
     "panelCatHappyNews": "Dobré zprávy",
     "panelCatHappyPlanet": "Planeta a dárcovství",
     "embed": "Vložit",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Hledat zemi, téma, ticker, panel…",
+    "searchMobilePlaceholder": "Hledat zemi, téma…"
   },
   "panels": {
     "liveNews": "Živé zprávy",
@@ -687,8 +687,8 @@
       "addPanel": "Přidat",
       "sentAlerts": "Výstrahy odeslané vám",
       "sentAlertTime": "Odesláno {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Zkuste vyhledat",
+      "searchAllIntel": "Hledat ve všech datech"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",

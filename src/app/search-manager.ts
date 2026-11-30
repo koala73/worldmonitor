@@ -1068,7 +1068,7 @@ export class SearchManager implements AppModule {
       subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
       data: m as unknown,
     }));
-    if (!this.ctx.panelSettings.markets) return liveItems;
+    if (this.ctx.panelSettings.markets?.enabled !== true) return liveItems;
 
     const seen = new Set(liveItems.map((item) => item.id.toUpperCase()));
     const staticItems: { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] = [];

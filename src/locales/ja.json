@@ -414,8 +414,8 @@
     "panelCatHappyNews": "ニュース",
     "panelCatHappyPlanet": "地球・社会貢献",
     "embed": "埋め込む",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "国・トピック・銘柄・パネルを検索…",
+    "searchMobilePlaceholder": "国・トピックを検索…"
   },
   "panels": {
     "liveNews": "ライブニュース",
@@ -678,8 +678,8 @@
       "addPanel": "追加",
       "sentAlerts": "あなたに送信されたアラート",
       "sentAlertTime": "{{time}}に送信",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "検索候補",
+      "searchAllIntel": "すべての情報を検索"
     },
     "signal": {
       "title": "インテリジェンス所見",

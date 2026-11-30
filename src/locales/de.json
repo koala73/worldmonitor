@@ -416,8 +416,8 @@
     "panelCatHappyNews": "Gute Nachrichten",
     "panelCatHappyPlanet": "Planet & Spenden",
     "embed": "Einbetten",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Land, Thema, Ticker, Panel suchen…",
+    "searchMobilePlaceholder": "Land, Thema suchen…"
   },
   "panels": {
     "liveNews": "Live-Nachrichten",
@@ -681,8 +681,8 @@
       "addPanel": "Hinzufügen",
       "sentAlerts": "An dich gesendete Benachrichtigungen",
       "sentAlertTime": "Gesendet {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Versuchen Sie zu suchen",
+      "searchAllIntel": "Alle Daten durchsuchen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",

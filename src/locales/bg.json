@@ -416,8 +416,8 @@
     "panelCatHappyNews": "Добри Вести",
     "panelCatHappyPlanet": "Планета & Давање",
     "embed": "Вграждане",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Търсене на държава, тема, тикер, панел…",
+    "searchMobilePlaceholder": "Търсене на държава, тема…"
   },
   "panels": {
     "liveNews": "Живи новини",
@@ -681,8 +681,8 @@
       "addPanel": "Добави",
       "sentAlerts": "Получени известия",
       "sentAlertTime": "Изпратено {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Опитайте да потърсите",
+      "searchAllIntel": "Търсене във всички данни"
     },
     "signal": {
       "title": "РАЗУЗНАВАТЕЛНА НАХОДКА",

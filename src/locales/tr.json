@@ -416,8 +416,8 @@
     "panelCatHappyNews": "İyi Haberler",
     "panelCatHappyPlanet": "Gezegen & Hayırseverlik",
     "embed": "Göm",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Ülke, konu, sembol, panel ara…",
+    "searchMobilePlaceholder": "Ülke, konu ara…"
   },
   "panels": {
     "liveNews": "Canli Haberler",
@@ -681,8 +681,8 @@
       "addPanel": "Ekle",
       "sentAlerts": "Size gönderilen uyarılar",
       "sentAlertTime": "{{time}} tarihinde gönderildi",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Şunları aramayı deneyin",
+      "searchAllIntel": "Tüm verilerde ara"
     },
     "signal": {
       "title": "ISTIHBARAT BULGULARI",

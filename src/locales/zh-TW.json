@@ -414,8 +414,8 @@
     "panelCatHappyNews": "好訊息",
     "panelCatHappyPlanet": "地球與慈善",
     "embed": "嵌入",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "搜尋國家、主題、程式碼、面板…",
+    "searchMobilePlaceholder": "搜尋國家、主題…"
   },
   "panels": {
     "liveNews": "即時新聞",
@@ -678,8 +678,8 @@
       "addPanel": "新增",
       "sentAlerts": "傳送給您的警報",
       "sentAlertTime": "傳送於 {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "嘗試搜尋",
+      "searchAllIntel": "搜尋全部情報"
     },
     "signal": {
       "title": "情報發現",

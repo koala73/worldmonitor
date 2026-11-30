@@ -262,8 +262,8 @@
       "addPanel": "Adicionar",
       "sentAlerts": "Alertas enviados para você",
       "sentAlertTime": "Enviado {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Tente pesquisar",
+      "searchAllIntel": "Pesquisar em toda a intel"
     },
     "signal": {
       "source": "Source",
@@ -4291,8 +4291,8 @@
     "panelCatHappyNews": "Boas Notícias",
     "panelCatHappyPlanet": "Planeta & Doações",
     "embed": "Incorporar",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Pesquisar país, tópico, ticker, painel…",
+    "searchMobilePlaceholder": "Pesquisar país, tópico…"
   },
   "countryBrief": {
     "identifying": "Identificando país...",

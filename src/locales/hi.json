@@ -485,8 +485,8 @@
     "panelCatHappyNews": "अच्छी खबरें",
     "panelCatHappyPlanet": "प्लैनेट और दान",
     "embed": "एम्बेड",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "देश, विषय, टिकर, पैनल खोजें…",
+    "searchMobilePlaceholder": "देश, विषय खोजें…"
   },
   "panels": {
     "liveNews": "ताजा खबरें",
@@ -750,8 +750,8 @@
       "flightNotFound": "{{callsign}} के लिए कोई लाइव स्थिति नहीं मिली",
       "sentAlerts": "आपको भेजे गए अलर्ट",
       "sentAlertTime": "{{time}} को भेजा गया",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "यह खोजने का प्रयास करें",
+      "searchAllIntel": "सभी इंटेल में खोजें"
     },
     "signal": {
       "title": "इंटेलिजेंस खोज",

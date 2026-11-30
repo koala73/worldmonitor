@@ -418,8 +418,8 @@
     "panelCatHappyNews": "Știri bune",
     "panelCatHappyPlanet": "Planetă și donații",
     "embed": "Încorporează",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Caută țară, subiect, simbol, panou…",
+    "searchMobilePlaceholder": "Caută țară, subiect…"
   },
   "panels": {
     "liveNews": "Știri Live",
@@ -684,8 +684,8 @@
       "addPanel": "Adaugă",
       "sentAlerts": "Alerte trimise către tine",
       "sentAlertTime": "Trimisă {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Încearcă să cauți",
+      "searchAllIntel": "Caută în toate datele"
     },
     "signal": {
       "title": "DESCOPERIRE INFORMAȚII",

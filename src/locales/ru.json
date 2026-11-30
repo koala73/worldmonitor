@@ -420,8 +420,8 @@
     "panelCatHappyNews": "Хорошие новости",
     "panelCatHappyPlanet": "Планета и благотворительность",
     "embed": "Встроить",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Поиск страны, темы, тикера, панели…",
+    "searchMobilePlaceholder": "Поиск страны, темы…"
   },
   "panels": {
     "liveNews": "Новости в реальном времени",
@@ -687,8 +687,8 @@
       "addPanel": "Добавить",
       "sentAlerts": "Отправленные вам оповещения",
       "sentAlertTime": "Отправлено {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Попробуйте поискать",
+      "searchAllIntel": "Искать во всех данных"
     },
     "signal": {
       "title": "РАЗВЕДЫВАТЕЛЬНОЕ ОБНАРУЖЕНИЕ",

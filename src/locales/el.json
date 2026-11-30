@@ -416,8 +416,8 @@
     "panelCatHappyNews": "Καλές Ειδήσεις",
     "panelCatHappyPlanet": "Πλανήτης & Δωρεές",
     "embed": "Ενσωμάτωση",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Αναζήτηση χώρας, θέματος, συμβόλου, πίνακα…",
+    "searchMobilePlaceholder": "Αναζήτηση χώρας, θέματος…"
   },
   "panels": {
     "liveNews": "Ζωντανές Ειδήσεις",
@@ -681,8 +681,8 @@
       "addPanel": "Προσθήκη",
       "sentAlerts": "Ειδοποιήσεις που σας στάλθησαν",
       "sentAlertTime": "Στάλθη {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Δοκιμάστε αναζήτηση",
+      "searchAllIntel": "Αναζήτηση σε όλα τα δεδομένα"
     },
     "signal": {
       "title": "ΕΥΡΗΜΑ ΠΛΗΡΟΦΟΡΙΩΝ",

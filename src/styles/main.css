@@ -16512,7 +16512,8 @@ button.popup-link {
   }
 
   #authWidgetMount {
-    min-width: 0 !important;
+    container-type: normal;
+    min-width: 1px !important;
     min-height: 44px;
   }
 

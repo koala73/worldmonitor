@@ -485,8 +485,8 @@
     "panelCatHappyNews": "Jó Hírek",
     "panelCatHappyPlanet": "Bolygó & Adományozás",
     "embed": "Beágyazás",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "Ország, téma, ticker, panel keresése…",
+    "searchMobilePlaceholder": "Ország, téma keresése…"
   },
   "panels": {
     "liveNews": "Élő Hírek",
@@ -750,8 +750,8 @@
       "addPanel": "Hozzáadás",
       "sentAlerts": "Önnek küldött értesítések",
       "sentAlertTime": "Elküldve: {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "Próbáljon rákeresni",
+      "searchAllIntel": "Keresés az összes adatban"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",

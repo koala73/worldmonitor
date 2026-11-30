@@ -485,8 +485,8 @@
     "panelCatCommodityEcon": "اقتصاد و تجارت",
     "panelCatHappyNews": "اخبار خوب",
     "panelCatHappyPlanet": "سیاره و نیکوکاری",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…"
+    "searchPlaceholder": "جستجوی کشور، موضوع، نماد، پنل…",
+    "searchMobilePlaceholder": "جستجوی کشور، موضوع…"
   },
   "panels": {
     "liveNews": "اخبار زنده",
@@ -750,8 +750,8 @@
       "flightNotFound": "موقعیت زنده‌ای برای {{callsign}} یافت نشد",
       "sentAlerts": "هشدارهایی که برای شما ارسال شده‌اند",
       "sentAlertTime": "ارسال شده {{time}}",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel"
+      "trySearching": "این جستجوها را امتحان کنید",
+      "searchAllIntel": "جستجو در همه اطلاعات"
     },
     "signal": {
       "title": "یافته اطلاعاتی",
