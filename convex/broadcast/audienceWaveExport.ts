@@ -78,6 +78,7 @@ import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
+import { formatReservedDomainCounts } from "./_reservedTestEmail";
 
 /**
  * Mask an email for log output — same convention as `audienceExport.ts`
@@ -250,6 +251,8 @@ export type WaveExportStats = {
   // Existing Resend contacts that are globally unsubscribed. They are not
   // attached to the segment and are not stamped for this wave.
   unsubscribedSkipped: number;
+  // Reserved test domains. Not posted, not stamped, not a failure.
+  reservedSkipped: number;
   // Push-side failures (Resend rejected the contact). Not stamped, so
   // available for retry in the next wave.
   failed: number;
@@ -388,11 +391,13 @@ export const assignAndExportWave = internalAction({
       linkedExisting: 0,
       alreadyExists: 0,
       unsubscribedSkipped: 0,
+      reservedSkipped: 0,
       failed: 0,
       stampFailed: 0,
       underfilled: picked.length < count,
     };
     const assignedAt = Date.now();
+    const reservedDomains = new Map<string, number>();
 
     for (const email of picked) {
       const outcome = await upsertContactToSegment(apiKey, email, segmentId);
@@ -417,6 +422,10 @@ export const assignAndExportWave = internalAction({
           stats.unsubscribedSkipped++;
           // Do not stamp an address that Resend says opted out. It remains
           // out of the segment and is now locally suppressed.
+          continue;
+        case "skippedReserved":
+          stats.reservedSkipped++;
+          reservedDomains.set(outcome.domain, (reservedDomains.get(outcome.domain) ?? 0) + 1);
           continue;
         case "failed":
           stats.failed++;
@@ -454,6 +463,11 @@ export const assignAndExportWave = internalAction({
       }
     }
 
+    if (reservedDomains.size > 0) {
+      console.log(
+        `[assignAndExportWave] skippedReserved=${stats.reservedSkipped} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
+    }
     console.log(
       `[assignAndExportWave] complete: ${JSON.stringify(stats)}`,
     );

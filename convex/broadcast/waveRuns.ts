@@ -62,6 +62,7 @@ import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
+import { formatReservedDomainCounts } from "./_reservedTestEmail";
 import { filterPageForEligibility } from "./_poolSelection";
 import { SEND_CUTOFF_BEFORE_END_MS } from "./_blackFridayAudience";
 import { BLACK_FRIDAY_OFFER } from "./blackFridayEmailContent";
@@ -1254,18 +1255,19 @@ export const _markContactFailed = internalMutation({
 });
 
 /**
- * Mark a contact that Resend reports as globally unsubscribed. This is a
- * terminal row state, but it is not an exporter failure and must not count
- * toward the wave failure-rate threshold. Because it changes that threshold's
- * denominator, the mutation re-evaluates the rolling rate atomically.
+ * Mark a contact that must not be pushed. An unsubscribe shrinks the
+ * failure-rate denominator, so the mutation re-evaluates the rate.
+ * `rateNeutral` only moves the row off `pending`. A reserved test domain
+ * uses that path so the address cannot fail the wave.
  */
 export const _markContactSuppressed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
     runId: v.string(),
     normalizedEmail: v.string(),
+    rateNeutral: v.optional(v.boolean()),
   },
-  handler: async (ctx, { contactId, runId, normalizedEmail }) => {
+  handler: async (ctx, { contactId, runId, normalizedEmail, rateNeutral }) => {
     const contact = await ctx.db.get(contactId);
     if (
       !contact ||
@@ -1281,6 +1283,10 @@ export const _markContactSuppressed = internalMutation({
       status: "suppressed",
       suppressedAt: now,
     });
+
+    // Not a delivery failure. Leave the failure-rate counters unchanged.
+    // The row is no longer pending, so the batch can finish.
+    if (rateNeutral) return { ok: true as const, runFailed: false as const };
 
     const run = await ctx.db
       .query("waveRuns")
@@ -1389,6 +1395,7 @@ export const pushBatchAction = internalAction({
     // Push each row with backoff. CAS-guarded mark mutations make the loop
     // safe under overlapping pushBatchAction invocations.
     let runFailed = false;
+    const skippedDomains = new Map<string, number>();
     for (const contact of batch) {
       if (dropped.has(contact.normalizedEmail)) {
         const dropResult = await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
@@ -1405,6 +1412,16 @@ export const pushBatchAction = internalAction({
         continue;
       }
       const result = await pushWithBackoff(apiKey, contact.normalizedEmail, info.run.segmentId);
+      if (result.kind === "skippedReserved") {
+        skippedDomains.set(result.domain, (skippedDomains.get(result.domain) ?? 0) + 1);
+        await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
+          contactId: contact._id,
+          runId,
+          normalizedEmail: contact.normalizedEmail,
+          rateNeutral: true,
+        });
+        continue;
+      }
       if (result.kind === "unsubscribed") {
         await ctx.runMutation(internal.emailSuppressions.suppress, {
           email: contact.normalizedEmail,
@@ -1459,6 +1476,14 @@ export const pushBatchAction = internalAction({
           normalizedEmail: contact.normalizedEmail,
           waveLabel: info.run.waveLabel,
         },
+      );
+    }
+
+    if (skippedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of skippedDomains.values()) skippedReserved += count;
+      console.log(
+        `[pushBatchAction] runId=${runId} batch=${batchN} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(skippedDomains)}`,
       );
     }
 
