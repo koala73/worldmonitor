@@ -3649,7 +3649,10 @@ http.route({
         publicOnly: true,
         limit: typeof body?.limit === "number" ? body.limit : 50,
       });
-      return intelJson({ investigations: items }, 200);
+      const publicItems = items
+        .filter((row) => isPublicInvestigationStatus(row.status) && row.shadowOnly !== true)
+        .map(({ _id, _creationTime, isPublic, ...publicFields }) => publicFields);
+      return intelJson({ investigations: publicItems }, 200);
     } catch (err) {
       return investigationErrorResponse(err);
     }

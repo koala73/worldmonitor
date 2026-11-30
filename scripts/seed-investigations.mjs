@@ -489,7 +489,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const blindSpots = findBlindSpots(correlationCards, newsInsights, investigations, 3);
   const verifiedSensorIds = new Set(
     updatedSensors
-      .filter((s) => s && (s.status === 'active' || s.status === 'shadow_running'))
+      .filter((s) => s && s.status === 'active')
       .map((s) => s.sensorId ?? s.spec?.sensorId)
       .filter(Boolean),
   );
@@ -559,10 +559,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
               return null;
             }
             updatedSensors.push(newSensor);
-            verifiedSensorIds.add(disc.spec.sensorId);
+            if (newSensor.status === 'active') {
+              verifiedSensorIds.add(disc.spec.sensorId);
+            }
           } else {
             const existingSensor = disc.lifecycle;
-            if (existingSensor?.status === 'active' || existingSensor?.status === 'shadow_running') {
+            if (existingSensor?.status === 'active') {
               verifiedSensorIds.add(disc.spec.sensorId);
             }
           }

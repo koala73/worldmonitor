@@ -626,9 +626,13 @@ describe("convex/http investigation relay secret separation", () => {
     });
     expect(deliveryResp.status).toBe(200);
     const deliveryData = (await deliveryResp.json()) as {
-      investigations: Array<{ investigationId: string }>;
+      investigations: Array<{ investigationId: string; _id?: unknown; _creationTime?: unknown; isPublic?: unknown }>;
     };
     expect(deliveryData.investigations.some((i) => i.investigationId.startsWith("inv_shadow_res_"))).toBe(false);
-    expect(deliveryData.investigations.some((i) => i.investigationId === "inv_live_res")).toBe(true);
+    const liveDelivery = deliveryData.investigations.find((i) => i.investigationId === "inv_live_res");
+    expect(liveDelivery).toBeTruthy();
+    expect(liveDelivery?._id).toBeUndefined();
+    expect(liveDelivery?._creationTime).toBeUndefined();
+    expect(liveDelivery?.isPublic).toBeUndefined();
   });
 });
