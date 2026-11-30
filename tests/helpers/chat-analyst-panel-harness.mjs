@@ -58,6 +58,14 @@ async function loadChatAnalystPanel() {
     ['analytics-stub', `
       export function trackGateHit() {} export function trackPanelGateClick() {}
       export function trackLayoutCustomized() {}
+      export function bucketAnalystTier(input) {
+        if (input?.planKey) return String(input.planKey);
+        if (input?.accessGrant && input.accessGrant !== 'none') return String(input.accessGrant);
+        return input?.hasUser ? 'free' : 'anonymous';
+      }
+      export function trackAnalystQuestionSent(tier) {
+        globalThis.__wmAnalystQuestionTelemetry?.push(tier);
+      }
       export function trackAnalystControlAction(actionType, status, reason) {
         globalThis.__wmAnalystControlTelemetry?.push({
           actionType,
@@ -65,6 +73,10 @@ async function loadChatAnalystPanel() {
           ...(reason ? { reason } : {}),
         });
       }
+    `],
+    ['entitlements-stub', `
+      export function getEntitlementState() { return null; }
+      export function isEntitlementActive() { return false; }
     `],
     ['ai-flow-settings-stub', `
       export function getAiFlowSettings() { return { badgeAnimation: false }; }
@@ -85,6 +97,9 @@ async function loadChatAnalystPanel() {
       // leaf and is bundled for real here rather than stubbed.
       export function readClientEntitlementBelief() {
         return { entitlementTier: null, authRole: null };
+      }
+      export function readPremiumAccessGrant() {
+        return 'pro_user';
       }
     `],
     ['auth-state-stub', `
@@ -119,6 +134,7 @@ async function loadChatAnalystPanel() {
     ['@/services/tauri-bridge', 'tauri-bridge-stub'],
     ['../services/tauri-bridge', 'tauri-bridge-stub'],
     ['@/services/analytics', 'analytics-stub'],
+    ['@/services/entitlements', 'entitlements-stub'],
     ['@/services/ai-flow-settings', 'ai-flow-settings-stub'],
     ['@/services/runtime-config', 'runtime-config-stub'],
     ['@/services/panel-gating', 'panel-gating-stub'],

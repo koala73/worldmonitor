@@ -32236,3 +32236,546 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   .media-perspective-row { flex-direction: column; gap: 0; }
   .media-perspective-card-head { flex-direction: column; gap: 2px; }
 }
+
+/* ==========================================================================
+   WM Analyst — Persistent Floating HUD & In-Place Window (#11508)
+   ========================================================================== */
+
+.analyst-hud-dock {
+  --analyst-accent: #d4a843;
+  --analyst-accent-text: #d4a843;
+  --analyst-accent-soft: rgba(212, 168, 67, 0.14);
+  --analyst-accent-line: rgba(212, 168, 67, 0.44);
+  --analyst-cta-bg: linear-gradient(135deg, #d4a843 0%, #b8902e 100%);
+  --analyst-cta-fg: #111111;
+  --analyst-surface: rgba(15, 19, 25, 0.94);
+
+  position: fixed;
+  right: 20px;
+  bottom: calc(34px + var(--wm-bottom-banner, 0px));
+  z-index: 550;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--analyst-accent-line);
+  border-radius: 8px;
+  background: var(--analyst-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.18s ease-out, box-shadow 0.18s ease-out;
+}
+
+/* Keep the dock & floating window over the panels column when the user flips the map to the right side. */
+#app:has(.main-content.map-right) .analyst-hud-dock,
+#app:has(.main-content.map-right) .analyst-floating-window {
+  left: 20px;
+  right: auto;
+}
+
+.analyst-hud-dock.is-pro,
+.analyst-mobile-strip.is-pro,
+.analyst-floating-window.is-pro {
+  --analyst-accent: var(--green, #44ff88);
+  --analyst-accent-text: var(--green-text, var(--green, #44ff88));
+  --analyst-accent-soft: rgba(68, 255, 136, 0.12);
+  --analyst-accent-line: rgba(68, 255, 136, 0.36);
+  --analyst-cta-bg: var(--green, #44ff88);
+  --analyst-cta-fg: #08120c;
+}
+
+[data-theme="light"] .analyst-hud-dock,
+[data-theme="light"] .analyst-mobile-strip,
+[data-theme="light"] .analyst-floating-window {
+  --analyst-accent: #9a6b13;
+  --analyst-accent-text: #7c540c;
+  --analyst-accent-soft: rgba(154, 107, 19, 0.10);
+  --analyst-accent-line: rgba(154, 107, 19, 0.42);
+  --analyst-cta-bg: linear-gradient(135deg, #c6962c 0%, #a57718 100%);
+  --analyst-cta-fg: #111111;
+  --analyst-surface: rgba(255, 255, 255, 0.96);
+}
+
+[data-theme="light"] .analyst-hud-dock.is-pro,
+[data-theme="light"] .analyst-mobile-strip.is-pro,
+[data-theme="light"] .analyst-floating-window.is-pro {
+  --analyst-accent: #15803d;
+  --analyst-accent-text: #15803d;
+  --analyst-accent-soft: rgba(21, 128, 61, 0.09);
+  --analyst-accent-line: rgba(21, 128, 61, 0.38);
+  --analyst-cta-bg: #15803d;
+  --analyst-cta-fg: #ffffff;
+}
+
+.analyst-hud-dock.is-tucked {
+  padding: 5px 8px;
+}
+
+.analyst-hud-dock.is-tucked .analyst-hud-count,
+.analyst-hud-dock.is-tucked .analyst-hud-chips,
+.analyst-hud-dock.is-tucked .analyst-hud-open {
+  display: none;
+}
+
+.analyst-hud-id {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-hud-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--analyst-accent);
+  box-shadow: 0 0 8px var(--analyst-accent);
+  flex: 0 0 auto;
+}
+
+.analyst-hud-name {
+  font-size: calc(10.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.analyst-hud-count {
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-weight: 600;
+  color: var(--analyst-accent-text);
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.analyst-hud-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.analyst-hud-chip {
+  appearance: none;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 4px;
+  background: var(--overlay-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: calc(10.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 4px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease-out, color 0.15s ease-out, background 0.15s ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-hud-open {
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  background: var(--analyst-cta-bg);
+  color: var(--analyst-cta-fg);
+  font-family: inherit;
+  font-size: calc(10.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.15s ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-hud-tuck {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .analyst-hud-chip:hover {
+    border-color: var(--analyst-accent);
+    color: var(--analyst-accent-text);
+    background: var(--analyst-accent-soft);
+  }
+  .analyst-hud-open:hover {
+    filter: brightness(1.1);
+  }
+  .analyst-hud-tuck:hover,
+  .analyst-floating-close:hover {
+    color: var(--text);
+    border-color: var(--border-strong, var(--border));
+    background: var(--overlay-light);
+  }
+}
+
+.analyst-hud-id:focus-visible,
+.analyst-hud-chip:focus-visible,
+.analyst-hud-open:focus-visible,
+.analyst-hud-tuck:focus-visible,
+.analyst-mobile-strip-btn:focus-visible,
+.analyst-floating-close:focus-visible {
+  outline: 2px solid var(--analyst-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .analyst-hud-chips {
+    display: none;
+  }
+}
+
+@media (min-width: 769px) {
+  #main > .panels-grid {
+    padding-bottom: 68px;
+  }
+}
+
+/* Mobile in-flow briefing strip: hidden on desktop, mounted directly below
+   #mapSection on phones so the live map and first-visit mission sheet keep
+   their vertical clearance without overlapping map controls or Live News. */
+.analyst-mobile-strip {
+  --analyst-accent: #d4a843;
+  --analyst-accent-text: #d4a843;
+  --analyst-accent-soft: rgba(212, 168, 67, 0.12);
+  --analyst-accent-line: rgba(212, 168, 67, 0.42);
+  --analyst-cta-bg: linear-gradient(135deg, #d4a843 0%, #b8902e 100%);
+  --analyst-cta-fg: #111111;
+
+  display: none;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--analyst-accent-line);
+  background: linear-gradient(90deg, var(--analyst-accent-soft), var(--surface) 74%);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.analyst-mobile-strip-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-mobile-strip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.analyst-mobile-strip-kicker {
+  font-size: calc(9.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--analyst-accent-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.analyst-mobile-strip-prompt {
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.analyst-mobile-strip-cta {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: var(--analyst-cta-bg);
+  color: var(--analyst-cta-fg);
+  font-size: calc(10.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* In-Place Floating Window (Desktop) & Sheet (Phone) */
+.analyst-floating-backdrop {
+  display: none;
+}
+
+.analyst-floating-backdrop[hidden],
+.analyst-floating-window[hidden] {
+  display: none !important;
+}
+
+.analyst-floating-window {
+  --analyst-accent: #d4a843;
+  --analyst-accent-text: #d4a843;
+  --analyst-accent-soft: rgba(212, 168, 67, 0.14);
+  --analyst-accent-line: rgba(212, 168, 67, 0.48);
+  --analyst-surface: rgba(15, 19, 25, 0.96);
+
+  position: fixed;
+  right: 20px;
+  bottom: calc(78px + var(--wm-bottom-banner, 0px));
+  width: min(440px, calc(100vw - 32px));
+  height: auto;
+  min-height: 248px;
+  max-height: min(560px, calc(100dvh - 150px));
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--analyst-accent-line);
+  border-radius: 10px;
+  background: var(--analyst-surface);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  animation: analystWindowIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.analyst-floating-window.is-pro {
+  height: min(560px, calc(100dvh - 150px));
+}
+
+@keyframes analystWindowIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analyst-floating-window {
+    animation: none;
+  }
+}
+
+.analyst-floating-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.analyst-floating-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.analyst-floating-title {
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.analyst-floating-status {
+  font-size: calc(9.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--analyst-accent-soft);
+  color: var(--analyst-accent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.analyst-floating-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-floating-intent {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--analyst-accent-line);
+  background: var(--analyst-accent-soft);
+  color: var(--analyst-accent-text);
+  font-size: calc(10.5px * var(--wm-panel-effective-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.analyst-floating-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.analyst-floating-loading {
+  margin: auto;
+  padding: 20px 16px;
+  font-size: calc(11.5px * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* Seamlessly fit the real docked ChatAnalystPanel inside the floating window
+   (beats .panel.panel-collapsed specificity so a collapsed grid panel still fills the host). */
+.panel.analyst-panel-docked,
+.panel.panel-collapsed.analyst-panel-docked {
+  flex: 1 1 auto !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.panel.analyst-panel-docked > .panel-header,
+.panel.analyst-panel-docked > .panel-resize-handle,
+.panel.analyst-panel-docked > .panel-col-resize-handle {
+  display: none !important;
+}
+
+.panel.analyst-panel-docked > .panel-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  max-height: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel.analyst-panel-docked .panel-locked-state {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+/* Yield cleanly during fullscreen video/map, playback mode, and Happy TV mode */
+body.live-news-fullscreen-active .analyst-hud-dock,
+body.live-news-fullscreen-active .analyst-mobile-strip,
+body.live-news-fullscreen-active .analyst-floating-window,
+body.live-news-fullscreen-active .analyst-floating-backdrop,
+body.playback-mode .analyst-hud-dock,
+body.playback-mode .analyst-mobile-strip,
+body.playback-mode .analyst-floating-window,
+body.playback-mode .analyst-floating-backdrop,
+[data-tv-mode] .analyst-hud-dock,
+[data-tv-mode] .analyst-mobile-strip,
+[data-tv-mode] .analyst-floating-window,
+[data-tv-mode] .analyst-floating-backdrop {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .analyst-hud-dock {
+    display: none !important;
+  }
+
+  .analyst-mobile-strip {
+    display: flex;
+  }
+
+  .analyst-floating-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    background: rgba(0, 0, 0, 0.52);
+  }
+
+  .analyst-floating-window {
+    left: 8px !important;
+    right: 8px !important;
+    top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    height: auto;
+    min-height: 260px;
+    max-height: calc(100dvh - 64px);
+    z-index: 10004;
+    border-radius: 12px;
+  }
+
+  .analyst-floating-window.is-pro {
+    top: max(52px, env(safe-area-inset-top, 0px));
+    height: auto;
+    max-height: none;
+  }
+
+  .analyst-floating-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Prevent iOS Safari input auto-zoom while typing inside the sheet. */
+  .analyst-panel-docked .chat-analyst-input {
+    font-size: 16px;
+  }
+}

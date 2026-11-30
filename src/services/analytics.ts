@@ -248,8 +248,10 @@ const EVENTS = {
   'widget-ai-open': true,
   'widget-ai-generate': true,
   'widget-ai-success': true,
-  // WM Analyst dashboard control
+  // WM Analyst dashboard control & usage (#11508)
   'analyst-control-action': true,
+  'analyst-question-sent': true,
+  'analyst-entry-click': true,
   // MCP
   'mcp-connect-attempt': true,
   'mcp-connect-success': true,
@@ -958,6 +960,107 @@ export function trackSignUpEscapeClicked(): void {
 
 export function trackSignUpEscapeSignedIn(createdAtMs: number | null): void {
   signUpEscapeFunnel.signedIn(createdAtMs);
+}
+
+export const ANALYST_TIER_BUCKETS = [
+  'pro',
+  'business',
+  'enterprise',
+  'api_key',
+  'self_host',
+  'free',
+  'anonymous',
+  'unknown',
+] as const;
+
+export type AnalystTierBucket = (typeof ANALYST_TIER_BUCKETS)[number];
+
+const ANALYST_TIER_SET: ReadonlySet<string> = new Set(ANALYST_TIER_BUCKETS);
+
+export const ANALYST_ENTRY_SURFACES = [
+  'floating-hud',
+  'mobile-strip',
+  'command-palette',
+  'activation',
+] as const;
+
+export type AnalystEntrySurface = (typeof ANALYST_ENTRY_SURFACES)[number];
+
+const ANALYST_ENTRY_SURFACE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_SURFACES);
+
+export const ANALYST_ENTRY_ANGLES = [
+  'open',
+  'situation',
+  'risks',
+  'markets',
+  'conflicts',
+  'energy',
+  'tech',
+  'macro',
+  'positive',
+] as const;
+
+export type AnalystEntryAngle = (typeof ANALYST_ENTRY_ANGLES)[number];
+
+const ANALYST_ENTRY_ANGLE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_ANGLES);
+
+/**
+ * Map the current account's plan/grant into a closed-vocabulary tier bucket
+ * for WM Analyst telemetry (#11508). Never accepts or derives from prompt text
+ * (#5741).
+ */
+export function bucketAnalystTier(input: {
+  planKey?: string | null;
+  accessGrant?: string | null;
+  hasUser?: boolean;
+}): AnalystTierBucket {
+  if (input.accessGrant !== 'none') {
+    const normalizedPlan = typeof input.planKey === 'string' ? input.planKey.trim().toLowerCase() : '';
+    if (normalizedPlan) {
+      if (normalizedPlan.includes('enterprise')) return 'enterprise';
+      if (normalizedPlan.includes('business')) return 'business';
+      if (normalizedPlan.includes('pro') || normalizedPlan.includes('starter') || normalizedPlan.includes('plus')) {
+        return 'pro';
+      }
+    }
+  }
+  switch (input.accessGrant) {
+    case 'api_key':
+      return 'api_key';
+    case 'self_host_key':
+      return 'self_host';
+    case 'pro_user':
+    case 'auth_role':
+      return 'pro';
+    default:
+      break;
+  }
+  if (typeof input.hasUser === 'boolean') {
+    return input.hasUser ? 'free' : 'anonymous';
+  }
+  return 'unknown';
+}
+
+export function trackAnalystQuestionSent(tier: AnalystTierBucket | string): void {
+  const safeTier: AnalystTierBucket = ANALYST_TIER_SET.has(tier) ? (tier as AnalystTierBucket) : 'unknown';
+  track('analyst-question-sent', { tier: safeTier });
+}
+
+export function trackAnalystEntryClick(props: {
+  surface: AnalystEntrySurface | string;
+  angle: AnalystEntryAngle | string;
+  tier: AnalystTierBucket | string;
+}): void {
+  const surface: AnalystEntrySurface = ANALYST_ENTRY_SURFACE_SET.has(props.surface)
+    ? (props.surface as AnalystEntrySurface)
+    : 'floating-hud';
+  const angle: AnalystEntryAngle = ANALYST_ENTRY_ANGLE_SET.has(props.angle)
+    ? (props.angle as AnalystEntryAngle)
+    : 'open';
+  const tier: AnalystTierBucket = ANALYST_TIER_SET.has(props.tier)
+    ? (props.tier as AnalystTierBucket)
+    : 'unknown';
+  track('analyst-entry-click', { surface, angle, tier });
 }
 
 export function trackAnalystControlAction(actionType: string, status: string, reason?: string): void {

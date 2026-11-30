@@ -7,7 +7,8 @@ import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
 import { getAuthState } from '@/services/auth-state';
-import { readClientEntitlementBelief } from '@/services/panel-gating';
+import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
+import { readClientEntitlementBelief, readPremiumAccessGrant } from '@/services/panel-gating';
 import {
   analystDenialMessage,
   isBillingVerificationDenial,
@@ -15,7 +16,11 @@ import {
 } from '@/services/analyst-denial';
 import { classifyDenialResponse, type ClientEntitlementBelief } from '@/services/premium-denial';
 import { reportEntitlementDesync } from '@/services/entitlement-desync-telemetry';
-import { trackAnalystControlAction } from '@/services/analytics';
+import {
+  bucketAnalystTier,
+  trackAnalystControlAction,
+  trackAnalystQuestionSent,
+} from '@/services/analytics';
 import { h, isImeEnter, replaceChildren, setTrustedHtml, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
 import {
   isDashboardControlAction,
@@ -174,6 +179,18 @@ export class ChatAnalystPanel extends Panel {
 
   public setDashboardActionHandler(handler: DashboardActionHandler): void {
     this.dashboardActionHandler = handler;
+  }
+
+  public focusInput(): void {
+    if (this.isLocked || !this.inputEl) return;
+    this.inputEl.focus();
+  }
+
+  public submitBriefQuery(query: string): void {
+    if (this.isLocked || this.isStreaming) return;
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    void this.send(trimmed);
   }
 
   private buildUI(): void {
@@ -528,6 +545,16 @@ export class ChatAnalystPanel extends Panel {
       return;
     }
 
+    const requestAuthState = getAuthState();
+    const requestUserId = requestAuthState.user?.id ?? null;
+    const requestBelief = readClientEntitlementBelief(requestAuthState);
+    const entitlement = getEntitlementState();
+    trackAnalystQuestionSent(bucketAnalystTier({
+      planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
+      accessGrant: readPremiumAccessGrant(requestAuthState),
+      hasUser: Boolean(requestAuthState.user),
+    }));
+
     this.appendMessage('user', trimmedQuery);
 
     const trimmedHistory = this.history.slice(-MAX_HISTORY).map((m) => ({
@@ -541,9 +568,6 @@ export class ChatAnalystPanel extends Panel {
     const controller = new AbortController();
     const generation = this.streamGuard.begin();
     this.streamAbort = controller;
-    const requestAuthState = getAuthState();
-    const requestUserId = requestAuthState.user?.id ?? null;
-    const requestBelief = readClientEntitlementBelief(requestAuthState);
 
     try {
       const res = await premiumFetch(API_URL, {

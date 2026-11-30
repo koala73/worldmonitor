@@ -7,11 +7,11 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 460385
+    "raw": 464759
   },
   "chunks": {
     "analytics": {
-      "raw": 54365,
+      "raw": 57333,
       "files": 1
     },
     "auth-state": {
@@ -19,7 +19,7 @@
       "files": 1
     },
     "clerk": {
-      "raw": 26884,
+      "raw": 28164,
       "files": 1
     },
     "convex-client": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "panels": {
-      "raw": 38381,
+      "raw": 38470,
       "files": 1
     },
     "runtime-config": {
@@ -87,7 +87,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 73197,
+      "raw": 73234,
       "files": 1
     },
     "theme-manager": {
@@ -101,11 +101,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1916534
+      "raw": 1937611
     },
     "chunks": {
       "App": {
-        "raw": 1069393,
+        "raw": 1093807,
         "files": 1
       },
       "ai-flow-settings": {
@@ -165,11 +165,11 @@
         "files": 1
       },
       "feeds": {
-        "raw": 194576,
+        "raw": 191020,
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196470,
+        "raw": 196480,
         "files": 1
       },
       "index": {
@@ -229,7 +229,7 @@
         "files": 1
       },
       "source-provenance": {
-        "raw": 190688,
+        "raw": 190897,
         "files": 1
       },
       "storage-facility-registry-store": {
