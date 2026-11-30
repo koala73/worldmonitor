@@ -106,6 +106,7 @@ const API_REWRITE_PAGE_PATHS = new Set([
   '/ask',
   '/agent/auth',
   '/oauth/token',
+  '/oauth/revoke',
   '/oauth/register',
   '/oauth/authorize',
   '/oauth/authorize-pro',
