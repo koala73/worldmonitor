@@ -175,7 +175,6 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
   }
 }
 
-// The sign-in code card's Create an account funnel goes through the same queued tracker.
 registerSignUpEscapeFunnel(createSignUpEscapeFunnel({ surface: 'pro-page', track: trackFunnelEvent }));
 
 /** Record the first /pro pageview reached through a content handoff. */

@@ -943,7 +943,6 @@ const signUpEscapeFunnel = createSignUpEscapeFunnel({
   track: (event, data) => track(event, data),
 });
 
-/** The sign-in code card got "Create an account"; once per sign-in attempt id. */
 export function trackSignUpEscapeShown(signInAttemptId: string | null): void {
   signUpEscapeFunnel.shown(signInAttemptId);
 }
@@ -952,7 +951,6 @@ export function trackSignUpEscapeClicked(): void {
   signUpEscapeFunnel.clicked();
 }
 
-/** Counts the completion when the signed-in account was created after a click on either surface. */
 export function trackSignUpEscapeSignedIn(createdAtMs: number | null): void {
   signUpEscapeFunnel.signedIn(createdAtMs);
 }

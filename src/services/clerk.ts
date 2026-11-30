@@ -33,6 +33,7 @@ import {
   createSignUpToSignInSwitch,
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
+import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { showToast } from '@/utils/toast';
@@ -870,11 +871,7 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
 
 let signInEscapeSwitch: SignUpToSignInSwitch | null = null;
 
-/** Analytics for the sign-in code card's Create an account action; analytics.ts registers it. */
-export interface SignInEscapeFunnel {
-  readonly shown: (signInAttemptId: string | null) => void;
-  readonly clicked: () => void;
-}
+export type SignInEscapeFunnel = Pick<SignUpEscapeFunnel, 'shown' | 'clicked'>;
 
 let signInEscapeFunnel: SignInEscapeFunnel | null = null;
 

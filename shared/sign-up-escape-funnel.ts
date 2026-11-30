@@ -21,16 +21,13 @@ export type SignUpEscapeEvent =
 
 export const SIGN_UP_ESCAPE_MARKER_KEY = 'wm-sign-up-escape';
 
-/** A sign-up finished later than this after the click is not credited to it. */
 export const SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS = 60 * 60_000;
 
-/** Tolerates a client clock ahead of Clerk's `createdAt`. */
-const CREATED_AT_SKEW_MS = 5_000;
+const CLIENT_CLOCK_AHEAD_TOLERANCE_MS = 5_000;
 
 type MarkerStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export interface SignUpEscapeFunnel {
-  /** The card got the action. Counted once per sign-in attempt id. */
   readonly shown: (attemptId: string | null) => void;
   readonly clicked: () => void;
   /** Auth state changed; `createdAtMs` is when Clerk created the signed-in account, null while signed out. */
@@ -45,6 +42,25 @@ function defaultStore(): MarkerStore | null {
   return typeof localStorage === 'undefined' ? null : localStorage;
 }
 
+interface ClickMarker {
+  readonly surface: SignUpEscapeSurface;
+  readonly at: number;
+}
+
+/** The stored click, or null when it is malformed or older than the max age. */
+function readMarker(raw: string, now: number): ClickMarker | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const { surface, at } = parsed as { surface?: unknown; at?: unknown };
+  if (!isSurface(surface) || typeof at !== 'number' || !Number.isFinite(at)) return null;
+  return now - at <= SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS ? { surface, at } : null;
+}
+
 export function createSignUpEscapeFunnel(opts: {
   surface: SignUpEscapeSurface;
   track: (event: SignUpEscapeEvent, data: { surface: SignUpEscapeSurface }) => void;
@@ -56,12 +72,13 @@ export function createSignUpEscapeFunnel(opts: {
   const now = opts.now ?? Date.now;
   const seenAttempts = new Set<string>();
 
-  const withStore = (fn: (s: MarkerStore) => void): void => {
+  const withStore = <T>(fn: (s: MarkerStore) => T): T | null => {
     try {
       const s = store();
-      if (s) fn(s);
+      return s ? fn(s) : null;
     } catch {
       // Storage blocked: the click still counts; its completion cannot be tied to it.
+      return null;
     }
   };
 
@@ -77,24 +94,15 @@ export function createSignUpEscapeFunnel(opts: {
       withStore((s) => s.setItem(SIGN_UP_ESCAPE_MARKER_KEY, JSON.stringify({ surface, at: now() })));
     },
     signedIn(createdAtMs) {
-      let credited: SignUpEscapeSurface | null = null;
-      withStore((s) => {
+      const credited = withStore((s): SignUpEscapeSurface | null => {
         const raw = s.getItem(SIGN_UP_ESCAPE_MARKER_KEY);
-        if (raw === null) return;
-        let marker: { surface?: unknown; at?: unknown } | null = null;
-        try {
-          marker = JSON.parse(raw) as { surface?: unknown; at?: unknown };
-        } catch {
-          marker = null;
-        }
-        const at = typeof marker?.at === 'number' ? marker.at : Number.NaN;
-        const valid = marker !== null && isSurface(marker.surface) && Number.isFinite(at)
-          && now() - at <= SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS;
-        if (valid && createdAtMs === null) return; // still signed out: keep waiting
+        if (raw === null) return null;
+        const marker = readMarker(raw, now());
+        const awaitingAccount = marker !== null && createdAtMs === null;
+        if (awaitingAccount) return null;
         s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
-        if (valid && createdAtMs !== null && createdAtMs >= at - CREATED_AT_SKEW_MS) {
-          credited = marker!.surface as SignUpEscapeSurface;
-        }
+        if (!marker || createdAtMs === null) return null;
+        return createdAtMs >= marker.at - CLIENT_CLOCK_AHEAD_TOLERANCE_MS ? marker.surface : null;
       });
       if (credited) track('sign-up-escape-completed', { surface: credited });
     },

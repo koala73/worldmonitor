@@ -230,7 +230,6 @@ async function loadClerk(): Promise<LoadedClerk> {
       () => signUpEscapeFunnel?.shown(instance.client?.signIn?.id ?? null),
     );
   }
-  // A sign-up from the escape completes in this modal, or after a reload into a resumed checkout.
   const reportSignedIn = (): void => {
     const createdAt = instance.user?.createdAt;
     signUpEscapeFunnel?.signedIn(createdAt ? new Date(createdAt).getTime() : null);
