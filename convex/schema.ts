@@ -1334,6 +1334,66 @@ export default defineSchema({
     restoredAt: v.optional(v.number()),
   }).index("by_userId", ["userId"]),
 
+  // One row per newly signed-up post-launch account enrolled in the signup
+  // lifecycle experiment (#11549). Separate from `users` to avoid OCC on the
+  // hot user document. Cohort assignment persists durably for day 8-30 return
+  // readouts (80% treatment, 20% holdout).
+  lifecycleEnrollments: defineTable({
+    userId: v.string(),
+    cohort: v.union(v.literal("treatment"), v.literal("holdout")),
+    enrolledAt: v.number(),
+    emailVerifiedAt: v.optional(v.number()),
+    d0ShownAt: v.optional(v.number()),
+    d0DismissedAt: v.optional(v.number()),
+    d0Action: v.optional(
+      v.union(
+        v.literal("trial_started"),
+        v.literal("country_followed"),
+        v.literal("dismissed"),
+      ),
+    ),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_cohort_enrolledAt", ["cohort", "enrolledAt"]),
+
+  // One-shot send ledger per (userId, stage) for S0-S4 lifecycle emails (#11549).
+  // Mirrors checkoutRecoveryEmails: `claimed` reserves the send atomically and
+  // holds the immutable retry payload until Resend accepts (`sent`) or the
+  // claim ends (`skipped` / `abandoned`), when `payload` is cleared.
+  lifecycleEmails: defineTable({
+    userId: v.string(),
+    stage: v.union(
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("s2"),
+      v.literal("s3"),
+      v.literal("s4"),
+    ),
+    status: v.union(
+      v.literal("claimed"),
+      v.literal("sent"),
+      v.literal("skipped"),
+      v.literal("abandoned"),
+    ),
+    claimedAt: v.number(),
+    attemptAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    skippedReason: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+        unsubscribeUrl: v.union(v.string(), v.null()),
+      }),
+    ),
+  })
+    .index("by_userId_stage", ["userId", "stage"])
+    .index("by_userId_sentAt", ["userId", "sentAt"])
+    .index("by_status_claimedAt", ["status", "claimedAt"]),
+
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({
@@ -2291,6 +2351,7 @@ export default defineSchema({
       v.literal("digest"),
       v.literal("discovery_drop"),
       v.literal("checkout_recovery"),
+      v.literal("lifecycle"),
     ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),

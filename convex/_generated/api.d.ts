@@ -86,6 +86,7 @@ import type * as lib_shards from "../lib/shards.js";
 import type * as lib_signupAlertValidators from "../lib/signupAlertValidators.js";
 import type * as lib_svixVerify from "../lib/svixVerify.js";
 import type * as lib_teamDashboardLayout from "../lib/teamDashboardLayout.js";
+import type * as lifecycle_enrollment from "../lifecycle/enrollment.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
 import type * as notificationChannels from "../notificationChannels.js";
 import type * as paginationCursor from "../paginationCursor.js";
@@ -201,6 +202,7 @@ declare const fullApi: ApiFromModules<{
   "lib/signupAlertValidators": typeof lib_signupAlertValidators;
   "lib/svixVerify": typeof lib_svixVerify;
   "lib/teamDashboardLayout": typeof lib_teamDashboardLayout;
+  "lifecycle/enrollment": typeof lifecycle_enrollment;
   mcpProTokens: typeof mcpProTokens;
   notificationChannels: typeof notificationChannels;
   paginationCursor: typeof paginationCursor;

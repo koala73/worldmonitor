@@ -21,6 +21,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { v } from "convex/values";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
+import { enrollNewAccountIfEligible } from "./lifecycle/enrollment";
 import { agentRefColumns } from "../shared/agent-client-source";
 import { briefL10nDeliverableLanguages, isUiLanguage, resolveBriefLanguage } from "../shared/ui-languages";
 
@@ -223,6 +224,11 @@ export const ensureRecord = mutation({
       termsFirstAcceptedAt: now,
       termsVersion: TERMS_VERSION,
       ...signupSourceFields(args.signupRef),
+    });
+    await enrollNewAccountIfEligible(ctx, {
+      userId,
+      emailVerified: identity.emailVerified === true,
+      now,
     });
     return { ok: true as const, action: "inserted" as const };
   },

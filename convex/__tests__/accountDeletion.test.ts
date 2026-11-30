@@ -566,6 +566,25 @@ const PERSONAL_ROW_SEEDERS: Record<
     endsAt: now + 7 * 24 * 60 * 60 * 1000,
     source: "d0",
   }),
+  lifecycleEnrollments: (ctx, userId, _email, now) => ctx.db.insert("lifecycleEnrollments", {
+    userId,
+    cohort: "treatment",
+    enrolledAt: now,
+    emailVerifiedAt: now,
+  }),
+  lifecycleEmails: (ctx, userId, email, now) => ctx.db.insert("lifecycleEmails", {
+    userId,
+    stage: "s0",
+    status: "claimed",
+    claimedAt: now,
+    payload: {
+      to: email,
+      subject: "Welcome to WorldMonitor",
+      html: "<p>Welcome</p>",
+      text: "Welcome",
+      unsubscribeUrl: null,
+    },
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");
