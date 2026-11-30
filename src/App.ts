@@ -71,6 +71,7 @@ import {
 } from '@/utils';
 import { clearPanelSpans, invalidatePanelStorageCacheForKeys } from '@/utils/panel-storage';
 import type { OrbitalShareLink } from '@/utils/urlState';
+import { isMissionPromptUrlEligible } from '@/services/mission-presets';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
@@ -1790,6 +1791,12 @@ export class App {
       activeChokepoint: initialUrlState.chokepoint ?? null,
       pendingCountryBrief: null,
       initialUrlState,
+      // Capture arrival URL eligibility before PanelLayoutManager (checkout return)
+      // and Phase 3 URL-intent helpers strip query params or #orbital fragments.
+      initialMissionPromptUrlEligible: isMissionPromptUrlEligible(window.location.search, {
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+      }),
       PANEL_ORDER_KEY,
       PANEL_SPANS_KEY,
     };
@@ -1855,6 +1862,12 @@ export class App {
       canUseFocus: () => this.panelLayout.canFocus(),
       promptForFocus: () => this.panelLayout.promptForFocus(),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
+      openCountryBrief: (code, name) => {
+        const resolvedName = name || getCountryNameByCode(code) || code;
+        void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
+          console.error('[CountryBrief] Failed to open country brief:', err);
+        });
+      },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });

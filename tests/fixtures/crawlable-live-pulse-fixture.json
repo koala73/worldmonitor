@@ -8180,6 +8180,30 @@
       ]
     }
   },
+  "crisisMaps": {
+    "ukraine-war": {
+      "source": "UCDP Georeferenced Event Dataset (candidate release)",
+      "candidateVersion": "25.0.12",
+      "windowStart": "2025-12-02",
+      "windowEnd": "2025-12-31",
+      "eventCount": 2,
+      "deaths": 7,
+      "events": [
+        [
+          48.5,
+          37.5,
+          5,
+          "state"
+        ],
+        [
+          50.4,
+          30.5,
+          2,
+          "one-sided"
+        ]
+      ]
+    }
+  },
   "activeWars": {
     "source": "UCDP Georeferenced Event Dataset (candidate release)",
     "referenceMonth": "2025-12",

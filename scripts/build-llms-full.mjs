@@ -61,7 +61,7 @@ export const CURRENT_FIGURE_LINE_MAX = Object.freeze({
   'chokepoints-disrupted': 200,
   'cii-top-five': 260,
   'crisis-trackers': 155,
-  'military-air': 180,
+  'military-air': 195,
 });
 
 export function currentFigureLineMax(id) {
@@ -401,8 +401,18 @@ export function loadAnswerInputs(rootDir = ROOT) {
   };
 }
 
+// A fact's source is plain text shared with the HTML pages, and a licence
+// credit can carry its URL (adsb.lol's ODbL credit does). llms.txt is
+// Markdown whose list items carry no bare URL, so each one becomes a link
+// named by its host. The weekly refresh rewrites these lines unreviewed; a
+// source that gains a URL has to render as a link, not fail that PR.
+const BARE_URL_RE = /https?:\/\/[^\s,;()]+/g;
+function markdownSource(source) {
+  return String(source).replace(BARE_URL_RE, (url) => `[${new URL(url).host}](${url})`);
+}
+
 export function currentFigureLine(fact) {
-  return `- [${fact.label}](${SITE_ORIGIN}${fact.path}): ${fact.value} (${fact.source}; ${fact.asOf})`;
+  return `- [${fact.label}](${SITE_ORIGIN}${fact.path}): ${fact.value} (${markdownSource(fact.source)}; ${fact.asOf})`;
 }
 
 /**
