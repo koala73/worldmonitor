@@ -21,7 +21,7 @@ const MIN_LIVE_RATE_COUNT = 11; // Preserve the previous >10-key floor, now coun
 // Union of all currencies used by bigmac + grocery-basket seeds
 export const ALL_CURRENCIES = [
   // Americas
-  'USD', 'CAD', 'MXN', 'BRL', 'ARS', 'COP', 'CLP',
+  'USD', 'CAD', 'MXN', 'BRL', 'ARS', 'COP', 'CLP', 'PEN',
   // Europe
   'GBP', 'EUR', 'CHF', 'NOK', 'SEK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'UAH',
   // Asia-Pacific

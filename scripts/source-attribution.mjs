@@ -348,6 +348,11 @@ const PROVIDER_OVERRIDES = {
     attribution: "Credit Secretaría de Energía de la Nación (Argentina), Precios en surtidor - Resolución 314/2016, and link to https://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17; medians across stations and USD conversions are derived values.",
     status: 'reviewed',
   },
+  'www.osinergmin.gob.pe': {
+    license: 'Unconfirmed (no licence stated on the SCOP daily price register CSV; checked 2026-11-30)',
+    attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
+    status: 'reviewed',
+  },
   'transparency.ems.rs': {
     license: "All rights reserved (AD Elektromreža Srbije site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
     attribution: "Credit Elektromreža Srbije (EMS) transparency platform and link to https://transparency.ems.rs/; hour placement in UTC is derived.",

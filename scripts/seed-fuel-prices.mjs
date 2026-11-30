@@ -803,6 +803,14 @@ const REGIONAL_FUEL_SOURCES = [
     gasoline: { area: 'Nafta (súper) entre 92 y 95 Ron; median of stations', unit: 'ARS/l', grade: 'Súper (92–95 RON)' },
     diesel: { area: 'Gas Oil Grado 2; median of stations', unit: 'ARS/l', grade: 'Grado 2' },
   },
+  {
+    // Retail-distributor price range midpoint (#11559), not station pump prices.
+    // The register covers diesel and industrial fuel oils, so gasoline is omitted.
+    id: 'osinergmin', code: 'PE', name: 'Peru (distributor)', currency: 'PEN', flag: '🇵🇪', source: 'osinergmin.gob.pe', maxAgeDays: 14,
+    metric: 'fuel.distributor_price',
+    gasoline: null,
+    diesel: { area: 'Diesel B5 S-50; median of distributors', unit: 'PEN/gal', grade: 'Diesel B5 S-50 (distributor midpoint)', perLitre: 1 / LITRES_PER_US_GALLON },
+  },
 ];
 export const REGIONAL_FUEL_CURRENCIES = [...new Set(REGIONAL_FUEL_SOURCES.map(s => s.currency))];
 
@@ -982,9 +990,11 @@ export function regionalFuelEntries(snapshots, nowMs = Date.now()) {
   for (const src of REGIONAL_FUEL_SOURCES) {
     const record = snapshots?.[src.id];
     if (record?.sourceId !== src.id || !Array.isArray(record.observations)) continue;
+    const metric = src.metric ?? 'fuel.retail_price';
     const pick = fuel => {
+      if (!fuel) return null;
       const newest = record.observations
-        .filter(p => p?.metric === 'fuel.retail_price' && p.area === fuel.area && p.unit === fuel.unit
+        .filter(p => p?.metric === metric && p.area === fuel.area && p.unit === fuel.unit
           && Number.isFinite(p.value) && p.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.period ?? ''))
         .sort((a, b) => b.period.localeCompare(a.period))[0];
       if (!newest || nowMs - Date.parse(`${newest.period}T00:00:00Z`) > src.maxAgeDays * 86400000) return null;
