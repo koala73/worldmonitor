@@ -416,7 +416,7 @@
       "trustUsers": "2M+ użytkowników",
       "trustOpenSource": "Otwarty kod · AGPL-3.0",
       "screenshotAlt": "Żywa mapa inteligencji World Monitor — globalna mapa z warstwami konfliktów, transportu i rynków",
-      "plateNote": "Przechwycone z żywej mapy — kliknij, aby ją otworzyć",
+      "plateNote": "Zrzut pulpitu — otwórz mapę na żywo",
       "trustBuild": "Buduj na jej podstawie:",
       "positioningLink": "World Monitor nie jest open-source'owym Palantir",
       "asOf": "Stan na {{date}}",

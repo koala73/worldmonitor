@@ -416,7 +416,7 @@
       "trustUsers": "2M+ uživatelů",
       "trustOpenSource": "Otevřený kód · AGPL-3.0",
       "screenshotAlt": "World Monitor live zpravodajský dashboard — globální mapa s vrstvami konfliktů, lodní dopravy a trhů",
-      "plateNote": "Zachyceno z živé mapy — kliknutím ji otevřete",
+      "plateNote": "Snímek dashboardu — otevřete živou mapu",
       "trustBuild": "Postavte na tom:",
       "positioningLink": "World Monitor není open-source Palantir",
       "asOf": "K {{date}}",

@@ -229,6 +229,20 @@ export const createBlackFridayBroadcast = internalAction({
 });
 
 /**
+ * Resend rejects the entire broadcast when the segment holds a contact on a
+ * reserved test domain. Name that case. Every other status, including a 422
+ * for an already-sent broadcast, keeps the provider body. This does not retry.
+ */
+function broadcastSendFailure(status: number, errBody: string): string {
+  const reservedAudience = status === 422
+    && /validation_error/.test(errBody)
+    && /email address ending in/i.test(errBody);
+  if (!reservedAudience) return `[sendProLaunchBroadcast] Resend ${status}: ${errBody}`;
+  return "[sendProLaunchBroadcast] Resend refused the send because the audience contains a contact on a reserved test domain (example.com, example.org, example.net, .example, .test, .invalid, or .localhost). The broadcast was not sent. "
+    + `Resend 422 validation_error: ${errBody}`;
+}
+
+/**
  * Send (or schedule) a previously-created Resend Broadcast.
  *
  * `scheduledAt`: ISO 8601 timestamp string OR a natural-language phrase
@@ -272,9 +286,7 @@ export const sendProLaunchBroadcast = internalAction({
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => "<no body>");
-      throw new Error(
-        `[sendProLaunchBroadcast] Resend ${res.status}: ${errBody}`,
-      );
+      throw new Error(broadcastSendFailure(res.status, errBody));
     }
 
     return {

@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import schema from "../schema";
 
 const modules = import.meta.glob("../**/*.ts");
-const EMAIL = "remote-unsubscribe@example.com";
+const EMAIL = "remote-unsubscribe@example.com.au";
 
 describe("exportProLaunchAudience consent handling", () => {
   afterEach(() => {

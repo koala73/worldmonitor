@@ -416,7 +416,7 @@
       "trustUsers": "ผู้ใช้ 2 ล้านคน+",
       "trustOpenSource": "โอเพนซอร์ส · AGPL-3.0",
       "screenshotAlt": "แดชบอร์ดข่าวกรรมการสด World Monitor — แผนที่โลกที่มีเลเยอร์ความขัดแย้ง การจัดส่ง และตลาด",
-      "plateNote": "ที่จับจากแผนที่สด — คลิกเพื่อเปิด",
+      "plateNote": "ภาพบันทึกแดชบอร์ด — เปิดแผนที่สด",
       "trustBuild": "สร้างบนมัน:",
       "positioningLink": "World Monitor ไม่ใช่ Palantir โอเพนซอร์ส",
       "asOf": "ณ วันที่ {{date}}",
