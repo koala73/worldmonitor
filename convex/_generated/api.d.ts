@@ -96,6 +96,7 @@ import type * as payments_webhookHandlers from "../payments/webhookHandlers.js";
 import type * as payments_webhookMutations from "../payments/webhookMutations.js";
 import type * as registerInterest from "../registerInterest.js";
 import type * as resendWebhookHandler from "../resendWebhookHandler.js";
+import type * as signupHealth from "../signupHealth.js";
 import type * as teamDashboards from "../teamDashboards.js";
 import type * as telegramPairingTokens from "../telegramPairingTokens.js";
 import type * as userPreferences from "../userPreferences.js";
@@ -196,6 +197,7 @@ declare const fullApi: ApiFromModules<{
   "payments/webhookMutations": typeof payments_webhookMutations;
   registerInterest: typeof registerInterest;
   resendWebhookHandler: typeof resendWebhookHandler;
+  signupHealth: typeof signupHealth;
   teamDashboards: typeof teamDashboards;
   telegramPairingTokens: typeof telegramPairingTokens;
   userPreferences: typeof userPreferences;
