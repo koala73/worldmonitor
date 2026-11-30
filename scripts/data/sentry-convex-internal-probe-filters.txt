@@ -321,6 +321,14 @@
 *Could not find public function for 'payments/checkout:internalCreateCheckout'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutRateLimited'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutTimedOut'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:abandonCheckoutRecoveryClaim'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:getCheckoutRecoveryContext'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:markCheckoutRecoverySent'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:previewCheckoutRecovery'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:releaseCheckoutRecoveryClaim'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:runCheckoutRecoveryScan'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:sendCheckoutRecoveryEmail'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:storeCheckoutRecoveryPayload'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
 *Could not find public function for 'payments/repairStaleOnHoldDerivedState:run'*
@@ -359,6 +367,9 @@
 *Could not find public function for 'payments/webhookMutations:resolveWebhookFailure'*
 *Could not find public function for 'registerInterest:register'*
 *Could not find public function for 'registerInterest:registerUserReferralCode'*
+*Could not find public function for 'signupHealth:checkSignupCollapse'*
+*Could not find public function for 'signupHealth:claimSignupCheck'*
+*Could not find public function for 'signupHealth:confirmSignupNotice'*
 *Could not find public function for 'telegramPairingTokens:cleanupExpired'*
 *Could not find public function for 'userPreferences:getPreferencesByUserId'*
 *Could not find public function for 'userPreferences:pruneStaleWriteRateLimits'*

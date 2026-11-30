@@ -164,8 +164,28 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          PR_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")
-          FILES_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
+          gh_api_retry() {
+            local attempt=1 out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
+            while true; do
+              if out=$(gh api "$@"); then
+                printf '%s' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              if [ "$attempt" -ge 3 ]; then
+                return "$status"
+              fi
+              echo "gh api failed on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+
+          PR_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER")
+          FILES_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
 
           EXPECTED_FILE_COUNT=$(jq -er '.changed_files | numbers' <<< "$PR_JSON")
           RETURNED_FILE_COUNT=$(jq -er '[.[][]?] | length' <<< "$FILES_JSON")

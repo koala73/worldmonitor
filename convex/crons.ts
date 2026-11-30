@@ -23,6 +23,17 @@ crons.hourly(
   {},
 );
 
+// Sign-up collapse alarm (#11546). Counts new accounts in the last 6 whole
+// hours against the same hours of the previous 7 days and emails the owner
+// when they fall below 30% (thresholds in convex/signupHealth.ts). Minute 3
+// so the window it reads, cut at the top of the hour, is complete.
+crons.hourly(
+  "signup-collapse-check",
+  { minuteUTC: 3 },
+  internal.signupHealth.checkSignupCollapse,
+  {},
+);
+
 // Bounded recovery for account deletions whose scheduled continuation was
 // dropped. Without it the by_status_updatedAt index has no reader, and a user
 // whose erase stalled sits write-fenced and already anonymized while their
@@ -242,6 +253,20 @@ crons.daily(
   "billing-dunning-scan",
   { hourUTC: 14, minuteUTC: 30 },
   internal.payments.subscriptionEmails.runDunningScan,
+  {},
+);
+
+// Checkout recovery (#4815): mails a buyer who started a Dodo checkout and
+// left before paying, 45 minutes after their last session (D1) and once more
+// 24 hours after that email (D2). Every 15 minutes so D1 lands 45 to 60 minutes after the
+// session. Sending is off unless CHECKOUT_RECOVERY_EMAILS_ENABLED is "true";
+// with it off the scan only counts what it would send. Overlapping ticks are
+// safe: the scan claims the ledger row in the transaction that schedules the
+// send.
+crons.interval(
+  "checkout-recovery-scan",
+  { minutes: 15 },
+  internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan,
   {},
 );
 

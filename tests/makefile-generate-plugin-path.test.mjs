@@ -21,10 +21,11 @@
 
 import { strict as assert } from 'node:assert';
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MAKEFILE = readFileSync(resolve(__dirname, '../Makefile'), 'utf-8').replace(/\r\n/g, '\n');
@@ -234,5 +235,96 @@ describe('Makefile generate target — plugin path resolution', () => {
     assert.ok(out.length > 0, 'install-dir expression must produce a non-empty path');
     assert.ok(out.endsWith('/bin') || out.includes('go'),
       `install-dir "${out}" should end with /bin or contain "go"`);
+  });
+});
+
+describe('Makefile install-plugins — cached binary reuse (#11568)', () => {
+  const repoRoot = resolve(__dirname, '..');
+  const sebufVersion = MAKEFILE.match(/^SEBUF_VERSION := (\S+)$/m)?.[1];
+
+  function runInstallPlugins({ existingVersion, missingPlugin, failInstall } = {}) {
+    const temp = mkdtempSync(join(tmpdir(), 'wm-make-plugins-'));
+    const fakeBin = join(temp, 'bin');
+    const goBin = join(temp, 'gobin');
+    const logFile = join(temp, 'go.log');
+    mkdirSync(fakeBin, { recursive: true });
+    mkdirSync(goBin, { recursive: true });
+    if (existingVersion) {
+      writeFileSync(join(goBin, '.sebuf-version'), `${existingVersion}\n`);
+      for (const name of ['protoc-gen-ts-client', 'protoc-gen-ts-server', 'protoc-gen-openapiv3']) {
+        if (name === missingPlugin) continue;
+        writeFileSync(join(goBin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      }
+    }
+    writeFileSync(
+      join(fakeBin, 'go'),
+      `#!/bin/sh
+if [ "$1" = "env" ] && [ "$2" = "GOBIN" ]; then
+  printf '%s\\n' '${goBin}'
+  exit 0
+fi
+if [ "$1" = "env" ] && [ "$2" = "GOPATH" ]; then
+  printf '%s\\n' '${temp}/gopath'
+  exit 0
+fi
+if [ "$1" = "install" ]; then
+  printf '%s\\n' "$2" >> '${logFile}'
+  ${failInstall ? 'exit 1' : 'bin="${2##*/}"; bin="${bin%@*}"; printf "#!/bin/sh\\nexit 0\\n" > "' + goBin + '/$bin"; chmod +x "' + goBin + '/$bin"; exit 0'}
+fi
+exit 0
+`,
+      { mode: 0o755 },
+    );
+    try {
+      const result = spawnSync('make', ['install-plugins'], {
+        cwd: repoRoot,
+        encoding: 'utf-8',
+        env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
+      });
+      let installs = [];
+      try { installs = readFileSync(logFile, 'utf-8').trim().split('\n').filter(Boolean); } catch {}
+      let stamp = null;
+      try { stamp = readFileSync(join(goBin, '.sebuf-version'), 'utf-8').trim(); } catch {}
+      return { status: result.status, stdout: result.stdout, stderr: result.stderr, installs, stamp };
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }
+
+  test('skips go install when all three plugins and matching version stamp are already cached', () => {
+    if (process.platform === 'win32') return;
+    assert.ok(sebufVersion, 'SEBUF_VERSION must be declared in Makefile');
+    const res = runInstallPlugins({ existingVersion: sebufVersion });
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(res.installs, [], 'must not call go install on a warm plugin cache');
+    assert.match(res.stdout, new RegExp(`already installed: ${sebufVersion.replace(/\./g, '\\.')}`));
+  });
+
+  test('reinstalls and writes version stamp when stamp is missing, stale, or a binary is missing', () => {
+    if (process.platform === 'win32') return;
+    for (const opts of [
+      {},
+      { existingVersion: 'v0.10.0' },
+      { existingVersion: sebufVersion, missingPlugin: 'protoc-gen-openapiv3' },
+    ]) {
+      const res = runInstallPlugins(opts);
+      assert.equal(res.status, 0, `${JSON.stringify(opts)}: ${res.stderr}`);
+      assert.equal(res.installs.length, 3, `must install all 3 plugins for ${JSON.stringify(opts)}`);
+      assert.equal(res.stamp, sebufVersion);
+    }
+  });
+
+  test('removes any prior version stamp before replacing binaries so a failed install never leaves a stale stamp', () => {
+    if (process.platform === 'win32') return;
+    const res = runInstallPlugins({ existingVersion: 'v0.10.0', failInstall: true });
+    assert.notEqual(res.status, 0);
+    assert.equal(res.stamp, null);
+  });
+
+  test('does not write version stamp when go install fails', () => {
+    if (process.platform === 'win32') return;
+    const res = runInstallPlugins({ failInstall: true });
+    assert.notEqual(res.status, 0);
+    assert.equal(res.stamp, null);
   });
 });

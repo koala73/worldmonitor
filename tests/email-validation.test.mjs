@@ -87,6 +87,47 @@ describe('validateEmail', () => {
     assert.ok(result.reason.includes('does not accept mail'));
   });
 
+  it('rejects a domain whose only MX is the RFC 7505 null MX', async () => {
+    // example.com publishes "0 ." — the domain declares it accepts no mail.
+    // Use a non-reserved name so the DNS path, not the reserved list, decides.
+    const queried = [];
+    globalThis.fetch = async (url) => {
+      queried.push(String(url));
+      return { ok: true, json: async () => ({ Status: 0, Answer: [{ name: 'no-mail-domain.com', type: 15, data: '0 .' }] }) };
+    };
+    const result = await validateEmail('qa@no-mail-domain.com');
+    assert.strictEqual(queried.length, 1);
+    assert.ok(queried[0].includes('name=no-mail-domain.com'));
+    assert.deepStrictEqual(result, { valid: false, reason: 'This email domain does not accept mail. Please check for typos.' });
+  });
+
+  it('still accepts a domain whose MX answer is only a CNAME (unchanged behaviour)', async () => {
+    mockFetch({ Status: 0, Answer: [{ name: 'mail-alias.com', type: 5, data: 'hosted.provider.net.' }] });
+    const result = await validateEmail('user@mail-alias.com');
+    assert.deepStrictEqual(result, { valid: true });
+  });
+
+  it('accepts a domain with a real MX alongside a null MX', async () => {
+    mockFetch({ Status: 0, Answer: [{ type: 15, data: '0 .' }, { type: 15, data: '10 mx.mixed.com.' }] });
+    const result = await validateEmail('user@mixed.com');
+    assert.deepStrictEqual(result, { valid: true });
+  });
+
+  for (const email of ['qa@example.com', 'qa@example.com.', 'qa@foo.test.', 'a@sub.example.org', 'a@example.net', 'a@foo.test', 'a@x.example', 'a@host.invalid', 'a@localhost', 'a@app.localhost']) {
+    it(`rejects reserved test domain ${email} even when DNS fails open`, async () => {
+      globalThis.fetch = async () => { throw new Error('network error'); };
+      const result = await validateEmail(email);
+      assert.strictEqual(result.valid, false);
+    });
+  }
+
+  for (const email of ['a@example.com.au', 'a@myexample.com', 'a@testing.io']) {
+    it(`does not treat ${email} as reserved`, async () => {
+      const result = await validateEmail(email);
+      assert.deepStrictEqual(result, { valid: true });
+    });
+  }
+
   it('fails open when DNS lookup errors', async () => {
     globalThis.fetch = async () => { throw new Error('network error'); };
     const result = await validateEmail('user@flaky-dns.com');

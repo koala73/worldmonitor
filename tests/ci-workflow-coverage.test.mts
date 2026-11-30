@@ -3780,11 +3780,13 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     // the gates used to run one after another.
     const specs = [
       'e2e/pro-critical-css-cls.spec.ts',
+      'e2e/pro-enterprise-hero.spec.ts',
       'e2e/pro-mobile-overflow.spec.ts',
       'e2e/pro-hero-animation.spec.ts',
       'e2e/pro-hero-lcp.spec.ts',
       'e2e/pro-pricing-anchor.spec.ts',
       'e2e/pro-pricing-cta-reach.spec.ts',
+      'e2e/pro-pricing-price-fit.spec.ts',
       'e2e/panel-gate-analytics.spec.ts',
       'e2e/welcome-nav-fit.spec.ts',
     ];

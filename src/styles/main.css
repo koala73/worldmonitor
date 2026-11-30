@@ -31919,6 +31919,22 @@ body.map-width-resizing {
 .map-control-panel > .legend-label-title { display: none; }
 .layer-toggles:not(.deckgl-layer-toggles) > .map-control-disclosure { flex-basis: 100%; }
 .layer-toggles.map-control-collapsed { width: auto; }
+/* The legend spans the bottom strip, so an open layer list sits above it. */
+.layer-toggles.map-control-panel:not(.map-control-compact):not(.map-control-collapsed) {
+  bottom: 58px;
+  max-height: min(50vh, calc(100% - 128px));
+}
+.layer-toggles.map-control-panel:not(.deckgl-layer-toggles):not(.map-control-compact):not(.map-control-collapsed) {
+  max-height: calc(100% - 128px);
+  align-content: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  box-sizing: border-box;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+}
 
 @media (max-width: 768px) {
   body:not(.live-news-fullscreen-active) .layer-toggles.map-control-panel:not(.deckgl-layer-toggles),
