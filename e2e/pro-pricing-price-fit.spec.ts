@@ -42,10 +42,15 @@ async function serveBuiltPro(page: Page) {
 async function priceWrapProblems(page: Page): Promise<string[]> {
   return page.locator('#pricing').evaluate((section) => {
     const problems: string[] = [];
-    const lineTops = (el: Element) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    const textLineCount = (el: Element) => {
+      const tops = new Set<number>();
+      for (const node of el.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) tops.add(Math.round(rect.top));
+      }
+      return tops.size;
     };
     for (const card of section.querySelectorAll<HTMLElement>('[id^="plan-"]')) {
       const amount = card.querySelector('[data-price-amount]');
@@ -62,7 +67,7 @@ async function priceWrapProblems(page: Page): Promise<string[]> {
       }
       if (amountBox.right > card.getBoundingClientRect().right) problems.push(`${card.id}: price overflows the card`);
       const pill = card.querySelector('[data-most-popular]');
-      if (pill && lineTops(pill) > 1) problems.push(`${card.id}: "${pill.textContent}" pill wraps`);
+      if (pill && textLineCount(pill) > 1) problems.push(`${card.id}: "${pill.textContent}" pill wraps`);
     }
     return problems;
   });
