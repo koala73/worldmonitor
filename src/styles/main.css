@@ -31922,10 +31922,10 @@ body.map-width-resizing {
 /* The legend spans the bottom strip, so an open layer list sits above it. */
 .layer-toggles.map-control-panel:not(.map-control-compact):not(.map-control-collapsed) {
   bottom: 58px;
-  max-height: min(50vh, calc(100% - 116px));
+  max-height: min(50vh, calc(100% - 128px));
 }
 .layer-toggles.map-control-panel:not(.deckgl-layer-toggles):not(.map-control-compact):not(.map-control-collapsed) {
-  max-height: calc(100% - 116px);
+  max-height: calc(100% - 128px);
   align-content: flex-start;
   overflow-x: hidden;
   overflow-y: auto;
