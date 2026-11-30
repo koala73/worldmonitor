@@ -105,10 +105,14 @@ function withoutCredit(item: NewsItem): string {
   return item.title;
 }
 
+function familyOf(item: NewsItem): string {
+  return publisherFamilyFor(outletNameOf(item)) || outletNameOf(item);
+}
+
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   const byFamily = new Map<string, NewsItem>();
   for (const item of items) {
-    const family = publisherFamilyFor(outletNameOf(item)) || outletNameOf(item);
+    const family = familyOf(item);
     const kept = byFamily.get(family);
     if (!kept || (!hasReviewedSourceType(outletNameOf(kept)) && hasReviewedSourceType(outletNameOf(item)))) {
       byFamily.set(family, item);
@@ -117,19 +121,19 @@ function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   return new Map([...byFamily.values()].map((item) => [outletNameOf(item), item]));
 }
 
-function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsItem>): DivergentHeadline[] {
+function divergentHeadlines(cluster: ClusteredEvent): DivergentHeadline[] {
   const langOf = (item: NewsItem) => item.lang ?? feedLanguage(item.source) ?? cluster.lang ?? 'en';
-  const langCounts = new Map<string, number>();
-  for (const item of byOutlet.values()) {
+  const familiesByLang = new Map<string, Map<string, NewsItem>>();
+  for (const item of cluster.allItems) {
     const lang = langOf(item);
-    langCounts.set(lang, (langCounts.get(lang) ?? 0) + 1);
+    const families = familiesByLang.get(lang) ?? new Map<string, NewsItem>();
+    if (!families.has(familyOf(item))) families.set(familyOf(item), item);
+    familiesByLang.set(lang, families);
   }
-  const [mainLang, mainCount] = [...langCounts].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
-  if (mainCount < MIN_STORY_PUBLISHERS) return [];
+  const main = [...familiesByLang.values()].sort((a, b) => b.size - a.size)[0];
+  if (!main || main.size < MIN_STORY_PUBLISHERS) return [];
 
-  const entries = [...byOutlet]
-    .filter(([, item]) => langOf(item) === mainLang)
-    .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(withoutCredit(item)) }));
+  const entries = [...main.values()].map((item) => ({ outlet: outletNameOf(item), item, terms: headlineTerms(withoutCredit(item)) }));
   const outletsPerTerm = new Map<string, number>();
   for (const { terms } of entries) for (const term of terms) outletsPerTerm.set(term, (outletsPerTerm.get(term) ?? 0) + 1);
 
@@ -161,7 +165,7 @@ function storyPerspective(cluster: ClusteredEvent, presentGroups: Set<OutletGrou
     publisherCount: byOutlet.size,
     covered: OUTLET_GROUPS.flatMap((group) => coverage.get(group.id) ?? []),
     notCovered: OUTLET_GROUPS.filter((group) => presentGroups.has(group.id) && !coverage.has(group.id)),
-    divergent: divergentHeadlines(cluster, byOutlet),
+    divergent: divergentHeadlines(cluster),
   };
 }
 

@@ -94,6 +94,16 @@ describe('media perspective story view', () => {
     assert.deepEqual(buildStoryPerspectives([digest])[0]!.divergent, [], 'the French headline is not compared with English ones');
   });
 
+  it('compares a newsroom\'s main-language edition when its other edition represents it', () => {
+    const story = cluster('editions', [
+      item('BBC Mundo', 'Terremoto sacude el centro de Japón', { lang: 'es' }),
+      item('BBC World', 'Earthquake shakes central Japan, no tsunami warning'),
+      item('Reuters', 'Earthquake shakes central Japan, no tsunami warning'),
+      item('TASS', 'Kremlin offers rescue brigades after Tokyo tremor devastation'),
+    ]);
+    assert.deepEqual(buildStoryPerspectives([story])[0]!.divergent.map((headline) => headline.outlet), ['TASS']);
+  });
+
   it('counts several editions of one newsroom as one outlet', () => {
     const bbcOnly = cluster('bbc', [
       item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
