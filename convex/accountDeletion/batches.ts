@@ -58,6 +58,8 @@ export const PERSONAL_DELETE_TABLES = [
   "investigationVotes",
   "investigationSubscriptions",
   "digestTrials",
+  "lifecycleEnrollments",
+  "lifecycleEmails",
 ] as const;
 
 type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -232,6 +234,16 @@ async function takePersonalRows(
       return ctx.db
         .query("digestTrials")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "lifecycleEnrollments":
+      return ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "lifecycleEmails":
+      return ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
         .take(limit);
     default: {
       const exhaustive: never = table;

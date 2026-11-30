@@ -68,6 +68,44 @@ const handoffInFlightFor = (userId: string): boolean => (watchHandoffsByUser.get
 // auth-ready (token refresh, hot reload after WS reconnect) is a no-op.
 let lastEnsuredUserId: string | null = null;
 let ensureRecordInFlight = false;
+const ensureRecordWaiters = new Map<string, Array<(ok: boolean) => void>>();
+
+function notifyEnsureRecordWaiters(userId: string, ok: boolean): void {
+  const list = ensureRecordWaiters.get(userId);
+  if (!list) return;
+  ensureRecordWaiters.delete(userId);
+  for (const resolve of list) resolve(ok);
+}
+
+function settleAllEnsureRecordWaiters(ok: boolean): void {
+  for (const [id, list] of ensureRecordWaiters.entries()) {
+    ensureRecordWaiters.delete(id);
+    for (const resolve of list) resolve(ok);
+  }
+}
+
+export function waitForUserRecordEnsured(userId: string, timeoutMs = 5_000): Promise<boolean> {
+  if (lastEnsuredUserId === userId) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const list = ensureRecordWaiters.get(userId);
+      if (list) {
+        const next = list.filter((fn) => fn !== finish);
+        if (next.length > 0) ensureRecordWaiters.set(userId, next);
+        else ensureRecordWaiters.delete(userId);
+      }
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const list = ensureRecordWaiters.get(userId) ?? [];
+    list.push(finish);
+    ensureRecordWaiters.set(userId, list);
+  });
+}
 
 /**
  * Returns the shared ConvexClient instance, creating it on first call.
@@ -377,7 +415,10 @@ async function callEnsureRecord(c: ConvexClient): Promise<void> {
     if (cookieMatch?.[1]) country = cookieMatch[1];
 
     const api = await getConvexApi();
-    if (!api) return;
+    if (!api) {
+      notifyEnsureRecordWaiters(userId, false);
+      return;
+    }
 
     // First-touch agent link (`?ref=agent-claude`), if one is stored. The
     // server keeps it only when it creates the row, so this is the sign-up
@@ -409,16 +450,19 @@ async function callEnsureRecord(c: ConvexClient): Promise<void> {
 
     if (result?.ok === true) {
       lastEnsuredUserId = userId;
+      notifyEnsureRecordWaiters(userId, true);
       // The ref has done its job: it was stamped if this created the row, and
       // an existing account is not a sign-up. Clearing it keeps a later
       // account in this browser from being credited to the same link.
       if (signupRef) clearAgentRef(refStorage);
     } else {
       console.warn('[convex-client] users:ensureRecord rejected:', result);
+      notifyEnsureRecordWaiters(userId, false);
       // Do NOT set lastEnsuredUserId so a future session retries.
     }
   } catch (err) {
     console.warn('[convex-client] users:ensureRecord threw:', (err as Error)?.message ?? err);
+    notifyEnsureRecordWaiters(userId, false);
     // Do NOT set lastEnsuredUserId; auth path continues unaffected.
   } finally {
     ensureRecordInFlight = false;
@@ -691,6 +735,7 @@ export function invalidateConvexAuthForSignOut(): void {
   resetSameUserRecovery(null);
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
 
   if (!client) return;
   try {
@@ -722,6 +767,7 @@ export function __setConvexClientForTests(
   apiRef = null;
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
   if (client) installConvexAuth(client);
 }
 

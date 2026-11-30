@@ -507,10 +507,12 @@ describe("Resend webhook engagement capture for brief and alert emails (#11506)"
     expect((await post(t, opened, "msg_open_1")).status).toBe(200);
     expect((await post(t, opened, "msg_open_1")).status).toBe(200);
     expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "digest" }), "msg_click_d")).status).toBe(200);
+    expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "lifecycle" }), "msg_click_l")).status).toBe(200);
     const stored = await rows(t);
     expect(stored.map((r) => [r.kind, r.eventType]).sort()).toEqual([
       ["alert", "email.opened"],
       ["digest", "email.clicked"],
+      ["lifecycle", "email.clicked"],
     ]);
   });
 

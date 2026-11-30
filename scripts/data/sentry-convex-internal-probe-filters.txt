@@ -249,6 +249,16 @@
 *Could not find public function for 'investigations:upsertCandidate'*
 *Could not find public function for 'investigations:upsertSensor'*
 *Could not find public function for 'investigations:voteInvestigation'*
+*Could not find public function for 'lifecycle/scan:claimAndScheduleS0'*
+*Could not find public function for 'lifecycle/scan:scanLifecycleEmails'*
+*Could not find public function for 'lifecycle/send:abandonLifecycleClaim'*
+*Could not find public function for 'lifecycle/send:getLifecycleSendContext'*
+*Could not find public function for 'lifecycle/send:holdLifecycleClaim'*
+*Could not find public function for 'lifecycle/send:markLifecycleSent'*
+*Could not find public function for 'lifecycle/send:markLifecycleSkipped'*
+*Could not find public function for 'lifecycle/send:sendLifecycleEmail'*
+*Could not find public function for 'lifecycle/send:sendLifecycleTestPreview'*
+*Could not find public function for 'lifecycle/send:storeLifecyclePayload'*
 *Could not find public function for 'mcpProTokens:internalRevokeProMcpToken'*
 *Could not find public function for 'mcpProTokens:issueProMcpToken'*
 *Could not find public function for 'mcpProTokens:touchProMcpTokenLastUsed'*

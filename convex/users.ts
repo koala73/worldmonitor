@@ -21,6 +21,11 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { v } from "convex/values";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
+import {
+  enrollNewAccountIfEligible,
+  getEffectiveLifecycleCutoffMs,
+} from "./lifecycle/enrollment";
+import { syncLifecycleEmailVerification } from "./lifecycle/verification";
 import { agentRefColumns } from "../shared/agent-client-source";
 import { briefL10nDeliverableLanguages, isUiLanguage, resolveBriefLanguage } from "../shared/ui-languages";
 
@@ -175,6 +180,14 @@ export const ensureRecord = mutation({
         incomingEmail.length > 0 &&
         (existing.email !== incomingEmail ||
           existing.normalizedEmail !== incomingNormalizedEmail);
+      if (existing.firstSeenAt >= getEffectiveLifecycleCutoffMs()) {
+        await syncLifecycleEmailVerification(ctx, {
+          userId,
+          email: incomingEmail.length > 0 ? incomingEmail : existing.email,
+          emailVerified: identity.emailVerified === true,
+          now,
+        });
+      }
       const materialChange =
         existing.localeTag !== args.localeTag ||
         existing.localePrimary !== args.localePrimary ||
@@ -223,6 +236,12 @@ export const ensureRecord = mutation({
       termsFirstAcceptedAt: now,
       termsVersion: TERMS_VERSION,
       ...signupSourceFields(args.signupRef),
+    });
+    await enrollNewAccountIfEligible(ctx, {
+      userId,
+      email: incomingEmail.length > 0 ? incomingEmail : undefined,
+      emailVerified: identity.emailVerified === true,
+      now,
     });
     return { ok: true as const, action: "inserted" as const };
   },

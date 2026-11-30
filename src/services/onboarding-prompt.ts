@@ -22,12 +22,15 @@ export interface AboutYouStatus {
 }
 
 export type ActivationPromptDecision = 'will-open' | 'not-due' | 'unknown';
+export type D0PromptDecision = 'will-open' | 'not-due' | 'unknown';
 
 export interface AboutYouPromptInput {
   signedIn: boolean;
   /** `null` when the status could not be read: abstain. */
   status: AboutYouStatus | null;
   activation: ActivationPromptDecision;
+  /** Optional D0 post-signup screen decision; defaults to `'not-due'` when omitted. */
+  d0?: D0PromptDecision;
   missionPickerDue: boolean;
   modalOpen: boolean;
 }
@@ -37,10 +40,12 @@ export type AboutYouPromptDecision =
   | { kind: 'about-you'; mode: 'full' | 'return'; questions: AboutYouQuestionId[] };
 
 export function decideAboutYouPrompt(input: AboutYouPromptInput): AboutYouPromptDecision {
-  const { signedIn, status, activation, missionPickerDue, modalOpen } = input;
+  const { signedIn, status, activation, d0 = 'not-due', missionPickerDue, modalOpen } = input;
   if (!signedIn || status === null) return { kind: 'none' };
-  // Anything short of a definite "activation is not opening" abstains.
-  if (activation !== 'not-due' || missionPickerDue || modalOpen) return { kind: 'none' };
+  // Anything short of a definite "not opening" from higher-priority prompts abstains.
+  if (activation !== 'not-due' || d0 !== 'not-due' || missionPickerDue || modalOpen) {
+    return { kind: 'none' };
+  }
   if (status.status === 'due') return { kind: 'about-you', mode: 'full', questions: [...ABOUT_YOU_QUESTION_ORDER] };
   if (status.status === 'answered' && status.returnDue) {
     const empty = ABOUT_YOU_KEY_QUESTIONS.filter((id) => status.answers[id] === undefined);
@@ -49,36 +54,100 @@ export function decideAboutYouPrompt(input: AboutYouPromptInput): AboutYouPrompt
   return { kind: 'none' };
 }
 
-let activationDecision: Exclude<ActivationPromptDecision, 'unknown'> | null = null;
-let waiters: Array<(decision: Exclude<ActivationPromptDecision, 'unknown'>) => void> = [];
+interface PromptDecisionBarrier<T extends string> {
+  report: (decision: T) => void;
+  forceReport: (decision: T) => void;
+  wait: (timeoutMs: number) => Promise<T | 'unknown'>;
+  get: () => T | null;
+  reset: () => void;
+}
+
+function createPromptDecisionBarrier<T extends string>(options?: {
+  ignoreReport?: (current: T | null, next: T) => boolean;
+}): PromptDecisionBarrier<T> {
+  let current: T | null = null;
+  let pendingWaiters: Array<(decision: T) => void> = [];
+
+  const apply = (decision: T): void => {
+    current = decision;
+    const pending = pendingWaiters;
+    pendingWaiters = [];
+    for (const resolve of pending) resolve(decision);
+  };
+
+  return {
+    report(decision: T): void {
+      if (options?.ignoreReport?.(current, decision)) return;
+      apply(decision);
+    },
+    forceReport: apply,
+    wait(timeoutMs: number): Promise<T | 'unknown'> {
+      if (current !== null) return Promise.resolve(current);
+      return new Promise((resolve) => {
+        const waiter = (decision: T): void => {
+          clearTimeout(timer);
+          resolve(decision);
+        };
+        const timer = setTimeout(() => {
+          pendingWaiters = pendingWaiters.filter((w) => w !== waiter);
+          resolve('unknown');
+        }, timeoutMs);
+        pendingWaiters.push(waiter);
+      });
+    },
+    get: () => current,
+    reset(): void {
+      current = null;
+      pendingWaiters = [];
+    },
+  };
+}
+
+const activationBarrier = createPromptDecisionBarrier<Exclude<ActivationPromptDecision, 'unknown'>>();
+const d0Barrier = createPromptDecisionBarrier<Exclude<D0PromptDecision, 'unknown'>>({
+  ignoreReport: (current, next) => current === 'will-open' && next === 'not-due',
+});
+let d0ReservationOwner: symbol | null = null;
+
+export interface D0PromptReservation {
+  release(): void;
+}
+
+/**
+ * Reserve the D0 prompt slot on this page load. Returns `null` if a D0/trial
+ * prompt has already reserved or opened. Only the returned handle may release
+ * its own reservation back to `'not-due'` if an async guard or import aborts
+ * before mounting; unrelated `reportD0PromptDecision('not-due')` calls remain
+ * ignored while the reservation is held.
+ */
+export function reserveD0Prompt(): D0PromptReservation | null {
+  if (d0Barrier.get() === 'will-open') return null;
+  const owner = Symbol('d0-prompt-reservation');
+  d0ReservationOwner = owner;
+  d0Barrier.report('will-open');
+  return {
+    release(): void {
+      if (d0ReservationOwner !== owner) return;
+      d0ReservationOwner = null;
+      d0Barrier.forceReport('not-due');
+    },
+  };
+}
 
 /** Called by the Pro activation controller once it knows whether it opens. */
-export function reportActivationPromptDecision(decision: Exclude<ActivationPromptDecision, 'unknown'>): void {
-  activationDecision = decision;
-  const pending = waiters;
-  waiters = [];
-  for (const resolve of pending) resolve(decision);
-}
+export const reportActivationPromptDecision = activationBarrier.report;
 
 /** The activation decision, or `unknown` when none arrives within `timeoutMs`. */
-export function waitForActivationPromptDecision(timeoutMs: number): Promise<ActivationPromptDecision> {
-  if (activationDecision !== null) return Promise.resolve(activationDecision);
-  return new Promise((resolve) => {
-    const waiter = (decision: Exclude<ActivationPromptDecision, 'unknown'>): void => {
-      clearTimeout(timer);
-      resolve(decision);
-    };
-    const timer = setTimeout(() => {
-      waiters = waiters.filter((w) => w !== waiter);
-      resolve('unknown');
-    }, timeoutMs);
-    waiters.push(waiter);
-  });
-}
+export const waitForActivationPromptDecision = activationBarrier.wait;
 
-export function _resetActivationPromptDecisionForTests(): void {
-  activationDecision = null;
-  waiters = [];
+export const _resetActivationPromptDecisionForTests = activationBarrier.reset;
+
+export const reportD0PromptDecision = d0Barrier.report;
+export const waitForD0PromptDecision = d0Barrier.wait;
+export const getD0PromptDecision = d0Barrier.get;
+export function _resetD0PromptDecisionForTests(): void {
+  d0ReservationOwner = null;
+  d0Barrier.reset();
 }
 
 /** The part of a mounted prompt the account binding touches. */
@@ -154,4 +223,8 @@ export function isAboutYouCardPresent(doc: PromptProbeDocument): boolean {
 
 export function isPasskeyOfferPresent(doc: PromptProbeDocument): boolean {
   return doc.querySelector('.passkey-offer-prompt') != null;
+}
+
+export function isSignupLifecycleOverlayPresent(doc: PromptProbeDocument): boolean {
+  return doc.querySelector('#wm-signup-lifecycle-overlay') != null;
 }

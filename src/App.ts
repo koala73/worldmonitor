@@ -297,6 +297,16 @@ import {
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
 import { createAccountSettingsIntent } from '@/services/settings-account-intent';
+import {
+  createDigestTrialIntent,
+  isCheckoutOrProFlow,
+  startDigestTrialForUser,
+} from '@/services/signup-lifecycle';
+import {
+  bindPromptToAccount,
+  reserveD0Prompt,
+  type D0PromptReservation,
+} from '@/services/onboarding-prompt';
 import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
@@ -369,6 +379,55 @@ export class App {
     openSignIn: () => this.state.authModal?.open(),
   });
   private unsubAccountSettingsIntent: (() => void) | null = null;
+
+  private readonly digestTrialIntent = createDigestTrialIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    openSignIn: () => this.state.authModal?.open(),
+    openTrialConfirm: (userId) => {
+      void this.openDigestTrialConfirm(userId);
+    },
+  });
+  private unsubDigestTrialIntent: (() => void) | null = null;
+  private disposeDigestTrialOverlay: (() => void) | null = null;
+  private digestTrialD0Reservation: D0PromptReservation | null = null;
+
+  private async openDigestTrialConfirm(userId: string): Promise<void> {
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+    try {
+      ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
+    } catch (err) {
+      console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
+      this.digestTrialIntent.restore();
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    const emailVerified = getAuthState().user?.emailVerified === true;
+    const overlay = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified,
+      deps: {
+        startTrial: (source) => startDigestTrialForUser(userId, source),
+        openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
+      },
+    });
+    this.digestTrialD0Reservation = null;
+    this.disposeDigestTrialOverlay?.();
+    this.disposeDigestTrialOverlay = bindPromptToAccount(overlay, userId, subscribeAuthState);
+  }
 
   private pendingDeepLinkCountry: string | null = null;
   private pendingDeepLinkExpanded = false;
@@ -1807,6 +1866,7 @@ export class App {
         pathname: window.location.pathname,
         hash: window.location.hash,
       }),
+      initialCheckoutOrProFlow: isCheckoutOrProFlow(window.location),
       PANEL_ORDER_KEY,
       PANEL_SPANS_KEY,
     };
@@ -3370,6 +3430,27 @@ export class App {
         });
       });
     }
+    this.digestTrialIntent.capture();
+    if (this.digestTrialIntent.isPending()) {
+      this.digestTrialD0Reservation = reserveD0Prompt();
+      this.unsubDigestTrialIntent = subscribeAuthState(() => {
+        const outcome = this.digestTrialIntent.resume();
+        if (outcome === 'none') {
+          this.digestTrialD0Reservation?.release();
+          this.digestTrialD0Reservation = null;
+          queueMicrotask(() => {
+            this.unsubDigestTrialIntent?.();
+            this.unsubDigestTrialIntent = null;
+          });
+          return;
+        }
+        if (outcome !== 'opened') return;
+        queueMicrotask(() => {
+          this.unsubDigestTrialIntent?.();
+          this.unsubDigestTrialIntent = null;
+        });
+      });
+    }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
     this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
@@ -4026,6 +4107,12 @@ export class App {
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
       this.unsubAccountSettingsIntent?.();
+      this.unsubDigestTrialIntent?.();
+      this.unsubDigestTrialIntent = null;
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      this.disposeDigestTrialOverlay?.();
+      this.disposeDigestTrialOverlay = null;
       this.unsubEntitlementPremiumLoaders?.();
       this.unsubWidgetAccessPremiumLoaders?.();
       this.unsubDesktopCloudAccess?.();

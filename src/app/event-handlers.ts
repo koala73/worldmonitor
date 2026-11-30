@@ -106,9 +106,14 @@ import {
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
+  getD0PromptDecision,
   isAboutYouCardPresent,
   isPasskeyOfferPresent,
+  isSignupLifecycleOverlayPresent,
+  reportD0PromptDecision,
+  reserveD0Prompt,
   waitForActivationPromptDecision,
+  waitForD0PromptDecision,
 } from '@/services/onboarding-prompt';
 import { detectPlatform, allButtons, buttonsForPlatform } from '@/components/DownloadBanner';
 import type { Platform } from '@/components/DownloadBanner';
@@ -123,7 +128,7 @@ import { t } from '@/services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { TvModeController } from '@/services/tv-mode';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { hasEmbedAccessForAccount, onEntitlementChange } from '@/services/entitlements';
+import { hasEmbedAccessForAccount, isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { evaluateAvailableExportFormats, evaluateExportGate, exportLockToGateReason } from '@/services/gates/export';
 import { primeExportGateActivation } from '@/services/gates/export-resolver';
 import type { DataExportFormat } from '@/services/gates/export-resolver';
@@ -415,6 +420,8 @@ export class EventHandlerManager implements AppModule {
   private missionPresetReturnFocus: HTMLElement | null = null;
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
+  private d0EvaluatedUserIds = new Set<string>();
+  private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
@@ -748,6 +755,8 @@ export class EventHandlerManager implements AppModule {
     }
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
+    this.d0EvaluatedUserIds.clear();
+    this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
     this.ctx.tvMode?.destroy();
@@ -1208,6 +1217,7 @@ export class EventHandlerManager implements AppModule {
       isOrbitalLookupOpen() ||
       isAboutYouCardPresent(document) ||
       isPasskeyOfferPresent(document) ||
+      isSignupLifecycleOverlayPresent(document) ||
       countryBriefOpen ||
       mapPopupOpen ||
       overlayHistory.top() !== null
@@ -1236,6 +1246,36 @@ export class EventHandlerManager implements AppModule {
       !loadStoredMissionPreset() &&
       !isMissionPresetPromptDismissed() &&
       !this.hasStoredCustomLayout();
+    const openMissionAuto = (): void => {
+      if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
+      const mobile = this.ctx.isMobile;
+      const anchor = mobile ? null : document.getElementById('missionPresetBtn');
+      void this.openMissionPresetPopover(anchor, mobile, 'auto');
+    };
+    const evaluateD0Prompt = (): Promise<void> =>
+      this.maybeOpenD0LifecycleOverlay().catch((err) => {
+        reportD0PromptDecision('not-due');
+        console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
+      });
+
+    let startupD0Ran = false;
+    this.authStateUnsubscribers.push(
+      subscribeAuthState((session) => {
+        if (!startupD0Ran || this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
+        const userId = !session.isPending ? session.user?.id : undefined;
+        if (
+          !userId ||
+          session.user?.role === 'pro' ||
+          isEntitled() ||
+          this.d0EvaluatedUserIds.has(userId) ||
+          this.d0InFlightUserIds.has(userId)
+        ) {
+          return;
+        }
+        void evaluateD0Prompt();
+      }),
+    );
+
     if (shouldPrompt) {
       // Defer the onboarding auto-open to browser idle after first paint so it
       // never competes with load or first-interaction work. Re-check state at
@@ -1246,16 +1286,26 @@ export class EventHandlerManager implements AppModule {
       // swallow the modal's Escape. Skipping costs nothing: an undismissed
       // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
-        if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
-        const mobile = this.ctx.isMobile;
-        const anchor = mobile ? null : document.getElementById('missionPresetBtn');
-        void this.openMissionPresetPopover(anchor, mobile, 'auto');
+        startupD0Ran = true;
+        if (getD0PromptDecision() === 'will-open') return;
+        const auth = getAuthState();
+        if (
+          (!auth.isPending && !auth.user?.id) ||
+          auth.user?.role === 'pro' ||
+          isEntitled()
+        ) {
+          openMissionAuto();
+          return;
+        }
+        void evaluateD0Prompt().then(async () => {
+          const d0 = await waitForD0PromptDecision(ABOUT_YOU_WAIT_MS);
+          if (d0 === 'not-due') openMissionAuto();
+        });
       });
-    }
-    // One onboarding prompt per load: when the mission picker owns a fresh
-    // visitor's first load (desktop or mobile), the About-you card waits.
-    if (!shouldPrompt) {
+    } else {
       scheduleAfterFirstPaint(() => {
+        startupD0Ran = true;
+        void evaluateD0Prompt();
         this.maybeOpenAboutYouCard().catch((err) => {
           console.warn('[about-you] could not open the card', err);
         });
@@ -1263,19 +1313,115 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
-  /**
-   * Open the About-you card when the signed-in account has not answered or
-   * skipped, or owes its one return visit (R19). Waits for auth to settle, the
-   * profile status, and the Pro activation decision, each bounded; any
-   * timeout or unknown abstains until the next load.
-   */
+  private async maybeOpenD0LifecycleOverlay(): Promise<void> {
+    if (
+      this.ctx.isDesktopApp ||
+      getD0PromptDecision() === 'will-open' ||
+      isEntitled() ||
+      isSignupLifecycleOverlayPresent(document)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
+    // An in-flight attempt already owns the decision for this account; publish nothing here.
+    if (userId && !this.ctx.isDestroyed && this.d0InFlightUserIds.has(userId)) return;
+    if (
+      !userId ||
+      this.ctx.isDestroyed ||
+      this.d0EvaluatedUserIds.has(userId)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    this.d0InFlightUserIds.add(userId);
+    try {
+      const lifecycle = await import('@/services/signup-lifecycle');
+      if (
+        this.ctx.initialCheckoutOrProFlow ||
+        lifecycle.isCheckoutOrProFlow(window.location) ||
+        isEntitled()
+      ) {
+        this.d0EvaluatedUserIds.add(userId);
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const [state, activation] = await Promise.all([
+        lifecycle.loadD0LifecycleState(userId),
+        waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      ]);
+      const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+      if (
+        !stillCurrent() ||
+        activation !== 'not-due' ||
+        !state?.eligible ||
+        isEntitled() ||
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document)
+      ) {
+        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // or when activation timed out (`'unknown'`) rather than definitively opening.
+        if (
+          stillCurrent() &&
+          ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
+        ) {
+          this.d0EvaluatedUserIds.add(userId);
+        }
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const reservation = reserveD0Prompt();
+      if (!reservation) {
+        return;
+      }
+      let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+      let addCountry: typeof import('@/services/followed-countries').addCountry;
+      try {
+        [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
+          import('@/components/SignupLifecycleOverlay'),
+          import('@/services/followed-countries'),
+        ]);
+      } catch (err) {
+        reservation.release();
+        throw err;
+      }
+      if (
+        !stillCurrent() ||
+        isEntitled() ||
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document)
+      ) {
+        reservation.release();
+        return;
+      }
+      this.d0EvaluatedUserIds.add(userId);
+      void lifecycle.markD0Shown(userId);
+      const overlay = mountSignupLifecycleOverlay({
+        mode: 'd0',
+        emailVerified: state.emailVerified,
+        deps: {
+          startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
+          followCountry: (code) => addCountry(code),
+          markAction: (action) => lifecycle.markD0Action(userId, action),
+          openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
+        },
+      });
+      this.authStateUnsubscribers.push(bindPromptToAccount(overlay, userId, subscribeAuthState));
+    } finally {
+      this.d0InFlightUserIds.delete(userId);
+    }
+  }
+
   private async maybeOpenAboutYouCard(): Promise<void> {
     const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
     if (!userId || this.ctx.isDestroyed) return;
     const profile = await import('@/services/audience-profile');
-    const [status, activation] = await Promise.all([
+    const [status, activation, d0] = await Promise.all([
       profile.loadAboutYouStatus(userId),
       waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      waitForD0PromptDecision(ABOUT_YOU_WAIT_MS),
     ]);
     const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
     if (!stillCurrent()) return;
@@ -1283,9 +1429,12 @@ export class EventHandlerManager implements AppModule {
       signedIn: true,
       status,
       activation,
+      d0,
       missionPickerDue: false,
-      // A passkey offer counts as an open prompt: one prompt per load (KTD6).
-      modalOpen: isModalOpen(document) || isPasskeyOfferPresent(document),
+      modalOpen:
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document),
     });
     if (decision.kind === 'none') return;
     const { mountAboutYouCard } = await import('@/components/AboutYouCard');

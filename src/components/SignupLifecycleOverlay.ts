@@ -1,0 +1,582 @@
+import { CURATED_COUNTRIES } from '@/config/countries';
+import type { FollowMutationResult } from '@/services/followed-countries';
+import type {
+  LifecycleD0Action,
+  StartDigestTrialResult,
+} from '@/services/signup-lifecycle';
+import { createFocusTrap } from '@/utils/focus-trap';
+import { declareOverlay } from '@/utils/open-modal';
+
+export const SIGNUP_LIFECYCLE_OVERLAY_ID = 'wm-signup-lifecycle-overlay';
+const STYLE_ID = 'wm-signup-lifecycle-style';
+const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
+
+export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm';
+
+export interface SignupLifecycleOverlayDeps {
+  startTrial: (source: 'd0' | 's0') => Promise<StartDigestTrialResult>;
+  followCountry?: (code: string) => Promise<FollowMutationResult>;
+  markAction?: (action: LifecycleD0Action) => Promise<boolean>;
+  openNotificationsSettings?: () => void;
+}
+
+export interface SignupLifecycleOverlayOptions {
+  mode: SignupLifecycleOverlayMode;
+  emailVerified: boolean;
+  deps: SignupLifecycleOverlayDeps;
+  onClose?: () => void;
+}
+
+export interface SignupLifecycleOverlayHandle {
+  readonly element: HTMLElement;
+  readonly isConnected: boolean;
+  remove(): void;
+  close(): void;
+}
+
+const OVERLAY_CSS = `
+.wm-lifecycle-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 8, 12, 0.78);
+  backdrop-filter: blur(4px);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+}
+.wm-lifecycle-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: var(--bg-panel, #0f1318);
+  border: 1px solid var(--border-subtle, #232a35);
+  border-top: 3px solid #4ade80;
+  border-radius: 6px;
+  color: var(--text-primary, #e6edf3);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.6);
+  padding: 22px 24px 20px;
+}
+.wm-lifecycle-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.wm-lifecycle-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #4ade80;
+  margin: 0 0 6px;
+}
+.wm-lifecycle-title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0;
+  color: #ffffff;
+}
+.wm-lifecycle-close {
+  flex: none;
+  background: transparent;
+  border: 1px solid #2a3340;
+  border-radius: 4px;
+  color: #9ba7b4;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.wm-lifecycle-close:hover,
+.wm-lifecycle-close:focus-visible {
+  color: #ffffff;
+  border-color: #4b5a6e;
+  outline: none;
+}
+.wm-lifecycle-subtitle {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #9ba7b4;
+  margin: 0 0 16px;
+}
+.wm-lifecycle-section {
+  background: #141921;
+  border: 1px solid #1f2732;
+  border-radius: 5px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.wm-lifecycle-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7d8998;
+  margin: 0 0 8px;
+}
+.wm-lifecycle-facts {
+  margin: 0 0 12px;
+  padding-left: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cdd6df;
+}
+.wm-lifecycle-facts li {
+  margin-bottom: 4px;
+}
+.wm-lifecycle-primary {
+  width: 100%;
+  background: #4ade80;
+  color: #08100b;
+  border: none;
+  border-radius: 4px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.wm-lifecycle-primary:hover:not(:disabled) {
+  background: #6ee79a;
+}
+.wm-lifecycle-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.wm-lifecycle-status {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9ba7b4;
+  min-height: 16px;
+}
+.wm-lifecycle-status--ok {
+  color: #4ade80;
+}
+.wm-lifecycle-status--warn {
+  color: #f59e0b;
+}
+.wm-lifecycle-status--error {
+  color: #f87171;
+}
+.wm-lifecycle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.wm-lifecycle-chip {
+  background: #1b222d;
+  border: 1px solid #2b3544;
+  border-radius: 4px;
+  color: #d6dfe8;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wm-lifecycle-chip:hover:not(:disabled),
+.wm-lifecycle-chip:focus-visible {
+  border-color: #4ade80;
+  color: #ffffff;
+  outline: none;
+}
+.wm-lifecycle-chip--active {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: #4ade80;
+  color: #4ade80;
+}
+.wm-lifecycle-select {
+  width: 100%;
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid #2b3544;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.wm-lifecycle-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.wm-lifecycle-link {
+  background: transparent;
+  border: none;
+  color: #8b97a6;
+  font-size: 12px;
+  padding: 6px 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.wm-lifecycle-link:hover {
+  color: #ffffff;
+}
+.wm-lifecycle-dismiss {
+  background: transparent;
+  border: 1px solid #2b3544;
+  border-radius: 4px;
+  color: #cdd6df;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.wm-lifecycle-dismiss:hover {
+  border-color: #53647a;
+  color: #ffffff;
+}
+@media (max-width: 520px) {
+  .wm-lifecycle-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .wm-lifecycle-card {
+    max-width: 100%;
+    border-radius: 10px 10px 0 0;
+    padding: 18px 16px 20px;
+  }
+}
+`;
+
+function ensureStyles(doc: Document): void {
+  if (doc.getElementById(STYLE_ID)) return;
+  const style = doc.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = OVERLAY_CSS;
+  doc.head.appendChild(style);
+}
+
+function formatExpiryDate(ms: number): string {
+  const d = new Date(ms);
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+let activeOverlayHandle: SignupLifecycleOverlayHandle | null = null;
+
+export function mountSignupLifecycleOverlay(
+  options: SignupLifecycleOverlayOptions,
+): SignupLifecycleOverlayHandle {
+  const doc = document;
+  activeOverlayHandle?.close();
+  activeOverlayHandle = null;
+  doc.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
+  ensureStyles(doc);
+
+  const isD0 = options.mode === 'd0';
+  const umamiPrefix = isD0 ? 'lifecycle-d0' : 'lifecycle-s0';
+
+  const overlay = doc.createElement('div');
+  overlay.id = SIGNUP_LIFECYCLE_OVERLAY_ID;
+  overlay.className = 'wm-lifecycle-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'wm-lifecycle-title');
+  declareOverlay(overlay, { reload: 'blocking' });
+
+  const card = doc.createElement('div');
+  card.className = 'wm-lifecycle-card';
+
+  const header = doc.createElement('div');
+  header.className = 'wm-lifecycle-header';
+  const headingWrap = doc.createElement('div');
+  const kicker = doc.createElement('p');
+  kicker.className = 'wm-lifecycle-kicker';
+  kicker.textContent = isD0 ? 'Account ready' : '7-day Pro digest trial';
+  const title = doc.createElement('h2');
+  title.id = 'wm-lifecycle-title';
+  title.className = 'wm-lifecycle-title';
+  title.textContent = isD0
+    ? 'Start your 7-day Pro digest trial'
+    : 'Confirm your 7-day Pro digest trial';
+  headingWrap.append(kicker, title);
+
+  const closeBtn = doc.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'wm-lifecycle-close';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.setAttribute('data-umami-event', `${umamiPrefix}-close`);
+  closeBtn.textContent = '×';
+  header.append(headingWrap, closeBtn);
+
+  const subtitle = doc.createElement('p');
+  subtitle.className = 'wm-lifecycle-subtitle';
+  subtitle.textContent = isD0
+    ? 'Daily AI intelligence brief emailed every morning. No card required — it stops cleanly after day 7.'
+    : 'Start one free 7-day trial of the daily Pro intelligence brief. No payment method is required and nothing bills after day 7.';
+
+  // Trial section
+  const trialSection = doc.createElement('div');
+  trialSection.className = 'wm-lifecycle-section';
+  const trialLabel = doc.createElement('p');
+  trialLabel.className = 'wm-lifecycle-section-label';
+  trialLabel.textContent = 'Pro daily brief trial';
+
+  const facts = doc.createElement('ul');
+  facts.className = 'wm-lifecycle-facts';
+  for (const item of [
+    'Morning AI brief synthesized across global events and your followed countries',
+    'Sent to your verified account email automatically — no extra setup',
+    'Locks back to the free plan after 7 days unless you choose Pro',
+  ]) {
+    const li = doc.createElement('li');
+    li.textContent = item;
+    facts.appendChild(li);
+  }
+
+  const startBtn = doc.createElement('button');
+  startBtn.type = 'button';
+  startBtn.className = 'wm-lifecycle-primary';
+  startBtn.setAttribute('data-lifecycle-start-trial', '');
+  startBtn.setAttribute(
+    'data-umami-event',
+    isD0 ? 'lifecycle-d0-start-trial' : 'lifecycle-s0-confirm-trial',
+  );
+  startBtn.textContent = isD0 ? 'Start 7-day digest trial' : 'Start 7-day Pro digest trial';
+
+  const trialStatus = doc.createElement('p');
+  trialStatus.className = 'wm-lifecycle-status';
+  trialStatus.setAttribute('aria-live', 'polite');
+
+  if (!options.emailVerified) {
+    startBtn.disabled = true;
+    trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
+    trialStatus.textContent = 'Verify your account email address first to start the 7-day digest trial.';
+  }
+
+  trialSection.append(trialLabel, facts, startBtn, trialStatus);
+  card.append(header, subtitle, trialSection);
+
+  if (isD0 && options.deps.followCountry) {
+    const followCountry = options.deps.followCountry;
+    const followSection = doc.createElement('div');
+    followSection.className = 'wm-lifecycle-section';
+    const followLabel = doc.createElement('p');
+    followLabel.className = 'wm-lifecycle-section-label';
+    followLabel.textContent = 'Follow a country (free — up to 3)';
+
+    const chips = doc.createElement('div');
+    chips.className = 'wm-lifecycle-chips';
+    const followStatus = doc.createElement('p');
+    followStatus.className = 'wm-lifecycle-status';
+    followStatus.setAttribute('aria-live', 'polite');
+
+    const followedSet = new Set<string>();
+    const inFlightCountries = new Set<string>();
+    const chipMap = new Map<string, HTMLButtonElement>();
+    let followSeq = 0;
+
+    const handleFollow = async (code: string, name: string): Promise<void> => {
+      if (closed || followedSet.has(code) || inFlightCountries.has(code)) return;
+      inFlightCountries.add(code);
+      const seq = ++followSeq;
+      const chipBtn = chipMap.get(code);
+      if (chipBtn) chipBtn.disabled = true;
+      followStatus.className = 'wm-lifecycle-status';
+      followStatus.textContent = `Following ${name}...`;
+      let res: { ok: boolean; reason?: string };
+      try {
+        res = await followCountry(code);
+      } catch {
+        res = { ok: false };
+      } finally {
+        inFlightCountries.delete(code);
+      }
+      if (closed) return;
+      if (res.ok) {
+        followedSet.add(code);
+        if (chipBtn) {
+          chipBtn.classList.add('wm-lifecycle-chip--active');
+          chipBtn.textContent = `✓ ${name}`;
+          chipBtn.disabled = true;
+        }
+        if (seq === followSeq) {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+          followStatus.textContent = `${name} added to your watchlist.`;
+        }
+        void options.deps.markAction?.('country_followed');
+      } else {
+        if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
+        if (seq !== followSeq) return;
+        if (res.reason === 'FREE_CAP') {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
+          followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+        } else {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+          followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+        }
+      }
+    };
+
+    for (const code of FEATURED_COUNTRIES) {
+      const cfg = CURATED_COUNTRIES[code];
+      if (!cfg) continue;
+      const chip = doc.createElement('button');
+      chip.type = 'button';
+      chip.className = 'wm-lifecycle-chip';
+      chip.setAttribute('data-lifecycle-country', code);
+      chip.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
+      chip.textContent = cfg.name;
+      chip.addEventListener('click', () => {
+        void handleFollow(code, cfg.name);
+      });
+      chipMap.set(code, chip);
+      chips.appendChild(chip);
+    }
+
+    const select = doc.createElement('select');
+    select.className = 'wm-lifecycle-select';
+    select.setAttribute('aria-label', 'Choose another country to follow');
+    select.setAttribute('data-lifecycle-country-select', '');
+    select.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
+    const placeholder = doc.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Or choose any country...';
+    select.appendChild(placeholder);
+
+    const sortedCountries = Object.entries(CURATED_COUNTRIES)
+      .map(([code, cfg]) => ({ code, name: cfg.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const { code, name } of sortedCountries) {
+      const opt = doc.createElement('option');
+      opt.value = code;
+      opt.textContent = name;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', () => {
+      const code = select.value;
+      if (!code) return;
+      const name = CURATED_COUNTRIES[code]?.name ?? code;
+      select.value = '';
+      void handleFollow(code, name);
+    });
+
+    followSection.append(followLabel, chips, select, followStatus);
+    card.appendChild(followSection);
+  }
+
+  // Footer
+  const footer = doc.createElement('div');
+  footer.className = 'wm-lifecycle-footer';
+  const settingsBtn = doc.createElement('button');
+  settingsBtn.type = 'button';
+  settingsBtn.className = 'wm-lifecycle-link';
+  settingsBtn.setAttribute('data-umami-event', `${umamiPrefix}-open-notifications`);
+  settingsBtn.textContent = 'Notification settings';
+  settingsBtn.addEventListener('click', () => {
+    closeWithoutDismiss();
+    options.deps.openNotificationsSettings?.();
+  });
+
+  const dismissBtn = doc.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'wm-lifecycle-dismiss';
+  dismissBtn.setAttribute('data-lifecycle-dismiss', '');
+  dismissBtn.setAttribute('data-umami-event', `${umamiPrefix}-dismiss`);
+  dismissBtn.textContent = 'Go to dashboard';
+
+  footer.append(settingsBtn, dismissBtn);
+  card.appendChild(footer);
+  overlay.appendChild(card);
+
+  let trialInFlight = false;
+  startBtn.addEventListener('click', async () => {
+    if (closed || trialInFlight || startBtn.disabled) return;
+    trialInFlight = true;
+    startBtn.disabled = true;
+    startBtn.textContent = 'Starting trial...';
+    trialStatus.className = 'wm-lifecycle-status';
+    trialStatus.textContent = '';
+
+    let result: StartDigestTrialResult;
+    try {
+      result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
+    } catch {
+      result = {
+        ok: false,
+        code: 'UNKNOWN',
+        message: 'Could not start the digest trial right now. Please try again.',
+        terminal: false,
+      };
+    } finally {
+      trialInFlight = false;
+    }
+    if (closed) return;
+
+    if (result.ok) {
+      startBtn.textContent = '7-day Pro digest trial active';
+      trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+      const expiry = formatExpiryDate(result.endsAt);
+      trialStatus.textContent = result.pausedRealtimeAlerts
+        ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
+        : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
+      void options.deps.markAction?.('trial_started');
+      return;
+    }
+
+    trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+    trialStatus.textContent = result.message;
+    if (result.terminal) {
+      startBtn.disabled = true;
+      startBtn.textContent = 'Trial unavailable';
+    } else {
+      startBtn.disabled = false;
+      startBtn.textContent = isD0 ? 'Start 7-day digest trial' : 'Start 7-day Pro digest trial';
+    }
+  });
+
+  let closed = false;
+  const focusTrap = createFocusTrap(overlay, {
+    onEscape: () => dismiss(),
+    initialFocus: startBtn.disabled ? dismissBtn : startBtn,
+  });
+
+  let handle!: SignupLifecycleOverlayHandle;
+  const closeWithoutDismiss = (): void => {
+    if (closed) return;
+    closed = true;
+    if (activeOverlayHandle === handle) activeOverlayHandle = null;
+    focusTrap.deactivate();
+    overlay.remove();
+    options.onClose?.();
+  };
+
+  const dismiss = (): void => {
+    if (closed) return;
+    void options.deps.markAction?.('dismissed');
+    closeWithoutDismiss();
+  };
+
+  closeBtn.addEventListener('click', dismiss);
+  dismissBtn.addEventListener('click', dismiss);
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) dismiss();
+  });
+
+  doc.body.appendChild(overlay);
+  focusTrap.activate();
+
+  handle = {
+    element: overlay,
+    get isConnected() {
+      return overlay.isConnected;
+    },
+    remove: closeWithoutDismiss,
+    close: closeWithoutDismiss,
+  };
+  activeOverlayHandle = handle;
+  return handle;
+}

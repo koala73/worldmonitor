@@ -23,6 +23,7 @@ import { FREE_ALERT_MAX_COUNTRIES } from "../shared/alert-capabilities";
 import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { liveMemberAccount } from "./lib/enterpriseAccounts";
 import { loadAlertCapabilities } from "./lib/alertCapabilities";
+import { syncLifecycleEmailVerification } from "./lifecycle/verification";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
@@ -331,6 +332,12 @@ export const startDigestTrial = mutation({
       source: args.source,
       provisionedRuleId,
       ...(restoreRule ? { restoreRule } : {}),
+    });
+    await syncLifecycleEmailVerification(ctx, {
+      userId,
+      email: normalizedEmail,
+      emailVerified: true,
+      now,
     });
     if (restoreRule) {
       await ctx.scheduler.runAt(endsAt, internal.digestTrials.restoreRuleAfterTrial, { userId });

@@ -67,6 +67,7 @@ import type * as lib_agentFeedbackValidators from "../lib/agentFeedbackValidator
 import type * as lib_alertCapabilities from "../lib/alertCapabilities.js";
 import type * as lib_alertScopeSeed from "../lib/alertScopeSeed.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_blackFridayQuietWindow from "../lib/blackFridayQuietWindow.js";
 import type * as lib_dashboardTabRecord from "../lib/dashboardTabRecord.js";
 import type * as lib_dodo from "../lib/dodo.js";
 import type * as lib_emailDomain from "../lib/emailDomain.js";
@@ -86,6 +87,10 @@ import type * as lib_shards from "../lib/shards.js";
 import type * as lib_signupAlertValidators from "../lib/signupAlertValidators.js";
 import type * as lib_svixVerify from "../lib/svixVerify.js";
 import type * as lib_teamDashboardLayout from "../lib/teamDashboardLayout.js";
+import type * as lifecycle_copy from "../lifecycle/copy.js";
+import type * as lifecycle_enrollment from "../lifecycle/enrollment.js";
+import type * as lifecycle_scan from "../lifecycle/scan.js";
+import type * as lifecycle_send from "../lifecycle/send.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
 import type * as notificationChannels from "../notificationChannels.js";
 import type * as paginationCursor from "../paginationCursor.js";
@@ -182,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   "lib/alertCapabilities": typeof lib_alertCapabilities;
   "lib/alertScopeSeed": typeof lib_alertScopeSeed;
   "lib/auth": typeof lib_auth;
+  "lib/blackFridayQuietWindow": typeof lib_blackFridayQuietWindow;
   "lib/dashboardTabRecord": typeof lib_dashboardTabRecord;
   "lib/dodo": typeof lib_dodo;
   "lib/emailDomain": typeof lib_emailDomain;
@@ -201,6 +207,10 @@ declare const fullApi: ApiFromModules<{
   "lib/signupAlertValidators": typeof lib_signupAlertValidators;
   "lib/svixVerify": typeof lib_svixVerify;
   "lib/teamDashboardLayout": typeof lib_teamDashboardLayout;
+  "lifecycle/copy": typeof lifecycle_copy;
+  "lifecycle/enrollment": typeof lifecycle_enrollment;
+  "lifecycle/scan": typeof lifecycle_scan;
+  "lifecycle/send": typeof lifecycle_send;
   mcpProTokens: typeof mcpProTokens;
   notificationChannels: typeof notificationChannels;
   paginationCursor: typeof paginationCursor;
