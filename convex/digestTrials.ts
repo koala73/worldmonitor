@@ -25,6 +25,7 @@ import { liveMemberAccount } from "./lib/enterpriseAccounts";
 import { loadAlertCapabilities } from "./lib/alertCapabilities";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
 export const DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS = Date.parse("2026-12-04T21:45:00Z");
 
 export function getLifecycleLaunchCutoffMs(): number {
@@ -236,13 +237,15 @@ export const startDigestTrial = mutation({
 
     // Provision or upgrade the `"full"` variant alert rule to daily AI digest
     // while preserving `by_user_variant` uniqueness.
+    // Every follow is a candidate (a later one may already be in another
+    // rule's scope); the take is only a safety bound.
     const followedRows = await ctx.db
       .query("followedCountries")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(FREE_ALERT_MAX_COUNTRIES);
+      .take(FOLLOWED_COUNTRY_SCAN_LIMIT);
     // A free account is judged on the union of its enabled rules' countries
-    // (freeAccountCountryUnionCount), so a new "full" rule keeps only the
-    // followed countries that fit beside its other variants' scopes. Ones
+    // (freeAccountCountryUnionCount), so a "full" rule the trial enables keeps
+    // only the countries that fit beside its other variants' scopes. Ones
     // already in that scope cost nothing. With none left the digest is
     // unscoped, which the trial allows for a daily rule.
     const otherVariantCountries = new Set<string>();
@@ -253,13 +256,18 @@ export const startDigestTrial = mutation({
       if (row.variant === "full" || row.enabled === false) continue;
       for (const country of row.countries ?? []) otherVariantCountries.add(country);
     }
-    const scopeUnion = new Set(otherVariantCountries);
-    const followedCountries: string[] = [];
-    for (const { country } of followedRows) {
-      if (!scopeUnion.has(country) && scopeUnion.size >= FREE_ALERT_MAX_COUNTRIES) continue;
-      scopeUnion.add(country);
-      followedCountries.push(country);
-    }
+    const fitFreeUnion = (candidates: readonly string[]): string[] => {
+      const union = new Set(otherVariantCountries);
+      const kept: string[] = [];
+      for (const country of candidates) {
+        if (kept.includes(country)) continue;
+        if (!union.has(country) && union.size >= FREE_ALERT_MAX_COUNTRIES) continue;
+        union.add(country);
+        kept.push(country);
+      }
+      return kept;
+    };
+    const followedCountries = fitFreeUnion(followedRows.map((row) => row.country));
 
     const existingRule = await ctx.db
       .query("alertRules")
@@ -278,18 +286,25 @@ export const startDigestTrial = mutation({
       // rule's real-time alerts for the trial; `restoreRuleAfterTrial` puts
       // them back at `endsAt`. A paused rule is enabled for the trial, since
       // starting it asks for the digest, and paused again afterwards.
+      // An enabled rule already passed the union check on write; a paused
+      // one did not, so enabling it trims its scope to fit (restored later).
+      const storedCountries = existingRule.countries ?? [];
+      const trialCountries = existingRule.enabled ? storedCountries : fitFreeUnion(storedCountries);
+      const countriesTrimmed = trialCountries.length !== storedCountries.length;
       restoreRule = {
         digestMode: existingRule.digestMode,
         enabled: existingRule.enabled,
         aiDigestEnabled: existingRule.aiDigestEnabled,
         channels: existingRule.channels,
         trialChannels: channels,
+        ...(countriesTrimmed ? { countries: storedCountries, trialCountries } : {}),
       };
       await ctx.db.patch(existingRule._id, {
         enabled: true,
         digestMode: "daily",
         aiDigestEnabled: true,
         channels,
+        ...(countriesTrimmed ? { countries: trialCountries.length > 0 ? trialCountries : undefined } : {}),
         updatedAt: now,
       });
       provisionedRuleId = existingRule._id;
@@ -331,13 +346,22 @@ export const startDigestTrial = mutation({
   },
 });
 
-/** Whether the trial switched an enabled real-time rule (a paused one sent nothing). */
-export function pausesRealtime(restoreRule: Doc<"digestTrials">["restoreRule"]): boolean {
-  return restoreRule !== undefined
-    && restoreRule.enabled
-    && (restoreRule.digestMode === undefined || restoreRule.digestMode === "realtime");
+/**
+ * Whether the trial is holding back an enabled real-time rule: it switched one
+ * (a paused one sent nothing) and the rule is still an enabled daily digest.
+ * Pass the current rule when it is known; omit it only at trial start.
+ */
+export function pausesRealtime(
+  restoreRule: Doc<"digestTrials">["restoreRule"],
+  currentRule?: Pick<Doc<"alertRules">, "digestMode" | "enabled"> | null,
+): boolean {
+  if (restoreRule === undefined || !restoreRule.enabled) return false;
+  if (restoreRule.digestMode !== undefined && restoreRule.digestMode !== "realtime") return false;
+  if (currentRule === undefined) return true;
+  return currentRule !== null && currentRule.enabled && currentRule.digestMode === "daily";
 }
 
+/** Same values in the same order (channel or country lists). */
 function sameChannels(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((ch, i) => ch === b[i]);
 }
@@ -370,9 +394,14 @@ export const restoreRuleAfterTrial = internalMutation({
       const saved = trial.restoreRule;
       await ctx.db.patch(rule._id, {
         digestMode: saved.digestMode,
-        enabled: saved.enabled,
+        // The trial enabled the rule; a user who turned it off since keeps it off.
+        enabled: rule.enabled ? saved.enabled : false,
         aiDigestEnabled: saved.aiDigestEnabled,
         ...(sameChannels(rule.channels, saved.trialChannels) ? { channels: saved.channels } : {}),
+        ...(saved.countries !== undefined && saved.trialCountries !== undefined
+          && sameChannels(rule.countries ?? [], saved.trialCountries)
+          ? { countries: saved.countries.length > 0 ? saved.countries : undefined }
+          : {}),
         updatedAt: now,
       });
     }

@@ -92,7 +92,10 @@ export const getEntitlementsForUser = query({
         },
         digestTrialStartedAt: trial.startedAt,
         digestTrialEndsAt: trial.endsAt,
-        digestTrialPausedRealtime: pausesRealtime(trial.restoreRule),
+        digestTrialPausedRealtime: pausesRealtime(
+          trial.restoreRule,
+          trial.restoreRule && trial.provisionedRuleId ? await ctx.db.get(trial.provisionedRuleId) : null,
+        ),
       };
     }
     return base;

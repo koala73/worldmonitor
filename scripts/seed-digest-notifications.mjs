@@ -1732,7 +1732,9 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
       // expired trial's leftover daily rule stops spending LLM compose. An
       // unknown tier (entitlement outage) still composes, as before the
       // trial: a transient outage must not cost a paying user their brief.
-      const access = await getDigestDeliveryAccess(userId, nowMs);
+      // Wall clock, not the run's nowMs: earlier users' work can carry the
+      // run past a trial's end. nowMs still fixes digest content and slot.
+      const access = await getDigestDeliveryAccess(userId, Date.now());
       if (!access.eligible && !access.unknown) continue;
     }
     const annotated = [];

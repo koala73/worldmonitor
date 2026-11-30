@@ -1325,6 +1325,10 @@ export default defineSchema({
       aiDigestEnabled: v.optional(v.boolean()),
       channels: v.array(channelTypeValidator),
       trialChannels: v.array(channelTypeValidator),
+      // Set only when enabling a paused rule trimmed its scope to the free
+      // account-wide cap; restored at expiry if still what the trial wrote.
+      countries: v.optional(v.array(v.string())),
+      trialCountries: v.optional(v.array(v.string())),
     })),
     // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
     restoredAt: v.optional(v.number()),

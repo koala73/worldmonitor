@@ -605,4 +605,102 @@ describe("7-day Pro digest trial (#11548)", () => {
     // CN is already in the account's scope, so it is the one followed country that fits.
     expect(full?.countries).toEqual(["CN"]);
   });
+
+  test("expiry keeps a rule disabled when the user turned it off during the trial", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, true);
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    await t.run(async (ctx) => {
+      const rule = await ctx.db
+        .query("alertRules")
+        .withIndex("by_user_variant", (q) => q.eq("userId", VERIFIED_USER.subject).eq("variant", "full"))
+        .unique();
+      await ctx.db.patch(rule!._id, { enabled: false, updatedAt: Date.now() });
+    });
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rule = await fullRule(t);
+    expect(rule?.digestMode).toBe("realtime");
+    expect(rule?.enabled).toBe(false);
+  });
+
+  test("the paused-real-time flag clears once the user switches the rule back to real-time", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, true);
+    const authed = t.withIdentity(VERIFIED_USER);
+    await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    await t.run(async (ctx) => {
+      const rule = await ctx.db
+        .query("alertRules")
+        .withIndex("by_user_variant", (q) => q.eq("userId", VERIFIED_USER.subject).eq("variant", "full"))
+        .unique();
+      await ctx.db.patch(rule!._id, { digestMode: "realtime", updatedAt: Date.now() });
+    });
+    const ent = await authed.query(api.entitlements.getEntitlementsForUser, {});
+    expect((ent as { digestTrialPausedRealtime?: boolean }).digestTrialPausedRealtime).toBe(false);
+  });
+
+  test("enabling a paused full rule for the trial keeps the account within the free country cap, and expiry restores its scope", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: VERIFIED_USER.subject, variant: "tech", enabled: true, eventTypes: [],
+        sensitivity: "critical", channels: ["web_push"], digestMode: "realtime",
+        countries: ["US", "CN", "IN"], updatedAt: POST_LAUNCH_NOW - 5_000,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: VERIFIED_USER.subject, variant: "full", enabled: false, eventTypes: [],
+        sensitivity: "critical", channels: ["web_push"], digestMode: "realtime",
+        countries: ["UA", "CN", "PL"], updatedAt: POST_LAUNCH_NOW - 5_000,
+      });
+    });
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    const rules = await t.run((ctx) =>
+      ctx.db.query("alertRules").withIndex("by_user", (q) => q.eq("userId", VERIFIED_USER.subject)).collect(),
+    );
+    const union = new Set(rules.filter((r) => r.enabled).flatMap((r) => r.countries ?? []));
+    expect(union.size).toBeLessThanOrEqual(3);
+    expect(rules.find((r) => r.variant === "full")?.countries).toEqual(["CN"]);
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const full = await fullRule(t);
+    expect(full?.enabled).toBe(false);
+    expect(full?.countries).toEqual(["UA", "CN", "PL"]);
+  });
+
+  test("a fitting followed country is found past the first three follows", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: VERIFIED_USER.subject, variant: "tech", enabled: true, eventTypes: [],
+        sensitivity: "critical", channels: ["web_push"], digestMode: "realtime",
+        countries: ["US", "CN", "IN"], updatedAt: POST_LAUNCH_NOW - 5_000,
+      });
+      for (const country of ["UA", "TW", "PL", "CN"]) {
+        await ctx.db.insert("followedCountries", { userId: VERIFIED_USER.subject, country, addedAt: POST_LAUNCH_NOW });
+      }
+    });
+    await t.withIdentity(VERIFIED_USER).mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    expect((await fullRule(t))?.countries).toEqual(["CN"]);
+  });
 });
