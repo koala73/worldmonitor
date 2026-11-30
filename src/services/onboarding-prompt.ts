@@ -22,12 +22,15 @@ export interface AboutYouStatus {
 }
 
 export type ActivationPromptDecision = 'will-open' | 'not-due' | 'unknown';
+export type D0PromptDecision = 'will-open' | 'not-due' | 'unknown';
 
 export interface AboutYouPromptInput {
   signedIn: boolean;
   /** `null` when the status could not be read: abstain. */
   status: AboutYouStatus | null;
   activation: ActivationPromptDecision;
+  /** Optional D0 post-signup screen decision; defaults to `'not-due'` when omitted. */
+  d0?: D0PromptDecision;
   missionPickerDue: boolean;
   modalOpen: boolean;
 }
@@ -37,10 +40,12 @@ export type AboutYouPromptDecision =
   | { kind: 'about-you'; mode: 'full' | 'return'; questions: AboutYouQuestionId[] };
 
 export function decideAboutYouPrompt(input: AboutYouPromptInput): AboutYouPromptDecision {
-  const { signedIn, status, activation, missionPickerDue, modalOpen } = input;
+  const { signedIn, status, activation, d0 = 'not-due', missionPickerDue, modalOpen } = input;
   if (!signedIn || status === null) return { kind: 'none' };
-  // Anything short of a definite "activation is not opening" abstains.
-  if (activation !== 'not-due' || missionPickerDue || modalOpen) return { kind: 'none' };
+  // Anything short of a definite "not opening" from higher-priority prompts abstains.
+  if (activation !== 'not-due' || d0 !== 'not-due' || missionPickerDue || modalOpen) {
+    return { kind: 'none' };
+  }
   if (status.status === 'due') return { kind: 'about-you', mode: 'full', questions: [...ABOUT_YOU_QUESTION_ORDER] };
   if (status.status === 'answered' && status.returnDue) {
     const empty = ABOUT_YOU_KEY_QUESTIONS.filter((id) => status.answers[id] === undefined);
@@ -79,6 +84,39 @@ export function waitForActivationPromptDecision(timeoutMs: number): Promise<Acti
 export function _resetActivationPromptDecisionForTests(): void {
   activationDecision = null;
   waiters = [];
+}
+
+let d0Decision: Exclude<D0PromptDecision, 'unknown'> | null = null;
+let d0Waiters: Array<(decision: Exclude<D0PromptDecision, 'unknown'>) => void> = [];
+
+/** Called once the D0 post-signup screen knows whether it opens on this load. */
+export function reportD0PromptDecision(decision: Exclude<D0PromptDecision, 'unknown'>): void {
+  if (d0Decision === 'will-open' && decision === 'not-due') return;
+  d0Decision = decision;
+  const pending = d0Waiters;
+  d0Waiters = [];
+  for (const resolve of pending) resolve(decision);
+}
+
+/** The D0 decision, or `unknown` when none arrives within `timeoutMs`. */
+export function waitForD0PromptDecision(timeoutMs: number): Promise<D0PromptDecision> {
+  if (d0Decision !== null) return Promise.resolve(d0Decision);
+  return new Promise((resolve) => {
+    const waiter = (decision: Exclude<D0PromptDecision, 'unknown'>): void => {
+      clearTimeout(timer);
+      resolve(decision);
+    };
+    const timer = setTimeout(() => {
+      d0Waiters = d0Waiters.filter((w) => w !== waiter);
+      resolve('unknown');
+    }, timeoutMs);
+    d0Waiters.push(waiter);
+  });
+}
+
+export function _resetD0PromptDecisionForTests(): void {
+  d0Decision = null;
+  d0Waiters = [];
 }
 
 /** The part of a mounted prompt the account binding touches. */
@@ -154,4 +192,8 @@ export function isAboutYouCardPresent(doc: PromptProbeDocument): boolean {
 
 export function isPasskeyOfferPresent(doc: PromptProbeDocument): boolean {
   return doc.querySelector('.passkey-offer-prompt') != null;
+}
+
+export function isSignupLifecycleOverlayPresent(doc: PromptProbeDocument): boolean {
+  return doc.querySelector('#wm-signup-lifecycle-overlay') != null;
 }

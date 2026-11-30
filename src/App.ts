@@ -292,6 +292,8 @@ import {
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
 import { createAccountSettingsIntent } from '@/services/settings-account-intent';
+import { createDigestTrialIntent } from '@/services/signup-lifecycle';
+import { bindPromptToAccount, reportD0PromptDecision } from '@/services/onboarding-prompt';
 import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
@@ -364,6 +366,42 @@ export class App {
     openSignIn: () => this.state.authModal?.open(),
   });
   private unsubAccountSettingsIntent: (() => void) | null = null;
+
+  // /dashboard?action=start-digest-trial: S0 email deep link. Opens an explicit
+  // confirmation dialog once signed in so GET prefetches never start a trial.
+  private readonly digestTrialIntent = createDigestTrialIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    openSignIn: () => this.state.authModal?.open(),
+    openTrialConfirm: (userId) => {
+      void this.openDigestTrialConfirm(userId);
+    },
+  });
+  private unsubDigestTrialIntent: (() => void) | null = null;
+  private disposeDigestTrialOverlay: (() => void) | null = null;
+
+  private async openDigestTrialConfirm(userId: string): Promise<void> {
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
+    const [{ mountSignupLifecycleOverlay }, lifecycle] = await Promise.all([
+      import('@/components/SignupLifecycleOverlay'),
+      import('@/services/signup-lifecycle'),
+    ]);
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
+    const emailVerified = Boolean(getAuthState().user?.email);
+    const overlay = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified,
+      deps: {
+        startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
+        followCountry: (code) => addCountry(code),
+        openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
+      },
+    });
+    this.disposeDigestTrialOverlay?.();
+    this.disposeDigestTrialOverlay = bindPromptToAccount(overlay, userId, subscribeAuthState);
+  }
 
   private pendingDeepLinkCountry: string | null = null;
   private pendingDeepLinkExpanded = false;
@@ -3325,6 +3363,17 @@ export class App {
         });
       });
     }
+    this.digestTrialIntent.capture();
+    if (this.digestTrialIntent.isPending()) {
+      reportD0PromptDecision('will-open');
+      this.unsubDigestTrialIntent = subscribeAuthState(() => {
+        if (this.digestTrialIntent.resume() !== 'opened') return;
+        queueMicrotask(() => {
+          this.unsubDigestTrialIntent?.();
+          this.unsubDigestTrialIntent = null;
+        });
+      });
+    }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
     this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
@@ -3981,6 +4030,10 @@ export class App {
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
       this.unsubAccountSettingsIntent?.();
+      this.unsubDigestTrialIntent?.();
+      this.unsubDigestTrialIntent = null;
+      this.disposeDigestTrialOverlay?.();
+      this.disposeDigestTrialOverlay = null;
       this.unsubEntitlementPremiumLoaders?.();
       this.unsubWidgetAccessPremiumLoaders?.();
       this.unsubDesktopCloudAccess?.();
