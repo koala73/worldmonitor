@@ -318,9 +318,9 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     });
 
     const openNotificationsSettings = vi.fn();
-    let resolveFollow!: (res: { ok: true } | { ok: false; reason?: 'FREE_CAP' }) => void;
+    let resolveFollow!: (res: { ok: true } | { ok: false; reason: 'FREE_CAP' }) => void;
     const followCountry = vi.fn(
-      () => new Promise<{ ok: true } | { ok: false; reason?: 'FREE_CAP' }>((r) => {
+      () => new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
         resolveFollow = r;
       }),
     );
@@ -424,16 +424,13 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       emailVerified: true,
     }));
     const mutation = vi.fn();
-    __setConvexClientForTests(
-      {
-        query,
-        mutation,
-        setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
-          onChange?.(true);
-        },
-      } as unknown as Parameters<typeof __setConvexClientForTests>[0],
-      { authed: true, userId: 'user_rpc_1' },
-    );
+    __setConvexClientForTests({
+      query,
+      mutation,
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
 
     // loadD0LifecycleState resolves after waitForUserRecordEnsured times out or succeeds
     vi.useFakeTimers();
