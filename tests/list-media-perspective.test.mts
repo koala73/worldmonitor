@@ -387,4 +387,39 @@ describe('ListMediaPerspective', () => {
     assert.deepEqual(stale.framing, { favorable: 0, neutral: 0, critical: 0, hostile: 0, unlabeled: 1, method: '', model: '', promptVersion: '' });
     assert.equal(payload.state, 'complete', 'missing labels do not make the response partial');
   });
+
+  it('ignores cached framing labels with empty or blank model or method', async () => {
+    const valid = article('Al Arabiya', 'Saudi Arabia signs energy accord');
+    const blankModel = article('Al Arabiya', 'Saudi Arabia opens trade summit');
+    const emptyModel = article('Al Arabiya', 'Saudi Arabia reviews budget');
+    put('Al Arabiya', [valid, blankModel, emptyModel]);
+    storeFraming('SA', [
+      [valid, 'favorable', 'model/a'],
+      [blankModel, 'critical', '   '],
+      [emptyModel, 'hostile', ''],
+    ]);
+
+    const { payload } = await request({ subject_country: 'SA' });
+    const saudi = group(payload, 'SA', 'international')!;
+    assert.deepEqual(saudi.headlines.map(entry => entry.framing), ['favorable', '', '']);
+    assert.deepEqual(saudi.framing, {
+      favorable: 1, neutral: 0, critical: 0, hostile: 0, unlabeled: 2,
+      method: MEDIA_FRAMING_METHOD, model: 'model/a', promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+    }, 'empty or whitespace models are rejected instead of producing leading commas');
+
+    cache.set(mediaFramingKey('SA'), {
+      promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+      method: '   ',
+      updatedAt: Date.now(),
+      labels: {
+        [framingUrlHash(valid.link)]: { framing: 'favorable', model: 'model/a', link: valid.link, titleHash: framingTitleHash(valid.title), publishedAt: Date.now() },
+      },
+    });
+    const blankMethod = await request({ subject_country: 'SA', window_hours: '48' });
+    const saudiBlankMethod = group(blankMethod.payload, 'SA', 'international')!;
+    assert.deepEqual(saudiBlankMethod.framing, {
+      favorable: 0, neutral: 0, critical: 0, hostile: 0, unlabeled: 3,
+      method: '', model: '', promptVersion: '',
+    });
+  });
 });
