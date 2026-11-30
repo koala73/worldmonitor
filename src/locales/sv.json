@@ -260,7 +260,9 @@
       "flightNotFound": "Ingen live-position hittad för {{callsign}}",
       "addPanel": "Lägg till",
       "sentAlerts": "Aviseringar skickade till dig",
-      "sentAlertTime": "Skickat {{time}}"
+      "sentAlertTime": "Skickat {{time}}",
+      "trySearching": "Prova att söka",
+      "searchAllIntel": "Sök i all intel"
     },
     "signal": {
       "source": "Source",
@@ -4267,7 +4269,9 @@
     "panelCatCommodityEcon": "Ekonomi & Handel",
     "panelCatHappyNews": "Goda Nyheter",
     "panelCatHappyPlanet": "Planet & Välgörenhet",
-    "embed": "Bädda in"
+    "embed": "Bädda in",
+    "searchPlaceholder": "Sök land, ämne, ticker, panel…",
+    "searchMobilePlaceholder": "Sök land, ämne…"
   },
   "countryBrief": {
     "identifying": "Identifierar land...",

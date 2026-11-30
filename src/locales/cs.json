@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Ekonomika a obchod",
     "panelCatHappyNews": "Dobré zprávy",
     "panelCatHappyPlanet": "Planeta a dárcovství",
-    "embed": "Vložit"
+    "embed": "Vložit",
+    "searchPlaceholder": "Hledat zemi, téma, ticker, panel…",
+    "searchMobilePlaceholder": "Hledat zemi, téma…"
   },
   "panels": {
     "liveNews": "Živé zprávy",
@@ -684,7 +686,9 @@
       "flightNotFound": "Pro {{callsign}} nebyla nalezena žádná živá poloha",
       "addPanel": "Přidat",
       "sentAlerts": "Výstrahy odeslané vám",
-      "sentAlertTime": "Odesláno {{time}}"
+      "sentAlertTime": "Odesláno {{time}}",
+      "trySearching": "Zkuste vyhledat",
+      "searchAllIntel": "Hledat ve všech datech"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",

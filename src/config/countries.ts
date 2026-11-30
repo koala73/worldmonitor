@@ -97,7 +97,7 @@ export const CURATED_COUNTRIES: Record<string, CuratedCountryConfig> = {
   GB: {
     name: 'United Kingdom',
     scoringKeywords: ['britain', 'uk', 'london', 'starmer'],
-    searchAliases: ['united kingdom', 'british', 'london', 'uk '],
+    searchAliases: ['united kingdom', 'british', 'london', 'uk', 'britain', 'great britain', 'england'],
     ...ciiWeights('GB'),
   },
   IN: {

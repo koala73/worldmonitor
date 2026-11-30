@@ -64,8 +64,25 @@ interface SelectionOptions {
   cancelPanelWaitOnNextHumanSelection?: boolean;
 }
 
+type CommandAnalyticsCategory = 'nav' | 'panel' | 'layer' | 'layers' | 'country' | 'view' | 'actions';
+
 /** Applies shared CMD+K and WebMCP selections to visible dashboard surfaces. */
 export class SearchSelectionDispatcher {
+  private static readonly COMMAND_ANALYTICS_CATEGORY: Readonly<Record<string, CommandAnalyticsCategory>> = {
+    nav: 'nav',
+    'country-map': 'nav',
+    panel: 'panel',
+    layer: 'layer',
+    layers: 'layers',
+    country: 'country',
+    view: 'view',
+    time: 'actions',
+    orbital: 'actions',
+  };
+
+  private static resolveCommandAnalyticsCategory(prefix: string): CommandAnalyticsCategory {
+    return SearchSelectionDispatcher.COMMAND_ANALYTICS_CATEGORY[prefix] ?? 'actions';
+  }
   // One deadline bounds a deferred-panel acknowledgement without trying to
   // mirror PanelLayoutManager's load/retry timing. The MutationObserver below
   // resolves as soon as the real (non-shell) panel is connected, including
@@ -507,6 +524,10 @@ export class SearchSelectionDispatcher {
     if (colonIndex === -1) return false;
     const category = command.id.slice(0, colonIndex);
     const action = command.id.slice(colonIndex + 1);
+    const analyticsCategory = SearchSelectionDispatcher.resolveCommandAnalyticsCategory(category);
+    this.bindings.trackSearchResultSelected(`command:${analyticsCategory}`, {
+      includeAttribution: trackDetailedAnalytics,
+    });
 
     switch (category) {
       case 'nav': {

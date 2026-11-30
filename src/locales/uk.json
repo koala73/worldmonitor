@@ -488,7 +488,9 @@
     "panelCatMining": "Видобування і ланцюги поставок",
     "panelCatCommodityEcon": "Економіка та торгівля",
     "panelCatHappyNews": "Хорошi новини",
-    "panelCatHappyPlanet": "Планета та благодійність"
+    "panelCatHappyPlanet": "Планета та благодійність",
+    "searchPlaceholder": "Пошук країни, теми, тікера, панелі…",
+    "searchMobilePlaceholder": "Пошук країни, теми…"
   },
   "panels": {
     "liveNews": "Прямі новини",
@@ -753,7 +755,9 @@
       "flightSearchHint": "Натисніть Enter або клацніть, щоб перевірити живу позицію",
       "flightNotFound": "Живу позицію для {{callsign}} не знайдено",
       "sentAlerts": "Сповіщення, надіслані вам",
-      "sentAlertTime": "Надіслано {{time}}"
+      "sentAlertTime": "Надіслано {{time}}",
+      "trySearching": "Спробуйте пошукати",
+      "searchAllIntel": "Шукати в усіх даних"
     },
     "signal": {
       "title": "РОЗВІДУВАЛЬНА ЗНАХІДКА",

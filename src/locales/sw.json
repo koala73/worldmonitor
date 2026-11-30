@@ -484,7 +484,9 @@
     "panelCatMining": "Mnyororo wa Uchimbaji na Ugavi",
     "panelCatCommodityEcon": "Uchumi na Biashara",
     "panelCatHappyNews": "Habari Njema",
-    "panelCatHappyPlanet": "Sayari & Kutoa"
+    "panelCatHappyPlanet": "Sayari & Kutoa",
+    "searchPlaceholder": "Tafuta nchi, mada, alama, paneli…",
+    "searchMobilePlaceholder": "Tafuta nchi, mada…"
   },
   "panels": {
     "liveNews": "Habari za Moja kwa Moja",
@@ -747,7 +749,9 @@
       "flightSearchHint": "Bonyeza Enter au ubofye ili kutafuta nafasi ya moja kwa moja",
       "flightNotFound": "Hakuna nafasi ya moja kwa moja iliyopatikana ya {{callsign}}",
       "sentAlerts": "Arifa zilizokupelekwa",
-      "sentAlertTime": "Zilipelekwa {{time}}"
+      "sentAlertTime": "Zilipelekwa {{time}}",
+      "trySearching": "Jaribu kutafuta",
+      "searchAllIntel": "Tafuta taarifa zote"
     },
     "signal": {
       "title": "KUTAFUTA AKILI",

@@ -226,6 +226,10 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     'headlineTitleKey',
     'getCurrentLanguage',
     'formatTime',
+    'MARKET_SYMBOLS',
+    'COMMODITIES',
+    'CRYPTO_MAP',
+    'normalizeSearchText',
   ];
   // Regular `function`s, not arrow functions: the receiver check below only
   // reflects how the caller invoked us (arrow functions ignore call-site
@@ -358,6 +362,10 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     headlineTitleKey,
     () => 'en',
     () => '1h ago',
+    [],
+    [],
+    {},
+    (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'"),
   ];
 
   // eslint-disable-next-line no-new-func

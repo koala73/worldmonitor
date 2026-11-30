@@ -417,7 +417,9 @@
     "panelCatCommodityEcon": "Économie & Commerce",
     "panelCatHappyNews": "Bonnes Nouvelles",
     "panelCatHappyPlanet": "Planète & Solidarité",
-    "embed": "Intégrer"
+    "embed": "Intégrer",
+    "searchPlaceholder": "Rechercher un pays, sujet, symbole, panneau…",
+    "searchMobilePlaceholder": "Rechercher pays, sujet…"
   },
   "panels": {
     "liveNews": "Actualités en direct",
@@ -681,7 +683,9 @@
       "flightNotFound": "Aucune position en direct trouvée pour {{callsign}}",
       "addPanel": "Ajouter",
       "sentAlerts": "Alertes qui vous ont été envoyées",
-      "sentAlertTime": "Envoyée {{time}}"
+      "sentAlertTime": "Envoyée {{time}}",
+      "trySearching": "Essayez de rechercher",
+      "searchAllIntel": "Rechercher dans tout"
     },
     "signal": {
       "title": "DÉCOUVERTE RENSEIGNEMENT",

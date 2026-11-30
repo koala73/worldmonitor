@@ -389,6 +389,7 @@ export class EventHandlerManager implements AppModule {
   private boundMapFullscreenEscHandler: ((e: KeyboardEvent) => void) | null = null;
   private readonly registeredSearchButtons = new Set<string>();
   private boundSearchKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private pendingKeyboardSearchOpen = false;
   private readonly mobilePrimaryNav: MobilePrimaryNav;
   private boundPanelCloseHandler: ((e: Event) => void) | null = null;
   private boundWidgetModifyHandler: ((e: Event) => void) | null = null;
@@ -752,6 +753,17 @@ export class EventHandlerManager implements AppModule {
         // also toggle search; .toLowerCase() still tolerates CapsLock. (#4403)
         if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
           e.preventDefault();
+          if (this.ctx.searchModal) {
+            this.pendingKeyboardSearchOpen = false;
+            if (!this.ctx.searchModal.isOpen()) {
+              track('search-open', { source: 'keyboard' });
+            }
+          } else {
+            this.pendingKeyboardSearchOpen = !this.pendingKeyboardSearchOpen;
+            if (this.pendingKeyboardSearchOpen) {
+              track('search-open', { source: 'keyboard' });
+            }
+          }
           // A keyboard toggle can arrive while the mobile tab is still
           // loading Search. Reuse that pending marker so the eventual modal
           // replaces it instead of pushing a second history entry.

@@ -415,7 +415,9 @@
     "panelCatCommodityEcon": "Wirtschaft & Handel",
     "panelCatHappyNews": "Gute Nachrichten",
     "panelCatHappyPlanet": "Planet & Spenden",
-    "embed": "Einbetten"
+    "embed": "Einbetten",
+    "searchPlaceholder": "Land, Thema, Ticker, Panel suchen…",
+    "searchMobilePlaceholder": "Land, Thema suchen…"
   },
   "panels": {
     "liveNews": "Live-Nachrichten",
@@ -678,7 +680,9 @@
       "flightNotFound": "Keine aktuelle Position für {{callsign}} gefunden",
       "addPanel": "Hinzufügen",
       "sentAlerts": "An dich gesendete Benachrichtigungen",
-      "sentAlertTime": "Gesendet {{time}}"
+      "sentAlertTime": "Gesendet {{time}}",
+      "trySearching": "Versuchen Sie zu suchen",
+      "searchAllIntel": "Alle Daten durchsuchen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",

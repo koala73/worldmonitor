@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "経済・貿易",
     "panelCatHappyNews": "ニュース",
     "panelCatHappyPlanet": "地球・社会貢献",
-    "embed": "埋め込む"
+    "embed": "埋め込む",
+    "searchPlaceholder": "国・トピック・銘柄・パネルを検索…",
+    "searchMobilePlaceholder": "国・トピックを検索…"
   },
   "panels": {
     "liveNews": "ライブニュース",
@@ -675,7 +677,9 @@
       "flightNotFound": "{{callsign}} のライブ位置が見つかりません",
       "addPanel": "追加",
       "sentAlerts": "あなたに送信されたアラート",
-      "sentAlertTime": "{{time}}に送信"
+      "sentAlertTime": "{{time}}に送信",
+      "trySearching": "検索候補",
+      "searchAllIntel": "すべての情報を検索"
     },
     "signal": {
       "title": "インテリジェンス所見",

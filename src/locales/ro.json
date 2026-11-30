@@ -417,7 +417,9 @@
     "panelCatCommodityEcon": "Economie și comerț",
     "panelCatHappyNews": "Știri bune",
     "panelCatHappyPlanet": "Planetă și donații",
-    "embed": "Încorporează"
+    "embed": "Încorporează",
+    "searchPlaceholder": "Caută țară, subiect, simbol, panou…",
+    "searchMobilePlaceholder": "Caută țară, subiect…"
   },
   "panels": {
     "liveNews": "Știri Live",
@@ -681,7 +683,9 @@
       "flightNotFound": "Nu s-a găsit poziție live pentru {{callsign}}",
       "addPanel": "Adaugă",
       "sentAlerts": "Alerte trimise către tine",
-      "sentAlertTime": "Trimisă {{time}}"
+      "sentAlertTime": "Trimisă {{time}}",
+      "trySearching": "Încearcă să cauți",
+      "searchAllIntel": "Caută în toate datele"
     },
     "signal": {
       "title": "DESCOPERIRE INFORMAȚII",

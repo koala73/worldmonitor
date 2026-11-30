@@ -417,7 +417,9 @@
     "panelCatCommodityEcon": "Economia e Commercio",
     "panelCatHappyNews": "Buone Notizie",
     "panelCatHappyPlanet": "Pianeta e Beneficenza",
-    "embed": "Incorpora"
+    "embed": "Incorpora",
+    "searchPlaceholder": "Cerca paese, argomento, ticker, pannello…",
+    "searchMobilePlaceholder": "Cerca paese, argomento…"
   },
   "panels": {
     "liveNews": "Notizie in diretta",
@@ -681,7 +683,9 @@
       "flightNotFound": "Nessuna posizione live trovata per {{callsign}}",
       "addPanel": "Aggiungi",
       "sentAlerts": "Avvisi inviati a te",
-      "sentAlertTime": "Inviato {{time}}"
+      "sentAlertTime": "Inviato {{time}}",
+      "trySearching": "Prova a cercare",
+      "searchAllIntel": "Cerca in tutta l’intel"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",

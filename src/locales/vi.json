@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "Kinh tế & Thương mại",
     "panelCatHappyNews": "Tin tốt",
     "panelCatHappyPlanet": "Hành tinh & Trao tặng",
-    "embed": "Nhúng"
+    "embed": "Nhúng",
+    "searchPlaceholder": "Tìm quốc gia, chủ đề, mã, bảng…",
+    "searchMobilePlaceholder": "Tìm quốc gia, chủ đề…"
   },
   "panels": {
     "liveNews": "Tin tức Trực tiếp",
@@ -675,7 +677,9 @@
       "flightNotFound": "Không tìm thấy vị trí trực tiếp cho {{callsign}}",
       "addPanel": "Thêm",
       "sentAlerts": "Cảnh báo được gửi cho bạn",
-      "sentAlertTime": "Được gửi {{time}}"
+      "sentAlertTime": "Được gửi {{time}}",
+      "trySearching": "Thử tìm kiếm",
+      "searchAllIntel": "Tìm trong tất cả dữ liệu"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",

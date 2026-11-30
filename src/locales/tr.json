@@ -415,7 +415,9 @@
     "panelCatCommodityEcon": "Ekonomi & Ticaret",
     "panelCatHappyNews": "İyi Haberler",
     "panelCatHappyPlanet": "Gezegen & Hayırseverlik",
-    "embed": "Göm"
+    "embed": "Göm",
+    "searchPlaceholder": "Ülke, konu, sembol, panel ara…",
+    "searchMobilePlaceholder": "Ülke, konu ara…"
   },
   "panels": {
     "liveNews": "Canli Haberler",
@@ -678,7 +680,9 @@
       "flightNotFound": "{{callsign}} için canlı konum bulunamadı",
       "addPanel": "Ekle",
       "sentAlerts": "Size gönderilen uyarılar",
-      "sentAlertTime": "{{time}} tarihinde gönderildi"
+      "sentAlertTime": "{{time}} tarihinde gönderildi",
+      "trySearching": "Şunları aramayı deneyin",
+      "searchAllIntel": "Tüm verilerde ara"
     },
     "signal": {
       "title": "ISTIHBARAT BULGULARI",
