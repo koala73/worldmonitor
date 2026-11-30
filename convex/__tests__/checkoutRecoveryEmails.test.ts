@@ -1,0 +1,884 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import schema from "../schema";
+import { internal } from "../_generated/api";
+import { PRODUCT_CATALOG, getEntitlementFeatures } from "../config/productCatalog";
+import { readEngagementTags } from "../emailEngagement";
+import { buildResendEmailPayload } from "../lib/resendEmail";
+import {
+  CHECKOUT_RECOVERY_D1_DELAY_MS,
+  CHECKOUT_RECOVERY_D1_MAX_AGE_MS,
+  CHECKOUT_RECOVERY_D2_DELAY_MS,
+  CHECKOUT_RECOVERY_D2_MAX_AGE_MS,
+  CHECKOUT_RECOVERY_EPISODE_CAP_MS,
+  CHECKOUT_RECOVERY_FLAG,
+} from "../payments/checkoutRecoveryEmails";
+import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
+
+const modules = import.meta.glob("../**/*.ts");
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+// After the Black Friday offer window, so list prices apply.
+const T0 = Date.UTC(2027, 0, 12, 10, 0, 0);
+
+const USER_ID = "user_recover_1";
+const EMAIL = "buyer@example.com";
+const PRO_MONTHLY = PRODUCT_CATALOG.pro_monthly!.dodoProductId!;
+const PRO_ANNUAL = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+const PRO_MONTHLY_MCP = PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId!;
+
+type T = ReturnType<typeof convexTest>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_UNSUBSCRIBE_SECRET = "unsubscribe-secret-for-tests-0123456789";
+  process.env.CONVEX_SITE_URL = "https://example.convex.site";
+  process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  delete process.env.RESEND_API_KEY;
+  delete process.env.EMAIL_UNSUBSCRIBE_SECRET;
+  delete process.env.CONVEX_SITE_URL;
+  delete process.env[CHECKOUT_RECOVERY_FLAG];
+});
+
+function mockResend() {
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(JSON.stringify({ id: "email_1" }), { status: 200 }));
+}
+
+type Send = {
+  from: string;
+  to: string[];
+  subject: string;
+  html: string;
+  text?: string;
+  headers?: Record<string, string>;
+  tags?: Array<{ name: string; value: string }>;
+  idempotencyKey: string | undefined;
+};
+
+function resendSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url).includes("api.resend.com"))
+    .map(([, init]) => ({
+      ...(JSON.parse(String((init as RequestInit).body)) as Omit<Send, "idempotencyKey">),
+      idempotencyKey: ((init as RequestInit).headers as Record<string, string>)["Idempotency-Key"],
+    }));
+}
+
+/** The one button in the email: the only link to the dashboard. */
+function buttonHref(html: string): string {
+  const match = html.match(/href="(https:\/\/www\.worldmonitor\.app\/dashboard\?[^"]+)"/);
+  if (!match) throw new Error("no dashboard button in the email");
+  return match[1]!.replace(/&amp;/g, "&");
+}
+
+async function seedUser(t: T, overrides: Partial<{ userId: string; email: string | null; launchStampAt: number; lastDayStampAt: number }> = {}) {
+  const email = overrides.email === undefined ? EMAIL : overrides.email;
+  await t.run(async (ctx) => {
+    await ctx.db.insert("users", {
+      userId: overrides.userId ?? USER_ID,
+      ...(email ? { email, normalizedEmail: email.toLowerCase() } : {}),
+      firstSeenAt: Date.now() - HOUR_MS,
+      lastSeenAt: Date.now(),
+      ...(overrides.launchStampAt !== undefined
+        ? { blackFridayLaunchWave: "bf-test", blackFridayLaunchWaveAssignedAt: overrides.launchStampAt }
+        : {}),
+      ...(overrides.lastDayStampAt !== undefined
+        ? { blackFridayLastDayWave: "bf-test", blackFridayLastDayWaveAssignedAt: overrides.lastDayStampAt }
+        : {}),
+    });
+  });
+}
+
+async function seedSession(
+  t: T,
+  overrides: Partial<{ userId: string; productId: string; occurredAt: number; anonymous: boolean }> = {},
+) {
+  await t.run(async (ctx) => {
+    await ctx.db.insert("checkoutSessionEvents", {
+      userId: overrides.userId ?? USER_ID,
+      productId: overrides.productId ?? PRO_MONTHLY,
+      sessionId: `cks_${Math.random().toString(36).slice(2)}`,
+      anonymous: overrides.anonymous ?? false,
+      occurredAt: overrides.occurredAt ?? Date.now(),
+    });
+  });
+}
+
+async function seedPayment(
+  t: T,
+  status: "succeeded" | "failed" | "processing" | "requires_customer_action" | "cancelled",
+  overrides: Partial<{ userId: string; occurredAt: number; dodoPaymentId: string }> = {},
+) {
+  await t.run(async (ctx) => {
+    await ctx.db.insert("paymentEvents", {
+      userId: overrides.userId ?? USER_ID,
+      dodoPaymentId: overrides.dodoPaymentId ?? "pay_recover_1",
+      type: "charge",
+      amount: 3999,
+      currency: "USD",
+      status,
+      planKey: "pro_monthly",
+      rawPayload: {},
+      occurredAt: overrides.occurredAt ?? Date.now(),
+    });
+  });
+}
+
+async function runScan(t: T) {
+  const result = await t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  return result;
+}
+
+function ledgerRows(t: T) {
+  return t.run(async (ctx) => ctx.db.query("checkoutRecoveryEmails").collect());
+}
+
+/** A user with one unfinished Pro Monthly checkout, old enough for D1. */
+async function seedAbandonedCheckout(t: T) {
+  await seedUser(t);
+  await seedSession(t, { occurredAt: Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS });
+}
+
+/** Runs D1, then moves the clock to just after the D2 mark. */
+async function sendD1ThenReachD2(t: T) {
+  await seedAbandonedCheckout(t);
+  const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
+  await runScan(t);
+  vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_DELAY_MS + 10 * MINUTE_MS);
+  return episodeAt;
+}
+
+describe("D1: the recovery email", () => {
+  test("goes out once, names the plan and price, and resumes that product", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    const first = await runScan(t);
+    expect(first).toMatchObject({ enabled: true, d1: { scheduled: 1 } });
+
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    const send = sends[0]!;
+    expect(send.to).toEqual([EMAIL]);
+    expect(send.from).toContain("news@worldmonitor.app");
+    expect(send.subject).toContain("Pro Monthly");
+    expect(send.html).toContain("Pro Monthly");
+    expect(send.html).toContain("$39.99 a month");
+    expect(send.text).toContain("$39.99 a month");
+
+    const href = new URL(buttonHref(send.html));
+    expect(href.pathname).toBe("/dashboard");
+    expect(href.searchParams.get("checkoutProduct")).toBe(PRO_MONTHLY);
+    // One action: the button is the only link into the product.
+    expect(send.html.match(/href="https:\/\/www\.worldmonitor\.app\//g)).toHaveLength(1);
+
+    // Marketing mail: one-click unsubscribe header and a footer link.
+    expect(send.headers?.["List-Unsubscribe"]).toMatch(/^<https:\/\/example\.convex\.site\/email\/unsubscribe\?t=/);
+    expect(send.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    expect(send.html).toContain("https://example.convex.site/email/unsubscribe?t=");
+
+    // Click tracking (#11530/#11532) maps the event to the user by these tags.
+    expect(readEngagementTags(send.tags)).toEqual({ userId: USER_ID, kind: "checkout_recovery" });
+    expect(send.idempotencyKey).toContain(USER_ID);
+
+    // Later ticks do not send it again.
+    await runScan(t);
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+
+    const rows = await ledgerRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ userId: USER_ID, step: "d1", status: "sent", productId: PRO_MONTHLY });
+  });
+
+  test("waits 45 minutes after the checkout session", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS + 5 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+
+    vi.setSystemTime(Date.now() + 10 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("a checkout older than the D1 window is not mailed, so enabling sends no backlog", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - CHECKOUT_RECOVERY_D1_MAX_AGE_MS - MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("sessions within 24 hours are one episode: one email, for the last product chosen", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const firstAt = Date.now() - 3 * HOUR_MS;
+    await seedSession(t, { occurredAt: firstAt, productId: PRO_MONTHLY });
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(new URL(buttonHref(sends[0]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
+    expect(sends[0]!.html).toContain("$359.99 a year");
+    expect((await ledgerRows(t))[0]).toMatchObject({ episodeAt: firstAt });
+
+    // A third try two hours later belongs to the same episode.
+    vi.setSystemTime(Date.now() + 2 * HOUR_MS);
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("holds while the buyer is still trying: a session in the last 45 minutes delays D1", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - 2 * HOUR_MS });
+    await seedSession(t, { occurredAt: Date.now() - 10 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+
+    vi.setSystemTime(Date.now() + 40 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("no email after a succeeded payment", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 30 * MINUTE_MS });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ paid: 1 });
+  });
+
+  test("no email when a failed payment was followed by a success", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 40 * MINUTE_MS, dodoPaymentId: "pay_a" });
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 20 * MINUTE_MS, dodoPaymentId: "pay_b" });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("a failed payment with no later success gets the email", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "requires_customer_action", { occurredAt: Date.now() - 44 * MINUTE_MS });
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 40 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("a payment left at the 3DS step gets the email", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "requires_customer_action", { occurredAt: Date.now() - 44 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("no email for a cancelled payment", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "requires_customer_action", { occurredAt: Date.now() - 44 * MINUTE_MS });
+    await seedPayment(t, "cancelled", { occurredAt: Date.now() - 40 * MINUTE_MS });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ cancelled: 1 });
+  });
+
+  test("no email while a payment is still processing", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("no email when the user has an active paid entitlement", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: USER_ID,
+        planKey: "pro_monthly",
+        features: getEntitlementFeatures("pro_monthly"),
+        validUntil: Date.now() + 20 * DAY_MS,
+        updatedAt: Date.now(),
+      });
+    });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ entitled: 1 });
+  });
+
+  test("no email when the user has a complimentary grant or a covering subscription", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: USER_ID,
+        planKey: "free",
+        features: getEntitlementFeatures("free"),
+        validUntil: 0,
+        compUntil: Date.now() + 5 * DAY_MS,
+        updatedAt: Date.now(),
+      });
+    });
+    await seedUser(t, { userId: "user_recover_sub", email: "sub@example.com" });
+    await seedSession(t, { userId: "user_recover_sub", occurredAt: Date.now() - 50 * MINUTE_MS });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "user_recover_sub",
+        dodoSubscriptionId: "sub_recover_1",
+        dodoProductId: PRO_MONTHLY,
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: Date.now() - DAY_MS,
+        currentPeriodEnd: Date.now() + 29 * DAY_MS,
+        rawPayload: {},
+        updatedAt: Date.now(),
+      });
+    });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ entitled: 2 });
+  });
+
+  test("a free entitlement row does not count as paid access", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: USER_ID,
+        planKey: "free",
+        features: getEntitlementFeatures("free"),
+        validUntil: Date.now() + 365 * DAY_MS,
+        updatedAt: Date.now(),
+      });
+    });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test.each(["unsubscribe", "bounce", "complaint"] as const)("no email to a suppressed address (%s)", async (reason) => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: EMAIL, reason, suppressedAt: Date.now() });
+    });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ suppressed: 1 });
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("an address suppressed after the scan claimed the send still gets nothing", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    await t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
+    await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: EMAIL, reason: "unsubscribe", suppressedAt: Date.now() });
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("skips anonymous sessions, accounts with no email, accounts being deleted and channel-only plans", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const at = Date.now() - 50 * MINUTE_MS;
+    await seedSession(t, { userId: "anon_1", anonymous: true, occurredAt: at });
+    await seedUser(t, { userId: "user_no_email", email: null });
+    await seedSession(t, { userId: "user_no_email", occurredAt: at });
+    await seedUser(t, { userId: "user_deleting", email: "gone@example.com" });
+    await seedSession(t, { userId: "user_deleting", occurredAt: at });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: "user_deleting",
+        userIdHash: "hash",
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    });
+    await seedUser(t, { userId: "user_mcp", email: "mcp@example.com" });
+    await seedSession(t, { userId: "user_mcp", occurredAt: at, productId: PRO_MONTHLY_MCP });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ no_email: 1, account_deleting: 1, unsupported_product: 1 });
+  });
+
+  test("a send with no claim does nothing, so a replayed send cannot deliver a second copy", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
+    const send = () =>
+      t.action(internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryEmail, {
+        userId: USER_ID,
+        step: "d1",
+        episodeAt,
+      });
+
+    // Never claimed by the scan.
+    expect(await send()).toEqual({ sent: false, reason: "no_claim" });
+    expect(resendSends(fetchMock)).toHaveLength(0);
+
+    // Claimed and sent; the same send run again finds no open claim.
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    vi.setSystemTime(Date.now() + MINUTE_MS);
+    expect(await send()).toEqual({ sent: false, reason: "no_claim" });
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("a Resend failure releases the claim and the next tick sends once", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => new Response("boom", { status: 500 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_2" }), { status: 200 }));
+
+    // convex-test logs a failed scheduled function instead of rethrowing it.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await runScan(t);
+    expect(await ledgerRows(t)).toHaveLength(0);
+
+    // The next tick, past the Resend slot the failed attempt reserved.
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await runScan(t);
+    await runScan(t);
+    const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);
+    // The failed POST and the retry carry the same idempotency key.
+    expect(sends).toHaveLength(2);
+    expect(sends[0]!.idempotencyKey).toBe(sends[1]!.idempotencyKey);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+});
+
+describe("D2: the follow-up", () => {
+  test("goes out once at 24 hours and leads with the annual plan, then the episode stops", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+
+    const result = await runScan(t);
+    expect(result).toMatchObject({ d2: { scheduled: 1 } });
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    const d2 = sends[1]!;
+    expect(d2.subject).toContain("Pro Annual");
+    expect(d2.html).toContain("$359.99 a year");
+    // 12 x 39.99 - 359.99
+    expect(d2.html).toContain("$119.89 a year, against paying monthly");
+    expect(d2.subject).toContain("$119.89 less than paying monthly");
+    expect(new URL(buttonHref(d2.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
+    expect(readEngagementTags(d2.tags)).toEqual({ userId: USER_ID, kind: "checkout_recovery" });
+    expect(d2.idempotencyKey).not.toBe(sends[0]!.idempotencyKey);
+
+    await runScan(t);
+    vi.setSystemTime(Date.now() + 6 * HOUR_MS);
+    await runScan(t);
+    vi.setSystemTime(episodeAt + 3 * DAY_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+    expect((await ledgerRows(t)).map((row) => `${row.step}:${row.status}`).sort()).toEqual(["d1:sent", "d2:sent"]);
+  });
+
+  test("does not go out before 24 hours", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
+
+    vi.setSystemTime(Date.now() + 22 * HOUR_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("is not sent late: an episode older than 48 hours gets no D2", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+
+    vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_MAX_AGE_MS + MINUTE_MS);
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(result.d2).toMatchObject({ wouldSend: 0, scheduled: 0 });
+  });
+
+  test("a D1 that was claimed but never sent gets no D2", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const episodeAt = Date.now() - CHECKOUT_RECOVERY_D2_DELAY_MS - HOUR_MS;
+    await seedSession(t, { occurredAt: episodeAt });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: USER_ID,
+        step: "d1",
+        episodeAt,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: episodeAt + CHECKOUT_RECOVERY_D1_DELAY_MS,
+      });
+    });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d2.skipped).toEqual({ no_d1: 1 });
+  });
+
+  test("is skipped when the user paid after D1", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 2 * HOUR_MS });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(result.d2.skipped).toEqual({ paid: 1 });
+  });
+
+  test("is skipped when the user unsubscribed after D1", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await t.mutation(internal.emailUnsubscribe.applyUnsubscribe, { userId: USER_ID, list: "marketing" });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test.each(["launch", "last-day"] as const)(
+    "is skipped when a Black Friday %s wave stamped the account in the previous 24 hours",
+    async (send) => {
+      const fetchMock = mockResend();
+      const t = convexTest(schema, modules);
+      await sendD1ThenReachD2(t);
+      await t.run(async (ctx) => {
+        const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
+        await ctx.db.patch(
+          user!._id,
+          send === "launch"
+            ? { blackFridayLaunchWave: "w1", blackFridayLaunchWaveAssignedAt: Date.now() - 3 * HOUR_MS }
+            : { blackFridayLastDayWave: "w1", blackFridayLastDayWaveAssignedAt: Date.now() - 3 * HOUR_MS },
+        );
+      });
+
+      const result = await runScan(t);
+      expect(resendSends(fetchMock)).toHaveLength(1);
+      expect(result.d2.skipped).toEqual({ black_friday_recent: 1 });
+    },
+  );
+
+  test("is skipped when the Black Friday stamp sits on the waitlist row for the same address", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: EMAIL,
+        normalizedEmail: EMAIL,
+        registeredAt: Date.now() - 40 * DAY_MS,
+        blackFridayLaunchWave: "w1",
+        blackFridayLaunchWaveAssignedAt: Date.now() - HOUR_MS,
+      });
+    });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("a Black Friday stamp older than 24 hours does not block it", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
+      await ctx.db.patch(user!._id, { blackFridayLaunchWave: "w1", blackFridayLaunchWaveAssignedAt: Date.now() - 25 * HOUR_MS });
+    });
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+  });
+
+  test("is skipped when the stuck-payment email already followed up on this checkout", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await sendD1ThenReachD2(t);
+    await seedPayment(t, "requires_customer_action", { occurredAt: Date.now() - 23 * HOUR_MS, dodoPaymentId: "pay_stuck" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("paymentReconciliationAttempts", {
+        dodoPaymentId: "pay_stuck",
+        userId: USER_ID,
+        action: "customer_notified",
+        observedStatus: "requires_customer_action",
+        pendingOccurredAt: Date.now() - 23 * HOUR_MS,
+        reconciledAt: Date.now() - 12 * HOUR_MS,
+      });
+    });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(result.d2.skipped).toEqual({ stuck_payment_notified: 1 });
+  });
+
+  test("a buyer who chose the annual plan gets a plain follow-up for the same plan", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const episodeAt = Date.now() - 50 * MINUTE_MS;
+    await seedSession(t, { occurredAt: episodeAt, productId: PRO_ANNUAL });
+    await runScan(t);
+    vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    await runScan(t);
+
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.html).toContain("$359.99 a year");
+    expect(sends[1]!.html).not.toContain("Saving");
+    expect(sends[1]!.subject).not.toContain("less than paying monthly");
+    expect(new URL(buttonHref(sends[1]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
+  });
+});
+
+describe("episode cap", () => {
+  test("a new checkout inside 14 days gets nothing; one after 14 days starts a new episode", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+
+    vi.setSystemTime(episodeAt + 5 * DAY_MS);
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    const capped = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+    expect(capped.d1.skipped).toEqual({ episode_cap: 1 });
+
+    vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_EPISODE_CAP_MS + HOUR_MS);
+    const secondEpisodeAt = Date.now() - 50 * MINUTE_MS;
+    await seedSession(t, { occurredAt: secondEpisodeAt });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(3);
+    const rows = await ledgerRows(t);
+    expect(rows.filter((row) => row.step === "d1").map((row) => row.episodeAt).sort()).toEqual([episodeAt, secondEpisodeAt]);
+  });
+});
+
+describe("kill switch", () => {
+  test("off by default: the scan counts what it would send and writes nothing", async () => {
+    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    const result = await runScan(t);
+    expect(result).toMatchObject({ enabled: false, d1: { wouldSend: 1, scheduled: 0 } });
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test.each(["1", "TRUE", "yes", ""])("only the exact value true enables sending (%j)", async (value) => {
+    process.env[CHECKOUT_RECOVERY_FLAG] = value;
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("dry-run ticks do not use up the send: enabling afterwards sends D1 exactly once", async () => {
+    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
+    await runScan(t);
+
+    process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+    await runScan(t);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("turned off after the scan claimed a send: the queued send does not go out", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+
+    await t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
+    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("the preview query reports the dry run without sending or writing", async () => {
+    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    // Due for D1 now.
+    await seedAbandonedCheckout(t);
+    // Started two days ago and never paid: D1 and D2 would both have gone.
+    await seedUser(t, { userId: "user_old", email: "old@example.com" });
+    await seedSession(t, { userId: "user_old", occurredAt: Date.now() - 2 * DAY_MS, productId: PRO_ANNUAL });
+    // Paid: nothing.
+    await seedUser(t, { userId: "user_paid", email: "paid@example.com" });
+    await seedSession(t, { userId: "user_paid", occurredAt: Date.now() - 3 * HOUR_MS });
+    await seedPayment(t, "succeeded", { userId: "user_paid", occurredAt: Date.now() - 2 * HOUR_MS, dodoPaymentId: "pay_paid" });
+
+    const preview = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    expect(preview).toMatchObject({
+      enabled: false,
+      accounts: 3,
+      d1: { wouldSend: 2, skipped: { paid: 1 } },
+      d2: { wouldSend: 1 },
+    });
+    expect(preview.rows.find((row) => row.userId === USER_ID)).toMatchObject({ d1: "would_send", planKey: "pro_monthly" });
+    expect(JSON.stringify(preview)).not.toContain("@");
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+});
+
+describe("email copy", () => {
+  const proMonthly = { planName: "Pro Monthly", priceCents: 3999, period: "monthly" as const };
+  const proAnnual = { planName: "Pro Annual", priceCents: 35999, period: "annual" as const };
+  const ctaUrl = "https://www.worldmonitor.app/dashboard?checkoutProduct=pdt_x&utm_source=email";
+
+  test("uses the WorldMonitor frame and escapes what it is given", () => {
+    const { html } = buildCheckoutRecoveryEmail({
+      step: "d1",
+      chosen: { ...proMonthly, planName: "Pro <Monthly>" },
+      offered: { ...proMonthly, planName: "Pro <Monthly>" },
+      ctaUrl,
+      unsubscribeUrl: "https://example.convex.site/email/unsubscribe?t=a&b=1",
+    });
+    expect(html).toMatch(/^<!DOCTYPE html>/);
+    expect(html).toContain("WORLD MONITOR");
+    expect(html).toContain(">Checkout</span>");
+    expect(html).not.toMatch(/<style/i);
+    expect(html).toContain("Pro &lt;Monthly&gt;");
+    expect(html).not.toContain("Pro <Monthly>");
+    expect(html).toContain('href="https://www.worldmonitor.app/dashboard?checkoutProduct=pdt_x&amp;utm_source=email"');
+    expect(html).toContain('href="https://example.convex.site/email/unsubscribe?t=a&amp;b=1"');
+    expect(html).toContain(">Finish checkout</a>");
+  });
+
+  test("without a signed unsubscribe link the footer still offers a way out", () => {
+    const { html, text } = buildCheckoutRecoveryEmail({ step: "d1", chosen: proMonthly, offered: proMonthly, ctaUrl, unsubscribeUrl: null });
+    expect(html).toContain("mailto:support@worldmonitor.app?subject=Unsubscribe");
+    expect(text).toContain("support@worldmonitor.app");
+  });
+
+  test("D2 says it is the last email about this checkout", () => {
+    const { html, text } = buildCheckoutRecoveryEmail({ step: "d2", chosen: proMonthly, offered: proAnnual, ctaUrl, unsubscribeUrl: null });
+    expect(html).toContain("last email about this checkout");
+    expect(text).toContain("last email about this checkout");
+  });
+
+  test("a running promotion shows the price the button charges and when it ends", () => {
+    const { html, subject } = buildCheckoutRecoveryEmail({
+      step: "d2",
+      chosen: proMonthly,
+      offered: { ...proAnnual, promo: { priceCents: 14400, endsAtMs: Date.UTC(2026, 11, 4, 23, 45, 0) } },
+      ctaUrl,
+      unsubscribeUrl: null,
+    });
+    expect(html).toContain("$144.00 for the first year, then $359.99 a year");
+    expect(html).toContain("4 Dec 2026, 23:45 UTC");
+    // 12 x 39.99 - 144.00
+    expect(html).toContain("$335.88");
+    expect(subject).toContain("$144.00");
+  });
+
+  test("the send prices an annual plan at the running promotion", async () => {
+    // Inside the Black Friday 2026 window (shared/promo-campaign.ts).
+    vi.setSystemTime(Date.UTC(2026, 11, 1, 10, 0, 0));
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
+
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.html).toContain("$144.00 for the first year, then $359.99 a year");
+  });
+});
+
+describe("shared plumbing", () => {
+  test("Resend payloads carry tags only when given", () => {
+    const base = { apiKey: "k", from: "a@b.c", to: "x@y.z", subject: "s", html: "<p>h</p>", purpose: "marketing" as const };
+    expect("tags" in buildResendEmailPayload(base)).toBe(false);
+    expect(buildResendEmailPayload({ ...base, tags: [{ name: "wm_kind", value: "checkout_recovery" }] }).tags).toEqual([
+      { name: "wm_kind", value: "checkout_recovery" },
+    ]);
+  });
+
+  test("click tracking accepts the checkout_recovery kind", () => {
+    expect(readEngagementTags({ wm_uid: "user_1", wm_kind: "checkout_recovery" })).toEqual({
+      userId: "user_1",
+      kind: "checkout_recovery",
+    });
+  });
+});

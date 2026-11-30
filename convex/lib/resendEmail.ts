@@ -43,6 +43,12 @@ export type ResendEmailInput = {
   /** Extra MIME headers, e.g. List-Unsubscribe. */
   headers?: Record<string, string>;
   /**
+   * Resend tags, echoed back on open and click webhooks. `wm_uid` + `wm_kind`
+   * are what convex/emailEngagement.ts reads. Resend rejects the whole send
+   * unless every name and value is ASCII letters, digits, `_` or `-`.
+   */
+  tags?: ReadonlyArray<{ name: string; value: string }>;
+  /**
    * "marketing" also honours broadcast unsubscribes; "transactional" only
    * honours delivery failures and manual blocks.
    */
@@ -143,6 +149,7 @@ export function buildResendEmailPayload(input: ResendEmailInput): Record<string,
   const replyTo = input.replyTo === undefined ? DEFAULT_REPLY_TO : input.replyTo;
   if (replyTo) payload.reply_to = replyTo;
   if (input.headers && Object.keys(input.headers).length > 0) payload.headers = input.headers;
+  if (input.tags && input.tags.length > 0) payload.tags = input.tags;
   return payload;
 }
 

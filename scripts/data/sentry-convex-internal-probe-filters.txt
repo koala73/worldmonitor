@@ -304,6 +304,12 @@
 *Could not find public function for 'payments/checkout:internalCreateCheckout'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutRateLimited'*
 *Could not find public function for 'payments/checkoutRateLimitAlarm:recordCheckoutTimedOut'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:getCheckoutRecoveryContext'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:markCheckoutRecoverySent'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:previewCheckoutRecovery'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:releaseCheckoutRecoveryClaim'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:runCheckoutRecoveryScan'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:sendCheckoutRecoveryEmail'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
 *Could not find public function for 'payments/repairStaleOnHoldDerivedState:run'*

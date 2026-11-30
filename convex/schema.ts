@@ -1559,6 +1559,25 @@ export default defineSchema({
     .index("by_occurredAt", ["occurredAt"])
     .index("by_user", ["userId"]),
 
+  // Checkout recovery send ledger (#4815): one row per recovery email for one
+  // unfinished-checkout episode. `episodeAt` is the first checkout session of
+  // the episode. The scan inserts the row as `claimed` before it schedules
+  // the send, so overlapping ticks cannot schedule a second one; the send
+  // marks it `sent`, or deletes the claim when nothing went out. Holds no
+  // email address. See payments/checkoutRecoveryEmails.ts.
+  checkoutRecoveryEmails: defineTable({
+    userId: v.string(),
+    step: v.union(v.literal("d1"), v.literal("d2")),
+    episodeAt: v.number(),
+    // The Dodo product the email's button opens.
+    productId: v.string(),
+    status: v.union(v.literal("claimed"), v.literal("sent")),
+    claimedAt: v.number(),
+    sentAt: v.optional(v.number()),
+  })
+    .index("by_user_episode", ["userId", "episodeAt"])
+    .index("by_step_episode", ["step", "episodeAt"]),
+
   productPlans: defineTable({
     dodoProductId: v.string(),
     planKey: v.string(),
@@ -2180,7 +2199,12 @@ export default defineSchema({
   emailEngagementEvents: defineTable({
     webhookEventId: v.string(),
     userId: v.string(),
-    kind: v.union(v.literal("brief"), v.literal("alert"), v.literal("digest")),
+    kind: v.union(
+      v.literal("brief"),
+      v.literal("alert"),
+      v.literal("digest"),
+      v.literal("checkout_recovery"),
+    ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),
     occurredAt: v.number(),

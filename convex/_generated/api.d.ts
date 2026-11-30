@@ -85,6 +85,8 @@ import type * as payments_cancellationEmailCopy from "../payments/cancellationEm
 import type * as payments_checkout from "../payments/checkout.js";
 import type * as payments_checkoutRateLimit from "../payments/checkoutRateLimit.js";
 import type * as payments_checkoutRateLimitAlarm from "../payments/checkoutRateLimitAlarm.js";
+import type * as payments_checkoutRecoveryEmailCopy from "../payments/checkoutRecoveryEmailCopy.js";
+import type * as payments_checkoutRecoveryEmails from "../payments/checkoutRecoveryEmails.js";
 import type * as payments_checkoutSessionLog from "../payments/checkoutSessionLog.js";
 import type * as payments_repairStaleOnHoldDerivedState from "../payments/repairStaleOnHoldDerivedState.js";
 import type * as payments_returnUrlOrigin from "../payments/returnUrlOrigin.js";
@@ -185,6 +187,8 @@ declare const fullApi: ApiFromModules<{
   "payments/checkout": typeof payments_checkout;
   "payments/checkoutRateLimit": typeof payments_checkoutRateLimit;
   "payments/checkoutRateLimitAlarm": typeof payments_checkoutRateLimitAlarm;
+  "payments/checkoutRecoveryEmailCopy": typeof payments_checkoutRecoveryEmailCopy;
+  "payments/checkoutRecoveryEmails": typeof payments_checkoutRecoveryEmails;
   "payments/checkoutSessionLog": typeof payments_checkoutSessionLog;
   "payments/repairStaleOnHoldDerivedState": typeof payments_repairStaleOnHoldDerivedState;
   "payments/returnUrlOrigin": typeof payments_returnUrlOrigin;
