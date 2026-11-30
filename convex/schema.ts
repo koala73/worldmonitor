@@ -1607,6 +1607,11 @@ export default defineSchema({
         html: v.string(),
         text: v.string(),
         unsubscribeUrl: v.union(v.string(), v.null()),
+        // What the email said, for the owner notice. Optional: a claim stored
+        // before these existed must still pass validation.
+        planName: v.optional(v.string()),
+        price: v.optional(v.string()),
+        ctaUrl: v.optional(v.string()),
       }),
     ),
     sentAt: v.optional(v.number()),

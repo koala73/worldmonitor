@@ -43,12 +43,17 @@
  * The scan reads each checkout session and each sent D1 once, in time order,
  * from a stored cursor, so handled rows never hold a slot in its capped read.
  *
- * Kill switch: `CHECKOUT_RECOVERY_EMAILS_ENABLED`. Unless it is exactly
- * "true", and a Resend key is set, the scan claims nothing and schedules
- * nothing; it only counts what it would send. Its one write in that state is
- * to abandon a claim left from when sending was on, once that claim is past
- * its retry window, so the stored email is cleared. `previewCheckoutRecovery` is the readable
- * dry run.
+ * Sending is on by default. Kill switch: `CHECKOUT_RECOVERY_EMAILS_DISABLED`.
+ * When it is exactly "true", or no Resend key is set, the scan claims nothing
+ * and schedules nothing; it only counts what it would send. Its one write in
+ * that state is to abandon a claim left from when sending was on, once that
+ * claim is past its retry window, so the stored email is cleared.
+ * `previewCheckoutRecovery` is the readable dry run.
+ *
+ * Owner notice: the transaction that marks a row `sent` also schedules one
+ * separate email to the owner with the step, plan, price, episode start,
+ * buyer address and resume link. It is its own action, so nothing it does
+ * can block, repeat or undo the buyer's email, and it is never retried.
  */
 
 import { v } from "convex/values";
@@ -68,7 +73,12 @@ import { findEmailSuppression } from "../emailSuppressions";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
 import { liveMemberAccount } from "../lib/enterpriseAccounts";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
-import { buildCheckoutRecoveryEmail, type RecoveryPlan } from "./checkoutRecoveryEmailCopy";
+import {
+  buildCheckoutRecoveryEmail,
+  buildCheckoutRecoveryOwnerNotice,
+  priceLine,
+  type RecoveryPlan,
+} from "./checkoutRecoveryEmailCopy";
 import { SEND_SPACING_MS, reserveResendSlotWithOccRetry, resendPacingWaitMs } from "./subscriptionEmails";
 import { isCoveringAt } from "./subscriptionHelpers";
 
@@ -76,8 +86,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Convex env flag. Sending is on only when it is exactly "true". */
-export const CHECKOUT_RECOVERY_FLAG = "CHECKOUT_RECOVERY_EMAILS_ENABLED";
+/** Convex env flag. Sending is on unless it is exactly "true". */
+export const CHECKOUT_RECOVERY_FLAG = "CHECKOUT_RECOVERY_EMAILS_DISABLED";
 
 // Signup-day payers usually pay 5 to 30 minutes after the session is created,
 // so 45 quiet minutes means the buyer has left.
@@ -119,6 +129,9 @@ const PREVIEW_SESSION_LIMIT = 2_000;
 const PREVIEW_ACCOUNT_LIMIT = 300;
 
 const MARKETING_FROM = "World Monitor <news@worldmonitor.app>";
+// Same sender and inbox as the admin alerts in subscriptionEmails.ts.
+const NOTICE_FROM = "World Monitor <noreply@worldmonitor.app>";
+const OWNER_EMAIL = "elie@worldmonitor.app";
 const APP_ORIGIN = "https://www.worldmonitor.app";
 const ENGAGEMENT_KIND = "checkout_recovery";
 const RESEND_TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/;
@@ -168,7 +181,7 @@ type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason }
 type RecoveryMode = "scan" | "send" | "preview";
 
 export function checkoutRecoveryEnabled(): boolean {
-  return process.env[CHECKOUT_RECOVERY_FLAG] === "true";
+  return process.env[CHECKOUT_RECOVERY_FLAG] !== "true";
 }
 
 /** A plan the dashboard resume link can open: public, self-serve, priced. */
@@ -669,6 +682,10 @@ const payloadValidator = v.object({
   html: v.string(),
   text: v.string(),
   unsubscribeUrl: v.union(v.string(), v.null()),
+  // What the email said, for the owner notice.
+  planName: v.string(),
+  price: v.string(),
+  ctaUrl: v.string(),
 });
 type StoredPayload = {
   to: string;
@@ -676,6 +693,9 @@ type StoredPayload = {
   html: string;
   text: string;
   unsubscribeUrl: string | null;
+  planName?: string;
+  price?: string;
+  ctaUrl?: string;
 };
 
 /** The send's view of one claimed step, re-read from live state. */
@@ -713,14 +733,74 @@ export const storeCheckoutRecoveryPayload = internalMutation({
   },
 });
 
-/** Marks the claim sent and clears the stored email. False when the claim is gone. */
+/**
+ * Marks the claim sent and clears the stored email. False when the claim is
+ * gone. The owner notice is scheduled here, in the transaction that makes
+ * the row `sent`: a row can become `sent` once, so the notice is scheduled
+ * once, and only for an email Resend accepted.
+ */
 export const markCheckoutRecoverySent = internalMutation({
   args: { userId: v.string(), step: stepValidator, episodeAt: v.number() },
   handler: async (ctx, args): Promise<boolean> => {
     const claim = await openClaim(ctx, args);
     if (!claim) return false;
+    const sent = claim.payload;
     await ctx.db.patch(claim._id, { status: "sent", sentAt: Date.now(), payload: undefined });
+    if (sent) {
+      await ctx.scheduler.runAfter(0, internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryOwnerNotice, {
+        ...args,
+        buyerEmail: sent.to,
+        // Absent only on a claim stored before the notice existed.
+        planName: sent.planName ?? claim.productId,
+        price: sent.price ?? "unknown",
+        ctaUrl: sent.ctaUrl ?? resumeUrl(claim.productId, claim.step),
+      });
+    }
     return true;
+  },
+});
+
+/**
+ * Tells the owner one recovery email went out. A separate transactional
+ * email, not a copy of the buyer's. It never throws and is never retried: by
+ * the time it runs the buyer's row is already `sent`, and nothing here reads
+ * or writes the ledger. The idempotency key is the ledger row's identity.
+ */
+export const sendCheckoutRecoveryOwnerNotice = internalAction({
+  args: {
+    userId: v.string(),
+    step: stepValidator,
+    episodeAt: v.number(),
+    buyerEmail: v.string(),
+    planName: v.string(),
+    price: v.string(),
+    ctaUrl: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ sent: boolean }> => {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) return { sent: false };
+    const { subject, html } = buildCheckoutRecoveryOwnerNotice(args);
+    try {
+      const result = await sendResendEmail(ctx, {
+        apiKey,
+        from: NOTICE_FROM,
+        to: OWNER_EMAIL,
+        subject,
+        html,
+        // A reply would only come back to the same inbox.
+        replyTo: null,
+        purpose: "transactional",
+        idempotencyKey: `checkout-recovery-notice/${args.userId}/${args.step}/${args.episodeAt}`,
+      });
+      return { sent: result.sent };
+    } catch (err) {
+      // sentry-coverage-ok: Convex forwards this console.error to Sentry; the
+      // notice must not throw. The response body can echo an address, so only
+      // the status is logged.
+      const detail = err instanceof ResendSendError ? `Resend ${err.status}` : err instanceof Error ? err.message : String(err);
+      console.error(`[checkout-recovery] owner notice for ${args.step} failed (buyer email unaffected): ${detail}`);
+      return { sent: false };
+    }
   },
 });
 
@@ -828,17 +908,28 @@ export const sendCheckoutRecoveryEmail = internalAction({
     // accepts only the identical request.
     const now = Date.now();
     const unsubscribeUrl = await buildUnsubscribeUrl(ready.userId, "marketing");
+    const offered = recoveryPlan(ready.offeredPlanKey, now);
+    const ctaUrl = resumeUrl(ready.productId, ready.step);
     const built = buildCheckoutRecoveryEmail({
       step: ready.step,
       chosen: recoveryPlan(ready.chosenPlanKey, now),
-      offered: recoveryPlan(ready.offeredPlanKey, now),
-      ctaUrl: resumeUrl(ready.productId, ready.step),
+      offered,
+      ctaUrl,
       unsubscribeUrl,
     });
     const payload = await ctx.runMutation(internal.payments.checkoutRecoveryEmails.storeCheckoutRecoveryPayload, {
       ...args,
       productId: ready.productId,
-      payload: { to: ready.email, subject: built.subject, html: built.html, text: built.text, unsubscribeUrl },
+      payload: {
+        to: ready.email,
+        subject: built.subject,
+        html: built.html,
+        text: built.text,
+        unsubscribeUrl,
+        planName: offered.planName,
+        price: priceLine(offered),
+        ctaUrl,
+      },
     });
     if (!payload) return drop("no_claim");
     // An earlier attempt's email, addressed to an address the account has
