@@ -216,4 +216,71 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
 
     hud.destroy();
   });
+
+  it('syncs aria-modal, focus trap, and overlayHistory when crossing 768px while open, and follows moved dock markers', async () => {
+    const originalMatchMedia = window.matchMedia;
+    let mobileMatches = false;
+    const listeners = new Set<() => void>();
+    const mql = {
+      get matches() {
+        return mobileMatches;
+      },
+      addEventListener: (_event: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_event: string, listener: () => void) => listeners.delete(listener),
+    };
+    window.matchMedia = vi.fn().mockReturnValue(mql) as unknown as typeof window.matchMedia;
+
+    try {
+      const { grid, panelEl, handle } = makeGridWithAnalystPanel();
+      const bottomGrid = document.createElement('div');
+      bottomGrid.id = 'mapBottomGrid';
+      bottomGrid.appendChild(panelEl);
+      document.body.appendChild(bottomGrid);
+
+      const hud = new AnalystFloatingHud({
+        getVariant: () => 'full',
+        getActiveSourceCount: () => 12,
+        isPro: () => false,
+        getTier: () => 'free',
+        resolvePanel: async () => handle,
+      });
+      document.body.append(hud.getDockElement(), hud.getBackdropElement(), hud.getWindowElement());
+
+      // Open on desktop: non-modal, no phone history entry.
+      hud.getDockElement().querySelector<HTMLButtonElement>('.analyst-hud-open')!.click();
+      await vi.waitFor(() => {
+        expect(hud.getWindowElement().contains(panelEl)).toBe(true);
+      });
+      expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('false');
+      expect(overlayOpenCancelable).not.toHaveBeenCalled();
+
+      // Simulate ultrawide -> narrow zone collapse moving dock marker from mapBottomGrid to panelsGrid.
+      const movedMarkers = bottomGrid.querySelectorAll<HTMLElement>('.panel, [data-analyst-dock-marker="true"]');
+      expect(movedMarkers).toHaveLength(1);
+      grid.appendChild(movedMarkers[0]!);
+
+      // Narrow across 768px while open: switches to modal sheet + registers overlayHistory.
+      mobileMatches = true;
+      for (const listener of listeners) listener();
+      expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('true');
+      expect(overlayOpenCancelable).toHaveBeenCalledTimes(1);
+
+      // Widen back across 768px while open: leaves modal sheet + cancels/closes overlayHistory.
+      mobileMatches = false;
+      for (const listener of listeners) listener();
+      expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('false');
+      expect(cancelHandle).toHaveBeenCalledTimes(1);
+      expect(overlayClose).toHaveBeenCalledWith('analyst');
+
+      // Closing restores chat-analyst into panelsGrid where the marker moved, not the old hidden mapBottomGrid.
+      hud.close('control');
+      expect(grid.contains(panelEl)).toBe(true);
+      expect(bottomGrid.contains(panelEl)).toBe(false);
+
+      hud.destroy();
+      expect(listeners.size).toBe(0);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

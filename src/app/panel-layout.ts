@@ -4916,7 +4916,9 @@ export class PanelLayoutManager implements AppModule {
     if (!grid || !bottomGrid) return;
 
     if (!effectiveUltraWide) {
-      const panelsInBottom = Array.from(bottomGrid.querySelectorAll('.panel')) as HTMLElement[];
+      const panelsInBottom = Array.from(
+        bottomGrid.querySelectorAll('.panel, [data-analyst-dock-marker="true"]'),
+      ) as HTMLElement[];
       panelsInBottom.forEach(panelEl => {
         const id = panelEl.dataset.panel;
         if (!id) return;
