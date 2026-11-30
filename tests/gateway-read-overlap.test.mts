@@ -11,6 +11,7 @@ import {
   isGlobalRateLimitDenialKnown,
 } from '../server/_shared/rate-limit';
 import { issueSessionToken } from '../api/_session.js';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const SOURCE_PATH = '/api/news/v1/list-source-items';
 const OTHER_PATH = '/api/test/v1/read';
@@ -50,7 +51,7 @@ function harness(path: string, handler: () => Promise<Response>) {
   globalThis.fetch = async (input, init) => {
     assert.equal(new URL(String(input)).hostname, 'overlap-redis.invalid');
     const commands = JSON.parse(String(init?.body)) as unknown[][];
-    assert.ok(commands.every(command => /^evalsha$/i.test(String(command[0]))));
+    assert.ok(commands.every(command => isLimiterCommand(command)));
     started.resolve();
     const allowed = await decision.promise;
     return Response.json(commands.map(() => ({ result: [allowed ? 599 : -1, 600] })));

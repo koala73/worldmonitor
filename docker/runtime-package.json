@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@upstash/ratelimit": "2.0.8",
-    "@upstash/redis": "1.37.0",
+    "@upstash/ratelimit": "2.2.4",
+    "@upstash/redis": "1.41.1",
     "convex": "1.34.0"
   },
   "overrides": {

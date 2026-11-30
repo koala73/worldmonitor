@@ -30,6 +30,7 @@ import {
 import { rateLimitErrorLevel as apiRateLimitErrorLevel, rateLimitFingerprintStage as apiRateLimitFingerprintStage } from '../api/_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
 import { limitWithFallback } from '../api/_rate-limit-fallback.js';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -457,7 +458,7 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
         if (Array.isArray(commands[0])) {
           const results = await response.json();
           for (let i = 0; i < commands.length; i += 1) {
-            if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+            if (isLimiterCommand(commands[i])) {
               // The shared fake is always-allow. Model the storage reply for
               // this route so the real SDK/gateway also exercise exhaustion.
               results[i] = { result: [60 - ++admissions, 60] };
@@ -1447,6 +1448,34 @@ describe('EVALSHA-unsupported fallback (#7c — self-hosted redis-rest proxy blo
     // A different identifier gets its own independent window.
     const otherCaller = await mod.checkScopedRateLimit('fallback-scope', 2, '60 s', 'caller-2');
     assert.equal(otherCaller.allowed, true, 'a different identifier has its own fixed-window counter');
+  });
+
+  it('falls back when the bundled proxy rejects the full-script EVAL with its pinned-allowlist error', async () => {
+    // @upstash/ratelimit 2.2+ sends EVAL with the whole script (not EVALSHA)
+    // to non-Upstash hosts. docker/redis-rest-proxy.mjs's /pipeline route
+    // answers HTTP 200 with a per-command { error } carrying this exact text.
+    const pipelineHandler = makeProxyPipelineHandler();
+    const evalVerbs: string[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      const commands = JSON.parse(String(init?.body)) as unknown[][];
+      const lua = commands.find((c) => /^(EVAL|EVALSHA|SCRIPT)$/i.test(String(c[0])));
+      if (lua) {
+        evalVerbs.push(String(lua[0]).toUpperCase());
+        return new Response(JSON.stringify(commands.map(() => ({
+          error: 'Command not allowed: EVAL (script not in the pinned allowlist)',
+        }))), { status: 200 });
+      }
+      return new Response(JSON.stringify(pipelineHandler(commands)), { status: 200 });
+    }) as typeof fetch;
+
+    const mod = await importFreshRateLimitModule();
+    const first = await mod.checkScopedRateLimit('proxy-eval-scope', 1, '60 s', 'caller-1');
+    const second = await mod.checkScopedRateLimit('proxy-eval-scope', 1, '60 s', 'caller-1');
+
+    assert.deepEqual(evalVerbs, ['EVAL'], 'one full-script EVAL attempt, then the fallback latches');
+    assert.equal(first.allowed, true);
+    assert.equal(first.degraded, false, 'the fallback enforces; it is not an outage');
+    assert.equal(second.allowed, false, 'the fixed-window fallback blocks the request over the limit');
   });
 
   it('checkFailClosedScopedIpRateLimit converts an enforced scoped limit to a standard 429', async () => {

@@ -8,6 +8,7 @@ import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths.ts';
 import { DIRECT_LLM_GATEWAY_QUOTA_PATHS } from '../server/_shared/direct-llm-quota.ts';
 import { issueSessionToken } from '../api/_session.js';
 import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 // User API keys must be canonical `wm_` + 40 lowercase hex — that is the only
 // shape generateKey() (src/services/api-keys.ts) ever mints, and since #5379
@@ -850,7 +851,7 @@ describe('premium gateway bearer token auth', () => {
         if (!Array.isArray(commands[0])) return response;
         const results = await response.json();
         for (let i = 0; i < commands.length; i++) {
-          if (String(commands[i][0]).toUpperCase() === 'EVALSHA'
+          if (isLimiterCommand(commands[i])
             && JSON.stringify(commands[i]).includes(`rl:ep:${path}:user:user_batch_bearer_review:`)) {
             chargedPrincipal = true;
             results[i] = { result: [-1, Date.now() + 60_000] };

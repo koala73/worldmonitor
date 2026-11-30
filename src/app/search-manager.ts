@@ -45,7 +45,9 @@ import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } fro
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
 import { getCurrentLanguage, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
+import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { CountryIntelManager } from '@/app/country-intel';
 import type { PositionSample } from '@/services/aviation';
 import { fetchAircraftPositions } from '@/services/aviation';
@@ -798,16 +800,45 @@ export class SearchManager implements AppModule {
       .some((element) => element.dataset.panel === panelId);
   }
 
+  private hasDeferredPanelTarget(panelId: string): boolean {
+    if (typeof document === 'undefined') return false;
+    return [...document.querySelectorAll<HTMLElement>('[data-panel][data-deferred-panel]')]
+      .some((element) => element.dataset.panel === panelId);
+  }
+
+  private isNewsItemInCurrentTimeRange(item: NewsItem): boolean {
+    const range = this.ctx.currentTimeRange;
+    if (!range || range === 'all') return true;
+    const cutoff = timeRangeCutoff(range);
+    return cutoff === null || effectivePubDateMs(item) >= cutoff;
+  }
+
   private resolveExecutableNewsPanel(
     link: string,
-  ): [string, AppContext['newsPanels'][string]] | null {
-    for (const [panelId, panel] of Object.entries(this.ctx.newsPanels)) {
+  ): [string, AppContext['newsPanels'][string] | null] | null {
+    const categoryMap = this.ctx.newsCategoryPanelKeys;
+    for (const [categoryKey, panel] of Object.entries(this.ctx.newsPanels)) {
+      const panelId = categoryMap?.get(categoryKey) ?? categoryKey;
       if (
         this.ctx.panelSettings[panelId]?.enabled === true
         && this.hasLivePanelTarget(panelId)
         && panel.hasNewsItem(link)
       ) {
         return [panelId, panel];
+      }
+    }
+    for (const [categoryKey, items] of Object.entries(this.ctx.newsByCategory ?? {})) {
+      if (this.ctx.newsPanels[categoryKey]) continue;
+      if (!Array.isArray(items)) continue;
+      const matchingItem = items.find((item) => item.link === link && this.isNewsItemInCurrentTimeRange(item));
+      if (!matchingItem) continue;
+      const panelId = categoryMap ? categoryMap.get(categoryKey) : categoryKey;
+      if (!panelId) continue;
+      if (
+        this.ctx.panelSettings[panelId]?.enabled === true
+        && this.hasDeferredPanelTarget(panelId)
+      ) {
+        return [panelId, null];
       }
     }
     return null;

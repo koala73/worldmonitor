@@ -46,7 +46,7 @@ export interface SearchSelectionDispatcherBindings {
   suppressNextAgentPanelView(panelId: string): void;
   resolveExecutableNewsPanel(
     link: string,
-  ): [string, AppContext['newsPanels'][string]] | null;
+  ): [string, AppContext['newsPanels'][string] | null] | null;
   /** Open a publisher article in a new tab. False when the URL is not openable. */
   openArticle(url: string): boolean;
   saveToStorage(key: string, value: unknown): void;
@@ -92,8 +92,11 @@ export class SearchSelectionDispatcher {
   // still preventing a permanently stuck import from hanging the tool call.
   private static readonly DEFERRED_PANEL_PRESENTATION_TIMEOUT_MS = 30_000;
   private highlightTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+  private destroyed = false;
+  private humanEpoch = 0;
   private programmaticEpoch = 0;
   private activeProgrammaticAbort: AbortController | null = null;
+  private readonly humanTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly programmaticTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
   private readonly programmaticMatchResolvers = new Map<number, () => SearchMatch | undefined>();
   private readonly activePanelWaitCancels = new Set<() => void>();
@@ -102,6 +105,7 @@ export class SearchSelectionDispatcher {
   public constructor(private readonly bindings: SearchSelectionDispatcherBindings) {}
 
   public destroy(): void {
+    this.destroyed = true;
     this.cancelPendingProgrammaticSelection();
     this.cancelPendingHumanPanelWait();
     for (const cancel of this.activePanelWaitCancels) cancel();
@@ -213,17 +217,40 @@ export class SearchSelectionDispatcher {
       case 'news': {
         const item = result.data as NewsItem;
         const target = this.bindings.resolveExecutableNewsPanel(item.link);
-        if (!target) return false;
-        const [targetPanelId] = target;
-        if (!this.scrollToPanel(targetPanelId, trackDetailedAnalytics)) return false;
-        return this.schedule((commitMatch) => {
-          const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
-          if (!commitItem) return false;
-          const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
-          if (!commitTarget) return false;
-          commitTarget[1].scrollToNewsItem(commitItem.link);
-          return true;
-        }, 300, epoch);
+        if (!target) {
+          // Human selection falls back to opening the publisher article directly
+          // when no enabled live panel carries the story (e.g. disabled panel,
+          // time-range or focus filter, or happy variant). Agent selections stay
+          // strictly inside the dashboard and never navigate externally.
+          return epoch === undefined ? this.bindings.openArticle(item.link) : false;
+        }
+        const [targetPanelId, mountedPanel] = target;
+        if (mountedPanel) {
+          if (epoch === undefined && mountedPanel.isCollapsed?.()) {
+            mountedPanel.setCollapsed?.(false);
+          }
+          if (!this.scrollToPanel(targetPanelId, trackDetailedAnalytics)) {
+            return epoch === undefined ? this.bindings.openArticle(item.link) : false;
+          }
+          return this.schedule((commitMatch) => {
+            const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
+            if (!commitItem) return false;
+            const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
+            if (!commitTarget?.[1]) {
+              return epoch === undefined ? this.bindings.openArticle(commitItem.link) : false;
+            }
+            commitTarget[1].scrollToNewsItem(commitItem.link);
+            return true;
+          }, 300, epoch);
+        }
+        return this.revealDeferredNewsPanel(
+          result,
+          targetPanelId,
+          trackDetailedAnalytics,
+          epoch,
+          options.signal,
+          options.cancelPanelWaitOnNextHumanSelection,
+        );
       }
       case 'headline': {
         // A headline from the server history is not in any panel, so there is
@@ -711,6 +738,58 @@ export class SearchSelectionDispatcher {
     return true;
   }
 
+  private async revealDeferredNewsPanel(
+    result: SearchResult,
+    panelId: string,
+    trackDetailedAnalytics: boolean,
+    epoch?: number,
+    signal?: AbortSignal,
+    cancelOnNextHumanSelection = false,
+  ): Promise<boolean> {
+    const selectionHumanEpoch = this.humanEpoch;
+    const presented = await this.scrollToPanelWhenReady(
+      panelId,
+      trackDetailedAnalytics,
+      epoch,
+      signal,
+      cancelOnNextHumanSelection,
+    );
+    const isCurrentHumanSelection = epoch === undefined
+      && !this.destroyed
+      && selectionHumanEpoch === this.humanEpoch;
+    if (!presented) {
+      // A failed or timed-out chunk load (as opposed to cancellation by a newer
+      // selection or destroy) still falls back to opening the article for a human.
+      return isCurrentHumanSelection
+        ? this.bindings.openArticle((result.data as NewsItem).link)
+        : false;
+    }
+    if (epoch === undefined ? !isCurrentHumanSelection : !this.isProgrammaticSelectionCurrent(epoch)) {
+      return false;
+    }
+    const commitMatch = epoch === undefined
+      ? undefined
+      : this.programmaticMatchResolvers.get(epoch)?.();
+    if (epoch !== undefined && !commitMatch) return false;
+    const commitItem = this.resolveScheduledResultData<NewsItem>(result, commitMatch);
+    if (!commitItem) return false;
+    const commitTarget = this.bindings.resolveExecutableNewsPanel(commitItem.link);
+    if (commitTarget?.[1]) {
+      if (epoch === undefined && commitTarget[1].isCollapsed?.()) {
+        commitTarget[1].setCollapsed?.(false);
+      }
+      commitTarget[1].scrollToNewsItem(commitItem.link);
+      return true;
+    }
+    return isCurrentHumanSelection ? this.bindings.openArticle(commitItem.link) : false;
+  }
+
+  private dispatchRevealPanel(panelId: string): void {
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId } }));
+    }
+  }
+
   private async scrollToPanelWhenReady(
     panelId: string,
     trackDetailedAnalytics = true,
@@ -718,6 +797,7 @@ export class SearchSelectionDispatcher {
     signal?: AbortSignal,
     cancelOnNextHumanSelection = false,
   ): Promise<boolean> {
+    this.dispatchRevealPanel(panelId);
     let panel = this.findConnectedPanel(panelId);
     if (panel?.isConnected) {
       if (!trackDetailedAnalytics) this.bindings.suppressNextAgentPanelView(panelId);
@@ -756,8 +836,13 @@ export class SearchSelectionDispatcher {
   }
 
   private cancelPendingHumanPanelWait(): void {
+    this.humanEpoch += 1;
     this.activeHumanPanelWaitAbort?.abort();
     this.activeHumanPanelWaitAbort = null;
+    for (const timer of this.humanTimers) {
+      this.bindings.clearTimeout(timer);
+    }
+    this.humanTimers.clear();
   }
 
   private dispatchPanelTabAfterPresentation(
@@ -911,6 +996,7 @@ export class SearchSelectionDispatcher {
 
   private scrollToPanel(panelId: string, trackDetailedAnalytics = true): boolean {
     if (!trackDetailedAnalytics) this.bindings.suppressNextAgentPanelView(panelId);
+    this.dispatchRevealPanel(panelId);
     const panel = document.querySelector(`[data-panel="${panelId}"]`);
     if (!panel) return false;
     panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -936,7 +1022,13 @@ export class SearchSelectionDispatcher {
     epoch?: number,
   ): boolean | Promise<boolean> {
     if (epoch === undefined) {
-      this.bindings.setTimeout(() => { void callback(); }, delay);
+      const scheduledHumanEpoch = this.humanEpoch;
+      const timer = this.bindings.setTimeout(() => {
+        this.humanTimers.delete(timer);
+        if (this.destroyed || scheduledHumanEpoch !== this.humanEpoch) return;
+        void callback();
+      }, delay);
+      this.humanTimers.add(timer);
       return true;
     }
     return new Promise<boolean>((resolve, reject) => {
