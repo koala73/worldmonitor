@@ -2384,6 +2384,7 @@ export default defineSchema({
     thesisSummary: v.string(),
     nullHypothesisSummary: v.string(),
     status: investigationStatusValidator,
+    shadowOnly: v.optional(v.boolean()),
     gateVerdicts: gateVerdictsValidator,
     evidenceItems: v.array(evidenceItemValidator),
     sensorId: v.optional(v.string()),
@@ -2411,6 +2412,9 @@ export default defineSchema({
     lastErrorCode: v.optional(v.string()),
     contentHash: v.optional(v.string()),
     lastObservedAt: v.optional(v.number()),
+    lastRunAt: v.optional(v.number()),
+    lastSuccessAt: v.optional(v.number()),
+    lastSignalTriggered: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -2425,6 +2429,7 @@ export default defineSchema({
     coalesceKey: v.string(),
     deferralCount: v.number(),
     lastCheckedAt: v.number(),
+    signalTriggeredSince: v.optional(v.number()),
     resolvedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -2467,6 +2472,7 @@ export default defineSchema({
     resolvedAt: v.number(),
     isShadow: v.boolean(),
   })
+    .index("by_resolvedAt", ["resolvedAt"])
     .index("by_domain_resolvedAt", ["domain", "resolvedAt"])
     .index("by_investigationId", ["investigationId"]),
 });

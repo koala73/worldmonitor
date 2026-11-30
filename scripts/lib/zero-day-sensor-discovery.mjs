@@ -99,7 +99,10 @@ export function findBlindSpots(correlationPayload, newsInsightsPayload, existing
   if (blindSpots.length < maxCandidates && Array.isArray(newsInsightsPayload?.topStories)) {
     for (const story of newsInsightsPayload.topStories) {
       if (!story || typeof story !== 'object') continue;
-      const countryIso2 = String(story.countryIso2 ?? story.country ?? '').trim().toUpperCase();
+      const firstNewsCountry = Array.isArray(story.countryCodes) && story.countryCodes.length > 0
+        ? story.countryCodes[0]
+        : (story.countryCode ?? story.countryIso2 ?? story.country ?? '');
+      const countryIso2 = String(firstNewsCountry).trim().toUpperCase();
       const domain = String(story.domain ?? story.category ?? 'news').trim().toLowerCase();
       const score = extractNormalizedScore(story.importanceScore ?? story.score ?? 0.75);
       pushBlindSpot({
@@ -141,6 +144,9 @@ export function advanceSensorLifecycle(previousSensor, pollResult, nowMs = Date.
       consecutiveFailures,
       cleanShadowCount: 0,
       lastObservedAt: previousSensor?.lastObservedAt,
+      lastRunAt: nowMs,
+      lastSuccessAt: previousSensor?.lastSuccessAt,
+      lastSignalTriggered: previousSensor?.lastSignalTriggered,
       lastErrorCode: pollResult.errorCode || 'fetch_failed',
       updatedAt: nowMs,
     };
@@ -159,15 +165,80 @@ export function advanceSensorLifecycle(previousSensor, pollResult, nowMs = Date.
     consecutiveFailures: 0,
     cleanShadowCount,
     lastObservedAt: nowMs,
+    lastRunAt: nowMs,
+    lastSuccessAt: nowMs,
+    lastSignalTriggered: Boolean(pollResult.signalTriggered),
     lastErrorCode: undefined,
     updatedAt: nowMs,
   };
 }
 
+const SENSOR_SPEC_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'sensorId',
+    'sourceUrl',
+    'format',
+    'pollIntervalMin',
+    'timeoutMs',
+    'maxBytes',
+    'attribution',
+    'extractor',
+    'freshness',
+  ],
+  properties: {
+    sensorId: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{2,47}$' },
+    sourceUrl: { type: 'string' },
+    format: { type: 'string', enum: ['json', 'csv', 'rss'] },
+    pollIntervalMin: { type: 'integer', minimum: 15, maximum: 360 },
+    timeoutMs: { type: 'integer', minimum: 1000, maximum: 8000 },
+    maxBytes: { type: 'integer', minimum: 1024, maximum: 1048576 },
+    attribution: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['countryIso2Field', 'regionFallback'],
+      properties: {
+        countryIso2Field: { type: ['string', 'null'] },
+        regionFallback: { type: ['string', 'null'] },
+      },
+    },
+    extractor: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['rowsPath', 'fields'],
+      properties: {
+        rowsPath: { type: 'string' },
+        fields: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['observedAt', 'metricName', 'metricValue', 'unit', 'recordUrl'],
+          properties: {
+            observedAt: { type: 'string' },
+            metricName: { type: 'string' },
+            metricValue: { type: 'string' },
+            unit: { type: 'string' },
+            recordUrl: { type: ['string', 'null'] },
+          },
+        },
+      },
+    },
+    freshness: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['maxContentAgeMin'],
+      properties: {
+        maxContentAgeMin: { type: 'integer', minimum: 15, maximum: 43200 },
+      },
+    },
+  },
+};
+
 function defaultSensorDiscoveryLlm(systemPrompt, userPrompt, opts) {
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 700,
     temperature: opts?.temperature ?? 0.1,
+    jsonSchema: opts?.jsonSchema,
     stage: 'zero-day-sensor-discovery',
   });
 }
@@ -180,7 +251,11 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const llmRunner = options.llmCall ?? defaultSensorDiscoveryLlm;
   const systemPrompt = [
     'Propose one read-only public HTTPS JSON, CSV, or RSS sensor spec JSON object to verify this blind spot.',
-    'Return bare JSON only. Use format json, csv, or rss. Never include credentials or non-443 ports.',
+    'Return bare JSON only matching required keys: sensorId (lowercase slug 3-48 chars), sourceUrl (HTTPS port 443, no credentials),',
+    'format ("json"|"csv"|"rss"), pollIntervalMin (15..360), timeoutMs (1000..8000), maxBytes (1024..1048576),',
+    'attribution {countryIso2Field: string|null, regionFallback: ISO2|null},',
+    'extractor {rowsPath: string, fields: {observedAt, metricName, metricValue, unit, recordUrl: string|null}},',
+    'and freshness {maxContentAgeMin (15..43200)}.',
   ].join(' ');
   const userPrompt = [
     `Domain: ${sanitizeForPromptLine(blindSpot.domain)}`,
@@ -191,6 +266,7 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const rawReply = await llmRunner(systemPrompt, userPrompt, {
     maxTokens: 700,
     temperature: 0.1,
+    jsonSchema: SENSOR_SPEC_JSON_SCHEMA,
     stage: 'zero-day-sensor-discovery',
   });
   if (!rawReply || typeof rawReply !== 'string') {

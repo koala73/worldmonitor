@@ -43,6 +43,18 @@ export function computeDomainBaseRate(domain, history = [], nowMs = Date.now()) 
   };
 }
 
+const SUSTAINED_HOURS_RE = /\b(?:sustain(?:s|ed|ing)?|stay(?:s|ing)?|continue(?:s|d|ing)?|through(?:\s+next)?|for)\b[^.\n]{0,40}?\b(\d+)\s*(hours?|hrs?|days?)\b/i;
+
+export function parseRequiredSustainMs(tripwireCondition) {
+  if (typeof tripwireCondition !== 'string') return 0;
+  const match = tripwireCondition.match(SUSTAINED_HOURS_RE);
+  if (!match) return 0;
+  const qty = Number(match[1]);
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  const unitMs = match[2].toLowerCase().startsWith('day') ? 86_400_000 : 3_600_000;
+  return qty * unitMs;
+}
+
 /**
  * Resolve an active or shadow investigation against its tripwire deadline and
  * upstream verification outcome, returning intermediate state-machine steps
@@ -53,6 +65,11 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
   const nowMs = Number.isFinite(checkResult.nowMs) ? checkResult.nowMs : Date.now();
   const deadline = Number(investigation?.tripwireDeadline ?? 0);
   const currentStatus = investigation?.status;
+  const isShadowOrigin = Boolean(
+    investigation?.shadowOnly === true ||
+    investigation?.isShadow === true ||
+    currentStatus === 'shadow_only',
+  );
 
   if (checkResult.upstreamUnavailable === true) {
     const steps = [];
@@ -69,16 +86,45 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
     };
   }
 
-  const triggered = checkResult.triggered === true;
-  if (!triggered && nowMs < deadline) {
-    return {
-      nextStatus: currentStatus,
-      steps: [],
-      brierRecord: null,
-    };
+  let conditionMet;
+  if (currentStatus === 'tripwire_triggered') {
+    conditionMet = true;
+  } else if (currentStatus === 'tripwire_expired') {
+    conditionMet = false;
+  } else {
+    const rawTriggered = checkResult.triggered === true;
+    const requiredSustainMs = Number.isFinite(checkResult.requiredSustainMs)
+      ? checkResult.requiredSustainMs
+      : parseRequiredSustainMs(investigation?.tripwireCondition);
+    const triggeredSince = Number.isFinite(checkResult.signalTriggeredSince)
+      ? checkResult.signalTriggeredSince
+      : (rawTriggered ? nowMs : null);
+    const sustainGraceMs = Number.isFinite(checkResult.sustainGraceMs) ? checkResult.sustainGraceMs : 3_600_000;
+    const createdAt = Number.isFinite(investigation?.createdAt) ? investigation.createdAt : deadline - requiredSustainMs;
+
+    conditionMet = rawTriggered;
+    if (requiredSustainMs > 0) {
+      const elapsedSustainMs = rawTriggered && triggeredSince !== null ? nowMs - triggeredSince : 0;
+      const sustainedFullInterval = elapsedSustainMs >= requiredSustainMs;
+      const sustainedToDeadline = (
+        nowMs >= deadline
+        && rawTriggered
+        && triggeredSince !== null
+        && triggeredSince <= createdAt + sustainGraceMs
+      );
+      conditionMet = sustainedFullInterval || sustainedToDeadline;
+    }
+
+    if (!conditionMet && nowMs < deadline) {
+      return {
+        nextStatus: currentStatus,
+        steps: [],
+        brierRecord: null,
+      };
+    }
   }
 
-  const outcome = triggered ? 1 : 0;
+  const outcome = conditionMet ? 1 : 0;
   const terminalStatus = outcome === 1 ? 'resolved_true' : 'resolved_false';
   const steps = [];
   if (currentStatus === 'shadow_only' || currentStatus === 'active') {
@@ -105,7 +151,7 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
       brierScore,
       baselineBrierScore,
       resolvedAt: nowMs,
-      isShadow: currentStatus === 'shadow_only',
+      isShadow: isShadowOrigin,
     },
   };
 }

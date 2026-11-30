@@ -277,7 +277,38 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     );
     assert.equal(rssRes.ok, true);
     assert.equal(rssRes.observations.length, 1);
+    assert.equal(rssRes.observations[0]?.signalTriggered ?? false, false);
+    assert.equal(rssRes.signalTriggered, false);
+    assert.equal(rssRes.reason, 'insufficient_baseline');
     assert.equal(rssRes.observations[0]?.countryIso2, 'YE');
     assert.ok(SENSOR_FETCH_TIMEOUT_MS <= 8000);
+  });
+
+  it('sorts unsorted observations by observedAt and isolates comparable baselines', async () => {
+    const nowMs = 1_796_010_000_000;
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/unsorted.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          data: {
+            items: [
+              // Older row listed first with higher value; newer row is flat at 20 matching same-metric older baseline
+              { country: 'YE', ts: new Date(nowMs - 120_000).toISOString(), metric: 'ais_gap_pct', value: 20, unit: '%' },
+              { country: 'EG', ts: new Date(nowMs - 90_000).toISOString(), metric: 'ais_gap_pct', value: 500, unit: '%' },
+              { country: 'YE', ts: new Date(nowMs - 30_000).toISOString(), metric: 'ais_gap_pct', value: 20, unit: '%' },
+            ],
+          },
+        }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+    const res = await pollDeclarativeSensor(
+      makeValidSpec({ sourceUrl: 'https://feeds.example.org/unsorted.json' }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.signalTriggered, false);
+    assert.equal(res.reason, 'low_delta');
+    assert.equal(res.observations[0]?.value ?? res.observations[0]?.metricValue, 20);
   });
 });

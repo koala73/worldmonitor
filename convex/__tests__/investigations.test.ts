@@ -290,4 +290,79 @@ describe("convex/http investigation relay secret separation", () => {
     });
     expect(allowed.status).toBe(200);
   });
+
+  test("updates paired tripwire on candidate patch, honors spec-only sensor edits, and filters public lists cleanly", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ investigationId: "inv_public_1", status: "active" }),
+    );
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_public_1",
+        status: "active",
+        tripwireDeadline: NOW + 96 * 3600_000,
+        tripwireCondition: "Updated 96h sustained threshold",
+        updatedAt: NOW + 1000,
+      }),
+    );
+
+    const detail = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_public_1",
+    });
+    expect(detail?.tripwire?.deadlineAt).toBe(NOW + 96 * 3600_000);
+    expect(detail?.tripwire?.condition).toBe("Updated 96h sustained threshold");
+    expect(detail?.tripwire?.coalesceKey).toBe(`tripwire:inv_public_1:${NOW + 96 * 3600_000}`);
+
+    // Shadow investigation stays hidden even after resolving true
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ investigationId: "inv_shadow_resolved", status: "shadow_only" }),
+    );
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_shadow_resolved",
+      nextStatus: "tripwire_triggered",
+      updatedAt: NOW + 2000,
+    });
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_shadow_resolved",
+      nextStatus: "resolved_true",
+      updatedAt: NOW + 3000,
+      recordBrier: true,
+    });
+
+    const publicOnlyList = await t.query(internal.investigations.listByStatus, {
+      publicOnly: true,
+      limit: 1,
+    });
+    expect(publicOnlyList.map((r) => r.investigationId)).toEqual(["inv_public_1"]);
+
+    const workerState = await t.query(internal.investigations.listWorkerState, {
+      sinceMs: NOW - 72 * 3600_000,
+      brierSinceMs: NOW - 180 * 86_400_000,
+    });
+    expect(workerState.recentBrierRecords.some((r) => r.investigationId === "inv_shadow_resolved" && r.isShadow === true)).toBe(true);
+
+    // Spec-only edit triggers patch and getSensorById retrieves by exact id
+    await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec(),
+      status: "shadow_running",
+      contentHash: "h1",
+      lastObservedAt: NOW,
+      updatedAt: NOW,
+    });
+    const edited = await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec({ pollIntervalMin: 120 }),
+      status: "shadow_running",
+      contentHash: "h1",
+      lastObservedAt: NOW,
+      updatedAt: NOW + 5000,
+    });
+    expect(edited.patched).toBe(true);
+    const byId = await t.query(internal.investigations.getSensorById, {
+      sensorId: "port-suez-berth-queue",
+    });
+    expect(byId?.spec.pollIntervalMin).toBe(120);
+  });
 });

@@ -111,6 +111,7 @@ export declare function canTransitionInvestigationStatus(
 
 export declare function isInvestigationStatus(value: unknown): value is InvestigationStatus;
 export declare function isPublicInvestigationStatus(value: unknown): value is PublicInvestigationStatus;
+export declare function isPublicInvestigationRecord(raw: unknown): boolean;
 export declare function isSensorStatus(value: unknown): value is SensorStatus;
 export declare function validateHttpsPublicUrl(
   rawUrl: unknown,

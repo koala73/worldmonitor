@@ -228,10 +228,13 @@
 *Could not find public function for 'intelHistory:timeline'*
 *Could not find public function for 'investigations:getByInvestigationId'*
 *Could not find public function for 'investigations:getDomainBaseRate'*
+*Could not find public function for 'investigations:getSensorById'*
 *Could not find public function for 'investigations:listByStatus'*
 *Could not find public function for 'investigations:listRecentBrier'*
 *Could not find public function for 'investigations:listSensorsByStatus'*
+*Could not find public function for 'investigations:listWorkerState'*
 *Could not find public function for 'investigations:recordBrierCalibration'*
+*Could not find public function for 'investigations:recordTripwireObservation'*
 *Could not find public function for 'investigations:recordVoteInternal'*
 *Could not find public function for 'investigations:retractInvestigation'*
 *Could not find public function for 'investigations:transitionInvestigationStatus'*

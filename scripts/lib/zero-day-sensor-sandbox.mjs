@@ -360,20 +360,31 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     };
   }
 
-  let deltaRatio = 1;
-  if (observations.length >= 2) {
-    const latest = observations[0].metricValue;
+  observations.sort((a, b) => b.observedAt - a.observedAt);
+  const latest = observations[0];
+  const comparableBaseline = observations.slice(1).filter((row) => (
+    row.metricName === latest.metricName
+    && row.unit === latest.unit
+    && row.countryIso2 === latest.countryIso2
+  ));
+
+  let deltaRatio = 0;
+  let signalTriggered = false;
+  let reason = 'insufficient_baseline';
+
+  if (comparableBaseline.length > 0) {
     let baselineSum = 0;
-    for (let i = 1; i < observations.length; i += 1) {
-      baselineSum += observations[i].metricValue;
+    for (const row of comparableBaseline) {
+      baselineSum += row.metricValue;
     }
-    const baseline = baselineSum / (observations.length - 1);
+    const baseline = baselineSum / comparableBaseline.length;
     deltaRatio = baseline === 0
-      ? (latest === 0 ? 0 : 1)
-      : Math.abs(latest - baseline) / Math.abs(baseline);
+      ? (latest.metricValue === 0 ? 0 : 1)
+      : Math.abs(latest.metricValue - baseline) / Math.abs(baseline);
+    signalTriggered = deltaRatio >= minDeltaRatio;
+    reason = signalTriggered ? 'anomaly_detected' : 'low_delta';
   }
 
-  const signalTriggered = deltaRatio >= minDeltaRatio;
   return {
     ok: true,
     errorCode: '',
@@ -381,6 +392,6 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     observations,
     signalTriggered,
     deltaRatio,
-    reason: signalTriggered ? 'anomaly_detected' : 'low_delta',
+    reason,
   };
 }

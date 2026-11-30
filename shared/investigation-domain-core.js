@@ -90,6 +90,14 @@ export function isPublicInvestigationStatus(value) {
   return typeof value === 'string' && PUBLIC_STATUS_SET.has(value);
 }
 
+export function isPublicInvestigationRecord(raw) {
+  return Boolean(
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+    && isPublicInvestigationStatus(raw.status)
+    && raw.shadowOnly !== true,
+  );
+}
+
 export function isSensorStatus(value) {
   return typeof value === 'string' && SENSOR_STATUSES.includes(value);
 }
@@ -281,8 +289,8 @@ export function projectSensorSummary(raw) {
     pollIntervalMin: Math.trunc(asNum(raw.pollIntervalMin ?? specObj?.pollIntervalMin)),
     consecutiveFailures: Math.trunc(asNum(raw.consecutiveFailures)),
     quarantineReason: sanitizeCode(raw.quarantineReason),
-    lastRunAt: asNum(raw.lastRunAt),
-    lastSuccessAt: asNum(raw.lastSuccessAt),
+    lastRunAt: asNum(raw.lastRunAt ?? raw.updatedAt),
+    lastSuccessAt: asNum(raw.lastSuccessAt ?? raw.lastObservedAt),
     lastErrorCode: sanitizeCode(raw.lastErrorCode),
     updatedAt: asNum(raw.updatedAt),
   };

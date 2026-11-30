@@ -4,6 +4,7 @@ import {
   BRIER_PRIOR_DEFAULT,
   canTransitionInvestigationStatus,
   clampForecastProbability,
+  isPublicInvestigationRecord,
   validateDeclarativeSensorSpec,
   type InvestigationStatus,
   type TripwireStatus,
@@ -31,6 +32,34 @@ const TERMINAL_UPSERT_GUARD_STATUSES = new Set<InvestigationStatus>([
   "retracted",
 ]);
 
+const WORKER_OPEN_STATUSES: InvestigationStatus[] = [
+  "shadow_only",
+  "active",
+  "tripwire_triggered",
+  "tripwire_expired",
+  "resolution_deferred",
+];
+
+function nextShadowOnlyFlag(existingShadowOnly: boolean | undefined, status: InvestigationStatus, explicitFlag: boolean | undefined): boolean {
+  if (status === "active") return false;
+  if (existingShadowOnly !== undefined) return existingShadowOnly;
+  if (explicitFlag !== undefined) return explicitFlag;
+  return status === "shadow_only";
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export const upsertCandidate = internalMutation({
   args: {
     investigationId: v.string(),
@@ -41,6 +70,7 @@ export const upsertCandidate = internalMutation({
     thesisSummary: v.string(),
     nullHypothesisSummary: v.string(),
     status: investigationStatusValidator,
+    shadowOnly: v.optional(v.boolean()),
     gateVerdicts: gateVerdictsValidator,
     evidenceItems: v.array(evidenceItemValidator),
     sensorId: v.optional(v.string()),
@@ -62,6 +92,9 @@ export const upsertCandidate = internalMutation({
 
     const forecastProbability = clampForecastProbability(args.forecastProbability);
     const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
+    const shadowOnly = nextShadowOnlyFlag(existing?.shadowOnly, args.status, args.shadowOnly);
+    const tripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? "armed";
+    const coalesceKey = `tripwire:${args.investigationId}:${args.tripwireDeadline}`;
 
     if (existing) {
       if (TERMINAL_UPSERT_GUARD_STATUSES.has(existing.status as InvestigationStatus)) {
@@ -85,6 +118,7 @@ export const upsertCandidate = internalMutation({
         thesisSummary: args.thesisSummary,
         nullHypothesisSummary: args.nullHypothesisSummary,
         status: args.status,
+        shadowOnly,
         gateVerdicts: args.gateVerdicts,
         evidenceItems: args.evidenceItems,
         sensorId: args.sensorId,
@@ -94,11 +128,36 @@ export const upsertCandidate = internalMutation({
         tripwireCondition: args.tripwireCondition,
         updatedAt: args.updatedAt,
       });
+      const existingTripwire = await ctx.db
+        .query("investigationTripwires")
+        .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+        .first();
+      if (existingTripwire) {
+        await ctx.db.patch(existingTripwire._id, {
+          deadlineAt: args.tripwireDeadline,
+          condition: args.tripwireCondition,
+          status: TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? existingTripwire.status,
+          coalesceKey,
+          updatedAt: args.updatedAt,
+        });
+      } else {
+        await ctx.db.insert("investigationTripwires", {
+          investigationId: args.investigationId,
+          deadlineAt: args.tripwireDeadline,
+          condition: args.tripwireCondition,
+          status: tripwireStatus,
+          coalesceKey,
+          deferralCount: 0,
+          lastCheckedAt: args.createdAt,
+          updatedAt: args.updatedAt,
+        });
+      }
       return { id: existing._id, created: false };
     }
 
     const id = await ctx.db.insert("investigations", {
       ...args,
+      shadowOnly,
       forecastProbability,
       baseRateBaseline,
     });
@@ -107,8 +166,8 @@ export const upsertCandidate = internalMutation({
       investigationId: args.investigationId,
       deadlineAt: args.tripwireDeadline,
       condition: args.tripwireCondition,
-      status: "armed",
-      coalesceKey: `tripwire:${args.investigationId}:${args.tripwireDeadline}`,
+      status: tripwireStatus,
+      coalesceKey,
       deferralCount: 0,
       lastCheckedAt: args.createdAt,
       updatedAt: args.updatedAt,
@@ -124,6 +183,7 @@ export const transitionInvestigationStatus = internalMutation({
     nextStatus: investigationStatusValidator,
     updatedAt: v.number(),
     retractionReason: v.optional(v.string()),
+    recordBrier: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     if (args.nextStatus === "retracted") {
@@ -145,8 +205,13 @@ export const transitionInvestigationStatus = internalMutation({
     }
     const isResolved =
       args.nextStatus === "resolved_true" || args.nextStatus === "resolved_false";
+    const nextShadowOnly = args.nextStatus === "active"
+      ? false
+      : (existing.shadowOnly ?? existing.status === "shadow_only");
+
     await ctx.db.patch(existing._id, {
       status: args.nextStatus,
+      shadowOnly: nextShadowOnly,
       updatedAt: args.updatedAt,
       ...(args.retractionReason !== undefined ? { retractionReason: args.retractionReason } : {}),
       ...(isResolved ? { resolvedAt: args.updatedAt } : {}),
@@ -171,7 +236,54 @@ export const transitionInvestigationStatus = internalMutation({
       }
     }
 
+    if (isResolved && args.recordBrier === true) {
+      const existingBrier = await ctx.db
+        .query("brierCalibrations")
+        .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+        .first();
+      if (!existingBrier) {
+        const outcome: 0 | 1 = args.nextStatus === "resolved_true" ? 1 : 0;
+        const p = clampForecastProbability(existing.forecastProbability);
+        const pBase = clampForecastProbability(existing.baseRateBaseline);
+        await ctx.db.insert("brierCalibrations", {
+          investigationId: existing.investigationId,
+          domain: existing.domain,
+          forecastProbability: p,
+          baseRateBaseline: pBase,
+          outcome,
+          brierScore: (p - outcome) ** 2,
+          baselineBrierScore: (pBase - outcome) ** 2,
+          resolvedAt: args.updatedAt,
+          isShadow: nextShadowOnly,
+        });
+      }
+    }
+
     return { ok: true, status: args.nextStatus };
+  },
+});
+
+export const recordTripwireObservation = internalMutation({
+  args: {
+    investigationId: v.string(),
+    triggered: v.boolean(),
+    checkedAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const tripwire = await ctx.db
+      .query("investigationTripwires")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .first();
+    if (!tripwire) return { ok: false, missing: true };
+    const signalTriggeredSince = args.triggered
+      ? (tripwire.signalTriggeredSince ?? args.checkedAt)
+      : undefined;
+    await ctx.db.patch(tripwire._id, {
+      lastCheckedAt: args.checkedAt,
+      updatedAt: args.checkedAt,
+      signalTriggeredSince,
+    });
+    return { ok: true, signalTriggeredSince: signalTriggeredSince ?? null };
   },
 });
 
@@ -224,6 +336,9 @@ export const upsertSensor = internalMutation({
     lastErrorCode: v.optional(v.string()),
     contentHash: v.optional(v.string()),
     lastObservedAt: v.optional(v.number()),
+    lastRunAt: v.optional(v.number()),
+    lastSuccessAt: v.optional(v.number()),
+    lastSignalTriggered: v.optional(v.boolean()),
     updatedAt: v.number(),
   },
   handler: async (ctx, args) => {
@@ -239,15 +354,22 @@ export const upsertSensor = internalMutation({
 
     const cleanShadowCount = args.cleanShadowCount ?? existing?.cleanShadowCount ?? 0;
     const consecutiveFailures = args.consecutiveFailures ?? existing?.consecutiveFailures ?? 0;
+    const lastRunAt = args.lastRunAt ?? existing?.lastRunAt ?? args.updatedAt;
+    const lastSuccessAt = args.lastSuccessAt ?? existing?.lastSuccessAt ?? args.lastObservedAt;
+    const lastSignalTriggered = args.lastSignalTriggered ?? existing?.lastSignalTriggered;
 
     if (existing) {
       const unchanged =
         existing.status === args.status &&
         existing.contentHash === args.contentHash &&
         existing.lastObservedAt === args.lastObservedAt &&
+        existing.lastRunAt === lastRunAt &&
+        existing.lastSuccessAt === lastSuccessAt &&
+        existing.lastSignalTriggered === lastSignalTriggered &&
         existing.lastErrorCode === args.lastErrorCode &&
         existing.cleanShadowCount === cleanShadowCount &&
-        existing.consecutiveFailures === consecutiveFailures;
+        existing.consecutiveFailures === consecutiveFailures &&
+        canonicalJson(existing.spec) === canonicalJson(validated.spec);
       if (unchanged) {
         return { id: existing._id, patched: false };
       }
@@ -259,6 +381,9 @@ export const upsertSensor = internalMutation({
         lastErrorCode: args.lastErrorCode,
         contentHash: args.contentHash,
         lastObservedAt: args.lastObservedAt,
+        lastRunAt,
+        lastSuccessAt,
+        lastSignalTriggered,
         updatedAt: args.updatedAt,
       });
       return { id: existing._id, patched: true };
@@ -273,6 +398,9 @@ export const upsertSensor = internalMutation({
       lastErrorCode: args.lastErrorCode,
       contentHash: args.contentHash,
       lastObservedAt: args.lastObservedAt,
+      lastRunAt,
+      lastSuccessAt,
+      lastSignalTriggered,
       createdAt: args.updatedAt,
       updatedAt: args.updatedAt,
     });
@@ -368,34 +496,53 @@ export const listByStatus = internalQuery({
   args: {
     status: v.optional(investigationStatusValidator),
     countryIso2: v.optional(v.string()),
+    publicOnly: v.optional(v.boolean()),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const cap = Math.min(Math.max(args.limit ?? 50, 1), 100);
-    if (args.countryIso2 && args.status) {
-      return ctx.db
-        .query("investigations")
-        .withIndex("by_country_status", (q) =>
-          q.eq("countryIso2", args.countryIso2).eq("status", args.status!),
-        )
-        .order("desc")
-        .take(cap);
+    const buildQuery = () => {
+      if (args.countryIso2 && args.status) {
+        return ctx.db
+          .query("investigations")
+          .withIndex("by_country_status", (q) =>
+            q.eq("countryIso2", args.countryIso2).eq("status", args.status!),
+          )
+          .order("desc");
+      }
+      if (args.countryIso2) {
+        return ctx.db
+          .query("investigations")
+          .withIndex("by_country_updatedAt", (q) => q.eq("countryIso2", args.countryIso2))
+          .order("desc");
+      }
+      if (args.status) {
+        return ctx.db
+          .query("investigations")
+          .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status!))
+          .order("desc");
+      }
+      return ctx.db.query("investigations").order("desc");
+    };
+
+    if (!args.publicOnly) {
+      return buildQuery().take(cap);
     }
-    if (args.countryIso2) {
-      return ctx.db
-        .query("investigations")
-        .withIndex("by_country_updatedAt", (q) => q.eq("countryIso2", args.countryIso2))
-        .order("desc")
-        .take(cap);
+
+    const matched = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20 && matched.length < cap; page += 1) {
+      const batch = await buildQuery().paginate({ numItems: 100, cursor });
+      for (const row of batch.page) {
+        if (isPublicInvestigationRecord(row)) {
+          matched.push(row);
+          if (matched.length >= cap) break;
+        }
+      }
+      if (batch.isDone) break;
+      cursor = batch.continueCursor;
     }
-    if (args.status) {
-      return ctx.db
-        .query("investigations")
-        .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status!))
-        .order("desc")
-        .take(cap);
-    }
-    return ctx.db.query("investigations").order("desc").take(cap);
+    return matched;
   },
 });
 
@@ -423,15 +570,28 @@ export const getByInvestigationId = internalQuery({
   },
 });
 
+export const getSensorById = internalQuery({
+  args: { sensorId: v.string() },
+  handler: async (ctx, args) => {
+    return ctx.db
+      .query("investigationSensors")
+      .withIndex("by_sensorId", (q) => q.eq("sensorId", args.sensorId))
+      .first();
+  },
+});
+
 export const listRecentBrier = internalQuery({
   args: {
     sinceMs: v.number(),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const cap = Math.min(Math.max(args.limit ?? 100, 1), 200);
-    const rows = await ctx.db.query("brierCalibrations").order("desc").take(cap);
-    return rows.filter((row) => row.resolvedAt >= args.sinceMs);
+    const cap = Math.min(Math.max(args.limit ?? 100, 1), 1000);
+    return ctx.db
+      .query("brierCalibrations")
+      .withIndex("by_resolvedAt", (q) => q.gte("resolvedAt", args.sinceMs))
+      .order("desc")
+      .take(cap);
   },
 });
 
@@ -450,6 +610,93 @@ export const listSensorsByStatus = internalQuery({
         .take(cap);
     }
     return ctx.db.query("investigationSensors").order("desc").take(cap);
+  },
+});
+
+export const listWorkerState = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    brierSinceMs: v.optional(v.number()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const brierCutoff = args.brierSinceMs ?? args.sinceMs;
+    const recentLimit = Math.min(Math.max(args.limit ?? 100, 1), 500);
+
+    const byInvestigationId = new Map<string, typeof recentRows[number]>();
+    for (const openStatus of WORKER_OPEN_STATUSES) {
+      let cursor: string | null = null;
+      for (let page = 0; page < 20; page += 1) {
+        const batch = await ctx.db
+          .query("investigations")
+          .withIndex("by_status_updatedAt", (q) => q.eq("status", openStatus))
+          .order("desc")
+          .paginate({ numItems: 100, cursor });
+        for (const row of batch.page) {
+          byInvestigationId.set(row.investigationId, row);
+        }
+        if (batch.isDone) break;
+        cursor = batch.continueCursor;
+      }
+    }
+
+    const recentRows = await ctx.db.query("investigations").order("desc").take(recentLimit);
+    for (const row of recentRows) {
+      if (!byInvestigationId.has(row.investigationId)) {
+        byInvestigationId.set(row.investigationId, row);
+      }
+    }
+
+    // Include resolved rows from the recent resolution window that may have lost a prior Brier write.
+    for (const resolvedStatus of ["resolved_true", "resolved_false"] as const) {
+      const resolvedRows = await ctx.db
+        .query("investigations")
+        .withIndex("by_status_updatedAt", (q) => q.eq("status", resolvedStatus))
+        .order("desc")
+        .take(100);
+      for (const row of resolvedRows) {
+        if (!byInvestigationId.has(row.investigationId)) {
+          byInvestigationId.set(row.investigationId, row);
+        }
+      }
+    }
+
+    const sensors = [];
+    let sensorCursor: string | null = null;
+    for (let page = 0; page < 20; page += 1) {
+      const batch = await ctx.db
+        .query("investigationSensors")
+        .order("desc")
+        .paginate({ numItems: 100, cursor: sensorCursor });
+      sensors.push(...batch.page);
+      if (batch.isDone) break;
+      sensorCursor = batch.continueCursor;
+    }
+
+    const investigations = Array.from(byInvestigationId.values());
+    const tripwires = (
+      await Promise.all(
+        investigations.map((inv) =>
+          ctx.db
+            .query("investigationTripwires")
+            .withIndex("by_investigationId", (q) => q.eq("investigationId", inv.investigationId))
+            .first(),
+        ),
+      )
+    ).filter(Boolean);
+
+    const recentBrierRecords = await ctx.db
+      .query("brierCalibrations")
+      .withIndex("by_resolvedAt", (q) => q.gte("resolvedAt", brierCutoff))
+      .order("desc")
+      .take(1000);
+
+    return {
+      investigations,
+      sensors,
+      tripwires,
+      recentBrierRecords,
+    };
   },
 });
 

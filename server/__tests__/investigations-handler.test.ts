@@ -177,6 +177,16 @@ describe('InvestigationsService handlers and health contract', () => {
     expect(fromConvex.unavailable).toBe(false);
     expect(fromConvex.investigations).toHaveLength(1);
     expect(redisState.writes).toEqual([]);
+
+    // Shadow-origin resolved rows remain hidden from public reads
+    redisState.rows.set('investigations:detail:v1:inv-shadow-done', {
+      investigation: { ...SAMPLE_INVESTIGATION, investigationId: 'inv-shadow-done', status: 'resolved_true', shadowOnly: true },
+    });
+    const shadowDetail = await investigationsHandler.getInvestigation(ctx(), {
+      investigationId: 'inv-shadow-done',
+    });
+    expect(shadowDetail.dataAvailable).toBe(false);
+    expect(shadowDetail.investigation).toBeUndefined();
   });
 
   it('reads detail and sensor telemetry with raw = true and never leaks raw sourceUrl query/credentials', async () => {

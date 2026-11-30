@@ -67,6 +67,7 @@ export const listInvestigations: InvestigationsServiceHandler['listInvestigation
   const convexResult = await queryConvexInvestigations({
     ...(status ? { status } : {}),
     ...(countryIso2 ? { countryIso2 } : {}),
+    publicOnly: true,
     limit,
   });
 

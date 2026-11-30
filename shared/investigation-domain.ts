@@ -18,6 +18,7 @@ export {
   BRIER_PROBABILITY_MAX,
   canTransitionInvestigationStatus,
   isInvestigationStatus,
+  isPublicInvestigationRecord,
   isPublicInvestigationStatus,
   isSensorStatus,
   validateHttpsPublicUrl,

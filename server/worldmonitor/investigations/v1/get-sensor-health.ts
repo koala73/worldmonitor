@@ -56,15 +56,26 @@ export const getSensorHealth: InvestigationsServiceHandler['getSensorHealth'] = 
     }
   }
 
-  const convexResult = await queryConvexInvestigations({ kind: 'sensors', limit: 100 });
-  if (!convexResult || !Array.isArray(convexResult.sensors)) {
+  const convexResult = await queryConvexInvestigations({ sensorId });
+  if (!convexResult) {
     return {
       dataAvailable: false,
       unavailable: true,
     };
   }
 
-  const match = findSensorById(convexResult.sensors, sensorId);
+  let match: ReturnType<typeof projectSensorSummary>;
+  if ('sensor' in convexResult) {
+    match = projectSensorSummary(convexResult.sensor);
+  } else if (Array.isArray(convexResult.sensors)) {
+    match = findSensorById(convexResult.sensors, sensorId);
+  } else {
+    return {
+      dataAvailable: false,
+      unavailable: true,
+    };
+  }
+
   if (!match) {
     return {
       dataAvailable: false,

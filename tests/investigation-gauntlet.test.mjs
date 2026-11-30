@@ -142,6 +142,31 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
       },
     );
     assert.equal(swappedRes.accepted, false);
+
+    // True cross-item number swap between two existing items with identical numbers swapped
+    const trueSwapRes = await evaluateFourGateGauntlet(
+      makeCandidate({
+        thesisSummary: 'Tanker dwell time rose 42 percent while AIS gaps fell 18 percent.',
+      }),
+      {
+        shadowMode: true,
+        nowMs: NOW_MS,
+        existingInvestigations: [],
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+      },
+    );
+    assert.equal(trueSwapRes.accepted, false);
+    assert.match(trueSwapRes.gateVerdicts.rejectionReason, /ungrounded_prose_number/);
+
+    // Missing or invalid nullHypothesisStrength fails closed even with verdict: passed
+    const incompleteCritic = await evaluateFourGateGauntlet(makeCandidate(), {
+      shadowMode: true,
+      nowMs: NOW_MS,
+      existingInvestigations: [],
+      criticLlm: async () => JSON.stringify({ verdict: 'passed' }),
+    });
+    assert.equal(incompleteCritic.accepted, false);
+    assert.equal(incompleteCritic.gateVerdicts.gate2Status, 'rejected');
   });
 
   it('collapses wire-reprint news items into one publisher family and rejects uncorroborated news-only claims', async () => {
@@ -308,5 +333,137 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     assert.equal(spots.length, 1);
     assert.equal(spots[0]?.countryIso2, 'YE');
     assert.equal(spots[0]?.domain, 'escalation');
+
+    const newsSpots = findBlindSpots(
+      null,
+      {
+        topStories: [
+          {
+            id: 'story-ir-1',
+            category: 'conflict',
+            countryCode: 'IR',
+            countryCodes: ['IR', 'IQ'],
+            primaryTitle: 'Tanker insurers raise Persian Gulf war-risk rates',
+            importanceScore: 0.85,
+          },
+          {
+            id: 'story-ua-1',
+            category: 'conflict',
+            countryCode: 'UA',
+            countryCodes: ['UA'],
+            primaryTitle: 'Black Sea grain corridor vessel backlog rises',
+            importanceScore: 0.8,
+          },
+        ],
+      },
+      [],
+      3,
+    );
+    assert.equal(newsSpots.length, 2);
+    assert.deepEqual(newsSpots.map((s) => s.countryIso2), ['IR', 'UA']);
+  });
+
+  it('preserves shadowOnly across deferrals and enforces sustained tripwire duration', () => {
+    const inv = makeCandidate({
+      status: 'shadow_only',
+      shadowOnly: true,
+      createdAt: NOW_MS,
+      tripwireDeadline: NOW_MS + 72 * 3600_000,
+      tripwireCondition: 'ais_gap_pct sustains abnormal deviation through next 72 hours',
+    });
+
+    // Single poll 30m later must not immediately resolve a 72h sustained condition
+    const tooEarly = evaluateTripwireOutcome(inv, {
+      nowMs: NOW_MS + 30 * 60_000,
+      upstreamUnavailable: false,
+      triggered: true,
+      signalTriggeredSince: NOW_MS + 30 * 60_000,
+    });
+    assert.equal(tooEarly.steps.length, 0);
+    assert.equal(tooEarly.brierRecord, null);
+
+    // Sustained trigger from creation through 72h deadline resolves true and keeps isShadow
+    const sustained = evaluateTripwireOutcome(
+      { ...inv, status: 'resolution_deferred', shadowOnly: true },
+      {
+        nowMs: NOW_MS + 72 * 3600_000,
+        upstreamUnavailable: false,
+        triggered: true,
+        signalTriggeredSince: NOW_MS + 30 * 60_000,
+      },
+    );
+    assert.equal(sustained.nextStatus, 'resolved_true');
+    assert.equal(sustained.brierRecord?.isShadow, true);
+
+    // Persisted tripwire_triggered must resolve to resolved_true (outcome 1) even if later poll is negative
+    const persistedTriggered = evaluateTripwireOutcome(
+      { ...inv, status: 'tripwire_triggered', shadowOnly: true },
+      { nowMs: NOW_MS + 100 * 3600_000, upstreamUnavailable: false, triggered: false },
+    );
+    assert.equal(persistedTriggered.nextStatus, 'resolved_true');
+    assert.equal(persistedTriggered.brierRecord?.outcome, 1);
+    assert.equal(persistedTriggered.brierRecord?.isShadow, true);
+  });
+
+  it('deduplicates identical accepted candidates within the same worker batch', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const c1 = makeCandidate({ investigationId: 'inv-batch-1' });
+    const c2 = makeCandidate({ investigationId: 'inv-batch-2' });
+    const batchSnapshot = await fetchInvestigationsSnapshot({}, {
+      nowMs: NOW_MS,
+      env: { SHADOW_ENABLED: 'false' },
+      creds: null,
+      correlationCards: null,
+      newsInsights: null,
+      convexState: {
+        investigations: [],
+        sensors: [{ sensorId: 'ukmto-test-sensor', status: 'shadow_running', spec: null }],
+        tripwires: [],
+        recentBrierRecords: [],
+      },
+      candidateProposals: [c1, c2],
+      criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+    });
+    assert.equal(batchSnapshot.investigations.length, 1);
+    assert.equal(batchSnapshot.investigations[0]?.investigationId, 'inv-batch-1');
+  });
+
+  it('worker fails closed on missing Convex config and skips suppressed-signal candidate synthesis', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    await assert.rejects(
+      () => fetchInvestigationsSnapshot({}, { env: {}, creds: null, correlationCards: null, newsInsights: null }),
+      /Missing CONVEX_SITE_URL or RELAY_SHARED_SECRET/,
+    );
+
+    const snapshot = await fetchInvestigationsSnapshot({}, {
+      nowMs: NOW_MS,
+      env: { SHADOW_ENABLED: 'true' },
+      creds: null,
+      correlationCards: {
+        maritime: [{ id: 'c-suppressed', countries: ['YE'], score: 90, title: 'Red Sea gap monitor' }],
+      },
+      newsInsights: null,
+      convexState: {
+        investigations: [],
+        sensors: [],
+        tripwires: [],
+        recentBrierRecords: [],
+      },
+      sensorLlmCall: async () => JSON.stringify({
+        sensorId: 'red-sea-suppressed',
+        sourceUrl: 'https://feeds.example.org/low-delta.json',
+        format: 'json',
+        pollIntervalMin: 60,
+        timeoutMs: 4000,
+        maxBytes: 65536,
+        attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+        },
+        freshness: { maxContentAgeMin: 180 },
+      }),
+    });
+    assert.equal(snapshot.investigations.length, 0);
   });
 });

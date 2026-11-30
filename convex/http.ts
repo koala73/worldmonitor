@@ -3441,6 +3441,31 @@ http.route({
         investigationId: body.investigationId,
         nextStatus: body.nextStatus as never,
         updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
+        ...(body.recordBrier === true ? { recordBrier: true } : {}),
+      });
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/tripwire-observation",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body || typeof body.investigationId !== "string" || typeof body.triggered !== "boolean") {
+      return intelJson({ error: "INVALID_BODY" }, 400);
+    }
+    try {
+      const result = await ctx.runMutation(internal.investigations.recordTripwireObservation, {
+        investigationId: body.investigationId,
+        triggered: body.triggered,
+        checkedAt: typeof body.checkedAt === "number" ? body.checkedAt : Date.now(),
       });
       return intelJson(result, 200);
     } catch (err) {
@@ -3521,13 +3546,16 @@ http.route({
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
     const limit = typeof body?.limit === "number" ? body.limit : 100;
     const sinceMs = typeof body?.sinceMs === "number" ? body.sinceMs : Date.now() - 72 * 3_600_000;
+    const brierSinceMs = typeof body?.brierSinceMs === "number"
+      ? body.brierSinceMs
+      : Date.now() - 180 * 86_400_000;
     try {
-      const [investigations, sensors, recentBrierRecords] = await Promise.all([
-        ctx.runQuery(internal.investigations.listByStatus, { limit }),
-        ctx.runQuery(internal.investigations.listSensorsByStatus, { limit }),
-        ctx.runQuery(internal.investigations.listRecentBrier, { sinceMs, limit }),
-      ]);
-      return intelJson({ investigations, sensors, recentBrierRecords }, 200);
+      const state = await ctx.runQuery(internal.investigations.listWorkerState, {
+        sinceMs,
+        brierSinceMs,
+        limit,
+      });
+      return intelJson(state, 200);
     } catch (err) {
       return investigationErrorResponse(err);
     }
@@ -3573,6 +3601,12 @@ http.route({
         });
         return intelJson({ detail }, 200);
       }
+      if (typeof body.sensorId === "string") {
+        const sensor = await ctx.runQuery(internal.investigations.getSensorById, {
+          sensorId: body.sensorId,
+        });
+        return intelJson({ sensor }, 200);
+      }
       if (body.kind === "sensors") {
         if (body.status !== undefined && !isSensorStatus(body.status)) {
           return intelJson({ error: "INVALID_STATUS" }, 400);
@@ -3589,6 +3623,7 @@ http.route({
       const items = await ctx.runQuery(internal.investigations.listByStatus, {
         ...(typeof body.status === "string" ? { status: body.status as never } : {}),
         ...(typeof body.countryIso2 === "string" ? { countryIso2: body.countryIso2 } : {}),
+        ...(body.publicOnly === true ? { publicOnly: true } : {}),
         ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
       });
       return intelJson({ investigations: items }, 200);

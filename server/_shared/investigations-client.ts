@@ -10,11 +10,12 @@ import {
   INVESTIGATION_STATUSES,
   PUBLIC_INVESTIGATION_STATUSES,
   SENSOR_STATUSES,
+  isPublicInvestigationRecord,
   isPublicInvestigationStatus,
   projectSensorSummary,
 } from '../../shared/investigation-domain';
 
-export { projectSensorSummary, isPublicInvestigationStatus };
+export { projectSensorSummary, isPublicInvestigationRecord, isPublicInvestigationStatus };
 
 export const INVESTIGATIONS_INDEX_KEY = 'investigations:index:v1';
 export const INVESTIGATIONS_DETAIL_KEY_PREFIX = 'investigations:detail:v1:';
@@ -155,10 +156,10 @@ export function projectEvidenceItems(raw: unknown): InvestigationEvidenceItem[] 
 }
 
 export function projectPublicInvestigationRecord(raw: unknown): InvestigationRecord | undefined {
-  if (!isRecord(raw)) return undefined;
+  if (!isRecord(raw) || !isPublicInvestigationRecord(raw)) return undefined;
   const investigationId = asString(raw.investigationId);
   const status = asString(raw.status);
-  if (!investigationId || !isPublicInvestigationStatus(status)) return undefined;
+  if (!investigationId) return undefined;
   return {
     investigationId,
     domain: asString(raw.domain),
@@ -228,6 +229,7 @@ export async function queryConvexInvestigations(
       headers: {
         'Content-Type': 'application/json',
         'x-convex-shared-secret': sharedSecret,
+        'User-Agent': 'WorldMonitor-API/1.0 (+https://www.worldmonitor.app)',
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(CONVEX_TIMEOUT_MS),

@@ -46,6 +46,49 @@ function resolveCanonicalFamily(rawLabel) {
 }
 
 const DURATION_WINDOW_RE = /\b\d+(?:\.\d+)?\s*(?:hours?|hrs?|days?|weeks?|months?|years?)\b/gi;
+const CLAIM_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'over', 'into', 'from', 'that', 'this', 'while', 'after',
+  'across', 'through', 'during', 'under', 'above', 'below', 'near', 'next', 'within',
+  'percent', 'pct', 'unit', 'units', 'rate', 'rates', 'index', 'score', 'value',
+  'rose', 'fell', 'dropped', 'surged', 'increased', 'decreased', 'declined', 'grew',
+  'recorded', 'detected', 'reported', 'observed', 'shift', 'hours', 'hour', 'days',
+  'day', 'weeks', 'week', 'months', 'month', 'years', 'year', 'time', 'in', 'on', 'at', 'of', 'to', 'by', 'is', 'are', 'was',
+]);
+
+function extractClaimSubjects(text) {
+  const tokens = String(text ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 2 && !/^\d+$/.test(tok) && !CLAIM_STOPWORDS.has(tok));
+  return new Set(tokens);
+}
+
+function subjectOverlapCount(clauseSubjects, item) {
+  if (clauseSubjects.size === 0) return 0;
+  const itemText = [item?.factText, item?.title, item?.metricName, item?.publisherFamily, item?.sourceName]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .join(' ');
+  const itemSubjects = extractClaimSubjects(itemText);
+  let matches = 0;
+  for (const tok of clauseSubjects) {
+    if (itemSubjects.has(tok)) matches += 1;
+  }
+  return matches;
+}
+
+function itemOwnsClauseSubject(clause, item, allItems = []) {
+  if (!Array.isArray(allItems) || allItems.length <= 1) return true;
+  const clauseSubjects = extractClaimSubjects(clause);
+  if (clauseSubjects.size === 0) return true;
+  const ownOverlap = subjectOverlapCount(clauseSubjects, item);
+  let maxOtherOverlap = 0;
+  for (const other of allItems) {
+    if (!other || other === item) continue;
+    const overlap = subjectOverlapCount(clauseSubjects, other);
+    if (overlap > maxOtherOverlap) maxOtherOverlap = overlap;
+  }
+  return ownOverlap >= maxOtherOverlap;
+}
 
 function withUnitVariants(item) {
   const rawVal = String(item?.value ?? '');
@@ -55,8 +98,9 @@ function withUnitVariants(item) {
   return [item];
 }
 
-function checkSingleItemGrounded(clause, item) {
+function checkSingleItemGrounded(clause, item, allItems = []) {
   if (!NUMERIC_TOKEN_RE.test(clause)) return true;
+  if (!itemOwnsClauseSubject(clause, item, allItems)) return false;
   const variants = withUnitVariants(item);
   if (variants.some((variant) => evidenceNumbersGrounded(clause, [variant]))) return true;
   const factLower = typeof item?.factText === 'string' ? item.factText.toLowerCase() : '';
@@ -74,13 +118,13 @@ function checkSingleItemGrounded(clause, item) {
 
 function checkSentenceGrounded(sentence, items) {
   if (!NUMERIC_TOKEN_RE.test(sentence)) return true;
-  if (items.some((item) => checkSingleItemGrounded(sentence, item))) {
+  if (items.some((item) => checkSingleItemGrounded(sentence, item, items))) {
     return true;
   }
   const subClauses = sentence.split(/\s+(?:and|with|after|as)\s+/i).filter(Boolean);
   if (subClauses.length > 1) {
     return subClauses.every((sub) => (
-      !NUMERIC_TOKEN_RE.test(sub) || items.some((item) => checkSingleItemGrounded(sub, item))
+      !NUMERIC_TOKEN_RE.test(sub) || items.some((item) => checkSingleItemGrounded(sub, item, items))
     ));
   }
   return false;
@@ -189,8 +233,14 @@ async function runGate2Critic(candidate, options) {
     };
   }
 
-  const nullStrength = Number(parsed.nullHypothesisStrength);
-  if (parsed.verdict !== 'passed' || (Number.isFinite(nullStrength) && nullStrength > 0.5)) {
+  const nullStrength = parsed.nullHypothesisStrength;
+  const validNullStrength = (
+    typeof nullStrength === 'number'
+    && Number.isFinite(nullStrength)
+    && nullStrength >= 0
+    && nullStrength <= 1
+  );
+  if (parsed.verdict !== 'passed' || !validNullStrength || nullStrength > 0.5) {
     return {
       gate2Status: 'rejected',
       rejectionReason: typeof parsed.reasonCode === 'string' && parsed.reasonCode
@@ -211,16 +261,20 @@ function tokenizeNormalized(text) {
   );
 }
 
+export function buildNoveltyEntry(candidate) {
+  return {
+    id: candidate.investigationId,
+    tokens: tokenizeNormalized(
+      `${candidate.domain ?? ''} ${candidate.countryIso2 ?? ''} ${candidate.title ?? ''} ${candidate.thesisSummary ?? ''}`,
+    ),
+  };
+}
+
 export function buildNoveltyIndex(existingInvestigations = [], intelHistory = []) {
   const index = [];
   for (const existing of existingInvestigations) {
     if (!existing || existing.status === 'gauntlet_rejected') continue;
-    index.push({
-      id: existing.investigationId,
-      tokens: tokenizeNormalized(
-        `${existing.domain ?? ''} ${existing.countryIso2 ?? ''} ${existing.title ?? ''} ${existing.thesisSummary ?? ''}`,
-      ),
-    });
+    index.push(buildNoveltyEntry(existing));
   }
   for (const record of intelHistory) {
     if (!record) continue;
