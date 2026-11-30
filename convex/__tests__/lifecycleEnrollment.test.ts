@@ -227,4 +227,108 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
       authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "country_followed" }),
     ).rejects.toThrow();
   });
+
+  test("late email verification backfills verifiedEmail/emailVerifiedAt and changing to an unverified address clears the old stamp", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await findUserIdForCohort("treatment", "user_late_verify");
+
+    // 1. Signup while unverified
+    const unverifiedAuthed = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "late@worldmonitor-qa.io",
+      emailVerified: false,
+    });
+    await unverifiedAuthed.mutation(api.users.ensureRecord, {
+      localeTag: "en-US",
+      localePrimary: "en",
+    });
+
+    let enrollment = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(enrollment?.emailVerifiedAt).toBeUndefined();
+    expect(enrollment?.verifiedEmail).toBeUndefined();
+
+    // 2. User verifies email later within the 5-minute debounce window -> backfilled
+    vi.setSystemTime(POST_LAUNCH_NOW + 60_000);
+    const verifiedAuthed = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "Late@WorldMonitor-QA.io",
+      emailVerified: true,
+    });
+    await verifiedAuthed.mutation(api.users.ensureRecord, {
+      localeTag: "en-US",
+      localePrimary: "en",
+    });
+
+    enrollment = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(enrollment?.emailVerifiedAt).toBe(POST_LAUNCH_NOW + 60_000);
+    expect(enrollment?.verifiedEmail).toBe("late@worldmonitor-qa.io");
+
+    // 3. User changes Clerk email to a new unverified address -> old verification stamp is cleared
+    vi.setSystemTime(POST_LAUNCH_NOW + 120_000);
+    const changedUnverified = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "new-unverified@worldmonitor-qa.io",
+      emailVerified: false,
+    });
+    await changedUnverified.mutation(api.users.ensureRecord, {
+      localeTag: "en-US",
+      localePrimary: "en",
+    });
+
+    enrollment = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(enrollment?.emailVerifiedAt).toBeUndefined();
+    expect(enrollment?.verifiedEmail).toBeUndefined();
+  });
+
+  test("enrollNewAccountIfEligible refuses to insert while account deletion is active", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await findUserIdForCohort("treatment", "user_deleting_enroll");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId,
+        userIdHash: "e".repeat(64),
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: POST_LAUNCH_NOW,
+        updatedAt: POST_LAUNCH_NOW,
+      });
+    });
+
+    const { enrollNewAccountIfEligible } = await import("../lifecycle/enrollment");
+    const result = await t.run((ctx) =>
+      enrollNewAccountIfEligible(ctx, {
+        userId,
+        email: "erasing@worldmonitor-qa.io",
+        emailVerified: true,
+        now: POST_LAUNCH_NOW,
+      }),
+    );
+    expect(result).toBeNull();
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(row).toBeNull();
+  });
 });

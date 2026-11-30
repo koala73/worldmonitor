@@ -36,7 +36,8 @@ import {
   isLifecycleSendingEnabled,
 } from "./enrollment";
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 export const LIFECYCLE_DAILY_CAP_MS = DAY_MS;
@@ -50,8 +51,20 @@ export const LIFECYCLE_S4_START_OFFSET_MS = 14 * DAY_MS;
 export const LIFECYCLE_S4_END_OFFSET_MS = 21 * DAY_MS;
 export const LIFECYCLE_S4_RETURN_CUTOFF_MS = 7 * DAY_MS;
 export const LIFECYCLE_S4_HISTORY_LOOKBACK_MS = 7 * DAY_MS;
-export const LIFECYCLE_CLAIM_LEASE_MS = 30 * 60_000;
+export const LIFECYCLE_CLAIM_LEASE_MS = 30 * MINUTE_MS;
 export const LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS = 6 * HOUR_MS;
+export const LIFECYCLE_HOLD_RETRY_DELAY_MS = 15 * MINUTE_MS;
+export const LIFECYCLE_HOLD_UNVERIFIED_BACKOFF_MS = 60 * MINUTE_MS;
+
+export function holdRetryDelayMs(
+  stage: LifecycleStage,
+  reason: string,
+): number {
+  if ((reason === "email_unverified" || reason === "no_email") && stage !== "s0") {
+    return LIFECYCLE_HOLD_UNVERIFIED_BACKOFF_MS;
+  }
+  return LIFECYCLE_HOLD_RETRY_DELAY_MS;
+}
 
 const MARKETING_FROM = "World Monitor <news@worldmonitor.app>";
 const ENGAGEMENT_KIND = "lifecycle";
@@ -131,6 +144,7 @@ export type LifecyclePreloadedDocs = {
   user?: Doc<"users"> | null;
   enrollment?: Doc<"lifecycleEnrollments"> | null;
   trial?: Doc<"digestTrials"> | null;
+  ledgerRow?: Doc<"lifecycleEmails"> | null;
 };
 
 let regionDisplayNames: Intl.DisplayNames | null | undefined;
@@ -179,6 +193,46 @@ export async function hasPaidLifecycleAccess(
     (entitlement.planKey !== "free" && entitlement.validUntil > now) ||
     (entitlement.compUntil ?? 0) > now
   );
+}
+
+async function hasRecentIntelForUser(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+  now: number,
+  countryActivityCache: Map<string, boolean>,
+): Promise<boolean> {
+  const followed = await ctx.db
+    .query("followedCountries")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(FOLLOWED_COUNTRIES_SCAN_LIMIT);
+  if (followed.length === 0) return false;
+
+  const uncached: string[] = [];
+  for (const row of followed) {
+    const code = row.country.toUpperCase();
+    const cached = countryActivityCache.get(code);
+    if (cached === true) return true;
+    if (cached === undefined) uncached.push(code);
+  }
+
+  const since = now - LIFECYCLE_S4_HISTORY_LOOKBACK_MS;
+  for (const code of uncached) {
+    const existing = countryActivityCache.get(code);
+    if (existing !== undefined) {
+      if (existing) return true;
+      continue;
+    }
+    const hit = await ctx.db
+      .query("intelHistory")
+      .withIndex("by_country_occurredAt", (q) =>
+        q.eq("country", code).gte("occurredAt", since),
+      )
+      .take(1);
+    const active = hit.length > 0;
+    countryActivityCache.set(code, active);
+    if (active) return true;
+  }
+  return false;
 }
 
 export async function selectS4CountrySummary(
@@ -261,6 +315,7 @@ export async function evaluateLifecycleEligibility(
     now: number;
     mode: "scan" | "send";
     preloaded?: LifecyclePreloadedDocs;
+    s4CountryActivityCache?: Map<string, boolean>;
   },
 ): Promise<LifecycleVerdict> {
   const { userId, stage, now, mode, preloaded } = args;
@@ -269,10 +324,12 @@ export async function evaluateLifecycleEligibility(
 
   const [deleting, ledgerRow, enrollment, user] = await Promise.all([
     isAccountDeleting(ctx, userId),
-    ctx.db
-      .query("lifecycleEmails")
-      .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", stage))
-      .first(),
+    preloaded?.ledgerRow !== undefined
+      ? Promise.resolve(preloaded.ledgerRow)
+      : ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", stage))
+          .first(),
     preloaded?.enrollment !== undefined
       ? Promise.resolve(preloaded.enrollment)
       : ctx.db
@@ -297,15 +354,19 @@ export async function evaluateLifecycleEligibility(
 
   if (!enrollment) return reject("not_enrolled", false);
   if (enrollment.cohort !== "treatment") return reject("holdout", false);
-  if (enrollment.emailVerifiedAt === undefined) {
-    return reject("email_unverified", mode === "scan");
-  }
 
   if (!user || user.firstSeenAt < getEffectiveLifecycleCutoffMs()) {
     return reject("pre_launch", false);
   }
   const email = user.email?.trim() ?? "";
   if (!email.includes("@")) return reject("no_email", mode === "scan");
+  if (
+    enrollment.emailVerifiedAt === undefined ||
+    !enrollment.verifiedEmail ||
+    !sameAddress(enrollment.verifiedEmail, email)
+  ) {
+    return reject("email_unverified", mode === "scan");
+  }
   if (isReservedTestEmailDomain(email)) return reject("reserved_test_domain", false);
 
   const [paid, suppression, recentLifecycle, blackFridayRecent] = await Promise.all([
@@ -405,6 +466,16 @@ export async function evaluateLifecycleEligibility(
       if (user.lastSeenAt >= user.firstSeenAt + LIFECYCLE_S4_RETURN_CUTOFF_MS) {
         return reject("returned_after_day7", false);
       }
+      if (mode === "scan") {
+        const hasEvents = await hasRecentIntelForUser(
+          ctx,
+          userId,
+          now,
+          args.s4CountryActivityCache ?? new Map<string, boolean>(),
+        );
+        if (!hasEvents) return reject("no_country_events", false);
+        return { ok: true, userId, stage, email };
+      }
       const s4Country = await selectS4CountrySummary(ctx, userId, now);
       if (!s4Country) return reject("no_country_events", false);
       return { ok: true, userId, stage, email, s4Country };
@@ -442,6 +513,7 @@ export const storeLifecyclePayload = internalMutation({
     payload: payloadValidator,
   },
   handler: async (ctx, args): Promise<StoredPayload | null> => {
+    if (await isAccountDeleting(ctx, args.userId)) return null;
     const claim = await openClaim(ctx, args.userId, args.stage);
     if (!claim) return null;
     if (claim.payload) return claim.payload;
@@ -459,6 +531,8 @@ export const markLifecycleSent = internalMutation({
       status: "sent",
       sentAt: Date.now(),
       payload: undefined,
+      expiresAt: undefined,
+      nextAttemptAt: undefined,
     });
     return true;
   },
@@ -477,6 +551,8 @@ export const markLifecycleSkipped = internalMutation({
       status: "skipped",
       skippedReason: args.reason,
       payload: undefined,
+      expiresAt: undefined,
+      nextAttemptAt: undefined,
     });
   },
 });
@@ -494,15 +570,74 @@ export const abandonLifecycleClaim = internalMutation({
       status: "abandoned",
       skippedReason: args.reason,
       payload: undefined,
+      expiresAt: undefined,
+      nextAttemptAt: undefined,
     });
   },
 });
 
-export const releaseLifecycleClaim = internalMutation({
-  args: { userId: v.string(), stage: lifecycleStageValidator },
+async function computeStageWindowExpiresAt(
+  ctx: MutationCtx,
+  userId: string,
+  stage: LifecycleStage,
+): Promise<number | undefined> {
+  if (stage === "s2" || stage === "s3") {
+    const trial = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    if (!trial) return undefined;
+    return stage === "s2"
+      ? trial.startedAt + LIFECYCLE_S2_END_OFFSET_MS
+      : trial.endsAt + LIFECYCLE_S3_WINDOW_MS;
+  }
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (!user) return undefined;
+  switch (stage) {
+    case "s0":
+      return user.firstSeenAt + LIFECYCLE_S0_MAX_AGE_MS;
+    case "s1":
+      return user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS;
+    case "s4":
+      return user.firstSeenAt + LIFECYCLE_S4_END_OFFSET_MS;
+  }
+}
+
+export const holdLifecycleClaim = internalMutation({
+  args: {
+    userId: v.string(),
+    stage: lifecycleStageValidator,
+    reason: v.string(),
+  },
   handler: async (ctx, args): Promise<void> => {
     const claim = await openClaim(ctx, args.userId, args.stage);
-    if (claim) await ctx.db.delete(claim._id);
+    if (!claim) return;
+    if (await isAccountDeleting(ctx, args.userId)) {
+      await ctx.db.delete(claim._id);
+      return;
+    }
+    const now = Date.now();
+    const expiresAt = await computeStageWindowExpiresAt(ctx, args.userId, args.stage);
+    if (expiresAt !== undefined && expiresAt > now) {
+      await ctx.db.patch(claim._id, {
+        status: "held",
+        skippedReason: args.reason,
+        payload: undefined,
+        expiresAt,
+        nextAttemptAt: now + holdRetryDelayMs(args.stage, args.reason),
+      });
+      return;
+    }
+    await ctx.db.patch(claim._id, {
+      status: "skipped",
+      skippedReason: "window_closed",
+      payload: undefined,
+      expiresAt: undefined,
+      nextAttemptAt: undefined,
+    });
   },
 });
 
@@ -597,7 +732,10 @@ export const sendLifecycleEmail = internalAction({
     const settleNotSent = async (reason: string, retryWithinWindow: boolean) => {
       if (reason !== "no_claim") {
         if (retryWithinWindow) {
-          await ctx.runMutation(internal.lifecycle.send.releaseLifecycleClaim, args);
+          await ctx.runMutation(internal.lifecycle.send.holdLifecycleClaim, {
+            ...args,
+            reason,
+          });
         } else {
           await ctx.runMutation(internal.lifecycle.send.markLifecycleSkipped, {
             ...args,
@@ -679,6 +817,7 @@ export const sendLifecycleEmail = internalAction({
     }
 
     const idempotencyKey = `lifecycle/${args.userId}/${args.stage}`;
+    let lastStillWantedRejection: { reason: string; retryWithinWindow: boolean } | null = null;
     let result: Awaited<ReturnType<typeof sendResendEmail>>;
     try {
       result = await sendResendEmail(ctx, {
@@ -702,7 +841,21 @@ export const sendLifecycleEmail = internalAction({
         idempotencyKey,
         stillWanted: async () => {
           const again = await resolve();
-          return again.ok && sameAddress(payload.to, again.email);
+          if (!again.ok) {
+            lastStillWantedRejection = {
+              reason: again.reason,
+              retryWithinWindow: again.retryWithinWindow,
+            };
+            return false;
+          }
+          if (!sameAddress(payload.to, again.email)) {
+            lastStillWantedRejection = {
+              reason: "address_changed",
+              retryWithinWindow: false,
+            };
+            return false;
+          }
+          return true;
         },
       });
     } catch (err) {
@@ -716,6 +869,18 @@ export const sendLifecycleEmail = internalAction({
     }
 
     if (!result.sent) {
+      if (result.reason === "withdrawn" && lastStillWantedRejection) {
+        const rejection: { reason: string; retryWithinWindow: boolean } =
+          lastStillWantedRejection;
+        if (rejection.reason === "address_changed") {
+          await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
+            ...args,
+            reason: "address_changed",
+          });
+          return { sent: false, reason: "address_changed" };
+        }
+        return settleNotSent(rejection.reason, rejection.retryWithinWindow);
+      }
       return settleNotSent(result.reason, false);
     }
 

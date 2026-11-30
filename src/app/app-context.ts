@@ -163,6 +163,11 @@ export interface AppContext {
    * checkout/billing/referral/orbital startup helpers strip query params or hash.
    */
   readonly initialMissionPromptUrlEligible?: boolean;
+  /**
+   * True when arrival URL was a /pro or checkout handoff/return flow, captured
+   * before startup helpers strip query params.
+   */
+  readonly initialCheckoutOrProFlow?: boolean;
   readonly PANEL_ORDER_KEY: string;
   readonly PANEL_SPANS_KEY: string;
 }

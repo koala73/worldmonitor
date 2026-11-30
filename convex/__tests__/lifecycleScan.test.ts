@@ -205,6 +205,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         cohort: "treatment",
         enrolledAt: T0,
         emailVerifiedAt: T0,
+        verifiedEmail: "nudge@worldmonitor-qa.io",
       });
       // Suppose S0 was delayed and sent at T0 + 4h
       await ctx.db.insert("lifecycleEmails", {
@@ -257,7 +258,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
           userId: id,
           cohort,
           enrolledAt: T0,
-          ...(verified ? { emailVerifiedAt: T0 } : {}),
+          ...(verified ? { emailVerifiedAt: T0, verifiedEmail: email } : {}),
         });
       }
       await ctx.db.insert("entitlements", {
@@ -317,6 +318,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         cohort: "treatment",
         enrolledAt: T0,
         emailVerifiedAt: T0,
+        verifiedEmail: "bf@worldmonitor-qa.io",
       });
     });
 
@@ -359,6 +361,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         cohort: "treatment",
         enrolledAt: T0,
         emailVerifiedAt: T0,
+        verifiedEmail: "day7@worldmonitor-qa.io",
       });
       await ctx.db.insert("digestTrials", {
         userId: day7User,
@@ -392,6 +395,7 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
         cohort: "treatment",
         enrolledAt: T0,
         emailVerifiedAt: T0,
+        verifiedEmail: "empty@worldmonitor-qa.io",
       });
     });
 
@@ -416,5 +420,279 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     );
     expect(s4Row?.status).toBe("skipped");
     expect(s4Row?.skippedReason).toBe("no_country_events");
+  });
+
+  test("stale claim lease retry, 6h abandonment (even when disabled), expired held cleanup, and S4 returned_after_day7", async () => {
+    const t = convexTest(schema, modules);
+    const fetchSpy = mockResendOk();
+    const retryUser = await findUserIdForCohort("treatment", "user_claim_retry");
+    const abandonUser = await findUserIdForCohort("treatment", "user_claim_abandon");
+    const expiredHoldUser = await findUserIdForCohort("treatment", "user_hold_expire");
+    const returnedUser = await findUserIdForCohort("treatment", "user_s4_returned");
+
+    await t.run(async (ctx) => {
+      for (const [id, email, lastSeenOffset] of [
+        [retryUser, "retry@worldmonitor-qa.io", 0],
+        [abandonUser, "abandon@worldmonitor-qa.io", 0],
+        [expiredHoldUser, "expired@worldmonitor-qa.io", 0],
+        [returnedUser, "returned@worldmonitor-qa.io", 8 * DAY_MS],
+      ] as const) {
+        await ctx.db.insert("users", {
+          userId: id,
+          email,
+          normalizedEmail: email,
+          firstSeenAt: T0,
+          lastSeenAt: T0 + lastSeenOffset,
+        });
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId: id,
+          cohort: "treatment",
+          enrolledAt: T0,
+          emailVerifiedAt: T0,
+          verifiedEmail: email,
+        });
+      }
+      // Abandoned claim (>6h old) with stored payload -> must be purged even when disabled
+      await ctx.db.insert("lifecycleEmails", {
+        userId: abandonUser,
+        stage: "s0",
+        status: "claimed",
+        claimedAt: T0,
+        attemptAt: T0,
+        nextAttemptAt: T0 + 30 * 60_000,
+        payload: {
+          to: "abandon@worldmonitor-qa.io",
+          subject: "Old",
+          html: "<p>Old</p>",
+          text: "Old",
+          unsubscribeUrl: null,
+        },
+      });
+      // Stale claim past 30m lease -> retried when enabled
+      await ctx.db.insert("lifecycleEmails", {
+        userId: retryUser,
+        stage: "s0",
+        status: "claimed",
+        claimedAt: T0 + 7 * HOUR_MS - 45 * 60_000,
+        attemptAt: T0 + 7 * HOUR_MS - 45 * 60_000,
+        nextAttemptAt: T0 + 7 * HOUR_MS - 15 * 60_000,
+        idempotencyKey: `lifecycle/${retryUser}/s0`,
+      });
+      // Expired held row -> deleted by scan
+      await ctx.db.insert("lifecycleEmails", {
+        userId: expiredHoldUser,
+        stage: "s0",
+        status: "held",
+        claimedAt: T0,
+        expiresAt: T0 + 6 * HOUR_MS,
+        nextAttemptAt: T0 + 6 * HOUR_MS,
+        skippedReason: "daily_cap",
+      });
+      // S4 returned user with followed country + recent intelHistory
+      await ctx.db.insert("followedCountries", {
+        userId: returnedUser,
+        country: "UA",
+        addedAt: T0,
+      });
+      await ctx.db.insert("intelHistory", {
+        domain: "conflict",
+        resource: "acled",
+        country: "UA",
+        title: "Active corridor report",
+        occurredAt: T0 + 13 * DAY_MS,
+        ingestedAt: T0 + 13 * DAY_MS,
+        runId: "r_ret",
+        dedupeKey: "dk_ret_1",
+        embedding: new Array(512).fill(0),
+      });
+    });
+
+    // Disabled scan still abandons >6h claim and clears payload
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    vi.setSystemTime(T0 + 7 * HOUR_MS);
+    const disabledRes = await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    expect(disabledRes.abandoned).toBe(1);
+    const abandonedRow = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", abandonUser).eq("stage", "s0"))
+        .first(),
+    );
+    expect(abandonedRow?.status).toBe("abandoned");
+    expect(abandonedRow?.payload).toBeUndefined();
+
+    // Enabled scan retries overdue claim and deletes expired held row
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "true");
+    const retryRes = await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    expect(retryRes.retried).toBe(1);
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    expect(stagesSent(fetchSpy)).toEqual(["s0"]);
+
+    const expiredRow = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", expiredHoldUser).eq("stage", "s0"))
+        .first(),
+    );
+    expect(expiredRow).toBeNull();
+
+    // Day 14 scan suppresses returnedUser with returned_after_day7
+    vi.setSystemTime(T0 + 14 * DAY_MS + HOUR_MS);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    const retS4 = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", returnedUser).eq("stage", "s4"))
+        .first(),
+    );
+    expect(retS4?.status).toBe("skipped");
+    expect(retS4?.skippedReason).toBe("returned_after_day7");
+  });
+
+  test("attemptStageClaim never duplicates existing held rows, same-tick dedup creates held S4, and unresolved holds rotate nextAttemptAt", async () => {
+    const t = convexTest(schema, modules);
+    const fetchSpy = mockResendOk();
+    const s0DupUser = await findUserIdForCohort("treatment", "user_s0_held_patch");
+    const sameTickUser = await findUserIdForCohort("treatment", "user_same_tick_s3_s4");
+    const rotatingUser = await findUserIdForCohort("treatment", "user_hold_rotate");
+
+    await t.run(async (ctx) => {
+      // 1. Existing held S0 row patched in-place by claimAndScheduleS0 (no duplicate row)
+      await ctx.db.insert("users", {
+        userId: s0DupUser,
+        email: "s0dup@worldmonitor-qa.io",
+        normalizedEmail: "s0dup@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: s0DupUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "s0dup@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: s0DupUser,
+        stage: "s0",
+        status: "held",
+        claimedAt: T0,
+        expiresAt: T0 + 6 * HOUR_MS,
+        nextAttemptAt: T0 + 15 * 60_000,
+        skippedReason: "email_unverified",
+      });
+
+      // 2. Unverified held row whose nextAttemptAt must rotate forward on re-deferral
+      await ctx.db.insert("users", {
+        userId: rotatingUser,
+        email: "rotate@worldmonitor-qa.io",
+        normalizedEmail: "rotate@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: rotatingUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        // unverified -> stays held
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: rotatingUser,
+        stage: "s1",
+        status: "held",
+        claimedAt: T0 + 25 * HOUR_MS,
+        expiresAt: T0 + 72 * HOUR_MS,
+        nextAttemptAt: T0 + 25 * HOUR_MS,
+        skippedReason: "email_unverified",
+      });
+
+      // 3. Same-tick S3 (held) + S4 (due on day 14): claiming S3 must hold S4 instead of losing it past the cursor
+      await ctx.db.insert("users", {
+        userId: sameTickUser,
+        email: "sametick@worldmonitor-qa.io",
+        normalizedEmail: "sametick@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: sameTickUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "sametick@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: sameTickUser,
+        startedAt: T0 + 7 * DAY_MS,
+        endsAt: T0 + 14 * DAY_MS,
+        source: "d0",
+      });
+      await ctx.db.insert("followedCountries", {
+        userId: sameTickUser,
+        country: "UA",
+        addedAt: T0,
+      });
+      await ctx.db.insert("intelHistory", {
+        domain: "conflict",
+        resource: "acled",
+        country: "UA",
+        title: "Day 14 corridor update",
+        occurredAt: T0 + 13 * DAY_MS,
+        ingestedAt: T0 + 13 * DAY_MS,
+        runId: "r_st",
+        dedupeKey: "dk_st_1",
+        embedding: new Array(512).fill(0),
+      });
+    });
+
+    // claimAndScheduleS0 patches existing held S0 row in place -> exactly 1 row
+    vi.setSystemTime(T0 + 2 * 60_000);
+    const s0Claim = await t.mutation(internal.lifecycle.scan.claimAndScheduleS0, {
+      userId: s0DupUser,
+    });
+    expect(s0Claim).toEqual({ claimed: true });
+    const s0Rows = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", s0DupUser).eq("stage", "s0"))
+        .collect(),
+    );
+    expect(s0Rows).toHaveLength(1);
+    expect(s0Rows[0]!.status).toBe("claimed");
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+
+    // Held row rotation: at T0 + 26h, rotatingUser stays held with nextAttemptAt bumped > now
+    const rotateCheckAt = T0 + 26 * HOUR_MS;
+    vi.setSystemTime(rotateCheckAt);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    const rotated = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", rotatingUser).eq("stage", "s1"))
+        .first(),
+    );
+    expect(rotated?.status).toBe("held");
+    expect(rotated?.nextAttemptAt).toBeGreaterThan(rotateCheckAt);
+
+    // Day 14 + 1h: both S3 and S4 are due for sameTickUser -> S3 claims, S4 is durably held (not lost!)
+    vi.setSystemTime(T0 + 14 * DAY_MS + HOUR_MS);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    const sameTickS4 = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", sameTickUser).eq("stage", "s4"))
+        .first(),
+    );
+    expect(sameTickS4?.status).toBe("held");
+    expect(sameTickS4?.skippedReason).toBe("daily_cap");
+
+    // 25h later -> held S4 sends even though the S4 cursor already advanced!
+    vi.setSystemTime(T0 + 15 * DAY_MS + 2 * HOUR_MS);
+    await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+    expect(stagesSent(fetchSpy)).toContain("s3");
+    expect(stagesSent(fetchSpy)).toContain("s4");
   });
 });

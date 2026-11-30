@@ -265,10 +265,14 @@ function formatExpiryDate(ms: number): string {
   return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+let activeOverlayHandle: SignupLifecycleOverlayHandle | null = null;
+
 export function mountSignupLifecycleOverlay(
   options: SignupLifecycleOverlayOptions,
 ): SignupLifecycleOverlayHandle {
   const doc = document;
+  activeOverlayHandle?.close();
+  activeOverlayHandle = null;
   doc.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
   ensureStyles(doc);
 
@@ -371,30 +375,49 @@ export function mountSignupLifecycleOverlay(
     followStatus.setAttribute('aria-live', 'polite');
 
     const followedSet = new Set<string>();
+    const inFlightCountries = new Set<string>();
     const chipMap = new Map<string, HTMLButtonElement>();
+    let followSeq = 0;
 
     const handleFollow = async (code: string, name: string): Promise<void> => {
-      if (followedSet.has(code)) return;
+      if (closed || followedSet.has(code) || inFlightCountries.has(code)) return;
+      inFlightCountries.add(code);
+      const seq = ++followSeq;
+      const chipBtn = chipMap.get(code);
+      if (chipBtn) chipBtn.disabled = true;
       followStatus.className = 'wm-lifecycle-status';
       followStatus.textContent = `Following ${name}...`;
-      const res = await followCountry(code);
+      let res: { ok: boolean; reason?: string };
+      try {
+        res = await followCountry(code);
+      } catch {
+        res = { ok: false };
+      } finally {
+        inFlightCountries.delete(code);
+      }
+      if (closed) return;
       if (res.ok) {
         followedSet.add(code);
-        const btn = chipMap.get(code);
-        if (btn) {
-          btn.classList.add('wm-lifecycle-chip--active');
-          btn.textContent = `✓ ${name}`;
-          btn.disabled = true;
+        if (chipBtn) {
+          chipBtn.classList.add('wm-lifecycle-chip--active');
+          chipBtn.textContent = `✓ ${name}`;
+          chipBtn.disabled = true;
         }
-        followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-        followStatus.textContent = `${name} added to your watchlist.`;
+        if (seq === followSeq) {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+          followStatus.textContent = `${name} added to your watchlist.`;
+        }
         void options.deps.markAction?.('country_followed');
-      } else if (res.reason === 'FREE_CAP') {
-        followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-        followStatus.textContent = 'Free accounts can follow up to 3 countries.';
       } else {
-        followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-        followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+        if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
+        if (seq !== followSeq) return;
+        if (res.reason === 'FREE_CAP') {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
+          followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+        } else {
+          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+          followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+        }
       }
     };
 
@@ -471,15 +494,27 @@ export function mountSignupLifecycleOverlay(
 
   let trialInFlight = false;
   startBtn.addEventListener('click', async () => {
-    if (trialInFlight || startBtn.disabled) return;
+    if (closed || trialInFlight || startBtn.disabled) return;
     trialInFlight = true;
     startBtn.disabled = true;
     startBtn.textContent = 'Starting trial...';
     trialStatus.className = 'wm-lifecycle-status';
     trialStatus.textContent = '';
 
-    const result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
-    trialInFlight = false;
+    let result: StartDigestTrialResult;
+    try {
+      result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
+    } catch {
+      result = {
+        ok: false,
+        code: 'UNKNOWN',
+        message: 'Could not start the digest trial right now. Please try again.',
+        terminal: false,
+      };
+    } finally {
+      trialInFlight = false;
+    }
+    if (closed) return;
 
     if (result.ok) {
       startBtn.textContent = '7-day Pro digest trial active';
@@ -509,9 +544,11 @@ export function mountSignupLifecycleOverlay(
     initialFocus: startBtn.disabled ? dismissBtn : startBtn,
   });
 
+  let handle!: SignupLifecycleOverlayHandle;
   const closeWithoutDismiss = (): void => {
     if (closed) return;
     closed = true;
+    if (activeOverlayHandle === handle) activeOverlayHandle = null;
     focusTrap.deactivate();
     overlay.remove();
     options.onClose?.();
@@ -532,7 +569,7 @@ export function mountSignupLifecycleOverlay(
   doc.body.appendChild(overlay);
   focusTrap.activate();
 
-  return {
+  handle = {
     element: overlay,
     get isConnected() {
       return overlay.isConnected;
@@ -540,4 +577,6 @@ export function mountSignupLifecycleOverlay(
     remove: closeWithoutDismiss,
     close: closeWithoutDismiss,
   };
+  activeOverlayHandle = handle;
+  return handle;
 }

@@ -1124,8 +1124,13 @@ export class EventHandlerManager implements AppModule {
       // swallow the modal's Escape. Skipping costs nothing: an undismissed
       // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
+        if (getD0PromptDecision() === 'will-open') return;
         const auth = getAuthState();
-        if (!auth.user?.id || auth.user.role === 'pro' || isEntitled()) {
+        if (
+          (!auth.isPending && !auth.user?.id) ||
+          auth.user?.role === 'pro' ||
+          isEntitled()
+        ) {
           openMissionAuto();
           return;
         }
@@ -1160,7 +1165,11 @@ export class EventHandlerManager implements AppModule {
       return;
     }
     const lifecycle = await import('@/services/signup-lifecycle');
-    if (lifecycle.isCheckoutOrProFlow(window.location) || isEntitled()) {
+    if (
+      this.ctx.initialCheckoutOrProFlow ||
+      lifecycle.isCheckoutOrProFlow(window.location) ||
+      isEntitled()
+    ) {
       reportD0PromptDecision('not-due');
       return;
     }

@@ -83,6 +83,19 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
     expect(s4.ctaUrl).toContain("/dashboard?country=UA");
     expect(s4.html).toContain("Ukraine");
     expect(s4.text).toContain("5");
+
+    const s4Escaped = buildLifecycleEmail({
+      stage: "s4",
+      countryCode: "UA",
+      countryName: 'Ukraine <script>alert("x")</script>',
+      eventCount: 1,
+      highlights: ['<img src=x onerror=alert(1)> & "quote"'],
+      unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+    });
+    expect(s4Escaped.html).not.toContain("<script>");
+    expect(s4Escaped.html).not.toContain("<img src=x");
+    expect(s4Escaped.html).toContain("&lt;script&gt;");
+    expect(s4Escaped.html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 
   test("findThreeWordOverlaps flags synthetic 3-word matches and passes distinct copy", () => {

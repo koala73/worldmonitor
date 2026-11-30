@@ -1346,6 +1346,7 @@ export default defineSchema({
     cohort: v.union(v.literal("treatment"), v.literal("holdout")),
     enrolledAt: v.number(),
     emailVerifiedAt: v.optional(v.number()),
+    verifiedEmail: v.optional(v.string()),
     d0ShownAt: v.optional(v.number()),
     d0DismissedAt: v.optional(v.number()),
     d0Action: v.optional(
@@ -1382,6 +1383,7 @@ export default defineSchema({
     claimedAt: v.number(),
     expiresAt: v.optional(v.number()),
     attemptAt: v.optional(v.number()),
+    nextAttemptAt: v.optional(v.number()),
     sentAt: v.optional(v.number()),
     skippedReason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
@@ -1397,7 +1399,8 @@ export default defineSchema({
   })
     .index("by_userId_stage", ["userId", "stage"])
     .index("by_userId_sentAt", ["userId", "sentAt"])
-    .index("by_status_claimedAt", ["status", "claimedAt"]),
+    .index("by_status_claimedAt", ["status", "claimedAt"])
+    .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.

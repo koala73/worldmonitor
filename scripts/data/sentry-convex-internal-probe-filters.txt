@@ -249,9 +249,9 @@
 *Could not find public function for 'lifecycle/scan:scanLifecycleEmails'*
 *Could not find public function for 'lifecycle/send:abandonLifecycleClaim'*
 *Could not find public function for 'lifecycle/send:getLifecycleSendContext'*
+*Could not find public function for 'lifecycle/send:holdLifecycleClaim'*
 *Could not find public function for 'lifecycle/send:markLifecycleSent'*
 *Could not find public function for 'lifecycle/send:markLifecycleSkipped'*
-*Could not find public function for 'lifecycle/send:releaseLifecycleClaim'*
 *Could not find public function for 'lifecycle/send:sendLifecycleEmail'*
 *Could not find public function for 'lifecycle/send:sendLifecycleTestPreview'*
 *Could not find public function for 'lifecycle/send:storeLifecyclePayload'*

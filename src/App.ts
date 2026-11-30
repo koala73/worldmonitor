@@ -292,7 +292,11 @@ import {
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
 import { createAccountSettingsIntent } from '@/services/settings-account-intent';
-import { createDigestTrialIntent, startDigestTrialForUser } from '@/services/signup-lifecycle';
+import {
+  createDigestTrialIntent,
+  isCheckoutOrProFlow,
+  startDigestTrialForUser,
+} from '@/services/signup-lifecycle';
 import { bindPromptToAccount, reportD0PromptDecision } from '@/services/onboarding-prompt';
 import { isClerkAuthEnabled } from '@/services/clerk';
 import {
@@ -1829,6 +1833,7 @@ export class App {
         pathname: window.location.pathname,
         hash: window.location.hash,
       }),
+      initialCheckoutOrProFlow: isCheckoutOrProFlow(window.location),
       PANEL_ORDER_KEY,
       PANEL_SPANS_KEY,
     };

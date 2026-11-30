@@ -7,6 +7,7 @@ import {
   getLifecycleLaunchCutoffMs,
   isDigestTrialEligible,
 } from "../digestTrials";
+import { normalizeVerifiedEmail } from "./verification";
 
 export const LIFECYCLE_EMAILS_ENABLED_ENV = "LIFECYCLE_EMAILS_ENABLED";
 export const LIFECYCLE_HARD_FLOOR_MS = DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS;
@@ -55,9 +56,16 @@ function resolveNextD0Action(
 
 export async function enrollNewAccountIfEligible(
   ctx: MutationCtx,
-  args: { userId: string; emailVerified: boolean; now: number; scheduleS0?: boolean },
+  args: {
+    userId: string;
+    email?: string;
+    emailVerified: boolean;
+    now: number;
+    scheduleS0?: boolean;
+  },
 ): Promise<{ cohort: LifecycleCohort; enrolledAt: number; inserted: boolean } | null> {
   if (!isLifecycleSendingEnabled(args.now)) return null;
+  if (await isAccountDeleting(ctx, args.userId)) return null;
 
   const existing = await ctx.db
     .query("lifecycleEnrollments")
@@ -72,11 +80,12 @@ export async function enrollNewAccountIfEligible(
   }
 
   const cohort = await assignLifecycleCohort(args.userId);
+  const verifiedEmail = args.emailVerified ? normalizeVerifiedEmail(args.email) : undefined;
   await ctx.db.insert("lifecycleEnrollments", {
     userId: args.userId,
     cohort,
     enrolledAt: args.now,
-    ...(args.emailVerified ? { emailVerifiedAt: args.now } : {}),
+    ...(verifiedEmail ? { emailVerifiedAt: args.now, verifiedEmail } : {}),
   });
 
   if (cohort === "treatment" && args.scheduleS0 !== false) {
@@ -205,11 +214,16 @@ export const markD0Shown = mutation({
     }
 
     const now = Date.now();
+    const verifiedEmail =
+      identity.emailVerified === true ? normalizeVerifiedEmail(identity.email) : undefined;
+    const verificationPatch =
+      verifiedEmail &&
+      (enrollment.emailVerifiedAt === undefined || enrollment.verifiedEmail !== verifiedEmail)
+        ? { emailVerifiedAt: now, verifiedEmail }
+        : {};
     await ctx.db.patch(enrollment._id, {
       d0ShownAt: now,
-      ...(enrollment.emailVerifiedAt === undefined && identity.emailVerified === true
-        ? { emailVerifiedAt: now }
-        : {}),
+      ...verificationPatch,
     });
     console.log(
       JSON.stringify({
@@ -252,14 +266,19 @@ export const markD0Action = mutation({
 
     const now = Date.now();
     const nextAction = resolveNextD0Action(enrollment.d0Action, args.action);
+    const verifiedEmail =
+      identity.emailVerified === true ? normalizeVerifiedEmail(identity.email) : undefined;
+    const verificationPatch =
+      verifiedEmail &&
+      (enrollment.emailVerifiedAt === undefined || enrollment.verifiedEmail !== verifiedEmail)
+        ? { emailVerifiedAt: now, verifiedEmail }
+        : {};
 
     await ctx.db.patch(enrollment._id, {
       d0ShownAt: enrollment.d0ShownAt ?? now,
       d0Action: nextAction,
       ...(args.action === "dismissed" ? { d0DismissedAt: now } : {}),
-      ...(enrollment.emailVerifiedAt === undefined && identity.emailVerified === true
-        ? { emailVerifiedAt: now }
-        : {}),
+      ...verificationPatch,
     });
     console.log(
       JSON.stringify({

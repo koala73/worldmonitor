@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
+import { isAccountDeleting } from "../accountDeletion/guard";
 import { SEND_SPACING_MS } from "../payments/subscriptionEmails";
 import type { LifecycleStage } from "./copy";
 import {
@@ -12,6 +13,7 @@ import {
 } from "./enrollment";
 import {
   evaluateLifecycleEligibility,
+  holdRetryDelayMs,
   LIFECYCLE_CLAIM_LEASE_MS,
   LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS,
   LIFECYCLE_S0_MAX_AGE_MS,
@@ -27,6 +29,7 @@ import {
 } from "./send";
 
 const SCAN_BATCH = 200;
+const S4_SCAN_BATCH = 50;
 
 const STAGE_CURSORS: Record<LifecycleStage, string> = {
   s0: "lifecycle_scan_s0_cursor",
@@ -80,53 +83,72 @@ async function attemptStageClaim(
     holdExpiresAt?: number;
     existingHeldId?: Id<"lifecycleEmails">;
     preloaded?: LifecyclePreloadedDocs;
+    s4CountryActivityCache?: Map<string, boolean>;
   },
 ): Promise<ClaimAttemptResult> {
+  const existingRow = args.existingHeldId
+    ? await ctx.db.get(args.existingHeldId)
+    : await ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) =>
+          q.eq("userId", args.userId).eq("stage", args.stage),
+        )
+        .first();
+  const heldId = existingRow?.status === "held" ? existingRow._id : undefined;
+
   const verdict = await evaluateLifecycleEligibility(ctx, {
     userId: args.userId,
     stage: args.stage,
     now: args.now,
     mode: "scan",
-    preloaded: args.preloaded,
+    preloaded: { ...args.preloaded, ledgerRow: existingRow },
+    s4CountryActivityCache: args.s4CountryActivityCache,
   });
 
   if (!verdict.ok) {
     if (verdict.retryWithinWindow) {
-      if (
+      const nextAttemptAt = args.now + holdRetryDelayMs(args.stage, verdict.reason);
+      if (heldId) {
+        const currentExpires = existingRow?.expiresAt;
+        const expiresAt =
+          args.holdExpiresAt !== undefined &&
+          (currentExpires === undefined || args.holdExpiresAt > currentExpires)
+            ? args.holdExpiresAt
+            : currentExpires;
+        await ctx.db.patch(heldId, {
+          skippedReason: verdict.reason,
+          nextAttemptAt,
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
+        });
+      } else if (
+        !existingRow &&
         args.holdExpiresAt !== undefined &&
-        args.holdExpiresAt > args.now &&
-        !args.existingHeldId
+        args.holdExpiresAt > args.now
       ) {
-        const existing = await ctx.db
-          .query("lifecycleEmails")
-          .withIndex("by_userId_stage", (q) =>
-            q.eq("userId", args.userId).eq("stage", args.stage),
-          )
-          .first();
-        if (!existing) {
-          await ctx.db.insert("lifecycleEmails", {
-            userId: args.userId,
-            stage: args.stage,
-            status: "held",
-            claimedAt: args.now,
-            expiresAt: args.holdExpiresAt,
-            skippedReason: verdict.reason,
-          });
-        }
+        await ctx.db.insert("lifecycleEmails", {
+          userId: args.userId,
+          stage: args.stage,
+          status: "held",
+          claimedAt: args.now,
+          expiresAt: args.holdExpiresAt,
+          nextAttemptAt,
+          skippedReason: verdict.reason,
+        });
       }
       return { outcome: "deferred", reason: verdict.reason };
     }
-    if (args.existingHeldId) {
+    if (heldId) {
       if (SKIP_WITHOUT_LEDGER_ROW.has(verdict.reason)) {
-        await ctx.db.delete(args.existingHeldId);
+        await ctx.db.delete(heldId);
       } else {
-        await ctx.db.patch(args.existingHeldId, {
+        await ctx.db.patch(heldId, {
           status: "skipped",
           skippedReason: verdict.reason,
           expiresAt: undefined,
+          nextAttemptAt: undefined,
         });
       }
-    } else if (!SKIP_WITHOUT_LEDGER_ROW.has(verdict.reason)) {
+    } else if (!existingRow && !SKIP_WITHOUT_LEDGER_ROW.has(verdict.reason)) {
       await ctx.db.insert("lifecycleEmails", {
         userId: args.userId,
         stage: args.stage,
@@ -146,11 +168,13 @@ async function attemptStageClaim(
     return { outcome: "skipped", reason: verdict.reason };
   }
 
-  if (args.existingHeldId) {
-    await ctx.db.patch(args.existingHeldId, {
+  const nextClaimAttemptAt = args.now + LIFECYCLE_CLAIM_LEASE_MS;
+  if (heldId) {
+    await ctx.db.patch(heldId, {
       status: "claimed",
       claimedAt: args.now,
       attemptAt: args.now,
+      nextAttemptAt: nextClaimAttemptAt,
       expiresAt: undefined,
       skippedReason: undefined,
       idempotencyKey: `lifecycle/${args.userId}/${args.stage}`,
@@ -162,6 +186,7 @@ async function attemptStageClaim(
       status: "claimed",
       claimedAt: args.now,
       attemptAt: args.now,
+      nextAttemptAt: nextClaimAttemptAt,
       idempotencyKey: `lifecycle/${args.userId}/${args.stage}`,
     });
   }
@@ -214,23 +239,58 @@ export const scanLifecycleEmails = internalMutation({
     let retried = 0;
     let abandoned = 0;
 
-    const openClaims = await ctx.db
+    const expiredClaims = await ctx.db
       .query("lifecycleEmails")
-      .withIndex("by_status_claimedAt", (q) => q.eq("status", "claimed"))
+      .withIndex("by_status_claimedAt", (q) =>
+        q.eq("status", "claimed").lt("claimedAt", now - LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS),
+      )
       .take(SCAN_BATCH);
-    for (const claim of openClaims) {
+    for (const claim of expiredClaims) {
+      await ctx.db.patch(claim._id, {
+        status: "abandoned",
+        skippedReason: "retry_window_expired",
+        payload: undefined,
+        expiresAt: undefined,
+        nextAttemptAt: undefined,
+      });
+      abandoned += 1;
+    }
+
+    if (!enabled) {
+      const result = { enabled, abandoned, retried, claimed, skipped };
+      console.log(JSON.stringify({ event: "lifecycle_email_scan", ...result }));
+      return result;
+    }
+
+    const dueClaims = await ctx.db
+      .query("lifecycleEmails")
+      .withIndex("by_status_nextAttemptAt", (q) =>
+        q.eq("status", "claimed").lte("nextAttemptAt", now),
+      )
+      .take(SCAN_BATCH);
+    for (const claim of dueClaims) {
       if (now - claim.claimedAt > LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS) {
         await ctx.db.patch(claim._id, {
           status: "abandoned",
           skippedReason: "retry_window_expired",
           payload: undefined,
+          expiresAt: undefined,
+          nextAttemptAt: undefined,
         });
         abandoned += 1;
         continue;
       }
-      if (!enabled) continue;
-      if (now - (claim.attemptAt ?? claim.claimedAt) < LIFECYCLE_CLAIM_LEASE_MS) continue;
-      await ctx.db.patch(claim._id, { attemptAt: now });
+      const lastAttempt = claim.attemptAt ?? claim.claimedAt;
+      if (now - lastAttempt < LIFECYCLE_CLAIM_LEASE_MS) {
+        await ctx.db.patch(claim._id, {
+          nextAttemptAt: lastAttempt + LIFECYCLE_CLAIM_LEASE_MS,
+        });
+        continue;
+      }
+      await ctx.db.patch(claim._id, {
+        attemptAt: now,
+        nextAttemptAt: now + LIFECYCLE_CLAIM_LEASE_MS,
+      });
       await ctx.scheduler.runAfter(
         queued * SEND_SPACING_MS,
         internal.lifecycle.send.sendLifecycleEmail,
@@ -240,14 +300,9 @@ export const scanLifecycleEmails = internalMutation({
       retried += 1;
     }
 
-    if (!enabled) {
-      const result = { enabled, abandoned, retried, claimed, skipped };
-      console.log(JSON.stringify({ event: "lifecycle_email_scan", ...result }));
-      return result;
-    }
-
     const cutoff = getEffectiveLifecycleCutoffMs();
     const claimedUsersThisTick = new Set<string>();
+    const s4CountryActivityCache = new Map<string, boolean>();
 
     const runCandidate = async (
       userId: string,
@@ -258,7 +313,42 @@ export const scanLifecycleEmails = internalMutation({
         preloaded?: LifecyclePreloadedDocs;
       } = {},
     ) => {
-      if (claimedUsersThisTick.has(userId)) return;
+      if (claimedUsersThisTick.has(userId)) {
+        const nextAttemptAt = now + holdRetryDelayMs(stage, "daily_cap");
+        if (opts.existingHeldId) {
+          await ctx.db.patch(opts.existingHeldId, {
+            skippedReason: "daily_cap",
+            nextAttemptAt,
+          });
+        } else if (opts.holdExpiresAt !== undefined && opts.holdExpiresAt > now) {
+          const [deleting, existing, enrollment] = await Promise.all([
+            isAccountDeleting(ctx, userId),
+            ctx.db
+              .query("lifecycleEmails")
+              .withIndex("by_userId_stage", (q) => q.eq("userId", userId).eq("stage", stage))
+              .first(),
+            opts.preloaded?.enrollment !== undefined
+              ? Promise.resolve(opts.preloaded.enrollment)
+              : ctx.db
+                  .query("lifecycleEnrollments")
+                  .withIndex("by_userId", (q) => q.eq("userId", userId))
+                  .first(),
+          ]);
+          if (!deleting && !existing && enrollment?.cohort === "treatment") {
+            await ctx.db.insert("lifecycleEmails", {
+              userId,
+              stage,
+              status: "held",
+              claimedAt: now,
+              expiresAt: opts.holdExpiresAt,
+              nextAttemptAt,
+              skippedReason: "daily_cap",
+            });
+          }
+        }
+        skipped.daily_cap = (skipped.daily_cap ?? 0) + 1;
+        return;
+      }
       const res = await attemptStageClaim(ctx, {
         userId,
         stage,
@@ -267,6 +357,7 @@ export const scanLifecycleEmails = internalMutation({
         holdExpiresAt: opts.holdExpiresAt,
         existingHeldId: opts.existingHeldId,
         preloaded: opts.preloaded,
+        s4CountryActivityCache,
       });
       if (res.outcome === "claimed") {
         claimedUsersThisTick.add(userId);
@@ -279,7 +370,9 @@ export const scanLifecycleEmails = internalMutation({
 
     const heldRows = await ctx.db
       .query("lifecycleEmails")
-      .withIndex("by_status_claimedAt", (q) => q.eq("status", "held"))
+      .withIndex("by_status_nextAttemptAt", (q) =>
+        q.eq("status", "held").lte("nextAttemptAt", now),
+      )
       .take(SCAN_BATCH);
     for (const held of heldRows) {
       if (now >= (held.expiresAt ?? 0)) {
@@ -347,7 +440,7 @@ export const scanLifecycleEmails = internalMutation({
             .withIndex("by_firstSeenAt", (q) =>
               q.gte("firstSeenAt", s4Since).lte("firstSeenAt", s4Until),
             )
-            .take(SCAN_BATCH)
+            .take(S4_SCAN_BATCH)
         : Promise.resolve([]),
     ]);
 
@@ -397,9 +490,10 @@ export const scanLifecycleEmails = internalMutation({
       rows: ReadonlyArray<{ ts: number }>,
       until: number,
       since: number,
+      batchSize = SCAN_BATCH,
     ): number | null => {
       if (until < since) return null;
-      return rows.length === SCAN_BATCH ? rows[rows.length - 1]!.ts : until;
+      return rows.length === batchSize ? rows[rows.length - 1]!.ts : until;
     };
 
     const cursorUpdates: Array<[LifecycleStage, number | null]> = [
@@ -407,7 +501,10 @@ export const scanLifecycleEmails = internalMutation({
       ["s1", nextCursor(s1Users.map((u) => ({ ts: u.firstSeenAt })), s1Until, s1Since)],
       ["s2", nextCursor(s2Trials.map((t) => ({ ts: t.startedAt })), s2Until, s2Since)],
       ["s3", nextCursor(s3Trials.map((t) => ({ ts: t.endsAt })), s3Until, s3Since)],
-      ["s4", nextCursor(s4Users.map((u) => ({ ts: u.firstSeenAt })), s4Until, s4Since)],
+      [
+        "s4",
+        nextCursor(s4Users.map((u) => ({ ts: u.firstSeenAt })), s4Until, s4Since, S4_SCAN_BATCH),
+      ],
     ];
     for (const [stage, value] of cursorUpdates) {
       if (value !== null) await writeCursor(ctx, STAGE_CURSORS[stage], value);

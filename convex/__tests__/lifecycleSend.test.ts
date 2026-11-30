@@ -72,6 +72,7 @@ async function seedClaimedLifecycleUser(
       cohort: "treatment",
       enrolledAt: firstSeenAt,
       emailVerifiedAt: firstSeenAt,
+      verifiedEmail: email.toLowerCase(),
     });
     if (opts.trialStartedAt !== undefined && opts.trialEndsAt !== undefined) {
       await ctx.db.insert("digestTrials", {
@@ -242,6 +243,149 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     });
     expect(paidRes).toEqual({ sent: false, reason: "entitled" });
     expect(fetchSpy).not.toHaveBeenCalled();
+
+    const paidLedger = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", paidUser).eq("stage", "s2"))
+        .first(),
+    );
+    expect(paidLedger?.status).toBe("skipped");
+    expect(paidLedger?.skippedReason).toBe("entitled");
+    expect(paidLedger?.payload).toBeUndefined();
+  });
+
+  test("5xx throw keeps claimed payload for retry, address change abandons, mid-flight daily_cap holds, and deletion fences storeLifecyclePayload", async () => {
+    // 1. 5xx error leaves claim + stored payload intact; second call reuses exact payload and Idempotency-Key
+    const tRetry = convexTest(schema, modules);
+    const retryUser = await findTreatmentUserId("user_5xx_retry");
+    await seedClaimedLifecycleUser(tRetry, { userId: retryUser, stage: "s0" });
+
+    let callCount = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      callCount += 1;
+      if (callCount === 1) return new Response("upstream error", { status: 502 });
+      return new Response(JSON.stringify({ id: "re_after_502" }), { status: 200 });
+    });
+
+    await expect(
+      tRetry.action(internal.lifecycle.send.sendLifecycleEmail, { userId: retryUser, stage: "s0" }),
+    ).rejects.toThrow(/Resend 502/);
+
+    const midLedger = await tRetry.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", retryUser).eq("stage", "s0"))
+        .first(),
+    );
+    expect(midLedger?.status).toBe("claimed");
+    expect(midLedger?.payload?.to).toBe("reader@worldmonitor-inbox.io");
+
+    vi.setSystemTime(POST_LAUNCH_NOW + 60_000);
+    const secondRes = await tRetry.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: retryUser,
+      stage: "s0",
+    });
+    expect(secondRes).toEqual({ sent: true });
+    const reqs = parseResendRequests(fetchSpy);
+    expect(reqs).toHaveLength(2);
+    expect(reqs[0]!.idempotencyKey).toBe(reqs[1]!.idempotencyKey);
+    expect(reqs[0]!.rawBody).toBe(reqs[1]!.rawBody);
+    vi.restoreAllMocks();
+
+    // 2. Email changing to another verified address before retry abandons stored payload
+    const tAddr = convexTest(schema, modules);
+    const addrUser = await findTreatmentUserId("user_addr_changed");
+    await seedClaimedLifecycleUser(tAddr, { userId: addrUser, stage: "s0" });
+    await tAddr.run(async (ctx) => {
+      const claim = await ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", addrUser).eq("stage", "s0"))
+        .first();
+      await ctx.db.patch(claim!._id, {
+        payload: {
+          to: "old-verified@worldmonitor-inbox.io",
+          subject: "Old",
+          html: "<p>Old</p>",
+          text: "Old",
+          unsubscribeUrl: null,
+        },
+      });
+    });
+    const addrRes = await tAddr.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: addrUser,
+      stage: "s0",
+    });
+    expect(addrRes).toEqual({ sent: false, reason: "address_changed" });
+    const addrRow = await tAddr.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", addrUser).eq("stage", "s0"))
+        .first(),
+    );
+    expect(addrRow?.status).toBe("abandoned");
+    expect(addrRow?.payload).toBeUndefined();
+
+    // 3. Mid-flight daily_cap deferral converts claim into a durable held row instead of deleting
+    const tHold = convexTest(schema, modules);
+    const holdUser = await findTreatmentUserId("user_midflight_hold");
+    await seedClaimedLifecycleUser(tHold, {
+      userId: holdUser,
+      stage: "s1",
+      firstSeenAt: POST_LAUNCH_NOW - 25 * 3_600_000,
+    });
+    await tHold.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEmails", {
+        userId: holdUser,
+        stage: "s0",
+        status: "sent",
+        claimedAt: POST_LAUNCH_NOW - 2 * 3_600_000,
+        sentAt: POST_LAUNCH_NOW - 2 * 3_600_000,
+      });
+    });
+    const holdRes = await tHold.action(internal.lifecycle.send.sendLifecycleEmail, {
+      userId: holdUser,
+      stage: "s1",
+    });
+    expect(holdRes).toEqual({ sent: false, reason: "daily_cap" });
+    const holdRow = await tHold.run((ctx) =>
+      ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", holdUser).eq("stage", "s1"))
+        .first(),
+    );
+    expect(holdRow?.status).toBe("held");
+    expect(holdRow?.skippedReason).toBe("daily_cap");
+    expect(holdRow?.expiresAt).toBeGreaterThan(POST_LAUNCH_NOW);
+    expect(holdRow?.nextAttemptAt).toBeGreaterThan(POST_LAUNCH_NOW);
+
+    // 4. storeLifecyclePayload refuses to write payload while account is deleting
+    const tDel = convexTest(schema, modules);
+    const delUser = await findTreatmentUserId("user_payload_fence");
+    await seedClaimedLifecycleUser(tDel, { userId: delUser, stage: "s0" });
+    await tDel.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: delUser,
+        userIdHash: "f".repeat(64),
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: POST_LAUNCH_NOW,
+        updatedAt: POST_LAUNCH_NOW,
+      });
+    });
+    const stored = await tDel.mutation(internal.lifecycle.send.storeLifecyclePayload, {
+      userId: delUser,
+      stage: "s0",
+      payload: {
+        to: "reader@worldmonitor-inbox.io",
+        subject: "Sub",
+        html: "<p>Body</p>",
+        text: "Body",
+        unsubscribeUrl: null,
+      },
+    });
+    expect(stored).toBeNull();
   });
 
   test("sendLifecycleTestPreview renders and sends S0-S4 to an explicit test inbox even when LIFECYCLE_EMAILS_ENABLED is off", async () => {

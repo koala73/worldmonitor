@@ -197,6 +197,8 @@ export function isCheckoutOrProFlow(
   if (path === '/pro' || path.startsWith('/pro/')) return true;
   const params = new URLSearchParams(loc.search || '');
   return (
+    params.has('wm_checkout') ||
+    params.has('payment_id') ||
     params.has('checkoutProduct') ||
     params.has('checkout') ||
     params.has('session_id') ||
