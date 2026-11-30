@@ -1,3 +1,4 @@
+import { publisherFamilyForItem } from '../../shared/publisher-families.js';
 import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
 import type { ClusteredEvent, NewsItem } from '@/types';
 import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
@@ -97,12 +98,12 @@ function feedLanguage(outlet: string): string | undefined {
 }
 
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
-  const byOutlet = new Map<string, NewsItem>();
+  const byFamily = new Map<string, NewsItem>();
   for (const item of items) {
-    const outlet = outletNameOf(item);
-    if (!byOutlet.has(outlet)) byOutlet.set(outlet, item);
+    const family = publisherFamilyForItem(item) || outletNameOf(item);
+    if (!byFamily.has(family)) byFamily.set(family, item);
   }
-  return byOutlet;
+  return new Map([...byFamily.values()].map((item) => [outletNameOf(item), item]));
 }
 
 function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsItem>): DivergentHeadline[] {

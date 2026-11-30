@@ -93,4 +93,13 @@ describe('media perspective story view', () => {
     ]);
     assert.deepEqual(buildStoryPerspectives([digest])[0]!.divergent, [], 'the French headline is not compared with English ones');
   });
+
+  it('counts several editions of one newsroom as one outlet', () => {
+    const bbcOnly = cluster('bbc', [
+      item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
+      item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+      item('BBC Asia', 'Bangladesh coast ports shut by flooding'),
+    ]);
+    assert.deepEqual(buildStoryPerspectives([bbcOnly]), [], 'BBC World and BBC Asia are one outlet, so only two outlets covered it');
+  });
 });
