@@ -185,8 +185,11 @@ export function stepSignupAlert(
     // hour (a manual run, a retried cron) re-reads the same window.
     const windowEnd = signupWindowBounds(now).current.end;
     if (state.lastClearWindowEnd === windowEnd) return { next, notify: null };
+    // Consecutive means the stored clear window is exactly one hour earlier. A
+    // missed run leaves an hour unseen, so the streak starts over.
+    const consecutive = state.lastClearWindowEnd !== undefined && windowEnd - state.lastClearWindowEnd === HOUR_MS;
     next.lastClearWindowEnd = windowEnd;
-    next.clearTicks = state.clearTicks + 1;
+    next.clearTicks = consecutive ? state.clearTicks + 1 : 1;
     if (next.clearTicks < SIGNUP_COLLAPSE.CLEAR_TICKS) return { next, notify: null };
     const announce = state.alertedThisEpisode;
     const ended: SignupAlertState = {

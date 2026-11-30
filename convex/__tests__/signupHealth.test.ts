@@ -351,6 +351,23 @@ describe("signup alert state machine", () => {
     expect(last?.notify).toBe("recovery");
   });
 
+  test("a missed hourly run restarts the clear streak", () => {
+    let state = stepSignupAlert({ ...INITIAL_SIGNUP_ALERT_STATE }, collapsed, T0).next;
+    // Clear at +1h and +2h, no run at +3h, clear at +4h: only two consecutive
+    // hours were seen, so the episode stays open.
+    for (const h of [1, 2, 4]) {
+      const step = stepSignupAlert(state, clear, T0 + h * HOUR);
+      expect(step.notify).toBeNull();
+      state = step.next;
+    }
+    expect(state.active).toBe(true);
+    expect(state.clearTicks).toBe(1);
+    // Two more consecutive clear hours complete a new streak.
+    state = stepSignupAlert(state, clear, T0 + 5 * HOUR).next;
+    const last = stepSignupAlert(state, clear, T0 + 6 * HOUR);
+    expect(last.notify).toBe("recovery");
+  });
+
   test("a clear streak broken by a tick between the thresholds does not end an episode", () => {
     let state = stepSignupAlert({ ...INITIAL_SIGNUP_ALERT_STATE }, collapsed, T0).next;
     let at = T0;
