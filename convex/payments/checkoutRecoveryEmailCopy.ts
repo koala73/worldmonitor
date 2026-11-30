@@ -45,7 +45,8 @@ const SUPPORT_EMAIL = "support@worldmonitor.app";
 const UNSUBSCRIBE_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Unsubscribe%20from%20product%20emails`;
 
 export function formatUsd(cents: number): string {
-  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // No Intl: the output must not depend on the runtime's locale data.
+  return `$${(cents / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
 
 function formatUtcMinute(ms: number): string {
@@ -150,7 +151,7 @@ export function buildCheckoutRecoveryEmail(input: CheckoutRecoveryEmailInput): {
   const promoLine = input.offered.promo
     ? `The first-${input.offered.period === "annual" ? "year" : "month"} price applies to checkouts finished before ${formatUtcMinute(input.offered.promo.endsAtMs)}.`
     : null;
-  const taxLine = "Tax is added at checkout where it applies.";
+  const taxLine = "Your country may add tax at checkout.";
   const reason = "You got this email because you started a checkout on worldmonitor.app.";
   const unsubscribeLabel = input.unsubscribeUrl
     ? "Unsubscribe from World Monitor product emails"

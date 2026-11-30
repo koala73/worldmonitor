@@ -7,7 +7,7 @@
  *
  *   D1  45 minutes after the last checkout session, if still unpaid: the plan
  *       they chose, its price, and a button that reopens checkout for it.
- *   D2  24 hours after the episode began, if still unpaid: one follow-up that
+ *   D2  24 hours after D1 was sent, if still unpaid: one follow-up that
  *       leads with the annual plan. Then the episode is over.
  *
  * Episode: a user's checkout sessions within 24 hours of each other. It is
@@ -64,6 +64,9 @@ export const CHECKOUT_RECOVERY_D1_DELAY_MS = 45 * MINUTE_MS;
 // A checkout older than this gets no D1. It bounds what the first tick after
 // the switch is turned on can send, and what a long outage can queue.
 export const CHECKOUT_RECOVERY_D1_MAX_AGE_MS = 6 * HOUR_MS;
+// Both measured from the moment D1 was sent, not from the first session: D1
+// follows the last session of the episode, which can be a day after the first,
+// and the two emails must stay a day apart.
 export const CHECKOUT_RECOVERY_D2_DELAY_MS = 24 * HOUR_MS;
 export const CHECKOUT_RECOVERY_D2_MAX_AGE_MS = 48 * HOUR_MS;
 /** Sessions this close together are one episode. */
@@ -128,8 +131,9 @@ type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason }
 /**
  * scan: the cron deciding what to claim. send: the action, holding a claim.
  * preview: the dry-run report, which ignores the quiet period so it can judge
- * checkouts from days ago. The age windows (D1 within 6 hours, D2 between 24
- * and 48) are the scan's own index ranges, not checks in here.
+ * checkouts from days ago. The age windows (D1 within 6 hours of the last
+ * session, D2 between 24 and 48 hours after D1 was sent) are the scan's own
+ * index ranges, not checks in here.
  */
 type RecoveryMode = "scan" | "send" | "preview";
 
@@ -298,9 +302,15 @@ async function evaluateRecovery(
           latest.occurredAt < previous + CHECKOUT_RECOVERY_EPISODE_SPAN_MS ? "already_handled" : "episode_cap",
         );
       }
+      // The first session of this run of tries, never one that belongs to
+      // the previous episode's 14 days.
+      const earliest = Math.max(
+        latest.occurredAt - CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
+        previous === undefined ? 0 : previous + CHECKOUT_RECOVERY_EPISODE_CAP_MS,
+      );
       episodeAt = latest.occurredAt;
       for (const session of sessions) {
-        if (session.occurredAt < latest.occurredAt - CHECKOUT_RECOVERY_EPISODE_SPAN_MS) break;
+        if (session.occurredAt < earliest) break;
         episodeAt = session.occurredAt;
       }
     }
@@ -430,15 +440,16 @@ export const runCheckoutRecoveryScan = internalMutation({
       await settle(d1, await evaluateRecovery(ctx, { userId, step: "d1", now, mode: "scan" }));
     }
 
-    // D2 follows only a D1 that was actually sent, on that D1's episode. A D1
-    // claim that never sent is counted as `no_d1`.
+    // D2 follows only a D1 that was actually sent, a day after it went out and
+    // on that D1's episode. A claim that never sent has no `sentAt`, so the
+    // range cannot return it.
     const sentD1 = await ctx.db
       .query("checkoutRecoveryEmails")
-      .withIndex("by_step_episode", (q) =>
+      .withIndex("by_step_sentAt", (q) =>
         q
           .eq("step", "d1")
-          .gte("episodeAt", now - CHECKOUT_RECOVERY_D2_MAX_AGE_MS)
-          .lte("episodeAt", now - CHECKOUT_RECOVERY_D2_DELAY_MS),
+          .gte("sentAt", now - CHECKOUT_RECOVERY_D2_MAX_AGE_MS)
+          .lte("sentAt", now - CHECKOUT_RECOVERY_D2_DELAY_MS),
       )
       .collect();
     for (const row of sentD1) {

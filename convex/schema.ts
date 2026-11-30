@@ -1576,7 +1576,8 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
   })
     .index("by_user_episode", ["userId", "episodeAt"])
-    .index("by_step_episode", ["step", "episodeAt"]),
+    // D2 is due a day after D1 was sent; a claim that never sent has no sentAt.
+    .index("by_step_sentAt", ["step", "sentAt"]),
 
   productPlans: defineTable({
     dodoProductId: v.string(),

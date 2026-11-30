@@ -151,12 +151,12 @@ async function seedAbandonedCheckout(t: T) {
   await seedSession(t, { occurredAt: Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS });
 }
 
-/** Runs D1, then moves the clock to just after the D2 mark. */
+/** Runs D1, then moves the clock to just after the D2 mark (24 hours after D1 went out). */
 async function sendD1ThenReachD2(t: T) {
   await seedAbandonedCheckout(t);
   const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
   await runScan(t);
-  vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_DELAY_MS + 10 * MINUTE_MS);
+  vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_DELAY_MS + 10 * MINUTE_MS);
   return episodeAt;
 }
 
@@ -551,12 +551,13 @@ describe("D2: the follow-up", () => {
     expect(resendSends(fetchMock)).toHaveLength(1);
   });
 
-  test("is not sent late: an episode older than 48 hours gets no D2", async () => {
+  test("is not sent late: more than 48 hours after D1 there is no D2", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
-    const episodeAt = await sendD1ThenReachD2(t);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
 
-    vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_MAX_AGE_MS + MINUTE_MS);
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_MAX_AGE_MS + MINUTE_MS);
     const result = await runScan(t);
     expect(resendSends(fetchMock)).toHaveLength(1);
     expect(result.d2).toMatchObject({ wouldSend: 0, scheduled: 0 });
@@ -581,7 +582,54 @@ describe("D2: the follow-up", () => {
 
     const result = await runScan(t);
     expect(resendSends(fetchMock)).toHaveLength(0);
-    expect(result.d2.skipped).toEqual({ no_d1: 1 });
+    expect(result.d2).toEqual({ wouldSend: 0, scheduled: 0, skipped: {} });
+
+    // Even handed straight to the decision, a claimed D1 is not a sent one.
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: USER_ID,
+        step: "d2",
+        episodeAt,
+        productId: PRO_ANNUAL,
+        status: "claimed",
+        claimedAt: Date.now(),
+      });
+    });
+    expect(
+      await t.query(internal.payments.checkoutRecoveryEmails.getCheckoutRecoveryContext, {
+        userId: USER_ID,
+        step: "d2",
+        episodeAt,
+      }),
+    ).toEqual({ ok: false, reason: "no_d1" });
+  });
+
+  test("stays a day behind a D1 that went out late in the episode", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    // First try while sending is off, so it gets no D1.
+    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    const firstAt = Date.now() - 50 * MINUTE_MS;
+    await seedSession(t, { occurredAt: firstAt });
+    await runScan(t);
+    // Second try 20 hours later, with sending on: D1 goes out now.
+    process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+    vi.setSystemTime(firstAt + 20 * HOUR_MS + 50 * MINUTE_MS);
+    await seedSession(t, { occurredAt: firstAt + 20 * HOUR_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    const d1SentAt = Date.now();
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", episodeAt: firstAt, status: "sent" }]);
+
+    // 24 hours after the first session is only about 3 hours after D1.
+    vi.setSystemTime(firstAt + CHECKOUT_RECOVERY_D2_DELAY_MS + 30 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+
+    vi.setSystemTime(d1SentAt + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(2);
   });
 
   test("is skipped when the user paid after D1", async () => {
@@ -686,7 +734,7 @@ describe("D2: the follow-up", () => {
     const episodeAt = Date.now() - 50 * MINUTE_MS;
     await seedSession(t, { occurredAt: episodeAt, productId: PRO_ANNUAL });
     await runScan(t);
-    vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
     await runScan(t);
 
     const sends = resendSends(fetchMock);
@@ -712,7 +760,10 @@ describe("episode cap", () => {
     expect(resendSends(fetchMock)).toHaveLength(2);
     expect(capped.d1.skipped).toEqual({ episode_cap: 1 });
 
+    // A try just inside the 14 days, then one just after: the new episode
+    // starts at the later one.
     vi.setSystemTime(episodeAt + CHECKOUT_RECOVERY_EPISODE_CAP_MS + HOUR_MS);
+    await seedSession(t, { occurredAt: episodeAt + CHECKOUT_RECOVERY_EPISODE_CAP_MS - HOUR_MS });
     const secondEpisodeAt = Date.now() - 50 * MINUTE_MS;
     await seedSession(t, { occurredAt: secondEpisodeAt });
     await runScan(t);
