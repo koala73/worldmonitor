@@ -216,6 +216,20 @@ class MiniElement extends EventTarget {
     this.owner.activeElement = this;
   }
 
+  contains(target: unknown): boolean {
+    if (target === this) return true;
+    return this.children.some((child) => child.contains(target));
+  }
+
+  get isConnected(): boolean {
+    let node: MiniElement | null = this;
+    while (node) {
+      if (node === this.owner.body) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   getBoundingClientRect(): { left: number; bottom: number } {
     return { left: 24, bottom: 48 };
   }
@@ -296,7 +310,7 @@ function defineBrowserGlobals(): MiniDocument {
   const document = new MiniDocument();
   const windowTarget = new EventTarget() as EventTarget & {
     document: MiniDocument;
-    location: { origin: string; pathname: string; search: string; href: string; hostname: string };
+    location: { origin: string; pathname: string; search: string; hash: string; href: string; hostname: string };
     innerWidth: number;
     innerHeight: number;
     setTimeout: typeof setTimeout;
@@ -308,6 +322,7 @@ function defineBrowserGlobals(): MiniDocument {
     origin: 'https://worldmonitor.test',
     pathname: '/',
     search: '',
+    hash: '',
     href: 'https://worldmonitor.test/',
     hostname: 'worldmonitor.test',
   };
@@ -348,7 +363,19 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
   // The URL-sync predicate is pure and lives beside its type, so the stub
   // re-exports the real one rather than carrying a copy that could drift.
   const urlStateModule = JSON.stringify(fileURLToPath(new URL('../src/utils/urlState.ts', import.meta.url)));
+  const missionPickerPopoverModule = JSON.stringify(
+    fileURLToPath(new URL('../src/components/mission-picker-popover.ts', import.meta.url)),
+  );
   const stubs = new Map<string, string>([
+    ['@/components/mission-picker-popover', `
+      import { createMissionPickerPopover as realCreateMissionPickerPopover } from ${missionPickerPopoverModule};
+      export function createMissionPickerPopover(options) {
+        const handle = realCreateMissionPickerPopover(options);
+        globalThis.__missionPopoverCalls = globalThis.__missionPopoverCalls || [];
+        globalThis.__missionPopoverCalls.push({ options, handle });
+        return handle;
+      }
+    `],
     ['@/utils', `
       export { urlHasAsyncFlyTo, withMapCentreOf, withUrlFragment, withoutVariantScopedUrlState } from ${urlStateModule};
       export function buildMapUrl(baseUrl, state) {
@@ -613,6 +640,7 @@ function resetMissionGlobals(): void {
   delete (globalThis as { __missionIsProUser?: unknown }).__missionIsProUser;
   delete (globalThis as { __missionIsProTierResolved?: unknown }).__missionIsProTierResolved;
   delete (globalThis as { __missionHasPremium?: unknown }).__missionHasPremium;
+  delete (globalThis as { __missionPopoverCalls?: unknown }).__missionPopoverCalls;
 }
 
 function setMissionAccess(options: { premium?: boolean; tierResolved?: boolean } = {}): void {
@@ -723,6 +751,7 @@ describe('first-visit mission prompt eligibility and intent grouping (#11542)', 
       '?',
       '?utm_source=email&utm_medium=broadcast&utm_campaign=launch',
       '?UTM_SOURCE=chatgpt.com&ref=home',
+      '?wm_referral=partner_code&utm_source=email',
       '?lang=es',
       '?fbclid=IwAR0abc&gclid=Cj0KCQ',
       '?utm_source=twitter&lang=fr&ref=bio&msclkid=123',
@@ -731,7 +760,7 @@ describe('first-visit mission prompt eligibility and intent grouping (#11542)', 
     }
   });
 
-  it('skips auto-prompt when any explicit deep-link query param is present', () => {
+  it('skips auto-prompt when any explicit deep-link query param, pathname, or share hash is present', () => {
     for (const search of [
       '?c=UA',
       '?country=UA',
@@ -741,6 +770,8 @@ describe('first-visit mission prompt eligibility and intent grouping (#11542)', 
       '?lat=35.6&lon=51.3',
       '?embed=1',
       '?wm_checkout=success',
+      '?billing=portal&utm_source=email',
+      '?checkoutProduct=pro',
       '?view=mena&zoom=4',
       '?layers=conflicts',
       '?utm_source=newsletter&c=US',
@@ -748,6 +779,16 @@ describe('first-visit mission prompt eligibility and intent grouping (#11542)', 
     ]) {
       assert.equal(isMissionPromptUrlEligible(search), false, `expected ineligible: ${search}`);
     }
+    assert.equal(
+      isMissionPromptUrlEligible('?utm_source=newsletter', { pathname: '/stocks/AAPL' }),
+      false,
+      'stock research pathname must suppress auto-open',
+    );
+    assert.equal(
+      isMissionPromptUrlEligible('', { hash: '#orbital=35.6,51.3;25544-12345' }),
+      false,
+      'orbital share hash must suppress auto-open',
+    );
   });
 
   it('leads with plain-language first-visit intents and hides focus-locked presets when unentitled', () => {
@@ -1266,6 +1307,7 @@ function createMissionHarness(options: {
   freeTierFallback?: boolean;
   /** The account may set a focus (Pro Business, API Business, Enterprise). */
   focusAllowed?: boolean;
+  initialMissionPromptUrlEligible?: boolean;
   onApplyPanels?: (settings: Record<string, PanelConfig>) => void;
 } = {}): MissionHarness {
   const storage = options.storage ?? new MemoryStorage();
@@ -1348,8 +1390,9 @@ function createMissionHarness(options: {
     activeChokepoint: null,
     pendingCountryBrief: null,
     initialUrlState: null,
+    initialMissionPromptUrlEligible: options.initialMissionPromptUrlEligible,
     PANEL_ORDER_KEY: 'panel-order',
-    PANEL_SPANS_KEY: 'panel-spans',
+    PANEL_SPANS_KEY: 'worldmonitor-panel-spans',
   };
 
   const manager = new EventHandlerManager(ctx, {
@@ -1424,7 +1467,7 @@ describe('mission preset shell integration', () => {
     for (const run of deepLinkTasks) run();
     assert.deepEqual(deepLinkOpened, [], 'deep-link query param must suppress auto-open');
 
-    // 3. Existing customized layout (panel-spans) skips auto-open
+    // 3. Existing customized layout (panel-spans) skips auto-open (schedules About-you handoff instead)
     const customHarness = createMissionHarness();
     localStorage.setItem('worldmonitor-panel-spans', JSON.stringify({ 'live-news': 2 }));
     const customOpened: unknown[] = [];
@@ -1434,6 +1477,135 @@ describe('mission preset shell integration', () => {
     const customTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
     for (const run of customTasks) run();
     assert.deepEqual(customOpened, [], 'existing custom layout must suppress auto-open');
+
+    // 4. Pre-stripped arrival URL snapshot suppresses auto-open even after window.location.search is cleared
+    const preStrippedHarness = createMissionHarness({ initialMissionPromptUrlEligible: false });
+    (window.location as { search: string }).search = '';
+    const preStrippedOpened: unknown[] = [];
+    preStrippedHarness.manager.openMissionPresetPopover = (...args: unknown[]) => preStrippedOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    preStrippedHarness.manager.setupMissionPresets();
+    const preStrippedTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    for (const run of preStrippedTasks) run();
+    assert.deepEqual(preStrippedOpened, [], 'pre-stripped ineligible arrival URL must suppress auto-open');
+  });
+
+  it('skips delayed auto-open when Country Brief or MapPopup opens before idle fires (#11542)', () => {
+    const briefHarness = createMissionHarness();
+    const briefOpened: unknown[] = [];
+    briefHarness.manager.openMissionPresetPopover = (...args: unknown[]) => briefOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    briefHarness.manager.setupMissionPresets();
+    const briefPanel = document.createElement('aside');
+    briefPanel.id = 'country-deep-dive-panel';
+    briefPanel.className = 'country-deep-dive active';
+    document.body.appendChild(briefPanel);
+    const briefTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    assert.equal(briefTasks.length, 1);
+    briefTasks[0]!();
+    assert.deepEqual(briefOpened, [], 'active Country Brief must suppress delayed auto-open');
+
+    const popupHarness = createMissionHarness({ mobile: true });
+    const popupOpened: unknown[] = [];
+    popupHarness.manager.openMissionPresetPopover = (...args: unknown[]) => popupOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    popupHarness.manager.setupMissionPresets();
+    const popup = document.createElement('div');
+    popup.className = 'map-popup map-popup-sheet';
+    document.body.appendChild(popup);
+    const popupTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    assert.equal(popupTasks.length, 1);
+    popupTasks[0]!();
+    assert.deepEqual(popupOpened, [], 'open MapPopup must suppress delayed auto-open');
+  });
+
+  it('gates focus-locked presets and wires dismissal telemetry/persistence in openMissionPresetPopover (#11542)', async () => {
+    type RecordedPopoverCall = {
+      options: {
+        groups: { primary: Array<{ preset: { id: string } }>; secondary: Array<{ preset: { id: string } }> };
+        onDismiss: (reason: 'close' | 'escape' | 'outside' | 'keep-default') => void;
+      };
+      handle: { element: MiniElement; destroy: () => void };
+    };
+    const readCalls = () =>
+      ((globalThis as { __missionPopoverCalls?: RecordedPopoverCall[] }).__missionPopoverCalls ?? []);
+    const readAnalytics = () =>
+      ((globalThis as { __missionAnalytics?: Array<{ name: string; args: unknown[] }> }).__missionAnalytics ?? []);
+    const hasProtectiveTravel = (call: RecordedPopoverCall) =>
+      [...call.options.groups.primary, ...call.options.groups.secondary].some(
+        (item) => item.preset.id === 'protective-travel',
+      );
+
+    // 1. Pro user without Focus: excluded on auto, included on manual
+    setMissionAccess({ premium: true, tierResolved: true });
+    const proNoFocus = createMissionHarness({ focusAllowed: false });
+    proNoFocus.manager.setupMissionPresets();
+    proNoFocus.manager.openMissionPresetPopover(null, false, 'auto');
+    assert.equal(
+      hasProtectiveTravel(readCalls().at(-1)!),
+      false,
+      'auto prompt must hide protective-travel for Pro users without Focus',
+    );
+
+    proNoFocus.manager.openMissionPresetPopover(null, false, 'manual');
+    assert.equal(
+      hasProtectiveTravel(readCalls().at(-1)!),
+      true,
+      'manual picker must still allow Pro users to discover protective-travel',
+    );
+    proNoFocus.manager.closeMissionPresetPopover();
+
+    // 2. Entitled Focus user: included even on auto
+    const proFocus = createMissionHarness({ focusAllowed: true });
+    proFocus.manager.setupMissionPresets();
+    proFocus.manager.openMissionPresetPopover(null, false, 'auto');
+    assert.equal(
+      hasProtectiveTravel(readCalls().at(-1)!),
+      true,
+      'Focus-entitled accounts must see protective-travel',
+    );
+    proFocus.manager.closeMissionPresetPopover();
+
+    // 3. Outside click logs telemetry without setting permanent dismissal
+    resetMissionGlobals();
+    setMissionAccess({ premium: false, tierResolved: true });
+    const dismissHarness = createMissionHarness({ focusAllowed: false });
+    dismissHarness.manager.setupMissionPresets();
+    dismissHarness.manager.openMissionPresetPopover(null, false, 'auto');
+    await wait(10); // let the setTimeout(..., 0) outside-click listener register
+    const outsideEl = document.createElement('div');
+    document.body.appendChild(outsideEl);
+    const outsideClick = new Event('click');
+    Object.defineProperty(outsideClick, 'target', { value: outsideEl });
+    document.dispatchEvent(outsideClick);
+    assert.equal(isMissionPresetPromptDismissed(), false, 'outside click must not permanently dismiss');
+    assert.deepEqual(
+      readAnalytics().filter((entry) => entry.name === 'trackMissionPickerDismissed'),
+      [{ name: 'trackMissionPickerDismissed', args: ['auto', 'desktop', 'outside'] }],
+    );
+    dismissHarness.manager.closeMissionPresetPopover();
+
+    // 4. Escape on the real popover element, close, and keep-default each persist dismissal
+    for (const reason of ['escape', 'close', 'keep-default'] as const) {
+      resetMissionGlobals();
+      const harness = createMissionHarness({ focusAllowed: false });
+      harness.manager.setupMissionPresets();
+      harness.manager.openMissionPresetPopover(null, true, 'auto');
+      const latest = readCalls().at(-1)!;
+      if (reason === 'escape') {
+        const escapeEvent = new Event('keydown');
+        Object.defineProperty(escapeEvent, 'key', { value: 'Escape' });
+        latest.handle.element.dispatchEvent(escapeEvent);
+      } else {
+        latest.options.onDismiss(reason);
+      }
+      assert.equal(isMissionPresetPromptDismissed(), true, `${reason} must persist permanent dismissal`);
+      assert.deepEqual(
+        readAnalytics().filter((entry) => entry.name === 'trackMissionPickerDismissed'),
+        [{ name: 'trackMissionPickerDismissed', args: ['auto', 'mobile', reason] }],
+      );
+      harness.manager.closeMissionPresetPopover();
+    }
   });
 
   it('opens the WebMCP mission picker from the visible trigger', () => {

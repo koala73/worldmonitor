@@ -1020,8 +1020,14 @@ export class EventHandlerManager implements AppModule {
   private setupMissionPresets(): void {
     this.renderMissionPresetControl();
 
+    const urlEligible =
+      this.ctx.initialMissionPromptUrlEligible ??
+      isMissionPromptUrlEligible(window.location.search, {
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+      });
     const shouldPrompt =
-      isMissionPromptUrlEligible(window.location.search) &&
+      urlEligible &&
       !loadStoredMissionPreset() &&
       !isMissionPresetPromptDismissed() &&
       !this.hasStoredCustomLayout();
@@ -1044,11 +1050,17 @@ export class EventHandlerManager implements AppModule {
         ) {
           return;
         }
+        const countryBriefOpen =
+          document.getElementById('country-deep-dive-panel')?.classList.contains('active') ?? false;
+        const mapPopupOpen = document.querySelector('.map-popup') !== null;
         if (
           isModalOpen(document) ||
           isOrbitalLookupOpen() ||
           isAboutYouCardPresent(document) ||
-          isPasskeyOfferPresent(document)
+          isPasskeyOfferPresent(document) ||
+          countryBriefOpen ||
+          mapPopupOpen ||
+          overlayHistory.top() !== null
         ) {
           return;
         }
@@ -1244,18 +1256,18 @@ export class EventHandlerManager implements AppModule {
       this.positionDesktopMissionPopover(popover, anchor);
     }
 
-    this.boundMissionOutsideHandler = (e: MouseEvent) => {
+    const outsideHandler = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
       if (popover.contains(target) || anchor?.contains(target)) return;
       dismissPicker('outside');
     };
+    this.boundMissionOutsideHandler = outsideHandler;
     window.setTimeout(() => {
-      if (this.missionPresetPopover === popover) {
-        popover.focus({ preventScroll: true });
-      }
-      if (this.boundMissionOutsideHandler) {
-        document.addEventListener('click', this.boundMissionOutsideHandler);
+      if (this.ctx.isDestroyed || this.missionPresetPopover !== popover) return;
+      popover.focus({ preventScroll: true });
+      if (this.boundMissionOutsideHandler === outsideHandler) {
+        document.addEventListener('click', outsideHandler);
       }
     }, 0);
   }

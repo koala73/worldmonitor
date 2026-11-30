@@ -10,6 +10,8 @@ import { SITE_VARIANT } from '@/config/variant';
 import { CURATED_COUNTRIES } from '@/config/countries';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
+import { isStockResearchPath } from '@/features/stock-research/stock-research-route';
+import { ORBITAL_SHARE_KEY } from '@/utils/urlState';
 import {
   MISSION_PRESET_STORAGE_KEY,
   type MissionPresetId,
@@ -83,6 +85,7 @@ export interface MissionCountryJumpOption {
 
 const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
   'ref',
+  'wm_referral',
   'lang',
   'fbclid',
   'gclid',
@@ -549,14 +552,24 @@ export function getMissionPresetsForVariant(variant: string = SITE_VARIANT): rea
 }
 
 /**
- * Returns true when `search` carries no deep-link parameters.
- * Campaign, referral, ad-click, and locale params (`utm_*`, `ref`, `lang`,
- * `fbclid`, `gclid`, etc.) are ignored so arriving from email or search links
- * still shows the first-visit prompt, while explicit deep links (`c`,
- * `country`, `chokepoint`, `settings`, `q`, `lat`/`lon`, `embed`,
- * `wm_checkout`, `view`, `zoom`, `layers`, etc.) suppress auto-opening.
+ * Returns true when the arrival URL carries no deep-link parameters, pathname,
+ * or share fragment. Campaign, referral, ad-click, and locale params (`utm_*`,
+ * `ref`, `wm_referral`, `lang`, `fbclid`, `gclid`, etc.) are ignored so
+ * arriving from email or search links still shows the first-visit prompt, while
+ * explicit deep links (`c`, `country`, `chokepoint`, `settings`, `q`,
+ * `lat`/`lon`, `embed`, `wm_checkout`, `billing`, `checkoutProduct`, `view`,
+ * `zoom`, `layers`, `/stocks/...`, `#orbital=...`, etc.) suppress auto-opening.
  */
-export function isMissionPromptUrlEligible(search: string): boolean {
+export function isMissionPromptUrlEligible(
+  search: string,
+  options?: { pathname?: string; hash?: string },
+): boolean {
+  if (options?.pathname && isStockResearchPath(options.pathname)) {
+    return false;
+  }
+  if (options?.hash && options.hash.includes(`${ORBITAL_SHARE_KEY}=`)) {
+    return false;
+  }
   const trimmed = search.trim();
   if (!trimmed || trimmed === '?') return true;
   const params = new URLSearchParams(trimmed);

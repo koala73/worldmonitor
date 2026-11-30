@@ -40,9 +40,10 @@ function section(src: string, startMarker: string, length = 1200): string {
 
 describe('auto-open gate (#11542)', () => {
   it('prompts on eligible URLs across desktop and mobile without overwriting stored preset, dismissal, or custom layout', () => {
-    const gate = section(eventHandlers, 'const shouldPrompt =', 350);
+    const gate = section(eventHandlers, 'const urlEligible =', 550);
     for (const condition of [
-      'isMissionPromptUrlEligible(window.location.search)',
+      'this.ctx.initialMissionPromptUrlEligible',
+      'isMissionPromptUrlEligible(window.location.search',
       '!loadStoredMissionPreset()',
       '!isMissionPresetPromptDismissed()',
       '!this.hasStoredCustomLayout()',
