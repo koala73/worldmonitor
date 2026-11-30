@@ -338,7 +338,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "mcp-apps": {"datePublished":"2026-07-08","dateModified":"2026-11-29"},
   "mcp-error-catalog": {"datePublished":"2026-05-25","dateModified":"2026-11-27"},
   "mcp-jmespath": {"datePublished":"2026-05-23","dateModified":"2026-11-13"},
-  "mcp-overview": {"datePublished":"2026-07-05","dateModified":"2026-11-29"},
+  "mcp-overview": {"datePublished":"2026-07-05","dateModified":"2026-11-30"},
   "mcp-quickstart": {"datePublished":"2026-05-23","dateModified":"2026-11-27"},
   "mcp-tools-reference": {"datePublished":"2026-05-11","dateModified":"2026-11-13"},
   "mcp-tools/ai-intelligence": {"datePublished":"2026-11-10","dateModified":"2026-11-12"},

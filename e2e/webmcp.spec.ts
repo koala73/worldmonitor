@@ -47,7 +47,8 @@ const HOMEPAGE_TOOL_NAMES = [
   'get_country_scorecard',
   'get_worldmonitor_mcp_endpoint',
   'list_country_scorecards',
-  'open_dashboard',
+  'start_dashboard',
+  'update_theme_preference',
 ];
 const PRODUCTION_DASHBOARDS = [
   { origin: 'https://www.worldmonitor.app', variant: 'full' },
