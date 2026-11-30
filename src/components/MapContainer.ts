@@ -465,6 +465,11 @@ export class MapContainer {
     return Boolean(this.globeMap || this.deckGLMap || this.svgMap);
   }
 
+  /** True while the last renderer initialization ended without any loaded renderer. */
+  public hasRendererFailed(): boolean {
+    return this.rendererInitError !== null && !this.hasActiveRenderer();
+  }
+
   private isChokepointRendererReady(): boolean {
     return this.rendererReady && this.hasActiveRenderer();
   }

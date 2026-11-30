@@ -518,6 +518,7 @@ describe('map viewport runtime lifecycle', () => {
         await assert.rejects(map.whenRendererReady(), /SVG chunk unavailable/);
         assert.equal((internals.container as { textContent: string }).textContent, 'common.unavailable');
         assert.equal((internals.rendererReadyWaiters as Set<unknown>).size, 0);
+        assert.equal(map.hasRendererFailed(), true);
         assert.deepEqual(unhandled, []);
       } finally {
         process.off('unhandledRejection', onUnhandled);

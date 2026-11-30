@@ -114,7 +114,7 @@ export async function applyVisibleMapDimension(
       alreadyActive: true,
       adjustedLayers: [],
       fellBack: false,
-      rendererFailed: false,
+      rendererFailed: ctx.map?.hasRendererFailed?.() ?? false,
       persisted: true,
     };
   }

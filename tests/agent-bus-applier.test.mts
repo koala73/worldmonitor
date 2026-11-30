@@ -642,4 +642,27 @@ describe('agent bus applier', () => {
       console.warn = warn;
     }
   });
+
+  it('denies an already-active 2d request as map_unavailable while no renderer loaded', async () => {
+    const ctx = makeCtx();
+    ctx.map.isGlobeMode = () => false;
+    ctx.map.isDeckGLActive = () => false;
+    (ctx.map as { hasRendererFailed?: () => boolean }).hasRendererFailed = () => true;
+
+    const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '2d' });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'map_unavailable');
+  });
+
+  it('keeps an already-active healthy 2d renderer applied', async () => {
+    const ctx = makeCtx();
+    ctx.map.isGlobeMode = () => false;
+    ctx.map.isDeckGLActive = () => false;
+    (ctx.map as { hasRendererFailed?: () => boolean }).hasRendererFailed = () => false;
+
+    const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '2d' });
+
+    assert.equal(result.ok, true);
+  });
 });
