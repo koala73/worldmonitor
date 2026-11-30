@@ -66,7 +66,7 @@ export const Agents = () => (
               >
                 <span className="min-w-0">
                   <span className="block font-medium text-wm-text">{label ?? t(`welcome.agents.resources.${key}`)}</span>
-                  <span className="block truncate font-mono text-xs text-wm-muted">{display}</span>
+                  <span className="block font-mono text-xs text-wm-muted wrap-anywhere">{display}</span>
                 </span>
                 <CardLinkArrow className="shrink-0 text-wm-green" />
               </a>
@@ -83,7 +83,7 @@ export const Agents = () => (
               className={`flex items-center gap-2 px-4 py-2.5 text-wm-muted hover:text-wm-text hover:bg-wm-bg/60 transition-colors ${i > 0 ? 'border-t border-wm-border' : ''}`}
             >
               <span className="text-wm-green" aria-hidden="true">$</span>
-              <span className="truncate">{cmd}</span>
+              <span className="min-w-0 leading-snug wrap-anywhere">{cmd}</span>
             </a>
           ))}
         </div>
