@@ -260,7 +260,7 @@
           "Panele pulpitu głównego",
           "Globalna tablica wiadomości",
           "Alerty trzęsień ziemi i pogodowe",
-          "Widok mapy podstawowej",
+          "Wszystkie warstwy mapy oprócz Resilience",
           "3 karty pulpitu",
           "Otwarte źródła: self-hostuj bezpłatnie ze swoimi kluczami AI"
         ],
@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Dla twórców i agentów AI",
       "title": "Jak budować World Monitor z mojego własnego stosu?",
-      "sub": "Wszystko na mapie to także API. Podłącz je do Claude'a przez MCP z {{mcpTools}} narzędziami na żywo, wywołaj endpointy REST z dowolnego miejsca lub zainstaluj natywny klient dla Python, Ruby, Go lub JavaScript — twój kod prowadzi badania na danych na żywo zamiast wspomnień z danych treningowych. Dostęp MCP jest dołączony do Pro, od ${{proMonthlyPrice}}/mies.",
+      "sub": "Wszystko na mapie to także API. Podłącz je do Claude'a przez MCP z {{mcpTools}} narzędziami na żywo, wywołaj endpointy REST z dowolnego miejsca lub zainstaluj natywny klient dla Python, Ruby, Go lub JavaScript — twój kod prowadzi badania na danych na żywo zamiast wspomnień z danych treningowych. Darmowe konto otrzymuje do 5 wywołań MCP z pamięci podręcznej dziennie. Pro podnosi limit i odblokowuje narzędzia z danymi na żywo, od ${{proMonthlyPrice}}/mies.",
       "b1": "{{mcpTools}} narzędzi MCP — wyniki ryzyka, wąskie gardła, konflikty, rynki, briefingi",
       "b2": "Udokumentowany REST API — jedna specyfikacja OpenAPI 3.1, jeden klucz",
       "b3": "Oficjalne SDK na npm, PyPI, RubyGems i Go — bez zależności, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Bez zasadzki",
       "title": "Jakie są częste pytania dotyczące World Monitor?",
       "q1": "Czy World Monitor naprawdę jest bezpłatny?",
-      "a1": "Tak. Mapa na żywo kosztuje 0 USD bez rejestracji i bez licznika próbnego: {{mapLayers}} typów warstw mapy, wszystkie oprócz Resilience, plus wyselekcjonowane kanały, briefingi krajowe, alerty o przełomowych zdarzeniach i powierzchnie monitorowania. Pro opłaca się za kanały: dodaje WM Analyst, silnik scenariuszy, Route Explorer, zaplanowane streszczenia, dostęp MCP dla klientów AI i warstwę mapy Resilience. Brak reklam i brak konta oznacza, że nie ma danych użytkownika do sprzedaży.",
+      "a1": "Tak. Mapa na żywo kosztuje 0 USD bez rejestracji i bez licznika próbnego: {{mapLayers}} typów warstw mapy, wszystkie oprócz Resilience, plus wyselekcjonowane kanały, briefingi krajowe, alerty o przełomowych zdarzeniach i powierzchnie monitorowania. Pro opłaca się za kanały: dodaje WM Analyst, silnik scenariuszy, Route Explorer, zaplanowane streszczenia, dostęp MCP z wyższymi limitami dla klientów AI (darmowe konto otrzymuje do 5 wywołań z pamięci podręcznej dziennie) i warstwę mapy Resilience. Brak reklam i brak konta oznacza, że nie ma danych użytkownika do sprzedaży.",
       "q2": "Co to jest globalny pulpit nawigacyjny wywiadowczy?",
       "a2": "Pojedynczy widok na żywo, który łączy sygnały, które większość narzędzi przechowuje oddzielnie: zdarzenia konfliktów, śledzenie statków i samolotów, gardła handlowe, satelity, podmorskie kable, rurociągi, rynki i zagrożenia cybernetyczne — na jednej mapie świata w czasie rzeczywistym, ze scoringiem AI i raporty na szczycie. World Monitor jest darmowym.",
       "q3": "Skąd pochodzą dane?",

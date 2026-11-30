@@ -169,9 +169,9 @@ const PRO_CRITICAL_CSS = [
 // classless paragraphs need the spacing. Unscoped, they restyled every
 // paragraph on the page, the pricing strip and card notes included.
 const PRO_HERO_CRITICAL_CSS = [
-  'main>section:first-child{position:relative;overflow:hidden;padding:7rem 1rem 4rem}main>section:first-child>div:first-child{position:absolute;inset:0;background:radial-gradient(circle at 50% 0%,rgba(74,222,128,.10) 0%,transparent 55%);pointer-events:none}main>section:first-child>div:nth-child(2){position:relative;z-index:10;max-width:64rem;margin-inline:auto;text-align:center}main>:where(section:first-child) h1{font-family:var(--font-display);font-weight:700;font-size:2.25rem;line-height:1.08;letter-spacing:-.025em}main>:where(section:first-child,#pro-overview) p{margin:1.5rem auto 0;max-width:42rem;color:#9ca3af;font-size:1rem;line-height:1.5}',
-  '@media (min-width:640px){main>section:first-child{padding-top:8rem;padding-inline:1.5rem}main>:where(section:first-child) h1{font-size:3rem;line-height:1.05}}',
-  '@media (min-width:768px){main>:where(section:first-child) h1{font-size:4.5rem}main>:where(section:first-child,#pro-overview) p{font-size:1.125rem;line-height:1.75rem}}',
+  'main>section[data-wm-hero=pro]{position:relative;overflow:hidden;padding:7rem 1rem 4rem}main>section[data-wm-hero=pro]>div:first-child{position:absolute;inset:0;background:radial-gradient(circle at 50% 0%,rgba(74,222,128,.10) 0%,transparent 55%);pointer-events:none}main>section[data-wm-hero=pro]>div:nth-child(2){position:relative;z-index:10;max-width:64rem;margin-inline:auto;text-align:center}main>:where(section[data-wm-hero=pro]) h1{font-family:var(--font-display);font-weight:700;font-size:2.25rem;line-height:1.08;letter-spacing:-.025em}main>:where(section[data-wm-hero=pro],#pro-overview) p{margin:1.5rem auto 0;max-width:42rem;color:#9ca3af;font-size:1rem;line-height:1.5}',
+  '@media (min-width:640px){main>section[data-wm-hero=pro]{padding-top:8rem;padding-inline:1.5rem}main>:where(section[data-wm-hero=pro]) h1{font-size:3rem;line-height:1.05}}',
+  '@media (min-width:768px){main>:where(section[data-wm-hero=pro]) h1{font-size:4.5rem}main>:where(section[data-wm-hero=pro],#pro-overview) p{font-size:1.125rem;line-height:1.75rem}}',
 ].join('');
 
 // / (welcome/Hero.tsx): no wash layer and no blanket `main p` rule; every hero

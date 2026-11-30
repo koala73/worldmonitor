@@ -260,7 +260,7 @@
           "Temel gösterge paneli",
           "Küresel haber akışı",
           "Deprem ve hava durumu uyarıları",
-          "Basit harita görünümü",
+          "Resilience dışındaki tüm harita katmanları",
           "3 pano sekmesi",
           "Açık kaynak: kendi AI anahtarlarınızla ücretsiz olarak barındırın"
         ],
@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "İnşaatçılar & AI ajanları için",
       "title": "World Monitor'ı kendi yığınımdan nasıl geliştirim?",
-      "sub": "Haritadaki her şey aynı zamanda bir API'dir. MCP üzerinden Claude'a {{mcpTools}} canlı araçla bağlayın, herhangi bir yerden REST uç noktalarını çağırın veya Python, Ruby, Go ya da JavaScript için yerel bir istemci yükleyin — kodunuz eğitim verisi anıları yerine canlı verilerle araştırma yapar. MCP erişimi Pro ile gelir, ${{proMonthlyPrice}}/ay'dan.",
+      "sub": "Haritadaki her şey aynı zamanda bir API'dir. MCP üzerinden Claude'a {{mcpTools}} canlı araçla bağlayın, herhangi bir yerden REST uç noktalarını çağırın veya Python, Ruby, Go ya da JavaScript için yerel bir istemci yükleyin — kodunuz eğitim verisi anıları yerine canlı verilerle araştırma yapar. Ücretsiz bir hesap günde en fazla 5 önbellekli MCP çağrısı alır. Pro bu sınırı yükseltir ve canlı veri araçlarının kilidini açar, ${{proMonthlyPrice}}/ay'dan.",
       "b1": "{{mcpTools}} MCP aracı — risk puanları, dar geçitler, çatışmalar, pazar, kısa raporlar",
       "b2": "Belgelenmiş REST API — bir OpenAPI 3.1 spec'i, bir anahtarla",
       "b3": "npm, PyPI, RubyGems ve Go'da resmi SDK'lar — sıfır bağımlılık, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Ek koşul yok",
       "title": "World Monitor hakkında yaygın sorular nelerdir?",
       "q1": "World Monitor gerçekten ücretsiz mi?",
-      "a1": "Evet. Canlı harita hiçbir kayıt ve deneme süresi olmaksızın 0 $ tutarındadır: {{mapLayers}} harita katmanı türü, Resilience hariç hepsi, ve küratörlü feed'ler, ülke briefler, breaking uyarıları ve izleme yüzeyleri. Pro, feed'leri destekler: WM Analyst, senaryo motorunu, Route Explorer'ı, planlı özet bilgileri, AI istemcileri için MCP erişimini ve Resilience harita katmanını ekler. Reklam yok ve hesap olmadığı için satmak için kullanıcı verisi yok.",
+      "a1": "Evet. Canlı harita hiçbir kayıt ve deneme süresi olmaksızın 0 $ tutarındadır: {{mapLayers}} harita katmanı türü, Resilience hariç hepsi, ve küratörlü feed'ler, ülke briefler, breaking uyarıları ve izleme yüzeyleri. Pro, feed'leri destekler: WM Analyst, senaryo motorunu, Route Explorer'ı, planlı özet bilgileri, AI istemcileri için daha yüksek limitli MCP erişimini (ücretsiz bir hesap günde en fazla 5 önbellekli çağrı alır) ve Resilience harita katmanını ekler. Reklam yok ve hesap olmadığı için satmak için kullanıcı verisi yok.",
       "q2": "Global istihbarat panosu nedir?",
       "a2": "Çoğu aracın ayrı tuttuğu sinyalleri birleştiren tek bir canlı görünüm: çatışma olayları, gemi ve uçak takibi, nakliye darboğazları, uyduları, denizaltı kabloları, boru hatları, pazarlar ve siber tehditleri — tek bir gerçek zamanlı dünya haritasında, AI puanlandırması ve özetleriyle. World Monitor ücretsiz olanıdır.",
       "q3": "Veriler nereden geliyor?",
