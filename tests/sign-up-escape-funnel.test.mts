@@ -212,8 +212,27 @@ describe('sign-up escape funnel', () => {
     while (timers.length) timers.shift()!(); // the tracker never loads in time
     assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true);
     state.ready = true;
-    f.signedIn(T0 + 1_000); // Clerk reports the account again later
+    clock += SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS + 1; // the marker is past its max age by now
+    f.signedIn(T0 + 1_000); // Clerk reports the account again later: the first verdict holds
     assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
+  });
+
+  it('an old retry still waiting on the tracker leaves a newer click its own verdict', () => {
+    const { f, state, timers, events } = deferredFunnel();
+    f.clicked();
+    f.signedIn(T0 + 1_000); // account A: retry pending, tracker absent
+    f.signedIn(null);
+    clock += 60_000;
+    f.clicked(); // new marker
+    const newClick = clock;
+    f.signedIn(newClick + 1_000); // account B qualifies; tracker still absent
+    timers.shift()!(); // A's retry runs while the tracker is still absent
+    clock = newClick + SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS + 1;
+    f.signedIn(newClick + 1_000); // a late report for B must not drop B's verdict
+    state.ready = true;
+    while (timers.length) timers.shift()!();
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-clicked', 'sign-up-escape-completed']);
     assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
   });
 

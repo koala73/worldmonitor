@@ -85,8 +85,10 @@ export function createSignUpEscapeFunnel(opts: {
   const canDeliver = opts.canDeliver ?? (() => true);
   const schedule = opts.schedule ?? ((cb: () => void) => { setTimeout(cb, DELIVERY_RETRY_MS); });
   const seenAttempts = new Set<string>();
-  // The marker a delivery retry holds a verdict for; other reports leave it be.
-  let pendingRaw: string | null = null;
+  // The marker whose verdict is waiting for delivery, and that verdict. While a
+  // retry is scheduled other reports leave it be; once retries run out, the
+  // next report restarts delivery with the same verdict.
+  let pending: { raw: string; credit: SignUpEscapeSurface; retrying: boolean } | null = null;
 
   const withStore = <T>(fn: (s: MarkerStore) => T): T | null => {
     try {
@@ -106,12 +108,11 @@ export function createSignUpEscapeFunnel(opts: {
    */
   const settle = (raw: string, credit: SignUpEscapeSurface | null, retries: number): void => {
     if (credit !== null && !canDeliver()) {
-      if (retries < DELIVERY_MAX_RETRIES) {
-        pendingRaw = raw;
-        schedule(() => settle(raw, credit, retries + 1));
-      } else if (pendingRaw === raw) {
-        pendingRaw = null; // out of retries: a later report may still deliver it
-      }
+      // A later click replaced the marker: this verdict no longer has one.
+      if (withStore((s) => s.getItem(SIGN_UP_ESCAPE_MARKER_KEY)) !== raw) return;
+      const retrying = retries < DELIVERY_MAX_RETRIES;
+      pending = { raw, credit, retrying };
+      if (retrying) schedule(() => settle(raw, credit, retries + 1));
       return;
     }
     const owned = withStore((s) => {
@@ -119,7 +120,7 @@ export function createSignUpEscapeFunnel(opts: {
       s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
       return true;
     });
-    if (pendingRaw === raw) pendingRaw = null;
+    if (pending?.raw === raw) pending = null;
     if (owned && credit !== null) track('sign-up-escape-completed', { surface: credit });
   };
 
@@ -135,9 +136,11 @@ export function createSignUpEscapeFunnel(opts: {
       withStore((s) => s.setItem(SIGN_UP_ESCAPE_MARKER_KEY, JSON.stringify({ surface, at: now() })));
     },
     signedIn(createdAtMs) {
+      const held = pending;
       const observed = withStore((s) => {
         const raw = s.getItem(SIGN_UP_ESCAPE_MARKER_KEY);
-        if (raw === null || raw === pendingRaw) return null;
+        if (raw === null) return null;
+        if (raw === held?.raw) return held.retrying ? null : { raw, credit: held.credit };
         const marker = readMarker(raw, now());
         if (marker !== null && createdAtMs === null) return null; // signed out: keep waiting
         const credit = marker !== null && createdAtMs !== null
