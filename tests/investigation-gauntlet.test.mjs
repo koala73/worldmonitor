@@ -315,8 +315,17 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       { upstreamUnavailable: true, triggered: false, nowMs: NOW_MS + 100 * 3600_000 },
     );
     assert.equal(deferred.nextStatus, 'resolution_deferred');
-    assert.deepEqual(deferred.steps, ['tripwire_expired', 'resolution_deferred']);
+    assert.deepEqual(deferred.steps, ['resolution_deferred']);
     assert.equal(deferred.brierRecord, null);
+
+    // Triggered confirmation persisted before deferral resolves true even if healthy poll later dips
+    const deferredAfterTrigger = evaluateTripwireOutcome(
+      makeCandidate({ status: 'resolution_deferred', triggeredConfirmed: true, shadowOnly: false }),
+      { upstreamUnavailable: false, triggered: false, priorTriggered: true, nowMs: NOW_MS + 100 * 3600_000 },
+    );
+    assert.equal(deferredAfterTrigger.nextStatus, 'resolved_true');
+    assert.deepEqual(deferredAfterTrigger.steps, ['resolved_true']);
+    assert.equal(deferredAfterTrigger.brierRecord?.outcome, 1);
 
     // Post-deadline polling does not let a late trigger accrue sustain duration past tripwireDeadline
     const cappedSustain = evaluateTripwireOutcome(
@@ -712,5 +721,174 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('treats missing sensorId as unscorable and reuses matching known sensors without rediscovery polling', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    const sensorPosts = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/relay/investigations/sensor')) {
+        sensorPosts.push(u);
+        return new Response(JSON.stringify({ id: 's1', patched: true }), { status: 200 });
+      }
+      if (u.includes('/relay/investigations/transition')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    let polls = 0;
+    const mockRequestImpl = (_opts, onResponse) => {
+      polls += 1;
+      const req = new EventEmitter();
+      req.destroyed = false;
+      req.destroy = () => {
+        req.destroyed = true;
+      };
+      req.setTimeout = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        queueMicrotask(() => {
+          onResponse(res);
+          res.emit('data', Buffer.from(JSON.stringify({ items: [] })));
+          res.emit('end');
+        });
+      };
+      return req;
+    };
+    try {
+      const overdueSourceless = makeCandidate({
+        investigationId: 'inv-no-sensor',
+        sensorId: '',
+        status: 'active',
+        shadowOnly: false,
+        tripwireDeadline: NOW_MS - 3600_000,
+      });
+      const snapshot = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'false',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: {
+          cards: [{ id: 'c-reuse', domain: 'maritime', countries: ['YE'], score: 95, title: 'Known sensor alert' }],
+        },
+        newsInsights: null,
+        convexState: {
+          investigations: [overdueSourceless],
+          sensors: [
+            {
+              sensorId: 'trusted-active-sensor',
+              status: 'active',
+              cleanShadowCount: 5,
+              lastRunAt: NOW_MS - 60_000,
+              lastSignalTriggered: false,
+              consecutiveFailures: 0,
+              spec: {
+                sensorId: 'trusted-active-sensor',
+                sourceUrl: 'https://trusted.example.org/feed.json',
+                format: 'json',
+                pollIntervalMin: 60,
+                timeoutMs: 4000,
+                maxBytes: 65536,
+                attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+                extractor: {
+                  rowsPath: 'items',
+                  fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+                },
+                freshness: { maxContentAgeMin: 180 },
+              },
+            },
+          ],
+          tripwires: [],
+          recentBrierRecords: [],
+        },
+        sensorSandboxOptions: {
+          requestImpl: mockRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        sensorLlmCall: async () => JSON.stringify({
+          sensorId: 'trusted-active-sensor',
+          sourceUrl: 'https://trusted.example.org/feed.json',
+          format: 'json',
+          pollIntervalMin: 60,
+          timeoutMs: 4000,
+          maxBytes: 65536,
+          attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+          extractor: {
+            rowsPath: 'items',
+            fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+          },
+          freshness: { maxContentAgeMin: 180 },
+        }),
+      });
+      // Missing sensorId defers rather than fabricating resolved_false
+      const sourceless = snapshot.investigations.find((i) => i.investigationId === 'inv-no-sensor');
+      assert.equal(sourceless?.status, 'resolution_deferred');
+      // Matching known sensor skipped re-poll & relay mutation while preserving status
+      assert.equal(polls, 0);
+      assert.equal(sensorPosts.length, 0);
+      assert.equal(snapshot.sensors[0]?.status, 'active');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('afterPublish deletes retracted detail keys beyond top 50 and retries only unconfirmed Redis writes', async () => {
+    const { seedOptions } = await import('../scripts/seed-investigations.mjs');
+    const manyActive = Array.from({ length: 55 }, (_, i) => ({
+      investigationId: `inv-active-${i}`,
+      status: 'active',
+      sensorId: '',
+      updatedAt: NOW_MS - i,
+      tripwireDeadline: NOW_MS + 3600_000,
+      tripwireCondition: 'c',
+    }));
+    const retractedTail = {
+      investigationId: 'inv-retracted-60',
+      status: 'retracted',
+      sensorId: '',
+      updatedAt: NOW_MS - 60,
+      tripwireDeadline: NOW_MS + 3600_000,
+      tripwireCondition: 'c',
+    };
+    const calls = [];
+    let attempt = 0;
+    const partialRetryPipeline = async (cmds) => {
+      calls.push(cmds);
+      attempt += 1;
+      if (attempt === 1) {
+        // First command fails, all others succeed -> retry must include ONLY first command
+        return cmds.map((_, idx) => (idx === 0 ? { error: 'ERR_TMP' } : { result: 'OK' }));
+      }
+      return cmds.map(() => ({ result: 'OK' }));
+    };
+    await seedOptions.afterPublish(
+      {
+        investigations: [...manyActive, retractedTail],
+        sensors: [],
+        fetchedAt: NOW_MS,
+        noScoredWithinSla: false,
+      },
+      { creds: { url: 'https://redis.test', token: 'tok' }, redisPipeline: partialRetryPipeline },
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].some((cmd) => cmd[0] === 'DEL' && cmd[1].endsWith('inv-retracted-60')), true);
+    assert.equal(calls[1].length, 1);
+    assert.deepEqual(calls[1][0], ['SET', 'seed-activated:investigations:index', '1']);
+
+    await assert.rejects(
+      () => seedOptions.afterPublish(
+        { investigations: [], sensors: [], fetchedAt: NOW_MS, noScoredWithinSla: false },
+        { creds: { url: 'https://redis.test', token: 'tok' }, redisPipeline: async () => null },
+      ),
+      /afterPublish Redis pipeline/,
+    );
   });
 });

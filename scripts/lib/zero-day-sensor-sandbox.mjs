@@ -314,33 +314,72 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     };
   }
 
+  const compareStringsExact = (a, b) => (a === b ? 0 : (a < b ? -1 : 1));
   const { fields } = checked.spec.extractor;
   const observations = [];
-  for (const row of rawRows.slice(0, 100)) {
+  for (const row of rawRows) {
     if (!row || typeof row !== 'object') continue;
     const rawTs = resolvePath(row, fields.observedAt);
+    if (typeof rawTs !== 'number' && typeof rawTs !== 'string') {
+      continue;
+    }
     const observedAt = typeof rawTs === 'number'
       ? rawTs
-      : Date.parse(String(rawTs ?? ''));
+      : Date.parse(rawTs);
     if (!Number.isFinite(observedAt) || nowMs - observedAt > maxContentAgeMs || observedAt > nowMs + 5 * 60_000) {
       continue;
     }
 
-    const metricName = String(resolvePath(row, fields.metricName) ?? '').trim();
+    const rawMetricName = resolvePath(row, fields.metricName);
+    if (typeof rawMetricName !== 'string' && (typeof rawMetricName !== 'number' || !Number.isFinite(rawMetricName))) {
+      continue;
+    }
+    const metricName = String(rawMetricName).trim();
     const rawMetricVal = resolvePath(row, fields.metricValue);
+    if (
+      typeof rawMetricVal !== 'number'
+      && (typeof rawMetricVal !== 'string' || rawMetricVal.trim() === '')
+    ) {
+      continue;
+    }
     const metricValue = typeof rawMetricVal === 'number' ? rawMetricVal : Number(rawMetricVal);
     if (!metricName || !Number.isFinite(metricValue)) continue;
 
-    const unit = String(resolvePath(row, fields.unit) ?? '').trim() || 'unit';
-    const rawCountry = checked.spec.attribution.countryIso2Field
-      ? String(resolvePath(row, checked.spec.attribution.countryIso2Field) ?? '').trim().toUpperCase()
-      : '';
-    const countryIso2 = ISO2_RE.test(rawCountry)
-      ? rawCountry
-      : (checked.spec.attribution.regionFallback ?? '');
-    const rawRecordUrl = fields.recordUrl
-      ? (/^https?:\/\//i.test(fields.recordUrl) ? fields.recordUrl : resolvePath(row, fields.recordUrl))
-      : null;
+    const rawUnit = resolvePath(row, fields.unit);
+    if (
+      rawUnit !== undefined
+      && rawUnit !== null
+      && typeof rawUnit !== 'string'
+      && (typeof rawUnit !== 'number' || !Number.isFinite(rawUnit))
+    ) {
+      continue;
+    }
+    const unit = rawUnit === undefined || rawUnit === null ? 'unit' : (String(rawUnit).trim() || 'unit');
+
+    let countryIso2 = checked.spec.attribution.regionFallback ?? '';
+    if (checked.spec.attribution.countryIso2Field) {
+      const rawCountryVal = resolvePath(row, checked.spec.attribution.countryIso2Field);
+      if (rawCountryVal !== undefined && rawCountryVal !== null) {
+        if (typeof rawCountryVal !== 'string') continue;
+        const normalizedCountry = rawCountryVal.trim().toUpperCase();
+        if (ISO2_RE.test(normalizedCountry)) {
+          countryIso2 = normalizedCountry;
+        }
+      }
+    }
+
+    let rawRecordUrl = null;
+    if (fields.recordUrl) {
+      if (/^https?:\/\//i.test(fields.recordUrl)) {
+        rawRecordUrl = fields.recordUrl;
+      } else {
+        const resolvedUrl = resolvePath(row, fields.recordUrl);
+        if (resolvedUrl !== undefined && resolvedUrl !== null) {
+          if (typeof resolvedUrl !== 'string') continue;
+          rawRecordUrl = resolvedUrl;
+        }
+      }
+    }
     const recordUrl = rawRecordUrl ? sanitizeRecordUrl(rawRecordUrl) : null;
 
     observations.push({
@@ -366,14 +405,15 @@ export async function pollDeclarativeSensor(spec, options = {}) {
   observations.sort((a, b) => (
     b.observedAt - a.observedAt
     || b.metricValue - a.metricValue
-    || a.metricName.localeCompare(b.metricName)
-    || a.unit.localeCompare(b.unit)
-    || a.countryIso2.localeCompare(b.countryIso2)
+    || compareStringsExact(a.metricName, b.metricName)
+    || compareStringsExact(a.unit, b.unit)
+    || compareStringsExact(a.countryIso2, b.countryIso2)
   ));
-  const latest = observations[0];
+  const boundedObservations = observations.slice(0, 100);
+  const latest = boundedObservations[0];
   const latestMatchingRows = [];
   const comparableBaseline = [];
-  for (const row of observations) {
+  for (const row of boundedObservations) {
     const sameSeries = (
       row.metricName === latest.metricName
       && row.unit === latest.unit
@@ -413,7 +453,7 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     ok: true,
     errorCode: '',
     quarantineImmediate: false,
-    observations,
+    observations: boundedObservations,
     signalTriggered,
     deltaRatio,
     reason,

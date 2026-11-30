@@ -526,5 +526,109 @@ describe("convex/http investigation relay secret separation", () => {
     });
     expect(unchangedSensor?.spec.sourceUrl).toBe("https://example.org/port/berth.json");
     expect(unchangedSensor?.status).toBe("active");
+
+    // Quarantine persists quarantineReason in DB and clears it on active recovery
+    const quarantineResp = await t.fetch("/relay/investigations/sensor", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        spec: validSensorSpec(),
+        status: "quarantined",
+        consecutiveFailures: 3,
+        lastErrorCode: "waf_challenge",
+        quarantineReason: "waf_challenge",
+        updatedAt: NOW + 11_000,
+      }),
+    });
+    expect(quarantineResp.status).toBe(200);
+    const quarantinedRow = await t.query(internal.investigations.getSensorById, {
+      sensorId: "port-suez-berth-queue",
+    });
+    expect(quarantinedRow?.quarantineReason).toBe("waf_challenge");
+
+    await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec(),
+      status: "active",
+      cleanShadowCount: 3,
+      consecutiveFailures: 0,
+      updatedAt: NOW + 12_000,
+    });
+    const recoveredRow = await t.query(internal.investigations.getSensorById, {
+      sensorId: "port-suez-berth-queue",
+    });
+    expect(recoveredRow?.quarantineReason).toBeUndefined();
+
+    // Superseded conditionRevision rejects observation with HTTP 409
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ investigationId: "inv_cond_rev", status: "active", updatedAt: NOW }),
+    );
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_cond_rev",
+        status: "active",
+        tripwireCondition: "Updated revision condition",
+        updatedAt: NOW + 1000,
+      }),
+    );
+    const staleRevResp = await t.fetch("/relay/investigations/tripwire-observation", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_cond_rev",
+        triggered: true,
+        checkedAt: NOW + 2000,
+        conditionRevision: 1,
+      }),
+    });
+    expect(staleRevResp.status).toBe(409);
+
+    // Status-filtered publicOnly finds live resolved_true behind shadow resolved_true rows & delivery-list excludes shadow
+    await Promise.all([
+      t.mutation(
+        internal.investigations.upsertCandidate,
+        validInvestigationInput({ investigationId: "inv_live_res", status: "resolved_true", updatedAt: NOW + 150_000 }),
+      ),
+      ...Array.from({ length: 6 }, (_, idx) =>
+        t.mutation(
+          internal.investigations.upsertCandidate,
+          validInvestigationInput({
+            investigationId: `inv_shadow_res_${idx}`,
+            status: "resolved_true",
+            shadowOnly: true,
+            updatedAt: NOW + 200_000 + idx,
+          }),
+        ),
+      ),
+    ]);
+    const liveBehindShadowResolved = await t.query(internal.investigations.listByStatus, {
+      status: "resolved_true",
+      publicOnly: true,
+      limit: 1,
+    });
+    expect(liveBehindShadowResolved.map((r) => r.investigationId)).toEqual(["inv_live_res"]);
+
+    vi.stubEnv("CONVEX_NOTIFICATION_RELAY_SECRET", "delivery-secret-123456");
+    const deliveryResp = await t.fetch("/relay/investigations/delivery-list", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer delivery-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "resolved_true", limit: 20 }),
+    });
+    expect(deliveryResp.status).toBe(200);
+    const deliveryData = (await deliveryResp.json()) as {
+      investigations: Array<{ investigationId: string }>;
+    };
+    expect(deliveryData.investigations.some((i) => i.investigationId.startsWith("inv_shadow_res_"))).toBe(false);
+    expect(deliveryData.investigations.some((i) => i.investigationId === "inv_live_res")).toBe(true);
   });
 });

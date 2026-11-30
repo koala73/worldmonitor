@@ -72,13 +72,7 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
   );
 
   if (checkResult.upstreamUnavailable === true) {
-    const steps = [];
-    if ((currentStatus === 'shadow_only' || currentStatus === 'active') && nowMs >= deadline) {
-      steps.push('tripwire_expired');
-    }
-    if (currentStatus !== 'resolution_deferred') {
-      steps.push('resolution_deferred');
-    }
+    const steps = currentStatus !== 'resolution_deferred' ? ['resolution_deferred'] : [];
     return {
       nextStatus: 'resolution_deferred',
       steps,
@@ -87,7 +81,13 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
   }
 
   let conditionMet;
-  if (currentStatus === 'tripwire_triggered') {
+  if (
+    currentStatus === 'tripwire_triggered'
+    || (
+      currentStatus === 'resolution_deferred'
+      && (checkResult.priorTriggered === true || investigation?.triggeredConfirmed === true)
+    )
+  ) {
     conditionMet = true;
   } else if (currentStatus === 'tripwire_expired') {
     conditionMet = false;

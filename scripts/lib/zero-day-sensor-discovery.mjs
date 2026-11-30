@@ -139,6 +139,7 @@ export function advanceSensorLifecycle(previousSensor, pollResult, nowMs = Date.
   if (!pollResult.ok) {
     const consecutiveFailures = prevFailures + 1;
     const shouldQuarantine = pollResult.quarantineImmediate || consecutiveFailures >= 3;
+    const errorCode = pollResult.errorCode || 'fetch_failed';
     return {
       status: shouldQuarantine ? 'quarantined' : prevStatus,
       consecutiveFailures,
@@ -147,7 +148,8 @@ export function advanceSensorLifecycle(previousSensor, pollResult, nowMs = Date.
       lastRunAt: nowMs,
       lastSuccessAt: previousSensor?.lastSuccessAt,
       lastSignalTriggered: previousSensor?.lastSignalTriggered,
-      lastErrorCode: pollResult.errorCode || 'fetch_failed',
+      lastErrorCode: errorCode,
+      quarantineReason: shouldQuarantine ? errorCode : previousSensor?.quarantineReason,
       updatedAt: nowMs,
     };
   }
@@ -169,6 +171,7 @@ export function advanceSensorLifecycle(previousSensor, pollResult, nowMs = Date.
     lastSuccessAt: nowMs,
     lastSignalTriggered: Boolean(pollResult.signalTriggered),
     lastErrorCode: undefined,
+    quarantineReason: undefined,
     updatedAt: nowMs,
   };
 }
@@ -281,6 +284,22 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const valid = validateSensorSpec(proposedSpec);
   if (!valid.ok) {
     return { ok: false, errorCode: 'invalid_spec', detail: valid.error };
+  }
+
+  if (typeof options.resolveExistingSensor === 'function') {
+    const resolution = options.resolveExistingSensor(valid.spec);
+    if (resolution?.action === 'skip') {
+      return { ok: false, errorCode: 'sensor_id_collision' };
+    }
+    if (resolution?.action === 'reuse' && resolution.sensor) {
+      return {
+        ok: Boolean(resolution.pollResult?.ok),
+        spec: resolution.sensor.spec ?? valid.spec,
+        pollResult: resolution.pollResult ?? { ok: false, errorCode: 'sensor_unavailable', observations: [], signalTriggered: false },
+        lifecycle: resolution.sensor,
+        reusedExisting: true,
+      };
+    }
   }
 
   const dryRun = await pollDeclarativeSensor(valid.spec, options);

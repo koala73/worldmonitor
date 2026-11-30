@@ -2401,8 +2401,10 @@ export default defineSchema({
     .index("by_investigationId", ["investigationId"])
     .index("by_status_updatedAt", ["status", "updatedAt"])
     .index("by_isPublic_updatedAt", ["isPublic", "updatedAt"])
+    .index("by_isPublic_status_updatedAt", ["isPublic", "status", "updatedAt"])
     .index("by_country_status", ["countryIso2", "status"])
     .index("by_country_isPublic_updatedAt", ["countryIso2", "isPublic", "updatedAt"])
+    .index("by_country_isPublic_status_updatedAt", ["countryIso2", "isPublic", "status", "updatedAt"])
     .index("by_country_updatedAt", ["countryIso2", "updatedAt"])
     .index("by_domain_status", ["domain", "status"]),
 
@@ -2413,6 +2415,7 @@ export default defineSchema({
     cleanShadowCount: v.number(),
     consecutiveFailures: v.number(),
     lastErrorCode: v.optional(v.string()),
+    quarantineReason: v.optional(v.string()),
     contentHash: v.optional(v.string()),
     lastObservedAt: v.optional(v.number()),
     lastRunAt: v.optional(v.number()),
@@ -2428,11 +2431,13 @@ export default defineSchema({
     investigationId: v.string(),
     deadlineAt: v.number(),
     condition: v.string(),
+    conditionRevision: v.optional(v.number()),
     status: tripwireStatusValidator,
     coalesceKey: v.string(),
     deferralCount: v.number(),
     lastCheckedAt: v.number(),
     signalTriggeredSince: v.optional(v.number()),
+    triggeredConfirmed: v.optional(v.boolean()),
     resolvedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })

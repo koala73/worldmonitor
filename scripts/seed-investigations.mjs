@@ -108,10 +108,10 @@ function hasConvexRelayConfig(env = process.env) {
   return Boolean(resolveConvexSiteUrl(env) && (env.RELAY_SHARED_SECRET ?? ''));
 }
 
-async function postConvexRelay(path, payload, env = process.env) {
+async function postConvexRelayResult(path, payload, env = process.env) {
   const siteUrl = resolveConvexSiteUrl(env);
   const secret = env.RELAY_SHARED_SECRET ?? '';
-  if (!siteUrl || !secret) return false;
+  if (!siteUrl || !secret) return { ok: false, status: 0, data: null };
   try {
     const resp = await globalThis.fetch(new URL(path, siteUrl), {
       method: 'POST',
@@ -126,11 +126,22 @@ async function postConvexRelay(path, payload, env = process.env) {
     if (!resp.ok) {
       console.warn(`[investigations] relay ${path} returned HTTP ${resp.status}`);
     }
-    return resp.ok;
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
+    return { ok: resp.ok, status: resp.status, data };
   } catch (err) {
     console.warn(`[investigations] relay ${path} failed: ${err.message}`);
-    return false;
+    return { ok: false, status: 0, data: null };
   }
+}
+
+async function postConvexRelay(path, payload, env = process.env) {
+  const res = await postConvexRelayResult(path, payload, env);
+  return res.ok;
 }
 
 function projectCandidateMutationArgs(inv) {
@@ -163,6 +174,9 @@ function projectSensorMutationArgs(sensor) {
     cleanShadowCount: sensor.cleanShadowCount ?? 0,
     consecutiveFailures: sensor.consecutiveFailures ?? 0,
     ...(sensor.lastErrorCode ? { lastErrorCode: sensor.lastErrorCode } : {}),
+    ...(sensor.status === 'quarantined' && sensor.quarantineReason
+      ? { quarantineReason: sensor.quarantineReason }
+      : {}),
     ...(sensor.contentHash ? { contentHash: sensor.contentHash } : {}),
     ...(sensor.lastObservedAt !== undefined ? { lastObservedAt: sensor.lastObservedAt } : {}),
     ...(sensor.lastRunAt !== undefined ? { lastRunAt: sensor.lastRunAt } : {}),
@@ -213,10 +227,12 @@ function buildStoredTripwireSummary(inv, storedTripwire, fetchedAt) {
     investigationId: inv.investigationId,
     deadlineAt: storedTripwire?.deadlineAt ?? inv.tripwireDeadline,
     condition: storedTripwire?.condition ?? inv.tripwireCondition,
+    conditionRevision: Number.isFinite(storedTripwire?.conditionRevision) ? storedTripwire.conditionRevision : 1,
     status: storedTripwire?.status ?? mappedStatus,
     coalesceKey: storedTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
     deferralCount: Number.isFinite(storedTripwire?.deferralCount) ? storedTripwire.deferralCount : 0,
     lastCheckedAt: Number.isFinite(storedTripwire?.lastCheckedAt) ? storedTripwire.lastCheckedAt : fetchedAt,
+    ...(storedTripwire?.triggeredConfirmed === true ? { triggeredConfirmed: true } : {}),
     updatedAt: Number.isFinite(storedTripwire?.updatedAt) ? storedTripwire.updatedAt : inv.updatedAt,
   };
 }
@@ -369,13 +385,11 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const sensorId = inv.sensorId;
     const sensorStatus = sensorId ? sensorStatusById.get(sensorId) : undefined;
     const sensorOutcome = sensorId ? sensorOutcomeMap.get(sensorId) : undefined;
-    const sensorMissingOrBroken = Boolean(
-      sensorId && (
-        sensorStatus === 'quarantined' ||
-        sensorStatus === 'retired' ||
-        !sensorOutcome ||
-        !sensorOutcome.ok
-      ),
+    const sensorMissingOrBroken = !sensorId || Boolean(
+      sensorStatus === 'quarantined' ||
+      sensorStatus === 'retired' ||
+      !sensorOutcome ||
+      !sensorOutcome.ok
     );
     const rawTriggered = Boolean(sensorOutcome?.ok && sensorOutcome.signalTriggered);
     const existingTripwire = tripwiresByInvestigationId.get(inv.investigationId);
@@ -384,17 +398,32 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       upstreamUnavailable: sensorMissingOrBroken,
       triggered: rawTriggered,
       signalTriggeredSince: existingTripwire?.signalTriggeredSince,
+      priorTriggered: existingTripwire?.triggeredConfirmed === true || inv.triggeredConfirmed === true,
     });
 
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
       const nextSince = rawTriggered ? (existingTripwire.signalTriggeredSince ?? nowMs) : undefined;
       if (nextSince !== existingTripwire.signalTriggeredSince) {
-        const recorded = await postConvexRelay('/relay/investigations/tripwire-observation', {
+        const obsRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
           investigationId: inv.investigationId,
           triggered: rawTriggered,
           checkedAt: nowMs,
+          conditionRevision: existingTripwire.conditionRevision ?? 1,
         }, env);
-        if (recorded || allowOfflineMutation) {
+        if (obsRes.ok && obsRes.data?.stale === true) {
+          tripwiresByInvestigationId.set(inv.investigationId, {
+            ...existingTripwire,
+            lastCheckedAt: Number.isFinite(obsRes.data.lastCheckedAt)
+              ? obsRes.data.lastCheckedAt
+              : existingTripwire.lastCheckedAt,
+            conditionRevision: Number.isFinite(obsRes.data.conditionRevision)
+              ? obsRes.data.conditionRevision
+              : (existingTripwire.conditionRevision ?? 1),
+            signalTriggeredSince: typeof obsRes.data.signalTriggeredSince === 'number'
+              ? obsRes.data.signalTriggeredSince
+              : undefined,
+          });
+        } else if ((obsRes.ok && obsRes.data?.stale !== true) || allowOfflineMutation) {
           tripwiresByInvestigationId.set(inv.investigationId, {
             ...existingTripwire,
             lastCheckedAt: nowMs,
@@ -419,10 +448,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       const preservedShadow = stepStatus === 'active'
         ? false
         : Boolean(investigations[i].shadowOnly ?? investigations[i].status === 'shadow_only');
+      const confirmedTrigger = Boolean(
+        stepStatus === 'tripwire_triggered'
+        || investigations[i].triggeredConfirmed === true
+        || tripwiresByInvestigationId.get(inv.investigationId)?.triggeredConfirmed === true,
+      );
       investigations[i] = {
         ...investigations[i],
         status: stepStatus,
         shadowOnly: preservedShadow,
+        ...(confirmedTrigger ? { triggeredConfirmed: true } : {}),
         updatedAt: nowMs,
         ...(isTerminalOutcome ? { resolvedAt: nowMs } : {}),
       };
@@ -433,9 +468,11 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         investigationId: inv.investigationId,
         deadlineAt: prevTripwire?.deadlineAt ?? inv.tripwireDeadline,
         condition: prevTripwire?.condition ?? inv.tripwireCondition,
+        conditionRevision: prevTripwire?.conditionRevision ?? 1,
         status: nextTripwireStatus,
         coalesceKey: prevTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
         deferralCount: (prevTripwire?.deferralCount ?? 0) + (nextTripwireStatus === 'resolution_deferred' && prevTripwire?.status !== 'resolution_deferred' ? 1 : 0),
+        ...(confirmedTrigger ? { triggeredConfirmed: true } : {}),
         lastCheckedAt: nowMs,
         updatedAt: nowMs,
       });
@@ -474,11 +511,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
       : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
-    const claimedSensorIds = new Set(
-      [...rawSensors, ...updatedSensors]
-        .map((s) => s?.sensorId ?? s?.spec?.sensorId)
-        .filter(Boolean),
-    );
+    const knownSensorsById = new Map();
+    for (const sensor of [...rawSensors, ...updatedSensors]) {
+      const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
+      if (id) knownSensorsById.set(id, sensor);
+    }
+    const claimedDiscoveryIds = new Set();
     if (proposals.length === 0 && enableLiveDiscovery && blindSpots.length > 0) {
       const discoveryOutcomes = await allSettledWithConcurrency(
         blindSpots,
@@ -488,24 +526,46 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             nowMs,
             llmCall: deps.sensorLlmCall,
             ...(deps.sensorSandboxOptions ?? {}),
+            resolveExistingSensor: (spec) => {
+              const id = spec.sensorId;
+              const existing = knownSensorsById.get(id);
+              if (existing) {
+                if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
+                  return {
+                    action: 'reuse',
+                    sensor: existing,
+                    pollResult: sensorOutcomeMap.get(id),
+                  };
+                }
+                console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
+                return { action: 'skip' };
+              }
+              if (claimedDiscoveryIds.has(id)) {
+                return { action: 'skip' };
+              }
+              claimedDiscoveryIds.add(id);
+              return { action: 'create' };
+            },
           });
           if (!disc.ok || !disc.spec) return null;
-          if (claimedSensorIds.has(disc.spec.sensorId)) {
-            console.warn(`[investigations] Skipping colliding discovered sensorId=${disc.spec.sensorId}`);
-            return null;
+          if (!disc.reusedExisting) {
+            const newSensor = {
+              spec: disc.spec,
+              ...disc.lifecycle,
+              sensorId: disc.spec.sensorId,
+            };
+            const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(newSensor), env);
+            if (!synced && !allowOfflineMutation) {
+              return null;
+            }
+            updatedSensors.push(newSensor);
+            verifiedSensorIds.add(disc.spec.sensorId);
+          } else {
+            const existingSensor = disc.lifecycle;
+            if (existingSensor?.status === 'active' || existingSensor?.status === 'shadow_running') {
+              verifiedSensorIds.add(disc.spec.sensorId);
+            }
           }
-          claimedSensorIds.add(disc.spec.sensorId);
-          const newSensor = {
-            spec: disc.spec,
-            ...disc.lifecycle,
-            sensorId: disc.spec.sensorId,
-          };
-          const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(newSensor), env);
-          if (!synced && !allowOfflineMutation) {
-            return null;
-          }
-          updatedSensors.push(newSensor);
-          verifiedSensorIds.add(disc.spec.sensorId);
           if (disc.pollResult?.signalTriggered !== true) {
             return null;
           }
@@ -605,8 +665,9 @@ export const seedOptions = {
       }),
     },
   ],
-  afterPublish: async (data) => {
-    const creds = getOptionalUpstashCreds();
+  afterPublish: async (data, deps = {}) => {
+    const creds = deps.creds !== undefined ? deps.creds : getOptionalUpstashCreds();
+    const pipeline = deps.redisPipeline ?? defaultRedisPipeline;
     if (creds) {
       const sensorsById = new Map(
         (data.sensors ?? []).map((s) => [s.sensorId, s]),
@@ -616,7 +677,20 @@ export const seedOptions = {
       for (const sensor of data.sensors ?? []) {
         commands.push(['SET', `${SENSOR_KEY_PREFIX}${sensor.sensorId}`, JSON.stringify(sensor), 'EX', CACHE_TTL]);
       }
-      for (const investigation of (data.investigations ?? []).slice(0, 50)) {
+      const allInvestigations = Array.isArray(data.investigations) ? data.investigations : [];
+      const topActiveAndResolved = allInvestigations
+        .filter((inv) => inv && inv.status !== 'retracted')
+        .slice(0, 50);
+      const retractedInvestigations = allInvestigations.filter((inv) => inv?.status === 'retracted');
+      const detailTargets = new Map();
+      for (const inv of [...topActiveAndResolved, ...retractedInvestigations]) {
+        if (inv?.investigationId) detailTargets.set(inv.investigationId, inv);
+      }
+      for (const investigation of detailTargets.values()) {
+        if (investigation.status === 'retracted') {
+          commands.push(['DEL', `${DETAIL_KEY_PREFIX}${investigation.investigationId}`]);
+          continue;
+        }
         const storedTripwire = tripwiresById.get(investigation.investigationId);
         const detail = {
           investigation,
@@ -631,7 +705,29 @@ export const seedOptions = {
           CACHE_TTL,
         ]);
       }
-      await defaultRedisPipeline(commands);
+
+      let pending = commands;
+      for (let attempt = 0; attempt < 2 && pending.length > 0; attempt += 1) {
+        const results = await pipeline(pending);
+        if (!Array.isArray(results) || results.length !== pending.length) {
+          if (attempt === 1) {
+            throw new Error('[investigations] afterPublish Redis pipeline returned incomplete/null response');
+          }
+          continue;
+        }
+        const retryCommands = [];
+        for (let idx = 0; idx < pending.length; idx += 1) {
+          const entry = results[idx];
+          const confirmed = entry && !entry.error && entry.result !== undefined && entry.result !== null;
+          if (!confirmed) {
+            retryCommands.push(pending[idx]);
+          }
+        }
+        pending = retryCommands;
+      }
+      if (pending.length > 0) {
+        throw new Error(`[investigations] afterPublish failed to confirm ${pending.length} Redis write(s)`);
+      }
     }
     return {
       freshnessMetaPatch: {

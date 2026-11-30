@@ -371,4 +371,94 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     assert.equal(orderA.signalTriggered, true);
     assert.equal(orderB.signalTriggered, true);
   });
+
+  it('applies row cap after filtering expired rows, skips non-primitive fields safely, and matches NFC/NFD order deterministically', async () => {
+    const nowMs = 1_796_010_000_000;
+    const expiredIso = new Date(nowMs - 400 * 60_000).toISOString();
+    const freshNewIso = new Date(nowMs - 10_000).toISOString();
+    const freshOldIso = new Date(nowMs - 60_000).toISOString();
+    const expiredRows = Array.from({ length: 105 }, (_, i) => ({
+      country: 'YE',
+      ts: expiredIso,
+      metric: 'ais_gap_pct',
+      value: 10 + i,
+      unit: '%',
+    }));
+    const nfc = 'caf\u00e9';
+    const nfd = 'cafe\u0301';
+
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/expired-prefix.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [
+            ...expiredRows,
+            { country: 'YE', ts: { nested: true }, metric: 'ais_gap_pct', value: 99, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: 'ais_gap_pct', value: 20, unit: '%' },
+            { country: 'YE', ts: freshNewIso, metric: 'ais_gap_pct', value: 60, unit: '%' },
+          ],
+        }),
+      },
+      'https://feeds.example.org/unicode-a.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [
+            { country: 'YE', ts: freshNewIso, metric: nfc, value: 50, unit: '%' },
+            { country: 'YE', ts: freshNewIso, metric: nfd, value: 50, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: nfc, value: 25, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: nfd, value: 50, unit: '%' },
+          ],
+        }),
+      },
+      'https://feeds.example.org/unicode-b.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [
+            { country: 'YE', ts: freshNewIso, metric: nfd, value: 50, unit: '%' },
+            { country: 'YE', ts: freshNewIso, metric: nfc, value: 50, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: nfd, value: 50, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: nfc, value: 25, unit: '%' },
+          ],
+        }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const capRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/expired-prefix.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'metric', metricValue: 'value', unit: 'unit', recordUrl: null },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(capRes.ok, true);
+    assert.equal(capRes.observations.length, 2);
+    assert.equal(capRes.signalTriggered, true);
+
+    const uniA = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/unicode-a.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'metric', metricValue: 'value', unit: 'unit', recordUrl: null },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    const uniB = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/unicode-b.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'metric', metricValue: 'value', unit: 'unit', recordUrl: null },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(uniA.deltaRatio, uniB.deltaRatio);
+    assert.equal(uniA.signalTriggered, uniB.signalTriggered);
+  });
 });
