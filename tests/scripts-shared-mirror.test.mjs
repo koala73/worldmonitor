@@ -60,6 +60,10 @@ const MIRRORED_FILES = [
   'country-mention.d.ts',
   'article-url.js',
   'article-url.d.ts',
+  // Read by scripts/seed-media-framing.mjs on Railway; ListMediaPerspective reads the same keys.
+  'media-framing.js',
+  'media-framing.d.ts',
+  'outlet-profile.json',
 ];
 
 describe('scripts/shared/ mirrors shared/', () => {
