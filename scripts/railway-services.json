@@ -1026,6 +1026,7 @@
       "scripts/seed-regional-energy-npa.mjs",
       "scripts/seed-regional-energy-oil111.mjs",
       "scripts/seed-regional-energy-ons.mjs",
+      "scripts/seed-regional-energy-osinergmin.mjs",
       "scripts/seed-regional-energy-petrobangla.mjs",
       "scripts/seed-regional-energy-pgcb.mjs",
       "scripts/seed-regional-energy-qatarenergy.mjs",

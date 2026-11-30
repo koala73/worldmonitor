@@ -320,5 +320,16 @@
     "intervalMin": 360,
     "maxContentAgeMin": 10080,
     "script": "seed-regional-energy-mepso.mjs"
+  },
+  {
+    "id": "osinergmin",
+    "countryCode": "PE",
+    "name": "Peru Osinergmin distributor fuel prices",
+    "sourceUrl": "https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv",
+    "licence": "Unconfirmed",
+    "intervalMin": 720,
+    "maxContentAgeMin": 20160,
+    "script": "seed-regional-energy-osinergmin.mjs",
+    "utcOffsetMin": -300
   }
 ]

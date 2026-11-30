@@ -39,6 +39,7 @@ function stubUpstreams(opts: {
   completionText?: string;
   anthropicStatus?: number;
   anthropicUsage?: Record<string, unknown>;
+  anthropicStopReason?: string;
   streamStopReason?: string;
 } = {}) {
   const sent: Sent[] = [];
@@ -84,7 +85,7 @@ function stubUpstreams(opts: {
       return new Response(JSON.stringify({
         id: 'msg_1', type: 'message', role: 'assistant', model: body?.model,
         content: [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text }],
-        stop_reason: 'end_turn', stop_sequence: null,
+        stop_reason: opts.anthropicStopReason ?? 'end_turn', stop_sequence: null,
         usage: opts.anthropicUsage ?? { input_tokens: 20, output_tokens: 8 },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -388,6 +389,21 @@ describe('AI routing policy', () => {
       });
       const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
         provider: 'ollama', headlines: ['Senate passes sanctions package'], mode: 'translate',
+        geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
+      } as never);
+      assert.equal(res.status, 'SUMMARIZE_STATUS_SUCCESS');
+      assert.equal(res.provider, 'openrouter');
+      assert.deepEqual(hosts(sent), ['api.anthropic.com', 'openrouter.ai']);
+    });
+
+    it('summarize_article: a policy-routed answer cut off at the token limit falls back to the next allowed provider', async () => {
+      const { sent } = stubUpstreams({
+        policies: { [RESTRICTED_USER]: { status: 200, policy: { allowedProviders: ['anthropic', 'openrouter'] } } },
+        anthropicStopReason: 'max_tokens',
+        completionText: 'Les sanctions ont été adoptées par le Sénat.',
+      });
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+        provider: 'openrouter', headlines: ['Senate passes sanctions package length test'], mode: 'translate',
         geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
       } as never);
       assert.equal(res.status, 'SUMMARIZE_STATUS_SUCCESS');

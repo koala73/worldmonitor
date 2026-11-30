@@ -187,6 +187,7 @@ CLOUDFLARE_API_TOKEN=
 # inside a container, so "localhost" is the container itself. For Ollama on the
 # Docker host use http://host.docker.internal:11434/v1/chat/completions
 # (on Linux, see "Self-Hosted LLM" below for the extra_hosts entry).
+# Set all three: with LLM_MODEL empty the endpoint is skipped.
 LLM_API_URL=
 LLM_API_KEY=
 LLM_MODEL=
