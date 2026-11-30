@@ -158,6 +158,11 @@ export interface AppContext {
   pendingCountryBrief: { code: string; expanded: boolean } | null;
 
   initialUrlState: import('@/utils').ParsedMapUrlState | null;
+  /**
+   * Arrival URL eligibility for the first-visit mission prompt, captured before
+   * checkout/billing/referral/orbital startup helpers strip query params or hash.
+   */
+  readonly initialMissionPromptUrlEligible?: boolean;
   readonly PANEL_ORDER_KEY: string;
   readonly PANEL_SPANS_KEY: string;
 }

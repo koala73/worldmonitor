@@ -6,9 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
 import { answerFact } from '../scripts/answer-facts.mjs';
+import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
 import {
+  OPTIONAL_PULSE_READINGS,
   REFRESH_WORKFLOW_PATH,
   driftLivePulseCapture,
+  readCrisisMapViews,
   readRehearsedSteps,
 } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
 
@@ -129,6 +132,39 @@ describe('crawlable pulse refresh rehearsal', () => {
     assert.equal(failed.militaryAir.failureCode, 'not-global');
     assert.equal(answerFact('military-air', { livePulse: failed }), null, 'a capture with a reading is rehearsed without one');
     assert.equal(driftLivePulseCapture(failed, { targetDate: '2026-10-26' }).militaryAir.coverage, 'global');
+  });
+
+  it('flips the crisis war maps between drawn and dropped (#11513, #11545)', () => {
+    const views = readCrisisMapViews(repoRoot);
+    assert.ok(Object.keys(views).length > 0, 'the editorial declares pilot map views');
+    const drawn = driftLivePulseCapture({ ...capture(), crisisMaps: {} }, { targetDate: '2026-10-26', crisisMapViews: views });
+    assert.deepEqual(Object.keys(drawn.crisisMaps).sort(), Object.keys(views).sort(), 'every pilot gets a reading');
+    for (const [slug, reading] of Object.entries(drawn.crisisMaps)) {
+      const [west, south, east, north] = views[slug].bbox;
+      assert.ok(reading.events.length > 0);
+      assert.equal(reading.eventCount, reading.events.length);
+      for (const [lat, lon] of reading.events) {
+        assert.ok(lon >= west && lon <= east && lat >= south && lat <= north, `${slug} draws its events inside its map`);
+      }
+      const ageDays = (Date.parse('2026-10-26') - Date.parse(reading.windowEnd)) / 86_400_000;
+      assert.ok(ageDays >= 0 && ageDays <= MAX_REFERENCE_MONTH_AGE_DAYS, `${slug} is current enough for the build to draw it`);
+    }
+
+    const dropped = driftLivePulseCapture(drawn, { targetDate: '2026-10-26', crisisMapViews: views });
+    assert.deepEqual(dropped.crisisMaps, {}, 'a capture with maps is rehearsed with none, as the freeze writes it');
+  });
+
+  // A reading that only some weeks hold renders a page branch no PR runs while
+  // the committed capture lacks it. The military air figure and the crisis war
+  // maps each reached the unattended refresh that way (#11545).
+  it('flips every optional reading in both directions, so a new one cannot skip the rehearsal', () => {
+    const views = readCrisisMapViews(repoRoot);
+    const once = driftLivePulseCapture({ ...capture(), crisisMaps: {} }, { targetDate: '2026-10-26', crisisMapViews: views });
+    const twice = driftLivePulseCapture(once, { targetDate: '2026-10-26', crisisMapViews: views });
+    for (const [key, states] of Object.entries(OPTIONAL_PULSE_READINGS)) {
+      assert.equal(states(once), true, `${key}: a capture without a reading is rehearsed with one`);
+      assert.equal(states(twice), false, `${key}: a capture with a reading is rehearsed without one`);
+    }
   });
 
   it('drifts values but not dates when the capture is already today', () => {

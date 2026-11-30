@@ -351,6 +351,7 @@ const EVENTS = {
   // here from Release 0 so dashboards can be built before Release 1 emits
   // them; their emission sites land with the preview component.
   'mission-picker-shown': true,
+  'mission-picker-dismissed': true,
   'mission-selected': true,
   'panel-viewed': true,
   'pro-preview-viewed': true,
@@ -1821,12 +1822,21 @@ export function trackPanelView(panelId: string): void {
 }
 
 export type MissionPickerTrigger = 'auto' | 'manual' | 'agent';
+export type MissionPickerDismissReason = 'close' | 'escape' | 'outside' | 'keep-default';
 
 export function trackMissionPickerShown(
   trigger: MissionPickerTrigger,
   surface: 'desktop' | 'mobile',
 ): void {
   track('mission-picker-shown', { trigger, surface, ...missionFunnelFields() });
+}
+
+export function trackMissionPickerDismissed(
+  trigger: MissionPickerTrigger,
+  surface: 'desktop' | 'mobile',
+  reason: MissionPickerDismissReason,
+): void {
+  track('mission-picker-dismissed', { trigger, surface, reason, ...missionFunnelFields() });
 }
 
 /** `source: 'agent'` marks WebMCP-applied presets so the human funnel can be read clean. */

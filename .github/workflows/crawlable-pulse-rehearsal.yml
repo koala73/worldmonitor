@@ -38,6 +38,7 @@ on:
       - 'tests/welcome-teasers.test.mjs'
       - 'tests/sitemap-generation.test.mjs'
       - 'tests/country-corpus-slugs-freshness.test.mjs'
+      - 'tests/llms-txt-mcp-tools.test.mjs'
       - 'tests/rehearse-crawlable-pulse-refresh.test.mjs'
       - '.github/workflows/crawlable-pulse-refresh.yml'
       - '.github/workflows/crawlable-pulse-rehearsal.yml'
