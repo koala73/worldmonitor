@@ -7666,7 +7666,8 @@ async function loadDetectorBaseline(t) {
   // at insufficient-baseline until the day leaves the window. A failed Wingbits
   // day is retried next bin and does not stop the detector: coverage uses the
   // Wingbits weeks still loaded, or OpenSky's own baseline under two of them.
-  if (!Array.isArray(results) || results.length !== missing.length) return false;
+  const needsOpensky = missing.some(({ series }) => series === 'opensky');
+  if (!Array.isArray(results) || results.length !== missing.length) return !needsOpensky;
   const answered = (i) => Array.isArray(results[i]?.result);
   if (missing.some(({ series }, i) => series === 'opensky' && !answered(i))) return false;
   missing.forEach(({ series, day }, i) => {
