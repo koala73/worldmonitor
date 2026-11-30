@@ -761,7 +761,7 @@ describe('isDigestDeliveryTier', () => {
     assert.ok(body, 'getDigestDeliveryAccess not found');
     assert.match(body, /return resolveDigestDeliveryAccess\(await getUserDigestEntitlement\(userId\), nowMs\);/);
     assert.doesNotMatch(body, /return true/);
-    assert.match(source, /const deliveryAccess = await getDigestDeliveryAccess\(rule\.userId, nowMs\);/);
+    assert.match(source, /const deliveryAccess = await getDigestDeliveryAccess\(rule\.userId, Date\.now\(\)\);/);
     assert.match(source, /if \(!deliveryAccess\.allowed\)/);
   });
 });

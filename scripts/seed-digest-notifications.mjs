@@ -2522,7 +2522,7 @@ async function main() {
 
       if (!isDue(rule, lastSentAt)) continue;
 
-      const deliveryAccess = await getDigestDeliveryAccess(rule.userId, nowMs);
+      const deliveryAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
       if (!deliveryAccess.allowed) {
         console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
         continue;
