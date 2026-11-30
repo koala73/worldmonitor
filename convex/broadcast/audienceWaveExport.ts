@@ -78,7 +78,7 @@ import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
-import { formatReservedDomainCounts } from "./_reservedTestEmail";
+import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
 
 /**
  * Mask an email for log output — same convention as `audienceExport.ts`
@@ -319,6 +319,7 @@ export const assignAndExportWave = internalAction({
     const paidSet = new Set(paid);
 
     const reservoir = new Reservoir<string>(count);
+    const reservedDomains = new Map<string, number>();
     let cursor: string | null = null;
     while (true) {
       // Explicit type — `internalAction → runQuery → internalQuery` chain
@@ -343,6 +344,14 @@ export const assignAndExportWave = internalAction({
         if (suppressedSet.has(email)) continue;
         if (paidSet.has(email)) continue;
         if (row.proLaunchWave) continue;
+        const reservedDomain = reservedTestEmailDomain(email);
+        if (reservedDomain) {
+          reservedDomains.set(
+            reservedDomain,
+            (reservedDomains.get(reservedDomain) ?? 0) + 1,
+          );
+          continue;
+        }
         reservoir.offer(email);
       }
       if (page.isDone) break;
@@ -382,6 +391,8 @@ export const assignAndExportWave = internalAction({
     // and we log + count, but we don't try to roll back the Resend
     // push — that would require a DELETE call we trust less than the
     // duplicate-email risk.
+    let reservedSkipped = 0;
+    for (const skipped of reservedDomains.values()) reservedSkipped += skipped;
     const stats: WaveExportStats = {
       waveLabel,
       segmentId,
@@ -391,13 +402,12 @@ export const assignAndExportWave = internalAction({
       linkedExisting: 0,
       alreadyExists: 0,
       unsubscribedSkipped: 0,
-      reservedSkipped: 0,
+      reservedSkipped,
       failed: 0,
       stampFailed: 0,
       underfilled: picked.length < count,
     };
     const assignedAt = Date.now();
-    const reservedDomains = new Map<string, number>();
 
     for (const email of picked) {
       const outcome = await upsertContactToSegment(apiKey, email, segmentId);

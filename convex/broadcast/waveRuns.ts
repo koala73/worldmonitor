@@ -62,7 +62,7 @@ import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
-import { formatReservedDomainCounts } from "./_reservedTestEmail";
+import { formatReservedDomainCounts, isReservedTestEmailDomain } from "./_reservedTestEmail";
 import { filterPageForEligibility } from "./_poolSelection";
 import { SEND_CUTOFF_BEFORE_END_MS } from "./_blackFridayAudience";
 import { BLACK_FRIDAY_OFFER } from "./blackFridayEmailContent";
@@ -429,6 +429,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
     let excludedTotal = 0;
     const excludedByLocale: Record<string, number> = {};
     const sampleExcludedEmails: string[] = [];
+    const reservedDomains = new Map<string, number>();
 
     let cursor: string | null = null;
     while (true) {
@@ -482,6 +483,9 @@ export const _dryRunNonEnglishExclusion = internalAction({
       for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
         excludedByLocale[locale] = (excludedByLocale[locale] ?? 0) + count;
       }
+      for (const [domain, count] of Object.entries(result.reservedDomains)) {
+        reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+      }
 
       // Collect a small sample of excluded emails for operator inspection.
       // Sampled in encounter order (good enough; not statistical). Build a
@@ -497,6 +501,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
           const e = row.normalizedEmail;
           if (!e) continue;
           if (suppressedSet.has(e) || paidSet.has(e) || row.proLaunchWave) continue;
+          if (isReservedTestEmailDomain(e)) continue;
           // If this email made it into result.eligible, it's NOT excluded.
           if (!eligibleSet.has(e)) {
             sampleExcludedEmails.push(e);
@@ -506,6 +511,14 @@ export const _dryRunNonEnglishExclusion = internalAction({
 
       if (page.isDone) break;
       cursor = page.continueCursor;
+    }
+
+    if (reservedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of reservedDomains.values()) skippedReserved += count;
+      console.log(
+        `[_dryRunNonEnglishExclusion] skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
     }
 
     return { eligibleTotal, excludedTotal, excludedByLocale, sampleExcludedEmails };
@@ -834,6 +847,7 @@ export const pickWaveAction = internalAction({
       let eligiblePoolCount = 0;
       let excludedCount = 0;
       const excludedLocaleCounts: Record<string, number> = {};
+      const reservedDomains = new Map<string, number>();
 
       let cursor: string | null = null;
       while (true) {
@@ -892,9 +906,20 @@ export const pickWaveAction = internalAction({
         for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
           excludedLocaleCounts[locale] = (excludedLocaleCounts[locale] ?? 0) + count;
         }
+        for (const [domain, count] of Object.entries(result.reservedDomains)) {
+          reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+        }
 
         if (page.isDone) break;
         cursor = page.continueCursor;
+      }
+
+      if (reservedDomains.size > 0) {
+        let skippedReserved = 0;
+        for (const count of reservedDomains.values()) skippedReserved += count;
+        console.log(
+          `[pickWaveAction] runId=${args.runId} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+        );
       }
 
       // Persist pool-filter audit fields BEFORE the empty-pool guard so even
