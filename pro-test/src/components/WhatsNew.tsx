@@ -37,8 +37,9 @@ export function WhatsNew() {
               <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-wm-muted" aria-hidden="true" />
               <span>
                 {t(`whatsNew.${key}`)}
+                {pro && ' '}
                 {pro && (
-                  <span className="ms-2 font-mono text-xs text-wm-muted">
+                  <span className="ms-1 font-mono text-xs text-wm-muted">
                     {t('whatsNew.proTag')}
                   </span>
                 )}

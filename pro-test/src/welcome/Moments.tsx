@@ -97,7 +97,7 @@ export const Moments = () => (
                 {chips.map((tier, ci) => (
                   <span key={ci} className={`px-2.5 py-1 rounded-md border text-xs font-mono ${TAG_CLASS}`}>
                     {t(`welcome.moments.${key}.c${ci + 1}`)}
-                    {tier === 'pro' && <span className="ms-2 text-wm-text">{t('whatsNew.proTag')}</span>}
+                    {tier === 'pro' && <>{' '}<span className="ms-1 text-wm-text">{t('whatsNew.proTag')}</span></>}
                   </span>
                 ))}
               </div>
