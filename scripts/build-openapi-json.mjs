@@ -333,6 +333,10 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/infrastructure/v1/search-place': 'Place-name search for the satellite pass lookup sheet; the bundle had about 25 bytes of headroom. Served and documented in the InfrastructureService spec and the YAML bundle.',
   '/api/trade/v1/get-monthly-sitc-trade': 'Budget: Malaysia\'s DOSM monthly trade by SITC section costs about 4.8 KB when 97 bytes were free, and its unit and index-gap field documentation is kept rather than trimmed. Served and documented in the TradeService spec and the YAML bundle.',
   '/api/orbital/v1/list-imaging-satellites': 'Budget: the imaging-satellite catalog read by the point lookup carries the full OMM element schema and puts the scanner bundle 5,552 bytes over its cap. Served and documented in the OrbitalService spec and the YAML bundle.',
+  '/api/investigations/v1/list-investigations': 'Budget: shadow-mode living investigations list (PR1; War Room UI gated to PR2) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-investigation': 'Budget: shadow-mode living investigation dossier read (PR1; War Room UI gated to PR2) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/list-zero-day-sensors': 'Budget: shadow-mode zero-day sensor catalog and quarantine telemetry (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
+  '/api/investigations/v1/get-sensor-health': 'Budget: shadow-mode sensor probe and Brier calibration health summary (PR1; internal/operator telemetry) would push the scanner bundle over its 950 KB cap. Served and documented in the InvestigationsService spec and YAML bundle.',
 });
 
 /**

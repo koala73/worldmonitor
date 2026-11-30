@@ -7444,7 +7444,6 @@ export const __testing__ = {
   composeChinaDecisionSignalsStatus,
   composeScorecardReadModelStatus,
   composeInvestigationsIndexHealth,
-  ACTIVATION_MARKERS,
   healthVerdictRedisKey,
   parseHealthVerdictSnapshot,
   // U7 (Tier 3 parity test): exposed for tests/mcp-bootstrap-parity.test.mjs
