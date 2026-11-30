@@ -9,6 +9,7 @@
  */
 
 import { ConvexError, v } from "convex/values";
+import { internal } from "../_generated/api";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { assertAccountWritable, isAccountDeleting } from "../accountDeletion/guard";
 import {
@@ -75,7 +76,7 @@ export async function assignLifecycleCohort(userId: string): Promise<LifecycleCo
  */
 export async function enrollNewAccountIfEligible(
   ctx: MutationCtx,
-  args: { userId: string; emailVerified: boolean; now: number },
+  args: { userId: string; emailVerified: boolean; now: number; scheduleS0?: boolean },
 ): Promise<{ cohort: LifecycleCohort; enrolledAt: number; inserted: boolean } | null> {
   if (!isLifecycleSendingEnabled(args.now)) return null;
 
@@ -98,6 +99,14 @@ export async function enrollNewAccountIfEligible(
     enrolledAt: args.now,
     ...(args.emailVerified ? { emailVerifiedAt: args.now } : {}),
   });
+
+  if (cohort === "treatment" && args.scheduleS0 !== false) {
+    await ctx.scheduler.runAfter(
+      S0_SCHEDULE_DELAY_MS,
+      internal.lifecycle.scan.claimAndScheduleS0,
+      { userId: args.userId },
+    );
+  }
 
   console.log(
     JSON.stringify({

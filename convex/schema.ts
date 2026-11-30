@@ -1332,7 +1332,10 @@ export default defineSchema({
     })),
     // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
     restoredAt: v.optional(v.number()),
-  }).index("by_userId", ["userId"]),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_startedAt", ["startedAt"])
+    .index("by_endsAt", ["endsAt"]),
 
   // One row per newly signed-up post-launch account enrolled in the signup
   // lifecycle experiment (#11549). Separate from `users` to avoid OCC on the
