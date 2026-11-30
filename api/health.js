@@ -2575,10 +2575,14 @@ const SEED_META = {
   // margin, the same as airTrafficHistory. recordCount is the markets still
   // able to raise a collapse; a market blind for an hour of busy bins (its
   // feed or coverage check failing) drops out and health reads COVERAGE_PARTIAL.
+  // With every market blind, recordCount 0 reads EMPTY_DATA: the detector can
+  // raise a collapse nowhere. Its records count checks, not data a reader is
+  // served, so no warning is contained behind them.
   airTrafficDetector: {
     key: 'seed-meta:aviation:traffic-detector',
     maxStaleMin: 20,
     minRecordCount: 6,
+    recordsAreDiagnostics: true,
     firstPublicationMaxWaitMin: 60,
     activationKey: 'seed-activated:aviation:traffic-detector',
     cutover: {
