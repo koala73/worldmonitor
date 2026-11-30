@@ -90,7 +90,7 @@
         var UPDATE_THEME_PREFERENCE_TOOL = {
           name: 'update_theme_preference',
           title: 'Update Theme Preference',
-          description: 'Update the saved World Monitor dashboard theme preference (auto, dark, or light) in this browser. Persists to the same preference key the dashboard reads on load and returns the saved preference.',
+          description: 'Update the saved World Monitor theme preference (auto, dark, or light) in this origin\'s browser storage. Applies to the World dashboard on www.worldmonitor.app; separate monitor subdomains keep their own storage unless signed-in sync applies.',
           inputSchema: {
             type: 'object',
             properties: {

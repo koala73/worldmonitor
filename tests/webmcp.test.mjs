@@ -2837,11 +2837,16 @@ describe('homepage WebMCP source registration', () => {
 
     const themeRun = runHomepage(collectingHomepageProvider);
     const updateTheme = themeRun.registered.find((tool) => tool.name === 'update_theme_preference');
+    assert.match(updateTheme.description, /origin/i);
+    assert.match(updateTheme.description, /www\.worldmonitor\.app/);
     assert.deepEqual(await updateTheme.execute({ theme: 'Light' }), { theme: 'light', saved: true });
     assert.equal(themeRun.storage.get('worldmonitor-theme'), 'light');
     assert.deepEqual(await updateTheme.execute({ theme: 'auto' }), { theme: 'auto', saved: true });
     assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
     assert.throws(() => updateTheme.execute({ theme: 'neon' }), /"auto", "dark", or "light"/);
+    await themeRun.registered.find((tool) => tool.name === 'start_dashboard').execute({ monitor: 'world' });
+    assert.equal(themeRun.navigatedTo, 'https://www.worldmonitor.app/dashboard');
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
 
     const endpoint = runHomepage(collectingHomepageProvider);
     const endpointResult = await endpoint.registered
