@@ -961,14 +961,17 @@ export const backfillAddonPlanEntitlements = internalMutation({
     // Page in creation order, which a recompute cannot change. On the
     // by_validUntil index a recompute that moves a row's validUntil later
     // puts it ahead of the cursor, and a later page counts it again.
+    // Expired rows are dropped after paginate: a .filter() before it reads
+    // every skipped row in one call, so an expired run could pass the read
+    // limit. A page can then hold fewer than numItems live rows.
     const page = await ctx.db
       .query("entitlements")
-      .filter((q) => q.gte(q.field("validUntil"), now))
       .paginate({ cursor: args.cursor ?? null, numItems });
+    const live = page.page.filter((entitlement) => entitlement.validUntil >= now);
     let multiPlan = 0;
     let proBusinessWithApi = 0;
     let recomputed = 0;
-    for (const entitlement of page.page) {
+    for (const entitlement of live) {
       // The recompute leaves these rows as they are, so they are not counted.
       if (hasLegacyCompOfUnknownSource(entitlement, now)) continue;
       const { eligible } = await coverageCandidatesAt(ctx, entitlement.userId, entitlement, now);
@@ -985,7 +988,7 @@ export const backfillAddonPlanEntitlements = internalMutation({
       }
     }
     return {
-      scanned: page.page.length,
+      scanned: live.length,
       multiPlan,
       proBusinessWithApi,
       recomputed,

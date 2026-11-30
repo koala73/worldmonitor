@@ -359,6 +359,29 @@ describe("#11512: backfill for rows written before add-ons", () => {
     expect(recomputed).toBe(1);
   });
 
+  test("an expired row on a page is skipped without ending the run", async () => {
+    const t = await setup("api_starter");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: "synthetic_11512_expired", planKey: "pro_monthly", features: PRODUCT_CATALOG.pro_monthly.features,
+        validUntil: at("2026-01-01T00:00:00Z"), updatedAt: 0,
+      });
+    });
+    await holdBoth(t);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
+      await ctx.db.patch(row!._id, { addonPlans: undefined });
+    });
+    const now = at("2026-03-15T00:00:00Z");
+    vi.setSystemTime(now);
+    const first = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false, now, numItems: 1 });
+    expect(first).toMatchObject({ scanned: 0, multiPlan: 0, isDone: false });
+    const second = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, {
+      dryRun: false, now, numItems: 1, cursor: first.continueCursor,
+    });
+    expect(second).toMatchObject({ scanned: 1, multiPlan: 1, recomputed: 1 });
+  });
+
   test("counts and repairs an account whose second source is a comp, not a subscription", async () => {
     const t = await setup("api_starter");
     await send(t, "subscription.active", apiPlan(), API_PAID_FROM, "2026-03-10T00:00:01Z");
