@@ -7664,8 +7664,8 @@ async function loadDetectorBaseline(t) {
   const results = await upstashPipeline(missing.map(({ series, day }) => ['HGETALL', `${AIR_TRAFFIC_SERIES[series].prefix}:${day}`]));
   // A failed command must not be cached as an empty day, or the detector stays
   // at insufficient-baseline until the day leaves the window. A failed Wingbits
-  // day is retried next bin; until then coverage falls back to OpenSky's own
-  // baseline, so it does not stop the detector.
+  // day is retried next bin and does not stop the detector: coverage uses the
+  // Wingbits weeks still loaded, or OpenSky's own baseline under two of them.
   if (!Array.isArray(results) || results.length !== missing.length) return false;
   const answered = (i) => Array.isArray(results[i]?.result);
   if (missing.some(({ series }, i) => series === 'opensky' && !answered(i))) return false;
