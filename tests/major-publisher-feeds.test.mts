@@ -42,8 +42,9 @@ const EXPECTED: Record<string, { category: string; url: string }> = {
   'Japan Times': { category: 'asia', url: 'https://www.japantimes.co.jp/feed/' },
 };
 const NAMES = Object.keys(EXPECTED);
-// Appended after this pack by the 2026-10-17 audit (tests/deeper-feed-pool.test.mts).
-const LATER = ['BBC UK', 'BBC Northern Ireland', 'Deutschlandfunk', 'ZDFheute'];
+// Appended after this pack by the 2026-10-17 audit (tests/deeper-feed-pool.test.mts)
+// and Gulf News promoted from country-coverage opt-ins.
+const LATER = ['BBC UK', 'BBC Northern Ireland', 'Deutschlandfunk', 'ZDFheute', 'Gulf News'];
 
 let feeds: FeedsModule;
 before(async () => { feeds = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir }); });
