@@ -22,8 +22,11 @@
  * and schedules nothing. The send marks the row `sent`. If nothing went out
  * (the user paid, unsubscribed, the switch was turned off, Resend failed) the
  * send deletes its claim, and a Resend failure is retried by the next tick
- * under the same Resend idempotency key. A send that dies between the claim
- * and Resend leaves the claim in place: that email is never sent.
+ * under the same Resend idempotency key. A send that dies without settling
+ * its claim is run once more after 30 minutes, again under the same key, so
+ * an email Resend already accepted is recorded and not sent twice. A claim
+ * that is still open after that retry stays open: no further email goes out
+ * for that step.
  *
  * Kill switch: `CHECKOUT_RECOVERY_EMAILS_ENABLED`. Unless it is exactly
  * "true" the scan claims nothing, schedules nothing and writes nothing; it
@@ -74,6 +77,12 @@ export const CHECKOUT_RECOVERY_D2_MAX_AGE_MS = 48 * HOUR_MS;
 export const CHECKOUT_RECOVERY_EPISODE_SPAN_MS = 24 * HOUR_MS;
 /** A new episode begins no sooner than this after the previous one began. */
 export const CHECKOUT_RECOVERY_EPISODE_CAP_MS = 14 * DAY_MS;
+// A claim the send has not settled after this long is taken to be abandoned
+// (the action died). The scan runs it once more, only while the claim is
+// younger than the retry bound, which keeps the retry inside Resend's 24-hour
+// idempotency window and stops a stale "you started a checkout" going out.
+export const CHECKOUT_RECOVERY_CLAIM_LEASE_MS = 30 * MINUTE_MS;
+export const CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS = 6 * HOUR_MS;
 /** D2 is skipped when a Black Friday wave stamped the account this recently. */
 export const CHECKOUT_RECOVERY_BLACK_FRIDAY_QUIET_MS = 24 * HOUR_MS;
 
@@ -332,8 +341,13 @@ async function evaluateRecovery(
       return skip("already_handled");
     }
     if (timed && stillTrying) return skip("not_quiet");
-    const sinceEpisode = latest !== undefined && latest.occurredAt >= episodeAt ? latest.productId : undefined;
-    const known = sinceEpisode ?? d1?.productId;
+    // The last product tried inside this episode's 24 hours. A checkout
+    // started after that is a different try and must not change this offer.
+    const inEpisode = sessions.find(
+      (session) =>
+        session.occurredAt >= episodeAt && session.occurredAt <= episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
+    )?.productId;
+    const known = inEpisode ?? d1?.productId;
     if (known === undefined) return skip("no_session");
     chosenProductId = known;
   }
@@ -447,6 +461,7 @@ export const runCheckoutRecoveryScan = internalMutation({
     // D2 follows only a D1 that was actually sent, a day after it went out and
     // on that D1's episode. A claim that never sent has no `sentAt`, so the
     // range cannot return it.
+    // Oldest first, so a capped read drops the rows with the most time left.
     const sentD1 = await ctx.db
       .query("checkoutRecoveryEmails")
       .withIndex("by_step_sentAt", (q) =>
@@ -455,7 +470,8 @@ export const runCheckoutRecoveryScan = internalMutation({
           .gte("sentAt", now - CHECKOUT_RECOVERY_D2_MAX_AGE_MS)
           .lte("sentAt", now - CHECKOUT_RECOVERY_D2_DELAY_MS),
       )
-      .collect();
+      .take(SCAN_ACCOUNT_LIMIT);
+    const d2Truncated = sentD1.length === SCAN_ACCOUNT_LIMIT;
     for (const row of sentD1) {
       await settle(
         d2,
@@ -463,9 +479,35 @@ export const runCheckoutRecoveryScan = internalMutation({
       );
     }
 
-    const result = { enabled, truncated: due.truncated, d1, d2 };
-    if (due.truncated) {
-      console.error(`[checkout-recovery] scan cap hit: more than ${SCAN_SESSION_LIMIT} sessions or ${SCAN_ACCOUNT_LIMIT} accounts in the D1 window`);
+    // A claim whose send never settled it: run that send once more. The send
+    // re-reads live state and reuses the claim's idempotency key.
+    let retried = 0;
+    if (enabled) {
+      for (const step of ["d1", "d2"] as const) {
+        const open = await ctx.db
+          .query("checkoutRecoveryEmails")
+          .withIndex("by_step_sentAt", (q) => q.eq("step", step).eq("sentAt", undefined))
+          .take(SCAN_ACCOUNT_LIMIT);
+        for (const claim of open) {
+          const age = now - claim.claimedAt;
+          if (claim.status !== "claimed" || claim.retriedAt !== undefined) continue;
+          if (age < CHECKOUT_RECOVERY_CLAIM_LEASE_MS || age > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) continue;
+          await ctx.db.patch(claim._id, { retriedAt: now });
+          await ctx.scheduler.runAfter(
+            queued * SEND_SPACING_MS,
+            internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryEmail,
+            { userId: claim.userId, step: claim.step, episodeAt: claim.episodeAt },
+          );
+          queued += 1;
+          retried += 1;
+        }
+      }
+    }
+
+    const truncated = due.truncated || d2Truncated;
+    const result = { enabled, truncated, retried, d1, d2 };
+    if (truncated) {
+      console.error(`[checkout-recovery] scan cap hit: more than ${SCAN_SESSION_LIMIT} sessions or ${SCAN_ACCOUNT_LIMIT} accounts in a window`);
     }
     console.log(JSON.stringify({ event: "checkout_recovery_scan", ...result }));
     return result;
@@ -567,9 +609,16 @@ export const sendCheckoutRecoveryEmail = internalAction({
     const first = await resolve();
     if (!first.ok) return giveUp(first.reason, first.reason !== "no_claim");
 
-    const slotAt = await reserveResendSlotWithOccRetry(() =>
-      ctx.runMutation(internal.payments.subscriptionEmails.reserveResendSlot, {}),
-    );
+    let slotAt: number;
+    try {
+      slotAt = await reserveResendSlotWithOccRetry(() =>
+        ctx.runMutation(internal.payments.subscriptionEmails.reserveResendSlot, {}),
+      );
+    } catch (err) {
+      // Nothing was posted, so the next tick may claim and try again.
+      await ctx.runMutation(internal.payments.checkoutRecoveryEmails.releaseCheckoutRecoveryClaim, args);
+      throw err;
+    }
     const waitMs = resendPacingWaitMs(slotAt, Date.now());
     if (waitMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, waitMs));
 

@@ -1563,8 +1563,9 @@ export default defineSchema({
   // unfinished-checkout episode. `episodeAt` is the first checkout session of
   // the episode. The scan inserts the row as `claimed` before it schedules
   // the send, so overlapping ticks cannot schedule a second one; the send
-  // marks it `sent`, or deletes the claim when nothing went out. Holds no
-  // email address. See payments/checkoutRecoveryEmails.ts.
+  // marks it `sent`, or deletes the claim when nothing went out. A claim the
+  // send never settled is run once more. Holds no email address. See
+  // payments/checkoutRecoveryEmails.ts.
   checkoutRecoveryEmails: defineTable({
     userId: v.string(),
     step: v.union(v.literal("d1"), v.literal("d2")),
@@ -1573,6 +1574,8 @@ export default defineSchema({
     productId: v.string(),
     status: v.union(v.literal("claimed"), v.literal("sent")),
     claimedAt: v.number(),
+    // Set when the scan re-ran a send that never settled its claim. One retry.
+    retriedAt: v.optional(v.number()),
     sentAt: v.optional(v.number()),
   })
     .index("by_user_episode", ["userId", "episodeAt"])

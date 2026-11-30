@@ -2,15 +2,19 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
+import { internalMutation } from "../_generated/server";
 import { PRODUCT_CATALOG, getEntitlementFeatures } from "../config/productCatalog";
 import { readEngagementTags } from "../emailEngagement";
 import { buildResendEmailPayload } from "../lib/resendEmail";
 import {
+  CHECKOUT_RECOVERY_CLAIM_LEASE_MS,
+  CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS,
   CHECKOUT_RECOVERY_D1_DELAY_MS,
   CHECKOUT_RECOVERY_D1_MAX_AGE_MS,
   CHECKOUT_RECOVERY_D2_DELAY_MS,
   CHECKOUT_RECOVERY_D2_MAX_AGE_MS,
   CHECKOUT_RECOVERY_EPISODE_CAP_MS,
+  CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
   CHECKOUT_RECOVERY_FLAG,
 } from "../payments/checkoutRecoveryEmails";
 import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
@@ -28,25 +32,24 @@ const EMAIL = "buyer@example.com";
 const PRO_MONTHLY = PRODUCT_CATALOG.pro_monthly!.dodoProductId!;
 const PRO_ANNUAL = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
 const PRO_MONTHLY_MCP = PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId!;
+const PRO_BUSINESS_MONTHLY = PRODUCT_CATALOG.pro_business_monthly!.dodoProductId!;
 
 type T = ReturnType<typeof convexTest>;
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(T0);
-  process.env.RESEND_API_KEY = "re_test";
-  process.env.EMAIL_UNSUBSCRIBE_SECRET = "unsubscribe-secret-for-tests-0123456789";
-  process.env.CONVEX_SITE_URL = "https://example.convex.site";
-  process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+  // Stubs, so teardown puts back whatever the worker had before.
+  vi.stubEnv("RESEND_API_KEY", "re_test");
+  vi.stubEnv("EMAIL_UNSUBSCRIBE_SECRET", "unsubscribe-secret-for-tests-0123456789");
+  vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
+  vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  delete process.env.RESEND_API_KEY;
-  delete process.env.EMAIL_UNSUBSCRIBE_SECRET;
-  delete process.env.CONVEX_SITE_URL;
-  delete process.env[CHECKOUT_RECOVERY_FLAG];
+  vi.unstubAllEnvs();
 });
 
 function mockResend() {
@@ -537,6 +540,42 @@ describe("D1: the recovery email", () => {
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
   });
 
+  test("a failure before the Resend call also releases the claim", async () => {
+    const fetchMock = mockResend();
+    let failSlot = true;
+    const flaky = {
+      ...modules,
+      "../payments/subscriptionEmails.ts": async () => {
+        const actual = (await modules["../payments/subscriptionEmails.ts"]!()) as Record<string, unknown> & {
+          reserveResendSlot: { _handler: (ctx: unknown, args: unknown) => Promise<number> };
+        };
+        return {
+          ...actual,
+          reserveResendSlot: internalMutation({
+            args: {},
+            handler: async (ctx): Promise<number> => {
+              if (failSlot) throw new Error("slot counter unavailable");
+              return actual.reserveResendSlot._handler(ctx, {});
+            },
+          }),
+        };
+      },
+    };
+    const t = convexTest(schema, flaky);
+    await seedAbandonedCheckout(t);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+
+    failSlot = false;
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
   test("a Resend failure releases the claim and the next tick sends once", async () => {
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
@@ -660,12 +699,12 @@ describe("D2: the follow-up", () => {
     const t = convexTest(schema, modules);
     await seedUser(t);
     // First try while sending is off, so it gets no D1.
-    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     const firstAt = Date.now() - 50 * MINUTE_MS;
     await seedSession(t, { occurredAt: firstAt });
     await runScan(t);
     // Second try 20 hours later, with sending on: D1 goes out now.
-    process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     vi.setSystemTime(firstAt + 20 * HOUR_MS + 50 * MINUTE_MS);
     await seedSession(t, { occurredAt: firstAt + 20 * HOUR_MS });
     await runScan(t);
@@ -778,6 +817,27 @@ describe("D2: the follow-up", () => {
     expect(result.d2.skipped).toEqual({ stuck_payment_notified: 1 });
   });
 
+  test("offers the plan from its own episode, not from a checkout started after it", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const episodeAt = Date.now() - CHECKOUT_RECOVERY_D1_DELAY_MS - 5 * MINUTE_MS;
+    await runScan(t);
+    const d1SentAt = Date.now();
+    // A different plan, tried after this episode's 24 hours.
+    await seedSession(t, {
+      occurredAt: episodeAt + CHECKOUT_RECOVERY_EPISODE_SPAN_MS + 10 * MINUTE_MS,
+      productId: PRO_BUSINESS_MONTHLY,
+    });
+
+    vi.setSystemTime(d1SentAt + CHECKOUT_RECOVERY_D2_DELAY_MS + HOUR_MS);
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.subject).toContain("Pro Annual");
+    expect(new URL(buttonHref(sends[1]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
+  });
+
   test("a buyer who chose the annual plan gets a plain follow-up for the same plan", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
@@ -794,6 +854,96 @@ describe("D2: the follow-up", () => {
     expect(sends[1]!.html).not.toContain("Saving");
     expect(sends[1]!.subject).not.toContain("less than paying monthly");
     expect(new URL(buttonHref(sends[1]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
+  });
+});
+
+describe("a claim its send never settled", () => {
+  /** A D1 claim left open, as if the send died after the scan claimed it. */
+  async function seedOpenClaim(t: T, claimedAgoMs: number, extra: { retriedAt?: number } = {}) {
+    await seedUser(t);
+    const episodeAt = Date.now() - claimedAgoMs - CHECKOUT_RECOVERY_D1_DELAY_MS;
+    await seedSession(t, { occurredAt: episodeAt });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: USER_ID,
+        step: "d1",
+        episodeAt,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: Date.now() - claimedAgoMs,
+        ...extra,
+      });
+    });
+    return episodeAt;
+  }
+
+  test("is run once more after the lease, under the same idempotency key, and recorded", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+
+    const result = await runScan(t);
+    expect(result.retried).toBe(1);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.idempotencyKey).toBe(`checkout-recovery/${USER_ID}/d1/${episodeAt}`);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent", episodeAt }]);
+
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("is left alone while the lease is running", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS - MINUTE_MS);
+
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toMatchObject([{ status: "claimed" }]);
+  });
+
+  test("is retried only once, and never once it is too old", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedOpenClaim(t, 2 * HOUR_MS, { retriedAt: Date.now() - HOUR_MS });
+    await seedUser(t, { userId: "user_old_claim", email: "oldclaim@example.com" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: "user_old_claim",
+        step: "d1",
+        episodeAt: Date.now() - 10 * HOUR_MS,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - MINUTE_MS,
+      });
+    });
+
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("is not retried while sending is off", async () => {
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "");
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toMatchObject([{ status: "claimed" }]);
+  });
+
+  test("is dropped, not sent, when the buyer paid in the meantime", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - 10 * MINUTE_MS });
+
+    expect((await runScan(t)).retried).toBe(1);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
   });
 });
 
@@ -826,7 +976,7 @@ describe("episode cap", () => {
 
 describe("kill switch", () => {
   test("off by default: the scan counts what it would send and writes nothing", async () => {
-    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
@@ -838,7 +988,7 @@ describe("kill switch", () => {
   });
 
   test.each(["1", "TRUE", "yes", ""])("only the exact value true enables sending (%j)", async (value) => {
-    process.env[CHECKOUT_RECOVERY_FLAG] = value;
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, value);
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
@@ -848,14 +998,14 @@ describe("kill switch", () => {
   });
 
   test("dry-run ticks do not use up the send: enabling afterwards sends D1 exactly once", async () => {
-    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
     await runScan(t);
     await runScan(t);
 
-    process.env[CHECKOUT_RECOVERY_FLAG] = "true";
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     await runScan(t);
     await runScan(t);
     expect(resendSends(fetchMock)).toHaveLength(1);
@@ -867,7 +1017,7 @@ describe("kill switch", () => {
     await seedAbandonedCheckout(t);
 
     await t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
-    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(resendSends(fetchMock)).toHaveLength(0);
@@ -875,7 +1025,7 @@ describe("kill switch", () => {
   });
 
   test("the preview query reports the dry run without sending or writing", async () => {
-    delete process.env[CHECKOUT_RECOVERY_FLAG];
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     // Due for D1 now.
