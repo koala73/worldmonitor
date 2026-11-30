@@ -415,7 +415,7 @@ export class App {
       this.digestTrialD0Reservation = null;
       return;
     }
-    const emailVerified = Boolean(getAuthState().user?.email);
+    const emailVerified = getAuthState().user?.emailVerified === true;
     const overlay = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
       emailVerified,

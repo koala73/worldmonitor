@@ -7,7 +7,7 @@ import {
   reserveD0Prompt,
   waitForD0PromptDecision,
 } from '@/services/onboarding-prompt';
-import { __setClerkInstanceForTests } from '@/services/clerk';
+import { __setClerkInstanceForTests, getCurrentClerkUser } from '@/services/clerk';
 import {
   __setConvexClientForTests,
   invalidateConvexAuthForSignOut,
@@ -508,6 +508,42 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       startedAt: 1000,
       endsAt: 2000,
       pausedRealtimeAlerts: true,
+    });
+  });
+
+  it('derives getCurrentClerkUser().emailVerified from Clerk primaryEmailAddress verification status', () => {
+    __setClerkInstanceForTests({
+      user: {
+        id: 'user_unverified_1',
+        fullName: 'Unverified User',
+        primaryEmailAddress: {
+          emailAddress: 'pending@worldmonitor-qa.io',
+          verification: { status: 'unverified' },
+        },
+        publicMetadata: {},
+      },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    expect(getCurrentClerkUser()).toMatchObject({
+      id: 'user_unverified_1',
+      email: 'pending@worldmonitor-qa.io',
+      emailVerified: false,
+    });
+
+    __setClerkInstanceForTests({
+      user: {
+        id: 'user_verified_1',
+        fullName: 'Verified User',
+        primaryEmailAddress: {
+          emailAddress: 'verified@worldmonitor-qa.io',
+          verification: { status: 'verified' },
+        },
+        publicMetadata: {},
+      },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    expect(getCurrentClerkUser()).toMatchObject({
+      id: 'user_verified_1',
+      email: 'verified@worldmonitor-qa.io',
+      emailVerified: true,
     });
   });
 });
