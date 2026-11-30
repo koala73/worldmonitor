@@ -480,7 +480,7 @@ const Hero = ({ srLead }: { srLead?: string }) => {
   // customer.
   const showGoToDashboard = isLoaded && signedIn && !!user && isChecked && isPro;
   return (
-    <section className="pt-28 pb-12 px-6 relative overflow-hidden">
+    <section data-wm-hero="pro" className="pt-28 pb-12 px-6 relative overflow-hidden">
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(74,222,128,0.08)_0%,transparent_50%)] pointer-events-none" />
       <div className="max-w-4xl mx-auto text-center relative z-10">
         {/* The prerendered /pro HTML paints this hero before React mounts, so
