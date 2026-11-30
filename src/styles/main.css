@@ -487,7 +487,9 @@ canvas,
 }
 
 .mission-preset-button--suggested {
-  border-color: rgba(68, 255, 136, 0.45);
+  color: var(--text);
+  border-color: rgba(68, 255, 136, 0.55);
+  background: rgba(68, 255, 136, 0.08);
 }
 
 .mission-preset-button__icon {
@@ -505,21 +507,52 @@ canvas,
 .mission-preset-popover {
   position: fixed;
   z-index: 5000;
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(620px, calc(100vh - 64px));
-  overflow: auto;
-  padding: 10px;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(640px, calc(100vh - 64px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
 }
 
+.mission-preset-popover:focus {
+  outline: none;
+}
+
+.mission-preset-popover:focus-visible {
+  outline: 1px solid var(--border);
+}
+
+/* Mobile bottom sheet sits above .mobile-tab-bar (--wm-bottom-base) and any
+   cached-mode banner (--wm-bottom-banner) so the map controls, live-news
+   player, and bottom navigation remain unobstructed. */
 .mission-preset-popover--mobile {
-  top: 56px;
-  left: 12px;
-  right: 12px;
+  top: auto;
+  bottom: calc(var(--wm-bottom-base, 0px) + var(--wm-bottom-banner, 0px) + 8px);
+  left: 10px;
+  right: 10px;
   width: auto;
+  max-height: calc(100dvh - var(--wm-bottom-base, 0px) - var(--wm-bottom-banner, 0px) - 72px);
+  border-radius: 12px;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.34);
+}
+
+.mission-preset-popover--mobile-auto {
+  padding: 10px 10px 8px;
+  max-height: min(45dvh, 376px);
+}
+
+/* On short landscape mobile viewports (e.g. 740x390), anchor the auto sheet
+   to the lower-left corridor so right-aligned .map-controls stay unobstructed. */
+@media (max-width: 768px) and (max-height: 520px) {
+  .mission-preset-popover--mobile-auto {
+    right: auto;
+    width: min(360px, calc(100vw - 88px));
+    max-height: calc(100dvh - var(--wm-bottom-base, 0px) - var(--wm-bottom-banner, 0px) - 56px);
+  }
 }
 
 .mission-preset-popover__header {
@@ -660,6 +693,169 @@ canvas,
   font-size: calc(14px * var(--wm-panel-effective-scale, 1));
   font-weight: 800;
   text-align: center;
+}
+
+.mission-country-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--overlay-subtle);
+}
+
+.mission-country-jump__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mission-country-jump__label {
+  color: var(--text-dim);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.mission-country-jump__select {
+  max-width: 150px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+}
+
+.mission-country-jump__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mission-country-jump__chip {
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mission-country-jump__chip:hover {
+  border-color: var(--accent);
+  background: rgba(68, 255, 136, 0.08);
+}
+
+.mission-preset-more {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mission-preset-more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.mission-preset-more-toggle:hover {
+  color: var(--text);
+  background: var(--overlay-subtle);
+}
+
+.mission-preset-popover__list--secondary[hidden] {
+  display: none;
+}
+
+.mission-preset-popover__footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mission-preset-keep-default {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.mission-preset-keep-default:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--overlay-subtle);
+}
+
+.mission-preset-card:focus-visible,
+.mission-country-jump__chip:focus-visible,
+.mission-country-jump__select:focus-visible,
+.mission-preset-more-toggle:focus-visible,
+.mission-preset-keep-default:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .mission-preset-popover--mobile .mission-preset-popover__header {
+    padding: 0 2px 6px;
+  }
+
+  .mission-preset-popover--mobile .mission-preset-popover__list {
+    gap: 5px;
+    padding-top: 6px;
+  }
+
+  .mission-preset-popover--mobile .mission-preset-card {
+    min-height: 44px;
+    padding: 6px 8px;
+    gap: 7px;
+  }
+
+  .mission-preset-popover--mobile .mission-country-jump {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .mission-country-jump__chip,
+  .mission-country-jump__select {
+    min-height: 30px;
+  }
+
+  .mission-preset-more-toggle,
+  .mission-preset-keep-default {
+    min-height: 34px;
+  }
 }
 
 .logo {
