@@ -880,8 +880,10 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
     }
     if (ms > nowMs) continue;
     const key = `${r.PRODUCTO}|${r.REGISTRO_DE_HIDROCARBUROS}`;
+    const mid = (min + max) / 2;
     const prev = latest.get(key);
-    if (!prev || prev.ms <= ms) latest.set(key, { product: r.PRODUCTO, ms, mid: (min + max) / 2 });
+    if (!prev || ms > prev.ms) latest.set(key, { product: r.PRODUCTO, ms, mids: [mid] });
+    else if (ms === prev.ms) prev.mids.push(mid);
   }
   if (!considered || unreadable / considered > OSINERGMIN_MAX_UNREADABLE) throw new Error('Unreadable Osinergmin rows');
   const declarations = [...latest.values()];
@@ -890,7 +892,7 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
   const period = validDay(new Date(newest - 5 * 3600000).toISOString().slice(0, 10));
   const points = new Map();
   for (const product of OSINERGMIN_PRODUCTS) {
-    const mids = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS).map(d => d.mid);
+    const mids = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS).map(d => seargMedian(d.mids));
     if (product === OSINERGMIN_HEADLINE && mids.length < minDistributors) {
       throw new Error('Osinergmin distributor sample is incomplete');
     }

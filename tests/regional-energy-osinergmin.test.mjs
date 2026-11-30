@@ -75,6 +75,17 @@ describe('Peru Osinergmin distributor fuel prices', () => {
     }
   });
 
+  it('is independent of row order when a distributor reports multiple prices at the same timestamp', () => {
+    const rows = [
+      row('REG-1', 'Diesel B5 S-50', '20,0', '22,0', '2026/11/28 10:00:00.000'), // mid 21
+      row('REG-1', 'Diesel B5 S-50', '24,0', '26,0', '2026/11/28 10:00:00.000'), // mid 25
+    ];
+    const forward = dieselMedian(parseOsinergminPrices(synthetic(rows), NOW, ONE));
+    const reversed = dieselMedian(parseOsinergminPrices(synthetic([...rows].reverse()), NOW, ONE));
+    assert.equal(forward.value, 23);
+    assert.deepEqual(reversed, forward);
+  });
+
   it('counts a registration exactly 30 days before the newest one, not a second earlier', () => {
     const rows = [
       row('REG-1', 'Diesel B5 S-50', '20,0', '20,0', '2026/11/29 12:00:00.000'),
