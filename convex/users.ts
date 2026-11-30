@@ -401,7 +401,15 @@ async function isPaidOrLapsedProAccount(ctx: MutationCtx, userId: string): Promi
 
 type StartDigestTrialResult =
   | { ok: true; digestTrialStartedAt: number; digestTrialEndsAt: number }
-  | { ok: false; reason: "unauthenticated" | "account_deleting" | "already_used" | "not_eligible_paid" };
+  | {
+      ok: false;
+      reason:
+        | "unauthenticated"
+        | "account_deleting"
+        | "user_not_initialized"
+        | "already_used"
+        | "not_eligible_paid";
+    };
 
 async function startDigestTrialHandler(
   ctx: MutationCtx,
@@ -414,7 +422,10 @@ async function startDigestTrialHandler(
     .query("users")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .unique();
-  if (existing?.digestTrialEndsAt !== undefined || existing?.digestTrialStartedAt !== undefined) {
+  if (!existing) {
+    return { ok: false, reason: "user_not_initialized" };
+  }
+  if (existing.digestTrialEndsAt !== undefined || existing.digestTrialStartedAt !== undefined) {
     return { ok: false, reason: "already_used" };
   }
   if (await isPaidOrLapsedProAccount(ctx, userId)) {
@@ -422,21 +433,11 @@ async function startDigestTrialHandler(
   }
   const now = Date.now();
   const digestTrialEndsAt = now + DIGEST_TRIAL_DURATION_MS;
-  if (existing) {
-    await ctx.db.patch(existing._id, {
-      digestTrialStartedAt: now,
-      digestTrialEndsAt,
-      lastSeenAt: now,
-    });
-  } else {
-    await ctx.db.insert("users", {
-      userId,
-      firstSeenAt: now,
-      lastSeenAt: now,
-      digestTrialStartedAt: now,
-      digestTrialEndsAt,
-    });
-  }
+  await ctx.db.patch(existing._id, {
+    digestTrialStartedAt: now,
+    digestTrialEndsAt,
+    lastSeenAt: now,
+  });
   return { ok: true, digestTrialStartedAt: now, digestTrialEndsAt };
 }
 

@@ -2830,6 +2830,13 @@ async function main() {
 
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {
+          if (
+            deliveryAccess.trialDay !== null &&
+            !(typeof deliveryAccess.trialEndsAt === 'number' && Date.now() < deliveryAccess.trialEndsAt)
+          ) {
+            console.log(`[digest] Skipping ${rule.userId} (${ch.channelType}) — trial expired before dispatch`);
+            continue;
+          }
           let ok = false;
           if (ch.channelType === 'telegram' && ch.chatId) {
             // Phase 8: send the 3-image carousel first (best-effort), then
@@ -2860,7 +2867,10 @@ async function main() {
           } else if (ch.channelType === 'email' && ch.email) {
             // cooldownSlot is YYYY-MM-DD-HHMM; the hour prefix stays fixed across
             // retries within one scheduled hour.
-            ok = await sendEmail(ch.email, subject, text, html, ch, cooldownSlot.slice(0, 13), channelLang);
+            const emailText = deliveryAccess.trialLabel
+              ? `Pro digest — ${deliveryAccess.trialLabel}\n\n${text}`
+              : text;
+            ok = await sendEmail(ch.email, subject, emailText, html, ch, cooldownSlot.slice(0, 13), channelLang);
           } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
             // Webhook payload's `summary` field reads the canonical
             // briefLead — same string the email exec block + magazine

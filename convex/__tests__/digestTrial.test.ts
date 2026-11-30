@@ -72,6 +72,16 @@ describe("digest trial — explicit opt-in and eligibility (#11548)", () => {
     expect(res).toEqual({ ok: false, reason: "unauthenticated" });
   });
 
+  test("startDigestTrial refuses before ensureRecord initializes the user row", async () => {
+    const t = convexTest(schema, modules);
+    const res = await t.withIdentity(FREE_USER).mutation(api.users.startDigestTrial, {});
+    expect(res).toEqual({ ok: false, reason: "user_not_initialized" });
+    const row = await t.run((ctx) =>
+      ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", FREE_USER.subject)).unique(),
+    );
+    expect(row).toBeNull();
+  });
+
   test("free account starts a 7-day trial once and a second request is refused (active and after expiry)", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

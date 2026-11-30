@@ -60,33 +60,44 @@ describe('digest trial delivery gate (#11548)', () => {
   it('delivers to Pro users with no trialDay marker', () => {
     assert.deepEqual(
       resolveDigestDeliveryAccess({ tier: 1, digestTrialEndsAt: null }, startedAt),
-      { allowed: true, trialDay: null },
+      { allowed: true, trialDay: null, trialEndsAt: null, trialLabel: null },
     );
     assert.deepEqual(
       resolveDigestDeliveryAccess({ tier: 2, digestTrialEndsAt: endsAt }, startedAt),
-      { allowed: true, trialDay: null },
+      { allowed: true, trialDay: null, trialEndsAt: null, trialLabel: null },
     );
   });
 
   it('fails closed when entitlement is unknown or free without a trial', () => {
-    assert.deepEqual(resolveDigestDeliveryAccess(null, startedAt), { allowed: false, trialDay: null });
-    assert.deepEqual(resolveDigestDeliveryAccess({ tier: null, digestTrialEndsAt: endsAt }, startedAt), {
-      allowed: false,
-      trialDay: null,
-    });
-    assert.deepEqual(resolveDigestDeliveryAccess({ tier: 0, digestTrialEndsAt: null }, startedAt), {
-      allowed: false,
-      trialDay: null,
-    });
+    const denied = { allowed: false, trialDay: null, trialEndsAt: null, trialLabel: null };
+    assert.deepEqual(resolveDigestDeliveryAccess(null, startedAt), denied);
+    assert.deepEqual(resolveDigestDeliveryAccess({ tier: null, digestTrialEndsAt: endsAt }, startedAt), denied);
+    assert.deepEqual(resolveDigestDeliveryAccess({ tier: 0, digestTrialEndsAt: null }, startedAt), denied);
   });
 
   it('delivers to free trial users before expiry and stops at the exact boundary', () => {
     const ent = { tier: 0, digestTrialEndsAt: endsAt };
-    assert.deepEqual(resolveDigestDeliveryAccess(ent, startedAt), { allowed: true, trialDay: 1 });
-    assert.deepEqual(resolveDigestDeliveryAccess(ent, startedAt + 3 * DAY_MS), { allowed: true, trialDay: 4 });
-    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt - 1), { allowed: true, trialDay: 7 });
-    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt), { allowed: false, trialDay: null });
-    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt + 1), { allowed: false, trialDay: null });
+    const denied = { allowed: false, trialDay: null, trialEndsAt: null, trialLabel: null };
+    assert.deepEqual(resolveDigestDeliveryAccess(ent, startedAt), {
+      allowed: true,
+      trialDay: 1,
+      trialEndsAt: endsAt,
+      trialLabel: 'trial day 1 of 7',
+    });
+    assert.deepEqual(resolveDigestDeliveryAccess(ent, startedAt + 3 * DAY_MS), {
+      allowed: true,
+      trialDay: 4,
+      trialEndsAt: endsAt,
+      trialLabel: 'trial day 4 of 7',
+    });
+    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt - 1), {
+      allowed: true,
+      trialDay: 7,
+      trialEndsAt: endsAt,
+      trialLabel: 'trial day 7 of 7',
+    });
+    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt), denied);
+    assert.deepEqual(resolveDigestDeliveryAccess(ent, endsAt + 1), denied);
   });
 });
 

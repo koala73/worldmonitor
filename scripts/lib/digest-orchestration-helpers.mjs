@@ -8,7 +8,7 @@
 import { compareRules, MAX_STORIES_PER_USER } from './brief-compose.mjs';
 import { generateDigestProse } from './brief-llm.mjs';
 import { briefT } from '../../shared/brief-strings.js';
-import { digestTrialDayNumber } from '../../shared/digest-trial.js';
+import { digestTrialDayNumber, formatDigestTrialLabel } from '../../shared/digest-trial.js';
 
 /**
  * Whether an entitlement tier may receive the Pro digest. Unknown (`null`,
@@ -25,8 +25,8 @@ export function isDigestDeliveryTier(tier) {
 
 /**
  * Resolve whether a user may receive the Pro digest and, when delivering under
- * an active 7-day trial (#11548), the 1-based trial day (1..7) to stamp into
- * the email.
+ * an active 7-day trial (#11548), the 1-based trial day (1..7), expiry
+ * timestamp, and "trial day N of 7" label.
  *
  * Unknown entitlement (`null`) fails closed like `isDigestDeliveryTier`.
  * Active Pro (`tier >= 1`) delivers with `trialDay: null`.
@@ -35,20 +35,25 @@ export function isDigestDeliveryTier(tier) {
  *
  * @param {{ tier: number | null | undefined, digestTrialEndsAt?: number | null } | null | undefined} entitlement
  * @param {number} [nowMs]
- * @returns {{ allowed: boolean, trialDay: number | null }}
+ * @returns {{ allowed: boolean, trialDay: number | null, trialEndsAt: number | null, trialLabel: string | null }}
  */
 export function resolveDigestDeliveryAccess(entitlement, nowMs = Date.now()) {
   if (!entitlement || entitlement.tier === null || entitlement.tier === undefined) {
-    return { allowed: false, trialDay: null };
+    return { allowed: false, trialDay: null, trialEndsAt: null, trialLabel: null };
   }
   if (isDigestDeliveryTier(entitlement.tier)) {
-    return { allowed: true, trialDay: null };
+    return { allowed: true, trialDay: null, trialEndsAt: null, trialLabel: null };
   }
   const trialDay = digestTrialDayNumber(entitlement.digestTrialEndsAt, nowMs);
   if (trialDay !== null) {
-    return { allowed: true, trialDay };
+    return {
+      allowed: true,
+      trialDay,
+      trialEndsAt: entitlement.digestTrialEndsAt,
+      trialLabel: formatDigestTrialLabel(trialDay),
+    };
   }
-  return { allowed: false, trialDay: null };
+  return { allowed: false, trialDay: null, trialEndsAt: null, trialLabel: null };
 }
 
 /**
