@@ -3009,7 +3009,8 @@
       "upgrade": "Upgraden naar Pro",
       "gateDescription": "Landenberichtgeving is onderdeel van Pro. Zie hoe media uit elk land over elk land berichtten, en waar geen berichtgeving vandaan kwam.",
       "noOutletFromRegion": "Geen enkel medium uit {{region}} berichtte in deze periode over {{country}}.",
-      "intlOrganisations": "Internationale organisaties"
+      "intlOrganisations": "Internationale organisaties",
+      "checkingPlan": "Je abonnement wordt gecontroleerd…"
     }
   },
   "popups": {

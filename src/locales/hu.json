@@ -3496,7 +3496,8 @@
       "upgrade": "Váltás Pro-ra",
       "gateDescription": "Az országonkénti tudósítás a Pro része. Nézze meg, hogyan számoltak be az egyes országok médiumai bármely országról, és honnan hiányzott a tudósítás.",
       "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
-      "intlOrganisations": "Nemzetközi szervezetek"
+      "intlOrganisations": "Nemzetközi szervezetek",
+      "checkingPlan": "Az előfizetés ellenőrzése…"
     }
   },
   "popups": {

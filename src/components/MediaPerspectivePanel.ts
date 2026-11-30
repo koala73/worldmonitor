@@ -3,10 +3,10 @@ import { lockSvg } from './gate-icons';
 import type { ClusteredEvent } from '@/types';
 import { getCurrentLanguageTag, t } from '@/services/i18n';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { onEntitlementChange } from '@/services/entitlements';
+import { getEntitlementVerificationStatus, onEntitlementChange, onEntitlementVerificationChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { subscribeRuntimeConfig } from '@/services/runtime-config';
-import { subscribeWidgetAccess } from '@/services/widget-store';
+import { isProTierResolved, subscribeWidgetAccess } from '@/services/widget-store';
 import { buildStoryPerspectives, type StoryPerspective } from '@/services/media-perspective-story';
 import {
   describeFraming,
@@ -66,6 +66,12 @@ function audienceLabel(audience: string): string {
   return t('components.mediaPerspective.audienceUnknown');
 }
 
+function isAccessResolving(): boolean {
+  if (isProTierResolved()) return false;
+  const status = getEntitlementVerificationStatus();
+  return status === 'idle' || status === 'pending';
+}
+
 function headlineLink(title: string, link: string): HTMLElement {
   const href = validateUrl(link);
   return href
@@ -81,6 +87,7 @@ export class MediaPerspectivePanel extends Panel {
   private outletRegion = '';
   private countryRequest: AbortController | null = null;
   private premium = hasPremiumAccess(getAuthState());
+  private accessResolving = isAccessResolving();
   private readonly unsubscribers: Array<() => void> = [];
 
   constructor() {
@@ -91,14 +98,17 @@ export class MediaPerspectivePanel extends Panel {
     });
     const recheck = () => {
       const premium = hasPremiumAccess(getAuthState());
-      if (premium === this.premium) return;
+      const accessResolving = isAccessResolving();
+      if (premium === this.premium && accessResolving === this.accessResolving) return;
       this.premium = premium;
+      this.accessResolving = accessResolving;
       if (!premium) this.resetCountry();
       this.render();
     };
     this.unsubscribers.push(
       subscribeAuthState(recheck),
       onEntitlementChange(recheck),
+      onEntitlementVerificationChange(recheck),
       subscribeWidgetAccess(recheck),
       subscribeRuntimeConfig(recheck),
     );
@@ -202,6 +212,9 @@ export class MediaPerspectivePanel extends Panel {
   }
 
   private renderCountries(): DomChild[] {
+    if (!this.premium && this.accessResolving) {
+      return [h('div', { className: 'media-perspective-empty' }, t('components.mediaPerspective.checkingPlan'))];
+    }
     if (!this.premium || (this.country.kind === 'done' && this.country.result.kind === 'locked')) {
       return [this.renderUpgradeGate()];
     }

@@ -3449,7 +3449,8 @@
       "upgrade": "Passa a Pro",
       "gateDescription": "La copertura per paese fa parte di Pro. Scopri come le testate di ogni paese hanno coperto qualsiasi paese e da dove non è arrivata copertura.",
       "noOutletFromRegion": "Nessuna testata di {{region}} ha coperto {{country}} in questo periodo.",
-      "intlOrganisations": "Organizzazioni internazionali"
+      "intlOrganisations": "Organizzazioni internazionali",
+      "checkingPlan": "Verifica del tuo piano…"
     }
   },
   "popups": {

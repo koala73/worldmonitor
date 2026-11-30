@@ -3524,7 +3524,8 @@
       "upgrade": "Nadogradi na Pro",
       "gateDescription": "Izvještavanje po zemljama dio je Pro paketa. Pogledajte kako su mediji iz svake zemlje izvještavali o bilo kojoj zemlji i odakle izvještaja nije bilo.",
       "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
-      "intlOrganisations": "Međunarodne organizacije"
+      "intlOrganisations": "Međunarodne organizacije",
+      "checkingPlan": "Provjera vašeg paketa…"
     }
   },
   "popups": {

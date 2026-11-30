@@ -3496,7 +3496,8 @@
       "upgrade": "Pandisha hadi Pro",
       "gateDescription": "Uripoti wa nchi ni sehemu ya Pro. Ona jinsi vyombo vya kila nchi vilivyoripoti nchi yoyote, na mahali ambapo hapakuwa na uripoti.",
       "noOutletFromRegion": "Hakuna chombo kutoka {{region}} kilichoripoti {{country}} katika kipindi hiki.",
-      "intlOrganisations": "Mashirika ya kimataifa"
+      "intlOrganisations": "Mashirika ya kimataifa",
+      "checkingPlan": "Inakagua mpango wako…"
     }
   },
   "popups": {

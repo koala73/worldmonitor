@@ -3449,7 +3449,8 @@
       "upgrade": "Mejorar a Pro",
       "gateDescription": "La cobertura por país es parte de Pro. Mira cómo los medios de cada país cubrieron cualquier país y de dónde no hubo cobertura.",
       "noOutletFromRegion": "Ningún medio de {{region}} cubrió {{country}} en este periodo.",
-      "intlOrganisations": "Organizaciones internacionales"
+      "intlOrganisations": "Organizaciones internacionales",
+      "checkingPlan": "Comprobando tu plan…"
     }
   },
   "popups": {

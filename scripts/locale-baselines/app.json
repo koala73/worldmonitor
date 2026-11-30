@@ -1298,6 +1298,7 @@
   "components.mediaPerspective.audienceDomestic": "Domestic audience",
   "components.mediaPerspective.audienceInternational": "International audience",
   "components.mediaPerspective.audienceUnknown": "Audience not recorded",
+  "components.mediaPerspective.checkingPlan": "Checking your plan…",
   "components.mediaPerspective.chooseCountry": "Choose a country",
   "components.mediaPerspective.chooseCountryPrompt": "Choose a country to see how outlets in each country covered it.",
   "components.mediaPerspective.chooseRegionHint": "Choose where outlets are from to see which countries had no coverage.",

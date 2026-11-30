@@ -3427,7 +3427,8 @@
       "upgrade": "Pro'ya yükselt",
       "gateDescription": "Ülke kapsamı Pro'nun bir parçasıdır. Her ülkedeki yayın organlarının herhangi bir ülkeyi nasıl işlediğini ve nereden kapsam gelmediğini görün.",
       "noOutletFromRegion": "Bu dönemde {{region}} bölgesinden hiçbir yayın organı {{country}} hakkında haber yapmadı.",
-      "intlOrganisations": "Uluslararası kuruluşlar"
+      "intlOrganisations": "Uluslararası kuruluşlar",
+      "checkingPlan": "Planınız kontrol ediliyor…"
     }
   },
   "popups": {

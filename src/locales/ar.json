@@ -3515,7 +3515,8 @@
       "upgrade": "الترقية إلى Pro",
       "gateDescription": "تغطية الدول جزء من Pro. اطّلع على كيفية تغطية وسائل الإعلام في كل دولة لأي دولة، ومن أين غابت التغطية.",
       "noOutletFromRegion": "لم تغطِّ أي وسيلة إعلام من {{region}} {{country}} في هذه الفترة.",
-      "intlOrganisations": "المنظمات الدولية"
+      "intlOrganisations": "المنظمات الدولية",
+      "checkingPlan": "جارٍ التحقق من خطتك…"
     }
   },
   "popups": {

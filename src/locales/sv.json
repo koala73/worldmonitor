@@ -3009,7 +3009,8 @@
       "upgrade": "Uppgradera till Pro",
       "gateDescription": "Landsbevakning ingår i Pro. Se hur medier i varje land bevakade vilket land som helst, och varifrån bevakning saknades.",
       "noOutletFromRegion": "Inget medium från {{region}} bevakade {{country}} under perioden.",
-      "intlOrganisations": "Internationella organisationer"
+      "intlOrganisations": "Internationella organisationer",
+      "checkingPlan": "Kontrollerar din plan…"
     }
   },
   "popups": {

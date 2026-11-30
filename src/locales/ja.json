@@ -3405,7 +3405,8 @@
       "upgrade": "Proにアップグレード",
       "gateDescription": "国別の報道はProの機能です。各国のメディアがあらゆる国をどう報じたか、どこから報道がなかったかを確認できます。",
       "noOutletFromRegion": "この期間に{{region}}のメディアで{{country}}を報じたものはありません。",
-      "intlOrganisations": "国際機関"
+      "intlOrganisations": "国際機関",
+      "checkingPlan": "プランを確認中…"
     }
   },
   "popups": {

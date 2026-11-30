@@ -3449,7 +3449,8 @@
       "upgrade": "Passer à Pro",
       "gateDescription": "La couverture par pays fait partie de Pro. Voyez comment les médias de chaque pays ont couvert n'importe quel pays, et d'où aucune couverture n'est venue.",
       "noOutletFromRegion": "Aucun média de {{region}} n'a couvert {{country}} sur cette période.",
-      "intlOrganisations": "Organisations internationales"
+      "intlOrganisations": "Organisations internationales",
+      "checkingPlan": "Vérification de votre offre…"
     }
   },
   "popups": {

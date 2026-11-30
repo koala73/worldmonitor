@@ -3029,7 +3029,8 @@
       "upgrade": "Fazer upgrade para Pro",
       "gateDescription": "A cobertura por país faz parte do Pro. Veja como os veículos de cada país cobriram qualquer país e de onde não houve cobertura.",
       "noOutletFromRegion": "Nenhum veículo de {{region}} cobriu {{country}} neste período.",
-      "intlOrganisations": "Organizações internacionais"
+      "intlOrganisations": "Organizações internacionais",
+      "checkingPlan": "Verificando seu plano…"
     }
   },
   "popups": {

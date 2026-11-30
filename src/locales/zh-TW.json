@@ -3405,7 +3405,8 @@
       "upgrade": "升級到 Pro",
       "gateDescription": "按國家檢視報道是 Pro 功能。檢視各國媒體如何報道任意國家，以及哪些地方沒有報道。",
       "noOutletFromRegion": "此期間沒有來自{{region}}的媒體報道{{country}}。",
-      "intlOrganisations": "國際組織"
+      "intlOrganisations": "國際組織",
+      "checkingPlan": "正在檢查你的套餐…"
     }
   },
   "popups": {

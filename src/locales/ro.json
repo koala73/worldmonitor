@@ -3449,7 +3449,8 @@
       "upgrade": "Treceți la Pro",
       "gateDescription": "Relatările pe țări fac parte din Pro. Vedeți cum au relatat publicațiile din fiecare țară despre orice țară și de unde au lipsit relatările.",
       "noOutletFromRegion": "Nicio publicație din {{region}} nu a relatat despre {{country}} în această perioadă.",
-      "intlOrganisations": "Organizații internaționale"
+      "intlOrganisations": "Organizații internaționale",
+      "checkingPlan": "Se verifică planul tău…"
     }
   },
   "popups": {

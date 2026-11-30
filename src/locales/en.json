@@ -3542,7 +3542,8 @@
       "upgrade": "Upgrade to Pro",
       "gateDescription": "Country coverage is part of Pro. See how outlets in each country covered any country, and where it had no coverage.",
       "noOutletFromRegion": "No outlet from {{region}} covered {{country}} in this window.",
-      "intlOrganisations": "International organisations"
+      "intlOrganisations": "International organisations",
+      "checkingPlan": "Checking your plan…"
     }
   },
   "popups": {

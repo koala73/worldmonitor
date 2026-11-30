@@ -3496,7 +3496,8 @@
       "upgrade": "ارتقا به Pro",
       "gateDescription": "پوشش کشوری بخشی از Pro است. ببینید رسانه‌های هر کشور هر کشوری را چگونه پوشش دادند و از کجا پوششی نبود.",
       "noOutletFromRegion": "هیچ رسانه‌ای از {{region}} در این بازه {{country}} را پوشش نداد.",
-      "intlOrganisations": "سازمان‌های بین‌المللی"
+      "intlOrganisations": "سازمان‌های بین‌المللی",
+      "checkingPlan": "در حال بررسی طرح شما…"
     }
   },
   "popups": {

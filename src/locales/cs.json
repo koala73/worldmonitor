@@ -3471,7 +3471,8 @@
       "upgrade": "Přejít na Pro",
       "gateDescription": "Zpravodajství podle zemí je součástí Pro. Podívejte se, jak média z každé země informovala o libovolné zemi a odkud pokrytí chybělo.",
       "noOutletFromRegion": "Žádné médium z oblasti {{region}} v tomto období neinformovalo o zemi {{country}}.",
-      "intlOrganisations": "Mezinárodní organizace"
+      "intlOrganisations": "Mezinárodní organizace",
+      "checkingPlan": "Ověřování vašeho tarifu…"
     }
   },
   "popups": {

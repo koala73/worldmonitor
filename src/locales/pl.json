@@ -3471,7 +3471,8 @@
       "upgrade": "Przejdź na Pro",
       "gateDescription": "Relacje według krajów są częścią Pro. Zobacz, jak media z każdego kraju relacjonowały dowolny kraj i skąd zabrakło relacji.",
       "noOutletFromRegion": "Żadne medium z regionu {{region}} nie relacjonowało kraju {{country}} w tym okresie.",
-      "intlOrganisations": "Organizacje międzynarodowe"
+      "intlOrganisations": "Organizacje międzynarodowe",
+      "checkingPlan": "Sprawdzanie Twojego planu…"
     }
   },
   "popups": {
