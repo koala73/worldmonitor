@@ -226,6 +226,16 @@
 *Could not find public function for 'intelHistory:retract'*
 *Could not find public function for 'intelHistory:search'*
 *Could not find public function for 'intelHistory:timeline'*
+*Could not find public function for 'investigations:getByInvestigationId'*
+*Could not find public function for 'investigations:getDomainBaseRate'*
+*Could not find public function for 'investigations:listByStatus'*
+*Could not find public function for 'investigations:listSensorsByStatus'*
+*Could not find public function for 'investigations:recordBrierCalibration'*
+*Could not find public function for 'investigations:recordVoteInternal'*
+*Could not find public function for 'investigations:retractInvestigation'*
+*Could not find public function for 'investigations:transitionInvestigationStatus'*
+*Could not find public function for 'investigations:upsertCandidate'*
+*Could not find public function for 'investigations:upsertSensor'*
 *Could not find public function for 'mcpProTokens:internalRevokeProMcpToken'*
 *Could not find public function for 'mcpProTokens:issueProMcpToken'*
 *Could not find public function for 'mcpProTokens:touchProMcpTokenLastUsed'*

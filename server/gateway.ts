@@ -600,6 +600,11 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/company-monitoring/v1/list-company-event-changes': 'no-store',
   '/api/company-monitoring/v1/list-company-event-impacts': 'no-store',
   '/api/company-monitoring/v1/list-monitored-companies': 'no-store',
+
+  '/api/investigations/v1/list-investigations': 'fast',
+  '/api/investigations/v1/get-investigation': 'fast',
+  '/api/investigations/v1/list-zero-day-sensors': 'fast',
+  '/api/investigations/v1/get-sensor-health': 'fast',
 };
 
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
@@ -675,6 +680,11 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // RSS caches the digest already writes (no publisher fetch). Free like
   // /verify; bounded by a per-IP limit and the 'fast' CDN tier.
   '/api/news/v1/search-claim-headlines',
+  // Living investigations read-only public index, detail, and sanitized sensor telemetry.
+  '/api/investigations/v1/list-investigations',
+  '/api/investigations/v1/get-investigation',
+  '/api/investigations/v1/list-zero-day-sensors',
+  '/api/investigations/v1/get-sensor-health',
 ]);
 
 // Cacheable, non-premium RPC endpoints the Railway relay periodically warm-pings
