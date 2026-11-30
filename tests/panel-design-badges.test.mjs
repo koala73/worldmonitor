@@ -10,6 +10,8 @@
  *    spec's size, weight, case, tracking, padding and radius.
  * 2. No other rule for these classes sets text under 9px, a radius other than
  *    `--radius-sm`, a bold weight or its own letter-spacing.
+ * 3. Tints come from tokens, so no rule for these classes carries an rgba() or
+ *    a hex colour, and no light-theme rule repaints them.
  */
 
 import { describe, it } from 'node:test';
@@ -110,6 +112,23 @@ describe('news-row badge primitive', () => {
       if (/^(bold|700|800|900)$/.test(r.d['font-weight'] ?? '')) offenders.push(`${where} font-weight ${r.d['font-weight']}`);
       if ('letter-spacing' in r.d) offenders.push(`${where} letter-spacing ${r.d['letter-spacing']}`);
       if ('font-family' in r.d) offenders.push(`${where} font-family ${r.d['font-family']}`);
+    }
+    assert.deepEqual(offenders, []);
+  });
+
+  it('badge colours come from tokens, not literals, and no light-theme rule repaints them', () => {
+    // new-tag keeps near-black text on its solid green fill: --bg turns light in
+    // the light theme and white on that green is under 4.5:1.
+    const ALLOWED = new Set(['.new-tag|color|#0a0a0a']);
+    const offenders = [];
+    for (const r of badgeRules) {
+      for (const [prop, value] of Object.entries(r.d)) {
+        if (prop.startsWith('--')) continue;
+        const literal = value.match(/rgba?\([^)]*\)|#[0-9a-fA-F]{3,8}\b/);
+        const allowed = literal && ALLOWED.has(`${r.selector}|${prop}|${literal[0]}`);
+        if ((literal && !allowed) || /gradient\(/.test(value)) offenders.push(`${r.file}: ${r.selector} ${prop}: ${value}`);
+      }
+      if (/\[data-theme=/.test(r.selector)) offenders.push(`${r.file}: ${r.selector} (theme override)`);
     }
     assert.deepEqual(offenders, []);
   });
