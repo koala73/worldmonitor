@@ -56,11 +56,17 @@ export type ResendEmailInput = {
   timeoutMs?: number;
   userAgent?: string;
   idempotencyKey?: string;
+  /**
+   * Asked after each 429 wait, before the POST is repeated. Returning false
+   * stops the send (`reason: "withdrawn"`): the reason for the email went
+   * away while it waited, e.g. the buyer paid.
+   */
+  stillWanted?: () => Promise<boolean>;
 };
 
 export type ResendEmailResult =
   | { sent: true; id: string | null }
-  | { sent: false; reason: "suppressed" };
+  | { sent: false; reason: "suppressed" | "withdrawn" };
 
 /** Thrown on a non-2xx Resend response. `body` may echo the recipient. */
 export class ResendSendError extends Error {
@@ -173,15 +179,24 @@ export async function sendResendEmail(
     "User-Agent": input.userAgent || DEFAULT_USER_AGENT,
   };
 
+  let withdrawn = false;
   const res = await fetchResendWithRateLimitRetry(() => fetch(RESEND_EMAILS_URL, {
     method: "POST",
     headers: { ...headers, ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}) },
     body: JSON.stringify(buildResendEmailPayload(input)),
     signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-  }), async () => !(await isSuppressed()));
+  }), async () => {
+    if (await isSuppressed()) return false;
+    if (input.stillWanted && !(await input.stillWanted())) {
+      withdrawn = true;
+      return false;
+    }
+    return true;
+  });
   if (res === null) {
-    console.log(`[resendEmail] skipped ${input.purpose} send: address was suppressed during a 429 retry wait`);
-    return { sent: false, reason: "suppressed" };
+    const reason = withdrawn ? "withdrawn" : "suppressed";
+    console.log(`[resendEmail] skipped ${input.purpose} send during a 429 retry wait: ${reason}`);
+    return { sent: false, reason };
   }
   if (!res.ok) {
     const errorBody = typeof res.text === "function" ? await res.text().catch(() => "") : "";

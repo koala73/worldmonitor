@@ -17,16 +17,26 @@
  * payment or one left at the bank's confirmation step always follows a
  * session, so "no succeeded charge since the episode began" covers those too.
  *
- * Exactly once: the scan inserts the ledger row as `claimed` in the same
- * transaction that schedules the send, so an overlapping tick finds the claim
- * and schedules nothing. The send marks the row `sent`. If nothing went out
- * (the user paid, unsubscribed, the switch was turned off, Resend failed) the
- * send deletes its claim, and a Resend failure is retried by the next tick
- * under the same Resend idempotency key. A send that dies without settling
- * its claim is run once more after 30 minutes, again under the same key, so
- * an email Resend already accepted is recorded and not sent twice. A claim
- * that is still open after that retry stays open: no further email goes out
- * for that step.
+ * One ledger row per (user, step, episode), with one life cycle:
+ *
+ *   claimed   The scan inserts the row in the transaction that schedules the
+ *             send, so an overlapping tick finds it and schedules nothing.
+ *   payload   The send builds the email once and stores it on the claim.
+ *             Every attempt posts that stored email under the claim's
+ *             idempotency key, so a retry is byte-for-byte the first attempt.
+ *   sent      Resend accepted it. The stored email is cleared.
+ *   (deleted) The email is no longer wanted: the user paid, unsubscribed, or
+ *             the switch was turned off. Nothing went out.
+ *
+ * A send that fails or dies leaves the claim as it is. The scan sends any
+ * claim that has sat unsettled for 30 minutes again, for up to 6 hours. If
+ * Resend had already accepted the first attempt it answers the repeat from
+ * its idempotency record, so the claim is marked sent and nothing is
+ * delivered twice. A claim still open after 6 hours stays open: no email
+ * goes out for that step, and it still counts toward the 14-day cap.
+ *
+ * The scan reads each checkout session and each sent D1 once, in time order,
+ * from a stored cursor, so handled rows never hold a slot in its capped read.
  *
  * Kill switch: `CHECKOUT_RECOVERY_EMAILS_ENABLED`. Unless it is exactly
  * "true" the scan claims nothing, schedules nothing and writes nothing; it
@@ -77,10 +87,9 @@ export const CHECKOUT_RECOVERY_D2_MAX_AGE_MS = 48 * HOUR_MS;
 export const CHECKOUT_RECOVERY_EPISODE_SPAN_MS = 24 * HOUR_MS;
 /** A new episode begins no sooner than this after the previous one began. */
 export const CHECKOUT_RECOVERY_EPISODE_CAP_MS = 14 * DAY_MS;
-// A claim the send has not settled after this long is taken to be abandoned
-// (the action died). The scan runs it once more, only while the claim is
-// younger than the retry bound, which keeps the retry inside Resend's 24-hour
-// idempotency window and stops a stale "you started a checkout" going out.
+// A claim not settled this long after its last attempt is sent again. The
+// retry bound keeps every attempt inside Resend's 24-hour idempotency window
+// and stops a stale "you started a checkout" going out.
 export const CHECKOUT_RECOVERY_CLAIM_LEASE_MS = 30 * MINUTE_MS;
 export const CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS = 6 * HOUR_MS;
 /** D2 is skipped when a Black Friday wave stamped the account this recently. */
@@ -89,9 +98,12 @@ export const CHECKOUT_RECOVERY_BLACK_FRIDAY_QUIET_MS = 24 * HOUR_MS;
 // A webhook's timestamp is Dodo's clock and the session row's is ours. Reading
 // payments from slightly before the episode can only skip an email.
 const PAYMENT_CLOCK_SKEW_MS = 10 * MINUTE_MS;
-const SCAN_SESSION_LIMIT = 500;
-export const CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT = 200;
-const SCAN_ACCOUNT_LIMIT = CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT;
+/** Rows one tick reads from each cursor. The next tick continues from there. */
+export const CHECKOUT_RECOVERY_SCAN_BATCH = 200;
+const SCAN_BATCH = CHECKOUT_RECOVERY_SCAN_BATCH;
+// `counters` rows holding how far the scan has read.
+export const CHECKOUT_RECOVERY_D1_CURSOR = "checkout_recovery_d1_cursor";
+export const CHECKOUT_RECOVERY_D2_CURSOR = "checkout_recovery_d2_cursor";
 /** A user's newest sessions read per decision; checkout admission caps the rate. */
 const USER_SESSION_LIMIT = 50;
 const PREVIEW_DEFAULT_LOOKBACK_HOURS = 7 * 24;
@@ -144,7 +156,7 @@ type RecoveryVerdict = RecoveryReady | { ok: false; reason: RecoverySkipReason }
  * preview: the dry-run report, which ignores the quiet period so it can judge
  * checkouts from days ago. The age windows (D1 within 6 hours of the last
  * session, D2 between 24 and 48 hours after D1 was sent) are the scan's own
- * index ranges, not checks in here.
+ * cursor ranges, not checks in here.
  */
 type RecoveryMode = "scan" | "send" | "preview";
 
@@ -394,7 +406,7 @@ function emptyTally(): StepTally {
   return { wouldSend: 0, scheduled: 0, skipped: {} };
 }
 
-/** Signed-in accounts with a checkout session in [since, until], newest first. */
+/** Signed-in accounts with a checkout session in [since, until], newest first. For the preview. */
 async function accountsWithSessions(
   ctx: QueryCtx | MutationCtx,
   range: { since: number; until: number },
@@ -412,9 +424,34 @@ async function accountsWithSessions(
   };
 }
 
+async function readCursor(ctx: MutationCtx, name: string): Promise<number> {
+  const row = await ctx.db
+    .query("counters")
+    .withIndex("by_name", (q) => q.eq("name", name))
+    .unique();
+  return row?.value ?? 0;
+}
+
+async function writeCursor(ctx: MutationCtx, name: string, value: number): Promise<void> {
+  const row = await ctx.db
+    .query("counters")
+    .withIndex("by_name", (q) => q.eq("name", name))
+    .unique();
+  if (row) await ctx.db.patch(row._id, { value });
+  else await ctx.db.insert("counters", { name, value });
+}
+
 /**
- * Cron, every 15 minutes. Claims and schedules each due D1 and D2. With the
- * switch off it only counts them.
+ * Cron, every 15 minutes. Claims and schedules each due D1 and D2, and sends
+ * unsettled claims again. With the switch off it only counts.
+ *
+ * Each step reads forward from its cursor, oldest first, one batch a tick: D1
+ * over checkout sessions by time, D2 over sent D1 rows by send time. A row is
+ * judged when the cursor passes it and not again. A buyer who is still trying
+ * is picked up by their newer session when the cursor reaches that one. The
+ * cursor never starts further back than the step's age window, so turning
+ * the switch on, or a long outage, cannot mail a backlog. It only moves while
+ * sending is on, so a dry run counts the same window every tick.
  */
 export const runCheckoutRecoveryScan = internalMutation({
   args: {},
@@ -425,6 +462,15 @@ export const runCheckoutRecoveryScan = internalMutation({
     const d2 = emptyTally();
     let queued = 0;
 
+    const schedule = async (target: { userId: string; step: RecoveryStep; episodeAt: number }) => {
+      // Spaced like the dunning fleet; the send also takes a shared Resend slot.
+      await ctx.scheduler.runAfter(
+        queued * SEND_SPACING_MS,
+        internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryEmail,
+        { userId: target.userId, step: target.step, episodeAt: target.episodeAt },
+      );
+      queued += 1;
+    };
     const settle = async (tally: StepTally, verdict: RecoveryVerdict) => {
       if (!verdict.ok) {
         tally.skipped[verdict.reason] = (tally.skipped[verdict.reason] ?? 0) + 1;
@@ -439,84 +485,91 @@ export const runCheckoutRecoveryScan = internalMutation({
         productId: verdict.productId,
         status: "claimed",
         claimedAt: now,
+        attemptAt: now,
       });
-      // Spaced like the dunning fleet; the send also takes a shared Resend slot.
-      await ctx.scheduler.runAfter(
-        queued * SEND_SPACING_MS,
-        internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryEmail,
-        { userId: verdict.userId, step: verdict.step, episodeAt: verdict.episodeAt },
-      );
-      queued += 1;
+      await schedule(verdict);
       tally.scheduled += 1;
     };
 
-    const due = await accountsWithSessions(
-      ctx,
-      { since: now - CHECKOUT_RECOVERY_D1_MAX_AGE_MS, until: now - CHECKOUT_RECOVERY_D1_DELAY_MS },
-      { sessions: SCAN_SESSION_LIMIT, accounts: SCAN_ACCOUNT_LIMIT },
-    );
-    for (const userId of due.userIds) {
-      await settle(d1, await evaluateRecovery(ctx, { userId, step: "d1", now, mode: "scan" }));
+    // D1: sessions that have just turned 45 minutes old.
+    const d1Until = now - CHECKOUT_RECOVERY_D1_DELAY_MS;
+    const d1From = Math.max(await readCursor(ctx, CHECKOUT_RECOVERY_D1_CURSOR), now - CHECKOUT_RECOVERY_D1_MAX_AGE_MS);
+    const sessions = await ctx.db
+      .query("checkoutSessionEvents")
+      .withIndex("by_occurredAt", (q) => q.gte("occurredAt", d1From).lte("occurredAt", d1Until))
+      .take(SCAN_BATCH);
+    const seen = new Set<string>();
+    for (const session of sessions) {
+      if (session.anonymous || seen.has(session.userId)) continue;
+      seen.add(session.userId);
+      await settle(d1, await evaluateRecovery(ctx, { userId: session.userId, step: "d1", now, mode: "scan" }));
     }
+    const d1More = sessions.length === SCAN_BATCH;
+    // A full batch resumes at its last row's time; the row is read again and
+    // found handled. Otherwise everything up to the 45-minute mark is done.
+    const d1Next = d1More ? sessions[sessions.length - 1]!.occurredAt : d1Until;
 
-    // D2 follows only a D1 that was actually sent, a day after it went out and
-    // on that D1's episode. A claim that never sent has no `sentAt`, so the
-    // range cannot return it.
-    // Oldest first, so a capped read drops the rows with the most time left.
+    // D2: D1 rows sent 24 hours ago. A claim that never sent has no sentAt,
+    // so the range cannot return it.
+    const d2Until = now - CHECKOUT_RECOVERY_D2_DELAY_MS;
+    const d2From = Math.max(await readCursor(ctx, CHECKOUT_RECOVERY_D2_CURSOR), now - CHECKOUT_RECOVERY_D2_MAX_AGE_MS);
     const sentD1 = await ctx.db
       .query("checkoutRecoveryEmails")
-      .withIndex("by_step_sentAt", (q) =>
-        q
-          .eq("step", "d1")
-          .gte("sentAt", now - CHECKOUT_RECOVERY_D2_MAX_AGE_MS)
-          .lte("sentAt", now - CHECKOUT_RECOVERY_D2_DELAY_MS),
-      )
-      .take(SCAN_ACCOUNT_LIMIT);
-    const d2Truncated = sentD1.length === SCAN_ACCOUNT_LIMIT;
+      .withIndex("by_step_sentAt", (q) => q.eq("step", "d1").gte("sentAt", d2From).lte("sentAt", d2Until))
+      .take(SCAN_BATCH);
     for (const row of sentD1) {
       await settle(
         d2,
         await evaluateRecovery(ctx, { userId: row.userId, step: "d2", now, mode: "scan", episodeAt: row.episodeAt }),
       );
     }
+    const d2More = sentD1.length === SCAN_BATCH;
+    const d2Next = d2More ? sentD1[sentD1.length - 1]!.sentAt! : d2Until;
 
-    // A claim whose send never settled it: run that send once more. The send
-    // re-reads live state and reuses the claim's idempotency key.
+    // Unsettled claims: send again. Newest first, because a claim past the
+    // retry bound is never deleted and must not crowd out recent ones.
     let retried = 0;
     if (enabled) {
+      await writeCursor(ctx, CHECKOUT_RECOVERY_D1_CURSOR, d1Next);
+      await writeCursor(ctx, CHECKOUT_RECOVERY_D2_CURSOR, d2Next);
       for (const step of ["d1", "d2"] as const) {
-        // Newest first: claims that stayed open after their retry are never
-        // deleted, and must not crowd recent ones out of the capped read.
         const open = await ctx.db
           .query("checkoutRecoveryEmails")
           .withIndex("by_step_sentAt", (q) => q.eq("step", step).eq("sentAt", undefined))
           .order("desc")
-          .take(SCAN_ACCOUNT_LIMIT);
+          .take(SCAN_BATCH);
         for (const claim of open) {
-          const age = now - claim.claimedAt;
-          if (claim.status !== "claimed" || claim.retriedAt !== undefined) continue;
-          if (age < CHECKOUT_RECOVERY_CLAIM_LEASE_MS || age > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) continue;
-          await ctx.db.patch(claim._id, { retriedAt: now });
-          await ctx.scheduler.runAfter(
-            queued * SEND_SPACING_MS,
-            internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryEmail,
-            { userId: claim.userId, step: claim.step, episodeAt: claim.episodeAt },
-          );
-          queued += 1;
+          if (claim.status !== "claimed") continue;
+          if (now - claim.claimedAt > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) continue;
+          if (now - (claim.attemptAt ?? claim.claimedAt) < CHECKOUT_RECOVERY_CLAIM_LEASE_MS) continue;
+          await ctx.db.patch(claim._id, { attemptAt: now });
+          await schedule(claim);
           retried += 1;
         }
       }
     }
 
-    const truncated = due.truncated || d2Truncated;
-    const result = { enabled, truncated, retried, d1, d2 };
-    if (truncated) {
-      console.error(`[checkout-recovery] scan cap hit: more than ${SCAN_SESSION_LIMIT} sessions or ${SCAN_ACCOUNT_LIMIT} accounts in a window`);
-    }
+    // `more`: a batch was full, so the next tick continues it.
+    const result = { enabled, more: d1More || d2More, retried, d1, d2 };
     console.log(JSON.stringify({ event: "checkout_recovery_scan", ...result }));
     return result;
   },
 });
+
+const payloadValidator = v.object({
+  to: v.string(),
+  subject: v.string(),
+  html: v.string(),
+  text: v.string(),
+  unsubscribeUrl: v.union(v.string(), v.null()),
+});
+type StoredPayload = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  unsubscribeUrl: string | null;
+};
 
 /** The send's view of one claimed step, re-read from live state. */
 export const getCheckoutRecoveryContext = internalQuery({
@@ -525,32 +578,51 @@ export const getCheckoutRecoveryContext = internalQuery({
     evaluateRecovery(ctx, { ...args, now: Date.now(), mode: "send" }),
 });
 
-/** Marks the claim sent. Returns false when the claim is gone (account deleted). */
+async function openClaim(
+  ctx: MutationCtx,
+  args: { userId: string; step: RecoveryStep; episodeAt: number },
+): Promise<Doc<"checkoutRecoveryEmails"> | null> {
+  const rows = await ctx.db
+    .query("checkoutRecoveryEmails")
+    .withIndex("by_user_episode", (q) => q.eq("userId", args.userId).eq("episodeAt", args.episodeAt))
+    .collect();
+  return rows.find((row) => row.step === args.step && row.status === "claimed") ?? null;
+}
+
+/**
+ * Stores the email on the claim, once, and returns what the claim holds: this
+ * email on the first attempt, the first attempt's email on every later one.
+ * Null when the claim is gone. This is the only place that decides which
+ * email a claim sends, so two attempts can never post different requests.
+ */
+export const storeCheckoutRecoveryPayload = internalMutation({
+  args: { userId: v.string(), step: stepValidator, episodeAt: v.number(), productId: v.string(), payload: payloadValidator },
+  handler: async (ctx, args): Promise<StoredPayload | null> => {
+    const claim = await openClaim(ctx, args);
+    if (!claim) return null;
+    if (claim.payload) return claim.payload;
+    await ctx.db.patch(claim._id, { payload: args.payload, productId: args.productId });
+    return args.payload;
+  },
+});
+
+/** Marks the claim sent and clears the stored email. False when the claim is gone. */
 export const markCheckoutRecoverySent = internalMutation({
-  args: { userId: v.string(), step: stepValidator, episodeAt: v.number(), productId: v.string() },
+  args: { userId: v.string(), step: stepValidator, episodeAt: v.number() },
   handler: async (ctx, args): Promise<boolean> => {
-    const rows = await ctx.db
-      .query("checkoutRecoveryEmails")
-      .withIndex("by_user_episode", (q) => q.eq("userId", args.userId).eq("episodeAt", args.episodeAt))
-      .collect();
-    const claim = rows.find((row) => row.step === args.step && row.status === "claimed");
+    const claim = await openClaim(ctx, args);
     if (!claim) return false;
-    await ctx.db.patch(claim._id, { status: "sent", sentAt: Date.now(), productId: args.productId });
+    await ctx.db.patch(claim._id, { status: "sent", sentAt: Date.now(), payload: undefined });
     return true;
   },
 });
 
-/** Drops a claim whose email did not go out, so the ledger holds only sends. */
+/** Drops a claim whose email is no longer wanted, so the ledger holds only sends. */
 export const releaseCheckoutRecoveryClaim = internalMutation({
   args: { userId: v.string(), step: stepValidator, episodeAt: v.number() },
   handler: async (ctx, args): Promise<void> => {
-    const rows = await ctx.db
-      .query("checkoutRecoveryEmails")
-      .withIndex("by_user_episode", (q) => q.eq("userId", args.userId).eq("episodeAt", args.episodeAt))
-      .collect();
-    for (const row of rows) {
-      if (row.step === args.step && row.status === "claimed") await ctx.db.delete(row._id);
-    }
+    const claim = await openClaim(ctx, args);
+    if (claim) await ctx.db.delete(claim._id);
   },
 });
 
@@ -591,19 +663,24 @@ function logSkip(args: { userId: string; step: RecoveryStep; episodeAt: number }
   console.log(JSON.stringify({ event: "checkout_recovery_skip", ...args, reason }));
 }
 
+/**
+ * Sends one claimed step. Run by the scan when it claims, and again for a
+ * claim that stayed unsettled. A thrown error leaves the claim untouched for
+ * that later run; only "no longer wanted" deletes it.
+ */
 export const sendCheckoutRecoveryEmail = internalAction({
   args: { userId: v.string(), step: stepValidator, episodeAt: v.number() },
   handler: async (ctx, args): Promise<{ sent: boolean; reason?: string }> => {
-    const giveUp = async (reason: string, release: boolean) => {
-      if (release) {
+    const drop = async (reason: string) => {
+      if (reason !== "no_claim") {
         await ctx.runMutation(internal.payments.checkoutRecoveryEmails.releaseCheckoutRecoveryClaim, args);
       }
       logSkip(args, reason);
       return { sent: false, reason };
     };
-    // The switch, the key and live state are read before the pacing wait and
-    // again after it: the wait is uncapped, and the user can pay, unsubscribe
-    // or delete the account while the send is queued.
+    // The switch, the key and live state are read before the pacing wait,
+    // after it, and before any repeat of the POST: the user can pay,
+    // unsubscribe or delete the account while the send is queued.
     const resolve = async (): Promise<RecoveryVerdict | { ok: false; reason: "disabled" | "no_api_key" }> => {
       if (!checkoutRecoveryEnabled()) return { ok: false, reason: "disabled" };
       if (!process.env.RESEND_API_KEY) return { ok: false, reason: "no_api_key" };
@@ -611,74 +688,72 @@ export const sendCheckoutRecoveryEmail = internalAction({
     };
 
     const first = await resolve();
-    if (!first.ok) return giveUp(first.reason, first.reason !== "no_claim");
+    if (!first.ok) return drop(first.reason);
 
-    let slotAt: number;
-    try {
-      slotAt = await reserveResendSlotWithOccRetry(() =>
-        ctx.runMutation(internal.payments.subscriptionEmails.reserveResendSlot, {}),
-      );
-    } catch (err) {
-      // Nothing was posted, so the next tick may claim and try again.
-      await ctx.runMutation(internal.payments.checkoutRecoveryEmails.releaseCheckoutRecoveryClaim, args);
-      throw err;
-    }
+    const slotAt = await reserveResendSlotWithOccRetry(() =>
+      ctx.runMutation(internal.payments.subscriptionEmails.reserveResendSlot, {}),
+    );
     const waitMs = resendPacingWaitMs(slotAt, Date.now());
     if (waitMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, waitMs));
 
     const ready = await resolve();
-    if (!ready.ok) return giveUp(ready.reason, ready.reason !== "no_claim");
+    if (!ready.ok) return drop(ready.reason);
 
+    // Offer an email built from live state; the claim keeps the first one it
+    // was ever given and hands that back. A later attempt therefore posts the
+    // original, whatever has changed since: under one idempotency key Resend
+    // accepts only the identical request.
     const now = Date.now();
     const unsubscribeUrl = await buildUnsubscribeUrl(ready.userId, "marketing");
-    const { subject, html, text } = buildCheckoutRecoveryEmail({
+    const built = buildCheckoutRecoveryEmail({
       step: ready.step,
       chosen: recoveryPlan(ready.chosenPlanKey, now),
       offered: recoveryPlan(ready.offeredPlanKey, now),
       ctaUrl: resumeUrl(ready.productId, ready.step),
       unsubscribeUrl,
     });
+    const payload = await ctx.runMutation(internal.payments.checkoutRecoveryEmails.storeCheckoutRecoveryPayload, {
+      ...args,
+      productId: ready.productId,
+      payload: { to: ready.email, subject: built.subject, html: built.html, text: built.text, unsubscribeUrl },
+    });
+    if (!payload) return drop("no_claim");
 
-    let sent: boolean;
+    let result: Awaited<ReturnType<typeof sendResendEmail>>;
     try {
-      const result = await sendResendEmail(ctx, {
+      result = await sendResendEmail(ctx, {
         apiKey: process.env.RESEND_API_KEY!,
         from: MARKETING_FROM,
-        to: ready.email,
-        subject,
-        html,
-        text,
+        to: payload.to,
+        subject: payload.subject,
+        html: payload.html,
+        text: payload.text,
         purpose: "marketing",
-        headers: listUnsubscribeHeaders(unsubscribeUrl),
+        headers: listUnsubscribeHeaders(payload.unsubscribeUrl),
         // Click tracking (#11530, #11532). Left off for an id Resend would
         // reject, so an odd id costs the click attribution, not the email.
-        ...(RESEND_TAG_VALUE.test(ready.userId)
+        ...(RESEND_TAG_VALUE.test(args.userId)
           ? {
               tags: [
-                { name: "wm_uid", value: ready.userId },
+                { name: "wm_uid", value: args.userId },
                 { name: "wm_kind", value: ENGAGEMENT_KIND },
-                { name: "wm_step", value: ready.step },
+                { name: "wm_step", value: args.step },
               ],
             }
           : {}),
-        // A retry after a failed attempt cannot deliver a second copy.
-        idempotencyKey: `checkout-recovery/${ready.userId}/${ready.step}/${ready.episodeAt}`,
+        idempotencyKey: `checkout-recovery/${args.userId}/${args.step}/${args.episodeAt}`,
+        // Asked before the POST is repeated after a 429.
+        stillWanted: async () => (await resolve()).ok,
       });
-      sent = result.sent;
     } catch (err) {
-      // Release so the next tick retries while the checkout is still recent.
-      await ctx.runMutation(internal.payments.checkoutRecoveryEmails.releaseCheckoutRecoveryClaim, args);
+      // The claim and its stored email stay; the scan sends it again.
       // The response body can echo the recipient; log the status only.
       const detail = err instanceof ResendSendError ? `Resend ${err.status}` : err instanceof Error ? err.message : String(err);
       throw new Error(`[checkout-recovery] ${args.step} send failed: ${detail}`);
     }
-    // Suppressed in the moment between the re-read and the POST.
-    if (!sent) return giveUp("suppressed", true);
+    if (!result.sent) return drop(result.reason);
 
-    await ctx.runMutation(internal.payments.checkoutRecoveryEmails.markCheckoutRecoverySent, {
-      ...args,
-      productId: ready.productId,
-    });
+    await ctx.runMutation(internal.payments.checkoutRecoveryEmails.markCheckoutRecoverySent, args);
     console.log(JSON.stringify({ event: "checkout_recovery_sent", ...args, planKey: ready.offeredPlanKey }));
     return { sent: true };
   },

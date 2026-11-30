@@ -1,11 +1,12 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { v } from "convex/values";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { internalMutation } from "../_generated/server";
 import { PRODUCT_CATALOG, getEntitlementFeatures } from "../config/productCatalog";
 import { readEngagementTags } from "../emailEngagement";
-import { buildResendEmailPayload } from "../lib/resendEmail";
+import { buildResendEmailPayload, setResendRetrySleepForTests } from "../lib/resendEmail";
 import {
   CHECKOUT_RECOVERY_CLAIM_LEASE_MS,
   CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS,
@@ -16,7 +17,7 @@ import {
   CHECKOUT_RECOVERY_EPISODE_CAP_MS,
   CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
   CHECKOUT_RECOVERY_FLAG,
-  CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT,
+  CHECKOUT_RECOVERY_SCAN_BATCH,
 } from "../payments/checkoutRecoveryEmails";
 import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
 
@@ -36,6 +37,25 @@ const PRO_MONTHLY_MCP = PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId!;
 const PRO_BUSINESS_MONTHLY = PRODUCT_CATALOG.pro_business_monthly!.dodoProductId!;
 
 type T = ReturnType<typeof convexTest>;
+
+/**
+ * The module map with one function replaced. `make` gets the real handler so
+ * the replacement can fail first and then behave normally. convex-test
+ * resolves `ctx.runMutation` through this map, so the real action hits it.
+ */
+function withOverride(
+  name: string,
+  modulePath: string,
+  make: (real: (ctx: unknown, args: unknown) => Promise<unknown>) => unknown,
+): typeof modules {
+  return {
+    ...modules,
+    [modulePath]: async () => {
+      const actual = (await modules[modulePath]!()) as Record<string, { _handler: (ctx: unknown, args: unknown) => Promise<unknown> }>;
+      return { ...actual, [name]: make(actual[name]!._handler) };
+    },
+  };
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -68,14 +88,16 @@ type Send = {
   headers?: Record<string, string>;
   tags?: Array<{ name: string; value: string }>;
   idempotencyKey: string | undefined;
+  rawBody: string;
 };
 
 function resendSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
   return fetchMock.mock.calls
     .filter(([url]) => String(url).includes("api.resend.com"))
     .map(([, init]) => ({
-      ...(JSON.parse(String((init as RequestInit).body)) as Omit<Send, "idempotencyKey">),
+      ...(JSON.parse(String((init as RequestInit).body)) as Omit<Send, "idempotencyKey" | "rawBody">),
       idempotencyKey: ((init as RequestInit).headers as Record<string, string>)["Idempotency-Key"],
+      rawBody: String((init as RequestInit).body),
     }));
 }
 
@@ -207,6 +229,8 @@ describe("D1: the recovery email", () => {
     const rows = await ledgerRows(t);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: USER_ID, step: "d1", status: "sent", productId: PRO_MONTHLY });
+    // The stored email, with its address, is gone once Resend has accepted it.
+    expect(rows[0]!.payload).toBeUndefined();
   });
 
   test("waits 45 minutes after the checkout session", async () => {
@@ -541,64 +565,234 @@ describe("D1: the recovery email", () => {
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
   });
 
-  test("a failure before the Resend call also releases the claim", async () => {
+  test("a failure before the Resend call leaves the claim, and it is sent after the lease", async () => {
     const fetchMock = mockResend();
     let failSlot = true;
-    const flaky = {
-      ...modules,
-      "../payments/subscriptionEmails.ts": async () => {
-        const actual = (await modules["../payments/subscriptionEmails.ts"]!()) as Record<string, unknown> & {
-          reserveResendSlot: { _handler: (ctx: unknown, args: unknown) => Promise<number> };
-        };
-        return {
-          ...actual,
-          reserveResendSlot: internalMutation({
-            args: {},
-            handler: async (ctx): Promise<number> => {
-              if (failSlot) throw new Error("slot counter unavailable");
-              return actual.reserveResendSlot._handler(ctx, {});
-            },
-          }),
-        };
-      },
-    };
-    const t = convexTest(schema, flaky);
+    const t = convexTest(schema, withOverride("reserveResendSlot", "../payments/subscriptionEmails.ts", (real) =>
+      internalMutation({
+        args: {},
+        handler: async (ctx): Promise<number> => {
+          if (failSlot) throw new Error("slot counter unavailable");
+          return (await real(ctx, {})) as number;
+        },
+      })));
     await seedAbandonedCheckout(t);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     await runScan(t);
     expect(resendSends(fetchMock)).toHaveLength(0);
-    expect(await ledgerRows(t)).toHaveLength(0);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "claimed" }]);
 
     failSlot = false;
-    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
-    await runScan(t);
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    expect((await runScan(t)).retried).toBe(1);
     expect(resendSends(fetchMock)).toHaveLength(1);
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
   });
 
-  test("a Resend failure releases the claim and the next tick sends once", async () => {
+  test("a Resend failure leaves the claim; the retry posts the identical request once the lease is up", async () => {
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockImplementationOnce(async () => new Response("boom", { status: 500 }))
       .mockImplementation(async () => new Response(JSON.stringify({ id: "email_2" }), { status: 200 }));
-
     // convex-test logs a failed scheduled function instead of rethrowing it.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await runScan(t);
-    expect(await ledgerRows(t)).toHaveLength(0);
 
-    // The next tick, past the Resend slot the failed attempt reserved.
-    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
     await runScan(t);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "claimed", payload: { to: EMAIL } }]);
+
+    // The next tick is inside the lease: nothing is re-sent, nothing re-claimed.
+    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
+    expect(await runScan(t)).toMatchObject({ retried: 0, d1: { scheduled: 0 } });
+
+    vi.setSystemTime(Date.now() + 20 * MINUTE_MS);
+    expect((await runScan(t)).retried).toBe(1);
     await runScan(t);
     const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);
-    // The failed POST and the retry carry the same idempotency key.
     expect(sends).toHaveLength(2);
-    expect(sends[0]!.idempotencyKey).toBe(sends[1]!.idempotencyKey);
+    expect(sends[1]!.idempotencyKey).toBe(sends[0]!.idempotencyKey);
+    expect(sends[1]!.rawBody).toBe(sends[0]!.rawBody);
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("a retry sends the stored email even when the address and the price have changed since", async () => {
+    // Inside the Black Friday 2026 window, so the first attempt quotes the offer.
+    vi.setSystemTime(Date.UTC(2026, 11, 4, 20, 0, 0));
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        throw new TypeError("socket hang up");
+      })
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_3" }), { status: 200 }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await runScan(t);
+
+    // The offer ends (23:45 UTC) and the account's address changes.
+    vi.setSystemTime(Date.UTC(2026, 11, 5, 0, 30, 0));
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first();
+      await ctx.db.patch(user!._id, { email: "new@example.com", normalizedEmail: "new@example.com" });
+    });
+    expect((await runScan(t)).retried).toBe(1);
+
+    const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.rawBody).toBe(sends[0]!.rawBody);
+    expect(sends[1]!.to).toEqual([EMAIL]);
+    expect(sends[1]!.html).toContain("$144.00 for the first year");
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("Resend accepted the email but recording it failed: the retry records it and D2 follows", async () => {
+    const fetchMock = mockResend();
+    let failMark = true;
+    const t = convexTest(schema, withOverride("markCheckoutRecoverySent", "../payments/checkoutRecoveryEmails.ts", (real) =>
+      internalMutation({
+        args: { userId: v.string(), step: v.union(v.literal("d1"), v.literal("d2")), episodeAt: v.number() },
+        handler: async (ctx, args): Promise<boolean> => {
+          if (failMark) throw new Error("write failed");
+          return (await real(ctx, args)) as boolean;
+        },
+      })));
+    await seedAbandonedCheckout(t);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "claimed" }]);
+
+    failMark = false;
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    await runScan(t);
+    // The same request again: Resend answers it from its idempotency record.
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]!.idempotencyKey).toBe(sends[0]!.idempotencyKey);
+    expect(sends[1]!.rawBody).toBe(sends[0]!.rawBody);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    expect((await runScan(t)).d2.scheduled).toBe(1);
+  });
+
+  test("a buyer who pays while Resend is rate limiting gets no email on the retry", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => new Response("slow down", { status: 429 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_4" }), { status: 200 }));
+    // The buyer pays during the wait before the POST is repeated.
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await seedPayment(t, "succeeded", { occurredAt: Date.now() });
+    });
+    try {
+      await runScan(t);
+    } finally {
+      restoreSleep();
+    }
+
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("a 429 with the buyer still unpaid is retried and sent", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => new Response("slow down", { status: 429 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_5" }), { status: 200 }));
+    const restoreSleep = setResendRetrySleepForTests(async () => undefined);
+    try {
+      await runScan(t);
+    } finally {
+      restoreSleep();
+    }
+
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(2);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+});
+
+describe("the scan cursor", () => {
+  test("D1: accounts past one batch are reached on the next tick, not left to age out", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    const total = CHECKOUT_RECOVERY_SCAN_BATCH + 50;
+    const base = Date.now() - 2 * HOUR_MS;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < total; i++) {
+        await ctx.db.insert("users", {
+          userId: `user_bulk_${i}`,
+          email: `bulk${i}@example.com`,
+          normalizedEmail: `bulk${i}@example.com`,
+          firstSeenAt: base,
+          lastSeenAt: base,
+        });
+        await ctx.db.insert("checkoutSessionEvents", {
+          userId: `user_bulk_${i}`,
+          productId: PRO_MONTHLY,
+          anonymous: false,
+          occurredAt: base + i * 1000,
+        });
+      }
+    });
+    const scan = () => t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
+
+    const first = await scan();
+    expect(first).toMatchObject({ more: true, d1: { scheduled: CHECKOUT_RECOVERY_SCAN_BATCH } });
+    // The first batch is all claimed now; the cursor moves past it.
+    const second = await scan();
+    expect(second).toMatchObject({ more: false, d1: { scheduled: 50 } });
+    expect(await ledgerRows(t)).toHaveLength(total);
+    expect((await scan()).d1).toEqual({ wouldSend: 0, scheduled: 0, skipped: {} });
+  });
+
+  test("D2: sent D1 rows past one batch are reached on the next tick", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    const total = CHECKOUT_RECOVERY_SCAN_BATCH + 50;
+    const sentBase = Date.now() - CHECKOUT_RECOVERY_D2_DELAY_MS - 2 * HOUR_MS;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < total; i++) {
+        await ctx.db.insert("users", {
+          userId: `user_d2_${i}`,
+          email: `d2bulk${i}@example.com`,
+          normalizedEmail: `d2bulk${i}@example.com`,
+          firstSeenAt: sentBase,
+          lastSeenAt: sentBase,
+        });
+        await ctx.db.insert("checkoutRecoveryEmails", {
+          userId: `user_d2_${i}`,
+          step: "d1",
+          episodeAt: sentBase - HOUR_MS + i * 1000,
+          productId: PRO_MONTHLY,
+          status: "sent",
+          claimedAt: sentBase + i * 1000,
+          sentAt: sentBase + i * 1000,
+        });
+      }
+    });
+    const scan = () => t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
+
+    expect(await scan()).toMatchObject({ more: true, d2: { scheduled: CHECKOUT_RECOVERY_SCAN_BATCH } });
+    expect(await scan()).toMatchObject({ more: false, d2: { scheduled: 50 } });
+    expect((await ledgerRows(t)).filter((row) => row.step === "d2")).toHaveLength(total);
+  });
+
+  test("a dry run does not move the cursor", async () => {
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
+    await runScan(t);
+    expect(await t.run(async (ctx) => ctx.db.query("counters").collect())).toHaveLength(0);
   });
 });
 
@@ -860,7 +1054,7 @@ describe("D2: the follow-up", () => {
 
 describe("a claim its send never settled", () => {
   /** A D1 claim left open, as if the send died after the scan claimed it. */
-  async function seedOpenClaim(t: T, claimedAgoMs: number, extra: { retriedAt?: number } = {}) {
+  async function seedOpenClaim(t: T, claimedAgoMs: number, extra: { attemptAt?: number } = {}) {
     await seedUser(t);
     const episodeAt = Date.now() - claimedAgoMs - CHECKOUT_RECOVERY_D1_DELAY_MS;
     await seedSession(t, { occurredAt: episodeAt });
@@ -878,7 +1072,7 @@ describe("a claim its send never settled", () => {
     return episodeAt;
   }
 
-  test("is run once more after the lease, under the same idempotency key, and recorded", async () => {
+  test("is sent after the lease, under the claim's idempotency key, and recorded", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     const episodeAt = await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
@@ -905,10 +1099,11 @@ describe("a claim its send never settled", () => {
     expect(await ledgerRows(t)).toMatchObject([{ status: "claimed" }]);
   });
 
-  test("is retried only once, and never once it is too old", async () => {
+  test("waits a full lease after each attempt, and is never sent once it is too old", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
-    await seedOpenClaim(t, 2 * HOUR_MS, { retriedAt: Date.now() - HOUR_MS });
+    // Claimed two hours ago, last attempted ten minutes ago.
+    await seedOpenClaim(t, 2 * HOUR_MS, { attemptAt: Date.now() - 10 * MINUTE_MS });
     await seedUser(t, { userId: "user_old_claim", email: "oldclaim@example.com" });
     await t.run(async (ctx) => {
       await ctx.db.insert("checkoutRecoveryEmails", {
@@ -923,14 +1118,18 @@ describe("a claim its send never settled", () => {
 
     expect((await runScan(t)).retried).toBe(0);
     expect(resendSends(fetchMock)).toHaveLength(0);
+
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS);
+    expect((await runScan(t)).retried).toBe(1);
+    expect(resendSends(fetchMock).map((send) => send.to)).toEqual([[EMAIL]]);
   });
 
   test("is still reached when older open claims fill the capped read", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
-    // Claims that stayed open after their one retry, from weeks ago.
+    // Claims that were never settled, from weeks ago.
     await t.run(async (ctx) => {
-      for (let i = 0; i < CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT; i++) {
+      for (let i = 0; i < CHECKOUT_RECOVERY_SCAN_BATCH; i++) {
         await ctx.db.insert("checkoutRecoveryEmails", {
           userId: `user_dead_${i}`,
           step: "d1",
@@ -938,7 +1137,6 @@ describe("a claim its send never settled", () => {
           productId: PRO_MONTHLY,
           status: "claimed",
           claimedAt: Date.now() - 30 * DAY_MS,
-          retriedAt: Date.now() - 30 * DAY_MS + HOUR_MS,
         });
       }
     });

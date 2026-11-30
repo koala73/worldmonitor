@@ -1562,9 +1562,10 @@ export default defineSchema({
   // Checkout recovery send ledger (#4815): one row per recovery email for one
   // unfinished-checkout episode. `episodeAt` is the first checkout session of
   // the episode. The scan inserts the row as `claimed` before it schedules
-  // the send, so overlapping ticks cannot schedule a second one; the send
-  // marks it `sent`, or deletes the claim when nothing went out. A claim the
-  // send never settled is run once more. Holds no email address. See
+  // the send, so overlapping ticks cannot schedule a second one. The send
+  // stores the email on the claim, posts it, and marks the row `sent`, which
+  // clears the stored email; a claim whose email is no longer wanted is
+  // deleted. An unsettled claim is sent again from what is stored. See
   // payments/checkoutRecoveryEmails.ts.
   checkoutRecoveryEmails: defineTable({
     userId: v.string(),
@@ -1574,8 +1575,19 @@ export default defineSchema({
     productId: v.string(),
     status: v.union(v.literal("claimed"), v.literal("sent")),
     claimedAt: v.number(),
-    // Set when the scan re-ran a send that never settled its claim. One retry.
-    retriedAt: v.optional(v.number()),
+    // When the send was last scheduled. Absent on rows from before it existed.
+    attemptAt: v.optional(v.number()),
+    // The exact email, kept from the first attempt until Resend accepts it,
+    // so every retry under the idempotency key is the same request.
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+        unsubscribeUrl: v.union(v.string(), v.null()),
+      }),
+    ),
     sentAt: v.optional(v.number()),
   })
     .index("by_user_episode", ["userId", "episodeAt"])
