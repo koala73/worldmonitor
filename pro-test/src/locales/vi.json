@@ -636,8 +636,8 @@
       "a12": "World Monitor là một lựa chọn miễn phí và mã nguồn mở: nó phát trực tiếp {{feeds}} nguồn tin tức và OSINT từ {{providers}} nhà cung cấp được ghi rõ nguồn lên một bản đồ thế giới trực tiếp duy nhất với {{mapLayers}} loại lớp bản đồ, bao quát địa chính trị, thị trường, vận tải biển, hàng không và an ninh mạng. Nó liên kết các nguồn này để những biến động xảy ra đồng thời lộ diện trước khi lên các tiêu đề báo. Để so sánh với các công cụ khác, xem worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Làm cách nào tôi bắt đầu theo dõi bản đồ thế giới?",
-      "subtitle": "Mở worldmonitor.app/dashboard trong bất kỳ trình duyệt nào với $0, không cần tài khoản: {{mapLayers}} loại lớp bản đồ, mỗi loại ngoại trừ Resilience đều có thể bật. Nhấp vào bất kỳ quốc gia nào để xem bản tóm tắt của nó, hoặc nhấn ⌘K / Ctrl-K để mở bảng lệnh. Bản đồ đã tiếp tục cập nhật trong khi bạn đọc trang này.",
+      "title": "Bản đồ thế giới không chờ bạn.",
+      "subtitle": "Trong khi bạn đọc trang này, nó vẫn tiếp tục thay đổi — eo biển, điểm nóng, thị trường, nguồn tin chọn lọc. Một trong số đó sẽ là tin trang nhất ngày mai.",
       "button": "Tìm thấy nó trước",
       "note": "Miễn phí · Không đăng ký · Tải trong vài giây",
       "secondary": "Hoặc xem các gói Pro →"

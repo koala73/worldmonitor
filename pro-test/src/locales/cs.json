@@ -636,8 +636,8 @@
       "a12": "World Monitor je bezplatná možnost s otevřeným zdrojovým kódem: streamuje {{feeds}} zpravodajských a OSINT zdrojů od {{providers}} uvedených poskytovatelů na jednu živou mapu světa s {{mapLayers}} typy mapových vrstev, pokrývající geopolitiku, trhy, lodní dopravu, letectví a kybernetiku. Propojuje je tak, aby se souběžné otřesy ukázaly dříve, než se objeví v titulcích. Pokud jej chcete porovnat s jinými nástroji, podívejte se na worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Jak začít sledovat mapu světa?",
-      "subtitle": "Otevřete worldmonitor.app/dashboard v jakémkoliv prohlížeči za $0, bez účtu: {{mapLayers}} typů mapových vrstev, všechny kromě Resilience jsou zdarma k aktivaci. Klikněte na jakoukoli zemi pro její briefing, nebo stiskněte ⌘K / Ctrl-K pro příkazovou paletu. Mapa se během čtení této stránky stále aktualizuje.",
+      "title": "Světová mapa na tebe nečeká.",
+      "subtitle": "Zatímco čteš tuto stránku, všechno se pořád pohybovalo — průlivy, hotspoty, trhy, kurátorované feedy. Jeden z nich je zítřejší titulní strana.",
       "button": "Najdi jej první",
       "note": "Zdarma · Bez registrace · Načte se za sekundy",
       "secondary": "Nebo podívej se na Pro plány →"

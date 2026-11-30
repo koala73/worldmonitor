@@ -636,8 +636,8 @@
       "a12": "World Monitor ücretsiz ve açık kaynaklı bir seçenektir: adı belirtilen {{providers}} sağlayıcıdan gelen {{feeds}} haber ve OSINT akışını, {{mapLayers}} harita katmanı türüne sahip tek bir canlı dünya haritasında yayınlar; jeopolitik, piyasalar, denizcilik, havacılık ve siber alanları kapsar. Bunları ilişkilendirir, böylece aynı anda gelişen aksaklıklar manşetlere çıkmadan önce görünür hale gelir. Diğer araçlarla karşılaştırmak için worldmonitor.app/compare/best-geopolitical-risk-dashboards adresine bakın."
     },
     "cta": {
-      "title": "Dünya haritasını izlemeye nasıl başlarım?",
-      "subtitle": "worldmonitor.app/dashboard'u herhangi bir tarayıcıda $0'a, hesap olmadan açın: {{mapLayers}} harita katmanı türü, Resilience dışında hepsi ücretsiz olarak açılabilir. Herhangi bir ülkenin brifingini görmek için tıklayın veya komut paletine erişmek için ⌘K / Ctrl-K tuşlarına basın. Harita bu sayfayı okurken güncellenmeye devam etmiştir.",
+      "title": "Dünya haritası sizi beklemez.",
+      "subtitle": "Bu sayfayı okurken her şey hareket etmeye devam ediyor — boğazlar, kritik bölgeler, piyasalar, seçilmiş haberler. Bunlardan biri yarının manşet haberi olacak.",
       "button": "İlk olarak bul",
       "note": "Ücretsiz · Kaydolmaya gerek yok · Saniyeler içinde yüklenir",
       "secondary": "Veya Pro planlarını görmek →"
