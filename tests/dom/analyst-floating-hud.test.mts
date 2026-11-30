@@ -22,6 +22,7 @@ vi.mock('@/utils/overlay-history', () => ({
 }));
 
 const { AnalystFloatingHud } = await import('@/components/AnalystFloatingHud');
+const { SearchSelectionDispatcher } = await import('@/app/search-selection-dispatcher');
 
 function makeGridWithAnalystPanel() {
   const grid = document.createElement('div');
@@ -309,6 +310,157 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(listeners.size).toBe(0);
     } finally {
       window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('preserves external-modal focus when async panel loading completes for both free and Pro visitors', async () => {
+    for (const isPro of [false, true]) {
+      document.body.replaceChildren();
+      const { panelEl, handle } = makeGridWithAnalystPanel();
+      let resolvePanel!: (value: typeof handle) => void;
+      const hud = new AnalystFloatingHud({
+        getVariant: () => 'full',
+        getActiveSourceCount: () => 8,
+        isPro: () => isPro,
+        getTier: () => (isPro ? 'pro' : 'free'),
+        resolvePanel: () => new Promise((resolve) => { resolvePanel = resolve; }),
+      });
+      document.body.append(hud.getDockElement(), hud.getBackdropElement(), hud.getWindowElement());
+
+      const openPromise = hud.open({ surface: 'floating-hud', angle: 'open' });
+
+      // Another modal opens while chat-analyst is still loading and owns keyboard focus.
+      const stackedModal = document.createElement('div');
+      stackedModal.setAttribute('aria-modal', 'true');
+      const modalButton = document.createElement('button');
+      modalButton.type = 'button';
+      modalButton.textContent = 'External dialog action';
+      stackedModal.appendChild(modalButton);
+      document.body.appendChild(stackedModal);
+      modalButton.focus();
+      expect(document.activeElement).toBe(modalButton);
+
+      resolvePanel(handle);
+      expect(await openPromise).toBe(true);
+      expect(hud.getWindowElement().contains(panelEl)).toBe(true);
+      expect(document.activeElement).toBe(modalButton);
+      expect(handle.focusInput).not.toHaveBeenCalled();
+
+      hud.destroy();
+    }
+  });
+
+  it('reports Analyst presentation failure and AbortSignal cancellation to programmatic SearchSelectionDispatcher callers', async () => {
+    const createDispatcher = () => new SearchSelectionDispatcher({
+      ctx: {
+        panelSettings: { 'chat-analyst': { name: 'WM Analyst', enabled: true, priority: 1 } },
+        mapLayers: {},
+      } as never,
+      getVariant: () => 'full',
+      hasPremiumAccess: () => false,
+      openCountryBriefByCode: () => false,
+      enablePanel: () => true,
+      trackSearchResultSelected: () => {},
+      trackCountrySelected: () => {},
+      runWithAgentAnalyticsSuppressed: (cb) => cb(),
+      suppressNextAgentPanelView: () => {},
+      resolveExecutableNewsPanel: () => null,
+      openArticle: () => false,
+      saveToStorage: () => {},
+      setTheme: () => {},
+      openExternalLink: () => {},
+      setTimeout: (cb, ms) => globalThis.setTimeout(cb, ms),
+      clearTimeout: (timer) => globalThis.clearTimeout(timer),
+    });
+
+    const match = {
+      kind: 'command' as const,
+      score: 100,
+      title: 'WM Analyst',
+      subtitle: 'Panel',
+      command: {
+        id: 'panel:chat-analyst',
+        label: 'WM Analyst',
+        category: 'panels' as const,
+        icon: '',
+        keywords: ['analyst'],
+      },
+    };
+
+    // 1. Failure path: resolvePanel returns null -> programmatic caller gets false.
+    const failingHud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      getActiveSourceCount: () => 10,
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: async () => null,
+    });
+    document.body.append(failingHud.getDockElement(), failingHud.getWindowElement());
+    const failListener = (event: Event) => {
+      event.preventDefault();
+      const detail = (event as CustomEvent<{ surface?: 'command-palette'; presentation?: Promise<boolean> }>).detail;
+      detail.presentation = failingHud.open({ surface: detail.surface ?? 'command-palette', angle: 'open' });
+    };
+    window.addEventListener('wm:open-analyst', failListener);
+    const dispatcher = createDispatcher();
+    try {
+      expect(await dispatcher.selectProgrammaticMatch(match)).toBe(false);
+    } finally {
+      window.removeEventListener('wm:open-analyst', failListener);
+      failingHud.destroy();
+    }
+
+    // 2. Abort path: AbortSignal cancels while resolvePanel is pending -> rejects/cancels cleanly without hanging.
+    let resolveSlow!: (value: ReturnType<typeof makeGridWithAnalystPanel>['handle'] | null) => void;
+    const { handle } = makeGridWithAnalystPanel();
+    const slowHud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      getActiveSourceCount: () => 10,
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: () => new Promise((resolve) => { resolveSlow = resolve; }),
+    });
+    document.body.append(slowHud.getDockElement(), slowHud.getWindowElement());
+    const slowListener = (event: Event) => {
+      event.preventDefault();
+      const detail = (event as CustomEvent<{ surface?: 'command-palette'; presentation?: Promise<boolean> }>).detail;
+      detail.presentation = slowHud.open({ surface: detail.surface ?? 'command-palette', angle: 'open' });
+    };
+    window.addEventListener('wm:open-analyst', slowListener);
+    const abortController = new AbortController();
+    try {
+      const pending = dispatcher.selectProgrammaticMatch(match, () => match, abortController.signal);
+      abortController.abort(new DOMException('Cancelled', 'AbortError'));
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      resolveSlow(handle);
+      await Promise.resolve();
+    } finally {
+      window.removeEventListener('wm:open-analyst', slowListener);
+      slowHud.destroy();
+    }
+
+    // 3. Success path: resolvePanel docks panel -> programmatic caller gets true.
+    const { handle: okHandle } = makeGridWithAnalystPanel();
+    const okHud = new AnalystFloatingHud({
+      getVariant: () => 'full',
+      getActiveSourceCount: () => 10,
+      isPro: () => false,
+      getTier: () => 'free',
+      resolvePanel: async () => okHandle,
+    });
+    document.body.append(okHud.getDockElement(), okHud.getWindowElement());
+    const okListener = (event: Event) => {
+      event.preventDefault();
+      const detail = (event as CustomEvent<{ surface?: 'command-palette'; presentation?: Promise<boolean> }>).detail;
+      detail.presentation = okHud.open({ surface: detail.surface ?? 'command-palette', angle: 'open' });
+    };
+    window.addEventListener('wm:open-analyst', okListener);
+    try {
+      expect(await dispatcher.selectProgrammaticMatch(match)).toBe(true);
+    } finally {
+      window.removeEventListener('wm:open-analyst', okListener);
+      okHud.destroy();
+      dispatcher.destroy();
     }
   });
 });

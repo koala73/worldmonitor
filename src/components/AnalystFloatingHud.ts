@@ -384,8 +384,8 @@ export class AnalystFloatingHud {
   public async open(
     request: AnalystOpenRequest,
     triggerEl?: HTMLElement | null,
-  ): Promise<void> {
-    if (this.destroyed) return;
+  ): Promise<boolean> {
+    if (this.destroyed) return false;
 
     const angle: AnalystEntryAngle = request.angle ?? 'open';
     const tier = this.options.getTier();
@@ -415,11 +415,11 @@ export class AnalystFloatingHud {
     this.refresh();
 
     const panel = await this.options.resolvePanel();
-    if (this.destroyed || !this.isOpen || generation !== this.openGeneration) return;
+    if (this.destroyed || !this.isOpen || generation !== this.openGeneration) return false;
 
     if (!panel) {
       this.showUnavailableMessage();
-      return;
+      return false;
     }
 
     this.dockPanel(panel);
@@ -427,11 +427,14 @@ export class AnalystFloatingHud {
 
     if (request.query && this.options.isPro()) {
       panel.submitBriefQuery?.(request.query);
-    } else if (this.options.isPro()) {
-      panel.focusInput?.();
-    } else {
-      this.closeBtn.focus();
+    } else if (!hasStackedModalOutside(this.windowEl)) {
+      if (this.options.isPro()) {
+        panel.focusInput?.();
+      } else {
+        this.closeBtn.focus();
+      }
     }
+    return true;
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {

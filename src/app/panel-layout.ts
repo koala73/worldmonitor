@@ -955,9 +955,17 @@ export class PanelLayoutManager implements AppModule {
 
     this.boundOpenAnalystHandler = (event: Event) => {
       event.preventDefault();
-      const detail = (event as CustomEvent<{ surface?: AnalystEntrySurface }>).detail;
+      const detail = (event as CustomEvent<{
+        surface?: AnalystEntrySurface;
+        presentation?: Promise<boolean>;
+      }>).detail;
       const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
-      void this.analystFloatingHud?.open({ surface, angle: 'open' });
+      const presentation = this.analystFloatingHud
+        ? this.analystFloatingHud.open({ surface, angle: 'open' })
+        : Promise.resolve(false);
+      if (detail) {
+        detail.presentation = presentation;
+      }
     };
     window.addEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
   }
