@@ -577,5 +577,93 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     });
     const storedWeekly = JSON.parse(await clockRedis.get('discovery-drop:weekly:user_pro_eg'));
     assert.equal(storedWeekly[0], NOW_MS + 960_000);
+
+    // Non-shadow resolution_deferred -> resolved_true enqueues first confirmed trigger while already-triggered does not repeat
+    const { EventEmitter } = await import('node:events');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const okRequestImpl = (_opts, onResponse) => {
+      const req = new EventEmitter();
+      req.destroyed = false;
+      req.destroy = () => { req.destroyed = true; };
+      req.setTimeout = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = { 'content-type': 'application/json' };
+        queueMicrotask(() => {
+          onResponse(res);
+          res.emit('data', Buffer.from(JSON.stringify({
+            items: [{ ts: new Date(NOW_MS + 72 * 3_600_000).toISOString(), m: 'dwell', v: 5, u: 'pct', country: 'EG' }],
+          })));
+          res.emit('end');
+        });
+      };
+      return req;
+    };
+    const deferredEnqueued = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+    try {
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS + 72 * 3_600_000,
+        env: { SHADOW_ENABLED: 'false', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'secret' },
+        creds: null,
+        correlationCards: null,
+        newsInsights: null,
+        candidateProposals: [],
+        convexState: {
+          investigations: [
+            makeActiveInvestigation({
+              investigationId: 'inv-deferred-first',
+              status: 'resolution_deferred',
+              sensorId: 'ukmto-test-sensor',
+              tripwireCondition: 'dwell exceeds 1',
+              triggeredConfirmed: false,
+              tripwireDeadline: NOW_MS + 24 * 3_600_000,
+            }),
+            makeActiveInvestigation({
+              investigationId: 'inv-deferred-already',
+              status: 'tripwire_triggered',
+              sensorId: 'ukmto-test-sensor',
+              tripwireCondition: 'dwell exceeds 1',
+              triggeredConfirmed: true,
+              tripwireDeadline: NOW_MS + 24 * 3_600_000,
+            }),
+          ],
+          sensors: [{
+            sensorId: 'ukmto-test-sensor',
+            status: 'active',
+            lastRunAt: NOW_MS,
+            spec: {
+              sensorId: 'ukmto-test-sensor',
+              sourceUrl: 'https://feeds.example.org/dwell.json',
+              format: 'json',
+              pollIntervalMin: 30,
+              timeoutMs: 4000,
+              maxBytes: 65536,
+              attribution: { countryIso2Field: 'country', regionFallback: 'EG' },
+              extractor: {
+                rowsPath: 'items',
+                fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+              },
+              freshness: { maxContentAgeMin: 180 },
+            },
+          }],
+          tripwires: [
+            { investigationId: 'inv-deferred-first', status: 'resolution_deferred', signalTriggeredSince: NOW_MS, deadlineAt: NOW_MS + 24 * 3_600_000, conditionRevision: 1, coalesceKey: 'tripwire:inv-deferred-first:1' },
+            { investigationId: 'inv-deferred-already', status: 'triggered', signalTriggeredSince: NOW_MS, triggeredConfirmed: true, deadlineAt: NOW_MS + 24 * 3_600_000, conditionRevision: 1, coalesceKey: 'tripwire:inv-deferred-already:1' },
+          ],
+          recentBrierRecords: [],
+        },
+        sensorSandboxOptions: {
+          requestImpl: okRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        enqueueTripwireEvent: async (ev) => { deferredEnqueued.push(ev.investigationId); },
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    assert.deepEqual(deferredEnqueued, ['inv-deferred-first']);
   });
 });

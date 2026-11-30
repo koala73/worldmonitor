@@ -519,7 +519,14 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         || typeof deps.redisPipeline === 'function'
         || ((creds?.restUrl ?? creds?.url) && creds?.token),
       );
-      if (stepStatus === 'tripwire_triggered' && !currentShadow && canEnqueueTripwire) {
+      const priorTriggered = Boolean(
+        investigations[i].triggeredConfirmed === true
+        || prevTripwire?.triggeredConfirmed === true,
+      );
+      const shouldEnqueueTripwire =
+        stepStatus === 'tripwire_triggered'
+        || (stepStatus === 'resolved_true' && !priorTriggered);
+      if (shouldEnqueueTripwire && !currentShadow && canEnqueueTripwire) {
         const enqueued = await enqueueTripwireTriggeredEvent(investigations[i], pendingTripwire, nowMs, creds, deps);
         if (!enqueued) break;
       }
@@ -534,6 +541,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       const preservedShadow = stepStatus === 'active' ? false : currentShadow;
       const confirmedTrigger = Boolean(
         stepStatus === 'tripwire_triggered'
+        || stepStatus === 'resolved_true'
         || investigations[i].triggeredConfirmed === true
         || tripwiresByInvestigationId.get(inv.investigationId)?.triggeredConfirmed === true,
       );
