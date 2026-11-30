@@ -70,7 +70,7 @@ export const LEGAL_DOCUMENT_DIGESTS: Readonly<Record<string, string>> = {
   'docs/eula.mdx': '842e15e95c2903e305ef7c5158d756d0498fd4e3c5bbcf17d4c0b3b4ecafd2d4',
   'docs/terms.mdx': '9299708c9ba06d00b1b068dea9114e7bb51d0f68e5a75f41076c3f9339f53512',
   'docs/dpa.mdx': '2b86c6b11669b9fd3976ea69409f923814fa8ef4da4b7fd0db976b200fdabcfa',
-  'docs/privacy.mdx': 'b5e1b39f789f13c22a255070143df2d20644d2d5e3576b76cc108199deccbf52',
+  'docs/privacy.mdx': '0c69b103fbaf38b2073d8c24c9b5696cefc39a2ee2ba9034eaf8e3dfdeb67511',
 };
 
 /** Where the text behind any recorded version can be read back. */
