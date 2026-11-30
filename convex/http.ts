@@ -1864,7 +1864,7 @@ http.route({
       { userId: body.userId },
     );
     const tier = ent?.features?.tier ?? 0;
-    const digestTrialEndsAt = tier >= 1 ? null : (ent?.features?.digestTrialEndsAt ?? null);
+    const digestTrialEndsAt = ent?.features?.digestTrialEndsAt ?? null;
     return new Response(
       JSON.stringify({ tier, digestTrialEndsAt }),
       {
