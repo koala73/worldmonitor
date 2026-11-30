@@ -334,6 +334,23 @@ describe("signup alert state machine", () => {
     ]);
   });
 
+  test("repeated checks inside one hourly window count as one clear tick", () => {
+    let state = stepSignupAlert({ ...INITIAL_SIGNUP_ALERT_STATE }, collapsed, T0).next;
+    // Many runs in the same hour (a manual run, a retried cron) never recover.
+    for (let i = 1; i <= SIGNUP_COLLAPSE.CLEAR_TICKS + 2; i++) {
+      const step = stepSignupAlert(state, clear, T0 + HOUR + i * 60 * 1000);
+      expect(step.notify).toBeNull();
+      state = step.next;
+    }
+    expect(state.clearTicks).toBe(1);
+    let last: ReturnType<typeof stepSignupAlert> | undefined;
+    for (let h = 2; h <= SIGNUP_COLLAPSE.CLEAR_TICKS; h++) {
+      last = stepSignupAlert(state, clear, T0 + h * HOUR);
+      state = last.next;
+    }
+    expect(last?.notify).toBe("recovery");
+  });
+
   test("a clear streak broken by a tick between the thresholds does not end an episode", () => {
     let state = stepSignupAlert({ ...INITIAL_SIGNUP_ALERT_STATE }, collapsed, T0).next;
     let at = T0;
@@ -390,15 +407,38 @@ describe("checkSignupCollapse", () => {
     });
   }
 
+  type Sent = { to: string[]; subject: string; html: string; key: string | null; raw: string };
   function stubResend(status = 200) {
-    const bodies: Array<{ to: string[]; subject: string; html: string }> = [];
+    const bodies: Sent[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       expect(url).toBe("https://api.resend.com/emails");
       if (status !== 200) return new Response("down", { status });
-      bodies.push(JSON.parse(String(init.body)));
+      const raw = String(init.body);
+      const key = new Headers(init.headers).get("Idempotency-Key");
+      bodies.push({ ...JSON.parse(raw), key, raw });
       return Response.json({ id: "synthetic-email" });
     }));
     return bodies;
+  }
+
+  /** Resend accepted the email, but the response never arrived (a timeout). */
+  function stubResendAcceptedThenTimeout() {
+    const accepted: Sent[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const raw = String(init.body);
+      accepted.push({ ...JSON.parse(raw), key: new Headers(init.headers).get("Idempotency-Key"), raw });
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }));
+    return accepted;
+  }
+
+  async function insertReturningUsers(t: ReturnType<typeof convexTest>, before: number, n: number) {
+    await t.run(async (ctx) => {
+      for (let i = 0; i < n; i++) {
+        const at = before - (i + 1) * 60 * 1000;
+        await ctx.db.insert("users", { userId: `user_return_${before}_${i}`, firstSeenAt: at, lastSeenAt: at });
+      }
+    });
   }
 
   const windowEnd = Date.UTC(2026, 10, 12, 2, 0);
@@ -425,16 +465,11 @@ describe("checkSignupCollapse", () => {
     expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: null });
     expect(bodies).toHaveLength(1);
 
-    // Sign-ups return: CLEAR_TICKS clear ticks end the episode with one recovery.
-    vi.setSystemTime(NOW + 2 * HOUR);
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 40; i++) {
-        const at = windowEnd + 2 * HOUR - (i + 1) * 60 * 1000;
-        await ctx.db.insert("users", { userId: `user_return_${i}`, firstSeenAt: at, lastSeenAt: at });
-      }
-    });
+    // Sign-ups return: CLEAR_TICKS hourly clear checks end the episode with
+    // one recovery. The 40 returning rows stay inside every window checked.
+    await insertReturningUsers(t, windowEnd + 2 * HOUR, 40);
     for (let i = 0; i < SIGNUP_COLLAPSE.CLEAR_TICKS; i++) {
-      vi.setSystemTime(NOW + 2 * HOUR + i * 60 * 1000);
+      vi.setSystemTime(NOW + (2 + i) * HOUR);
       const last = i === SIGNUP_COLLAPSE.CLEAR_TICKS - 1;
       expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({
         status: "clear",
@@ -443,9 +478,51 @@ describe("checkSignupCollapse", () => {
     }
     expect(bodies).toHaveLength(2);
     expect(bodies[1].subject).toContain("Sign-ups recovered");
-    vi.setSystemTime(NOW + 3 * HOUR - 60 * 1000);
+    vi.setSystemTime(NOW + (2 + SIGNUP_COLLAPSE.CLEAR_TICKS) * HOUR);
     expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: null });
     expect(bodies).toHaveLength(2);
+    // Every email carries its own idempotency key.
+    expect(bodies.every((b) => typeof b.key === "string" && b.key.length > 0)).toBe(true);
+    expect(new Set(bodies.map((b) => b.key)).size).toBe(bodies.length);
+  });
+
+  test("repeated runs in the same hour do not count as separate clear checks", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 2);
+    const bodies = stubResend();
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
+    await insertReturningUsers(t, windowEnd + HOUR, 40);
+    vi.setSystemTime(NOW + HOUR);
+    for (let i = 0; i < SIGNUP_COLLAPSE.CLEAR_TICKS + 2; i++) {
+      vi.setSystemTime(NOW + HOUR + i * 60 * 1000);
+      expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ status: "clear", notified: null });
+    }
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a send that timed out after Resend accepted it is retried with the same key and body", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    const accepted = stubResendAcceptedThenTimeout();
+    await expect(t.action(internal.signupHealth.checkSignupCollapse, {})).rejects.toThrow("Resend failed");
+    expect(accepted).toHaveLength(1);
+
+    // The next hourly run (new counts, new window) replays the same request,
+    // so Resend's idempotency window drops it instead of mailing twice.
+    await insertReturningUsers(t, windowEnd + HOUR, 1);
+    vi.setSystemTime(NOW + HOUR);
+    const bodies = stubResend();
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].key).toBe(accepted[0].key);
+    expect(bodies[0].raw).toBe(accepted[0].raw);
+
+    // A re-alert 12h later is a new email with a new key.
+    vi.setSystemTime(NOW + 13 * HOUR);
+    await seedUsers(t, windowEnd + 13 * HOUR, 24, 1);
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].key).not.toBe(bodies[0].key);
   });
 
   test("a failed send records nothing, so the next tick retries", async () => {
@@ -453,8 +530,11 @@ describe("checkSignupCollapse", () => {
     await seedUsers(t, windowEnd, 24, 1);
     stubResend(500);
     await expect(t.action(internal.signupHealth.checkSignupCollapse, {})).rejects.toThrow("Resend failed");
-    const state = await t.run((ctx) => ctx.db.query("signupAlertState").collect());
-    expect(state).toEqual([]);
+    // Only the pending email is stored; the episode has not started.
+    const [state] = await t.run((ctx) => ctx.db.query("signupAlertState").collect());
+    expect(state?.active).toBe(false);
+    expect(state?.lastAlertAt).toBeUndefined();
+    expect(state?.pendingNotice?.kind).toBe("alert");
 
     const bodies = stubResend();
     vi.setSystemTime(NOW + 60 * 1000);
@@ -473,7 +553,9 @@ describe("checkSignupCollapse", () => {
     const bodies = stubResend();
     expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: null });
     expect(bodies).toEqual([]);
-    expect(await t.run((ctx) => ctx.db.query("signupAlertState").collect())).toEqual([]);
+    const [state] = await t.run((ctx) => ctx.db.query("signupAlertState").collect());
+    expect(state?.active).toBe(false);
+    expect(state?.lastAlertAt).toBeUndefined();
   });
 
   test("a quiet baseline below the floor sends nothing", async () => {

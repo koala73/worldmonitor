@@ -1306,6 +1306,15 @@ export default defineSchema({
     lastAlertAt: v.optional(v.number()),
     lastRecoveryAt: v.optional(v.number()),
     clearTicks: v.number(),
+    lastClearWindowEnd: v.optional(v.number()),
+    // The email decided but not yet confirmed sent, with its Idempotency-Key.
+    pendingNotice: v.optional(v.object({
+      kind: v.union(v.literal("alert"), v.literal("recovery")),
+      idempotencyKey: v.string(),
+      subject: v.string(),
+      html: v.string(),
+      createdAt: v.number(),
+    })),
     lastCheckedAt: v.number(),
     lastCurrent: v.number(),
     lastBaseline: v.number(),

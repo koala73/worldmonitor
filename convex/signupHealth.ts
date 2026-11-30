@@ -76,6 +76,9 @@ export const SIGNUP_COLLAPSE = {
   REALERT_MS: 12 * HOUR_MS,
   // Rows read per window. Normal volume is ~25; the cap only bounds the read.
   MAX_WINDOW_ROWS: 2000,
+  // A stored, unsent email is replayed with the same Idempotency-Key for this
+  // long. Resend keeps a key for 24h, so a retry inside it can never mail twice.
+  PENDING_NOTICE_MAX_AGE_MS: 20 * HOUR_MS,
 } as const;
 
 export type SignupWindowStatus = "collapsed" | "between" | "clear" | "insufficient";
@@ -96,6 +99,8 @@ export type SignupAlertState = {
   lastAlertAt?: number;
   lastRecoveryAt?: number;
   clearTicks: number;
+  /** windowEnd of the last clear check counted, so a window counts once. */
+  lastClearWindowEnd?: number;
 };
 
 export const INITIAL_SIGNUP_ALERT_STATE: SignupAlertState = {
@@ -155,6 +160,7 @@ export function stepSignupAlert(
   now: number,
 ): { next: SignupAlertState; notify: "alert" | "recovery" | null } {
   const next: SignupAlertState = { ...state };
+  if (evaluation.status !== "clear") next.lastClearWindowEnd = undefined;
   if (evaluation.status === "collapsed") {
     next.clearTicks = 0;
     const mayAlert = state.lastAlertAt === undefined || now - state.lastAlertAt >= SIGNUP_COLLAPSE.REALERT_MS;
@@ -172,7 +178,12 @@ export function stepSignupAlert(
     return { next, notify: null };
   }
   if (evaluation.status === "clear") {
-    if (!state.active) return { next: { ...next, clearTicks: 0 }, notify: null };
+    if (!state.active) return { next: { ...next, clearTicks: 0, lastClearWindowEnd: undefined }, notify: null };
+    // CLEAR_TICKS means distinct hourly windows: a second run inside the same
+    // hour (a manual run, a retried cron) re-reads the same window.
+    const windowEnd = signupWindowBounds(now).current.end;
+    if (state.lastClearWindowEnd === windowEnd) return { next, notify: null };
+    next.lastClearWindowEnd = windowEnd;
     next.clearTicks = state.clearTicks + 1;
     if (next.clearTicks < SIGNUP_COLLAPSE.CLEAR_TICKS) return { next, notify: null };
     const announce = state.alertedThisEpisode;
@@ -209,6 +220,18 @@ const stateValidator = v.object({
   lastAlertAt: v.optional(v.number()),
   lastRecoveryAt: v.optional(v.number()),
   clearTicks: v.number(),
+  lastClearWindowEnd: v.optional(v.number()),
+});
+
+const noticeKindValidator = v.union(v.literal("alert"), v.literal("recovery"));
+
+/** An email decided and about to be sent; replayed verbatim until it is sent. */
+export const pendingNoticeValidator = v.object({
+  kind: noticeKindValidator,
+  idempotencyKey: v.string(),
+  subject: v.string(),
+  html: v.string(),
+  createdAt: v.number(),
 });
 
 export const getSignupAlertInputs = internalQuery({
@@ -238,21 +261,42 @@ export const getSignupAlertInputs = internalQuery({
           lastAlertAt: row.lastAlertAt,
           lastRecoveryAt: row.lastRecoveryAt,
           clearTicks: row.clearTicks,
+          lastClearWindowEnd: row.lastClearWindowEnd,
         }
       : { ...INITIAL_SIGNUP_ALERT_STATE };
-    return { windowStart: bounds.current.start, windowEnd: bounds.current.end, current, baselineCounts, state };
+    return {
+      windowStart: bounds.current.start,
+      windowEnd: bounds.current.end,
+      current,
+      baselineCounts,
+      state,
+      pendingNotice: row?.pendingNotice ?? null,
+    };
   },
 });
 
 export const recordSignupAlertState = internalMutation({
-  args: { state: stateValidator, checkedAt: v.number(), current: v.number(), baseline: v.number() },
-  handler: async (ctx, { state, checkedAt, current, baseline }) => {
+  args: {
+    state: stateValidator,
+    checkedAt: v.number(),
+    current: v.number(),
+    baseline: v.number(),
+    pendingNotice: v.optional(pendingNoticeValidator),
+  },
+  handler: async (ctx, { state, checkedAt, current, baseline, pendingNotice }) => {
     const row = await ctx.db
       .query("signupAlertState")
       .withIndex("by_key", (q) => q.eq("key", "global"))
       .unique();
     // Optional fields absent from `state` must be cleared, so replace the row.
-    const doc = { key: "global" as const, ...state, lastCheckedAt: checkedAt, lastCurrent: current, lastBaseline: baseline };
+    const doc = {
+      key: "global" as const,
+      ...state,
+      lastCheckedAt: checkedAt,
+      lastCurrent: current,
+      lastBaseline: baseline,
+      ...(pendingNotice ? { pendingNotice } : {}),
+    };
     if (row) await ctx.db.replace(row._id, doc);
     else await ctx.db.insert("signupAlertState", doc);
   },
@@ -314,8 +358,9 @@ function signupEmail(
 }
 
 /**
- * Hourly cron. State is stored only after the email is sent, so a failed or
- * suppressed send leaves the state as it was and the next tick tries again.
+ * Hourly cron. The episode state advances only after the email is sent, so a
+ * failed or suppressed send leaves it as it was and the next tick tries again,
+ * replaying the stored email under the same Idempotency-Key.
  */
 export const checkSignupCollapse = internalAction({
   args: {},
@@ -335,18 +380,36 @@ export const checkSignupCollapse = internalAction({
         console.error("[signupHealth] RESEND_API_KEY not set; sign-up alert not sent");
         return { ...summary, notified: null };
       }
-      const activeSince = step.notify === "alert" ? step.next.activeSince : inputs.state.activeSince;
-      const { subject, html } = signupEmail(step.notify, inputs, evaluation, activeSince);
+      // A send can time out after Resend accepted it. Store the email and its
+      // key before sending; until a send is confirmed, every later run replays
+      // that exact request, which Resend drops as a duplicate if it landed.
+      const stored = inputs.pendingNotice;
+      let notice = stored && stored.kind === step.notify && now - stored.createdAt < SIGNUP_COLLAPSE.PENDING_NOTICE_MAX_AGE_MS
+        ? stored
+        : null;
+      if (!notice) {
+        const activeSince = step.notify === "alert" ? step.next.activeSince : inputs.state.activeSince;
+        const { subject, html } = signupEmail(step.notify, inputs, evaluation, activeSince);
+        notice = { kind: step.notify, idempotencyKey: `signup-collapse/${step.notify}/${now}`, subject, html, createdAt: now };
+        await ctx.runMutation(internal.signupHealth.recordSignupAlertState, {
+          state: inputs.state,
+          checkedAt: now,
+          current: evaluation.current,
+          baseline: evaluation.baseline,
+          pendingNotice: notice,
+        });
+      }
       let sent: boolean;
       try {
         const result = await sendResendEmail(ctx, {
           apiKey,
           from: "World Monitor <noreply@worldmonitor.app>",
           to: ADMIN_EMAIL,
-          subject,
-          html,
+          subject: notice.subject,
+          html: notice.html,
           replyTo: null,
           purpose: "transactional",
+          idempotencyKey: notice.idempotencyKey,
         });
         sent = result.sent;
       } catch (err) {
