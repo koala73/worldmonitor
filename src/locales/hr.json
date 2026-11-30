@@ -2435,7 +2435,8 @@
       "closePanel": "Zatvori ploču",
       "collapsePanel": "Sažmi ploču",
       "expandPanel": "Proširi ploču",
-      "addPanel": "Dodaj ploču"
+      "addPanel": "Dodaj ploču",
+      "addPanelsMore": "Dodaj ploče (još {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Oznake na karti trenutno padaju na engleski za vijetnamski."

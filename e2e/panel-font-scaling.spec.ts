@@ -15,6 +15,11 @@ async function seedDashboard(page: Page): Promise<void> {
     sessionStorage.clear();
     sessionStorage.setItem('__panel_font_scale_seeded__', '1');
     localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({
+      'fear-greed': { name: 'Fear & Greed Index', enabled: true, priority: 2 },
+      'chat-analyst': { name: 'AI Analyst', enabled: true, priority: 2 },
+    }));
     localStorage.setItem('wm-pro-key', 'e2e-panel-font-scale');
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem('wm-pro-banner-launched-dismissed', String(Date.now()));
@@ -92,6 +97,7 @@ test.describe('panel font scaling', () => {
     const panelTitle = '#panelsGrid > .panel:not(.hidden) .panel-title';
     const panelBodyText = '.panel[data-panel="live-news"] .live-media-shell-title';
     const mapTitle = '#mapSection > .panel-header .panel-title';
+    await page.locator('.panel[data-panel="live-news"]').scrollIntoViewIfNeeded();
     await expect(page.locator(panelBodyText)).toBeVisible();
     const basePanelSize = await fontSize(page, panelTitle);
     const basePanelBodySize = await fontSize(page, panelBodyText);

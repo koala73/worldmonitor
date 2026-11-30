@@ -26,82 +26,90 @@ const LIVE_MEDIA_PANELS_ENABLED = typeof import.meta.env === 'undefined'
 // FULL VARIANT (Geopolitical)
 // ============================================
 // Panel order matters! First panels appear at top of grid.
-// Desired order: live-news, AI Insights, AI Strategic Posture, cii, strategic-risk, then rest
+// First-visit starter layout (#11543): readable news, AI insights, country risk,
+// markets, and commodities lead above the fold; live video is demoted below
+// headlines; specialist trackers and correlation panels are opt-in (one click
+// away via "+ Add panels" / Settings and enabled by Mission presets).
 const FULL_PANELS: Record<string, PanelConfig> = {
   map: { name: 'Global Map', enabled: true, priority: 1 },
-  'live-news': { name: 'Live News', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
-  'live-webcams': { name: 'Live Webcams', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
-  'windy-webcams': { name: 'Windy Live Webcam', enabled: false, priority: 2 },
-  insights: { name: 'AI Insights', enabled: true, priority: 1 },
-  'threat-timeline': { name: 'Threat Timeline', enabled: true, priority: 1 },
-  'strategic-posture': { name: 'AI Strategic Posture', enabled: true, priority: 1 },
-  forecast: { name: 'AI Forecasts', enabled: true, priority: 1, ...(_desktop && { premium: 'locked' as const }) }, // trial: unlocked on web, locked on desktop
-  cii: { name: 'Country Instability', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
-  'strategic-risk': { name: 'Strategic Risk Overview', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
-  intel: { name: 'Intel Feed', enabled: true, priority: 1 },
-  'gdelt-intel': { name: 'Live Intelligence', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
-  cascade: { name: 'Infrastructure Cascade', enabled: true, priority: 1 },
-  'military-correlation': { name: 'Force Posture', enabled: true, priority: 2 },
-  'escalation-correlation': { name: 'Escalation Monitor', enabled: true, priority: 2 },
-  'economic-correlation': { name: 'Economic Warfare', enabled: true, priority: 2 },
-  'disaster-correlation': { name: 'Disaster Cascade', enabled: true, priority: 2 },
+  // Starter Row 1-2: core news, AI synthesis, country risk, markets
   politics: { name: 'World News', enabled: true, priority: 1 },
+  insights: { name: 'AI Insights', enabled: true, priority: 1 },
+  cii: { name: 'Country Instability', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
+  markets: { name: 'Markets', enabled: true, priority: 1 },
+  // Core regional feeds, commodities/energy, risk, and supply chain
   us: { name: 'United States', enabled: true, priority: 1 },
   europe: { name: 'Europe', enabled: true, priority: 1 },
   middleeast: { name: 'Middle East', enabled: true, priority: 1 },
-  africa: { name: 'Africa', enabled: true, priority: 1 },
-  latam: { name: 'Latin America', enabled: true, priority: 1 },
   asia: { name: 'Asia-Pacific', enabled: true, priority: 1 },
-  energy: { name: 'Energy & Resources', enabled: true, priority: 1 },
-  gov: { name: 'Government', enabled: true, priority: 1 },
-  thinktanks: { name: 'Think Tanks', enabled: true, priority: 1 },
-  polymarket: { name: 'Predictions', enabled: true, priority: 1 },
   commodities: { name: 'Metals & Materials', enabled: true, priority: 1 },
   'energy-complex': { name: 'Energy Complex', enabled: true, priority: 1 },
-  'oil-inventories': { name: 'Oil Inventories', enabled: true, priority: 60 },
-  markets: { name: 'Markets', enabled: true, priority: 1 },
-  'stock-analysis': { name: 'Stock Analysis', enabled: true, priority: 1, premium: 'locked' as const },
-  'stock-backtest': { name: 'Backtesting', enabled: true, priority: 1, premium: 'locked' as const },
-  'daily-market-brief': { name: 'Daily Market Brief', enabled: true, priority: 1, premium: 'locked' as const },
-  'chat-analyst': { name: 'WM Analyst', enabled: true, priority: 1, premium: 'locked' as const },
-  economic: { name: 'Macro Stress', enabled: true, priority: 1 },
-  'global-procurement': { name: 'Global Procurement', enabled: true, priority: 1, premium: 'locked' as const },
-  'trade-policy': { name: 'Trade Policy', enabled: true, priority: 1, premium: 'locked' as const },
+  'strategic-risk': { name: 'Strategic Risk Overview', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
   'supply-chain': { name: 'Supply Chain', enabled: true, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
-  'china-corridors': { name: 'China Logistics Corridors', enabled: true, priority: 1 },
-  'china-activity-nowcast': { name: 'China Activity Nowcast', enabled: true, priority: 1 },
-  finance: { name: 'Financial', enabled: true, priority: 1 },
-  tech: { name: 'Technology', enabled: true, priority: 2 },
-  crypto: { name: 'Crypto', enabled: true, priority: 2 },
-  heatmap: { name: 'Sector Heatmap', enabled: true, priority: 2 },
-  ai: { name: 'AI/ML', enabled: true, priority: 2 },
-  layoffs: { name: 'Layoffs Tracker', enabled: true, priority: 2 },
+  polymarket: { name: 'Predictions', enabled: true, priority: 1 },
+  // Live video demoted below readable headlines and core market/risk panels
+  'live-news': { name: 'Live News', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
+  // Selective Pro-locked teasers (2 slots instead of 15 scattered across the grid)
+  'latest-brief': { name: 'Latest Brief', enabled: true, priority: 1, premium: 'locked' as const },
+  'stock-analysis': { name: 'Stock Analysis', enabled: true, priority: 1, premium: 'locked' as const },
+  // Opt-in panels: available in "+ Add panels" / Settings and Mission presets
+  'live-webcams': { name: 'Live Webcams', enabled: false, priority: 1 },
+  'windy-webcams': { name: 'Windy Live Webcam', enabled: false, priority: 2 },
+  'threat-timeline': { name: 'Threat Timeline', enabled: false, priority: 1 },
+  'strategic-posture': { name: 'AI Strategic Posture', enabled: false, priority: 1 },
+  forecast: { name: 'AI Forecasts', enabled: false, priority: 1, ...(_desktop && { premium: 'locked' as const }) }, // trial: unlocked on web, locked on desktop
+  intel: { name: 'Intel Feed', enabled: false, priority: 1 },
+  'gdelt-intel': { name: 'Live Intelligence', enabled: false, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
+  cascade: { name: 'Infrastructure Cascade', enabled: false, priority: 1 },
+  'military-correlation': { name: 'Force Posture', enabled: false, priority: 2 },
+  'escalation-correlation': { name: 'Escalation Monitor', enabled: false, priority: 2 },
+  'economic-correlation': { name: 'Economic Warfare', enabled: false, priority: 2 },
+  'disaster-correlation': { name: 'Disaster Cascade', enabled: false, priority: 2 },
+  africa: { name: 'Africa', enabled: false, priority: 1 },
+  latam: { name: 'Latin America', enabled: false, priority: 1 },
+  energy: { name: 'Energy & Resources', enabled: false, priority: 1 },
+  gov: { name: 'Government', enabled: false, priority: 1 },
+  thinktanks: { name: 'Think Tanks', enabled: false, priority: 1 },
+  'oil-inventories': { name: 'Oil Inventories', enabled: false, priority: 60 },
+  'stock-backtest': { name: 'Backtesting', enabled: false, priority: 1, premium: 'locked' as const },
+  'daily-market-brief': { name: 'Daily Market Brief', enabled: false, priority: 1, premium: 'locked' as const },
+  'chat-analyst': { name: 'WM Analyst', enabled: false, priority: 1, premium: 'locked' as const },
+  economic: { name: 'Macro Stress', enabled: false, priority: 1 },
+  'global-procurement': { name: 'Global Procurement', enabled: false, priority: 1, premium: 'locked' as const },
+  'trade-policy': { name: 'Trade Policy', enabled: false, priority: 1, premium: 'locked' as const },
+  'china-corridors': { name: 'China Logistics Corridors', enabled: false, priority: 1 },
+  'china-activity-nowcast': { name: 'China Activity Nowcast', enabled: false, priority: 1 },
+  finance: { name: 'Financial', enabled: false, priority: 1 },
+  tech: { name: 'Technology', enabled: false, priority: 2 },
+  crypto: { name: 'Crypto', enabled: false, priority: 2 },
+  heatmap: { name: 'Sector Heatmap', enabled: false, priority: 2 },
+  ai: { name: 'AI/ML', enabled: false, priority: 2 },
+  layoffs: { name: 'Layoffs Tracker', enabled: false, priority: 2 },
   // Opt-in news panel (2026-10-17 audit); its feeds also widen /verify claim search.
   science: { name: 'Science', enabled: false, priority: 2 },
-  monitors: { name: 'My Monitors', enabled: true, priority: 2 },
-  'latest-brief': { name: 'Latest Brief', enabled: true, priority: 1, premium: 'locked' as const },
-  'satellite-fires': { name: 'Fires', enabled: true, priority: 2 },
-  'macro-signals': { name: 'Market Regime', enabled: true, priority: 2 },
-  'fear-greed': { name: 'Fear & Greed', enabled: true, priority: 2 },
+  monitors: { name: 'My Monitors', enabled: false, priority: 2 },
+  'satellite-fires': { name: 'Fires', enabled: false, priority: 2 },
+  'macro-signals': { name: 'Market Regime', enabled: false, priority: 2 },
+  'fear-greed': { name: 'Fear & Greed', enabled: false, priority: 2 },
   'aaii-sentiment': { name: 'AAII Sentiment', enabled: false, priority: 2 },
-  'market-breadth': { name: 'Market Breadth', enabled: true, priority: 2 },
-  'news-market-correlation': { name: 'News ↔ Markets', enabled: true, priority: 1 },
+  'market-breadth': { name: 'Market Breadth', enabled: false, priority: 2 },
+  'news-market-correlation': { name: 'News ↔ Markets', enabled: false, priority: 1 },
   'macro-tiles': { name: 'Macro Indicators', enabled: false, priority: 2 },
   'fsi': { name: 'Financial Stress', enabled: false, priority: 2 },
   'yield-curve': { name: 'Yield Curve', enabled: false, priority: 2 },
   'earnings-calendar': { name: 'Earnings Calendar', enabled: false, priority: 2 },
   'material-events': { name: 'SEC Material Events', enabled: false, priority: 2 },
   'economic-calendar': { name: 'Economic Calendar', enabled: false, priority: 2 },
-  'cot-positioning': { name: 'COT Positioning', enabled: true, priority: 2 },
-  'liquidity-shifts': { name: 'Liquidity Shifts', enabled: true, priority: 2 },
-  'positioning-247': { name: '24/7 Positioning', enabled: true, priority: 2 },
-  'gold-intelligence': { name: 'Gold Intelligence', enabled: true, priority: 60 },
-  'hormuz-tracker': { name: 'Hormuz Trade Tracker', enabled: true, priority: 2 },
-  'energy-crisis': { name: 'Energy Crisis Tracker', enabled: true, priority: 2 },
-  'pipeline-status': { name: 'Oil & Gas Pipeline Status', enabled: true, priority: 2 },
-  'storage-facility-map': { name: 'Strategic Storage Atlas', enabled: true, priority: 2 },
-  'fuel-shortages': { name: 'Global Fuel Shortage Registry', enabled: true, priority: 2 },
-  'energy-disruptions': { name: 'Energy Disruptions Log', enabled: true, priority: 2 },
+  'cot-positioning': { name: 'COT Positioning', enabled: false, priority: 2 },
+  'liquidity-shifts': { name: 'Liquidity Shifts', enabled: false, priority: 2 },
+  'positioning-247': { name: '24/7 Positioning', enabled: false, priority: 2 },
+  'gold-intelligence': { name: 'Gold Intelligence', enabled: false, priority: 60 },
+  'hormuz-tracker': { name: 'Hormuz Trade Tracker', enabled: false, priority: 2 },
+  'energy-crisis': { name: 'Energy Crisis Tracker', enabled: false, priority: 2 },
+  'pipeline-status': { name: 'Oil & Gas Pipeline Status', enabled: false, priority: 2 },
+  'storage-facility-map': { name: 'Strategic Storage Atlas', enabled: false, priority: 2 },
+  'fuel-shortages': { name: 'Global Fuel Shortage Registry', enabled: false, priority: 2 },
+  'energy-disruptions': { name: 'Energy Disruptions Log', enabled: false, priority: 2 },
   'energy-risk-overview': { name: 'Global Energy Risk Overview', enabled: false, priority: 2 },
   'grid-disruption-clock': { name: 'US States Grid Disruption Clock', enabled: false, priority: 2 },
   'gulf-economies': { name: 'Gulf Economies', enabled: false, priority: 2 },
@@ -114,34 +122,34 @@ const FULL_PANELS: Record<string, PanelConfig> = {
   fx: { name: 'FX Rates', enabled: false, priority: 2 },
   'fuel-prices': { name: 'Fuel Prices', enabled: false, priority: 2 },
   'fao-food-price-index': { name: 'FAO Food Price Index', enabled: false, priority: 2 },
-  'etf-flows': { name: 'BTC ETF Tracker', enabled: true, priority: 2 },
-  stablecoins: { name: 'Stablecoins', enabled: true, priority: 2 },
-  'ucdp-events': { name: 'UCDP Conflict Events', enabled: true, priority: 2 },
-  'disease-outbreaks': { name: 'Disease Outbreaks', enabled: true, priority: 2 },
-  'social-velocity': { name: 'Social Velocity', enabled: true, priority: 2 },
-  'wsb-ticker-scanner': { name: 'WSB Ticker Scanner', enabled: true, priority: 75, premium: 'locked' as const },
+  'etf-flows': { name: 'BTC ETF Tracker', enabled: false, priority: 2 },
+  stablecoins: { name: 'Stablecoins', enabled: false, priority: 2 },
+  'ucdp-events': { name: 'UCDP Conflict Events', enabled: false, priority: 2 },
+  'disease-outbreaks': { name: 'Disease Outbreaks', enabled: false, priority: 2 },
+  'social-velocity': { name: 'Social Velocity', enabled: false, priority: 2 },
+  'wsb-ticker-scanner': { name: 'WSB Ticker Scanner', enabled: false, priority: 75, premium: 'locked' as const },
   giving: { name: 'Global Giving', enabled: false, priority: 2 },
-  displacement: { name: 'UNHCR Displacement', enabled: true, priority: 2 },
+  displacement: { name: 'UNHCR Displacement', enabled: false, priority: 2 },
   'ukmto-incidents': { name: 'UKMTO Incidents', enabled: false, priority: 2 },
-  climate: { name: 'Climate Anomalies', enabled: true, priority: 2 },
+  climate: { name: 'Climate Anomalies', enabled: false, priority: 2 },
   'reservoir-levels': { name: 'Strategic Water Levels', enabled: false, priority: 2 },
   'climate-news': { name: 'Climate News', enabled: false, priority: 2 },
-  'population-exposure': { name: 'Population Exposure', enabled: true, priority: 2 },
-  'security-advisories': { name: 'Security Advisories', enabled: true, priority: 2 },
-  'sanctions-pressure': { name: 'Sanctions Pressure', enabled: true, priority: 2 },
-  'defense-patents': { name: 'R&D Signal', enabled: true, priority: 2 },
+  'population-exposure': { name: 'Population Exposure', enabled: false, priority: 2 },
+  'security-advisories': { name: 'Security Advisories', enabled: false, priority: 2 },
+  'sanctions-pressure': { name: 'Sanctions Pressure', enabled: false, priority: 2 },
+  'defense-patents': { name: 'R&D Signal', enabled: false, priority: 2 },
   'toronto-safety': { name: 'Toronto Safety', enabled: false, priority: 2 },
-  'radiation-watch': { name: 'Radiation Watch', enabled: true, priority: 2 },
-  'thermal-escalation': { name: 'Thermal Escalation', enabled: true, priority: 2 },
-  'oref-sirens': { name: 'Israel Sirens', enabled: true, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
-  'telegram-intel': { name: 'Telegram Intel', enabled: true, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
-  'x-intel': { name: 'X News Accounts', enabled: true, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
-  'airline-intel': { name: 'Airline Intelligence', enabled: true, priority: 2 },
-  'tech-readiness': { name: 'Tech Readiness Index', enabled: true, priority: 2 },
-  'world-clock': { name: 'World Clock', enabled: true, priority: 2 },
-  'national-debt': { name: 'Global Debt Clock', enabled: true, priority: 2 },
-  'cross-source-signals': { name: 'Cross-Source Signals', enabled: true, priority: 2 },
-  'market-implications': { name: 'AI Market Implications', enabled: true, priority: 1, premium: 'locked' as const },
+  'radiation-watch': { name: 'Radiation Watch', enabled: false, priority: 2 },
+  'thermal-escalation': { name: 'Thermal Escalation', enabled: false, priority: 2 },
+  'oref-sirens': { name: 'Israel Sirens', enabled: false, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
+  'telegram-intel': { name: 'Telegram Intel', enabled: false, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
+  'x-intel': { name: 'X News Accounts', enabled: false, priority: 2, ...(_desktop && { premium: 'locked' as const }) },
+  'airline-intel': { name: 'Airline Intelligence', enabled: false, priority: 2 },
+  'tech-readiness': { name: 'Tech Readiness Index', enabled: false, priority: 2 },
+  'world-clock': { name: 'World Clock', enabled: false, priority: 2 },
+  'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 },
+  'cross-source-signals': { name: 'Cross-Source Signals', enabled: false, priority: 2 },
+  'market-implications': { name: 'AI Market Implications', enabled: false, priority: 1, premium: 'locked' as const },
   'regional-intelligence': { name: 'Regional Intelligence', enabled: false, priority: 1, premium: 'locked' as const },
   'deduction': { name: 'Deduct Situation', enabled: false, priority: 1, premium: 'locked' as const },
   'media-perspective': { name: 'Media Perspective', enabled: false, priority: 2 },
@@ -157,28 +165,28 @@ const FULL_MAP_LAYERS: MapLayers = {
 
 
   conflicts: true,
-  bases: !_desktop,
+  bases: false,
   cables: false,
   pipelines: false,
   storageFacilities: false,
   fuelShortages: false,
   hotspots: true,
   ais: false,
-  nuclear: true,
+  nuclear: false,
   irradiators: false,
   radiationWatch: false,
   sanctions: true,
   weather: true,
   canadaRoads: false,
-  canadaAlerts: true,
-  economic: true,
-  waterways: true,
-  outages: true,
+  canadaAlerts: false,
+  economic: false,
+  waterways: false,
+  outages: false,
   cyberThreats: false,
   datacenters: false,
   protests: false,
   flights: false,
-  military: true,
+  military: false,
   natural: true,
   spaceports: false,
   minerals: false,
@@ -243,7 +251,7 @@ const FULL_MOBILE_MAP_LAYERS: MapLayers = {
   canadaAlerts: false,
   economic: false,
   waterways: false,
-  outages: true,
+  outages: false,
   cyberThreats: false,
   datacenters: false,
   protests: false,
@@ -1672,17 +1680,49 @@ export interface VariantPanelCategory {
   panelKeys: string[];
 }
 
-// Categories applicable to `variant` that contain at least one enabled panel.
-// Shared by the settings panel-tab filter and the mobile category nav —
-// callers prepend their own "all" entry and localize labelKey via t().
+// Categories applicable to `variant`. By default only categories with at least
+// one enabled panel are returned (used by the mobile category nav). Pass
+// `{ includeDisabled: true }` in Settings so opt-in categories stay browsable.
 export function getVariantPanelCategories(
   panelSettings: Record<string, PanelConfig>,
   variant: string,
+  options: { includeDisabled?: boolean } = {},
 ): VariantPanelCategory[] {
+  const includeDisabled = options.includeDisabled ?? false;
   return Object.entries(PANEL_CATEGORY_MAP)
     .filter(([, def]) => !def.variants || def.variants.includes(variant))
-    .filter(([, def]) => def.panelKeys.some((pk) => panelSettings[pk]?.enabled))
+    .filter(([, def]) => def.panelKeys.some((pk) => (
+      includeDisabled
+        ? Object.prototype.hasOwnProperty.call(panelSettings, pk)
+        : Boolean(panelSettings[pk]?.enabled)
+    )))
     .map(([key, def]) => ({ key, labelKey: def.labelKey, panelKeys: def.panelKeys }));
+}
+
+/**
+ * Count disabled panels available in the active variant's catalog for the
+ * "+ Add panels (N more)" footer bar. Scoped to the active variant so the
+ * count stays identical between a brand-new visit and subsequent reloads after
+ * cross-variant ALL_PANELS keys are merged into storage.
+ */
+export function countAvailableHiddenPanels(
+  panelSettings: Record<string, PanelConfig>,
+  options: { isDesktopApp?: boolean; variant?: string } = {},
+): number {
+  const isDesktopApp = options.isDesktopApp ?? false;
+  const variant = options.variant ?? SITE_VARIANT;
+  const variantKeys = new Set(VARIANT_DEFAULTS[variant] ?? VARIANT_DEFAULTS.full ?? []);
+  if (isDesktopApp) variantKeys.add('runtime-config');
+
+  let count = 0;
+  for (const key of variantKeys) {
+    if (key === 'map' || key.startsWith('cw-')) continue;
+    const panel = panelSettings[key];
+    if (panel ? !panel.enabled : key !== 'runtime-config') {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 // Enabled panels that carry a premium gate on the current surface — drives

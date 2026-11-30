@@ -520,6 +520,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/dashboard-cls.spec.ts',
   'e2e/dashboard-switcher.spec.ts',
   'e2e/dashboard-wide-layout.spec.ts',
+  'e2e/default-first-visit-layout.spec.ts',
   'e2e/desktop-bottom-zone.spec.ts',
   'e2e/displacement-panel-layout.spec.ts',
   'e2e/energy-crisis-filters.spec.ts',

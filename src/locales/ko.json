@@ -2083,7 +2083,8 @@
       "closePanel": "패널 닫기",
       "collapsePanel": "패널 축소",
       "expandPanel": "패널 확장",
-      "addPanel": "패널 추가"
+      "addPanel": "패널 추가",
+      "addPanelsMore": "패널 추가 ({{count}}개 더 보기)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "베트남어 지도 라벨은 현재 영어로 대체됩니다."

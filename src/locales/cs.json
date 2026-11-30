@@ -2080,7 +2080,8 @@
       "closePanel": "Zavřít panel",
       "collapsePanel": "Sbalit panel",
       "expandPanel": "Rozbalit panel",
-      "addPanel": "Přidat panel"
+      "addPanel": "Přidat panel",
+      "addPanelsMore": "Přidat panely (zbývá: {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Popisky mapy aktuálně používají angličtinu jako náhradní jazyk pro vietnamštinu."

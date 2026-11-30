@@ -8,6 +8,11 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function openWebcams(page: Page): Promise<void> {
   await page.addInitScript(() => {
+    localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({
+      'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+    }));
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
     localStorage.setItem('wm-pro-banner-launched-dismissed', String(Date.now()));

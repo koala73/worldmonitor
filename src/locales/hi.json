@@ -2425,7 +2425,8 @@
       "closePanel": "पैनल बंद करें",
       "collapsePanel": "पैनल संक्षिप्त करें",
       "expandPanel": "पैनल विस्तृत करें",
-      "addPanel": "पैनल जोड़ें"
+      "addPanel": "पैनल जोड़ें",
+      "addPanelsMore": "पैनल जोड़ें ({{count}} और)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "मैप लेबल फिलहाल वियतनामी के लिए अंग्रेज़ी में दिख रहे हैं।"

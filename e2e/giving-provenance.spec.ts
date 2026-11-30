@@ -169,6 +169,7 @@ async function setupGivingPage(
     localStorage.clear();
     sessionStorage.clear();
     localStorage.setItem('worldmonitor-variant', 'happy');
+    localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
   });
   await page.route(/^https?:\/\/(?!(127\.0\.0\.1:4173|localhost:4173)(?:\/|$)).*/i, (route) => {
     return route.abort('blockedbyclient');

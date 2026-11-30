@@ -1520,7 +1520,8 @@
       "closePanel": "Paneel sluiten",
       "collapsePanel": "Paneel samenvouwen",
       "expandPanel": "Paneel uitvouwen",
-      "addPanel": "Paneel toevoegen"
+      "addPanel": "Paneel toevoegen",
+      "addPanelsMore": "Panelen toevoegen (nog {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Kaartlabels vallen momenteel terug op Engels voor Vietnamees."

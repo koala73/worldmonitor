@@ -1938,6 +1938,10 @@ describe('mission preset shell integration', () => {
       storage,
       onApplyPanels: (settings) => { renderedCount = countFreePanelCapUsage(settings); },
     });
+    // Retained MCP panels survive reset and push the candidate past FREE_MAX_PANELS.
+    for (let i = 0; i < FREE_MAX_PANELS; i++) {
+      ctx.panelSettings[`mcp-feed-${i}`] = { name: `Feed ${i}`, enabled: true, priority: 99 };
+    }
     manager.resetMissionPreset();
     assert.equal(countFreePanelCapUsage(ctx.panelSettings), FREE_MAX_PANELS);
     assert.equal(renderedCount, FREE_MAX_PANELS);

@@ -2428,7 +2428,8 @@
       "closePanel": "Funga paneli",
       "collapsePanel": "Kunja paneli",
       "expandPanel": "Panua paneli",
-      "addPanel": "Ongeza Paneli"
+      "addPanel": "Ongeza Paneli",
+      "addPanelsMore": "Ongeza paneli (nyingine {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Lebo za ramani kwa sasa zinarudi kwa Kiingereza kwa Kivietinamu."

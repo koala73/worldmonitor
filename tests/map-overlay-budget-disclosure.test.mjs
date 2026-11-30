@@ -121,7 +121,7 @@ describe('SVG overlay marker budget disclosure (#7112)', () => {
     }
     // Positive controls: budgeted, default-on and rowed in the full variant, so a
     // regex that silently stopped matching fails here first.
-    for (const layer of ['natural', 'weather', 'economic']) {
+    for (const layer of ['natural', 'weather', 'conflicts']) {
       assert.ok(planned.has(layer), `${layer} must be budgeted`);
       assert.ok(defaultOnLayersFor('FULL_MAP_LAYERS').has(layer), `${layer} must default on`);
       assert.ok(pickerLayersFor('fullLayers').has(layer), `${layer} must have a row`);

@@ -2083,7 +2083,8 @@
       "closePanel": "ปิดแผง",
       "collapsePanel": "ยุบแผง",
       "expandPanel": "ขยายแผง",
-      "addPanel": "เพิ่มแผง"
+      "addPanel": "เพิ่มแผง",
+      "addPanelsMore": "เพิ่มแผง (อีก {{count}} รายการ)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "ป้ายกำกับแผนที่ภาษาเวียดนามจะแสดงเป็นภาษาอังกฤษแทนในขณะนี้"

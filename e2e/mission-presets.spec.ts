@@ -10,6 +10,7 @@ const ACTIVE_VARIANT = process.env.VITE_VARIANT || 'full';
 // finance adds nq-day-trader (9), all other variants offer 8.
 const MISSION_CARD_COUNT = ACTIVE_VARIANT === 'finance' ? 9 : 8;
 const DEFAULT_TRADE_ROUTES = ACTIVE_VARIANT === 'finance' || ACTIVE_VARIANT === 'energy' || ACTIVE_VARIANT === 'commodity';
+const DEFAULT_FIRST_PANEL = ACTIVE_VARIANT === 'full' ? 'politics' : 'live-news';
 
 async function installLocalOnlyNetwork(page: Page): Promise<void> {
   await page.route(/^https?:\/\/(?!(127\.0\.0\.1:4173|localhost:4173)(?:\/|$)).*/i, (route) => {
@@ -300,7 +301,7 @@ test.describe('mission presets', () => {
     await expectFreeMissionPanelLimit(page);
     await expect
       .poll(() => readJsonLocalStorage<string[]>(page, 'panel-order').then((order) => order?.[0]))
-      .toBe('live-news');
+      .toBe(DEFAULT_FIRST_PANEL);
     await expect
       .poll(() => readJsonLocalStorage<Record<string, boolean>>(page, 'worldmonitor-layers').then((layers) => layers?.tradeRoutes ?? false))
       .toBe(DEFAULT_TRADE_ROUTES);

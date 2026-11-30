@@ -56,6 +56,7 @@ import {
   isPanelInVariantDefaults,
   getEffectivePanelConfig,
   isPanelEntitled,
+  countAvailableHiddenPanels,
   enforceFreePanelLimit,
 } from '@/config';
 import { BETA_MODE } from '@/config/beta';
@@ -517,6 +518,8 @@ export class PanelLayoutManager implements AppModule {
   private firstRunOrder: string[] = [];
   private bottomSetMemory: Set<string> = new Set();
   private criticalBannerEl: HTMLElement | null = null;
+  private addPanelBlockBtn: HTMLButtonElement | null = null;
+  private addPanelLabelEl: HTMLSpanElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
@@ -1072,6 +1075,8 @@ export class PanelLayoutManager implements AppModule {
     this.proBlockEntitlementUnsubscribe = null;
     this.proBlockAccessUnsubscribe?.();
     this.proBlockAccessUnsubscribe = null;
+    this.addPanelBlockBtn = null;
+    this.addPanelLabelEl = null;
 
     const destroyedTargets = new Set<{ destroy?: () => void }>();
     const destroyOnce = (target: { destroy?: () => void } | null | undefined): void => {
@@ -2863,7 +2868,7 @@ export class PanelLayoutManager implements AppModule {
   private firstRunPanelOrder(defaultOrder: string[]): string[] {
     const allOrder = [...defaultOrder];
 
-    if (SITE_VARIANT !== 'happy') {
+    if (SITE_VARIANT !== 'happy' && SITE_VARIANT !== 'full') {
       const liveNewsIdx = allOrder.indexOf('live-news');
       if (liveNewsIdx > 0) {
         allOrder.splice(liveNewsIdx, 1);
@@ -3239,9 +3244,23 @@ export class PanelLayoutManager implements AppModule {
         liveMediaPanel?.resumeLiveMediaForShow?.();
       }
     });
+    this.updateAddPanelBlockLabel();
     this.mobilePanelNav?.refresh();
     this.analystFloatingHud?.refresh();
     this.syncAllMissionPreviews();
+  }
+
+  private updateAddPanelBlockLabel(): void {
+    if (!this.addPanelBlockBtn || !this.addPanelLabelEl) return;
+    const hiddenCount = countAvailableHiddenPanels(this.ctx.panelSettings, {
+      isDesktopApp: this.ctx.isDesktopApp,
+    });
+    this.addPanelBlockBtn.dataset.hiddenPanelCount = String(hiddenCount);
+    const label = hiddenCount > 0
+      ? t('components.panel.addPanelsMore', { count: hiddenCount })
+      : t('components.panel.addPanel');
+    this.addPanelLabelEl.textContent = label;
+    this.addPanelBlockBtn.setAttribute('aria-label', label);
   }
 
   /**
@@ -4342,19 +4361,22 @@ export class PanelLayoutManager implements AppModule {
       this.insertInitialPanelByKey(panelsGrid, key);
     });
 
-    // "+" Add Panel block at the end of the grid
+    // "+ Add panels (N more)" footer bar at the end of the grid
     const addPanelBlock = document.createElement('button');
-    addPanelBlock.className = 'add-panel-block';
+    addPanelBlock.type = 'button';
+    addPanelBlock.className = 'add-panel-block add-panel-bar';
     addPanelBlock.dataset.clsMover = 'add-panel';
-    addPanelBlock.setAttribute('aria-label', t('components.panel.addPanel'));
     const addIcon = document.createElement('span');
     addIcon.className = 'add-panel-block-icon';
+    addIcon.setAttribute('aria-hidden', 'true');
     addIcon.textContent = '+';
     const addLabel = document.createElement('span');
     addLabel.className = 'add-panel-block-label';
-    addLabel.textContent = t('components.panel.addPanel');
     addPanelBlock.appendChild(addIcon);
     addPanelBlock.appendChild(addLabel);
+    this.addPanelBlockBtn = addPanelBlock;
+    this.addPanelLabelEl = addLabel;
+    this.updateAddPanelBlockLabel();
     addPanelBlock.addEventListener('click', () => {
       this.ctx.unifiedSettings?.open('panels');
     });

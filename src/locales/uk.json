@@ -2442,7 +2442,8 @@
       "closePanel": "Закрити панель",
       "collapsePanel": "Згорнути панель",
       "expandPanel": "Розгорнути панель",
-      "addPanel": "Додати панель"
+      "addPanel": "Додати панель",
+      "addPanelsMore": "Додати панелі (ще {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Позначки на карті поки що відображаються англійською мовою для в'єтнамської."

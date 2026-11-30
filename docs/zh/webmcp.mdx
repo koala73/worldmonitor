@@ -168,7 +168,7 @@ Chrome 149–151 虽已暴露 `registerTool()`，但调用已注册回调时只�
 
 | 工具 | 表单派生输入 | 可用条件 |
 |---|---|---|
-| `search_procurement` | 可选文本 `query`、`buyer`，各自最多 160 个字符；可选 `country` 必须恰好为两个 ASCII 字母（`^[A-Za-z]{2}$`），并规范化为大写；`source` 为 `""`（全部来源）、`sam`、`ted`、`contracts-finder`、`canada-buys`、`gets` 或 `world-bank`；`sort` 为 `closing_soon`、`newest`、`estimated_value` 或 `relevance`；`techRelevant` 为布尔值。 | full、tech 和 finance 的全新默认布局会包含此工具。由于面板可跨变体寻址，在其他变体上明确启用有权益的面板后也可能出现。无论哪种情况，面板及表单都必须已连接、可见、数据就绪且空闲。 |
+| `search_procurement` | 可选文本 `query`、`buyer`，各自最多 160 个字符；可选 `country` 必须恰好为两个 ASCII 字母（`^[A-Za-z]{2}$`），并规范化为大写；`source` 为 `""`（全部来源）、`sam`、`ted`、`contracts-finder`、`canada-buys`、`gets` 或 `world-bank`；`sort` 为 `closing_soon`、`newest`、`estimated_value` 或 `relevance`；`techRelevant` 为布尔值。 | tech 和 finance 的全新默认布局会包含此工具。由于面板可跨变体寻址，在 full 或其他变体上明确启用有权益的面板后也可能出现。无论哪种情况，面板及表单都必须已连接、可见、数据就绪且空闲。 |
 
 表单的精确描述是 “Search official global procurement opportunities using visible filters.”。它使用 `toolautosubmit` 和用户看到的同一组控件。调用会让表单显示激活状态，经普通请求路径应用筛选，并以受限摘要返回匹配数、可用性、覆盖范围、已应用筛选及来源状态，而不返回招标描述或隐藏提交数据。重置或取消会中止请求并恢复可见表单状态。数据契约见[全球采购情报](/zh/global-procurement-intelligence)。
 

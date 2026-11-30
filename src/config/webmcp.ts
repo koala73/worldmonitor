@@ -145,7 +145,7 @@ function variantInventory(hasDefaultProcurement: boolean): WebMcpVariantInventor
 }
 
 export const WEBMCP_VARIANT_INVENTORIES = Object.freeze({
-  full: variantInventory(true),
+  full: variantInventory(false),
   tech: variantInventory(true),
   finance: variantInventory(true),
   happy: variantInventory(false),

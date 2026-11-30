@@ -511,6 +511,7 @@
     },
     "panel": {
       "addPanel": "Add Panel",
+      "addPanelsMore": "Add panels ({{count}} more)",
       "closePanel": "Close panel",
       "collapsePanel": "Collapse panel",
       "dragToResize": "Drag to resize (double-click to reset)",

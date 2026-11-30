@@ -1523,7 +1523,8 @@
       "closePanel": "Fechar painel",
       "collapsePanel": "Recolher painel",
       "expandPanel": "Expandir painel",
-      "addPanel": "Adicionar Painel"
+      "addPanel": "Adicionar Painel",
+      "addPanelsMore": "Adicionar painéis (mais {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "As etiquetas do mapa recorrem atualmente ao inglês para o vietnamita."

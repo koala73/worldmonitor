@@ -38,13 +38,13 @@ const RSS_PROXY_GLOB = '**/api/rss-proxy*';
 
 // A Tech news panel customized into a `full` session: absent from FULL_FEEDS, so
 // it resolves as a CUSTOM category and reads the tech digest. Priority 1 keeps
-// it inside the 40-panel free-tier cap (FULL_PANELS enables 39 priority-1
-// panels).
+// it inside the 40-panel free-tier cap (FULL_PANELS enables 14 free priority-1
+// grid panels).
 const CUSTOM_CATEGORY_KEY = 'startups';
 
 // A full-variant preset news panel that sits below the fold, so it mounts after the
 // news load rather than during it. The digest stub carries no bucket for it.
-const EMPTY_CATEGORY_PANEL = 'africa';
+const EMPTY_CATEGORY_PANEL = 'asia';
 
 type NewsRequestLog = {
   digestUrls: string[];
@@ -884,9 +884,10 @@ const VIEWPORT_HYDRATION_MARK = 'wm:hydration:viewport-trigger';
 const INITIAL_FANOUT_COMPLETE_MARK = 'wm:data:initial-fanout-complete';
 
 async function seedScrollableDashboard(page: Page, panelOrder = SCROLL_HYDRATION_PANEL_ORDER): Promise<void> {
-  await seedFreshAnonymousFullVariant(page, {
-    stablecoins: { name: 'Stablecoins', enabled: true, priority: 1 },
-  });
+  const enabledOverrides = Object.fromEntries(
+    panelOrder.map((key) => [key, { name: key, enabled: true, priority: 1 }]),
+  );
+  await seedFreshAnonymousFullVariant(page, enabledOverrides);
   await page.addInitScript((panelOrder: string[]) => {
     localStorage.setItem('wm_lcp_debug', '1');
     localStorage.setItem('worldmonitor-panel-order-v1.9', 'done');
