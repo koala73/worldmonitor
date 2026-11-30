@@ -58,7 +58,33 @@ export const BRIER_PRIOR_DEFAULT = 0.2;
 export const BRIER_PROBABILITY_MIN = 0.05;
 export const BRIER_PROBABILITY_MAX = 0.95;
 
-const SENSOR_ID_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
+export const INVESTIGATION_SUBSCRIPTION_CAP = 25;
+export const INVESTIGATION_PINNED_MAX = 20;
+export const PINNED_INVESTIGATIONS_PREF_KEY = 'wm-pinned-investigations';
+
+export const SUBSCRIBABLE_INVESTIGATION_STATUSES = [
+  'active',
+  'tripwire_triggered',
+];
+
+export const VOTABLE_INVESTIGATION_STATUSES = [
+  'active',
+  'tripwire_triggered',
+  'tripwire_expired',
+  'resolved_true',
+  'resolved_false',
+  'resolution_deferred',
+];
+
+const SUBSCRIBABLE_STATUS_SET = new Set(SUBSCRIBABLE_INVESTIGATION_STATUSES);
+const VOTABLE_STATUS_SET = new Set(VOTABLE_INVESTIGATION_STATUSES);
+
+export const SAFE_INVESTIGATION_ID_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
+export const SAFE_CLIENT_REQUEST_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
+export const SAFE_VOTE_REASON_CODE_RE = /^[a-z0-9_-]{1,64}$/i;
+export const SAFE_SENSOR_ID_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
+
+const SENSOR_ID_RE = SAFE_SENSOR_ID_RE;
 const ISO2_RE = /^[A-Z]{2}$/;
 const MAX_SELECTOR_LEN = 128;
 const CLOSED_ERROR_CODE_RE = /^[a-z0-9_-]{1,64}$/i;
@@ -96,6 +122,61 @@ export function isPublicInvestigationRecord(raw) {
     && isPublicInvestigationStatus(raw.status)
     && raw.shadowOnly !== true,
   );
+}
+
+export function isSubscribableInvestigationRecord(raw) {
+  return Boolean(
+    isPublicInvestigationRecord(raw)
+    && SUBSCRIBABLE_STATUS_SET.has(raw.status),
+  );
+}
+
+export function isVotableInvestigationRecord(raw) {
+  return Boolean(
+    isPublicInvestigationRecord(raw)
+    && VOTABLE_STATUS_SET.has(raw.status),
+  );
+}
+
+export function normalizePinnedInvestigationIds(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    if (raw.length > 8192) return [];
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!SAFE_INVESTIGATION_ID_RE.test(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= INVESTIGATION_PINNED_MAX) break;
+  }
+  return out;
+}
+
+export function normalizePinnedInvestigationsPreference(raw) {
+  return JSON.stringify(normalizePinnedInvestigationIds(raw));
+}
+
+export function normalizeInvestigationPreferences(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)
+    || !Object.prototype.hasOwnProperty.call(data, PINNED_INVESTIGATIONS_PREF_KEY)) {
+    return data;
+  }
+  return {
+    ...data,
+    [PINNED_INVESTIGATIONS_PREF_KEY]: normalizePinnedInvestigationsPreference(
+      data[PINNED_INVESTIGATIONS_PREF_KEY],
+    ),
+  };
 }
 
 export function isSensorStatus(value) {

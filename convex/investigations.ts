@@ -1,10 +1,21 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { assertAccountWritable } from "./accountDeletion/guard";
+import { rowFeatures } from "./lib/entitlements";
+import { PREFERENCE_VARIANTS } from "../shared/cloud-preferences-contract";
 import {
   BRIER_PRIOR_DEFAULT,
+  INVESTIGATION_SUBSCRIPTION_CAP,
+  PINNED_INVESTIGATIONS_PREF_KEY,
+  SAFE_CLIENT_REQUEST_ID_RE,
+  SAFE_VOTE_REASON_CODE_RE,
   canTransitionInvestigationStatus,
   clampForecastProbability,
   isPublicInvestigationRecord,
+  isSubscribableInvestigationRecord,
+  isVotableInvestigationRecord,
+  normalizePinnedInvestigationIds,
   validateDeclarativeSensorSpec,
   type InvestigationStatus,
   type TripwireStatus,
@@ -503,30 +514,41 @@ export const recordVoteInternal = internalMutation({
       )
       .first();
 
+    let id: Id<"investigationVotes">;
+    let previousVerdict: "signal" | "slop" | null = null;
     if (existing) {
       if (existing.clientRequestId === args.clientRequestId) {
         return { id: existing._id, verdict: existing.verdict, idempotent: true };
       }
+      previousVerdict = existing.verdict;
       await ctx.db.patch(existing._id, {
         verdict: args.verdict,
         reasonCode: args.reasonCode,
         clientRequestId: args.clientRequestId,
         updatedAt: args.updatedAt,
       });
-      return { id: existing._id, verdict: args.verdict, idempotent: false };
+      id = existing._id;
+    } else {
+      id = await ctx.db.insert("investigationVotes", {
+        investigationId: args.investigationId,
+        userId: args.userId,
+        principalKey: args.principalKey,
+        voterKind: args.voterKind,
+        verdict: args.verdict,
+        reasonCode: args.reasonCode,
+        clientRequestId: args.clientRequestId,
+        createdAt: args.updatedAt,
+        updatedAt: args.updatedAt,
+      });
     }
 
-    const id = await ctx.db.insert("investigationVotes", {
-      investigationId: args.investigationId,
-      userId: args.userId,
-      principalKey: args.principalKey,
-      voterKind: args.voterKind,
-      verdict: args.verdict,
-      reasonCode: args.reasonCode,
-      clientRequestId: args.clientRequestId,
-      createdAt: args.updatedAt,
-      updatedAt: args.updatedAt,
-    });
+    const investigation = await ctx.db
+      .query("investigations")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .first();
+    if (investigation) {
+      await syncStoredVoteTallies(ctx, investigation, args.voterKind, previousVerdict, args.verdict);
+    }
     return { id, verdict: args.verdict, idempotent: false };
   },
 });
@@ -647,7 +669,7 @@ export const getByInvestigationId = internalQuery({
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
       .first();
     if (!investigation) return null;
-    const [tripwire, sensor] = await Promise.all([
+    const [tripwire, sensor, voteTallies] = await Promise.all([
       ctx.db
         .query("investigationTripwires")
         .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
@@ -658,8 +680,9 @@ export const getByInvestigationId = internalQuery({
             .withIndex("by_sensorId", (q) => q.eq("sensorId", investigation.sensorId!))
             .first()
         : Promise.resolve(null),
+      computeVoteTallies(ctx, args.investigationId, investigation),
     ]);
-    return { investigation, tripwire, sensor };
+    return { investigation, tripwire, sensor, voteTallies };
   },
 });
 
@@ -890,6 +913,351 @@ export const getDomainBaseRate = internalQuery({
     return {
       sampleSize: rows.length,
       baseRate: clampForecastProbability(positives / rows.length),
+    };
+  },
+});
+
+const preferenceVariantValidator = v.union(...PREFERENCE_VARIANTS.map((variant) => v.literal(variant)));
+
+async function assertUserHasProEntitlement(ctx: MutationCtx | QueryCtx, userId: string): Promise<void> {
+  const now = Date.now();
+  const entitlement = await ctx.db
+    .query("entitlements")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  const tier = entitlement && entitlement.validUntil >= now
+    ? rowFeatures(entitlement, now).tier
+    : 0;
+  if (tier < 1) {
+    throw new ConvexError({
+      code: "ENTITLEMENT_REQUIRED",
+      message: "Pro subscription required for investigation actions",
+    });
+  }
+}
+
+interface InvestigationVoteTallies {
+  humanSignal: number;
+  humanSlop: number;
+  agentSignal: number;
+  agentSlop: number;
+}
+
+function applyVoteTallyDelta(
+  current: InvestigationVoteTallies,
+  voterKind: "human" | "agent",
+  previousVerdict: "signal" | "slop" | null,
+  nextVerdict: "signal" | "slop" | null,
+): InvestigationVoteTallies {
+  const next: InvestigationVoteTallies = { ...current };
+  if (previousVerdict === "signal") {
+    if (voterKind === "agent") next.agentSignal = Math.max(0, next.agentSignal - 1);
+    else next.humanSignal = Math.max(0, next.humanSignal - 1);
+  } else if (previousVerdict === "slop") {
+    if (voterKind === "agent") next.agentSlop = Math.max(0, next.agentSlop - 1);
+    else next.humanSlop = Math.max(0, next.humanSlop - 1);
+  }
+  if (nextVerdict === "signal") {
+    if (voterKind === "agent") next.agentSignal += 1;
+    else next.humanSignal += 1;
+  } else if (nextVerdict === "slop") {
+    if (voterKind === "agent") next.agentSlop += 1;
+    else next.humanSlop += 1;
+  }
+  return next;
+}
+
+async function computeVoteTallies(
+  ctx: MutationCtx | QueryCtx,
+  investigationId: string,
+  investigation?: { voteTallies?: InvestigationVoteTallies } | null,
+): Promise<InvestigationVoteTallies> {
+  if (investigation?.voteTallies) {
+    return { ...investigation.voteTallies };
+  }
+  const votes = await ctx.db
+    .query("investigationVotes")
+    .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+    .collect();
+  let humanSignal = 0;
+  let humanSlop = 0;
+  let agentSignal = 0;
+  let agentSlop = 0;
+  for (const row of votes) {
+    if (row.voterKind === "agent") {
+      if (row.verdict === "signal") agentSignal += 1;
+      else if (row.verdict === "slop") agentSlop += 1;
+    } else if (row.verdict === "signal") {
+      humanSignal += 1;
+    } else if (row.verdict === "slop") {
+      humanSlop += 1;
+    }
+  }
+  return { humanSignal, humanSlop, agentSignal, agentSlop };
+}
+
+async function syncStoredVoteTallies(
+  ctx: MutationCtx,
+  investigation: Doc<"investigations">,
+  voterKind: "human" | "agent",
+  previousVerdict: "signal" | "slop" | null,
+  nextVerdict: "signal" | "slop",
+): Promise<InvestigationVoteTallies> {
+  const tallies = investigation.voteTallies
+    ? applyVoteTallyDelta(investigation.voteTallies, voterKind, previousVerdict, nextVerdict)
+    : await computeVoteTallies(ctx, investigation.investigationId);
+  await ctx.db.patch(investigation._id, { voteTallies: tallies });
+  return tallies;
+}
+
+export const subscribeTripwire = internalMutation({
+  args: {
+    userId: v.string(),
+    investigationId: v.string(),
+    clientRequestId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertUserHasProEntitlement(ctx, args.userId);
+
+    const investigation = await ctx.db
+      .query("investigations")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .first();
+    if (!investigation || !isSubscribableInvestigationRecord(investigation)) {
+      throw new ConvexError({
+        code: "INVESTIGATION_NOT_SUBSCRIBABLE",
+        status: investigation?.status ?? "not_found",
+        message: "Only active or triggered investigations accept tripwire subscriptions",
+      });
+    }
+
+    const existing = await ctx.db
+      .query("investigationSubscriptions")
+      .withIndex("by_user_investigation", (q) =>
+        q.eq("userId", args.userId).eq("investigationId", args.investigationId),
+      )
+      .first();
+
+    const userRows = await ctx.db
+      .query("investigationSubscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .take(INVESTIGATION_SUBSCRIPTION_CAP + 1);
+
+    if (existing) {
+      return {
+        investigationId: args.investigationId,
+        subscribed: true,
+        activeSubscriptionCount: userRows.length,
+        maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+        idempotent: true,
+      };
+    }
+
+    if (userRows.length >= INVESTIGATION_SUBSCRIPTION_CAP) {
+      throw new ConvexError({
+        code: "SUBSCRIPTION_LIMIT_REACHED",
+        activeSubscriptionCount: userRows.length,
+        maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+        message: `Maximum of ${INVESTIGATION_SUBSCRIPTION_CAP} active tripwire subscriptions reached`,
+      });
+    }
+
+    const now = Date.now();
+    await ctx.db.insert("investigationSubscriptions", {
+      investigationId: args.investigationId,
+      userId: args.userId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return {
+      investigationId: args.investigationId,
+      subscribed: true,
+      activeSubscriptionCount: userRows.length + 1,
+      maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+      idempotent: false,
+    };
+  },
+});
+
+export const unsubscribeTripwire = internalMutation({
+  args: {
+    userId: v.string(),
+    investigationId: v.string(),
+    clientRequestId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertUserHasProEntitlement(ctx, args.userId);
+
+    const [existing, userRows] = await Promise.all([
+      ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_user_investigation", (q) =>
+          q.eq("userId", args.userId).eq("investigationId", args.investigationId),
+        )
+        .first(),
+      ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .take(INVESTIGATION_SUBSCRIPTION_CAP + 1),
+    ]);
+
+    if (!existing) {
+      return {
+        investigationId: args.investigationId,
+        subscribed: false,
+        activeSubscriptionCount: userRows.length,
+        maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+        idempotent: true,
+      };
+    }
+
+    await ctx.db.delete(existing._id);
+    return {
+      investigationId: args.investigationId,
+      subscribed: false,
+      activeSubscriptionCount: Math.max(0, userRows.length - 1),
+      maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+      idempotent: false,
+    };
+  },
+});
+
+export const voteInvestigation = internalMutation({
+  args: {
+    userId: v.string(),
+    investigationId: v.string(),
+    voterKind: v.union(v.literal("human"), v.literal("agent")),
+    verdict: v.union(v.literal("signal"), v.literal("slop")),
+    reasonCode: v.optional(v.string()),
+    clientRequestId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertUserHasProEntitlement(ctx, args.userId);
+
+    if (!SAFE_CLIENT_REQUEST_ID_RE.test(args.clientRequestId)) {
+      throw new ConvexError({
+        code: "INVALID_CLIENT_REQUEST_ID",
+        message: "clientRequestId must be 1-128 URL-safe characters",
+      });
+    }
+    const cleanReasonCode = args.reasonCode?.trim() || undefined;
+    if (cleanReasonCode !== undefined && !SAFE_VOTE_REASON_CODE_RE.test(cleanReasonCode)) {
+      throw new ConvexError({
+        code: "INVALID_REASON_CODE",
+        message: "reasonCode must be 1-64 alphanumeric, dash, or underscore characters",
+      });
+    }
+
+    const investigation = await ctx.db
+      .query("investigations")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .first();
+    if (!investigation || !isVotableInvestigationRecord(investigation)) {
+      throw new ConvexError({
+        code: "INVESTIGATION_NOT_VOTABLE",
+        status: investigation?.status ?? "not_found",
+        message: "This investigation cannot accept Signal-vs-Slop votes",
+      });
+    }
+
+    const principalKey = `${args.voterKind}:${args.userId}`;
+    const existing = await ctx.db
+      .query("investigationVotes")
+      .withIndex("by_investigation_principal", (q) =>
+        q.eq("investigationId", args.investigationId).eq("principalKey", principalKey),
+      )
+      .first();
+
+    const now = Date.now();
+    let idempotent = false;
+    let verdict: "signal" | "slop" = args.verdict;
+    let previousVerdict: "signal" | "slop" | null = null;
+
+    if (existing) {
+      if (existing.clientRequestId === args.clientRequestId) {
+        idempotent = true;
+        verdict = existing.verdict;
+      } else {
+        previousVerdict = existing.verdict;
+        await ctx.db.patch(existing._id, {
+          verdict: args.verdict,
+          reasonCode: cleanReasonCode,
+          clientRequestId: args.clientRequestId,
+          updatedAt: now,
+        });
+      }
+    } else {
+      await ctx.db.insert("investigationVotes", {
+        investigationId: args.investigationId,
+        userId: args.userId,
+        principalKey,
+        voterKind: args.voterKind,
+        verdict: args.verdict,
+        reasonCode: cleanReasonCode,
+        clientRequestId: args.clientRequestId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    const tallies = idempotent
+      ? await computeVoteTallies(ctx, args.investigationId, investigation)
+      : await syncStoredVoteTallies(ctx, investigation, args.voterKind, previousVerdict, verdict);
+    return {
+      investigationId: args.investigationId,
+      verdict,
+      voterKind: args.voterKind,
+      tallies,
+      idempotent,
+    };
+  },
+});
+
+export const getUserInvestigationState = internalQuery({
+  args: {
+    userId: v.string(),
+    variant: v.optional(preferenceVariantValidator),
+  },
+  handler: async (ctx, args) => {
+    const variant = args.variant ?? "full";
+    const [prefs, subs, votes] = await Promise.all([
+      ctx.db
+        .query("userPreferences")
+        .withIndex("by_user_variant", (q) =>
+          q.eq("userId", args.userId).eq("variant", variant),
+        )
+        .unique(),
+      ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .take(INVESTIGATION_SUBSCRIPTION_CAP + 1),
+      ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .take(500),
+    ]);
+
+    const prefData = prefs?.data && typeof prefs.data === "object" && !Array.isArray(prefs.data)
+      ? (prefs.data as Record<string, unknown>)
+      : null;
+    const pinnedInvestigationIds = normalizePinnedInvestigationIds(
+      prefData?.[PINNED_INVESTIGATIONS_PREF_KEY],
+    );
+
+    return {
+      pinnedInvestigationIds,
+      subscribedInvestigationIds: subs.map((row) => row.investigationId),
+      maxSubscriptions: INVESTIGATION_SUBSCRIPTION_CAP,
+      votes: votes.map((row) => ({
+        investigationId: row.investigationId,
+        verdict: row.verdict,
+        voterKind: row.voterKind,
+        updatedAt: row.updatedAt,
+      })),
     };
   },
 });

@@ -73,7 +73,7 @@
           <p class="client-warn" id="localhostWarn" hidden>This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>
         </div>
         <hr>
-        <p class="scope-label">Read-only access to</p>
+        <p class="scope-label" id="scopeLabel">Read-only access to</p>
         <ul class="scope-list">
           <li>Intelligence data from 1364 attributed providers</li>
           <li>Real-time news &amp; events</li>
@@ -82,6 +82,18 @@
           <li>Geopolitical risk indicators &amp; conflict data</li>
           <li>Markets: stocks, commodities, crypto &amp; FX</li>
         </ul>
+        <div id="writeScopeBlock" hidden>
+          <p class="scope-label" style="margin-top:1rem;color:#d97706">Write access requested (mcp:write)</p>
+          <ul class="scope-list">
+            <li>Pin or unpin Living Investigations in your workspace</li>
+            <li>Follow or unfollow investigation tripwire alerts</li>
+            <li>Submit Signal vs. Slop investigation votes</li>
+          </ul>
+          <label for="approveWriteScope" style="display:flex;align-items:flex-start;gap:.5rem;margin-top:.85rem;font-size:.78rem;color:#e8e8e8;cursor:pointer">
+            <input type="checkbox" id="approveWriteScope" style="margin-top:.15rem" />
+            <span>Allow account write actions (<code>mcp:write</code>) for this client</span>
+          </label>
+        </div>
         <hr>
         <p style="font-size:.72rem;color:#444;line-height:1.5">Signed in as <span id="userEmail" style="color:#666"></span>. <a href="/settings" style="color:#2d8a6e;text-decoration:none">Manage connected MCP clients →</a></p>
         <div id="aboutYouMount"></div>

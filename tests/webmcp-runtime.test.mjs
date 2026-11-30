@@ -718,14 +718,17 @@ describe('WebMCP registry behavioral contract', () => {
         'delete_dashboard_tab',
         'move_panel',
         'openCountryBrief',
+        'pin_investigation_panel',
         'rename_dashboard_tab',
         'select_dashboard_tab',
         'set_country_followed',
+        'set_investigation_tripwire',
         'set_map_layers',
         'set_map_mode',
         'set_panel_collapsed',
         'set_panel_enabled',
         'switch_monitor',
+        'vote_investigation',
       ],
       'the gated set includes navigation, persistent writes, and metered country generation',
     );
@@ -1285,5 +1288,74 @@ describe('registered WebMCP readiness behavior', () => {
     await assert.rejects(invocation, /World Monitor could not open search/);
     controller.abort();
     assert.deepEqual(await provider.getTools(), []);
+  });
+
+  it('rejects confirmed:false and unknown properties on investigation WebMCP tools', async () => {
+    let pinCalls = 0;
+    let tripwireCalls = 0;
+    let voteCalls = 0;
+    const provider = new FakeWebMcpModelContext({ supportsTargetExecutionSignal: true });
+    const harness = trackedRuntime(provider);
+    registerWebMcpTools(createBindings({
+      pinInvestigationPanel: async () => {
+        pinCalls += 1;
+        return { ok: true, status: 'applied', message: 'Pinned.' };
+      },
+      setInvestigationTripwireSubscription: async () => {
+        tripwireCalls += 1;
+        return { ok: true, status: 'applied', message: 'Subscribed.' };
+      },
+      voteInvestigation: async () => {
+        voteCalls += 1;
+        return { ok: true, status: 'applied', message: 'Voted.' };
+      },
+    }), harness.runtime);
+    await settlePromises();
+
+    // confirmed: false is refused without calling bindings
+    const pinRefused = await executeRegistered(provider, 'pin_investigation_panel', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      pinned: true,
+      confirmed: false,
+    }));
+    assert.equal(pinRefused.ok, false);
+    assert.equal(pinRefused.reason, 'user_confirmation_required');
+
+    const tripRefused = await executeRegistered(provider, 'set_investigation_tripwire', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      subscribed: true,
+      confirmed: false,
+    }));
+    assert.equal(tripRefused.ok, false);
+    assert.equal(tripRefused.reason, 'user_confirmation_required');
+
+    const voteRefused = await executeRegistered(provider, 'vote_investigation', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      verdict: 'signal',
+      confirmed: false,
+    }));
+    assert.equal(voteRefused.ok, false);
+    assert.equal(voteRefused.reason, 'user_confirmation_required');
+
+    // Extra properties rejected on investigation tools
+    const openExtra = await executeRegistered(provider, 'open_investigation', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      extra: 1,
+    }));
+    assert.equal(openExtra.ok, false);
+    assert.equal(openExtra.status, 'invalid');
+
+    const pinExtra = await executeRegistered(provider, 'pin_investigation_panel', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      pinned: true,
+      confirmed: true,
+      extra: 1,
+    }));
+    assert.equal(pinExtra.ok, false);
+    assert.equal(pinExtra.status, 'invalid');
+
+    assert.equal(pinCalls, 0);
+    assert.equal(tripwireCalls, 0);
+    assert.equal(voteCalls, 0);
   });
 });

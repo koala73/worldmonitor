@@ -706,4 +706,77 @@ describe("convex/http investigation relay secret separation", () => {
     expect(workerJson.investigations.some((i) => i.investigationId === "inv_live_res")).toBe(true);
     expect(workerJson.tripwires.some((tw) => tw.investigationId === "inv_live_res")).toBe(true);
   });
+
+  test("maintains incremental voteTallies on investigation doc across inserts, flips, and idempotent replays", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: "user_pro_1",
+        planKey: "pro_monthly",
+        features: {
+          tier: 1,
+          maxDashboards: 10,
+          apiAccess: true,
+          apiRateLimit: 1000,
+          prioritySupport: true,
+          exportFormats: ["json", "csv"],
+        },
+        validUntil: NOW + 86_400_000,
+        updatedAt: NOW,
+      });
+    });
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_tally_incremental",
+        status: "active",
+        updatedAt: NOW,
+      }),
+    );
+
+    const v1 = await t.mutation(internal.investigations.voteInvestigation, {
+      userId: "user_pro_1",
+      investigationId: "inv_tally_incremental",
+      voterKind: "human",
+      verdict: "signal",
+      clientRequestId: "req-1",
+    });
+    expect(v1.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+
+    // Idempotent replay does not double-count
+    const v1Replay = await t.mutation(internal.investigations.voteInvestigation, {
+      userId: "user_pro_1",
+      investigationId: "inv_tally_incremental",
+      voterKind: "human",
+      verdict: "signal",
+      clientRequestId: "req-1",
+    });
+    expect(v1Replay.idempotent).toBe(true);
+    expect(v1Replay.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+
+    // Flip human vote from signal -> slop and add separate agent signal vote
+    const v2 = await t.mutation(internal.investigations.voteInvestigation, {
+      userId: "user_pro_1",
+      investigationId: "inv_tally_incremental",
+      voterKind: "human",
+      verdict: "slop",
+      clientRequestId: "req-2",
+    });
+    expect(v2.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 0, agentSlop: 0 });
+
+    const v3 = await t.mutation(internal.investigations.voteInvestigation, {
+      userId: "user_pro_1",
+      investigationId: "inv_tally_incremental",
+      voterKind: "agent",
+      verdict: "signal",
+      clientRequestId: "req-3",
+    });
+    expect(v3.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
+
+    const fetched = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_tally_incremental",
+    });
+    expect(fetched?.investigation.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
+    expect(fetched?.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
+  });
 });

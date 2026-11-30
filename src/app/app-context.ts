@@ -154,6 +154,8 @@ export interface AppContext {
   clustersSettled: boolean;
   resolvedLocation: 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
   activeChokepoint: string | null;
+  /** Transient ?investigation=<id> War Room overlay id; held in memory only without persisting to storage. */
+  activeInvestigationOverlayId: string | null;
   /** A ?country deep link whose brief has not opened yet; the URL keeps it meanwhile. */
   pendingCountryBrief: { code: string; expanded: boolean } | null;
 

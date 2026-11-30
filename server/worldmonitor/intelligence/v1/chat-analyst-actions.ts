@@ -26,7 +26,11 @@ const PANEL_INTENTS: PanelIntent[] = [
   { panelId: 'markets', label: 'Open Markets', pattern: /\b(markets?|commodit(?:y|ies)|macro|finance)\b/i },
   { panelId: 'deduction', label: 'Open Deduction', pattern: /\b(deduction|reasoning|hypothesis)\b/i },
   { panelId: 'regional-intelligence', label: 'Open Regional Intelligence', pattern: /\b(regional\s+intelligence|regional\s+brief)\b/i },
+  { panelId: 'investigation-war-room', label: 'Open Investigation War Room', pattern: /\b(war\s+room|living\s+investigations?|investigation\s+panel)\b/i },
 ];
+
+const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
+const PIN_INVESTIGATION_RE = /\b(pin|save|keep)\b/i;
 
 const VIEW_INTENTS = [
   { view: 'global', label: 'Show global map', pattern: /\b(global|world(?:wide)?)\b/i },
@@ -75,8 +79,32 @@ function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
 }
 
+function buildInvestigationAction(query: string): AgentBusAction | null {
+  const match = INVESTIGATION_ID_IN_TEXT_RE.exec(query);
+  if (!match) return null;
+  const investigationId = match[0].toLowerCase();
+  if (PIN_INVESTIGATION_RE.test(query)) {
+    return validatedAction({
+      type: 'pin_investigation',
+      label: `Pin ${investigationId}`,
+      investigationId,
+      reason: 'Click to pin this investigation to your War Room workspace.',
+    });
+  }
+  if (OPEN_PANEL_RE.test(query)) {
+    return validatedAction({
+      type: 'open_investigation',
+      label: `Open ${investigationId}`,
+      investigationId,
+      reason: 'Analyst inferred an explicit investigation War Room request.',
+    });
+  }
+  return null;
+}
+
 export function buildActionEvents(query: string): AgentBusAction[] {
   return [
+    buildInvestigationAction(query),
     buildOpenPanelAction(query),
     buildSetViewAction(query),
     buildSuggestWidgetAction(query),

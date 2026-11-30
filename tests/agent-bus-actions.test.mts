@@ -24,6 +24,8 @@ describe('agent bus action schema', () => {
       'set_time_range',
       'focus_country',
       'set_map_mode',
+      'open_investigation',
+      'pin_investigation',
     ]);
 
     const openPanel = parseAgentBusAction({

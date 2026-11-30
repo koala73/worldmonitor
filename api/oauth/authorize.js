@@ -162,13 +162,27 @@ function htmlError(title, detail) {
 //   2. When the URL fragment is `#api-key` — Starter+ users can bookmark
 //      `…/oauth/authorize?…#api-key` to skip the disclosure click.
 export function consentPage(params, nonce, errorMsg = '') {
-  const { client_name, redirect_uri, client_host, localhost_redirect } = params;
+  const { client_name, redirect_uri, client_host, localhost_redirect, requested_scope } = params;
+  const requestsWrite = typeof requested_scope === 'string'
+    && requested_scope.trim().split(/\s+/).includes('mcp:write');
   const redirectHost = redirectDisplayHost(redirect_uri);
   // CIMD clients also show the host that published their metadata document,
   // since the document's client_name is the vendor's own claim.
   const clientHostLine = client_host ? `<div class="client-host">client ID from ${escapeHtml(client_host)}</div>` : '';
   const localhostWarn = localhost_redirect
     ? '<p class="client-warn">This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>'
+    : '';
+  const scopeLabel = requestsWrite ? 'Read access to' : 'Read-only access to';
+  const writeScopeSection = requestsWrite
+    ? `\n<p class="scope-label" style="margin-top:1rem;color:#d97706">Write access requested (mcp:write)</p>
+<ul class="scope-list">
+<li>Pin or unpin Living Investigations in your workspace</li>
+<li>Follow or unfollow investigation tripwire alerts</li>
+<li>Submit Signal vs. Slop investigation votes</li>
+</ul>`
+    : '';
+  const writeOptInField = requestsWrite
+    ? '\n<label class="write-optin" for="approve_write" style="display:flex;align-items:flex-start;gap:.5rem;margin-top:.85rem;text-transform:none;letter-spacing:0;font-size:.78rem;color:#e8e8e8;cursor:pointer"><input type="checkbox" id="approve_write" name="approve_write" value="1" style="margin-top:.15rem"><span>Allow account write actions (<code>mcp:write</code>) for this client</span></label>'
     : '';
   // U3 contract: bridge URL is apex (no www, no return_to). Apex page reads
   // oauth:nonce:<nonce> itself to recover client metadata + mint a grant.
@@ -228,7 +242,7 @@ button:disabled{opacity:.5;cursor:default}
 ${clientHostLine}${localhostWarn}
 </div>
 <hr>
-<p class="scope-label">Read-only access to</p>
+<p class="scope-label">${scopeLabel}</p>
 <ul class="scope-list">
 <li>Intelligence data from 1364 attributed providers</li>
 <li>Real-time news &amp; events</li>
@@ -236,7 +250,7 @@ ${clientHostLine}${localhostWarn}
 <li>Weather alerts, earthquakes &amp; natural disasters</li>
 <li>Geopolitical risk indicators &amp; conflict data</li>
 <li>Markets: stocks, commodities, crypto &amp; FX</li>
-</ul>
+</ul>${writeScopeSection}
 <hr>
 <a id="pc" class="pro-cta" href="${escapeHtml(proCtaHref)}">Sign in to World Monitor</a>
 <p class="cta-note">${ctaNote}</p>
@@ -245,7 +259,7 @@ ${clientHostLine}${localhostWarn}
 <input type="hidden" name="_nonce" id="nn" value="${escapeHtml(nonce)}">
 <input type="hidden" name="_js" id="jf" value="">
 <label for="api_key">API Key</label>
-<input type="password" id="api_key" name="api_key" placeholder="wm_&#8230;" autocomplete="current-password">${keyHint}
+<input type="password" id="api_key" name="api_key" placeholder="wm_&#8230;" autocomplete="current-password">${keyHint}${writeOptInField}
 <p class="error" id="ke"${errorMsg ? '' : ' style="display:none"'}>${errorMsg ? escapeHtml(errorMsg) : ''}</p>
 <button type="submit" id="ab">Authorize</button>
 </form>
@@ -318,6 +332,8 @@ export default async function handler(req) {
     const code_challenge = p.get('code_challenge');
     const code_challenge_method = p.get('code_challenge_method');
     const state = p.get('state') ?? '';
+    const requestedScopes = (p.get('scope') ?? '').trim().split(/\s+/).filter(Boolean);
+    const requested_scope = requestedScopes.includes('mcp:write') ? 'mcp mcp:write' : 'mcp';
 
     if (!client_id || !redirect_uri || response_type !== 'code' || !code_challenge || code_challenge_method !== 'S256') {
       return htmlError('Invalid Authorization Request', 'Missing or invalid required parameters (client_id, redirect_uri, response_type=code, code_challenge, code_challenge_method=S256).');
@@ -348,7 +364,7 @@ export default async function handler(req) {
     const bind_cookie = `${OAUTH_BIND_COOKIE}_${nonce}`;
     const bindValue = resolveOAuthBindValue(req, bind_cookie);
     const bind_hash = await hashOAuthBindValue(bindValue);
-    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, bind_cookie, bind_hash, created_at: Date.now() }, 600);
+    const nonceStored = await redisSet(`oauth:nonce:${nonce}`, { client_id, redirect_uri, code_challenge, state, iss, requested_scope, bind_cookie, bind_hash, created_at: Date.now() }, 600);
     if (!nonceStored) {
       return htmlError('Service Unavailable', 'Authorization service is temporarily unavailable. Please try again shortly.');
     }
@@ -356,7 +372,7 @@ export default async function handler(req) {
     const page = consentPage({
       ...clientDisplayInfo(client, redirect_uri),
       client_name: client.client_name ?? 'Unknown Client',
-      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state,
+      redirect_uri, client_id, response_type: 'code', code_challenge, code_challenge_method: 'S256', state, requested_scope,
     }, nonce);
     page.headers.append('Set-Cookie', oauthBindCookieHeader(bindValue, req, bind_cookie));
     return page;
@@ -442,14 +458,19 @@ export default async function handler(req) {
       });
     }
 
-    // Issue authorization code — all fields sourced from nonceData
+    // Issue authorization code — all fields sourced from nonceData, and
+    // mcp:write requires explicit opt-in consent from the authorization form.
     const code = crypto.randomUUID();
+    const approvedWrite = params.get('approve_write') === '1';
+    const grantedScope = !enterpriseKey && nonceData.requested_scope === 'mcp mcp:write' && approvedWrite
+      ? 'mcp mcp:write'
+      : 'mcp';
     const codeData = {
       ...(!enterpriseKey ? { kind: 'user_key' } : {}),
       client_id,
       redirect_uri,
       code_challenge,
-      scope: 'mcp',
+      scope: grantedScope,
       api_key_hash: await sha256Hex(api_key),
     };
     const stored = await redisSet(`oauth:code:${code}`, codeData, CODE_TTL_SECONDS);

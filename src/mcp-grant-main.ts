@@ -386,6 +386,16 @@ async function loadContextAttempt(
   }
   if (display.showLocalhostWarning) show('localhostWarn');
   else hide('localhostWarn');
+  const writeCheckbox = document.getElementById('approveWriteScope') as HTMLInputElement | null;
+  if (ctx.requests_write_scope === true) {
+    setText('scopeLabel', 'Read access to');
+    show('writeScopeBlock');
+    if (writeCheckbox) writeCheckbox.checked = false;
+  } else {
+    setText('scopeLabel', 'Read-only access to');
+    hide('writeScopeBlock');
+    if (writeCheckbox) writeCheckbox.checked = false;
+  }
   const u = getCurrentClerkUser();
   setText('userEmail', u?.email ?? 'your account');
   hide('loading');
@@ -412,11 +422,17 @@ async function onAuthorizeClick(nonce: string): Promise<void> {
 
   let resp: Response;
   mintPhase = 'in_flight';
+  const writeCheckbox = document.getElementById('approveWriteScope') as HTMLInputElement | null;
+  const approveWriteScope = Boolean(
+    writeCheckbox && !($('writeScopeBlock').hidden) && writeCheckbox.checked,
+  );
   try {
     resp = await authedFetch('/api/internal/mcp-grant-mint', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nonce }),
+      body: JSON.stringify(
+        approveWriteScope ? { nonce, approve_write_scope: true } : { nonce },
+      ),
     });
   } catch {
     reenable();

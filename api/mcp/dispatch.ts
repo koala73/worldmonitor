@@ -566,9 +566,14 @@ export async function dispatchToolsCall(
   const p = body.params as { name?: string; arguments?: Record<string, unknown> } | null;
   const dedicatedPanel = !freeAccountAllowance && budget?.allowance !== 'api'
     && (context.kind === 'pro' || context.kind === 'user_key');
-  const deferredBurst = toolBurstPerMinute !== undefined && dedicatedPanel && typeof p?.name === 'string' && p.arguments?.panel_request !== undefined
+  let deferredBurstPending = toolBurstPerMinute !== undefined && dedicatedPanel && typeof p?.name === 'string' && p.arguments?.panel_request !== undefined
     && p.name !== 'open_country_brief' && p.name !== 'open_news_dashboard' && p.name !== 'get_mcp_allowance';
-  if (toolBurstPerMinute !== undefined && !deferredBurst) {
+  const enforceDeferredBurst = async (): Promise<Response | null> => {
+    if (!deferredBurstPending || toolBurstPerMinute === undefined) return null;
+    deferredBurstPending = false;
+    return applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
+  };
+  if (toolBurstPerMinute !== undefined && !deferredBurstPending) {
     // An Enterprise contract member's data calls spend the account's burst,
     // which its REST requests share. The quota-exempt metadata tools fetch no
     // data, so they stay on the per-user limiter (get_mcp_allowance on its
@@ -587,19 +592,15 @@ export async function dispatchToolsCall(
     ? { kind: 'unknown' as const }
     : TOOL_ALIASES.resolve(p.name, p.arguments);
   if (resolved.kind === 'unknown') {
-    if (deferredBurst) {
-      const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
-      if (limited) return limited;
-    }
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
     // Cap the echoed tool name — same reflection-amplification class as the
     // handler.ts method echo (see a2a.ts Greptile #4824 precedent).
     return rpcError(id, -32602, `Unknown tool: ${p.name.slice(0, 100)}`, corsHeaders, { ...REPORT_GUIDANCE });
   }
   if (resolved.kind === 'invalid') {
-    if (deferredBurst) {
-      const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
-      if (limited) return limited;
-    }
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
     return invalidArguments('Invalid params', { violations: resolved.violations });
   }
   const tool = resolved.tool;
@@ -697,15 +698,47 @@ export async function dispatchToolsCall(
   // A plan-feature tool (#10451) is refused first, so a free account is told
   // which plans include it rather than the generic Pro copy below.
   if (tool._planFeature === 'travelRiskAssessment' && context.kind !== 'env_key' && travelRiskAssessment !== true) {
-    if (deferredBurst) {
-      const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
-      if (limited) return limited;
-    }
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
     if (pausedAfterPaymentFailure) return mcpDenialResponse({ reason: 'payment-failed' }, -32002, 403, id, corsHeaders);
     return mcpDenialResponse({ reason: 'upgrade-required', planFeature: tool._planFeature, upgradeFrom }, -32002, 403, id, corsHeaders);
   }
   if (freeAccountAllowance && toolAccess(tool) === 'subscription') {
     return mcpDenialResponse(pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
+  }
+  if (tool._requiresWriteScope === true) {
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
+    if (context.kind === 'env_key') {
+      return rpcError(
+        id,
+        -32002,
+        'Write tools require a user-bound Pro credential with mcp:write scope; operator API keys cannot mutate account state.',
+        corsHeaders,
+        { code: 'WRITE_SCOPE_REQUIRED' },
+        403,
+      );
+    }
+    if (context.kind === 'free' || freeAccountAllowance) {
+      return mcpDenialResponse(pausedAfterPaymentFailure ? { reason: 'payment-failed' } : { reason: 'upgrade-required', upgradeFrom }, -32002, 403, id, corsHeaders);
+    }
+    const hasWriteScope = typeof context.scope === 'string'
+      && context.scope.trim().split(/\s+/).includes('mcp:write');
+    // OAuth Pro tokens and all OAuth-issued user_key bearers (which never set
+    // context.apiKey, including legacy pre-scope Redis records) MUST carry
+    // mcp:write. Only direct X-WorldMonitor-Key header user keys set
+    // context.apiKey and are inherently user-bound.
+    const needsExplicitScope = context.kind === 'pro' || !context.apiKey || context.scope !== undefined;
+    if (needsExplicitScope && !hasWriteScope) {
+      return rpcError(
+        id,
+        -32002,
+        'Insufficient OAuth scope: mcp:write is required for this write tool.',
+        corsHeaders,
+        { code: 'INSUFFICIENT_SCOPE', required_scope: 'mcp:write' },
+        403,
+      );
+    }
   }
 
   // Panel allocation can also spend quota, so reject caller-input errors
@@ -731,10 +764,8 @@ export async function dispatchToolsCall(
     } else validateToolArgs(tool, aliasArguments ?? (p.arguments === undefined ? {} : p.arguments));
   } catch (error) {
     if (!(error instanceof RpcValidationError)) throw error;
-    if (deferredBurst) {
-      const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
-      if (limited) return limited;
-    }
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
     return invalidArguments('Invalid params', { violations: error.violations });
   }
 
@@ -934,7 +965,8 @@ export async function dispatchToolsCall(
       && (!dedicatedPanel || !panelRead || !/^[A-Z]{2}$/.test(panelRead.panel))) {
       throw new PanelRequestError('Raw Signals require a verified paid country panel read.', 'invalid');
     }
-    if (deferredBurst && panelRead) {
+    if (deferredBurstPending && panelRead) {
+      deferredBurstPending = false;
       const limited = await applyPerMinuteLimit(context, corsHeaders, PANEL_READ_LIMIT, id, { kind: 'panel', key: panelRead.rateLimitKey });
       if (limited) return limited;
     }
@@ -947,8 +979,8 @@ export async function dispatchToolsCall(
   } catch (error) {
     reportPanelAllocation();
     if (!(error instanceof PanelRequestError)) throw error;
-    if (deferredBurst && !panelRead) {
-      const limited = await applyPerMinuteLimit(context, corsHeaders, toolBurstPerMinute, id);
+    if (!panelRead) {
+      const limited = await enforceDeferredBurst();
       if (limited) return limited;
     }
     if (error.code === 'quota') return mcpDenialResponse({ reason: 'quota-exceeded', limit: error.limit ?? 0, sharedWithRestApi: false, upgradeFrom }, -32029, 429, id, corsHeaders, { retryAfter: String(secondsUntilUtcMidnight()) });

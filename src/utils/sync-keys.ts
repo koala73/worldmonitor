@@ -1,5 +1,9 @@
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference } from '../../shared/pinned-webcams';
 import {
+  PINNED_INVESTIGATIONS_PREF_KEY,
+  normalizePinnedInvestigationsPreference,
+} from '../../shared/investigation-domain';
+import {
   ACCOUNT_PROVENANCE_PREFERENCE_KEYS,
   ROLLING_DEPLOYMENT_PREFERENCE_KEYS,
 } from '../../shared/cloud-preferences-contract';
@@ -23,6 +27,7 @@ export const CLOUD_SYNC_KEYS = [
   'wm-market-catalog-selection-v1',
   'aviation:watchlist:v1',
   'wm-pinned-webcams',
+  'wm-pinned-investigations',
   'wm-map-provider',
   'wm-font-family',
   'wm-font-scale',
@@ -87,6 +92,9 @@ export function resolveCloudBlobKeyAction(
   const value = data[key];
   if (key === PINNED_WEBCAMS_KEY && Object.prototype.hasOwnProperty.call(data, key)) {
     return { kind: 'set', value: normalizePinnedWebcamsPreference(value) };
+  }
+  if (key === PINNED_INVESTIGATIONS_PREF_KEY && Object.prototype.hasOwnProperty.call(data, key)) {
+    return { kind: 'set', value: normalizePinnedInvestigationsPreference(value) };
   }
   if (typeof value === 'string') return { kind: 'set', value };
   if (!(key in data) && !ABSENCE_TOLERANT_SYNC_KEYS.has(key)) return { kind: 'remove' };
