@@ -558,57 +558,131 @@ describe("checkSignupCollapse", () => {
     expect(state?.lastAlertAt).toBeUndefined();
   });
 
-  test("writes from a stale snapshot are refused once another run has committed", async () => {
+  // Every write to signupAlertState goes through claimSignupCheck or
+  // confirmSignupNotice. Each path that sends nothing must leave a pending
+  // email, and the episode it is waiting on, exactly as they were.
+
+  async function rowOf(t: ReturnType<typeof convexTest>) {
+    return t.run((ctx) => ctx.db.query("signupAlertState").unique());
+  }
+  const episodeOf = (row: Awaited<ReturnType<typeof rowOf>>) => {
+    if (!row) return null;
+    const { _id, _creationTime, lastCheckedAt, lastCurrent, lastBaseline, ...rest } = row;
+    return rest;
+  };
+
+  test("two overlapping claims return the same email and key", async () => {
     const t = convexTest(schema, modules);
     await seedUsers(t, windowEnd, 24, 1);
-    // Run A reads its snapshot (no row yet)...
-    const snapshot = await t.query(internal.signupHealth.getSignupAlertInputs, { now: NOW });
-    expect(snapshot.version).toBe(0);
-    // ...run B runs to completion and opens the episode...
-    const bodies = stubResend();
-    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
-    const committed = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
-    expect(committed?.active).toBe(true);
-    // ...then run A's pre-send and post-send writes land. Both are refused.
-    const pending = await t.mutation(internal.signupHealth.recordPendingNotice, {
-      expectedVersion: snapshot.version,
-      pendingNotice: { kind: "alert", idempotencyKey: "stale", subject: "s", html: "h", createdAt: NOW },
-    });
-    expect(pending).toEqual({ applied: false });
-    const post = await t.mutation(internal.signupHealth.recordSignupAlertState, {
-      expectedVersion: snapshot.version,
-      state: snapshot.state,
-      checkedAt: NOW,
-      current: snapshot.current,
-      baseline: 24,
-    });
-    expect(post).toEqual({ applied: false });
-    expect(await t.run((ctx) => ctx.db.query("signupAlertState").unique())).toEqual(committed);
-    expect(bodies).toHaveLength(1);
+    const first = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    const second = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW + 60 * 1000 });
+    expect(first.notice?.kind).toBe("alert");
+    expect(second.notice).toEqual(first.notice);
   });
 
-  test("a run that commits while another is sending is not overwritten by it", async () => {
+  test("claim, nothing to send while an alert is pending: notice and episode untouched", async () => {
     const t = convexTest(schema, modules);
     await seedUsers(t, windowEnd, 24, 1);
-    let interleaved = false;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      if (!interleaved) {
-        interleaved = true;
-        // Another run commits newer state while this send is in flight.
-        const row = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
-        expect(await t.mutation(internal.signupHealth.recordSignupAlertState, {
-          expectedVersion: row!.version,
-          state: { ...INITIAL_SIGNUP_ALERT_STATE, active: true, alertedThisEpisode: true, lastAlertAt: NOW - HOUR },
-          checkedAt: NOW,
-          current: 1,
-          baseline: 24,
-        })).toEqual({ applied: true });
-      }
-      return Response.json({ id: "synthetic-email" });
+    await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    const before = await rowOf(t);
+    await insertReturningUsers(t, windowEnd + HOUR, 40);
+    const later = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW + HOUR });
+    expect(later).toMatchObject({ status: "clear", notice: null });
+    expect(episodeOf(await rowOf(t))).toEqual(episodeOf(before));
+  });
+
+  test("claim, wants an alert while a recovery is pending: notice and episode untouched", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    const nextState = { ...INITIAL_SIGNUP_ALERT_STATE, lastAlertAt: NOW - 20 * HOUR, lastRecoveryAt: NOW };
+    await t.run((ctx) => ctx.db.insert("signupAlertState", {
+      key: "global",
+      ...INITIAL_SIGNUP_ALERT_STATE,
+      active: true,
+      alertedThisEpisode: true,
+      lastAlertAt: NOW - 20 * HOUR,
+      clearTicks: 2,
+      lastCheckedAt: NOW - HOUR,
+      lastCurrent: 30,
+      lastBaseline: 24,
+      pendingNotice: { kind: "recovery", idempotencyKey: "pending-recovery", subject: "s", html: "h", createdAt: NOW - HOUR, nextState },
     }));
-    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert", stale: true });
-    const row = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
-    expect(row?.lastAlertAt).toBe(NOW - HOUR);
+    const before = await rowOf(t);
+    const claim = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    expect(claim).toMatchObject({ status: "collapsed", notice: null });
+    expect(episodeOf(await rowOf(t))).toEqual(episodeOf(before));
+  });
+
+  test("claim, an alert over an existing row: writes only the notice and the last-check fields", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    await t.run((ctx) => ctx.db.insert("signupAlertState", {
+      key: "global",
+      ...INITIAL_SIGNUP_ALERT_STATE,
+      lastCheckedAt: NOW - HOUR,
+      lastCurrent: 20,
+      lastBaseline: 24,
+    }));
+    const before = await rowOf(t);
+    const { notice } = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    expect(notice?.kind).toBe("alert");
+    const after = await rowOf(t);
+    expect(after?.pendingNotice).toEqual(notice);
+    const { pendingNotice: _, ...episodeAfter } = episodeOf(after)!;
+    expect(episodeAfter).toEqual(episodeOf(before));
+  });
+
+  test("confirm, a different key: nothing changes", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    const before = await rowOf(t);
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: "someone-else" }))
+      .toEqual({ applied: false });
+    expect(await rowOf(t)).toEqual(before);
+  });
+
+  test("confirm, the pending key: applies its state, clears it, keeps the last-check fields", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    const { notice } = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
+    const before = await rowOf(t);
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey }))
+      .toEqual({ applied: true });
+    const after = await rowOf(t);
+    expect(after?.pendingNotice).toBeUndefined();
+    expect(after).toMatchObject({ ...notice!.nextState, lastCheckedAt: before?.lastCheckedAt, lastCurrent: before?.lastCurrent });
+    // A repeated confirm of the same key is a no-op.
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey }))
+      .toEqual({ applied: false });
+  });
+
+  test("a run that sends nothing keeps another run's pending email and its key", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    // Run A claims an alert; Resend accepts it but the response times out.
+    const accepted = stubResendAcceptedThenTimeout();
+    await expect(t.action(internal.signupHealth.checkSignupCollapse, {})).rejects.toThrow("Resend failed");
+    const before = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+    // Run B, an hour later, sees a normal window and has nothing to send.
+    await insertReturningUsers(t, windowEnd + HOUR, 40);
+    vi.setSystemTime(NOW + HOUR);
+    const bodies = stubResend();
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: null });
+    const after = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+    expect(after?.pendingNotice).toEqual(before?.pendingNotice);
+    expect(after?.active).toBe(before?.active);
+    expect(after?.lastAlertAt).toBe(before?.lastAlertAt);
+    // Run C, an hour after B, collapses again and replays A's email under A's key.
+    await t.run(async (ctx) => {
+      for (const u of await ctx.db.query("users").collect()) {
+        if (u.userId.startsWith("user_return_")) await ctx.db.delete(u._id);
+      }
+    });
+    vi.setSystemTime(NOW + 2 * HOUR);
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].key).toBe(accepted[0].key);
   });
 
   test("a quiet baseline below the floor sends nothing", async () => {

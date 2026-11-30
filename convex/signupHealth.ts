@@ -1,5 +1,7 @@
-import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { type Infer, v } from "convex/values";
+import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { signupPendingNoticeValidator } from "./lib/signupAlertValidators";
 import { internal } from "./_generated/api";
 import { ResendSendError, sendResendEmail } from "./lib/resendEmail";
 import {
@@ -212,29 +214,65 @@ export function runSignupCheck(
   return { evaluation, ...stepSignupAlert(state, evaluation, now) };
 }
 
-const stateValidator = v.object({
-  active: v.boolean(),
-  activeSince: v.optional(v.number()),
-  episodeBaseline: v.optional(v.number()),
-  alertedThisEpisode: v.boolean(),
-  lastAlertAt: v.optional(v.number()),
-  lastRecoveryAt: v.optional(v.number()),
-  clearTicks: v.number(),
-  lastClearWindowEnd: v.optional(v.number()),
-});
+type PendingNotice = Infer<typeof signupPendingNoticeValidator>;
 
-const noticeKindValidator = v.union(v.literal("alert"), v.literal("recovery"));
+/**
+ * Every episode field, spelled out, so a patch sets each one, and clears the
+ * optional ones that are absent, and touches nothing else on the row.
+ */
+function statePatch(state: SignupAlertState) {
+  return {
+    active: state.active,
+    activeSince: state.activeSince,
+    episodeBaseline: state.episodeBaseline,
+    alertedThisEpisode: state.alertedThisEpisode,
+    lastAlertAt: state.lastAlertAt,
+    lastRecoveryAt: state.lastRecoveryAt,
+    clearTicks: state.clearTicks,
+    lastClearWindowEnd: state.lastClearWindowEnd,
+  };
+}
 
-/** An email decided and about to be sent; replayed verbatim until it is sent. */
-export const pendingNoticeValidator = v.object({
-  kind: noticeKindValidator,
-  idempotencyKey: v.string(),
-  subject: v.string(),
-  html: v.string(),
-  createdAt: v.number(),
-});
+function stateOf(row: Doc<"signupAlertState"> | null): SignupAlertState {
+  if (!row) return { ...INITIAL_SIGNUP_ALERT_STATE };
+  return {
+    active: row.active,
+    activeSince: row.activeSince,
+    episodeBaseline: row.episodeBaseline,
+    alertedThisEpisode: row.alertedThisEpisode,
+    lastAlertAt: row.lastAlertAt,
+    lastRecoveryAt: row.lastRecoveryAt,
+    clearTicks: row.clearTicks,
+    lastClearWindowEnd: row.lastClearWindowEnd,
+  };
+}
 
-export const getSignupAlertInputs = internalQuery({
+function isLive(notice: PendingNotice | undefined, now: number): notice is PendingNotice {
+  return notice !== undefined && now - notice.createdAt < SIGNUP_COLLAPSE.PENDING_NOTICE_MAX_AGE_MS;
+}
+
+async function readStateRow(ctx: MutationCtx) {
+  return ctx.db
+    .query("signupAlertState")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+}
+
+/**
+ * The whole decision, in one transaction: count the windows, step the state,
+ * and either store the next state (nothing to send) or claim the email to
+ * send. Convex runs mutations serializably, so two overlapping runs cannot
+ * both decide from the same row.
+ *
+ * The row has exactly two writers, and each patches only its own fields:
+ * - this mutation writes the episode fields and the last-check fields when it
+ *   sends nothing, and only `pendingNotice` when it claims an email;
+ * - `confirmSignupNotice` applies the claimed `nextState` and clears
+ *   `pendingNotice`, and only for the key that was sent.
+ * While a live notice is pending, nothing but its confirmation moves the
+ * episode: a later run replays the same email, or waits.
+ */
+export const claimSignupCheck = internalMutation({
   args: { now: v.number() },
   handler: async (ctx, { now }) => {
     const bounds = signupWindowBounds(now);
@@ -248,98 +286,49 @@ export const getSignupAlertInputs = internalQuery({
     const current = await countWindow(bounds.current);
     const baselineCounts: number[] = [];
     for (const w of bounds.baseline) baselineCounts.push(await countWindow(w));
-    const row = await ctx.db
-      .query("signupAlertState")
-      .withIndex("by_key", (q) => q.eq("key", "global"))
-      .unique();
-    const state: SignupAlertState = row
-      ? {
-          active: row.active,
-          activeSince: row.activeSince,
-          episodeBaseline: row.episodeBaseline,
-          alertedThisEpisode: row.alertedThisEpisode,
-          lastAlertAt: row.lastAlertAt,
-          lastRecoveryAt: row.lastRecoveryAt,
-          clearTicks: row.clearTicks,
-          lastClearWindowEnd: row.lastClearWindowEnd,
-        }
-      : { ...INITIAL_SIGNUP_ALERT_STATE };
-    return {
-      windowStart: bounds.current.start,
-      windowEnd: bounds.current.end,
-      current,
-      baselineCounts,
-      state,
-      pendingNotice: row?.pendingNotice ?? null,
-      // 0 when no row exists yet. Every write checks it (see below).
-      version: row?.version ?? 0,
-    };
-  },
-});
 
-// Runs overlap only by accident (a manual run during the cron, a slow send),
-// but a check spans a read, a send and up to two writes, each its own
-// transaction. Every write names the row version its run read and is refused
-// when another run has committed since, so no run overwrites newer state.
-
-async function readStateRow(ctx: MutationCtx) {
-  return ctx.db
-    .query("signupAlertState")
-    .withIndex("by_key", (q) => q.eq("key", "global"))
-    .unique();
-}
-
-/**
- * Before a send: store the email and its Idempotency-Key, touching nothing
- * else. Bumps the version, so a concurrent run that read the same snapshot
- * cannot store (and send) a second email under another key.
- */
-export const recordPendingNotice = internalMutation({
-  args: { expectedVersion: v.number(), pendingNotice: pendingNoticeValidator },
-  handler: async (ctx, { expectedVersion, pendingNotice }): Promise<{ applied: false } | { applied: true; version: number }> => {
     const row = await readStateRow(ctx);
-    if ((row?.version ?? 0) !== expectedVersion) return { applied: false };
-    const version = expectedVersion + 1;
-    if (row) {
-      await ctx.db.patch(row._id, { pendingNotice, version });
-    } else {
-      await ctx.db.insert("signupAlertState", {
-        key: "global",
-        ...INITIAL_SIGNUP_ALERT_STATE,
-        lastCheckedAt: pendingNotice.createdAt,
-        lastCurrent: 0,
-        lastBaseline: 0,
-        pendingNotice,
-        version,
-      });
+    const state = stateOf(row);
+    const { evaluation, next, notify } = runSignupCheck(state, current, baselineCounts, now);
+    const summary = { status: evaluation.status, current, baseline: evaluation.baseline };
+    const checked = { lastCheckedAt: now, lastCurrent: current, lastBaseline: evaluation.baseline };
+    const pending = isLive(row?.pendingNotice, now) ? row?.pendingNotice : undefined;
+
+    if (pending) {
+      // An earlier email is unconfirmed. Replay it when this run wants the
+      // same email; otherwise leave the episode alone until it resolves.
+      if (row) await ctx.db.patch(row._id, checked);
+      return { ...summary, notice: notify === pending.kind ? pending : null };
     }
-    return { applied: true, version };
+    if (!notify) {
+      if (row) await ctx.db.patch(row._id, { ...statePatch(next), ...checked });
+      else await ctx.db.insert("signupAlertState", { key: "global", ...statePatch(next), ...checked });
+      return { ...summary, notice: null };
+    }
+    const activeSince = notify === "alert" ? next.activeSince : state.activeSince;
+    const email = signupEmail(notify, { windowStart: bounds.current.start, windowEnd: bounds.current.end, baselineCounts }, evaluation, activeSince);
+    const notice: PendingNotice = {
+      kind: notify,
+      idempotencyKey: `signup-collapse/${notify}/${now}`,
+      subject: email.subject,
+      html: email.html,
+      createdAt: now,
+      nextState: next,
+    };
+    if (row) await ctx.db.patch(row._id, { pendingNotice: notice, ...checked });
+    else await ctx.db.insert("signupAlertState", { key: "global", ...statePatch(state), ...checked, pendingNotice: notice });
+    return { ...summary, notice };
   },
 });
 
-/** After a check (and its send): store the next state and clear any pending email. */
-export const recordSignupAlertState = internalMutation({
-  args: {
-    expectedVersion: v.number(),
-    state: stateValidator,
-    checkedAt: v.number(),
-    current: v.number(),
-    baseline: v.number(),
-  },
-  handler: async (ctx, { expectedVersion, state, checkedAt, current, baseline }): Promise<{ applied: boolean }> => {
+/** The send of `idempotencyKey` succeeded: apply its state and clear it. */
+export const confirmSignupNotice = internalMutation({
+  args: { idempotencyKey: v.string() },
+  handler: async (ctx, { idempotencyKey }): Promise<{ applied: boolean }> => {
     const row = await readStateRow(ctx);
-    if ((row?.version ?? 0) !== expectedVersion) return { applied: false };
-    // Optional fields absent from `state` must be cleared, so replace the row.
-    const doc = {
-      key: "global" as const,
-      ...state,
-      lastCheckedAt: checkedAt,
-      lastCurrent: current,
-      lastBaseline: baseline,
-      version: expectedVersion + 1,
-    };
-    if (row) await ctx.db.replace(row._id, doc);
-    else await ctx.db.insert("signupAlertState", doc);
+    const pending = row?.pendingNotice;
+    if (!row || !pending || pending.idempotencyKey !== idempotencyKey) return { applied: false };
+    await ctx.db.patch(row._id, { ...statePatch(pending.nextState), pendingNotice: undefined });
     return { applied: true };
   },
 });
@@ -400,9 +389,10 @@ function signupEmail(
 }
 
 /**
- * Hourly cron. The episode state advances only after the email is sent, so a
- * failed or suppressed send leaves it as it was and the next tick tries again,
- * replaying the stored email under the same Idempotency-Key.
+ * Hourly cron. `claimSignupCheck` decides and claims; this action only sends
+ * the claimed email and confirms it. A failed or suppressed send leaves the
+ * claim in place, and the next run replays it under the same Idempotency-Key,
+ * so a send that timed out after Resend accepted it is not mailed twice.
  */
 export const checkSignupCollapse = internalAction({
   args: {},
@@ -411,75 +401,38 @@ export const checkSignupCollapse = internalAction({
     current: number;
     baseline: number;
     notified: "alert" | "recovery" | null;
-    /** True when another run committed first and this run's write was refused. */
-    stale?: boolean;
   }> => {
-    const now = Date.now();
-    const inputs = await ctx.runQuery(internal.signupHealth.getSignupAlertInputs, { now });
-    const { evaluation, ...step } = runSignupCheck(inputs.state, inputs.current, inputs.baselineCounts, now);
-    const summary = { status: evaluation.status, current: evaluation.current, baseline: evaluation.baseline };
-    let version = inputs.version;
-    if (step.notify) {
-      const apiKey = process.env.RESEND_API_KEY;
-      if (!apiKey) {
-        console.error("[signupHealth] RESEND_API_KEY not set; sign-up alert not sent");
-        return { ...summary, notified: null };
-      }
-      // A send can time out after Resend accepted it. Store the email and its
-      // key before sending; until a send is confirmed, every later run replays
-      // that exact request, which Resend drops as a duplicate if it landed.
-      const stored = inputs.pendingNotice;
-      let notice = stored && stored.kind === step.notify && now - stored.createdAt < SIGNUP_COLLAPSE.PENDING_NOTICE_MAX_AGE_MS
-        ? stored
-        : null;
-      if (!notice) {
-        const activeSince = step.notify === "alert" ? step.next.activeSince : inputs.state.activeSince;
-        const { subject, html } = signupEmail(step.notify, inputs, evaluation, activeSince);
-        notice = { kind: step.notify, idempotencyKey: `signup-collapse/${step.notify}/${now}`, subject, html, createdAt: now };
-        const claimed = await ctx.runMutation(internal.signupHealth.recordPendingNotice, {
-          expectedVersion: version,
-          pendingNotice: notice,
-        });
-        if (!claimed.applied) {
-          console.warn("[signupHealth] another run committed first; this run sends nothing");
-          return { ...summary, notified: null, stale: true };
-        }
-        version = claimed.version;
-      }
-      let sent: boolean;
-      try {
-        const result = await sendResendEmail(ctx, {
-          apiKey,
-          from: "World Monitor <noreply@worldmonitor.app>",
-          to: ADMIN_EMAIL,
-          subject: notice.subject,
-          html: notice.html,
-          replyTo: null,
-          purpose: "transactional",
-          idempotencyKey: notice.idempotencyKey,
-        });
-        sent = result.sent;
-      } catch (err) {
-        const status = err instanceof ResendSendError ? err.status : "request error";
-        throw new Error(`[signupHealth] Resend failed (${status})`);
-      }
-      if (!sent) {
-        console.warn(`[signupHealth] sign-up ${step.notify} skipped: ${ADMIN_EMAIL} is suppressed`);
-        return { ...summary, notified: null };
-      }
-      console.warn(`[signupHealth] sign-up ${step.notify}: ${evaluation.current} in 6h vs ${formatCount(evaluation.baseline)} baseline`);
+    const claim = await ctx.runMutation(internal.signupHealth.claimSignupCheck, { now: Date.now() });
+    const { notice, ...summary } = claim;
+    if (!notice) return { ...summary, notified: null };
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.error("[signupHealth] RESEND_API_KEY not set; sign-up alert not sent");
+      return { ...summary, notified: null };
     }
-    const recorded = await ctx.runMutation(internal.signupHealth.recordSignupAlertState, {
-      expectedVersion: version,
-      state: step.next,
-      checkedAt: now,
-      current: evaluation.current,
-      baseline: evaluation.baseline,
-    });
-    if (!recorded.applied) {
-      console.warn("[signupHealth] another run committed first; its state is kept");
-      return { ...summary, notified: step.notify, stale: true };
+    let sent: boolean;
+    try {
+      const result = await sendResendEmail(ctx, {
+        apiKey,
+        from: "World Monitor <noreply@worldmonitor.app>",
+        to: ADMIN_EMAIL,
+        subject: notice.subject,
+        html: notice.html,
+        replyTo: null,
+        purpose: "transactional",
+        idempotencyKey: notice.idempotencyKey,
+      });
+      sent = result.sent;
+    } catch (err) {
+      const status = err instanceof ResendSendError ? err.status : "request error";
+      throw new Error(`[signupHealth] Resend failed (${status})`);
     }
-    return { ...summary, notified: step.notify };
+    if (!sent) {
+      console.warn(`[signupHealth] sign-up ${notice.kind} skipped: ${ADMIN_EMAIL} is suppressed`);
+      return { ...summary, notified: null };
+    }
+    await ctx.runMutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice.idempotencyKey });
+    console.warn(`[signupHealth] sign-up ${notice.kind}: ${summary.current} in 6h vs ${formatCount(summary.baseline)} baseline`);
+    return { ...summary, notified: notice.kind };
   },
 });

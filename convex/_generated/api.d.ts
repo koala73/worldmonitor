@@ -74,6 +74,7 @@ import type * as lib_iso2 from "../lib/iso2.js";
 import type * as lib_notificationEmail from "../lib/notificationEmail.js";
 import type * as lib_resendEmail from "../lib/resendEmail.js";
 import type * as lib_shards from "../lib/shards.js";
+import type * as lib_signupAlertValidators from "../lib/signupAlertValidators.js";
 import type * as lib_teamDashboardLayout from "../lib/teamDashboardLayout.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
 import type * as notificationChannels from "../notificationChannels.js";
@@ -175,6 +176,7 @@ declare const fullApi: ApiFromModules<{
   "lib/notificationEmail": typeof lib_notificationEmail;
   "lib/resendEmail": typeof lib_resendEmail;
   "lib/shards": typeof lib_shards;
+  "lib/signupAlertValidators": typeof lib_signupAlertValidators;
   "lib/teamDashboardLayout": typeof lib_teamDashboardLayout;
   mcpProTokens: typeof mcpProTokens;
   notificationChannels: typeof notificationChannels;

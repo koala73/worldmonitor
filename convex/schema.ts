@@ -5,6 +5,7 @@ import {
   agentFeedbackKindValidator,
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
+import { signupAlertEpisodeFields, signupPendingNoticeValidator } from "./lib/signupAlertValidators";
 import {
   channelTypeValidator,
   digestModeValidator,
@@ -1299,27 +1300,13 @@ export default defineSchema({
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({
     key: v.literal("global"),
-    active: v.boolean(),
-    activeSince: v.optional(v.number()),
-    episodeBaseline: v.optional(v.number()),
-    alertedThisEpisode: v.boolean(),
-    lastAlertAt: v.optional(v.number()),
-    lastRecoveryAt: v.optional(v.number()),
-    clearTicks: v.number(),
-    lastClearWindowEnd: v.optional(v.number()),
-    // The email decided but not yet confirmed sent, with its Idempotency-Key.
-    pendingNotice: v.optional(v.object({
-      kind: v.union(v.literal("alert"), v.literal("recovery")),
-      idempotencyKey: v.string(),
-      subject: v.string(),
-      html: v.string(),
-      createdAt: v.number(),
-    })),
+    ...signupAlertEpisodeFields,
     lastCheckedAt: v.number(),
     lastCurrent: v.number(),
     lastBaseline: v.number(),
-    // Bumped by every write; a write naming an older version is refused.
-    version: v.number(),
+    // The email decided but not yet confirmed sent, with its Idempotency-Key
+    // and the episode state it applies once confirmed.
+    pendingNotice: v.optional(signupPendingNoticeValidator),
   }).index("by_key", ["key"]),
 
   // Durable DSAR tombstone for a Clerk subject. Personal Convex rows are
