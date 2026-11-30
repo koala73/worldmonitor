@@ -673,6 +673,7 @@ const STANDALONE_KEYS = {
   foodPricesOdepa: 'economic:food-prices:odepa:v1',
   foodPricesStatcan: 'economic:food-prices:statcan:v1',
   foodPricesIbge: 'economic:food-prices:ibge:v1',
+  foodPricesGastat: 'economic:food-prices:gastat:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -2375,6 +2376,12 @@ const SEED_META = {
     activationKey: 'seed-activated:economic:food-prices-ibge',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 10837, activationKey: 'seed-activated:economic:food-prices-ibge' },
   },
+  foodPricesGastat: {
+    key: 'seed-meta:economic:food-prices-gastat',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-gastat',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11558, activationKey: 'seed-activated:economic:food-prices-gastat' },
+  },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
     maxStaleMin: 4320,
@@ -3063,7 +3070,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3463,6 +3470,7 @@ const ACTIVATION_MARKERS = {
   foodPricesOdepa: SEED_META.foodPricesOdepa.activationKey,
   foodPricesStatcan: SEED_META.foodPricesStatcan.activationKey,
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
+  foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
