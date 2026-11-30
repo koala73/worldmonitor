@@ -3731,13 +3731,18 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const authErr = await authorizeTenantRelay(request, ["delivery"]);
     if (authErr) return authErr;
-    const body = await parseJsonObjectBody<{ userIds?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ userIds?: unknown; userId?: unknown }>(request);
     if (!body) {
       return intelJson({ error: "INVALID_JSON" }, 400);
     }
     const now = Date.now();
     let candidateUserIds: string[];
-    if (Array.isArray(body.userIds)) {
+    if (body.userId !== undefined) {
+      if (typeof body.userId !== "string" || !body.userId.trim()) {
+        return intelJson({ error: "INVALID_USER_ID" }, 400);
+      }
+      candidateUserIds = [body.userId.trim()];
+    } else if (Array.isArray(body.userIds)) {
       candidateUserIds = body.userIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
     } else if (body.userIds !== undefined) {
       return intelJson({ error: "INVALID_USER_IDS" }, 400);
@@ -3784,15 +3789,44 @@ http.route({
       return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
     }
     const now = Date.now();
-    const subscriberIds = await ctx.runQuery(internal.investigations.listTripwireSubscribers, {
-      investigationId: body.investigationId.trim(),
-      now,
-    });
+    const investigationId = body.investigationId.trim();
+    const policies = await collectPages<{
+      userId: string;
+      emailOptedOut: boolean;
+      quietPolicy: {
+        quietHoursEnabled: boolean;
+        quietHoursStart?: number;
+        quietHoursEnd?: number;
+        quietHoursTimezone?: string;
+        quietHoursOverride?: string;
+        variant?: string;
+      } | null;
+    }>((cursor) =>
+      ctx.runQuery(internal.investigations.listTripwireSubscribers, {
+        investigationId,
+        now,
+        cursor,
+      }),
+    );
+    const allChannelTypes = channelTypeValidator.members.map((m) => m.value);
+    const nonEmailChannelTypes = allChannelTypes.filter((ch) => ch !== "email");
+    const seenUsers = new Set<string>();
     const subscribers = [];
-    for (const userId of subscriberIds) {
-      const channels = await resolveDeliverableChannelsForUser(ctx, userId);
+    for (const sub of policies) {
+      if (seenUsers.has(sub.userId)) continue;
+      seenUsers.add(sub.userId);
+      const deliveryChannelTypes = sub.emailOptedOut ? nonEmailChannelTypes : allChannelTypes;
+      const deliverable = await resolveDeliverableChannelsForUser(ctx, sub.userId, deliveryChannelTypes);
+      const channels = sub.emailOptedOut
+        ? deliverable.filter((ch) => ch.channelType !== "email")
+        : deliverable;
       if (channels.length > 0) {
-        subscribers.push({ userId, channels });
+        subscribers.push({
+          userId: sub.userId,
+          emailOptedOut: sub.emailOptedOut,
+          quietPolicy: sub.quietPolicy,
+          channels,
+        });
       }
     }
     return intelJson({ subscribers }, 200);

@@ -2359,16 +2359,37 @@ async function processEvent(event) {
 }
 
 async function processTripwireTriggeredEvent(event, deps = {}) {
+  // Queue events carrying userId were submitted via /api/notify (caller-controlled).
+  // Unlike deliverToRules (which enforces `other_user` per-user isolation), tripwire
+  // alerts fan out across investigation subscribers, so refuse any caller-submitted event.
+  if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+    return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+  }
   const content = buildTripwireAlertContent(event);
   if (!content.investigationId) return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
 
-  const subscribers = deps.subscribers !== undefined
-    ? deps.subscribers
-    : await fetchTripwireSubscribers({
-      convexSiteUrl: CONVEX_SITE_URL,
-      relaySecret: RELAY_SECRET,
-      investigationId: content.investigationId,
-    });
+  let subscribers;
+  if (deps.subscribers !== undefined) {
+    subscribers = deps.subscribers;
+  } else {
+    const fetchSubscribersFn = deps.fetchTripwireSubscribers ?? fetchTripwireSubscribers;
+    try {
+      subscribers = await fetchSubscribersFn({
+        convexSiteUrl: CONVEX_SITE_URL,
+        relaySecret: RELAY_SECRET,
+        investigationId: content.investigationId,
+      });
+    } catch (err) {
+      const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+      await requeueFn(event, err, {
+        counterField: 'tripwireSubscribersFetchAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Failed to fetch tripwire subscribers for ${content.investigationId}`,
+        dropReason: 'tripwire-subscriber fetch failures',
+      });
+      return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0, requeued: true };
+    }
+  }
   if (!Array.isArray(subscribers) || subscribers.length === 0) {
     return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
   }
@@ -2376,6 +2397,8 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
   const getTierFn = deps.getUserTier ?? getUserTier;
   const checkDedupFn = deps.checkDedup ?? checkDedup;
   const releaseClaimFn = deps.releaseRealtimeClaim ?? releaseRealtimeClaim;
+  const holdEventFn = deps.holdEvent ?? holdEvent;
+  const resolveQuietFn = deps.resolveQuietAction ?? resolveQuietAction;
   const sendEmailFn = deps.sendEmail ?? sendEmail;
   const sendTelegramFn = deps.sendTelegram ?? sendTelegram;
   const sendSlackFn = deps.sendSlack ?? sendSlack;
@@ -2383,11 +2406,14 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
   const sendTeamsFn = deps.sendTeams ?? sendTeams;
   const sendWebhookFn = deps.sendWebhook ?? sendWebhook;
   const sendWebPushFn = deps.sendWebPush ?? sendWebPush;
+  const eventSeverity = event?.severity ?? 'high';
 
   let sent = 0;
   let deduped = 0;
   let skippedFree = 0;
   let failed = 0;
+  let quietSuppressed = 0;
+  let quietHeld = 0;
 
   for (const sub of subscribers) {
     const userId = sub?.userId;
@@ -2396,6 +2422,40 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
     if (tier < 1) {
       skippedFree += 1;
       continue;
+    }
+
+    if (sub.quietPolicy) {
+      const quietAction = resolveQuietFn(sub.quietPolicy, eventSeverity);
+      if (quietAction === 'suppress') {
+        quietSuppressed += 1;
+        continue;
+      }
+      if (quietAction === 'hold') {
+        const heldDedupResult = await checkDedupFn(
+          userId,
+          'investigation_tripwire_triggered',
+          content.subject,
+          content.coalesceKey,
+        );
+        const heldDecision = recordDedupOutcome(heldDedupResult, {
+          surface: 'notification-relay-held',
+          eventType: 'investigation_tripwire_triggered',
+          severity: eventSeverity,
+          fallbackKey: `held:tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+          fallbackTtlSeconds: DEDUP_TTL_SECONDS,
+          emitTelemetry: ({ line }) => console.warn(line),
+        });
+        if (!heldDecision.shouldPublish) {
+          deduped += 1;
+          continue;
+        }
+        if (await holdEventFn(userId, sub.quietPolicy.variant ?? 'full', JSON.stringify(event))) {
+          quietHeld += 1;
+        } else {
+          failed += 1;
+        }
+        continue;
+      }
     }
 
     const claim = {
@@ -2413,7 +2473,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'notification-relay-tripwire',
       eventType: 'investigation_tripwire_triggered',
-      severity: event?.severity ?? 'high',
+      severity: eventSeverity,
       fallbackKey: claim.fallbackKey,
       fallbackTtlSeconds: DEDUP_TTL_SECONDS,
       emitTelemetry: ({ line }) => console.warn(line),
@@ -2427,7 +2487,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
     const deliveredChannels = [];
     for (const ch of channels) {
       if (!ch || !ch.verified) continue;
-      if (ch.channelType === 'email' && ch.emailOwnership !== 'verified_account') continue;
+      if (ch.channelType === 'email' && (sub.emailOptedOut === true || ch.emailOwnership !== 'verified_account')) continue;
       if (ch.channelType === 'telegram' && ch.telegramOwnership !== 'verified_callback') continue;
       try {
         let ok = false;
@@ -2457,10 +2517,18 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
           ok = await sendWebhookFn(userId, ch.webhookEnvelope, {
             eventType: 'investigation_tripwire_triggered',
-            severity: event?.severity ?? 'high',
-            investigationId: content.investigationId,
-            coalesceKey: content.coalesceKey,
-            warRoomUrl: content.warRoomUrl,
+            severity: eventSeverity,
+            publishedAt: event?.publishedAt,
+            payload: {
+              ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+              investigationId: content.investigationId,
+              title: content.title,
+              condition: content.condition,
+              domain: content.domain,
+              countryCode: content.countryCode,
+              coalesceKey: content.coalesceKey,
+              warRoomUrl: content.warRoomUrl,
+            },
           }, ch.webhookSecret, ch);
         } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
           ok = await sendWebPushFn(userId, ch, {
@@ -2481,17 +2549,21 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
       sent += 1;
     } else {
       failed += 1;
-      await releaseClaimFn(dedupDecision.failOpen ? claim.fallbackKey : claim.key, claim.token, dedupDecision.failOpen);
+      await releaseClaimFn(dedupDecision, claim);
     }
   }
 
-  return { matched: subscribers.length, sent, deduped, skippedFree, failed };
+  return { matched: subscribers.length, sent, deduped, skippedFree, failed, quietSuppressed, quietHeld };
 }
 
 async function processEventDelivery(event) {
   if (event.eventType === 'channel_welcome') { await processWelcome(event); return; }
   if (event.eventType === 'flush_quiet_held') { await processFlushQuietHeld(event); return; }
   if (event.eventType === 'investigation_tripwire_triggered') {
+    if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+      console.log('[relay] Dropped caller-submitted tripwire event');
+      return;
+    }
     await processTripwireTriggeredEvent(event);
     return;
   }

@@ -108,6 +108,16 @@ export const applyUnsubscribe = internalMutation({
       });
       changed++;
     }
+    if (args.list === "alerts") {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .first();
+      if (user && user.alertsEmailOptOut !== true) {
+        await ctx.db.patch(user._id, { alertsEmailOptOut: true });
+        changed++;
+      }
+    }
     return { changed };
   },
 });

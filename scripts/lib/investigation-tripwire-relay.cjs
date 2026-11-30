@@ -70,6 +70,10 @@ function buildTripwireAlertContent(event = {}) {
 
   return {
     investigationId,
+    title,
+    condition,
+    domain,
+    countryCode,
     subject,
     text,
     html,

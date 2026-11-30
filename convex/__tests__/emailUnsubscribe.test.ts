@@ -466,9 +466,37 @@ describe("discovery_drop unsubscribe and relay targets", () => {
       body: JSON.stringify({ investigationId: "inv-tripwire-sub-1" }),
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { subscribers: Array<{ userId: string; channels: Array<{ channelType: string }> }> };
+    const body = (await res.json()) as {
+      subscribers: Array<{ userId: string; emailOptedOut: boolean; channels: Array<{ channelType: string }> }>;
+    };
     expect(body.subscribers).toHaveLength(1);
     expect(body.subscribers[0]?.userId).toBe(USER);
+    expect(body.subscribers[0]?.emailOptedOut).toBe(false);
     expect(body.subscribers[0]?.channels[0]?.channelType).toBe("email");
+
+    // Clicking one-click alerts unsubscribe removes email delivery for tripwire subscribers too
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { userId: USER, email: EMAIL, firstSeenAt: 1, lastSeenAt: 1 });
+      await ctx.db.insert("notificationChannels", {
+        userId: USER,
+        channelType: "webhook",
+        webhookEnvelope: "enc-hook",
+        verified: true,
+        linkedAt: 1,
+      });
+    });
+    const alertsUnsubUrl = (await buildUnsubscribeUrl(USER, "alerts"))!;
+    expect((await t.fetch(pathOf(alertsUnsubUrl), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
+    const afterUnsub = (await (await t.fetch("/relay/investigations/tripwire-subscribers", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ investigationId: "inv-tripwire-sub-1" }),
+    })).json()) as {
+      subscribers: Array<{ userId: string; emailOptedOut: boolean; channels: Array<{ channelType: string; deliveryAttempt?: { sequence: number } }> }>;
+    };
+    expect(afterUnsub.subscribers).toHaveLength(1);
+    expect(afterUnsub.subscribers[0]?.emailOptedOut).toBe(true);
+    expect(afterUnsub.subscribers[0]?.channels.map((c) => c.channelType)).toEqual(["webhook"]);
+    expect(afterUnsub.subscribers[0]?.channels[0]?.deliveryAttempt?.sequence).toBe(1);
   });
 });

@@ -1378,22 +1378,69 @@ export const resolveDiscoveryDropTargetsBatch = internalQuery({
   },
 });
 
+export type TripwireSubscriberDeliveryPolicy = {
+  userId: string;
+  emailOptedOut: boolean;
+  quietPolicy: {
+    quietHoursEnabled: boolean;
+    quietHoursStart?: number;
+    quietHoursEnd?: number;
+    quietHoursTimezone?: string;
+    quietHoursOverride?: string;
+    variant?: string;
+  } | null;
+};
+
 export const listTripwireSubscribers = internalQuery({
   args: {
     investigationId: v.string(),
     now: v.number(),
+    cursor: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
-    const subs = await ctx.db
+    const paged = await ctx.db
       .query("investigationSubscriptions")
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
-      .take(500);
-    const subscriberIds: string[] = [];
-    for (const sub of subs) {
+      .paginate({ cursor: args.cursor ?? null, numItems: 250 });
+    const page: TripwireSubscriberDeliveryPolicy[] = [];
+    for (const sub of paged.page) {
       if (await isAccountDeleting(ctx, sub.userId)) continue;
       if ((await resolvePaidProTier(ctx, sub.userId, args.now)) < 1) continue;
-      subscriberIds.push(sub.userId);
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+        .first();
+      const rules = await ctx.db
+        .query("alertRules")
+        .withIndex("by_user", (q) => q.eq("userId", sub.userId))
+        .collect();
+      const realtimeRules = rules.filter((r) => r.enabled && (r.digestMode === undefined || r.digestMode === "realtime"));
+      const allRealtimeRules = rules.filter((r) => r.digestMode === undefined || r.digestMode === "realtime");
+      // Honor explicit `alerts` one-click opt-out, plus existing users whose realtime
+      // alert rules already exclude `email` (e.g. from prior alerts unsubscribes).
+      const emailOptedOut =
+        user?.alertsEmailOptOut === true
+        || (allRealtimeRules.length > 0 && !realtimeRules.some((r) => r.channels.includes("email")));
+      const quietRule = realtimeRules.find((r) => r.quietHoursEnabled === true) ?? null;
+      page.push({
+        userId: sub.userId,
+        emailOptedOut,
+        quietPolicy: quietRule
+          ? {
+            quietHoursEnabled: true,
+            quietHoursStart: quietRule.quietHoursStart,
+            quietHoursEnd: quietRule.quietHoursEnd,
+            quietHoursTimezone: quietRule.quietHoursTimezone,
+            quietHoursOverride: quietRule.quietHoursOverride,
+            variant: quietRule.variant,
+          }
+          : null,
+      });
     }
-    return subscriberIds;
+    return {
+      page,
+      continueCursor: paged.continueCursor,
+      isDone: paged.isDone,
+    };
   },
 });

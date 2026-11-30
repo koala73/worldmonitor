@@ -303,13 +303,195 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     };
 
     const first = await processTripwireTriggeredEvent(event, deps);
-    assert.deepEqual(first, { matched: 2, sent: 1, deduped: 0, skippedFree: 1, failed: 0 });
+    assert.deepEqual(first, { matched: 2, sent: 1, deduped: 0, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0 });
     assert.equal(emailed.length, 1);
     assert.equal(emailed[0].to, 'sub@example.com');
     assert.match(emailed[0].html, /https:\/\/finance\.worldmonitor\.app\/\?investigation=inv-eg-port-1/);
 
     const retry = await processTripwireTriggeredEvent(event, deps);
-    assert.deepEqual(retry, { matched: 2, sent: 0, deduped: 1, skippedFree: 1, failed: 0 });
+    assert.deepEqual(retry, { matched: 2, sent: 0, deduped: 1, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0 });
     assert.equal(emailed.length, 1);
+
+    const callerSubmitted = await processTripwireTriggeredEvent({ ...event, userId: 'attacker_user' }, deps);
+    assert.deepEqual(callerSubmitted, { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 });
+    assert.equal(emailed.length, 1);
+
+    // Webhook nested payload + emailOptedOut skip + failed send releaseClaimFn(dedupDecision, claim)
+    const webhooks = [];
+    const released = [];
+    const optOutRes = await processTripwireTriggeredEvent(event, {
+      subscribers: [
+        {
+          userId: 'user_opted_out',
+          emailOptedOut: true,
+          channels: [
+            { channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'optout@example.com' },
+            { channelType: 'webhook', verified: true, webhookEnvelope: 'enc', webhookSecret: 'sec' },
+          ],
+        },
+        {
+          userId: 'user_failing',
+          channels: [
+            { channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'fail@example.com' },
+          ],
+        },
+      ],
+      getUserTier: async () => 1,
+      checkDedup: async () => 'new',
+      releaseRealtimeClaim: async (decision, claim) => {
+        released.push({ decision, claim });
+        return true;
+      },
+      sendEmail: async () => false,
+      sendWebhook: async (_uid, _env, ev) => {
+        webhooks.push(ev);
+        return true;
+      },
+    });
+    assert.deepEqual(optOutRes, { matched: 2, sent: 1, deduped: 0, skippedFree: 0, failed: 1, quietSuppressed: 0, quietHeld: 0 });
+    assert.equal(webhooks.length, 1);
+    assert.equal(webhooks[0].payload.investigationId, 'inv-eg-port-1');
+    assert.equal(webhooks[0].payload.coalesceKey, 'tripwire:inv-eg-port-1:1796286400000');
+    assert.equal(webhooks[0].payload.warRoomUrl, 'https://finance.worldmonitor.app/?investigation=inv-eg-port-1');
+    assert.equal(released.length, 1);
+    assert.equal(released[0].decision.dedupResult, 'new');
+    assert.ok(typeof released[0].claim.key === 'string' && typeof released[0].claim.token === 'string');
+
+    // Quiet hours suppress / hold + subscriber lookup requeue
+    const held = [];
+    const quietRes = await processTripwireTriggeredEvent(event, {
+      subscribers: [
+        {
+          userId: 'user_quiet_suppress',
+          quietPolicy: { quietHoursEnabled: true },
+          channels: [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'qs@example.com' }],
+        },
+        {
+          userId: 'user_quiet_hold',
+          quietPolicy: { quietHoursEnabled: true, variant: 'finance' },
+          channels: [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'qh@example.com' }],
+        },
+      ],
+      getUserTier: async () => 1,
+      resolveQuietAction: (policy) => (policy.variant === 'finance' ? 'hold' : 'suppress'),
+      checkDedup: async () => 'new',
+      holdEvent: async (uid, variant) => {
+        held.push({ uid, variant });
+        return true;
+      },
+    });
+    assert.deepEqual(quietRes, { matched: 2, sent: 0, deduped: 0, skippedFree: 0, failed: 0, quietSuppressed: 1, quietHeld: 1 });
+    assert.deepEqual(held, [{ uid: 'user_quiet_hold', variant: 'finance' }]);
+
+    let requeueArgs = null;
+    const lookupFail = await processTripwireTriggeredEvent(event, {
+      fetchTripwireSubscribers: async () => {
+        throw new Error('timeout');
+      },
+      requeueAfterFetchFailure: async (_ev, err, opts) => {
+        requeueArgs = { err: err.message, opts };
+        return true;
+      },
+    });
+    assert.equal(lookupFail.requeued, true);
+    assert.equal(requeueArgs.err, 'timeout');
+    assert.equal(requeueArgs.opts.counterField, 'tripwireSubscribersFetchAttempts');
+  });
+
+  it('fails closed on Discovery Drop weekly Redis outages and honors onlyUserId + CONVEX_URL fallback', async () => {
+    const fetchCalls = [];
+    const sent = [];
+    const brokenRedis = {
+      get: async () => { throw new Error('redis down'); },
+      set: async () => null,
+      setNx: async () => true,
+      del: async () => 1,
+    };
+    const readOutage = await runDiscoveryDropsPass({
+      env: { DISCOVERY_DROPS_ENABLED: 'true' },
+      nowMs: NOW_MS,
+      investigations: [makeActiveInvestigation()],
+      recipients: [makeProRecipient()],
+      redis: brokenRedis,
+      sendResendEmail: async (_c, p) => { sent.push(p); return { ok: true }; },
+    });
+    assert.equal(readOutage.sent, 0);
+    assert.equal(readOutage.skipped.weekly_cap_unavailable, 1);
+
+    const writeOutage = await runDiscoveryDropsPass({
+      env: { DISCOVERY_DROPS_ENABLED: 'true' },
+      nowMs: NOW_MS,
+      investigations: [makeActiveInvestigation()],
+      recipients: [makeProRecipient()],
+      redis: { ...createMemoryRedis(), set: async () => null },
+      sendResendEmail: async (_c, p) => { sent.push(p); return { ok: true }; },
+    });
+    assert.equal(writeOutage.sent, 0);
+    assert.equal(writeOutage.skipped.weekly_cap_unavailable, 1);
+    assert.equal(sent.length, 0);
+
+    const scopedPass = await runDiscoveryDropsPass({
+      env: {
+        DISCOVERY_DROPS_ENABLED: 'true',
+        CONVEX_URL: 'https://demo-deployment.convex.cloud',
+        CONVEX_NOTIFICATION_RELAY_SECRET: 'relay-secret',
+      },
+      nowMs: NOW_MS,
+      onlyUserId: 'user_pro_1',
+      redis: createMemoryRedis(),
+      fetchImpl: async (url, init) => {
+        fetchCalls.push({ url: String(url), init });
+        if (String(url).endsWith('/relay/investigations/delivery-list')) {
+          return new Response(JSON.stringify({ investigations: [makeActiveInvestigation()] }), { status: 200 });
+        }
+        if (String(url).endsWith('/relay/investigations/drop-targets')) {
+          return new Response(JSON.stringify({ recipients: [makeProRecipient({ userId: 'user_pro_1' }), makeProRecipient({ userId: 'user_other' })] }), { status: 200 });
+        }
+        return new Response('{}', { status: 404 });
+      },
+      sendResendEmail: async (_c, p) => { sent.push(p); return { ok: true }; },
+    });
+    assert.equal(scopedPass.sent, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(fetchCalls[0].url, 'https://demo-deployment.convex.site/relay/investigations/delivery-list');
+    assert.equal(fetchCalls[1].init.body, JSON.stringify({ userId: 'user_pro_1' }));
+  });
+
+  it('enqueues tripwire events via defaultRedisPipeline command shape and restUrl creds', async () => {
+    const { enqueueTripwireTriggeredEvent } = await import('../scripts/seed-investigations.mjs');
+    const calls = [];
+    const ok = await enqueueTripwireTriggeredEvent(
+      {
+        investigationId: 'inv-enqueue-1',
+        title: 'Test investigation',
+        tripwireCondition: 'AIS > 12',
+        domain: 'maritime',
+        countryIso2: 'EG',
+        forecastProbability: 0.72,
+      },
+      { coalesceKey: 'tripwire:inv-enqueue-1:100' },
+      NOW_MS,
+      { restUrl: 'https://redis.example', token: 'tok' },
+      {
+        redisPipeline: async (commands, opts) => {
+          calls.push({ commands, opts });
+          return [{ result: 1 }];
+        },
+      },
+    );
+    assert.equal(ok, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].commands[0][0], 'RPUSH');
+    assert.equal(calls[0].commands[0][1], 'wm:events:queue');
+    assert.deepEqual(calls[0].opts, { timeoutMs: 3_000 });
+
+    const fail = await enqueueTripwireTriggeredEvent(
+      { investigationId: 'inv-enqueue-1', title: 'Test', tripwireCondition: 'c', domain: 'd', countryIso2: 'EG' },
+      { coalesceKey: 'tripwire:inv-enqueue-1:100' },
+      NOW_MS,
+      { restUrl: 'https://redis.example', token: 'tok' },
+      { redisPipeline: async () => null },
+    );
+    assert.equal(fail, false);
   });
 });

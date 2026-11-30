@@ -3252,6 +3252,8 @@ async function main() {
       nowMs,
       resend,
       from: RESEND_FROM,
+      convexSiteUrl: CONVEX_SITE_URL,
+      onlyUserId: onlyUserFilter.kind === 'active' ? onlyUserFilter.userId : null,
       env: process.env,
     });
     if (dropResult.enabled) {

@@ -91,13 +91,14 @@ function weeklyRedisKey(userId) {
 }
 
 function parseWeeklyTimestamps(raw, cutoffMs) {
-  if (!raw || typeof raw !== 'string') return [];
+  if (raw === null || raw === undefined || raw === '') return [];
+  if (typeof raw !== 'string') return null;
   try {
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return null;
     return parsed.filter((ts) => typeof ts === 'number' && Number.isFinite(ts) && ts >= cutoffMs);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -105,7 +106,10 @@ async function createUpstashRedisClient(upstashUrl, upstashToken, fetchImpl = fe
   if (!upstashUrl || !upstashToken) return null;
   const runCmd = async (args) => {
     const res = await fetchImpl(`${upstashUrl}/${args.map((a) => encodeURIComponent(String(a))).join('/')}`, {
-      headers: { Authorization: `Bearer ${upstashToken}` },
+      headers: {
+        Authorization: `Bearer ${upstashToken}`,
+        'User-Agent': 'worldmonitor-digest/1.0',
+      },
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
@@ -213,9 +217,12 @@ export async function runDiscoveryDropsPass(deps = {}) {
 
   const nowMs = Number.isFinite(deps.nowMs) ? deps.nowMs : Date.now();
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const convexSiteUrl = String(deps.convexSiteUrl ?? env.CONVEX_SITE_URL ?? '').replace(/\/+$/, '');
+  const convexSiteUrl = String(
+    deps.convexSiteUrl ?? env.CONVEX_SITE_URL ?? (env.CONVEX_URL ?? '').replace('.convex.cloud', '.convex.site'),
+  ).replace(/\/+$/, '');
   const relaySecret = String(deps.relaySecret ?? env.CONVEX_NOTIFICATION_RELAY_SECRET ?? '');
   const fromEmail = deps.from ?? env.RESEND_FROM_BRIEF ?? env.RESEND_FROM_EMAIL ?? 'WorldMonitor <brief@worldmonitor.app>';
+  const onlyUserId = typeof deps.onlyUserId === 'string' && deps.onlyUserId.trim() ? deps.onlyUserId.trim() : null;
 
   const skipCounts = {};
   const bumpSkip = (reason) => {
@@ -260,7 +267,7 @@ export async function runDiscoveryDropsPass(deps = {}) {
         Authorization: `Bearer ${relaySecret}`,
         'User-Agent': 'worldmonitor-digest/1.0',
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify(onlyUserId ? { userId: onlyUserId } : {}),
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
@@ -268,6 +275,9 @@ export async function runDiscoveryDropsPass(deps = {}) {
     }
     const data = await res.json();
     recipients = Array.isArray(data?.recipients) ? data.recipients : [];
+  }
+  if (onlyUserId) {
+    recipients = recipients.filter((r) => r?.userId === onlyUserId);
   }
 
   const redis = deps.redis !== undefined
@@ -300,12 +310,20 @@ export async function runDiscoveryDropsPass(deps = {}) {
     }
 
     if (!weeklyCache.has(uid)) {
-      const raw = await redis.get(weeklyRedisKey(uid)).catch(() => null);
-      weeklyCache.set(uid, parseWeeklyTimestamps(raw, cutoffMs));
+      try {
+        const raw = await redis.get(weeklyRedisKey(uid));
+        weeklyCache.set(uid, parseWeeklyTimestamps(raw, cutoffMs));
+      } catch {
+        weeklyCache.set(uid, null);
+      }
     }
 
     for (const inv of investigations) {
-      const currentTimestamps = weeklyCache.get(uid) ?? [];
+      const currentTimestamps = weeklyCache.get(uid);
+      if (!Array.isArray(currentTimestamps)) {
+        bumpSkip('weekly_cap_unavailable');
+        break;
+      }
       const decision = evaluateDiscoveryDropEligibility({
         investigation: inv,
         recipient: {
@@ -323,7 +341,13 @@ export async function runDiscoveryDropsPass(deps = {}) {
       }
 
       const occKey = occurrenceRedisKey(uid, inv.investigationId);
-      const claimed = await redis.setNx(occKey, '1', DISCOVERY_DROPS_OCCURRENCE_TTL_SECONDS);
+      let claimed = false;
+      try {
+        claimed = Boolean(await redis.setNx(occKey, '1', DISCOVERY_DROPS_OCCURRENCE_TTL_SECONDS));
+      } catch {
+        bumpSkip('occurrence_claim_unavailable');
+        continue;
+      }
       if (!claimed) {
         bumpSkip('already_delivered');
         continue;
@@ -338,6 +362,24 @@ export async function runDiscoveryDropsPass(deps = {}) {
         await redis.del(occKey).catch(() => {});
         bumpSkip('render_failed');
         continue;
+      }
+
+      const weeklyTtlSeconds = Math.ceil(DISCOVERY_DROPS_WEEKLY_WINDOW_MS / 1000) + 86_400;
+      const updated = [...currentTimestamps, nowMs];
+      try {
+        const stored = await redis.set(
+          weeklyRedisKey(uid),
+          JSON.stringify(updated),
+          weeklyTtlSeconds,
+        );
+        if (stored === false || stored === null) {
+          throw new Error('weekly cap write rejected');
+        }
+      } catch {
+        await redis.del(occKey).catch(() => {});
+        weeklyCache.set(uid, null);
+        bumpSkip('weekly_cap_unavailable');
+        break;
       }
 
       const channelShape = {
@@ -365,17 +407,24 @@ export async function runDiscoveryDropsPass(deps = {}) {
       });
 
       if (sendResult?.ok) {
-        const updated = [...currentTimestamps, nowMs];
         weeklyCache.set(uid, updated);
-        await redis.set(
-          weeklyRedisKey(uid),
-          JSON.stringify(updated),
-          Math.ceil(DISCOVERY_DROPS_WEEKLY_WINDOW_MS / 1000) + 86_400,
-        ).catch(() => {});
         sent += 1;
       } else {
         failed += 1;
         await redis.del(occKey).catch(() => {});
+        await redis.set(
+          weeklyRedisKey(uid),
+          JSON.stringify(currentTimestamps),
+          weeklyTtlSeconds,
+        ).then((restored) => {
+          if (restored !== false && restored !== null) {
+            weeklyCache.set(uid, currentTimestamps);
+          } else {
+            weeklyCache.set(uid, null);
+          }
+        }).catch(() => {
+          weeklyCache.set(uid, null);
+        });
       }
     }
   }
