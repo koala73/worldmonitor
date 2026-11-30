@@ -5,7 +5,7 @@ const { trackAnalystEntryClick, overlayOpenCancelable, overlayClose, cancelHandl
   return {
     trackAnalystEntryClick: vi.fn(),
     cancelHandle,
-    overlayOpenCancelable: vi.fn(() => ({ cancel: cancelHandle })),
+    overlayOpenCancelable: vi.fn((_name: string, _onClose: (origin: string) => void) => ({ cancel: cancelHandle })),
     overlayClose: vi.fn(),
   };
 });
@@ -167,7 +167,8 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
         hud.getWindowElement(),
       );
 
-      hud.getMobileStripElement().querySelector<HTMLButtonElement>('.analyst-mobile-strip-btn')!.click();
+      const mobileTrigger = hud.getMobileStripElement().querySelector<HTMLButtonElement>('.analyst-mobile-strip-btn')!;
+      mobileTrigger.click();
       await vi.waitFor(() => {
         expect(hud.getWindowElement().contains(panelEl)).toBe(true);
       });
@@ -175,9 +176,20 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(overlayOpenCancelable).toHaveBeenCalledTimes(1);
       expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('true');
 
-      // Destroying while docked restores the panel cleanly to its grid slot and cancels history handle.
+      // Mobile Back (origin === 'history') restores focus to the trigger without calling overlayHistory.close.
+      const historyCloseCallback = overlayOpenCancelable.mock.calls[0]?.[1];
+      historyCloseCallback?.('history');
+      expect(hud.getIsOpen()).toBe(false);
+      expect(document.activeElement).toBe(mobileTrigger);
+      expect(overlayClose).not.toHaveBeenCalled();
+
+      // Re-open, then verify destroy() restores the panel cleanly to its grid slot and cancels history handle.
+      mobileTrigger.click();
+      await vi.waitFor(() => {
+        expect(hud.getWindowElement().contains(panelEl)).toBe(true);
+      });
       hud.destroy();
-      expect(cancelHandle).toHaveBeenCalledTimes(1);
+      expect(cancelHandle).toHaveBeenCalledTimes(2);
       expect(overlayClose).toHaveBeenCalledWith('analyst');
       expect(Array.from(grid.children)).toEqual([before, panelEl, after]);
     } finally {

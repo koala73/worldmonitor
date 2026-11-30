@@ -448,7 +448,7 @@ export class AnalystFloatingHud {
       }
     }
 
-    if (origin === 'control' && this.lastTriggerEl?.isConnected) {
+    if ((origin === 'control' || origin === 'history') && this.lastTriggerEl?.isConnected) {
       this.lastTriggerEl.focus();
     }
     this.lastTriggerEl = null;

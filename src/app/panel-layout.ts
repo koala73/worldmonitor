@@ -878,6 +878,8 @@ export class PanelLayoutManager implements AppModule {
       if (this.ctx.panels[key]) {
         return this.ctx.panels[key] as unknown as AnalystPanelHandle;
       }
+      // Keep deferred mount recovery single-path so deferred.placeholder is never stranded.
+      return null;
     }
 
     const loaded = await this.loadRegisteredPanel(key);
