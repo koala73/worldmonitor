@@ -35,17 +35,23 @@ export function parseGastat(sheets, { year, month }) {
   const start = rows.findIndex(row => text(row[9]) === 'FOOD AND BEVERAGES');
   if (start < years) throw new Error('GASTAT food section missing');
   const observations = [];
+  let ended = false;
   for (const row of rows.slice(start + 1)) {
     const name = text(row[9]);
     const heading = [3, 4, 5, 8].every(column => !text(row[column]));
     // Top-level groups are upper case ("TOBACCO"); food subgroups are not ("Fish and other seafood").
-    if (heading && name && name === name.toUpperCase()) break;
+    if (heading && name && name === name.toUpperCase()) {
+      if (name !== 'TOBACCO') throw new Error(`GASTAT food section ends at ${name}, not TOBACCO`);
+      ended = true;
+      break;
+    }
     if (heading) continue;
     // "-" marks a unit change this month; that item has no comparable price.
     if (text(row[3]) === '-') continue;
     if (!name || !text(row[8]) || !positive(row[3])) throw new Error(`GASTAT food row format changed: ${name || 'unnamed'}`);
     observations.push({ item: itemName(name), market: 'National average', marketType: 'retail', unit: unitName(row[8]), currency: 'SAR', date, price: Number(row[3]), origin: '' });
   }
+  if (!ended) throw new Error('GASTAT food section has no TOBACCO heading after it');
   if (observations.length < MIN_FOODS) throw new Error(`GASTAT food section has ${observations.length} items`);
   return observations;
 }

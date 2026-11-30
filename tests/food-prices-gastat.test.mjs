@@ -55,8 +55,10 @@ test('GASTAT fails closed on the wrong month, moved columns, a missing food sect
   assert.throws(() => parseGastat(edit(named('Local Onion'), row => { row[3] = 0; return row; }), OCT), /food row format changed: Local Onion/);
   assert.throws(() => parseGastat(edit(named('Local Onion'), row => { row[8] = null; return row; }), OCT), /food row format changed/);
   assert.throws(() => parseGastat(edit(named('Local Onion'), row => { row[3] = ''; row[8] = ''; return row; }), OCT), /food row format changed: Local Onion/);
+  assert.throws(() => parseGastat(edit(named('Sugar and sweets'), row => { row[9] = 'SUGAR AND SWEETS'; return row; }), OCT), /food section ends at SUGAR AND SWEETS, not TOBACCO/);
+  assert.throws(() => parseGastat([rows.slice(0, rows.findIndex(named('TOBACCO')))], OCT), /no TOBACCO heading/);
   // A food section cut short by an early top-level heading is a layout change, not a smaller basket.
-  assert.throws(() => parseGastat(edit(named('Fish and other seafood'), row => { row[9] = 'FISH'; return row; }), OCT), /food section has \d+ items/);
+  assert.throws(() => parseGastat(edit(named('Fish and other seafood'), row => { row[9] = 'TOBACCO'; return row; }), OCT), /food section has \d+ items/);
 });
 
 test('GASTAT collect reads last month, and falls back one month while it is unpublished', async () => {
