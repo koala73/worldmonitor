@@ -3863,6 +3863,7 @@ const MISSING_DATA_IS_FAILURE_KEYS = new Set([
 // Keys where a present payload with meta recordCount=0 is valid, but the data
 // key itself must still exist. Do not use this set in the missing-key branch.
 const ZERO_RECORD_DATA_OK_KEYS = new Set([
+  'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
   ...EMPTY_DATA_OK_KEYS,

@@ -399,6 +399,7 @@ async function main() {
     ttlSeconds: FRAMING_TTL_SECONDS,
     validateFn: data => data?.feedsCached > 0,
     declareRecords: data => data?.labels ?? 0,
+    zeroIsValid: true,
     sourceVersion: `${MEDIA_FRAMING_METHOD}-${MEDIA_FRAMING_PROMPT_VERSION}`,
     schemaVersion: 1,
     maxStaleMin: 120,
