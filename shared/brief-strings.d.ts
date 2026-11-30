@@ -50,6 +50,8 @@ export type BriefStringKey =
   | 'digest.andMore'
   | 'digest.viewDashboard'
   | 'digest.unsubscribe'
+  | 'digest.clickNotice'
+  | 'digest.clickOptOut'
   | 'digest.openMagazine'
   | 'digest.execSummaryCaps'
   | 'digest.telegramCaption'

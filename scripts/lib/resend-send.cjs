@@ -7,6 +7,9 @@
  * - Sets a human-read Reply-To by default. Briefs come from brief@ and alerts
  *   from alerts@; without an explicit Reply-To, replies land in those role
  *   inboxes instead of support.
+ * - Passes Resend send tags (the per-user open/click capture, see
+ *   convex/emailEngagement.ts) and drops them rather than the email when one
+ *   would fail Resend's validation.
  * - Treats the SDK's `{ error }` result as a failure. resend@4 resolves
  *   (does not throw) on API errors such as 422 validation failures, so a bare
  *   `await resend.emails.send()` reported every rejected send as delivered.
@@ -20,9 +23,23 @@
 
 const DEFAULT_REPLY_TO = 'support@worldmonitor.app';
 
+// Resend rejects the whole email when a tag name or value falls outside this.
+const RESEND_TAG_RE = /^[A-Za-z0-9_-]{1,256}$/;
+
+function sanitizeTags(tags) {
+  if (!Array.isArray(tags) || tags.length === 0) return undefined;
+  const ok = tags.every((t) => t && RESEND_TAG_RE.test(String(t.name ?? '')) && RESEND_TAG_RE.test(String(t.value ?? '')));
+  if (!ok) {
+    console.warn('[resend] dropping send tags that Resend would reject');
+    return undefined;
+  }
+  return tags.map((t) => ({ name: String(t.name), value: String(t.value) }));
+}
+
 /**
  * @param {{ from: string, to: string, subject: string, text?: string, html?: string,
- *   replyTo?: string | null, headers?: Record<string, string> }} input
+ *   replyTo?: string | null, headers?: Record<string, string>,
+ *   tags?: Array<{ name: string, value: string }> }} input
  */
 function buildResendEmailPayload(input) {
   const payload = { from: input.from, to: input.to, subject: input.subject };
@@ -31,6 +48,8 @@ function buildResendEmailPayload(input) {
   const replyTo = input.replyTo === undefined ? DEFAULT_REPLY_TO : input.replyTo;
   if (replyTo) payload.replyTo = replyTo;
   if (input.headers && Object.keys(input.headers).length > 0) payload.headers = { ...input.headers };
+  const tags = sanitizeTags(input.tags);
+  if (tags) payload.tags = tags;
   return payload;
 }
 

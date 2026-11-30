@@ -169,6 +169,49 @@ describe("/email/unsubscribe", () => {
     expect(await t.query(internal.emailSuppressions.isEmailSuppressed, { email: EMAIL, purpose: "transactional" })).toBe(false);
   });
 
+  test("tracking: GET asks to stop recording, POST turns recording off and unsubscribes nothing", async () => {
+    const t = convexTest(schema, modules);
+    await seedRules(t);
+    const url = (await buildUnsubscribeUrl(USER, "tracking"))!;
+    const page = await (await t.fetch(pathOf(url), { method: "GET" })).text();
+    expect(page).toContain("Stop recording opens and clicks?");
+    expect(page).toContain(">Stop recording</button>");
+    expect(page).not.toContain("Unsubscribe from");
+    expect(await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).toEqual([]);
+
+    const res = await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" });
+    expect(res.status).toBe(200);
+    const done = await res.text();
+    expect(done).toContain("Recording is off");
+    expect(done).not.toContain("You are unsubscribed");
+    expect((await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).map((r) => r.userId)).toEqual([USER]);
+    expect((await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
+    expect(await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).toHaveLength(1);
+    expect(await channelsByVariant(t)).toEqual({
+      full: ["email", "telegram"],
+      tech: ["email", "slack"],
+      finance: ["email"],
+    });
+  });
+
+  test("tracking: an old link used after account deletion stores nothing", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: USER,
+        userIdHash: "a".repeat(64),
+        source: "self",
+        status: "complete",
+        step: "complete",
+        startedAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const url = (await buildUnsubscribeUrl(USER, "tracking"))!;
+    expect((await t.fetch(pathOf(url), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
+    expect(await t.run((ctx) => ctx.db.query("emailEngagementOptOuts").collect())).toEqual([]);
+  });
+
   test("marketing unsubscribe never downgrades a bounce", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
@@ -201,13 +244,28 @@ describe("/relay/channels", () => {
       headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
       body: JSON.stringify({ userId: USER }),
     });
-    const channels = (await res.json()) as Array<{ channelType: string; unsubscribeUrls?: { brief: string; alerts: string } }>;
+    type Urls = { brief: string; alerts: string; tracking: string | null };
+    const channels = (await res.json()) as Array<{ channelType: string; unsubscribeUrls?: Urls }>;
     const email = channels.find((c) => c.channelType === "email")!;
     expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.brief).searchParams.get("t")))
       .toEqual({ userId: USER, list: "brief" });
     expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.alerts).searchParams.get("t")))
       .toEqual({ userId: USER, list: "alerts" });
+    expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.tracking!).searchParams.get("t")))
+      .toEqual({ userId: USER, list: "tracking" });
     expect(channels.find((c) => c.channelType === "telegram")!.unsubscribeUrls).toBeUndefined();
+
+    // Once recording is off the workers get no tracking link, so they send
+    // without the notice and without the per-user tags.
+    await t.mutation(internal.emailUnsubscribe.applyUnsubscribe, { userId: USER, list: "tracking" });
+    const after = (await (await t.fetch("/relay/channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER }),
+    })).json()) as Array<{ channelType: string; unsubscribeUrls?: Urls }>;
+    const emailAfter = after.find((c) => c.channelType === "email")!;
+    expect(emailAfter.unsubscribeUrls!.tracking).toBeNull();
+    expect(emailAfter.unsubscribeUrls!.brief).toBe(email.unsubscribeUrls!.brief);
   });
 });
 

@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { requireEnv } from "./lib/env";
 import { verifySvixSignature } from "./lib/svixVerify";
 import { BROADCAST_TRACKED_EVENT_TYPES } from "./broadcast/metrics";
+import { isEngagementEventType, readEngagementTags } from "./emailEngagement";
 
 const BROADCAST_TRACKED_SET: ReadonlySet<string> = new Set(
   BROADCAST_TRACKED_EVENT_TYPES,
@@ -19,6 +20,7 @@ type ResendWebhookEvent = {
     id?: string;
     email_id?: string;
     broadcast_id?: string;
+    tags?: unknown;
     unsubscribed?: boolean;
     // Present on email.bounced. Resend documents type as Permanent,
     // Transient or Undetermined, with subtypes such as General,
@@ -226,6 +228,23 @@ export const resendWebhookHandler = httpAction(async (ctx, request) => {
       eventType: event.type,
       occurredAt,
     });
+  }
+
+  if (!broadcastId && isEngagementEventType(event.type)) {
+    const tagged = readEngagementTags(event.data?.tags);
+    if (tagged) {
+      const occurredAt = event.created_at
+        ? Date.parse(event.created_at) || Date.now()
+        : Date.now();
+      await ctx.runMutation(internal.emailEngagement.recordEmailEngagement, {
+        webhookEventId: request.headers.get("svix-id") as string,
+        userId: tagged.userId,
+        kind: tagged.kind,
+        eventType: event.type,
+        emailMessageId: event.data?.email_id,
+        occurredAt,
+      });
+    }
   }
 
   const softBounceResponse = await handleSoftBounceOrDelivery(ctx, event);
