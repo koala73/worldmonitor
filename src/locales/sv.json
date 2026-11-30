@@ -1520,7 +1520,8 @@
       "closePanel": "Stäng panel",
       "collapsePanel": "Minimera panel",
       "expandPanel": "Expandera panel",
-      "addPanel": "Lägg till panel"
+      "addPanel": "Lägg till panel",
+      "addPanelsMore": "Lägg till paneler ({{count}} till)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Kartetiketter faller för närvarande tillbaka på engelska för vietnamesiska."

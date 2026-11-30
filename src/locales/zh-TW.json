@@ -2083,7 +2083,8 @@
       "closePanel": "關閉面板",
       "collapsePanel": "摺疊面板",
       "expandPanel": "展開面板",
-      "addPanel": "新增面板"
+      "addPanel": "新增面板",
+      "addPanelsMore": "新增面板（還有 {{count}} 個）"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "越南語地圖示籤目前回退為英語顯示。"

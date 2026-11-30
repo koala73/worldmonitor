@@ -2101,7 +2101,8 @@
       "closePanel": "Закрыть панель",
       "collapsePanel": "Свернуть панель",
       "expandPanel": "Развернуть панель",
-      "addPanel": "Добавить панель"
+      "addPanel": "Добавить панель",
+      "addPanelsMore": "Добавить панели (ещё {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Подписи на карте пока отображаются на английском для вьетнамского языка."

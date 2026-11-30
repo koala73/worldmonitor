@@ -1381,6 +1381,7 @@
   "components.orefSirens.noAlerts": "No active sirens — all clear",
   "components.orefSirens.notConfigured": "Sirens service not configured",
   "components.panel.addPanel": "Add Panel",
+  "components.panel.addPanelsMore": "Add panels ({{count}} more)",
   "components.panel.closePanel": "Close panel",
   "components.panel.collapsePanel": "Collapse panel",
   "components.panel.dragToResize": "Drag to resize (double-click to reset)",

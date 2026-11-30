@@ -2042,7 +2042,8 @@
       "closePanel": "Chiudi pannello",
       "collapsePanel": "Riduci pannello",
       "expandPanel": "Espandi pannello",
-      "addPanel": "Aggiungi pannello"
+      "addPanel": "Aggiungi pannello",
+      "addPanelsMore": "Aggiungi pannelli (altri {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Le etichette della mappa sono attualmente in inglese per il vietnamita."

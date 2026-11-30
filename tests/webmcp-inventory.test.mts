@@ -684,7 +684,7 @@ describe('WebMCP canonical inventories', () => {
   it('snapshots all six fresh-default variant inventories', () => {
     assert.deepEqual(Object.keys(WEBMCP_VARIANT_INVENTORIES), SITE_VARIANTS);
     const expectedConditional = {
-      full: ['search_procurement'],
+      full: [],
       tech: ['search_procurement'],
       finance: ['search_procurement'],
       happy: [],

@@ -2428,7 +2428,8 @@
       "closePanel": "بستن پنل",
       "collapsePanel": "جمع کردن پنل",
       "expandPanel": "باز کردن پنل",
-      "addPanel": "افزودن پنل"
+      "addPanel": "افزودن پنل",
+      "addPanelsMore": "افزودن پنل‌ها ({{count}} مورد دیگر)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "برچسب‌های نقشه برای ویتنامی فعلاً به انگلیسی نمایش داده می‌شوند."

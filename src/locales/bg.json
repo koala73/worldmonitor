@@ -2089,7 +2089,8 @@
       "closePanel": "Затворете панела",
       "collapsePanel": "Свийте панела",
       "expandPanel": "Разширете панела",
-      "addPanel": "Добавяне на панел"
+      "addPanel": "Добавяне на панел",
+      "addPanelsMore": "Добавяне на панели (още {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Надписите на картата засега са на английски за виетнамски."

@@ -1960,7 +1960,8 @@
       "closePanel": "إغلاق اللوحة",
       "collapsePanel": "طي اللوحة",
       "expandPanel": "توسيع اللوحة",
-      "addPanel": "إضافة لوحة"
+      "addPanel": "إضافة لوحة",
+      "addPanelsMore": "إضافة لوحات ({{count}} أخرى)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "تسميات الخريطة تعود حاليًا إلى الإنجليزية للفيتنامية."

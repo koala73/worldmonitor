@@ -18,7 +18,7 @@ type PanelDiagnostic = {
 };
 
 const EXPECTED_BOOT_PANELS: Record<VariantName, string[]> = {
-  full: ['live-news', 'insights', 'strategic-posture'],
+  full: ['politics', 'insights', 'cii', 'markets'],
   tech: ['live-news', 'insights', 'ai', 'tech'],
   finance: ['live-news', 'insights', 'markets'],
   commodity: ['live-news', 'insights', 'commodity-news', 'markets'],

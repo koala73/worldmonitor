@@ -461,6 +461,8 @@ test('persists a first-session panel move through reload', async ({ page }) => {
   await installSignalCapableModelContext(page);
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
   await waitForDashboardTools(page);
+  const liveNewsPanel = page.locator('#panelsGrid > .panel[data-panel="live-news"]');
+  await liveNewsPanel.scrollIntoViewIfNeeded();
   await expect(page.locator(
     '#panelsGrid > .panel[data-panel="live-news"]:not([data-deferred-panel])',
   )).toBeVisible({ timeout: 60_000 });

@@ -2129,7 +2129,7 @@ export class UnifiedSettings {
   private getAvailablePanelCategories(): Array<{ key: string; label: string }> {
     return [
       { key: 'all', label: t('header.sourceRegionAll') },
-      ...getVariantPanelCategories(this.config.getPanelSettings(), SITE_VARIANT)
+      ...getVariantPanelCategories(this.config.getPanelSettings(), SITE_VARIANT, { includeDisabled: true })
         .map(({ key, labelKey }) => ({ key, label: t(labelKey) })),
     ];
   }
@@ -2224,7 +2224,8 @@ export class UnifiedSettings {
     );
     for (const key of Object.keys(ALL_PANELS)) {
       if (!(key in cloned)) {
-        cloned[key] = { ...getEffectivePanelConfig(key, SITE_VARIANT), enabled: isPanelInVariantDefaults(key) };
+        const config = getEffectivePanelConfig(key, SITE_VARIANT);
+        cloned[key] = { ...config, enabled: isPanelInVariantDefaults(key) && config.enabled };
       }
     }
     return cloned;
@@ -2238,7 +2239,7 @@ export class UnifiedSettings {
   private getSavedPanelEnabled(key: string, savedSettings: Record<string, PanelConfig>): boolean {
     const savedPanel = savedSettings[key];
     if (savedPanel) return savedPanel.enabled;
-    return Boolean(ALL_PANELS[key]) && isPanelInVariantDefaults(key);
+    return Boolean(ALL_PANELS[key]) && isPanelInVariantDefaults(key) && getEffectivePanelConfig(key, SITE_VARIANT).enabled;
   }
 
   private getSavedPanelFontScale(

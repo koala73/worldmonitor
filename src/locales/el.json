@@ -2089,7 +2089,8 @@
       "closePanel": "Κλείσιμο πίνακα",
       "collapsePanel": "Σύμπτυξη πίνακα",
       "expandPanel": "Ανάπτυξη πίνακα",
-      "addPanel": "Προσθήκη πίνακα"
+      "addPanel": "Προσθήκη πίνακα",
+      "addPanelsMore": "Προσθήκη πινάκων ({{count}} ακόμα)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Οι ετικέτες χάρτη εμφανίζονται στα αγγλικά για τα βιετναμέζικα."

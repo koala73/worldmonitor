@@ -2562,8 +2562,18 @@ export class EventHandlerManager implements AppModule {
       resetLayout: () => {
         clearPanelSpans();
         clearPanelColSpans();
-        for (const panel of Object.values(this.ctx.panelSettings)) delete panel.fontScale;
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        const reset = resetMissionPresetState(
+          this.ctx.panelSettings,
+          this.getMissionDefaultLayers(),
+          SITE_VARIANT,
+        );
+        for (const panel of Object.values(reset.panelSettings)) delete panel.fontScale;
+        this.ctx.panelSettings = reset.panelSettings;
+        this.ctx.mapLayers = reset.mapLayers;
+        saveToStorage(STORAGE_KEYS.panels, reset.panelSettings);
+        saveToStorage(STORAGE_KEYS.mapLayers, reset.mapLayers);
+        saveToStorage(STORAGE_KEYS.mapLayerGateOwnership, []);
+        clearMissionPreset();
         removeStorageValue(this.ctx.PANEL_ORDER_KEY);
         removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom');
         removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom-set');

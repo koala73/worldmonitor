@@ -2425,7 +2425,8 @@
       "closePanel": "Panel bezárása",
       "collapsePanel": "Panel összecsukása",
       "expandPanel": "Panel kiterjesztése",
-      "addPanel": "Panel hozzáadása"
+      "addPanel": "Panel hozzáadása",
+      "addPanelsMore": "Panelek hozzáadása (még {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "A térképcímkék jelenleg angolra esnek vissza a vietnámi nyelvben."

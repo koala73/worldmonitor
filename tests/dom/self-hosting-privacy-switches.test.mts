@@ -44,7 +44,6 @@ describe('VITE_ANALYTICS_ENABLED', () => {
 describe('VITE_LIVE_MEDIA_PANELS_ENABLED', () => {
   const LIVE_MEDIA_DEFAULTS: Array<[string, string]> = [
     ['full', 'live-news'],
-    ['full', 'live-webcams'],
     ['tech', 'live-news'],
     ['tech', 'live-webcams'],
     ['finance', 'live-news'],
@@ -59,6 +58,8 @@ describe('VITE_LIVE_MEDIA_PANELS_ENABLED', () => {
     for (const [variant, key] of LIVE_MEDIA_DEFAULTS) {
       expect(panels.getInitialPanelSettingsForVariant(variant)[key]?.enabled, `${variant}/${key}`).toBe(true);
     }
+    // Live Webcams is opt-in on the curated full starter layout (#11543).
+    expect(panels.getInitialPanelSettingsForVariant('full')['live-webcams']?.enabled).toBe(false);
   });
 
   it('ships every live media panel disabled when set to false', async () => {
@@ -67,6 +68,7 @@ describe('VITE_LIVE_MEDIA_PANELS_ENABLED', () => {
     for (const [variant, key] of LIVE_MEDIA_DEFAULTS) {
       expect(panels.getInitialPanelSettingsForVariant(variant)[key]?.enabled, `${variant}/${key}`).toBe(false);
     }
+    expect(panels.getInitialPanelSettingsForVariant('full')['live-webcams']?.enabled).toBe(false);
     expect(panels.getInitialPanelSettingsForVariant('full').map?.enabled).toBe(true);
   });
 });

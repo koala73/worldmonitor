@@ -1950,7 +1950,8 @@
       "closePanel": "Zamknij panel",
       "collapsePanel": "Zwiń panel",
       "expandPanel": "Rozwiń panel",
-      "addPanel": "Dodaj panel"
+      "addPanel": "Dodaj panel",
+      "addPanelsMore": "Dodaj panele (jeszcze {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Etykiety mapy obecnie używają angielskiego jako zastępstwa dla wietnamskiego."

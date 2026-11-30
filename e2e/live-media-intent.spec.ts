@@ -131,9 +131,46 @@ async function setPanelEnabledViaStoredSettings(page: Page, panelId: string, ena
   }, { targetPanelId: panelId, enabled });
 }
 
+const LIVE_VIDEO_FIRST_PANEL_ORDER = [
+  'live-news',
+  'live-webcams',
+  'politics',
+  'insights',
+  'cii',
+  'markets',
+  'us',
+  'europe',
+  'middleeast',
+  'asia',
+  'commodities',
+  'energy-complex',
+  'strategic-risk',
+  'supply-chain',
+  'polymarket',
+  'latest-brief',
+  'stock-analysis',
+];
+
 test.describe('live media intent gating', () => {
   test.beforeEach(async ({ page }) => {
     await stubLiveVideoProvider(page);
+    await page.addInitScript((panelOrder: string[]) => {
+      if (window !== window.top) return;
+      localStorage.setItem('worldmonitor-variant', 'full');
+      localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+      localStorage.setItem('worldmonitor-panel-order-v1.9', 'done');
+      localStorage.setItem('worldmonitor-panel-prune-v1', 'done');
+      localStorage.setItem('worldmonitor-layout-reset-v2.5', 'done');
+      if (!localStorage.getItem('worldmonitor-panels')) {
+        localStorage.setItem('worldmonitor-panels', JSON.stringify({
+          'live-news': { name: 'Live News', enabled: true, priority: 1 },
+          'live-webcams': { name: 'Live Webcams', enabled: true, priority: 1 },
+        }));
+      }
+      if (!localStorage.getItem('panel-order')) {
+        localStorage.setItem('panel-order', JSON.stringify(panelOrder));
+      }
+    }, LIVE_VIDEO_FIRST_PANEL_ORDER);
   });
 
   test('a first visit autoplays Live News while the webcam wall waits for a click', async ({ page }) => {

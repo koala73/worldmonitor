@@ -2095,7 +2095,8 @@
       "closePanel": "Închide panou",
       "collapsePanel": "Restrânge panou",
       "expandPanel": "Extinide panou",
-      "addPanel": "Adaugă panou"
+      "addPanel": "Adaugă panou",
+      "addPanelsMore": "Adaugă panouri (încă {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Etichetele hărții sunt afișate în engleză pentru limba vietnameză."

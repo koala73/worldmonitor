@@ -2083,7 +2083,8 @@
       "closePanel": "Đóng bảng điều khiển",
       "collapsePanel": "Thu gọn bảng điều khiển",
       "expandPanel": "Mở rộng bảng điều khiển",
-      "addPanel": "Thêm bảng điều khiển"
+      "addPanel": "Thêm bảng điều khiển",
+      "addPanelsMore": "Thêm bảng điều khiển (còn {{count}})"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Nhãn bản đồ hiện sẽ dùng tiếng Anh khi chọn tiếng Việt."

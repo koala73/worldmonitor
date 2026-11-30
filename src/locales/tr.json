@@ -2089,7 +2089,8 @@
       "closePanel": "Paneli Kapat",
       "collapsePanel": "Paneli Daralt",
       "expandPanel": "Paneli Genişlet",
-      "addPanel": "Panel Ekle"
+      "addPanel": "Panel Ekle",
+      "addPanelsMore": "Panel ekle ({{count}} daha)"
     },
     "languageSelector": {
       "mapLabelsFallbackVi": "Harita etiketleri Vietnamca için şimdilik İngilizce görüntüleniyor."

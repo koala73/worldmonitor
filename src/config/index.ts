@@ -64,6 +64,7 @@ export {
   isPanelNativeToVariant,
   isPanelEntitled,
   enforceFreePanelLimit,
+  countAvailableHiddenPanels,
   countFreePanelCapUsage,
   isFreePanelCapCounted,
   restoreFreeMapPanelAccess,
