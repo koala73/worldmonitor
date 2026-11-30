@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { FREE_FEATURES, mergeEntitlementFeatures } from "./entitlements";
+import { FREE_FEATURES, rowFeatures } from "./entitlements";
 import {
   type AlertCapabilities,
   type AlertRuleCapabilityState,
@@ -16,7 +16,7 @@ export type { AlertCapabilities, AlertRuleCapabilityState };
  * FREE_TIER_DEFAULTS semantics everywhere else:
  *   - no entitlement row → the free ladder
  *   - validUntil < Date.now() → expired, the free ladder
- *   - current row → catalog-merged features (mergeEntitlementFeatures, so
+ *   - current row → catalog-merged features plus live add-ons (rowFeatures, so
  *     the ladder always reads the catalog's current values — plan structure)
  */
 export async function loadAlertCapabilities(
@@ -29,7 +29,7 @@ export async function loadAlertCapabilities(
     .first();
   const features =
     entitlement && entitlement.validUntil >= Date.now()
-      ? mergeEntitlementFeatures(entitlement.planKey, entitlement.features)
+      ? rowFeatures(entitlement, Date.now())
       : FREE_FEATURES;
   return resolveAlertCapabilities(features);
 }

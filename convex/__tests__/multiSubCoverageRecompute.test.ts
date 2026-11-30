@@ -173,18 +173,25 @@ describe("SM-097: coverage falls back to a subscription that still covers", () =
     expect(pending[0]!.scheduledTime).toBe(at(API_PAID_TO));
   });
 
-  test("a recheck that is no longer needed is cancelled", async () => {
+  test("a recheck that is no longer needed is replaced by one at the add-on's end", async () => {
     const t = await setup();
     await holdBoth(t);
     expect(await pendingRechecks(t)).toHaveLength(1);
 
-    // API Starter renews past Pro's paid-through date: nothing outlives it.
+    // API Starter renews past Pro's paid-through date: nothing outlives the
+    // winner, so its recheck goes. Pro is now an add-on that ends first, and
+    // its end must rewrite the row so subscribed clients drop its features
+    // (#11512).
     await send(t, "subscription.renewed", apiStarter({
       previous_billing_date: API_PAID_TO, next_billing_date: "2026-05-01T00:00:00Z",
     }), "2026-04-01T00:00:01Z", "2026-04-01T00:00:02Z");
 
-    expect(await pendingRechecks(t)).toHaveLength(0);
-    expect(await entitlementRow(t)).toMatchObject({ planKey: "api_starter", validUntil: at("2026-05-01T00:00:00Z") });
+    const row = await entitlementRow(t);
+    expect(row).toMatchObject({ planKey: "api_starter", validUntil: at("2026-05-01T00:00:00Z") });
+    const pending = await pendingRechecks(t);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.scheduledTime).toBe(row!.addonPlans![0]!.validUntil);
+    expect(row!.addonPlans![0]!.planKey).toBe("pro_monthly");
   });
 
   test("a claim that moves the entitlement row re-targets its pending recheck to the claiming user", async () => {

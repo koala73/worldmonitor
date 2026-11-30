@@ -321,6 +321,7 @@
 *Could not find public function for 'payments/subscriptionEmails:sendReactivationEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendSubscriptionEmails'*
 *Could not find public function for 'payments/subscriptionEmails:wasDunningStepSent'*
+*Could not find public function for 'payments/subscriptionHelpers:backfillAddonPlanEntitlements'*
 *Could not find public function for 'payments/subscriptionHelpers:recomputeEntitlementForUser'*
 *Could not find public function for 'payments/subscriptionHelpers:reconcileBusinessProGrants'*
 *Could not find public function for 'payments/subscriptionHelpers:revokeBusinessProGrantsIfNotCovering'*
