@@ -205,6 +205,18 @@ describe('sign-up escape funnel', () => {
     assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
   });
 
+  it('releases the marker to a later report once its retries run out', () => {
+    const { f, state, timers, events } = deferredFunnel();
+    f.clicked();
+    f.signedIn(T0 + 1_000);
+    while (timers.length) timers.shift()!(); // the tracker never loads in time
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true);
+    state.ready = true;
+    f.signedIn(T0 + 1_000); // Clerk reports the account again later
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
+  });
+
   it('a pending retry never removes a marker written by a later click', () => {
     const { f, state, timers, events } = deferredFunnel();
     f.clicked();
@@ -272,6 +284,24 @@ describe('dashboard sign-up escape events', () => {
       { event: 'sign-up-escape-clicked', data: { surface: 'dashboard' } },
       { event: 'sign-up-escape-completed', data: { surface: 'dashboard' } },
     ]);
+  });
+});
+
+describe('dashboard sign-up escape completion before Umami loads', () => {
+  it('keeps the marker while Umami is absent and delivers once it loads', async () => {
+    const win = (globalThis as unknown as { window: { umami?: unknown } }).window;
+    const umami = win.umami;
+    analytics.trackSignUpEscapeClicked();
+    win.umami = undefined;
+    try {
+      analytics.trackSignUpEscapeSignedIn(Date.now() + 1_000);
+      assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true, 'an unload now leaves the marker for the next page');
+    } finally {
+      win.umami = umami;
+    }
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(calls.map((c) => c.event), ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
   });
 });
 

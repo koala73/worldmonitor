@@ -942,6 +942,9 @@ export function consumeSignUpResumed(): boolean {
 const signUpEscapeFunnel = createSignUpEscapeFunnel({
   surface: 'dashboard',
   track: (event, data) => track(event, data),
+  // track() only queues in memory until the Umami script loads; keep the
+  // marker until then so an unload cannot drop the completion.
+  canDeliver: () => typeof window !== 'undefined' && Boolean(window.umami),
 });
 
 export function trackSignUpEscapeShown(signInAttemptId: string | null): void {

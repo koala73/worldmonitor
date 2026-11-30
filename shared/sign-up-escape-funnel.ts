@@ -106,9 +106,11 @@ export function createSignUpEscapeFunnel(opts: {
    */
   const settle = (raw: string, credit: SignUpEscapeSurface | null, retries: number): void => {
     if (credit !== null && !canDeliver()) {
-      pendingRaw = raw;
       if (retries < DELIVERY_MAX_RETRIES) {
+        pendingRaw = raw;
         schedule(() => settle(raw, credit, retries + 1));
+      } else if (pendingRaw === raw) {
+        pendingRaw = null; // out of retries: a later report may still deliver it
       }
       return;
     }
