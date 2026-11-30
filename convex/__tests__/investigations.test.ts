@@ -634,5 +634,76 @@ describe("convex/http investigation relay secret separation", () => {
     expect(liveDelivery?._id).toBeUndefined();
     expect(liveDelivery?._creationTime).toBeUndefined();
     expect(liveDelivery?.isPublic).toBeUndefined();
+
+    // Rejects retraction when RELAY_RETRACT_SECRET equals RELAY_SHARED_SECRET
+    vi.stubEnv("RELAY_RETRACT_SECRET", "ingest-secret-123456");
+    const sameSecretRetract = await t.fetch("/relay/investigations/retract", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ investigationId: "inv_live_res", reason: "must fail" }),
+    });
+    expect(sameSecretRetract.status).toBe(401);
+
+    // Entering shadow_only sets shadowOnly=true even from non-shadow gauntlet_pending status
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ investigationId: "inv_cand_to_shadow", status: "gauntlet_pending", shadowOnly: false, updatedAt: NOW }),
+    );
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({ investigationId: "inv_cand_to_shadow", status: "shadow_only", shadowOnly: false, updatedAt: NOW + 500 }),
+    );
+    const promotedShadow = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_cand_to_shadow",
+    });
+    expect(promotedShadow?.investigation.shadowOnly).toBe(true);
+    expect(promotedShadow?.investigation.isPublic).toBe(false);
+
+    // Transition step rejects stale expectedConditionRevision with 409 and returns tripwire on upsert
+    const upsertWithTripwire = await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_cond_rev",
+        status: "active",
+        tripwireCondition: "Third condition revision",
+        updatedAt: NOW + 3000,
+      }),
+    );
+    expect(upsertWithTripwire.tripwire?.conditionRevision).toBe(3);
+
+    const staleStepResp = await t.fetch("/relay/investigations/transition", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_cond_rev",
+        nextStatus: "tripwire_triggered",
+        updatedAt: NOW + 4000,
+        expectedConditionRevision: 2,
+      }),
+    });
+    expect(staleStepResp.status).toBe(409);
+
+    // Recent-only resolved investigations in worker-state still include their hydrated tripwires
+    const workerAfterResolved = await t.fetch("/relay/investigations/worker-state", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ limit: 100 }),
+    });
+    expect(workerAfterResolved.status).toBe(200);
+    const workerJson = (await workerAfterResolved.json()) as {
+      investigations: Array<{ investigationId: string }>;
+      tripwires: Array<{ investigationId: string }>;
+    };
+    expect(workerJson.investigations.some((i) => i.investigationId === "inv_live_res")).toBe(true);
+    expect(workerJson.tripwires.some((tw) => tw.investigationId === "inv_live_res")).toBe(true);
   });
 });

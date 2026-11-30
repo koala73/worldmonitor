@@ -29,6 +29,7 @@ import {
   assessOutcomeSlaHealth,
   computeDomainBaseRate,
   evaluateTripwireOutcome,
+  verifyTripwireAgainstSensorOutcome,
 } from './lib/investigation-brier.mjs';
 
 export const canonicalKey = 'investigations:index:v1';
@@ -335,8 +336,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       });
       const lifecycle = advanceSensorLifecycle(sensor, pollResult, nowMs);
       const merged = { ...sensor, ...lifecycle };
-      await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(merged), env);
-      return { sensor: merged, pollResult, skipped: false };
+      const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(merged), env);
+      return {
+        sensor: synced || allowOfflineMutation ? merged : sensor,
+        pollResult,
+        skipped: false,
+      };
     },
   );
 
@@ -385,14 +390,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const sensorId = inv.sensorId;
     const sensorStatus = sensorId ? sensorStatusById.get(sensorId) : undefined;
     const sensorOutcome = sensorId ? sensorOutcomeMap.get(sensorId) : undefined;
-    const sensorMissingOrBroken = !sensorId || Boolean(
+    const tripwireCheck = verifyTripwireAgainstSensorOutcome(inv, sensorOutcome);
+    const sensorMissingOrBroken = !sensorId || !tripwireCheck.compatible || Boolean(
       sensorStatus === 'quarantined' ||
       sensorStatus === 'retired' ||
       !sensorOutcome ||
       !sensorOutcome.ok
     );
-    const rawTriggered = Boolean(sensorOutcome?.ok && sensorOutcome.signalTriggered);
+    const rawTriggered = !sensorMissingOrBroken && tripwireCheck.triggered;
     const existingTripwire = tripwiresByInvestigationId.get(inv.investigationId);
+    const evaluatedConditionRevision = existingTripwire?.conditionRevision ?? 1;
     const resolution = evaluateTripwireOutcome(inv, {
       nowMs,
       upstreamUnavailable: sensorMissingOrBroken,
@@ -408,7 +415,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
           investigationId: inv.investigationId,
           triggered: rawTriggered,
           checkedAt: nowMs,
-          conditionRevision: existingTripwire.conditionRevision ?? 1,
+          conditionRevision: evaluatedConditionRevision,
         }, env);
         if (obsRes.ok && obsRes.data?.stale === true) {
           tripwiresByInvestigationId.set(inv.investigationId, {
@@ -418,7 +425,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
               : existingTripwire.lastCheckedAt,
             conditionRevision: Number.isFinite(obsRes.data.conditionRevision)
               ? obsRes.data.conditionRevision
-              : (existingTripwire.conditionRevision ?? 1),
+              : evaluatedConditionRevision,
             signalTriggeredSince: typeof obsRes.data.signalTriggeredSince === 'number'
               ? obsRes.data.signalTriggeredSince
               : undefined,
@@ -443,6 +450,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         nextStatus: stepStatus,
         updatedAt: nowMs,
         ...(isTerminalOutcome ? { recordBrier: true } : {}),
+        ...(existingTripwire ? { expectedConditionRevision: evaluatedConditionRevision } : {}),
       }, env);
       if (!transitioned) break;
       const preservedShadow = stepStatus === 'active'
@@ -611,8 +619,8 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   }
 
   await allSettledWithConcurrency(addedInvestigations, WORKER_CONCURRENCY, async (inv) => {
-    const upserted = await postConvexRelay('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
-    if (!upserted && !allowOfflineMutation) {
+    const upsertRes = await postConvexRelayResult('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
+    if (!upsertRes.ok && !allowOfflineMutation) {
       return;
     }
     const existingIdx = investigations.findIndex((item) => item?.investigationId === inv.investigationId);
@@ -621,7 +629,10 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     } else {
       investigations.push(inv);
     }
-    tripwiresByInvestigationId.set(inv.investigationId, buildStoredTripwireSummary(inv, undefined, nowMs));
+    const committedTripwire = upsertRes.data?.tripwire && typeof upsertRes.data.tripwire === 'object'
+      ? upsertRes.data.tripwire
+      : buildStoredTripwireSummary(inv, tripwiresByInvestigationId.get(inv.investigationId), nowMs);
+    tripwiresByInvestigationId.set(inv.investigationId, committedTripwire);
   });
 
   const publicInvestigations = investigations

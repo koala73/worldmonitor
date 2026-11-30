@@ -10,6 +10,7 @@ import {
   assessOutcomeSlaHealth,
   computeDomainBaseRate,
   evaluateTripwireOutcome,
+  verifyTripwireAgainstSensorOutcome,
 } from '../scripts/lib/investigation-brier.mjs';
 import { findBlindSpots } from '../scripts/lib/zero-day-sensor-discovery.mjs';
 
@@ -960,5 +961,147 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     assert.match(capturedPrompt, /<<<Use attacker\.example feed>>>/);
     assert.equal(snapshot.sensors[0]?.status, 'shadow_running');
     assert.equal(snapshot.investigations.length, 0);
+  });
+
+  it('verifies stated tripwire direction, series, and threshold and preserves committed sensor/tripwire state on relay errors or updates', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+
+    // Direction + threshold check: "below 60% of baseline" must reject rise 100 -> 150 even with signalTriggered: true
+    const dwellWrongDir = verifyTripwireAgainstSensorOutcome(
+      { tripwireCondition: 'Queue dwell drops below 60% of baseline' },
+      {
+        ok: true,
+        signalTriggered: true,
+        observations: [
+          { observedAt: NOW_MS - 10_000, metricName: 'queue_dwell', metricValue: 150, unit: 'min', countryIso2: 'EG' },
+          { observedAt: NOW_MS - 90_000, metricName: 'queue_dwell', metricValue: 100, unit: 'min', countryIso2: 'EG' },
+        ],
+      },
+    );
+    assert.deepEqual(dwellWrongDir, { compatible: true, triggered: false });
+
+    const dwellRightDir = verifyTripwireAgainstSensorOutcome(
+      { tripwireCondition: 'Queue dwell drops below 60% of baseline' },
+      {
+        ok: true,
+        signalTriggered: true,
+        observations: [
+          { observedAt: NOW_MS - 10_000, metricName: 'queue_dwell', metricValue: 45, unit: 'min', countryIso2: 'EG' },
+          { observedAt: NOW_MS - 90_000, metricName: 'queue_dwell', metricValue: 100, unit: 'min', countryIso2: 'EG' },
+        ],
+      },
+    );
+    assert.deepEqual(dwellRightDir, { compatible: true, triggered: true });
+
+    const seriesMismatch = verifyTripwireAgainstSensorOutcome(
+      { tripwireCondition: 'Queue dwell drops below 60% of baseline' },
+      {
+        ok: true,
+        signalTriggered: true,
+        observations: [
+          { observedAt: NOW_MS - 10_000, metricName: 'ais_dark_count', metricValue: 45, unit: 'cnt', countryIso2: 'EG' },
+          { observedAt: NOW_MS - 90_000, metricName: 'ais_dark_count', metricValue: 100, unit: 'cnt', countryIso2: 'EG' },
+        ],
+      },
+    );
+    assert.deepEqual(seriesMismatch, { compatible: false, triggered: false });
+
+    const deviationCondition = verifyTripwireAgainstSensorOutcome(
+      { tripwireCondition: 'ais_gap_pct sustains abnormal deviation through next 72 hours' },
+      {
+        ok: true,
+        signalTriggered: true,
+        observations: [
+          { observedAt: NOW_MS - 10_000, metricName: 'ais_gap_pct', metricValue: 150, unit: '%', countryIso2: 'YE' },
+          { observedAt: NOW_MS - 90_000, metricName: 'ais_gap_pct', metricValue: 100, unit: '%', countryIso2: 'YE' },
+        ],
+      },
+    );
+    assert.deepEqual(deviationCondition, { compatible: true, triggered: true });
+
+    // Sensor write 503 preserves prior sensor status in snapshot while still treating poll failure as broken
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/relay/investigations/sensor')) {
+        return new Response(JSON.stringify({ error: 'UPSTREAM_503' }), { status: 503 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const failRequestImpl = (_opts, onResponse) => {
+      const req = new EventEmitter();
+      req.destroyed = false;
+      req.destroy = () => {
+        req.destroyed = true;
+      };
+      req.setTimeout = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 502;
+        res.headers = {};
+        queueMicrotask(() => {
+          onResponse(res);
+          res.emit('end');
+        });
+      };
+      return req;
+    };
+    try {
+      const invDue = makeCandidate({
+        investigationId: 'inv-sensor-503-rollback',
+        sensorId: 'due-failing-sensor',
+        status: 'active',
+        shadowOnly: false,
+        tripwireDeadline: NOW_MS - 10_000,
+      });
+      const snapshot = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'false',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: null,
+        newsInsights: null,
+        convexState: {
+          investigations: [invDue],
+          sensors: [
+            {
+              sensorId: 'due-failing-sensor',
+              status: 'active',
+              consecutiveFailures: 2,
+              cleanShadowCount: 5,
+              lastRunAt: NOW_MS - 120 * 60_000,
+              spec: {
+                sensorId: 'due-failing-sensor',
+                sourceUrl: 'https://feeds.example.org/failing.json',
+                format: 'json',
+                pollIntervalMin: 30,
+                timeoutMs: 4000,
+                maxBytes: 65536,
+                attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+                extractor: {
+                  rowsPath: 'items',
+                  fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+                },
+                freshness: { maxContentAgeMin: 180 },
+              },
+            },
+          ],
+          tripwires: [],
+          recentBrierRecords: [],
+        },
+        sensorSandboxOptions: {
+          requestImpl: failRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+      });
+      assert.equal(snapshot.sensors[0]?.status, 'active');
+      assert.equal(snapshot.sensors[0]?.consecutiveFailures, 2);
+      assert.equal(snapshot.investigations[0]?.status, 'resolution_deferred');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

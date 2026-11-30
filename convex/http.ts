@@ -2817,6 +2817,12 @@ async function intelRelayUnauthorized(
     : (process.env.RELAY_SHARED_SECRET ?? "");
   const provided = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/, "");
   if (!secret) return true;
+  if (retraction) {
+    const sharedSecret = process.env.RELAY_SHARED_SECRET ?? "";
+    if (sharedSecret && (await timingSafeEqualStrings(secret, sharedSecret))) {
+      return true;
+    }
+  }
   return !(await timingSafeEqualStrings(provided, secret));
 }
 
@@ -3445,6 +3451,9 @@ http.route({
         nextStatus: body.nextStatus as never,
         updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
         ...(body.recordBrier === true ? { recordBrier: true } : {}),
+        ...(typeof body.expectedConditionRevision === "number"
+          ? { expectedConditionRevision: body.expectedConditionRevision }
+          : {}),
       });
       return intelJson(result, 200);
     } catch (err) {
@@ -3592,29 +3601,28 @@ http.route({
         sensorCursor = page.continueCursor;
       }
 
+      const recentSnapshot = await ctx.runQuery(internal.investigations.getTripwiresForInvestigations, {
+        investigationIds: [],
+        brierSinceMs,
+        recentLimit: limit,
+        includeRecent: true,
+      });
+      for (const row of recentSnapshot.recentInvestigations) {
+        byInvestigationId.set(row.investigationId, row);
+      }
+
       const allIds = Array.from(byInvestigationId.keys());
       const tripwires: any[] = [];
-      let recentInvestigations: any[] = [];
-      let recentBrierRecords: any[] = [];
       const HYDRATE_BATCH_SIZE = 500;
-      const batchCount = Math.max(1, Math.ceil(allIds.length / HYDRATE_BATCH_SIZE));
-      for (let batchIdx = 0; batchIdx < batchCount; batchIdx += 1) {
-        const chunk = allIds.slice(batchIdx * HYDRATE_BATCH_SIZE, (batchIdx + 1) * HYDRATE_BATCH_SIZE);
+      for (let offset = 0; offset < allIds.length; offset += HYDRATE_BATCH_SIZE) {
+        const chunk = allIds.slice(offset, offset + HYDRATE_BATCH_SIZE);
         const hydrated = await ctx.runQuery(internal.investigations.getTripwiresForInvestigations, {
           investigationIds: chunk,
           brierSinceMs,
           recentLimit: limit,
-          includeRecent: batchIdx === 0,
+          includeRecent: false,
         });
         tripwires.push(...hydrated.tripwires);
-        if (batchIdx === 0) {
-          recentInvestigations = hydrated.recentInvestigations;
-          recentBrierRecords = hydrated.recentBrierRecords;
-        }
-      }
-
-      for (const row of recentInvestigations) {
-        byInvestigationId.set(row.investigationId, row);
       }
 
       return intelJson(
@@ -3622,7 +3630,7 @@ http.route({
           investigations: Array.from(byInvestigationId.values()),
           sensors,
           tripwires,
-          recentBrierRecords,
+          recentBrierRecords: recentSnapshot.recentBrierRecords,
         },
         200,
       );

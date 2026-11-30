@@ -187,3 +187,122 @@ export function assessOutcomeSlaHealth(
   ));
   return { noScoredWithinSla: !hasRecentScore };
 }
+
+const DEVIATION_CONDITION_RE = /\b(?:abnormal\s+deviation|deviat(?:e|es|ed|ing|ion)|anomaly|anomalous|either\s+direction|abs(?:olute)?\s+(?:change|shift|deviation))\b/i;
+const DOWNWARD_CONDITION_RE = /\b(?:fall(?:s|ing)?|fell|drop(?:s|ping)?|dropped|decreas(?:e|es|ed|ing)|declin(?:e|es|ed|ing)|below|under|less than)\b/i;
+const UPWARD_CONDITION_RE = /\b(?:rise(?:s|ing)?|rose|surge(?:s|d|ing)?|increas(?:e|es|ed|ing)|spike(?:s|d|ing)?|stay above|remain above|above|over|exceed(?:s|ed|ing)?|greater than|at least)\b/i;
+const GENERIC_METRIC_TOKENS = new Set(['pct', 'percent', 'idx', 'index', 'val', 'value']);
+
+function hasCompatibleMetricSeries(conditionLower, metricName) {
+  const raw = String(metricName ?? '').trim().toLowerCase();
+  if (!raw) return false;
+  if (conditionLower.includes(raw)) return true;
+  const tokens = raw.split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !GENERIC_METRIC_TOKENS.has(t));
+  if (tokens.length === 0) return conditionLower.includes(raw);
+  return tokens.some((tok) => conditionLower.includes(tok));
+}
+
+/**
+ * Verify whether a healthy sensor poll outcome can evaluate the investigation's
+ * stated tripwire condition (series, direction, and threshold), returning
+ * `{ compatible: false, triggered: false }` when no compatible verifier exists.
+ */
+export function verifyTripwireAgainstSensorOutcome(investigation, sensorOutcome) {
+  if (!sensorOutcome || !sensorOutcome.ok) {
+    return { compatible: false, triggered: false };
+  }
+  const condition = String(investigation?.tripwireCondition ?? '').trim();
+  if (!condition) {
+    return { compatible: false, triggered: false };
+  }
+  const conditionLower = condition.toLowerCase();
+  const isDown = DOWNWARD_CONDITION_RE.test(conditionLower);
+  const isUp = UPWARD_CONDITION_RE.test(conditionLower);
+  const isDeviationOnly = DEVIATION_CONDITION_RE.test(conditionLower) && !isDown && !isUp;
+
+  const observations = Array.isArray(sensorOutcome.observations) ? sensorOutcome.observations : [];
+  if (observations.length === 0) {
+    if (isDeviationOnly && !sensorOutcome.cached) {
+      return { compatible: true, triggered: sensorOutcome.signalTriggered === true };
+    }
+    return { compatible: false, triggered: false };
+  }
+
+  const latest = observations[0];
+  if (!latest || !hasCompatibleMetricSeries(conditionLower, latest.metricName)) {
+    return { compatible: false, triggered: false };
+  }
+  if (isDeviationOnly) {
+    return { compatible: true, triggered: sensorOutcome.signalTriggered === true };
+  }
+
+  const latestRows = [];
+  const baselineRows = [];
+  for (const row of observations) {
+    if (
+      row.metricName !== latest.metricName
+      || row.unit !== latest.unit
+      || row.countryIso2 !== latest.countryIso2
+    ) {
+      continue;
+    }
+    if (row.observedAt === latest.observedAt) {
+      latestRows.push(row.metricValue);
+    } else if (row.observedAt < latest.observedAt) {
+      baselineRows.push(row.metricValue);
+    }
+  }
+  if (latestRows.length === 0) {
+    return { compatible: false, triggered: false };
+  }
+  const latestValue = latestRows.reduce((s, v) => s + v, 0) / latestRows.length;
+  const baseline = baselineRows.length > 0
+    ? baselineRows.reduce((s, v) => s + v, 0) / baselineRows.length
+    : null;
+
+  const belowBaselinePct = conditionLower.match(/(?:below|under|less than)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+baseline/);
+  if (belowBaselinePct) {
+    if (baseline === null || baseline <= 0) return { compatible: false, triggered: false };
+    return { compatible: true, triggered: latestValue < baseline * (Number(belowBaselinePct[1]) / 100) };
+  }
+  const aboveBaselinePct = conditionLower.match(/(?:above|over|exceed(?:s|ed|ing)?|greater than)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+baseline/);
+  if (aboveBaselinePct) {
+    if (baseline === null || baseline <= 0) return { compatible: false, triggered: false };
+    return { compatible: true, triggered: latestValue > baseline * (Number(aboveBaselinePct[1]) / 100) };
+  }
+
+  const dropPct = conditionLower.match(/(?:fall(?:s|ing)?|fell|drop(?:s|ping)?|dropped|decreas(?:e|es|ed|ing)|declin(?:e|es|ed|ing))\s+(?:by\s+)?(?:at\s+least\s+)?(\d+(?:\.\d+)?)\s*%/);
+  if (dropPct) {
+    if (baseline === null || baseline === 0) return { compatible: false, triggered: false };
+    const dropRatio = ((baseline - latestValue) / Math.abs(baseline)) * 100;
+    return { compatible: true, triggered: dropRatio >= Number(dropPct[1]) };
+  }
+  const risePct = conditionLower.match(/(?:rise(?:s|ing)?|rose|surge(?:s|d|ing)?|increas(?:e|es|ed|ing)|spike(?:s|d|ing)?)\s+(?:by\s+)?(?:at\s+least\s+)?(\d+(?:\.\d+)?)\s*%/);
+  if (risePct) {
+    if (baseline === null || baseline === 0) return { compatible: false, triggered: false };
+    const riseRatio = ((latestValue - baseline) / Math.abs(baseline)) * 100;
+    return { compatible: true, triggered: riseRatio >= Number(risePct[1]) };
+  }
+
+  const belowAbs = conditionLower.match(/(?:below|under|less than)\s+(-?\d+(?:\.\d+)?)(?!\s*%)/);
+  if (belowAbs && !isUp) {
+    return { compatible: true, triggered: latestValue < Number(belowAbs[1]) };
+  }
+  const aboveAbs = conditionLower.match(/(stay above|remain above|above|over|exceed(?:s|ed|ing)?|greater than|at least)\s+(-?\d+(?:\.\d+)?)(?!\s*%)/);
+  if (aboveAbs && !isDown) {
+    const threshold = Number(aboveAbs[2]);
+    const triggered = aboveAbs[1] === 'at least' ? latestValue >= threshold : latestValue > threshold;
+    return { compatible: true, triggered };
+  }
+
+  if (isDown && !isUp) {
+    if (baseline === null) return { compatible: false, triggered: false };
+    return { compatible: true, triggered: latestValue < baseline && sensorOutcome.signalTriggered === true };
+  }
+  if (isUp && !isDown) {
+    if (baseline === null) return { compatible: false, triggered: false };
+    return { compatible: true, triggered: latestValue > baseline && sensorOutcome.signalTriggered === true };
+  }
+
+  return { compatible: false, triggered: false };
+}

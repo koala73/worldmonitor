@@ -42,9 +42,10 @@ const WORKER_OPEN_STATUSES: InvestigationStatus[] = [
 
 function nextShadowOnlyFlag(existingShadowOnly: boolean | undefined, status: InvestigationStatus, explicitFlag: boolean | undefined): boolean {
   if (status === "active") return false;
+  if (status === "shadow_only") return true;
   if (existingShadowOnly !== undefined) return existingShadowOnly;
   if (explicitFlag !== undefined) return explicitFlag;
-  return status === "shadow_only";
+  return false;
 }
 
 function canonicalJson(value: unknown): string {
@@ -138,7 +139,7 @@ export const upsertCandidate = internalMutation({
         const conditionChanged = existingTripwire.condition !== args.tripwireCondition;
         const nextConditionRevision =
           (existingTripwire.conditionRevision ?? 1) + (conditionChanged ? 1 : 0);
-        await ctx.db.patch(existingTripwire._id, {
+        const tripwirePatch = {
           deadlineAt: args.tripwireDeadline,
           condition: args.tripwireCondition,
           conditionRevision: nextConditionRevision,
@@ -148,21 +149,24 @@ export const upsertCandidate = internalMutation({
             ? { signalTriggeredSince: undefined, triggeredConfirmed: undefined }
             : {}),
           updatedAt: args.updatedAt,
-        });
-      } else {
-        await ctx.db.insert("investigationTripwires", {
-          investigationId: args.investigationId,
-          deadlineAt: args.tripwireDeadline,
-          condition: args.tripwireCondition,
-          conditionRevision: 1,
-          status: tripwireStatus,
-          coalesceKey,
-          deferralCount: 0,
-          lastCheckedAt: args.createdAt,
-          updatedAt: args.updatedAt,
-        });
+        };
+        await ctx.db.patch(existingTripwire._id, tripwirePatch);
+        const updatedTripwire = await ctx.db.get(existingTripwire._id);
+        return { id: existing._id, created: false, tripwire: updatedTripwire };
       }
-      return { id: existing._id, created: false };
+      const insertedTripwireId = await ctx.db.insert("investigationTripwires", {
+        investigationId: args.investigationId,
+        deadlineAt: args.tripwireDeadline,
+        condition: args.tripwireCondition,
+        conditionRevision: 1,
+        status: tripwireStatus,
+        coalesceKey,
+        deferralCount: 0,
+        lastCheckedAt: args.createdAt,
+        updatedAt: args.updatedAt,
+      });
+      const insertedTripwire = await ctx.db.get(insertedTripwireId);
+      return { id: existing._id, created: false, tripwire: insertedTripwire };
     }
 
     const id = await ctx.db.insert("investigations", {
@@ -173,7 +177,7 @@ export const upsertCandidate = internalMutation({
       baseRateBaseline,
     });
 
-    await ctx.db.insert("investigationTripwires", {
+    const newTripwireId = await ctx.db.insert("investigationTripwires", {
       investigationId: args.investigationId,
       deadlineAt: args.tripwireDeadline,
       condition: args.tripwireCondition,
@@ -184,8 +188,9 @@ export const upsertCandidate = internalMutation({
       lastCheckedAt: args.createdAt,
       updatedAt: args.updatedAt,
     });
+    const newTripwire = await ctx.db.get(newTripwireId);
 
-    return { id, created: true };
+    return { id, created: true, tripwire: newTripwire };
   },
 });
 
@@ -196,6 +201,7 @@ export const transitionInvestigationStatus = internalMutation({
     updatedAt: v.number(),
     retractionReason: v.optional(v.string()),
     recordBrier: v.optional(v.boolean()),
+    expectedConditionRevision: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     if (args.nextStatus === "retracted") {
@@ -208,6 +214,20 @@ export const transitionInvestigationStatus = internalMutation({
     if (!existing) {
       throw new ConvexError({ code: "INVESTIGATION_NOT_FOUND", investigationId: args.investigationId });
     }
+    const tripwire = await ctx.db
+      .query("investigationTripwires")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .first();
+    if (args.expectedConditionRevision !== undefined && tripwire) {
+      const currentRev = tripwire.conditionRevision ?? 1;
+      if (currentRev !== args.expectedConditionRevision) {
+        throw new ConvexError({
+          code: "STALE_CONDITION_REVISION",
+          expectedRevision: currentRev,
+          receivedRevision: args.expectedConditionRevision,
+        });
+      }
+    }
     if (!canTransitionInvestigationStatus(existing.status as InvestigationStatus, args.nextStatus)) {
       throw new ConvexError({
         code: "INVALID_INVESTIGATION_TRANSITION",
@@ -217,9 +237,11 @@ export const transitionInvestigationStatus = internalMutation({
     }
     const isResolved =
       args.nextStatus === "resolved_true" || args.nextStatus === "resolved_false";
-    const nextShadowOnly = args.nextStatus === "active"
-      ? false
-      : (existing.shadowOnly ?? existing.status === "shadow_only");
+    const nextShadowOnly = nextShadowOnlyFlag(
+      existing.shadowOnly,
+      args.nextStatus,
+      existing.status === "shadow_only" ? true : undefined,
+    );
     const nextIsPublic = isPublicInvestigationRecord({
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
@@ -235,10 +257,6 @@ export const transitionInvestigationStatus = internalMutation({
       ...(isResolved ? { resolvedAt: firstResolvedAt } : {}),
     });
 
-    const tripwire = await ctx.db
-      .query("investigationTripwires")
-      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
-      .first();
     if (tripwire) {
       const nextTripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.nextStatus] ?? tripwire.status;
       if (nextTripwireStatus !== tripwire.status) {
