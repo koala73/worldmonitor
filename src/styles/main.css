@@ -14404,7 +14404,8 @@ button.popup-link {
   transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
 }
 .search-empty-suggestion:hover,
-.search-empty-suggestion:focus-visible {
+.search-empty-suggestion:focus-visible,
+.search-empty-suggestion.selected {
   color: var(--search-accent);
   border-color: var(--search-accent);
   background: color-mix(in srgb, var(--search-accent) 10%, var(--surface));

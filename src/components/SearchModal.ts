@@ -168,6 +168,7 @@ export class SearchModal {
   private results: SearchResult[] = [];
   private commandResults: SearchCommandMatch[] = [];
   private selectedIndex = 0;
+  private emptySuggestionIndex = -1;
   private recentSearches: string[] = [];
   private onSelect?: (result: SearchResult) => void;
   private onCommand?: (command: Command) => void;
@@ -709,11 +710,12 @@ export class SearchModal {
     return `<div class="search-scope-rail" role="toolbar" aria-label="Filter intelligence search">${buttons}</div>`;
   }
 
-  private setActiveScope(scope: SearchScope): void {
+  private setActiveScope(scope: SearchScope, options?: { skipSearch?: boolean }): void {
     if (this.activeScope === scope) return;
     this.activeScope = scope;
     this.showingAllCommands = false;
     this.selectedIndex = 0;
+    this.emptySuggestionIndex = -1;
     this.quickLaunchExamples = [];
     this.debouncedSearch.cancel();
     // Invalidate deferred mobile initial population so it cannot repaint the
@@ -726,6 +728,7 @@ export class SearchModal {
       button.setAttribute('aria-pressed', String(active));
     });
 
+    if (options?.skipSearch) return;
     if (this.input?.value.trim()) this.handleSearch();
     else this.showRecentOrEmpty();
     if (this.isMobile) this.renderChips(this.input?.value.trim());
@@ -770,6 +773,7 @@ export class SearchModal {
       this.currentFlightCallsign = null;
       this.flightSearchFired = false;
       this.selectedIndex = 0;
+      this.emptySuggestionIndex = -1;
       this.showRecentOrEmpty();
       if (this.isMobile) this.renderChips();
       return;
@@ -785,6 +789,7 @@ export class SearchModal {
 
     trackSearchUsed(query.length, this.results.length + this.commandResults.length);
     this.selectedIndex = 0;
+    this.emptySuggestionIndex = -1;
     this.quickLaunchExamples = [];
     this.renderResults();
     if (this.isMobile) this.renderChips(query);
@@ -1200,6 +1205,7 @@ export class SearchModal {
    */
   private renderZeroResultsFallback(): void {
     if (!this.resultsList) return;
+    this.emptySuggestionIndex = -1;
     const rawInput = this.input?.value || '';
     const fuzzyMatches = suggestZeroResultCommands({
       rawInput,
@@ -1263,7 +1269,7 @@ export class SearchModal {
       btn.addEventListener('click', () => {
         const query = btn.dataset.suggestQuery || '';
         if (!query) return;
-        if (this.activeScope !== 'all') this.setActiveScope('all');
+        if (this.activeScope !== 'all') this.setActiveScope('all', { skipSearch: true });
         this.applyProgrammaticQuery(query);
       });
     });
@@ -1395,6 +1401,20 @@ export class SearchModal {
   }
 
   private moveSelection(delta: number): void {
+    if (this.totalResultCount === 0 && this.input?.value.trim()) {
+      const suggestions = this.resultsList?.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion');
+      if (!suggestions?.length) return;
+      const count = suggestions.length;
+      this.emptySuggestionIndex = this.emptySuggestionIndex < 0
+        ? (delta > 0 ? 0 : count - 1)
+        : (this.emptySuggestionIndex + delta + count) % count;
+      suggestions.forEach((btn, i) => {
+        btn.classList.toggle('selected', i === this.emptySuggestionIndex);
+      });
+      suggestions[this.emptySuggestionIndex]?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
     const idleItemCount = this.activeScope === 'all' && this.recentSearches.length > 0
       ? this.recentSearches.length
       : this.quickLaunchExamples.length;
@@ -1434,6 +1454,11 @@ export class SearchModal {
   private selectResult(index: number): void {
     if (this.totalResultCount === 0) {
       const inputEmpty = !(this.input?.value.trim());
+      if (!inputEmpty && this.emptySuggestionIndex >= 0) {
+        const suggestions = this.resultsList?.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion');
+        suggestions?.[this.emptySuggestionIndex]?.click();
+        return;
+      }
       const term = resolveIdleSelectionTerm(
         this.activeScope,
         this.recentSearches,

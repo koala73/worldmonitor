@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as analytics from '@/services/analytics';
 import { SearchModal } from '@/components/SearchModal';
 
 describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
@@ -53,6 +54,13 @@ describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
     const suggestions = [...container.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion')];
     expect(suggestions.length).toBeGreaterThan(0);
     expect(suggestions.some((btn) => /ukraine/i.test(btn.textContent ?? ''))).toBe(true);
+
+    // ArrowDown highlights the first suggestion and Enter activates it
+    const input = container.querySelector<HTMLInputElement>('.search-input')!;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }));
+    expect(suggestions[0]?.classList.contains('selected')).toBe(true);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    expect(onCommand).toHaveBeenCalledTimes(1);
   });
 
   it('renders starter fallback suggestions for completely unknown queries (including 3-4 char gibberish) and offers scope reset when scoped', () => {
@@ -81,13 +89,18 @@ describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
     // After resetting to 'all', 'ukraine' now finds results
     expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
 
-    // Clicking a starter suggestion from a narrow scope switches back to 'all' so results appear
+    // Clicking a starter suggestion from a narrow scope switches back to 'all'
+    // and emits only a single search-used event for the starter query.
     const actionsScopeBtn = container.querySelector<HTMLButtonElement>('[data-search-scope="actions"]')!;
     actionsScopeBtn.click();
     modal.applyQuery('zxqvbnm12345');
+    const searchUsedSpy = vi.spyOn(analytics, 'trackSearchUsed');
     const marketsSuggestion = [...container.querySelectorAll<HTMLButtonElement>('[data-suggest-query]')]
       .find((b) => b.dataset.suggestQuery === 'markets')!;
     marketsSuggestion.click();
     expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
+    expect(searchUsedSpy).toHaveBeenCalledTimes(1);
+    expect(searchUsedSpy).toHaveBeenCalledWith('markets'.length, expect.any(Number));
+    searchUsedSpy.mockRestore();
   });
 });
