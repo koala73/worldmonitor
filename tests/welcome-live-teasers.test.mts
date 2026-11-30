@@ -122,7 +122,8 @@ describe('welcome strip upgrades to live data', () => {
     const before = timers();
     const state = await fetchLiveTeasers();
     assert.equal(state.headlines.live, true, 'the headline path, which waits on the chunk, ran');
-    assert.equal(timers(), before);
+    // At most: an earlier test's timer may still be clearing; this call must add none.
+    assert.ok(timers() <= before, `${timers()} timers running after the strip loaded, ${before} before`);
   });
 
   it('keeps the published snapshot when the chokepoint rows are old', async () => {
