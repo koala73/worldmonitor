@@ -2385,6 +2385,7 @@ export default defineSchema({
     nullHypothesisSummary: v.string(),
     status: investigationStatusValidator,
     shadowOnly: v.optional(v.boolean()),
+    isPublic: v.optional(v.boolean()),
     gateVerdicts: gateVerdictsValidator,
     evidenceItems: v.array(evidenceItemValidator),
     sensorId: v.optional(v.string()),
@@ -2399,7 +2400,9 @@ export default defineSchema({
   })
     .index("by_investigationId", ["investigationId"])
     .index("by_status_updatedAt", ["status", "updatedAt"])
+    .index("by_isPublic_updatedAt", ["isPublic", "updatedAt"])
     .index("by_country_status", ["countryIso2", "status"])
+    .index("by_country_isPublic_updatedAt", ["countryIso2", "isPublic", "updatedAt"])
     .index("by_country_updatedAt", ["countryIso2", "updatedAt"])
     .index("by_domain_status", ["domain", "status"]),
 

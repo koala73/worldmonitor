@@ -73,8 +73,8 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
 
   if (checkResult.upstreamUnavailable === true) {
     const steps = [];
-    if (currentStatus === 'shadow_only' || currentStatus === 'active') {
-      steps.push(nowMs >= deadline ? 'tripwire_expired' : 'tripwire_triggered');
+    if ((currentStatus === 'shadow_only' || currentStatus === 'active') && nowMs >= deadline) {
+      steps.push('tripwire_expired');
     }
     if (currentStatus !== 'resolution_deferred') {
       steps.push('resolution_deferred');
@@ -104,7 +104,8 @@ export function evaluateTripwireOutcome(investigation, checkResult = {}) {
 
     conditionMet = rawTriggered;
     if (requiredSustainMs > 0) {
-      const elapsedSustainMs = rawTriggered && triggeredSince !== null ? nowMs - triggeredSince : 0;
+      const effectiveNowMs = Number.isFinite(deadline) && deadline > 0 ? Math.min(nowMs, deadline) : nowMs;
+      const elapsedSustainMs = rawTriggered && triggeredSince !== null ? Math.max(0, effectiveNowMs - triggeredSince) : 0;
       const sustainedFullInterval = elapsedSustainMs >= requiredSustainMs;
       const sustainedToDeadline = (
         nowMs >= deadline

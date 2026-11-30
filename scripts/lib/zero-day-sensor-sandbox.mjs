@@ -338,7 +338,10 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     const countryIso2 = ISO2_RE.test(rawCountry)
       ? rawCountry
       : (checked.spec.attribution.regionFallback ?? '');
-    const recordUrl = fields.recordUrl ? sanitizeRecordUrl(resolvePath(row, fields.recordUrl)) : null;
+    const rawRecordUrl = fields.recordUrl
+      ? (/^https?:\/\//i.test(fields.recordUrl) ? fields.recordUrl : resolvePath(row, fields.recordUrl))
+      : null;
+    const recordUrl = rawRecordUrl ? sanitizeRecordUrl(rawRecordUrl) : null;
 
     observations.push({
       observedAt,
@@ -360,27 +363,48 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     };
   }
 
-  observations.sort((a, b) => b.observedAt - a.observedAt);
-  const latest = observations[0];
-  const comparableBaseline = observations.slice(1).filter((row) => (
-    row.metricName === latest.metricName
-    && row.unit === latest.unit
-    && row.countryIso2 === latest.countryIso2
+  observations.sort((a, b) => (
+    b.observedAt - a.observedAt
+    || b.metricValue - a.metricValue
+    || a.metricName.localeCompare(b.metricName)
+    || a.unit.localeCompare(b.unit)
+    || a.countryIso2.localeCompare(b.countryIso2)
   ));
+  const latest = observations[0];
+  const latestMatchingRows = [];
+  const comparableBaseline = [];
+  for (const row of observations) {
+    const sameSeries = (
+      row.metricName === latest.metricName
+      && row.unit === latest.unit
+      && row.countryIso2 === latest.countryIso2
+    );
+    if (!sameSeries) continue;
+    if (row.observedAt === latest.observedAt) {
+      latestMatchingRows.push(row);
+    } else if (row.observedAt < latest.observedAt) {
+      comparableBaseline.push(row);
+    }
+  }
 
   let deltaRatio = 0;
   let signalTriggered = false;
   let reason = 'insufficient_baseline';
 
   if (comparableBaseline.length > 0) {
+    let latestSum = 0;
+    for (const row of latestMatchingRows) {
+      latestSum += row.metricValue;
+    }
+    const latestValue = latestSum / latestMatchingRows.length;
     let baselineSum = 0;
     for (const row of comparableBaseline) {
       baselineSum += row.metricValue;
     }
     const baseline = baselineSum / comparableBaseline.length;
     deltaRatio = baseline === 0
-      ? (latest.metricValue === 0 ? 0 : 1)
-      : Math.abs(latest.metricValue - baseline) / Math.abs(baseline);
+      ? (latestValue === 0 ? 0 : 1)
+      : Math.abs(latestValue - baseline) / Math.abs(baseline);
     signalTriggered = deltaRatio >= minDeltaRatio;
     reason = signalTriggered ? 'anomaly_detected' : 'low_delta';
   }

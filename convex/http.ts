@@ -3536,6 +3536,14 @@ http.route({
   }),
 });
 
+const WORKER_OPEN_STATUSES = [
+  "shadow_only",
+  "active",
+  "tripwire_triggered",
+  "tripwire_expired",
+  "resolution_deferred",
+] as const;
+
 http.route({
   path: "/relay/investigations/worker-state",
   method: "POST",
@@ -3545,17 +3553,62 @@ http.route({
     }
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
     const limit = typeof body?.limit === "number" ? body.limit : 100;
-    const sinceMs = typeof body?.sinceMs === "number" ? body.sinceMs : Date.now() - 72 * 3_600_000;
     const brierSinceMs = typeof body?.brierSinceMs === "number"
       ? body.brierSinceMs
       : Date.now() - 180 * 86_400_000;
     try {
-      const state = await ctx.runQuery(internal.investigations.listWorkerState, {
-        sinceMs,
+      const byInvestigationId = new Map<string, any>();
+      for (const status of WORKER_OPEN_STATUSES) {
+        let cursor: string | undefined;
+        let isDone = false;
+        while (!isDone) {
+          const page = await ctx.runQuery(internal.investigations.listOpenStatusPage, {
+            status,
+            cursor,
+            numItems: 100,
+          });
+          for (const row of page.page) {
+            byInvestigationId.set(row.investigationId, row);
+          }
+          isDone = page.isDone;
+          cursor = page.continueCursor;
+        }
+      }
+
+      const sensors: any[] = [];
+      let sensorCursor: string | undefined;
+      let sensorsDone = false;
+      while (!sensorsDone) {
+        const page = await ctx.runQuery(internal.investigations.listSensorsPage, {
+          cursor: sensorCursor,
+          numItems: 100,
+        });
+        sensors.push(...page.page);
+        sensorsDone = page.isDone;
+        sensorCursor = page.continueCursor;
+      }
+
+      const hydrated = await ctx.runQuery(internal.investigations.getTripwiresForInvestigations, {
+        investigationIds: Array.from(byInvestigationId.keys()),
         brierSinceMs,
-        limit,
+        recentLimit: limit,
       });
-      return intelJson(state, 200);
+
+      for (const row of hydrated.recentInvestigations) {
+        if (!byInvestigationId.has(row.investigationId)) {
+          byInvestigationId.set(row.investigationId, row);
+        }
+      }
+
+      return intelJson(
+        {
+          investigations: Array.from(byInvestigationId.values()),
+          sensors,
+          tripwires: hydrated.tripwires,
+          recentBrierRecords: hydrated.recentBrierRecords,
+        },
+        200,
+      );
     } catch (err) {
       return investigationErrorResponse(err);
     }

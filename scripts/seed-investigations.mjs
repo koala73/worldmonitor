@@ -104,6 +104,10 @@ async function fetchConvexWorkerState(nowMs, env = process.env) {
   };
 }
 
+function hasConvexRelayConfig(env = process.env) {
+  return Boolean(resolveConvexSiteUrl(env) && (env.RELAY_SHARED_SECRET ?? ''));
+}
+
 async function postConvexRelay(path, payload, env = process.env) {
   const siteUrl = resolveConvexSiteUrl(env);
   const secret = env.RELAY_SHARED_SECRET ?? '';
@@ -258,6 +262,7 @@ function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRate
 export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const nowMs = Number.isFinite(deps.nowMs) ? deps.nowMs : Date.now();
   const env = deps.env ?? process.env;
+  const allowOfflineMutation = !hasConvexRelayConfig(env) && deps.convexState !== undefined;
   const creds = deps.creds === undefined ? getOptionalUpstashCreds() : deps.creds;
   const shadowMode = isShadowMode(env);
 
@@ -308,7 +313,10 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
           skipped: false,
         };
       }
-      const pollResult = await pollDeclarativeSensor(sensor.spec, { nowMs });
+      const pollResult = await pollDeclarativeSensor(sensor.spec, {
+        nowMs,
+        ...(deps.sensorSandboxOptions ?? {}),
+      });
       const lifecycle = advanceSensorLifecycle(sensor, pollResult, nowMs);
       const merged = { ...sensor, ...lifecycle };
       await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(merged), env);
@@ -381,17 +389,19 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
       const nextSince = rawTriggered ? (existingTripwire.signalTriggeredSince ?? nowMs) : undefined;
       if (nextSince !== existingTripwire.signalTriggeredSince) {
-        await postConvexRelay('/relay/investigations/tripwire-observation', {
+        const recorded = await postConvexRelay('/relay/investigations/tripwire-observation', {
           investigationId: inv.investigationId,
           triggered: rawTriggered,
           checkedAt: nowMs,
         }, env);
-        tripwiresByInvestigationId.set(inv.investigationId, {
-          ...existingTripwire,
-          lastCheckedAt: nowMs,
-          updatedAt: nowMs,
-          signalTriggeredSince: nextSince,
-        });
+        if (recorded || allowOfflineMutation) {
+          tripwiresByInvestigationId.set(inv.investigationId, {
+            ...existingTripwire,
+            lastCheckedAt: nowMs,
+            updatedAt: nowMs,
+            signalTriggeredSince: nextSince,
+          });
+        }
       }
       continue;
     }
@@ -469,7 +479,11 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         blindSpots,
         WORKER_CONCURRENCY,
         async (spot) => {
-          const disc = await proposeAndDryRunSensor(spot, { nowMs, llmCall: deps.sensorLlmCall });
+          const disc = await proposeAndDryRunSensor(spot, {
+            nowMs,
+            llmCall: deps.sensorLlmCall,
+            ...(deps.sensorSandboxOptions ?? {}),
+          });
           if (!disc.ok || !disc.spec) return null;
           const newSensor = {
             spec: disc.spec,
@@ -492,7 +506,15 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     }
 
     const noveltyIndex = buildNoveltyIndex(investigations);
+    const seenCandidateIds = new Set();
     for (const candidate of proposals) {
+      const candidateId = candidate?.investigationId;
+      if (candidateId && seenCandidateIds.has(candidateId)) {
+        continue;
+      }
+      if (candidateId) {
+        seenCandidateIds.add(candidateId);
+      }
       const normalizedCandidate = candidate && candidate.baseRateBaseline === undefined
         ? {
             ...candidate,
@@ -514,9 +536,17 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   }
 
   await allSettledWithConcurrency(addedInvestigations, WORKER_CONCURRENCY, async (inv) => {
-    investigations.push(inv);
+    const upserted = await postConvexRelay('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
+    if (!upserted && !allowOfflineMutation) {
+      return;
+    }
+    const existingIdx = investigations.findIndex((item) => item?.investigationId === inv.investigationId);
+    if (existingIdx >= 0) {
+      investigations[existingIdx] = inv;
+    } else {
+      investigations.push(inv);
+    }
     tripwiresByInvestigationId.set(inv.investigationId, buildStoredTripwireSummary(inv, undefined, nowMs));
-    await postConvexRelay('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
   });
 
   const publicInvestigations = investigations

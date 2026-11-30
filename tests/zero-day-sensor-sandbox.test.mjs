@@ -223,10 +223,11 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
   it('supports CSV and RSS declarative extraction and suppresses low-delta noise', async () => {
     const nowMs = 1_796_010_000_000;
     const recentIso = new Date(nowMs - 30_000).toISOString();
+    const earlierIso = new Date(nowMs - 60_000).toISOString();
     const { requestImpl } = createMockHttpsRequest({
       'https://feeds.example.org/data.csv': {
         statusCode: 200,
-        body: `country,ts,metric,value,unit,url\nDE,${recentIso},congestion,102,idx,https://feeds.example.org/1\nDE,${recentIso},congestion,100,idx,https://feeds.example.org/2\n`,
+        body: `country,ts,metric,value,unit,url\nDE,${recentIso},congestion,102,idx,https://feeds.example.org/1\nDE,${earlierIso},congestion,100,idx,https://feeds.example.org/2\n`,
       },
       'https://feeds.example.org/feed.xml': {
         statusCode: 200,
@@ -309,6 +310,65 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     assert.equal(res.ok, true);
     assert.equal(res.signalTriggered, false);
     assert.equal(res.reason, 'low_delta');
+    assert.equal(res.observations[0]?.observedAt, nowMs - 30_000);
     assert.equal(res.observations[0]?.value ?? res.observations[0]?.metricValue, 20);
+  });
+
+  it('resolves fixed HTTPS recordUrl literals and excludes same-timestamp peers from baseline', async () => {
+    const nowMs = 1_796_010_000_000;
+    const sameTsIso = new Date(nowMs - 30_000).toISOString();
+    const prevTsIso = new Date(nowMs - 90_000).toISOString();
+    const rowA = { country: 'YE', ts: sameTsIso, metric: 'ais_gap_pct', value: 100, unit: '%' };
+    const rowB = { country: 'YE', ts: sameTsIso, metric: 'ais_gap_pct', value: 40, unit: '%' };
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/tie-only.json': {
+        statusCode: 200,
+        body: JSON.stringify({ items: [rowA, rowB] }),
+      },
+      'https://feeds.example.org/tie-order-a.json': {
+        statusCode: 200,
+        body: JSON.stringify({ items: [rowA, rowB, { country: 'YE', ts: prevTsIso, metric: 'ais_gap_pct', value: 50, unit: '%' }] }),
+      },
+      'https://feeds.example.org/tie-order-b.json': {
+        statusCode: 200,
+        body: JSON.stringify({ items: [rowB, rowA, { country: 'YE', ts: prevTsIso, metric: 'ais_gap_pct', value: 50, unit: '%' }] }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+    const fixedUrlSpec = {
+      sourceUrl: 'https://feeds.example.org/tie-only.json',
+      extractor: {
+        rowsPath: 'items',
+        fields: {
+          observedAt: 'ts',
+          metricName: 'metric',
+          metricValue: 'value',
+          unit: 'unit',
+          recordUrl: 'https://feeds.example.org/fixed-evidence',
+        },
+      },
+    };
+    const tieOnly = await pollDeclarativeSensor(
+      makeValidSpec(fixedUrlSpec),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(tieOnly.ok, true);
+    assert.equal(tieOnly.signalTriggered, false);
+    assert.equal(tieOnly.reason, 'insufficient_baseline');
+    assert.equal(tieOnly.observations[0]?.recordUrl, 'https://feeds.example.org/fixed-evidence');
+
+    const orderA = await pollDeclarativeSensor(
+      makeValidSpec({ ...fixedUrlSpec, sourceUrl: 'https://feeds.example.org/tie-order-a.json' }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    const orderB = await pollDeclarativeSensor(
+      makeValidSpec({ ...fixedUrlSpec, sourceUrl: 'https://feeds.example.org/tie-order-b.json' }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    // Average of same-timestamp rows (100, 40) = 70 vs prior baseline 50 -> delta = 0.4 independent of input order
+    assert.ok(Math.abs(orderA.deltaRatio - 0.4) < 1e-9);
+    assert.equal(orderA.deltaRatio, orderB.deltaRatio);
+    assert.equal(orderA.signalTriggered, true);
+    assert.equal(orderB.signalTriggered, true);
   });
 });

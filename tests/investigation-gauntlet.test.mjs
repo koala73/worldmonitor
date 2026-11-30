@@ -107,7 +107,7 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
     assert.equal(res.gateVerdicts.gate1Status, 'unverified');
     assert.match(res.gateVerdicts.rejectionReason, /ungrounded_prose_number/);
 
-    // Swapped numbers across evidence items fail single-item binding when in distinct clauses
+    // Ungrounded prose number (18 not in any evidence item) fails Gate 1
     const swappedRes = await evaluateFourGateGauntlet(
       makeCandidate({
         thesisSummary: 'Tanker dwell time rose 42 percent while AIS gaps fell 18 percent.',
@@ -157,6 +157,22 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
     );
     assert.equal(trueSwapRes.accepted, false);
     assert.match(trueSwapRes.gateVerdicts.rejectionReason, /ungrounded_prose_number/);
+
+    // Same-number subject-ownership swap: 18 belongs to Tanker dwell, not AIS gaps
+    const ownershipSwapRes = await evaluateFourGateGauntlet(
+      makeCandidate({
+        title: 'Strait of Hormuz maritime disruption alert',
+        thesisSummary: 'AIS gaps rose 18 percent.',
+      }),
+      {
+        shadowMode: true,
+        nowMs: NOW_MS,
+        existingInvestigations: [],
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+      },
+    );
+    assert.equal(ownershipSwapRes.accepted, false);
+    assert.match(ownershipSwapRes.gateVerdicts.rejectionReason, /ungrounded_prose_number/);
 
     // Missing or invalid nullHypothesisStrength fails closed even with verdict: passed
     const incompleteCritic = await evaluateFourGateGauntlet(makeCandidate(), {
@@ -286,6 +302,14 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
   });
 
   it('defers resolution on upstream failure instead of recording resolved_false', () => {
+    const preDeadlineDeferred = evaluateTripwireOutcome(
+      makeCandidate({ status: 'shadow_only', forecastProbability: 0.8, baseRateBaseline: 0.2 }),
+      { upstreamUnavailable: true, triggered: false, nowMs: NOW_MS + 1000 },
+    );
+    assert.equal(preDeadlineDeferred.nextStatus, 'resolution_deferred');
+    assert.deepEqual(preDeadlineDeferred.steps, ['resolution_deferred']);
+    assert.equal(preDeadlineDeferred.brierRecord, null);
+
     const deferred = evaluateTripwireOutcome(
       makeCandidate({ status: 'shadow_only', forecastProbability: 0.8, baseRateBaseline: 0.2 }),
       { upstreamUnavailable: true, triggered: false, nowMs: NOW_MS + 100 * 3600_000 },
@@ -293,6 +317,27 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     assert.equal(deferred.nextStatus, 'resolution_deferred');
     assert.deepEqual(deferred.steps, ['tripwire_expired', 'resolution_deferred']);
     assert.equal(deferred.brierRecord, null);
+
+    // Post-deadline polling does not let a late trigger accrue sustain duration past tripwireDeadline
+    const cappedSustain = evaluateTripwireOutcome(
+      makeCandidate({
+        status: 'shadow_only',
+        createdAt: NOW_MS,
+        tripwireDeadline: NOW_MS + 24 * 3600_000,
+        tripwireCondition: 'AIS surges stay elevated for 12 hours',
+        forecastProbability: 0.8,
+        baseRateBaseline: 0.2,
+      }),
+      {
+        upstreamUnavailable: false,
+        triggered: true,
+        signalTriggeredSince: NOW_MS + 20 * 3600_000,
+        nowMs: NOW_MS + 34 * 3600_000,
+      },
+    );
+    assert.equal(cappedSustain.nextStatus, 'resolved_false');
+    assert.deepEqual(cappedSustain.steps, ['tripwire_expired', 'resolved_false']);
+    assert.equal(cappedSustain.brierRecord?.outcome, 0);
 
     const resolvedFalse = evaluateTripwireOutcome(
       makeCandidate({ status: 'shadow_only', forecastProbability: 0.8, baseRateBaseline: 0.2 }),
@@ -409,6 +454,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
     const c1 = makeCandidate({ investigationId: 'inv-batch-1' });
     const c2 = makeCandidate({ investigationId: 'inv-batch-2' });
+    let criticCalls = 0;
     const batchSnapshot = await fetchInvestigationsSnapshot({}, {
       nowMs: NOW_MS,
       env: { SHADOW_ENABLED: 'false' },
@@ -421,26 +467,58 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         tripwires: [],
         recentBrierRecords: [],
       },
-      candidateProposals: [c1, c2],
-      criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+      candidateProposals: [c1, makeCandidate({ investigationId: 'inv-batch-1' }), c2],
+      criticLlm: async () => {
+        criticCalls += 1;
+        return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 });
+      },
     });
+    assert.equal(criticCalls, 2);
     assert.equal(batchSnapshot.investigations.length, 1);
     assert.equal(batchSnapshot.investigations[0]?.investigationId, 'inv-batch-1');
   });
 
   it('worker fails closed on missing Convex config and skips suppressed-signal candidate synthesis', async () => {
+    const { EventEmitter } = await import('node:events');
     const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
     await assert.rejects(
       () => fetchInvestigationsSnapshot({}, { env: {}, creds: null, correlationCards: null, newsInsights: null }),
       /Missing CONVEX_SITE_URL or RELAY_SHARED_SECRET/,
     );
 
+    let sensorPolls = 0;
+    const mockRequestImpl = (_opts, onResponse) => {
+      const req = new EventEmitter();
+      req.destroyed = false;
+      req.destroy = () => {
+        req.destroyed = true;
+      };
+      req.setTimeout = () => {};
+      req.end = () => {
+        sensorPolls += 1;
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        queueMicrotask(() => {
+          onResponse(res);
+          res.emit('data', Buffer.from(JSON.stringify({
+            items: [
+              { country: 'YE', ts: new Date(NOW_MS - 30_000).toISOString(), m: 'ais', v: 102, u: 'idx' },
+              { country: 'YE', ts: new Date(NOW_MS - 90_000).toISOString(), m: 'ais', v: 100, u: 'idx' },
+            ],
+          })));
+          res.emit('end');
+        });
+      };
+      return req;
+    };
+
     const snapshot = await fetchInvestigationsSnapshot({}, {
       nowMs: NOW_MS,
       env: { SHADOW_ENABLED: 'true' },
       creds: null,
       correlationCards: {
-        maritime: [{ id: 'c-suppressed', countries: ['YE'], score: 90, title: 'Red Sea gap monitor' }],
+        cards: [{ id: 'c-suppressed', domain: 'maritime', countries: ['YE'], score: 90, title: 'Red Sea gap monitor' }],
       },
       newsInsights: null,
       convexState: {
@@ -448,6 +526,10 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         sensors: [],
         tripwires: [],
         recentBrierRecords: [],
+      },
+      sensorSandboxOptions: {
+        requestImpl: mockRequestImpl,
+        resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
       },
       sensorLlmCall: async () => JSON.stringify({
         sensorId: 'red-sea-suppressed',
@@ -464,6 +546,65 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         freshness: { maxContentAgeMin: 180 },
       }),
     });
+    assert.equal(sensorPolls, 1);
+    assert.equal(snapshot.sensors[0]?.sensorId, 'red-sea-suppressed');
+    assert.equal(snapshot.sensors[0]?.status, 'shadow_running');
     assert.equal(snapshot.investigations.length, 0);
+  });
+
+  it('does not publish accepted candidates or advance in-memory tripwires when Convex relay rejects', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ error: 'UPSTREAM_503' }), { status: 503 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    try {
+      const candidate = makeCandidate({ investigationId: 'inv-upsert-503' });
+      const existing = makeCandidate({
+        investigationId: 'inv-sustain-503',
+        status: 'active',
+        shadowOnly: false,
+        tripwireCondition: 'Daily AIS dark transits stay above 30 for 12 hours',
+        tripwireDeadline: NOW_MS + 48 * 3600_000,
+      });
+      const snapshot = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'false',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: null,
+        newsInsights: null,
+        convexState: {
+          investigations: [existing],
+          sensors: [
+            { sensorId: 'ukmto-test-sensor', status: 'shadow_running', spec: null, lastRunAt: NOW_MS, lastSignalTriggered: true, consecutiveFailures: 0 },
+          ],
+          tripwires: [
+            {
+              investigationId: 'inv-sustain-503',
+              deadlineAt: existing.tripwireDeadline,
+              condition: existing.tripwireCondition,
+              status: 'armed',
+              coalesceKey: `tripwire:inv-sustain-503:${existing.tripwireDeadline}`,
+              deferralCount: 0,
+              lastCheckedAt: NOW_MS - 60_000,
+              updatedAt: NOW_MS - 60_000,
+            },
+          ],
+          recentBrierRecords: [],
+        },
+        candidateProposals: [candidate],
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+      });
+      assert.equal(snapshot.investigations.some((i) => i.investigationId === 'inv-upsert-503'), false);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

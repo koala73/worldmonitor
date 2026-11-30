@@ -365,4 +365,137 @@ describe("convex/http investigation relay secret separation", () => {
     });
     expect(byId?.spec.pollIntervalMin).toBe(120);
   });
+
+  test("finds public rows behind >100 shadows, preserves resolvedAt, resets sustain on condition change, and returns 404/stale on tripwire observations", async () => {
+    vi.stubEnv("RELAY_SHARED_SECRET", "ingest-secret-123456");
+    const t = convexTest(schema, modules);
+
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_public_oldest",
+        status: "active",
+        updatedAt: NOW - 10_000,
+      }),
+    );
+    await Promise.all(
+      Array.from({ length: 105 }, (_, idx) =>
+        t.mutation(
+          internal.investigations.upsertCandidate,
+          validInvestigationInput({
+            investigationId: `inv_shadow_bulk_${idx}`,
+            status: "shadow_only",
+            updatedAt: NOW + idx,
+          }),
+        ),
+      ),
+    );
+
+    const publicBehindShadows = await t.query(internal.investigations.listByStatus, {
+      publicOnly: true,
+      limit: 1,
+    });
+    expect(publicBehindShadows.map((r) => r.investigationId)).toEqual(["inv_public_oldest"]);
+
+    // Missing tripwire returns 404 from /relay/investigations/tripwire-observation
+    const missingObs = await t.fetch("/relay/investigations/tripwire-observation", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_does_not_exist",
+        triggered: true,
+        checkedAt: NOW + 1000,
+      }),
+    });
+    expect(missingObs.status).toBe(404);
+
+    // Trigger sustain on inv_public_oldest, reject stale older checkedAt, clear on condition change
+    const obsFirst = await t.fetch("/relay/investigations/tripwire-observation", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_public_oldest",
+        triggered: true,
+        checkedAt: NOW + 5000,
+      }),
+    });
+    expect(obsFirst.status).toBe(200);
+    const staleObs = await t.fetch("/relay/investigations/tripwire-observation", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_public_oldest",
+        triggered: false,
+        checkedAt: NOW + 1000,
+      }),
+    });
+    expect(staleObs.status).toBe(200);
+    const stalePayload = (await staleObs.json()) as { stale?: boolean; signalTriggeredSince?: number };
+    expect(stalePayload.stale).toBe(true);
+    expect(stalePayload.signalTriggeredSince).toBe(NOW + 5000);
+
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_public_oldest",
+        status: "active",
+        tripwireCondition: "Brand new condition after patch",
+        updatedAt: NOW + 6000,
+      }),
+    );
+    const afterCondChange = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_public_oldest",
+    });
+    expect(afterCondChange?.tripwire?.signalTriggeredSince).toBeUndefined();
+
+    // Preserves initial resolvedAt when transitioning to resolved_true twice
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_public_oldest",
+      nextStatus: "tripwire_triggered",
+      updatedAt: NOW + 7000,
+    });
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_public_oldest",
+      nextStatus: "resolved_true",
+      updatedAt: NOW + 8000,
+      recordBrier: true,
+    });
+    await t.mutation(internal.investigations.transitionInvestigationStatus, {
+      investigationId: "inv_public_oldest",
+      nextStatus: "resolved_true",
+      updatedAt: NOW + 99_000,
+      recordBrier: true,
+    });
+    const afterRetry = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_public_oldest",
+    });
+    expect(afterRetry?.investigation?.resolvedAt).toBe(NOW + 8000);
+    expect(afterRetry?.tripwire?.resolvedAt).toBe(NOW + 8000);
+
+    // /relay/investigations/worker-state paginates >100 open investigations without hitting Convex multi-paginate limit
+    const workerResp = await t.fetch("/relay/investigations/worker-state", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ limit: 100 }),
+    });
+    expect(workerResp.status).toBe(200);
+    const workerPayload = (await workerResp.json()) as {
+      investigations: Array<{ investigationId: string }>;
+      tripwires: Array<{ investigationId: string }>;
+    };
+    expect(workerPayload.investigations.length).toBeGreaterThanOrEqual(106);
+    expect(workerPayload.tripwires.length).toBeGreaterThanOrEqual(105);
+  });
 });

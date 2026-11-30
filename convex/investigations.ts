@@ -93,6 +93,7 @@ export const upsertCandidate = internalMutation({
     const forecastProbability = clampForecastProbability(args.forecastProbability);
     const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
     const shadowOnly = nextShadowOnlyFlag(existing?.shadowOnly, args.status, args.shadowOnly);
+    const isPublic = isPublicInvestigationRecord({ status: args.status, shadowOnly });
     const tripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? "armed";
     const coalesceKey = `tripwire:${args.investigationId}:${args.tripwireDeadline}`;
 
@@ -119,6 +120,7 @@ export const upsertCandidate = internalMutation({
         nullHypothesisSummary: args.nullHypothesisSummary,
         status: args.status,
         shadowOnly,
+        isPublic,
         gateVerdicts: args.gateVerdicts,
         evidenceItems: args.evidenceItems,
         sensorId: args.sensorId,
@@ -133,11 +135,13 @@ export const upsertCandidate = internalMutation({
         .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
         .first();
       if (existingTripwire) {
+        const conditionChanged = existingTripwire.condition !== args.tripwireCondition;
         await ctx.db.patch(existingTripwire._id, {
           deadlineAt: args.tripwireDeadline,
           condition: args.tripwireCondition,
           status: TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? existingTripwire.status,
           coalesceKey,
+          ...(conditionChanged ? { signalTriggeredSince: undefined } : {}),
           updatedAt: args.updatedAt,
         });
       } else {
@@ -158,6 +162,7 @@ export const upsertCandidate = internalMutation({
     const id = await ctx.db.insert("investigations", {
       ...args,
       shadowOnly,
+      isPublic,
       forecastProbability,
       baseRateBaseline,
     });
@@ -208,13 +213,19 @@ export const transitionInvestigationStatus = internalMutation({
     const nextShadowOnly = args.nextStatus === "active"
       ? false
       : (existing.shadowOnly ?? existing.status === "shadow_only");
+    const nextIsPublic = isPublicInvestigationRecord({
+      status: args.nextStatus,
+      shadowOnly: nextShadowOnly,
+    });
+    const firstResolvedAt = isResolved ? (existing.resolvedAt ?? args.updatedAt) : undefined;
 
     await ctx.db.patch(existing._id, {
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
+      isPublic: nextIsPublic,
       updatedAt: args.updatedAt,
       ...(args.retractionReason !== undefined ? { retractionReason: args.retractionReason } : {}),
-      ...(isResolved ? { resolvedAt: args.updatedAt } : {}),
+      ...(isResolved ? { resolvedAt: firstResolvedAt } : {}),
     });
 
     const tripwire = await ctx.db
@@ -228,7 +239,7 @@ export const transitionInvestigationStatus = internalMutation({
           status: nextTripwireStatus,
           lastCheckedAt: args.updatedAt,
           updatedAt: args.updatedAt,
-          ...(isResolved ? { resolvedAt: args.updatedAt } : {}),
+          ...(isResolved ? { resolvedAt: tripwire.resolvedAt ?? firstResolvedAt } : {}),
           ...(nextTripwireStatus === "resolution_deferred"
             ? { deferralCount: tripwire.deferralCount + 1 }
             : {}),
@@ -253,7 +264,7 @@ export const transitionInvestigationStatus = internalMutation({
           outcome,
           brierScore: (p - outcome) ** 2,
           baselineBrierScore: (pBase - outcome) ** 2,
-          resolvedAt: args.updatedAt,
+          resolvedAt: firstResolvedAt ?? args.updatedAt,
           isShadow: nextShadowOnly,
         });
       }
@@ -274,7 +285,16 @@ export const recordTripwireObservation = internalMutation({
       .query("investigationTripwires")
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
       .first();
-    if (!tripwire) return { ok: false, missing: true };
+    if (!tripwire) {
+      throw new ConvexError({ code: "INVESTIGATION_NOT_FOUND", investigationId: args.investigationId });
+    }
+    if (args.checkedAt < tripwire.lastCheckedAt) {
+      return {
+        ok: true,
+        stale: true,
+        signalTriggeredSince: tripwire.signalTriggeredSince ?? null,
+      };
+    }
     const signalTriggeredSince = args.triggered
       ? (tripwire.signalTriggeredSince ?? args.checkedAt)
       : undefined;
@@ -310,6 +330,7 @@ export const retractInvestigation = internalMutation({
     }
     await ctx.db.patch(existing._id, {
       status: "retracted",
+      isPublic: isPublicInvestigationRecord({ status: "retracted", shadowOnly: existing.shadowOnly }),
       retractionReason: args.reason,
       updatedAt: args.updatedAt,
     });
@@ -501,48 +522,49 @@ export const listByStatus = internalQuery({
   },
   handler: async (ctx, args) => {
     const cap = Math.min(Math.max(args.limit ?? 50, 1), 100);
-    const buildQuery = () => {
-      if (args.countryIso2 && args.status) {
-        return ctx.db
-          .query("investigations")
-          .withIndex("by_country_status", (q) =>
-            q.eq("countryIso2", args.countryIso2).eq("status", args.status!),
-          )
-          .order("desc");
-      }
+    if (args.publicOnly && !args.status) {
       if (args.countryIso2) {
         return ctx.db
           .query("investigations")
-          .withIndex("by_country_updatedAt", (q) => q.eq("countryIso2", args.countryIso2))
-          .order("desc");
+          .withIndex("by_country_isPublic_updatedAt", (q) =>
+            q.eq("countryIso2", args.countryIso2).eq("isPublic", true),
+          )
+          .order("desc")
+          .take(cap);
       }
-      if (args.status) {
-        return ctx.db
-          .query("investigations")
-          .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status!))
-          .order("desc");
-      }
-      return ctx.db.query("investigations").order("desc");
-    };
-
-    if (!args.publicOnly) {
-      return buildQuery().take(cap);
+      return ctx.db
+        .query("investigations")
+        .withIndex("by_isPublic_updatedAt", (q) => q.eq("isPublic", true))
+        .order("desc")
+        .take(cap);
     }
 
-    const matched = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 20 && matched.length < cap; page += 1) {
-      const batch = await buildQuery().paginate({ numItems: 100, cursor });
-      for (const row of batch.page) {
-        if (isPublicInvestigationRecord(row)) {
-          matched.push(row);
-          if (matched.length >= cap) break;
-        }
-      }
-      if (batch.isDone) break;
-      cursor = batch.continueCursor;
+    let rows;
+    if (args.countryIso2 && args.status) {
+      rows = await ctx.db
+        .query("investigations")
+        .withIndex("by_country_status", (q) =>
+          q.eq("countryIso2", args.countryIso2).eq("status", args.status!),
+        )
+        .order("desc")
+        .take(args.publicOnly ? Math.min(cap * 4, 400) : cap);
+    } else if (args.countryIso2) {
+      rows = await ctx.db
+        .query("investigations")
+        .withIndex("by_country_updatedAt", (q) => q.eq("countryIso2", args.countryIso2))
+        .order("desc")
+        .take(cap);
+    } else if (args.status) {
+      rows = await ctx.db
+        .query("investigations")
+        .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status!))
+        .order("desc")
+        .take(args.publicOnly ? Math.min(cap * 4, 400) : cap);
+    } else {
+      rows = await ctx.db.query("investigations").order("desc").take(cap);
     }
-    return matched;
+
+    return args.publicOnly ? rows.filter((row) => isPublicInvestigationRecord(row)).slice(0, cap) : rows;
   },
 });
 
@@ -613,6 +635,34 @@ export const listSensorsByStatus = internalQuery({
   },
 });
 
+export const listOpenStatusPage = internalQuery({
+  args: {
+    status: investigationStatusValidator,
+    cursor: v.optional(v.string()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    return ctx.db
+      .query("investigations")
+      .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status))
+      .order("desc")
+      .paginate({ numItems: Math.min(Math.max(args.numItems ?? 100, 1), 200), cursor: args.cursor ?? null });
+  },
+});
+
+export const listSensorsPage = internalQuery({
+  args: {
+    cursor: v.optional(v.string()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    return ctx.db
+      .query("investigationSensors")
+      .order("desc")
+      .paginate({ numItems: Math.min(Math.max(args.numItems ?? 100, 1), 200), cursor: args.cursor ?? null });
+  },
+});
+
 export const listWorkerState = internalQuery({
   args: {
     sinceMs: v.number(),
@@ -623,31 +673,25 @@ export const listWorkerState = internalQuery({
     const brierCutoff = args.brierSinceMs ?? args.sinceMs;
     const recentLimit = Math.min(Math.max(args.limit ?? 100, 1), 500);
 
-    const byInvestigationId = new Map<string, typeof recentRows[number]>();
+    const recentRows = await ctx.db.query("investigations").order("desc").take(recentLimit);
+    const byInvestigationId = new Map<string, (typeof recentRows)[number]>();
     for (const openStatus of WORKER_OPEN_STATUSES) {
-      let cursor: string | null = null;
-      for (let page = 0; page < 20; page += 1) {
-        const batch = await ctx.db
-          .query("investigations")
-          .withIndex("by_status_updatedAt", (q) => q.eq("status", openStatus))
-          .order("desc")
-          .paginate({ numItems: 100, cursor });
-        for (const row of batch.page) {
-          byInvestigationId.set(row.investigationId, row);
-        }
-        if (batch.isDone) break;
-        cursor = batch.continueCursor;
+      const openRows = await ctx.db
+        .query("investigations")
+        .withIndex("by_status_updatedAt", (q) => q.eq("status", openStatus))
+        .order("desc")
+        .take(500);
+      for (const row of openRows) {
+        byInvestigationId.set(row.investigationId, row);
       }
     }
 
-    const recentRows = await ctx.db.query("investigations").order("desc").take(recentLimit);
     for (const row of recentRows) {
       if (!byInvestigationId.has(row.investigationId)) {
         byInvestigationId.set(row.investigationId, row);
       }
     }
 
-    // Include resolved rows from the recent resolution window that may have lost a prior Brier write.
     for (const resolvedStatus of ["resolved_true", "resolved_false"] as const) {
       const resolvedRows = await ctx.db
         .query("investigations")
@@ -661,18 +705,7 @@ export const listWorkerState = internalQuery({
       }
     }
 
-    const sensors = [];
-    let sensorCursor: string | null = null;
-    for (let page = 0; page < 20; page += 1) {
-      const batch = await ctx.db
-        .query("investigationSensors")
-        .order("desc")
-        .paginate({ numItems: 100, cursor: sensorCursor });
-      sensors.push(...batch.page);
-      if (batch.isDone) break;
-      sensorCursor = batch.continueCursor;
-    }
-
+    const sensors = await ctx.db.query("investigationSensors").order("desc").take(500);
     const investigations = Array.from(byInvestigationId.values());
     const tripwires = (
       await Promise.all(
@@ -695,6 +728,48 @@ export const listWorkerState = internalQuery({
       investigations,
       sensors,
       tripwires,
+      recentBrierRecords,
+    };
+  },
+});
+
+export const getTripwiresForInvestigations = internalQuery({
+  args: {
+    investigationIds: v.array(v.string()),
+    brierSinceMs: v.number(),
+    recentLimit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const cap = Math.min(Math.max(args.recentLimit ?? 100, 1), 500);
+    const [tripwires, recentInvestigations, recentResolvedTrue, recentResolvedFalse, recentBrierRecords] = await Promise.all([
+      Promise.all(
+        args.investigationIds.map((investigationId) =>
+          ctx.db
+            .query("investigationTripwires")
+            .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+            .first(),
+        ),
+      ),
+      ctx.db.query("investigations").order("desc").take(cap),
+      ctx.db
+        .query("investigations")
+        .withIndex("by_status_updatedAt", (q) => q.eq("status", "resolved_true"))
+        .order("desc")
+        .take(100),
+      ctx.db
+        .query("investigations")
+        .withIndex("by_status_updatedAt", (q) => q.eq("status", "resolved_false"))
+        .order("desc")
+        .take(100),
+      ctx.db
+        .query("brierCalibrations")
+        .withIndex("by_resolvedAt", (q) => q.gte("resolvedAt", args.brierSinceMs))
+        .order("desc")
+        .take(1000),
+    ]);
+    return {
+      tripwires: tripwires.filter(Boolean),
+      recentInvestigations: [...recentInvestigations, ...recentResolvedTrue, ...recentResolvedFalse],
       recentBrierRecords,
     };
   },
