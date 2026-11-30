@@ -9,6 +9,11 @@ import {
   advanceSensorLifecycle,
 } from './lib/zero-day-sensor-discovery.mjs';
 import { pollDeclarativeSensor } from './lib/zero-day-sensor-sandbox.mjs';
+import { evaluateFourGateGauntlet } from './lib/investigation-gauntlet.mjs';
+import {
+  assessOutcomeSlaHealth,
+  evaluateTripwireOutcome,
+} from './lib/investigation-brier.mjs';
 
 export const canonicalKey = 'investigations:index:v1';
 export const CACHE_TTL = 14_400; // 4h (> 90m health maxStaleMin and > 3x 30m cron interval)
@@ -147,6 +152,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const sensors = [...(convexState.sensors ?? [])];
 
   const updatedSensors = [];
+  const sensorPollResults = new Map();
   for (const sensor of sensors) {
     if (!sensor || sensor.status === 'quarantined' || sensor.status === 'retired') {
       updatedSensors.push(sensor);
@@ -157,6 +163,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       continue;
     }
     const pollResult = await pollDeclarativeSensor(sensor.spec, { nowMs });
+    sensorPollResults.set(sensor.sensorId, pollResult);
     const lifecycle = advanceSensorLifecycle(sensor, pollResult, nowMs);
     const merged = { ...sensor, ...lifecycle };
     updatedSensors.push(merged);
@@ -164,28 +171,68 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   }
 
   const blindSpots = findBlindSpots(correlationCards, newsInsights, investigations, 3);
+  const brierRecords = [];
 
-  const evaluatedCandidates = typeof deps.evaluateCandidates === 'function'
-    ? await deps.evaluateCandidates({
+  for (let i = 0; i < investigations.length; i += 1) {
+    const inv = investigations[i];
+    if (!inv || !['shadow_only', 'active', 'tripwire_triggered', 'resolution_deferred'].includes(inv.status)) {
+      continue;
+    }
+    const sensorOutcome = inv.sensorId ? sensorPollResults.get(inv.sensorId) : undefined;
+    const resolution = evaluateTripwireOutcome(inv, {
+      nowMs,
+      upstreamUnavailable: sensorOutcome ? !sensorOutcome.ok : false,
+      triggered: Boolean(sensorOutcome?.ok && sensorOutcome.signalTriggered),
+    });
+    if (resolution.nextStatus !== inv.status) {
+      investigations[i] = { ...inv, status: resolution.nextStatus, updatedAt: nowMs };
+      await postConvexRelay('/relay/investigations/upsert', investigations[i], deps.env ?? process.env);
+    }
+    if (resolution.brierRecord) {
+      brierRecords.push(resolution.brierRecord);
+      await postConvexRelay('/relay/investigations/brier', resolution.brierRecord, deps.env ?? process.env);
+    }
+  }
+
+  let addedInvestigations = [];
+  let noScoredOverride;
+  if (typeof deps.evaluateCandidates === 'function') {
+    const custom = await deps.evaluateCandidates({
       blindSpots,
       investigations,
       sensors: updatedSensors,
       shadowMode,
       nowMs,
-    })
-    : { addedInvestigations: [], noScoredWithinSla: false };
+    });
+    addedInvestigations = custom.addedInvestigations ?? [];
+    noScoredOverride = custom.noScoredWithinSla;
+  } else if (Array.isArray(deps.candidateProposals)) {
+    for (const candidate of deps.candidateProposals) {
+      const verdict = await evaluateFourGateGauntlet(candidate, {
+        shadowMode,
+        nowMs,
+        existingInvestigations: investigations,
+        criticLlm: deps.criticLlm,
+      });
+      if (verdict.accepted && verdict.investigation) {
+        addedInvestigations.push(verdict.investigation);
+      }
+    }
+  }
 
-  for (const inv of evaluatedCandidates.addedInvestigations ?? []) {
+  for (const inv of addedInvestigations) {
     investigations.push(inv);
     await postConvexRelay('/relay/investigations/upsert', inv, deps.env ?? process.env);
   }
+
+  const slaHealth = assessOutcomeSlaHealth(investigations, brierRecords, nowMs);
 
   return {
     investigations,
     sensors: updatedSensors.map(sanitizeSensorPublicSummary),
     blindSpotCount: blindSpots.length,
     shadowMode,
-    noScoredWithinSla: evaluatedCandidates.noScoredWithinSla === true,
+    noScoredWithinSla: typeof noScoredOverride === 'boolean' ? noScoredOverride : slaHealth.noScoredWithinSla,
     fetchedAt: nowMs,
     dataAvailable: true,
   };
