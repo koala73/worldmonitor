@@ -1,5 +1,4 @@
 import { publisherFamilyFor } from '../../shared/publisher-families.js';
-import { stripAttributionSuffix } from '../../shared/story-identity.js';
 import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
 import type { ClusteredEvent, NewsItem } from '@/types';
 import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
@@ -100,7 +99,7 @@ function feedLanguage(outlet: string): string | undefined {
 
 function withoutCredit(item: NewsItem): string {
   const credit = ` - ${outletNameOf(item)}`;
-  return stripAttributionSuffix(item.title.endsWith(credit) ? item.title.slice(0, -credit.length) : item.title);
+  return item.title.endsWith(credit) ? item.title.slice(0, -credit.length) : item.title;
 }
 
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
