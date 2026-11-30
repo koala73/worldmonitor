@@ -296,6 +296,8 @@ const WEB_CLERK_PRO_ONLY_PANELS = new Set([
 const LATE_REGISTERED_PANEL_KEYS = new Set(['live-news']);
 const CW_PRO_GATE_TAB_RECOVERY_KEY = 'worldmonitor-cw-pro-gate-tab-recovery-v1';
 const STORAGE_ATLAS_PANEL_KEY = 'storage-facility-map';
+import { setActiveInvestigationSnapshot } from '@/services/investigation-state';
+const INVESTIGATION_WAR_ROOM_PANEL_KEY = 'investigation-war-room';
 
 
 export const VARIANT_SWITCHER_DASHBOARD_URLS = {
@@ -439,6 +441,7 @@ export interface PanelLayoutManagerCallbacks {
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
   isFreeTierFallbackActive?: () => boolean;
   syncUrlState?: () => void;
+  syncUrlStateNow?: () => void;
 }
 
 interface DeferredPanelMount {
@@ -448,6 +451,7 @@ interface DeferredPanelMount {
   mounted: boolean;
   loading: Promise<void> | null;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  onlineListener?: (() => void) | null;
   retryAttempts: number;
   failed: boolean;
 }
@@ -572,6 +576,13 @@ export class PanelLayoutManager implements AppModule {
   private destroyGitHubStarPrompt: (() => void) | null = null;
   private readonly checkoutReturnFocusController = new AbortController();
   private pendingStorageFacilityId: string | null = null;
+  private pendingInvestigationDelivery: { investigationId: string; transient: boolean } | null = null;
+  private investigationOverlaySnapshot: {
+    camera: { view: import('@/components/Map').MapView; zoom: number; center: { lat: number; lon: number } | null } | null;
+    layers: import('@/types').MapLayers;
+    scope: TabScope | null;
+    panelWasEnabled: boolean;
+  } | null = null;
 
   constructor(ctx: AppContext, callbacks: PanelLayoutManagerCallbacks) {
     this.ctx = ctx;
@@ -1071,11 +1082,222 @@ export class PanelLayoutManager implements AppModule {
     panel.getElement().scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  /**
+   * Open the Investigation War Room for a specific investigation.
+   * When `transient` is true (e.g. from `?investigation=<id>` deep link),
+   * snapshots the user's pre-investigation camera, layers, TabScope, and panel
+   * enabled state in memory without mutating `panelSettings`, `STORAGE_KEYS.panels`,
+   * `STORAGE_KEYS.mapLayers`, or `PanelTab.scope`.
+   */
+  public openInvestigationWarRoom(
+    investigationId: string,
+    options: { transient?: boolean } = {},
+  ): void {
+    if (this.ctx.isDestroyed) return;
+    const key = INVESTIGATION_WAR_ROOM_PANEL_KEY;
+    const transient = options.transient === true;
+
+    if (transient) {
+      if (!this.investigationOverlaySnapshot) {
+        const mapState = this.ctx.map?.getState?.();
+        const mapCenter = this.ctx.map?.getCenter?.() ?? null;
+        this.investigationOverlaySnapshot = {
+          camera: mapState
+            ? { view: mapState.view, zoom: mapState.zoom, center: mapCenter }
+            : null,
+          layers: { ...this.ctx.mapLayers },
+          scope: getActiveScope(),
+          panelWasEnabled: Boolean(this.ctx.panelSettings[key]?.enabled),
+        };
+      }
+      this.ctx.activeInvestigationOverlayId = investigationId;
+    }
+
+    this.pendingInvestigationDelivery = { investigationId, transient };
+    this.ensureTransientWarRoomPlaceholder(key);
+    this.applyPanelSettings();
+    this.mountDeferredPanel(key);
+
+    const panel = this.ctx.panels[key];
+    if (panel?.getElement().isConnected) {
+      this.deliverPendingInvestigation(panel);
+    } else if (transient) {
+      document.querySelector(`[data-panel="${key}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    this.callbacks.syncUrlState?.();
+  }
+
+  private ensureTransientWarRoomPlaceholder(key: string): void {
+    const deferred = this.deferredPanelMounts.get(key);
+    if (!deferred || deferred.mounted) return;
+    if (deferred.failed) {
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+    }
+    if (!deferred.placeholder) {
+      const grid = this.getPanelMountGrid(key);
+      if (grid) {
+        const placeholder = createDeferredPanelShell(
+          key,
+          this.ctx.panelSettings[key]?.name ?? key,
+          this.getDeferredPanelShellFootprint(key),
+        );
+        applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
+        this.insertByOrder(grid, placeholder, key);
+        deferred.placeholder = placeholder;
+      }
+    }
+  }
+
+  private renderDeferredWarRoomFailureRecovery(key: string, deferred: DeferredPanelMount): void {
+    if (key !== INVESTIGATION_WAR_ROOM_PANEL_KEY || !this.ctx.activeInvestigationOverlayId) return;
+    const placeholder = deferred.placeholder;
+    if (!placeholder) return;
+    placeholder.removeAttribute('aria-hidden');
+    placeholder.classList.remove('panel-collapsed');
+    const content = placeholder.querySelector('.panel-content') ?? placeholder;
+    content.replaceChildren();
+    const wrap = document.createElement('div');
+    wrap.className = 'wm-war-room-load-error';
+    wrap.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;';
+    const msg = document.createElement('p');
+    msg.textContent = 'Unable to load the Investigation War Room module. Check your connection and retry, or exit back to your workspace.';
+    msg.style.cssText = 'margin:0;font-size:12px;opacity:0.85;';
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'panel-action-btn';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', () => {
+      if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
+      this.clearDeferredOnlineListener(deferred);
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+      this.mountDeferredPanel(key);
+    });
+    const exitBtn = document.createElement('button');
+    exitBtn.type = 'button';
+    exitBtn.className = 'panel-action-btn';
+    exitBtn.textContent = 'Exit War Room';
+    exitBtn.addEventListener('click', () => {
+      this.exitInvestigationOverlay();
+    });
+    actions.append(retryBtn, exitBtn);
+    wrap.append(msg, actions);
+    content.append(wrap);
+  }
+
+  public getActiveTabId(): string | null {
+    return this.tabsState?.activeTabId ?? null;
+  }
+
+  /**
+   * Exit transient `?investigation=<id>` War Room mode and restore the
+   * pre-investigation snapshot in memory with zero persistence writes.
+   */
+  public exitInvestigationOverlay(): void {
+    if (this.ctx.isDestroyed) return;
+    const key = INVESTIGATION_WAR_ROOM_PANEL_KEY;
+    const snap = this.investigationOverlaySnapshot;
+    this.investigationOverlaySnapshot = null;
+    this.pendingInvestigationDelivery = null;
+    this.ctx.activeInvestigationOverlayId = null;
+
+    if (snap) {
+      this.ctx.mapLayers = { ...snap.layers };
+      this.ctx.map?.setLayers(snap.layers);
+      restoreActiveScope(snap.scope);
+      if (snap.camera && this.ctx.map) {
+        this.ctx.map.setView(snap.camera.view, snap.camera.zoom);
+        if (snap.camera.center) {
+          this.ctx.map.setCenter(snap.camera.center.lat, snap.camera.center.lon, snap.camera.zoom);
+        }
+      }
+    }
+
+    const panel = this.ctx.panels[key] as (Panel & {
+      setTransientOverlayActive?: (active: boolean) => void;
+      cancelPendingOverlayFetch?: () => void;
+    }) | undefined;
+    if (!this.ctx.panelSettings[key]?.enabled) {
+      panel?.cancelPendingOverlayFetch?.();
+      setActiveInvestigationSnapshot(null);
+    } else {
+      panel?.setTransientOverlayActive?.(false);
+      panel?.setCollapsed(Boolean(loadPanelCollapsed()[key]), { persist: false });
+    }
+    this.applyPanelSettings();
+    if (this.callbacks.syncUrlStateNow) {
+      this.callbacks.syncUrlStateNow();
+    } else {
+      this.callbacks.syncUrlState?.();
+    }
+  }
+
+  /**
+   * Promote an active transient `?investigation=<id>` overlay into a persisted
+   * workspace panel after the user pins it. Restores the pre-overlay TabScope
+   * and clears the transient snapshot so future transient overlays capture a
+   * fresh baseline.
+   */
+  public promoteInvestigationOverlayToPinned(pinnedInvestigationId?: string): void {
+    if (this.ctx.isDestroyed) return;
+    const key = INVESTIGATION_WAR_ROOM_PANEL_KEY;
+    const activeOverlayId = this.ctx.activeInvestigationOverlayId;
+    const shouldPromoteOverlay = Boolean(activeOverlayId)
+      && (!pinnedInvestigationId || activeOverlayId === pinnedInvestigationId);
+    if (shouldPromoteOverlay) {
+      const snap = this.investigationOverlaySnapshot;
+      this.investigationOverlaySnapshot = null;
+      this.pendingInvestigationDelivery = null;
+      this.ctx.activeInvestigationOverlayId = null;
+      if (snap) {
+        restoreActiveScope(snap.scope);
+      }
+      const panel = this.ctx.panels[key] as (Panel & { setTransientOverlayActive?: (active: boolean) => void }) | undefined;
+      panel?.setTransientOverlayActive?.(false);
+    }
+    this.applyPanelSettings();
+    if (shouldPromoteOverlay) {
+      if (this.callbacks.syncUrlStateNow) {
+        this.callbacks.syncUrlStateNow();
+      } else {
+        this.callbacks.syncUrlState?.();
+      }
+    }
+  }
+
+  private deliverPendingInvestigation(panel: Panel): void {
+    const pending = this.pendingInvestigationDelivery;
+    if (!pending || this.ctx.isDestroyed) return;
+    this.pendingInvestigationDelivery = null;
+
+    panel.toggle(true);
+    panel.setCollapsed(false, { persist: !pending.transient });
+    window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId: INVESTIGATION_WAR_ROOM_PANEL_KEY } }));
+    const warRoom = panel as Panel & {
+      openInvestigation?: (id: string, opts?: { transient?: boolean }) => Promise<void>;
+    };
+    if (typeof warRoom.openInvestigation === 'function') {
+      void warRoom.openInvestigation(pending.investigationId, { transient: pending.transient });
+    } else {
+      window.dispatchEvent(new CustomEvent('wm:investigation-panel-deliver', {
+        detail: { investigationId: pending.investigationId, transient: pending.transient },
+      }));
+    }
+    if (panel.isVisibleToUser()) {
+      panel.getElement().scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   /** Retire panel resources and watches, then settle pending entitlement verification. */
   destroy(): void {
     this.variantPlacementCleanup?.();
     this.variantPlacementCleanup = null;
     this.pendingStorageFacilityId = null;
+    this.pendingInvestigationDelivery = null;
+    this.investigationOverlaySnapshot = null;
     this.checkoutReturnFocusController.abort();
     clearAllPendingCalls();
     this.applyTimeRangeFilterDebounced.cancel();
@@ -1119,6 +1341,7 @@ export class PanelLayoutManager implements AppModule {
       if (deferred.retryTimer !== null) {
         clearTimeout(deferred.retryTimer);
       }
+      this.clearDeferredOnlineListener(deferred);
     }
     this.deferredPanelMounts.clear();
     this.lazyPanelRegistrations.clear();
@@ -1693,6 +1916,10 @@ export class PanelLayoutManager implements AppModule {
     await this.createPanels();
 
     this.initPanelTabs();
+    const deepLinkInvestigation = this.ctx.initialUrlState?.investigation;
+    if (deepLinkInvestigation) {
+      this.openInvestigationWarRoom(deepLinkInvestigation, { transient: true });
+    }
     if (import.meta.env.DEV && bootShellFootprint) warnOnBootShellFootprintDrift(bootShellFootprint);
 
     if (this.ctx.isMobile) {
@@ -2380,7 +2607,8 @@ export class PanelLayoutManager implements AppModule {
         changed: false,
       });
     }
-    if (resolved.unchanged) {
+    const savedCollapsed = Boolean(loadPanelCollapsed()[resolved.panelId]);
+    if (resolved.unchanged && savedCollapsed === resolved.requestedCollapsed) {
       return layoutMutationApplied('set_collapsed', {
         message: resolved.requestedCollapsed ? 'Panel already collapsed.' : 'Panel already expanded.',
         panelId: resolved.panelId,
@@ -2700,6 +2928,9 @@ export class PanelLayoutManager implements AppModule {
     if (!this.tabsState) {
       throw new Error('Dashboard tabs are not available.');
     }
+    if (this.ctx.activeInvestigationOverlayId) {
+      this.exitInvestigationOverlay();
+    }
     this.snapshotActiveTab();
     const defaults = preset ?? buildNewTabPanels(this.ctx.panelSettings);
     const tab: PanelTab = {
@@ -2942,6 +3173,9 @@ export class PanelLayoutManager implements AppModule {
     const target = this.tabsState.tabs.find((t) => t.id === tabId);
     if (!target) return { persisted: true };
 
+    if (this.ctx.activeInvestigationOverlayId) {
+      this.exitInvestigationOverlay();
+    }
     this.snapshotActiveTab();
     this.tabsState.activeTabId = tabId;
     const persist = saveTabsState(this.tabsState);
@@ -3018,6 +3252,9 @@ export class PanelLayoutManager implements AppModule {
     // as intended, or it would restore the tab from the account.
     recordTabDeleted(tabId);
     const wasActive = this.tabsState.activeTabId === tabId;
+    if (wasActive && this.ctx.activeInvestigationOverlayId) {
+      this.exitInvestigationOverlay();
+    }
     const [removed] = this.tabsState.tabs.splice(idx, 1);
 
     let persist: TabsPersistReceipt;
@@ -3235,10 +3472,12 @@ export class PanelLayoutManager implements AppModule {
         }
         return;
       }
+      const effectiveEnabled = config.enabled
+        || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
       const deferred = this.deferredPanelMounts.get(key);
       const placeholderWasHidden = deferred?.placeholder?.classList.contains('hidden') ?? false;
       let mountedFromDeferred = false;
-      if (config.enabled && deferred && !deferred.mounted && (!deferred.placeholder || placeholderWasHidden)) {
+      if (effectiveEnabled && deferred && !deferred.mounted && (!deferred.placeholder || placeholderWasHidden)) {
         mountedFromDeferred = this.mountDeferredPanel(key);
       }
       // Reconcile placeholder visibility even when the mount attempt no-ops
@@ -3248,19 +3487,22 @@ export class PanelLayoutManager implements AppModule {
       // load then fails, since a hidden shell can never intersect the retry
       // observer.
       if (!mountedFromDeferred && deferred?.placeholder) {
-        deferred.placeholder.classList.toggle('hidden', !config.enabled);
+        deferred.placeholder.classList.toggle('hidden', !effectiveEnabled);
       }
       const panel = this.ctx.panels[key];
       if (deferred?.placeholder?.isConnected) applyPanelFontScale(deferred.placeholder, config.fontScale);
       if (panel) applyPanelFontScale(panel.getElement(), config.fontScale);
       const liveMediaPanel = panel as { stopLiveMediaForClose?: () => void; resumeLiveMediaForShow?: () => void } | undefined;
-      if (!config.enabled) {
+      if (!effectiveEnabled) {
         liveMediaPanel?.stopLiveMediaForClose?.();
       }
       if (!mountedFromDeferred) {
         panel?.toggle(config.enabled);
       }
-      if (config.enabled) {
+      if (!mountedFromDeferred && effectiveEnabled !== config.enabled) {
+        panel?.toggle(effectiveEnabled);
+      }
+      if (effectiveEnabled) {
         liveMediaPanel?.resumeLiveMediaForShow?.();
       }
     });
@@ -3515,6 +3757,9 @@ export class PanelLayoutManager implements AppModule {
     if (existing?.retryTimer !== null && existing?.retryTimer !== undefined) {
       clearTimeout(existing.retryTimer);
     }
+    if (existing) {
+      this.clearDeferredOnlineListener(existing);
+    }
     if (existing?.placeholder && existing.placeholder !== placeholder) {
       existing.placeholder.remove();
     }
@@ -3525,6 +3770,7 @@ export class PanelLayoutManager implements AppModule {
       mounted: false,
       loading: null,
       retryTimer: null,
+      onlineListener: null,
       retryAttempts: 0,
       failed: false,
     };
@@ -3567,6 +3813,13 @@ export class PanelLayoutManager implements AppModule {
     return document.getElementById('panelsGrid');
   }
 
+  private clearDeferredOnlineListener(deferred: DeferredPanelMount): void {
+    if (deferred.onlineListener && typeof window !== 'undefined') {
+      window.removeEventListener('online', deferred.onlineListener);
+    }
+    deferred.onlineListener = null;
+  }
+
   private scheduleDeferredPanelRetry(key: string, deferred: DeferredPanelMount): void {
     if (this.ctx.isDestroyed || deferred.mounted || deferred.failed || deferred.retryTimer !== null) return;
     if (!deferred.placeholder?.parentNode) return;
@@ -3579,13 +3832,20 @@ export class PanelLayoutManager implements AppModule {
       // doesn't strand the skeleton until a manual reload — a genuinely broken
       // chunk fails its retries again and lands back here.
       deferred.failed = true;
+      this.renderDeferredWarRoomFailureRecovery(key, deferred);
       if (typeof window !== 'undefined') {
-        window.addEventListener('online', () => {
+        this.clearDeferredOnlineListener(deferred);
+        const onOnline = () => {
+          if (deferred.onlineListener === onOnline) {
+            deferred.onlineListener = null;
+          }
           if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
           deferred.failed = false;
           deferred.retryAttempts = 0;
           this.observeDeferredPanelShell(key, deferred);
-        }, { once: true });
+        };
+        deferred.onlineListener = onOnline;
+        window.addEventListener('online', onOnline, { once: true });
       }
       return;
     }
@@ -3611,6 +3871,7 @@ export class PanelLayoutManager implements AppModule {
       clearTimeout(deferred.retryTimer);
       deferred.retryTimer = null;
     }
+    this.clearDeferredOnlineListener(deferred);
     const targetGrid = grid ?? (deferred.placeholder!.parentNode as HTMLElement);
     const finish = (panel: Panel | null): void => {
       const current = this.deferredPanelMounts.get(key);
@@ -3681,12 +3942,18 @@ export class PanelLayoutManager implements AppModule {
       (panel as CorrelationPanel).setAssessmentHandler(cards => engine.assessCards(domain, cards));
     }
     const config = this.ctx.panelSettings[key];
+    const effectiveEnabled = Boolean(config?.enabled)
+      || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
     if (config) panel.toggle(config.enabled);
+    if (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && this.ctx.activeInvestigationOverlayId) {
+      panel.toggle(true);
+    }
     applyScopeToPanel(key, panel);
     this.bindPanelFilterChoice(key, panel);
     if (key === STORAGE_ATLAS_PANEL_KEY) this.deliverPendingStorageFacility(panel);
+    if (key === INVESTIGATION_WAR_ROOM_PANEL_KEY) this.deliverPendingInvestigation(panel);
     this.observePanelForHydration(panel);
-    if (config?.enabled) {
+    if (effectiveEnabled) {
       this.scheduleHydrationForPanelElement(panel.getElement(), 'near');
       // Deferred App-owned panels (Stablecoins, ETF flows, Gulf economies,
       // etc.) are absent when the scroll frame first scans state. Hand off
@@ -3768,6 +4035,38 @@ export class PanelLayoutManager implements AppModule {
     );
     this.lazyPanel('storage-facility-map', () =>
       this.importPanel('storage-facility-map', () => import('@/components/StorageFacilityMapPanel'), 'StorageFacilityMapPanel', (StorageFacilityMapPanel) => new StorageFacilityMapPanel()),
+    );
+    this.lazyPanel(INVESTIGATION_WAR_ROOM_PANEL_KEY, () =>
+      this.importPanel(
+        INVESTIGATION_WAR_ROOM_PANEL_KEY,
+        () => import('@/components/InvestigationWarRoomPanel'),
+        'InvestigationWarRoomPanel',
+        (InvestigationWarRoomPanel) => new InvestigationWarRoomPanel({
+          getActiveTabId: () => this.getActiveTabId(),
+          onRequestSignIn: () => this.ctx.authModal?.open(),
+          onExitTransient: () => this.exitInvestigationOverlay(),
+          onInvestigationLoaded: (record) => {
+            if (this.ctx.activeInvestigationOverlayId && record?.investigationId) {
+              if (this.ctx.activeInvestigationOverlayId !== record.investigationId) {
+                this.ctx.activeInvestigationOverlayId = record.investigationId;
+                this.callbacks.syncUrlStateNow?.();
+              }
+            }
+            if (this.ctx.activeInvestigationOverlayId) {
+              if (record?.countryIso2) {
+                // Transient read-only scope narrowing for system investigations;
+                // bypasses hasTabFocus() and never persists to PanelTab.scope.
+                restoreActiveScope({
+                  countries: [record.countryIso2],
+                  includeNeighbours: false,
+                });
+              } else {
+                restoreActiveScope(this.investigationOverlaySnapshot?.scope ?? null);
+              }
+            }
+          },
+        }),
+      ),
     );
     this.lazyPanel('fuel-shortages', () =>
       this.importPanel('fuel-shortages', () => import('@/components/FuelShortagePanel'), 'FuelShortagePanel', (FuelShortagePanel) => new FuelShortagePanel()),

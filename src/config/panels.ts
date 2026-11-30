@@ -58,6 +58,7 @@ const FULL_PANELS: Record<string, PanelConfig> = {
   'threat-timeline': { name: 'Threat Timeline', enabled: false, priority: 1 },
   'strategic-posture': { name: 'AI Strategic Posture', enabled: false, priority: 1 },
   forecast: { name: 'AI Forecasts', enabled: false, priority: 1, ...(_desktop && { premium: 'locked' as const }) }, // trial: unlocked on web, locked on desktop
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   intel: { name: 'Intel Feed', enabled: false, priority: 1 },
   'gdelt-intel': { name: 'Live Intelligence', enabled: false, priority: 1, ...(_desktop && { premium: 'enhanced' as const }) },
   cascade: { name: 'Infrastructure Cascade', enabled: false, priority: 1 },
@@ -310,6 +311,7 @@ const TECH_PANELS: Record<string, PanelConfig> = {
   tech: { name: 'Technology', enabled: true, priority: 1 },
   startups: { name: 'Startups & VC', enabled: true, priority: 1 },
   vcblogs: { name: 'VC Insights & Essays', enabled: true, priority: 1 },
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   regionalStartups: { name: 'Global Startup News', enabled: true, priority: 1 },
   unicorns: { name: 'Unicorn Tracker', enabled: true, priority: 1 },
   accelerators: { name: 'Accelerators & Demo Days', enabled: true, priority: 1 },
@@ -485,6 +487,7 @@ const FINANCE_PANELS: Record<string, PanelConfig> = {
   'stock-analysis': { name: 'Premium Stock Analysis', enabled: true, priority: 1, premium: 'locked' },
   'stock-backtest': { name: 'Premium Backtesting', enabled: true, priority: 1, premium: 'locked' },
   'daily-market-brief': { name: 'Daily Market Brief', enabled: true, priority: 1, premium: 'locked' },
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   'markets-news': { name: 'Markets News', enabled: true, priority: 2 },
   forex: { name: 'Forex & Currencies', enabled: true, priority: 1 },
   fx: { name: 'FX Rates', enabled: false, priority: 2 },
@@ -696,6 +699,7 @@ const HAPPY_PANELS: Record<string, PanelConfig> = {
   digest: { name: '5 Good Things', enabled: true, priority: 1 },
   species: { name: 'Conservation Wins', enabled: true, priority: 1 },
   renewable: { name: 'Renewable Energy', enabled: true, priority: 1 },
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   giving: { name: 'Global Giving', enabled: true, priority: 1 },
 };
 
@@ -840,6 +844,7 @@ const COMMODITY_PANELS: Record<string, PanelConfig> = {
   'positioning-247': { name: '24/7 Positioning', enabled: true, priority: 1 },
   'gold-silver': { name: 'Gold & Silver', enabled: true, priority: 1 },
   energy: { name: 'Energy Markets', enabled: true, priority: 1 },
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   'mining-news': { name: 'Mining News', enabled: true, priority: 1 },
   'critical-minerals': { name: 'Critical Minerals', enabled: true, priority: 1 },
   'base-metals': { name: 'Base Metals', enabled: true, priority: 1 },
@@ -1015,6 +1020,7 @@ const ENERGY_PANELS: Record<string, PanelConfig> = {
   'storage-facility-map': { name: 'Strategic Storage Atlas', enabled: true, priority: 1 },
   'fuel-shortages': { name: 'Global Fuel Shortage Registry', enabled: true, priority: 1 },
   'energy-disruptions': { name: 'Energy Disruptions Log', enabled: true, priority: 1 },
+  'investigation-war-room': { name: 'Investigation War Room', enabled: false, priority: 2 },
   'live-news': { name: 'Energy Headlines', enabled: LIVE_MEDIA_PANELS_ENABLED, priority: 1 },
   insights: { name: 'AI Energy Insights', enabled: true, priority: 1 },
   // Energy complex — existing panels reused at launch
@@ -1302,7 +1308,7 @@ export function isFreePanelCapCounted(
   config?: Pick<PanelConfig, 'premium'>,
   variant: string = SITE_VARIANT,
 ): boolean {
-  if (key === 'map' || key.startsWith('cw-')) return false;
+  if (key === 'map' || key === 'investigation-war-room' || key.startsWith('cw-')) return false;
   const effectiveConfig = Object.prototype.hasOwnProperty.call(ALL_PANELS, key)
     ? getEffectivePanelConfig(key, variant)
     : config;
@@ -1556,7 +1562,7 @@ export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: s
   // shared with the energy variant, which has no dedicated category block.
   intelligence: {
     labelKey: 'header.panelCatIntelligence',
-    panelKeys: ['cii', 'strategic-risk', 'threat-timeline', 'intel', 'gdelt-intel', 'cascade', 'telegram-intel', 'x-intel', 'forecast', 'cross-source-signals', 'regional-intelligence', 'deduction', 'media-perspective', 'chat-analyst', 'thermal-escalation', 'social-velocity', 'geo-hubs'],
+    panelKeys: ['cii', 'strategic-risk', 'threat-timeline', 'intel', 'gdelt-intel', 'cascade', 'telegram-intel', 'x-intel', 'forecast', 'investigation-war-room', 'cross-source-signals', 'regional-intelligence', 'deduction', 'media-perspective', 'chat-analyst', 'thermal-escalation', 'social-velocity', 'geo-hubs'],
     variants: ['full'],
   },
   correlation: {

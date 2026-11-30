@@ -215,6 +215,10 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'get_media_perspective',
   // A narrative and ai_context block built over headlines.
   'get_focal_points',
+  // Tripwire alert subscriptions use "subscribe" in their tool name and schema,
+  // which trips ChatGPT's commerce/subscription review filter.
+  'subscribe_investigation_tripwire',
+  'unsubscribe_investigation_tripwire',
 ]);
 
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([

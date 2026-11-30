@@ -230,6 +230,56 @@ export interface WebMcpAppBindings {
   openSignIn(
     options?: WebMcpExecutionOptions,
   ): OpenSignInResult | Promise<OpenSignInResult>;
+  openInvestigation?(
+    investigationId: unknown,
+    options?: WebMcpExecutionOptions,
+  ): WebMcpInvestigationResult | Promise<WebMcpInvestigationResult>;
+  pinInvestigationPanel?(
+    investigationId: unknown,
+    pinned: unknown,
+    confirmed: unknown,
+    options?: WebMcpExecutionOptions,
+  ): WebMcpInvestigationResult | Promise<WebMcpInvestigationResult>;
+  setInvestigationTripwireSubscription?(
+    investigationId: unknown,
+    subscribed: unknown,
+    confirmed: unknown,
+    options?: WebMcpExecutionOptions,
+  ): WebMcpInvestigationResult | Promise<WebMcpInvestigationResult>;
+  voteInvestigation?(
+    investigationId: unknown,
+    verdict: unknown,
+    confirmed: unknown,
+    reasonCode?: unknown,
+    options?: WebMcpExecutionOptions,
+  ): WebMcpInvestigationResult | Promise<WebMcpInvestigationResult>;
+}
+
+export interface WebMcpInvestigationResult {
+  ok: boolean;
+  status: 'applied' | 'denied' | 'invalid' | 'confirmation_required';
+  investigationId?: string;
+  pinned?: boolean;
+  subscribed?: boolean;
+  verdict?: 'signal' | 'slop';
+  reason?: string;
+  message: string;
+}
+
+export interface DashboardActiveInvestigationContext {
+  id: string;
+  title: string;
+  domain: string;
+  status: string;
+  countryIso2?: string;
+  forecastProbability: number;
+  baseRateBaseline: number;
+  tripwireStatus: string;
+  tripwireDeadline: number;
+  sensorStatus?: string;
+  transient: boolean;
+  pinned: boolean;
+  following: boolean;
 }
 
 export interface ApplyMissionPresetResult {
@@ -335,6 +385,7 @@ export interface DashboardContextSnapshot {
     enabled: string[];
     activeTabs?: Record<string, string>;
   };
+  activeInvestigation?: DashboardActiveInvestigationContext;
 }
 
 export interface PanelTabSelectionResult {
@@ -419,7 +470,7 @@ export interface DashboardActionCompatibility {
 export interface DashboardActionResult {
   ok: boolean;
   status: DashboardActionStatus;
-  actionType?: 'open_panel' | 'set_view' | 'set_layers' | 'set_time_range' | 'focus_country' | 'set_map_mode';
+  actionType?: 'open_panel' | 'set_view' | 'set_layers' | 'set_time_range' | 'focus_country' | 'set_map_mode' | 'open_investigation';
   reason?: string;
   message: string;
   targets: DashboardActionTargetResult[];
@@ -564,6 +615,10 @@ export const WEBMCP_TOOL_CANCELLATION_POLICY: Readonly<
   [WEBMCP_SPA_TOOL.openMissionPicker]: 'view-state',
   [WEBMCP_SPA_TOOL.listFollowedCountries]: 'read-only',
   [WEBMCP_SPA_TOOL.setCountryFollowed]: 'cancellation-required',
+  [WEBMCP_SPA_TOOL.openInvestigation]: 'view-state',
+  [WEBMCP_SPA_TOOL.pinInvestigationPanel]: 'cancellation-required',
+  [WEBMCP_SPA_TOOL.setInvestigationTripwireSubscription]: 'cancellation-required',
+  [WEBMCP_SPA_TOOL.voteInvestigation]: 'cancellation-required',
 });
 
 /** Tools the page refuses to run without a target-side AbortSignal. */
@@ -647,6 +702,10 @@ const TOOL_FAILURE_MESSAGES: Record<WebMcpSpaToolName, string> = {
   set_country_followed: 'World Monitor could not update that followed country.',
   get_access_context: 'World Monitor could not read access context.',
   open_sign_in: 'World Monitor could not open sign-in.',
+  open_investigation: 'World Monitor could not open that investigation War Room.',
+  pin_investigation_panel: 'World Monitor could not update that pinned investigation.',
+  set_investigation_tripwire: 'World Monitor could not update that tripwire subscription.',
+  vote_investigation: 'World Monitor could not submit that investigation vote.',
 };
 export const WEBMCP_UNSUPPORTED_CANCELLATION_MESSAGE =
   'This browser cannot cancel work already running in the page, so World Monitor '
@@ -986,6 +1045,29 @@ function boundDashboardContext(
       enabledTruncated: false,
       ...(Object.keys(activeTabs).length > 0 ? { activeTabs } : {}),
     },
+    ...(snapshot.activeInvestigation
+      ? {
+          activeInvestigation: {
+            id: boundedText(snapshot.activeInvestigation.id, 64),
+            title: boundedText(snapshot.activeInvestigation.title, 72),
+            domain: boundedText(snapshot.activeInvestigation.domain, 24),
+            status: boundedText(snapshot.activeInvestigation.status, 24),
+            ...(snapshot.activeInvestigation.countryIso2
+              ? { countryIso2: boundedText(snapshot.activeInvestigation.countryIso2, 4) }
+              : {}),
+            forecastProbability: boundedNumber(snapshot.activeInvestigation.forecastProbability),
+            baseRateBaseline: boundedNumber(snapshot.activeInvestigation.baseRateBaseline),
+            tripwireStatus: boundedText(snapshot.activeInvestigation.tripwireStatus, 24),
+            tripwireDeadline: boundedNumber(snapshot.activeInvestigation.tripwireDeadline),
+            ...(snapshot.activeInvestigation.sensorStatus
+              ? { sensorStatus: boundedText(snapshot.activeInvestigation.sensorStatus, 24) }
+              : {}),
+            transient: Boolean(snapshot.activeInvestigation.transient),
+            pinned: Boolean(snapshot.activeInvestigation.pinned),
+            following: Boolean(snapshot.activeInvestigation.following),
+          },
+        }
+      : {}),
   };
 
   const collections = [enabled, mounted, enabledLayers];
@@ -3102,6 +3184,212 @@ export function buildWebMcpTools(
           );
         }
         return boundOpenSignInResult(await app.openSignIn(extra));
+      }, trackEvent),
+    },
+    {
+      name: WEBMCP_SPA_TOOL.openInvestigation,
+      title: 'Open Investigation War Room',
+      description:
+        'Open a public living investigation in the transient scoped Investigation War Room panel without mutating saved workspace tabs or map layers.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          investigation_id: {
+            type: 'string',
+            pattern: '^[a-z0-9][a-z0-9_-]{2,127}$',
+            description: 'Public investigation identifier to open.',
+          },
+        },
+        required: ['investigation_id'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: withBindings(WEBMCP_SPA_TOOL.openInvestigation, async (args, extra) => {
+        if (!hasOnlyOwnKeys(args, ['investigation_id'])) {
+          return {
+            ok: false,
+            status: 'invalid',
+            reason: 'malformed_arguments',
+            message: 'open_investigation accepts only investigation_id.',
+          };
+        }
+        if (!app.openInvestigation) {
+          return {
+            ok: false,
+            status: 'denied',
+            reason: 'unavailable',
+            message: 'Investigation War Room is unavailable in this view.',
+          };
+        }
+        return await app.openInvestigation(args.investigation_id, extra);
+      }, trackEvent),
+    },
+    {
+      name: WEBMCP_SPA_TOOL.pinInvestigationPanel,
+      title: 'Pin Investigation Panel',
+      description:
+        'Pin or unpin a living investigation to the signed-in Pro workspace. Requires confirmed: true after explicit user confirmation and target-side cancellation.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          investigation_id: {
+            type: 'string',
+            pattern: '^[a-z0-9][a-z0-9_-]{2,127}$',
+            description: 'Public investigation identifier.',
+          },
+          pinned: {
+            type: 'boolean',
+            description: 'True to pin; false to unpin.',
+          },
+          confirmed: {
+            type: 'boolean',
+            description: 'Must be true after explicit user confirmation.',
+          },
+        },
+        required: ['investigation_id', 'pinned', 'confirmed'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: withBindings(WEBMCP_SPA_TOOL.pinInvestigationPanel, async (args, extra) => {
+        if (!hasOnlyOwnKeys(args, ['investigation_id', 'pinned', 'confirmed'])) {
+          return {
+            ok: false,
+            status: 'invalid',
+            reason: 'malformed_arguments',
+            message: 'pin_investigation_panel accepts only investigation_id, pinned, and confirmed.',
+          };
+        }
+        if (args.confirmed !== true) {
+          return {
+            ok: false,
+            status: 'confirmation_required',
+            reason: 'user_confirmation_required',
+            message: 'Confirm with the user and pass confirmed: true before pinning or unpinning an investigation.',
+          };
+        }
+        if (!app.pinInvestigationPanel) {
+          return {
+            ok: false,
+            status: 'denied',
+            reason: 'unavailable',
+            message: 'Investigation pinning is unavailable in this view.',
+          };
+        }
+        return await app.pinInvestigationPanel(args.investigation_id, args.pinned, args.confirmed, extra);
+      }, trackEvent),
+    },
+    {
+      name: WEBMCP_SPA_TOOL.setInvestigationTripwireSubscription,
+      title: 'Set Investigation Tripwire Subscription',
+      description:
+        'Subscribe or unsubscribe the signed-in Pro account to threshold-crossing tripwire alerts for an investigation. Requires confirmed: true after explicit user confirmation and target-side cancellation.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          investigation_id: {
+            type: 'string',
+            pattern: '^[a-z0-9][a-z0-9_-]{2,127}$',
+            description: 'Public investigation identifier.',
+          },
+          subscribed: {
+            type: 'boolean',
+            description: 'True to follow tripwire alerts; false to unfollow.',
+          },
+          confirmed: {
+            type: 'boolean',
+            description: 'Must be true after explicit user confirmation.',
+          },
+        },
+        required: ['investigation_id', 'subscribed', 'confirmed'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: withBindings(WEBMCP_SPA_TOOL.setInvestigationTripwireSubscription, async (args, extra) => {
+        if (!hasOnlyOwnKeys(args, ['investigation_id', 'subscribed', 'confirmed'])) {
+          return {
+            ok: false,
+            status: 'invalid',
+            reason: 'malformed_arguments',
+            message: 'set_investigation_tripwire accepts only investigation_id, subscribed, and confirmed.',
+          };
+        }
+        if (args.confirmed !== true) {
+          return {
+            ok: false,
+            status: 'confirmation_required',
+            reason: 'user_confirmation_required',
+            message: 'Confirm with the user and pass confirmed: true before changing tripwire alert subscriptions.',
+          };
+        }
+        if (!app.setInvestigationTripwireSubscription) {
+          return {
+            ok: false,
+            status: 'denied',
+            reason: 'unavailable',
+            message: 'Tripwire subscriptions are unavailable in this view.',
+          };
+        }
+        return await app.setInvestigationTripwireSubscription(args.investigation_id, args.subscribed, args.confirmed, extra);
+      }, trackEvent),
+    },
+    {
+      name: WEBMCP_SPA_TOOL.voteInvestigation,
+      title: 'Vote on Investigation',
+      description:
+        'Submit a Signal or Slop quality vote for a public investigation on behalf of the signed-in Pro user. Requires confirmed: true after explicit user confirmation and target-side cancellation.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          investigation_id: {
+            type: 'string',
+            pattern: '^[a-z0-9][a-z0-9_-]{2,127}$',
+            description: 'Public investigation identifier.',
+          },
+          verdict: {
+            type: 'string',
+            enum: ['signal', 'slop'],
+            description: 'Quality verdict: signal or slop.',
+          },
+          reason_code: {
+            type: 'string',
+            pattern: '^[a-zA-Z0-9_-]{1,64}$',
+            description: 'Optional short reason tag.',
+          },
+          confirmed: {
+            type: 'boolean',
+            description: 'Must be true after explicit user confirmation.',
+          },
+        },
+        required: ['investigation_id', 'verdict', 'confirmed'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: withBindings(WEBMCP_SPA_TOOL.voteInvestigation, async (args, extra) => {
+        if (!hasOnlyOwnKeys(args, ['investigation_id', 'verdict', 'reason_code', 'confirmed'])) {
+          return {
+            ok: false,
+            status: 'invalid',
+            reason: 'malformed_arguments',
+            message: 'vote_investigation accepts only investigation_id, verdict, reason_code, and confirmed.',
+          };
+        }
+        if (args.confirmed !== true) {
+          return {
+            ok: false,
+            status: 'confirmation_required',
+            reason: 'user_confirmation_required',
+            message: 'Confirm with the user and pass confirmed: true before voting on an investigation.',
+          };
+        }
+        if (!app.voteInvestigation) {
+          return {
+            ok: false,
+            status: 'denied',
+            reason: 'unavailable',
+            message: 'Investigation voting is unavailable in this view.',
+          };
+        }
+        return await app.voteInvestigation(args.investigation_id, args.verdict, args.confirmed, args.reason_code, extra);
       }, trackEvent),
     },
   ];

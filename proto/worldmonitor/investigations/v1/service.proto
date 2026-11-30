@@ -7,9 +7,10 @@ import "worldmonitor/investigations/v1/list_investigations.proto";
 import "worldmonitor/investigations/v1/get_investigation.proto";
 import "worldmonitor/investigations/v1/list_zero_day_sensors.proto";
 import "worldmonitor/investigations/v1/get_sensor_health.proto";
+import "worldmonitor/investigations/v1/investigation_actions.proto";
 
-// InvestigationsService exposes read-only access to living investigations and
-// sanitized zero-day declarative sensor telemetry.
+// InvestigationsService exposes living investigations, sanitized zero-day
+// declarative sensor telemetry, and authenticated War Room user actions.
 service InvestigationsService {
   option (sebuf.http.service_config) = {base_path: "/api/investigations/v1"};
 
@@ -39,5 +40,29 @@ service InvestigationsService {
   // domain, status, poll cadence, and last closed error code.
   rpc GetSensorHealth(GetSensorHealthRequest) returns (GetSensorHealthResponse) {
     option (sebuf.http.config) = {path: "/get-sensor-health", method: HTTP_METHOD_GET};
+  }
+
+  // SubscribeInvestigationTripwire subscribes or unsubscribes the calling
+  // entitled account to threshold-crossing alerts for an investigation.
+  rpc SubscribeInvestigationTripwire(SubscribeInvestigationTripwireRequest) returns (SubscribeInvestigationTripwireResponse) {
+    option (sebuf.http.config) = {path: "/subscribe-investigation-tripwire", method: HTTP_METHOD_POST};
+  }
+
+  // VoteInvestigation records or toggles the calling entitled account's
+  // Signal-vs-Slop curation vote for an investigation.
+  rpc VoteInvestigation(VoteInvestigationRequest) returns (VoteInvestigationResponse) {
+    option (sebuf.http.config) = {path: "/vote-investigation", method: HTTP_METHOD_POST};
+  }
+
+  // PinInvestigation pins or unpins an investigation to the calling entitled
+  // account's synced War Room workspace preferences.
+  rpc PinInvestigation(PinInvestigationRequest) returns (PinInvestigationResponse) {
+    option (sebuf.http.config) = {path: "/pin-investigation", method: HTTP_METHOD_POST};
+  }
+
+  // GetInvestigationUserState returns the calling entitled account's pinned
+  // investigations, active tripwire subscriptions, and recorded votes.
+  rpc GetInvestigationUserState(GetInvestigationUserStateRequest) returns (GetInvestigationUserStateResponse) {
+    option (sebuf.http.config) = {path: "/get-investigation-user-state", method: HTTP_METHOD_GET};
   }
 }

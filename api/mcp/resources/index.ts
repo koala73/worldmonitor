@@ -229,6 +229,26 @@ export const TEMPLATE_RESOURCE_REGISTRY: TemplateResourceDef[] = [
       return { ok: true, args: { symbols: [symbol], asset_class: ['equity', 'commodity', 'crypto', 'gulf', 'etf', 'sectors'] } };
     },
   },
+  {
+    uriTemplate: 'worldmonitor://investigations/{id}',
+    name: 'Living Investigation Dossier',
+    description: 'Full public living investigation dossier with two-sided thesis vs. null-hypothesis evidence citations, tripwire deadline/status, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies. URI param {id} is the public investigation identifier (3-128 lowercase alphanumeric, dash, or underscore characters).',
+    mimeType: 'application/json',
+    tool: 'get_investigation',
+    freshnessWrap: { seedMetaKey: 'seed-meta:investigations:index', maxStaleMin: 60 },
+    paramExtractor: (uri: string) => {
+      if (!uri.startsWith('worldmonitor://investigations/')) return null;
+      const m = /^worldmonitor:\/\/investigations\/([a-z0-9][a-z0-9_-]{2,127})$/i.exec(uri);
+      const investigationId = m?.[1];
+      if (!investigationId) {
+        return {
+          ok: false,
+          reason: 'Expected worldmonitor://investigations/{id} where {id} matches ^[a-z0-9][a-z0-9_-]{2,127}$.',
+        };
+      }
+      return { ok: true, args: { investigation_id: investigationId.toLowerCase() } };
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------

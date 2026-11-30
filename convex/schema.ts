@@ -2560,6 +2560,12 @@ export default defineSchema({
     tripwireDeadline: v.number(),
     tripwireCondition: v.string(),
     retractionReason: v.optional(v.string()),
+    voteTallies: v.optional(v.object({
+      humanSignal: v.number(),
+      humanSlop: v.number(),
+      agentSignal: v.number(),
+      agentSlop: v.number(),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
     resolvedAt: v.optional(v.number()),

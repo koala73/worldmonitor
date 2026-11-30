@@ -183,3 +183,118 @@ curl -s https://worldmonitor.app/mcp \
 ```
 
 </CodeGroup>
+
+### `list_investigations`
+
+List public living investigations with verified evidence claims, two-sided thesis vs. null-hypothesis summaries, forecast probabilities, and falsifiable tripwire deadlines.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `status` | string: active / tripwire_triggered / tripwire_expired / resolved_true / resolved_false / resolution_deferred / retracted | Optional lifecycle status filter. |
+| `country_code` | string | Optional ISO 3166-1 alpha-2 country code filter (e.g. `EG`, `US`). |
+| `limit` | integer | Maximum investigations to return (1–100, default 25). |
+
+- **API endpoint:** `GET /api/investigations/v1/list-investigations`
+- **Access:** `subscription` — requires a Pro or API plan.
+
+### `get_investigation`
+
+Fetch the full public dossier for one living investigation by `investigation_id`, including thesis and null-hypothesis evidence citations, tripwire state, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `investigation_id` | string | Required public investigation identifier (e.g. `inv-suez-ais-2026`). |
+
+- **API endpoint:** `GET /api/investigations/v1/get-investigation`
+- **Access:** `subscription` — requires a Pro or API plan.
+
+### `list_zero_day_sensors`
+
+List sanitized operational health summaries for declarative zero-day sensors, exposing source host domain, format, poll cadence, lifecycle status, and quarantine error codes without raw paths or credentials.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `status` | string: discovered / dry_run_validating / shadow_running / active / quarantined / retired | Optional sensor lifecycle status filter. |
+| `limit` | integer | Maximum sensors to return (1–100, default 25). |
+
+- **API endpoint:** `GET /api/investigations/v1/list-zero-day-sensors`
+- **Access:** `subscription` — requires a Pro or API plan.
+
+### `get_sensor_health`
+
+Fetch sanitized operational health telemetry for a single declarative zero-day sensor by `sensor_id`, including host domain, poll interval, failure count, and quarantine reason.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `sensor_id` | string | Required public declarative sensor identifier. |
+
+- **API endpoint:** `GET /api/investigations/v1/get-sensor-health`
+- **Access:** `subscription` — requires a Pro or API plan.
+
+### `pin_investigation`
+
+Pin or unpin a public living investigation in the authenticated account workspace. Requires OAuth scope `mcp:write` or a user-bound key.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `investigation_id` | string | Required public investigation identifier to pin or unpin. |
+| `pinned` | boolean | `true` to pin, `false` to unpin. |
+| `variant` | string | Optional dashboard variant (`full`, `tech`, `finance`, `commodity`, `energy`, `happy`). |
+| `client_request_id` | string | Optional idempotency key (1–128 URL-safe characters). |
+
+- **API endpoint:** `POST /api/investigations/v1/pin-investigation`
+- **Access:** `subscription` + OAuth scope `mcp:write` (or user-bound key).
+
+### `subscribe_investigation_tripwire`
+
+Follow threshold-crossing tripwire alerts for an active investigation (up to 25 active subscriptions per account). Requires OAuth scope `mcp:write` or a user-bound key.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `investigation_id` | string | Required active or triggered investigation identifier to follow. |
+| `client_request_id` | string | Optional idempotency key (1–128 URL-safe characters). |
+
+- **API endpoint:** `POST /api/investigations/v1/subscribe-investigation-tripwire`
+- **Access:** `subscription` + OAuth scope `mcp:write` (or user-bound key).
+
+### `unsubscribe_investigation_tripwire`
+
+Stop following tripwire alerts for an investigation. Requires OAuth scope `mcp:write` or a user-bound key.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `investigation_id` | string | Required investigation identifier to unfollow. |
+| `client_request_id` | string | Optional idempotency key (1–128 URL-safe characters). |
+
+- **API endpoint:** `POST /api/investigations/v1/subscribe-investigation-tripwire`
+- **Access:** `subscription` + OAuth scope `mcp:write` (or user-bound key).
+
+### `vote_investigation`
+
+Submit or update an agent-attributed Signal vs. Slop quality vote for a public living investigation. Stored in `investigationVotes` separately from human votes and maintainer bug reports. Requires OAuth scope `mcp:write` or a user-bound key.
+
+**Parameters (tool-specific):**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `investigation_id` | string | Required public investigation identifier. |
+| `verdict` | string: signal / slop | Quality verdict (`signal` or `slop`). |
+| `reason_code` | string | Optional short reason code (1–64 characters). |
+| `client_request_id` | string | Optional idempotency key (1–128 URL-safe characters). |
+
+- **API endpoint:** `POST /api/investigations/v1/vote-investigation`
+- **Access:** `subscription` + OAuth scope `mcp:write` (or user-bound key).

@@ -79,6 +79,8 @@ function isoDateOffset(days, now = new Date()) {
 export function buildFixtures(now = new Date()) {
   return {
     get_country_history: { country_code: 'US' },
+    get_investigation: { investigation_id: 'inv-canary-probe' },
+    get_sensor_health: { sensor_id: 'sensor-canary-probe' },
     get_defense_industrial_base: { country_code: 'DE' },
     get_point_satellite_passes: { lat: 39.74, lon: -104.99 },
     get_country_imagery_evidence: { country_code: 'UA' },

@@ -86,8 +86,8 @@ WorldMonitor 注册完整仪表板清单，并在调用时应用以下取消类�
 | 类别 | 工具 | 宿主未提供目标侧 `AbortSignal` 时的行为 |
 |---|---|---|
 | `read-only` | `get_dashboard_context`、`get_access_context`、`list_map_layers`、`list_dashboard_panels`、`search_dashboard`、`list_dashboard_tabs`、`get_panel_layout`、`list_mission_presets`、`list_followed_countries` | 正常执行。 |
-| `view-state` | `openSearch`、`open_settings`、`open_alerts`、`open_sign_in`、`open_dashboard_panel`、`set_map_view`、`set_time_range`、`focus_country`、`set_panel_fullscreen`、`open_mission_picker` | 正常执行，但调用方取消无法停止已开始的可见变更。 |
-| `cancellation-required` | `openCountryBrief`、`switch_monitor`、`set_panel_enabled`、`set_panel_collapsed`、`move_panel`、`set_map_layers`、`set_map_mode`、`select_dashboard_tab`、`create_dashboard_tab`、`rename_dashboard_tab`、`delete_dashboard_tab`、`apply_mission_preset`、`set_country_followed` | 在动作开始前返回 `target_cancellation_unsupported`。 |
+| `view-state` | `openSearch`、`open_settings`、`open_alerts`、`open_sign_in`、`open_dashboard_panel`、`set_map_view`、`set_time_range`、`focus_country`、`set_panel_fullscreen`、`open_mission_picker`、`open_investigation` | 正常执行，但调用方取消无法停止已开始的可见变更。 |
+| `cancellation-required` | `openCountryBrief`、`switch_monitor`、`set_panel_enabled`、`set_panel_collapsed`、`move_panel`、`set_map_layers`、`set_map_mode`、`select_dashboard_tab`、`create_dashboard_tab`、`rename_dashboard_tab`、`delete_dashboard_tab`、`apply_mission_preset`、`set_country_followed`、`pin_investigation_panel`、`set_investigation_tripwire`、`vote_investigation` | 在动作开始前返回 `target_cancellation_unsupported`。 |
 | `result-dependent` | `open_search_result` | 执行视图状态结果，拒绝持久化、消耗配额或外部导航结果。 |
 
 <Warning>
@@ -120,7 +120,7 @@ Chrome 149–151 虽已暴露 `registerTool()`，但调用已注册回调时只�
 
 ### 仪表板命令式工具
 
-六个仪表板变体都注册相同的三十三个命令式工具。登录和权益变化不会改变注册集合。每次调用都会重新检查实时状态与[宿主的取消支持](#宿主支持与取消)。
+六个仪表板变体都注册相同的三十七个命令式工具。登录和权益变化不会改变注册集合。每次调用都会重新检查实时状态与[宿主的取消支持](#宿主支持与取消)。
 
 | 工具 | 输入 schema | 可见结果 |
 |---|---|---|
@@ -157,6 +157,10 @@ Chrome 149–151 虽已暴露 `registerTool()`，但调用已注册回调时只�
 | `set_country_followed` | 必填字符串 `iso2`，模式 `^[A-Z]{2}$`；必填布尔值 `followed`；不允许其他属性。 | 通过与仪表板相同的服务关注或取消关注一个国家。服务会执行国家校验、访问状态、免费档上限、登录交接和持久化规则。重复请求相同状态会幂等成功。需要目标侧取消。 |
 | `get_access_context` | 空对象；不允许其他属性。 | 只读返回此标签页是已退出、仍在加载账户状态，还是已登录，以及产品档位、能力标志、面板与仪表板标签页限额，以及主机能否取消工具。不包含姓名、电子邮件、账户 ID、令牌或会话详情。 |
 | `open_sign_in` | 空对象；不允许其他属性。 | 打开本页现有的 Clerk 登录对话框。不接受凭据、一次性验证码或身份提供方选择。当 Clerk 不可用或对话框已打开时，返回稳定原因。 |
+| `open_investigation` | 必填字符串 `investigation_id`，模式 `^[a-z0-9][a-z0-9_-]{2,127}$`；不允许其他属性。 | 在临时作用域调查战情室面板中打开公开的活跃调查，不修改已保存的工作区标签页或地图图层。 |
+| `pin_investigation_panel` | 必填字符串 `investigation_id`、必填布尔值 `pinned`、必填布尔值 `confirmed`；不允许其他属性。 | 经明确确认后，在已登录 Pro 工作区中固定或取消固定活跃调查。需要目标侧取消。 |
+| `set_investigation_tripwire` | 必填字符串 `investigation_id`、必填布尔值 `subscribed`、必填布尔值 `confirmed`；不允许其他属性。 | 经明确确认后，为已登录 Pro 账户订阅或取消订阅某项调查的触发线告警。需要目标侧取消。 |
+| `vote_investigation` | 必填字符串 `investigation_id`、必填字符串 `verdict`（`signal` 或 `slop`）、必填布尔值 `confirmed`、可选字符串 `reason_code`；不允许其他属性。 | 经明确确认后，为活跃调查提交或更新 Signal/Slop 投票。需要目标侧取消。 |
 
 `search_dashboard` 返回精简描述符，不暴露隐藏仪表板状态。不透明结果键只能使用一次，两分钟后过期，最多保留最近 64 个；相关运行时、认证、权益、变体或组件访问发生变化时也会失效。过期或无效键会被拒绝，不会被当作 URL 或命令执行。仅当实时仪表板能运行该结果、且该次 `search_dashboard` 调用的宿主信号能满足绑定效果的取消要求时，`executable` 才为 true。`open_search_result` 会在打开时再次检查宿主信号，因此后续没有目标侧 `AbortSignal` 的打开仍会拒绝持久化、配额消耗和外部导航结果。效果类别在签发时绑定到不透明令牌上，调用方不能提供或降级它。
 

@@ -170,6 +170,7 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'threat-timeline': 'unsupported', // Threat Timeline
   'strategic-posture': 'unsupported', // AI Strategic Posture
   forecast: 'unsupported', // AI Forecasts
+  'investigation-war-room': 'global', // Investigation War Room
   cii: 'filters', // Country Instability
   'strategic-risk': 'unsupported', // Strategic Risk Overview
   'gdelt-intel': 'unsupported', // Live Intelligence

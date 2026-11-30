@@ -19,7 +19,11 @@ export const AGENT_BUS_ACTION_TYPES = [
   'set_time_range',
   'focus_country',
   'set_map_mode',
+  'open_investigation',
+  'pin_investigation',
 ] as const;
+
+const INVESTIGATION_ID_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
 
 const labelSchema = z.string().trim().min(1).max(96).optional();
 const reasonSchema = z.string().trim().min(1).max(240).optional();
@@ -117,6 +121,20 @@ export const setMapModeActionSchema = z.object({
   reason: reasonSchema,
 }).strict();
 
+export const openInvestigationActionSchema = z.object({
+  type: z.literal('open_investigation'),
+  label: labelSchema,
+  investigationId: z.string().trim().regex(INVESTIGATION_ID_RE),
+  reason: reasonSchema,
+}).strict();
+
+export const pinInvestigationActionSchema = z.object({
+  type: z.literal('pin_investigation'),
+  label: labelSchema.default('Pin Investigation to War Room'),
+  investigationId: z.string().trim().regex(INVESTIGATION_ID_RE),
+  reason: reasonSchema,
+}).strict();
+
 export const agentBusActionSchema = z.discriminatedUnion('type', [
   suggestWidgetActionSchema,
   openPanelActionSchema,
@@ -125,6 +143,8 @@ export const agentBusActionSchema = z.discriminatedUnion('type', [
   setTimeRangeActionSchema,
   focusCountryActionSchema,
   setMapModeActionSchema,
+  openInvestigationActionSchema,
+  pinInvestigationActionSchema,
 ]);
 
 export type SuggestWidgetAction = z.infer<typeof suggestWidgetActionSchema>;
@@ -134,8 +154,10 @@ export type SetLayersAction = z.infer<typeof setLayersActionSchema>;
 export type SetTimeRangeAction = z.infer<typeof setTimeRangeActionSchema>;
 export type FocusCountryAction = z.infer<typeof focusCountryActionSchema>;
 export type SetMapModeAction = z.infer<typeof setMapModeActionSchema>;
+export type OpenInvestigationAction = z.infer<typeof openInvestigationActionSchema>;
+export type PinInvestigationAction = z.infer<typeof pinInvestigationActionSchema>;
 export type AgentBusAction = z.infer<typeof agentBusActionSchema>;
-export type DashboardControlAction = Exclude<AgentBusAction, SuggestWidgetAction>;
+export type DashboardControlAction = Exclude<AgentBusAction, SuggestWidgetAction | PinInvestigationAction>;
 export type DashboardControlActionType = DashboardControlAction['type'];
 export type AgentBusActionParseResult =
   | { ok: true; action: AgentBusAction }
@@ -156,5 +178,5 @@ export function parseAgentBusAction(input: unknown): AgentBusActionParseResult {
 }
 
 export function isDashboardControlAction(action: AgentBusAction): action is DashboardControlAction {
-  return action.type !== 'suggest-widget';
+  return action.type !== 'suggest-widget' && action.type !== 'pin_investigation';
 }

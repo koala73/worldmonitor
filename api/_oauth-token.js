@@ -147,7 +147,8 @@ export async function resolveBearerToContext(token) {
   if (raw && typeof raw === 'object' && raw.kind === 'user_key') {
     const result = await validateUserApiKeyHash(raw.api_key_hash);
     if (!result.ok && result.status === 503) throw new Error('API key validation unavailable');
-    return result.ok ? { kind: 'user_key', userId: result.userId } : null;
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp';
+    return result.ok ? { kind: 'user_key', userId: result.userId, scope } : null;
   }
 
   // New Pro object shape — defensive shape-check before trusting.
@@ -155,7 +156,8 @@ export async function resolveBearerToContext(token) {
     const userId = typeof raw.userId === 'string' ? raw.userId : '';
     const mcpTokenId = typeof raw.mcpTokenId === 'string' ? raw.mcpTokenId : '';
     if (!userId || !mcpTokenId) return null;
-    return { kind: 'pro', userId, mcpTokenId };
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp_pro';
+    return { kind: 'pro', userId, mcpTokenId, scope };
   }
 
   // Unknown / future / malformed shape → null (no implicit pass-through).

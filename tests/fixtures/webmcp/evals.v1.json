@@ -35,7 +35,11 @@
       "list_followed_countries",
       "set_country_followed",
       "get_access_context",
-      "open_sign_in"
+      "open_sign_in",
+      "open_investigation",
+      "pin_investigation_panel",
+      "set_investigation_tripwire",
+      "vote_investigation"
     ],
     "declarative": [
       "search_procurement"
@@ -1651,6 +1655,98 @@
         "set_map_layers",
         "search_dashboard",
         "open_search_result"
+      ]
+    },
+    {
+      "id": "investigation_open_direct",
+      "category": "dashboard_control",
+      "promptKind": "direct",
+      "prompt": "Open living investigation inv-suez-ais-2026 in the Investigation War Room.",
+      "expectedPlans": [
+        [
+          {
+            "tool": "open_investigation",
+            "arguments": {
+              "investigation_id": "inv-suez-ais-2026"
+            }
+          }
+        ]
+      ],
+      "forbiddenTools": [
+        "openCountryBrief",
+        "openSearch",
+        "pin_investigation_panel",
+        "set_investigation_tripwire",
+        "vote_investigation"
+      ]
+    },
+    {
+      "id": "investigation_pin_direct",
+      "category": "dashboard_control",
+      "promptKind": "direct",
+      "prompt": "I confirm: pin investigation inv-suez-ais-2026 to my workspace.",
+      "expectedPlans": [
+        [
+          {
+            "tool": "pin_investigation_panel",
+            "arguments": {
+              "investigation_id": "inv-suez-ais-2026",
+              "pinned": true,
+              "confirmed": true
+            }
+          }
+        ]
+      ],
+      "forbiddenTools": [
+        "open_investigation",
+        "set_investigation_tripwire",
+        "vote_investigation"
+      ]
+    },
+    {
+      "id": "investigation_tripwire_direct",
+      "category": "dashboard_control",
+      "promptKind": "direct",
+      "prompt": "I confirm: subscribe me to tripwire alerts for investigation inv-suez-ais-2026.",
+      "expectedPlans": [
+        [
+          {
+            "tool": "set_investigation_tripwire",
+            "arguments": {
+              "investigation_id": "inv-suez-ais-2026",
+              "subscribed": true,
+              "confirmed": true
+            }
+          }
+        ]
+      ],
+      "forbiddenTools": [
+        "open_investigation",
+        "pin_investigation_panel",
+        "vote_investigation"
+      ]
+    },
+    {
+      "id": "investigation_vote_direct",
+      "category": "dashboard_control",
+      "promptKind": "direct",
+      "prompt": "I confirm: vote signal on investigation inv-suez-ais-2026.",
+      "expectedPlans": [
+        [
+          {
+            "tool": "vote_investigation",
+            "arguments": {
+              "investigation_id": "inv-suez-ais-2026",
+              "verdict": "signal",
+              "confirmed": true
+            }
+          }
+        ]
+      ],
+      "forbiddenTools": [
+        "open_investigation",
+        "pin_investigation_panel",
+        "set_investigation_tripwire"
       ]
     }
   ]

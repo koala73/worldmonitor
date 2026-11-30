@@ -11,8 +11,9 @@ vi.mock('../_shared/redis', () => ({
     redisState.reads.push({ key, raw });
     return redisState.rows.get(key) ?? null;
   },
-  setCachedJson: async (key: string) => {
+  setCachedJson: async (key: string, value?: unknown) => {
     redisState.writes.push(key);
+    if (value !== undefined) redisState.rows.set(key, value);
     return true;
   },
   cachedFetchJson: async () => {
@@ -22,15 +23,26 @@ vi.mock('../_shared/redis', () => ({
 
 import { investigationsHandler } from '../worldmonitor/investigations/v1/handler';
 import {
+  ApiError,
   createInvestigationsServiceRoutes,
   ValidationError,
+  type ServerContext,
 } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
-import { PUBLIC_NO_AUTH_RPC_PATHS } from '../gateway';
+import { ACCOUNT_PRIVATE_RPC_PATHS, PUBLIC_NO_AUTH_RPC_PATHS } from '../gateway';
 import { getRpcNoStoreReasonFromPayload } from '../_shared/cache-contract';
+import { getRequiredTier } from '../_shared/entitlement-check';
+import {
+  INTERNAL_MCP_VERIFIED_HEADER,
+  TRUSTED_USER_ID_HEADER,
+  getInternalMcpVerifiedNonce,
+} from '../_shared/mcp-internal-hmac';
+import { PREMIUM_RPC_PATHS } from '../../src/shared/premium-paths';
 
-const ctx = () => ({
-  request: new Request('https://www.worldmonitor.app/api/investigations/v1/list-investigations'),
-  headers: {},
+const ctx = (headers: Record<string, string> = {}): ServerContext => ({
+  request: new Request('https://www.worldmonitor.app/api/investigations/v1/list-investigations', {
+    headers,
+  }),
+  headers,
   pathParams: {},
 });
 
@@ -108,18 +120,31 @@ describe('InvestigationsService handlers and health contract', () => {
     else delete process.env.CONVEX_SERVER_SHARED_SECRET;
   });
 
-  it('registers all four read routes in PUBLIC_NO_AUTH_RPC_PATHS and sebuf router', () => {
-    const expectedPaths = [
+  it('registers read routes publicly and write/user-state routes as account-private Pro endpoints', () => {
+    const readPaths = [
       '/api/investigations/v1/list-investigations',
       '/api/investigations/v1/get-investigation',
       '/api/investigations/v1/list-zero-day-sensors',
       '/api/investigations/v1/get-sensor-health',
     ];
-    for (const p of expectedPaths) {
+    const accountPrivatePaths = [
+      '/api/investigations/v1/subscribe-investigation-tripwire',
+      '/api/investigations/v1/vote-investigation',
+      '/api/investigations/v1/pin-investigation',
+      '/api/investigations/v1/get-investigation-user-state',
+    ];
+    for (const p of readPaths) {
       expect(PUBLIC_NO_AUTH_RPC_PATHS.has(p)).toBe(true);
+      expect(ACCOUNT_PRIVATE_RPC_PATHS.has(p)).toBe(false);
+    }
+    for (const p of accountPrivatePaths) {
+      expect(PUBLIC_NO_AUTH_RPC_PATHS.has(p)).toBe(false);
+      expect(ACCOUNT_PRIVATE_RPC_PATHS.has(p)).toBe(true);
+      expect(PREMIUM_RPC_PATHS.has(p)).toBe(true);
+      expect(getRequiredTier(p)).toBe(1);
     }
     const routes = createInvestigationsServiceRoutes(investigationsHandler);
-    expect(routes.map((r) => r.path).sort()).toEqual(expectedPaths.sort());
+    expect(routes.map((r) => r.path).sort()).toEqual([...readPaths, ...accountPrivatePaths].sort());
   });
 
   it('reads investigations:index:v1 with raw = true and filters by status, countryIso2, and limit', async () => {
@@ -278,5 +303,191 @@ describe('InvestigationsService handlers and health contract', () => {
     );
     expect(stalled.status).toBe('COVERAGE_DEGRADED');
     expect(stalled.errorCode).toBe('no_scored_within_sla');
+  });
+
+  it('requires trusted x-user-id and forwards subscribe, pin, vote, and user-state to Convex tenant relay', async () => {
+    await expect(
+      investigationsHandler.subscribeInvestigationTripwire(ctx(), {
+        investigationId: 'inv-red-sea-ais-2026',
+        subscribed: true,
+        clientRequestId: '',
+      }),
+    ).rejects.toBeInstanceOf(ApiError);
+
+    process.env.CONVEX_SITE_URL = 'https://convex.example.cloud';
+    process.env.CONVEX_TENANT_RELAY_SECRET = 'tenant-relay-secret';
+    const seenBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get('Authorization');
+      expect(auth).toBe('Bearer tenant-relay-secret');
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seenBodies.push(body);
+      if (body.action === 'subscribe_tripwire') {
+        return new Response(JSON.stringify({
+          investigationId: body.investigationId,
+          subscribed: true,
+          activeSubscriptionCount: 1,
+          maxSubscriptions: 25,
+          idempotent: false,
+        }), { status: 200 });
+      }
+      if (body.action === 'vote') {
+        return new Response(JSON.stringify({
+          investigationId: body.investigationId,
+          verdict: body.verdict,
+          voterKind: body.voterKind,
+          tallies: { humanSignal: 1, humanSlop: 0, agentSignal: body.voterKind === 'agent' ? 1 : 0, agentSlop: 0 },
+          idempotent: false,
+        }), { status: 200 });
+      }
+      if (body.action === 'pin') {
+        return new Response(JSON.stringify({
+          investigationId: body.investigationId,
+          pinned: true,
+          pinnedInvestigationIds: [body.investigationId],
+          idempotent: false,
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        pinnedInvestigationIds: ['inv-red-sea-ais-2026'],
+        subscribedInvestigationIds: ['inv-red-sea-ais-2026'],
+        maxSubscriptions: 25,
+        votes: [{ investigationId: 'inv-red-sea-ais-2026', verdict: 'signal', voterKind: 'human', updatedAt: 1_796_004_000_000 }],
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const authedCtx = ctx({ [TRUSTED_USER_ID_HEADER]: 'user_pro_42' });
+    const sub = await investigationsHandler.subscribeInvestigationTripwire(authedCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      subscribed: true,
+      clientRequestId: 'req-1',
+    });
+    expect(sub.subscribed).toBe(true);
+    expect(sub.activeSubscriptionCount).toBe(1);
+
+    const humanVote = await investigationsHandler.voteInvestigation(authedCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      verdict: 'signal',
+      reasonCode: '',
+      clientRequestId: 'vote-1',
+    });
+    expect(humanVote.voterKind).toBe('human');
+    expect(seenBodies.at(-1)?.voterKind).toBe('human');
+
+    const mcpCtx = ctx({
+      [TRUSTED_USER_ID_HEADER]: 'user_pro_42',
+      [INTERNAL_MCP_VERIFIED_HEADER]: getInternalMcpVerifiedNonce(),
+    });
+    const agentVote = await investigationsHandler.voteInvestigation(mcpCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      verdict: 'signal',
+      reasonCode: '',
+      clientRequestId: 'vote-2',
+    });
+    expect(agentVote.voterKind).toBe('agent');
+    expect(seenBodies.at(-1)?.voterKind).toBe('agent');
+
+    const pinRes = await investigationsHandler.pinInvestigation(authedCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      pinned: true,
+      variant: 'full',
+      clientRequestId: 'pin-1',
+    });
+    expect(pinRes.pinnedInvestigationIds).toEqual(['inv-red-sea-ais-2026']);
+
+    const stateRes = await investigationsHandler.getInvestigationUserState(authedCtx, {
+      variant: 'full',
+    });
+    expect(stateRes.pinnedInvestigationIds).toEqual(['inv-red-sea-ais-2026']);
+    expect(stateRes.subscribedInvestigationIds).toEqual(['inv-red-sea-ais-2026']);
+    expect(stateRes.votes).toHaveLength(1);
+    delete process.env.CONVEX_TENANT_RELAY_SECRET;
+  });
+
+  it('maps 400 domain rejections to ValidationError, 409/403 to error envelope, updates tally cache on vote, and allows WebMCP agent downgrade', async () => {
+    process.env.CONVEX_SITE_URL = 'https://convex.example.cloud';
+    process.env.CONVEX_TENANT_RELAY_SECRET = 'tenant-relay-secret';
+    const authedCtx = ctx({ [TRUSTED_USER_ID_HEADER]: 'user_pro_42' });
+
+    // Seed detail in Redis without voteTallies
+    redisState.rows.set('investigations:detail:v1:inv-red-sea-ais-2026', {
+      investigation: {
+        investigationId: 'inv-red-sea-ais-2026',
+        title: 'Red Sea AIS dark transit',
+        domain: 'maritime',
+        status: 'active',
+        thesisSummary: 'Elevated dark transit.',
+        nullHypothesisSummary: 'Transponder outage.',
+        forecastProbability: 0.72,
+        baseRateBaseline: 0.2,
+        createdAt: 1_796_000_000_000,
+        updatedAt: 1_796_004_000_000,
+      },
+    });
+
+    // 400 domain rejection -> ValidationError
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
+      error: 'INVESTIGATION_NOT_SUBSCRIBABLE',
+      message: 'Investigation is retracted',
+    }), { status: 400 })) as unknown as typeof fetch;
+    await expect(
+      investigationsHandler.subscribeInvestigationTripwire(authedCtx, {
+        investigationId: 'inv-red-sea-ais-2026',
+        subscribed: true,
+        clientRequestId: '',
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // 409 cap error carries public error envelope metadata
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
+      error: 'SUBSCRIPTION_LIMIT_REACHED',
+      message: 'Maximum 25 active subscriptions reached',
+    }), { status: 409 })) as unknown as typeof fetch;
+    const capErr = await investigationsHandler.subscribeInvestigationTripwire(authedCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      subscribed: true,
+      clientRequestId: '',
+    }).catch((err: unknown) => err);
+    expect(capErr).toBeInstanceOf(ApiError);
+    expect((capErr as { statusCode?: number }).statusCode).toBe(409);
+    expect((capErr as { httpResponseMetadata?: { envelope?: string } }).httpResponseMetadata?.envelope).toBe('error');
+
+    // WebMCP voterKind downgrade header -> voterKind 'agent' + updates Redis tally cache visible to getInvestigation
+    let capturedVoterKind: unknown = null;
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      capturedVoterKind = body.voterKind;
+      return new Response(JSON.stringify({
+        investigationId: body.investigationId,
+        verdict: body.verdict,
+        voterKind: body.voterKind,
+        tallies: { humanSignal: 2, humanSlop: 0, agentSignal: 1, agentSlop: 0 },
+        idempotent: false,
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const webMcpCtx = ctx({
+      [TRUSTED_USER_ID_HEADER]: 'user_pro_42',
+      'x-worldmonitor-voter-kind': 'agent',
+    });
+    const voteRes = await investigationsHandler.voteInvestigation(webMcpCtx, {
+      investigationId: 'inv-red-sea-ais-2026',
+      verdict: 'signal',
+      reasonCode: 'Confirmed_Signal',
+      clientRequestId: 'webmcp-vote-1',
+    });
+    expect(capturedVoterKind).toBe('agent');
+    expect(voteRes.voterKind).toBe('agent');
+
+    const detail = await investigationsHandler.getInvestigation(ctx(), {
+      investigationId: 'inv-red-sea-ais-2026',
+    });
+    expect(detail.voteTallies).toEqual({
+      humanSignal: 2,
+      humanSlop: 0,
+      agentSignal: 1,
+      agentSlop: 0,
+    });
+    delete process.env.CONVEX_TENANT_RELAY_SECRET;
   });
 });

@@ -863,3 +863,36 @@ describe('authorizeProHandler — Cache-Control header invariant', () => {
     assert.equal(res.headers.get('Cache-Control'), 'no-store');
   });
 });
+
+describe('authorizeProHandler — opt-in mcp:write scope consent', () => {
+  it('grants mcp_pro mcp:write only when nonce requested mcp:write AND grant + Redis both attest approvedWriteScope', async () => {
+    const grant = await makeGrantToken({ approvedWriteScope: true });
+    const { deps, grantRedis, setExCalls } = await makeDeps();
+    grantRedis.set(`mcp-grant:${NONCE}`, { ...BASE_GRANT_REDIS, approvedWriteScope: true });
+    grantRedis.set(`oauth:nonce:${NONCE}`, { ...BASE_NONCE_REDIS, requested_scope: 'mcp mcp:write' });
+    const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+    assert.equal(res.status, 302);
+    const codeWrite = setExCalls.find((c) => c.key === `oauth:code:${FIXED_CODE}`);
+    assert.equal(codeWrite.value.scope, 'mcp_pro mcp:write');
+  });
+
+  it('stays read-only mcp_pro when nonce requested mcp:write but user did not opt in', async () => {
+    const grant = await makeGrantToken();
+    const { deps, grantRedis, setExCalls } = await makeDeps();
+    grantRedis.set(`oauth:nonce:${NONCE}`, { ...BASE_NONCE_REDIS, requested_scope: 'mcp mcp:write' });
+    const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+    assert.equal(res.status, 302);
+    const codeWrite = setExCalls.find((c) => c.key === `oauth:code:${FIXED_CODE}`);
+    assert.equal(codeWrite.value.scope, 'mcp_pro');
+  });
+
+  it('rejects forged grant where approvedWriteScope disagrees with Redis claim', async () => {
+    const grant = await makeGrantToken({ approvedWriteScope: true });
+    const { deps, grantRedis } = await makeDeps();
+    grantRedis.set(`oauth:nonce:${NONCE}`, { ...BASE_NONCE_REDIS, requested_scope: 'mcp mcp:write' });
+    // Redis claim has no approvedWriteScope: true
+    const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+    assert.equal(res.status, 400);
+    assert.ok((await res.text()).includes('Authorization Mismatch'));
+  });
+});

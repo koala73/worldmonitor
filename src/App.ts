@@ -99,6 +99,7 @@ import type { FxPanel } from '@/components/FxPanel';
 import type { FaoFoodPriceIndexPanel } from '@/components/FaoFoodPriceIndexPanel';
 import type { OilInventoriesPanel } from '@/components/OilInventoriesPanel';
 import type { PipelineStatusPanel } from '@/components/PipelineStatusPanel';
+import type { InvestigationWarRoomPanel } from '@/components/InvestigationWarRoomPanel';
 import type { StorageFacilityMapPanel } from '@/components/StorageFacilityMapPanel';
 import type { FuelShortagePanel } from '@/components/FuelShortagePanel';
 import type { EnergyDisruptionsPanel } from '@/components/EnergyDisruptionsPanel';
@@ -198,6 +199,10 @@ import {
   getWebMcpMapLayerCatalogSnapshot,
   listWebMcpDashboardPanels,
   listWebMcpMissionPresets,
+  openWebMcpInvestigation,
+  runWebMcpPinInvestigation,
+  runWebMcpTripwireSubscription,
+  runWebMcpVoteInvestigation,
   WEBMCP_UI_READY_TIMEOUT_MS,
   waitForWebMcpUiReady,
 } from '@/app/webmcp-dashboard';
@@ -975,6 +980,10 @@ export class App {
     if (shouldPrime('pipeline-status')) {
       const panel = this.state.panels['pipeline-status'] as PipelineStatusPanel | undefined;
       if (panel) primeTask('pipeline-status', () => panel.fetchData());
+    }
+    if (shouldPrime('investigation-war-room')) {
+      const panel = this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel | undefined;
+      if (panel && !panel.hasStartedFetch()) primeTask('investigation-war-room', () => panel.fetchData());
     }
     if (shouldPrime('storage-facility-map')) {
       const panel = this.state.panels['storage-facility-map'] as StorageFacilityMapPanel | undefined;
@@ -1848,6 +1857,7 @@ export class App {
       clustersSettled: false,
       resolvedLocation: 'global',
       activeChokepoint: initialUrlState.chokepoint ?? null,
+      activeInvestigationOverlayId: initialUrlState.investigation ?? null,
       pendingCountryBrief: null,
       initialUrlState,
       // Capture arrival URL eligibility before PanelLayoutManager (checkout return)
@@ -1901,6 +1911,7 @@ export class App {
       loadTelegramIntel: () => this.dataLoader.loadTelegramIntel(),
       applyMapLayerChange: (layer, enabled, source) => this.eventHandlers.applyMapLayerChange(layer, enabled, source),
       syncUrlState: () => this.eventHandlers.syncUrlStateIfStarted(),
+      syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });
 
@@ -1919,6 +1930,14 @@ export class App {
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
+      openInvestigation: (investigationId, options) => this.panelLayout.openInvestigationWarRoom(investigationId, options),
+      exitInvestigationOverlay: () => this.panelLayout.exitInvestigationOverlay(),
+      promoteInvestigationOverlayToPinned: (pinnedInvestigationId) => this.panelLayout.promoteInvestigationOverlayToPinned(pinnedInvestigationId),
+      getActiveTabId: () => this.panelLayout.getActiveTabId(),
+      pinInvestigation: async (investigationId) => {
+        const { setInvestigationPinned } = await import('@/services/investigations');
+        return setInvestigationPinned(investigationId, true, SITE_VARIANT);
+      },
       canUseFocus: () => this.panelLayout.canFocus(),
       promptForFocus: () => this.panelLayout.promptForFocus(),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
@@ -2692,6 +2711,32 @@ export class App {
           throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
         }
         return openWebMcpSignIn(execution?.signal);
+      },
+      openInvestigation: async (investigationId, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return openWebMcpInvestigation(this.state, investigationId, (id, opts) => {
+          this.panelLayout.openInvestigationWarRoom(id, opts);
+        });
+      },
+      pinInvestigationPanel: async (investigationId, pinned, confirmed, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpPinInvestigation(this.state, investigationId, pinned, confirmed, SITE_VARIANT, execution?.signal);
+      },
+      setInvestigationTripwireSubscription: async (investigationId, subscribed, confirmed, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpTripwireSubscription(this.state, investigationId, subscribed, confirmed, execution?.signal);
+      },
+      voteInvestigation: async (investigationId, verdict, confirmed, reasonCode, execution) => {
+        throwIfWebMcpAborted(execution?.signal);
+        await this.waitForDashboardReady(false, execution?.signal);
+        throwIfWebMcpAborted(execution?.signal);
+        return runWebMcpVoteInvestigation(this.state, investigationId, verdict, confirmed, reasonCode, execution?.signal);
       },
     };
   }
@@ -4621,6 +4666,13 @@ export class App {
       () => (this.state.panels['pipeline-status'] as PipelineStatusPanel).fetchData(),
       REFRESH_INTERVALS.pipelineStatus,
       () => this.isPanelNearViewport('pipeline-status')
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'investigation-war-room',
+      () => (this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel).fetchData(),
+      5 * 60 * 1000,
+      () => this.isPanelNearViewport('investigation-war-room')
     );
 
     this.refreshScheduler.scheduleRefresh(

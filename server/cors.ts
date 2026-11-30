@@ -33,6 +33,7 @@ const ALLOWED_HEADERS = [
   'Content-Type',
   'Authorization',
   'X-WorldMonitor-Key',
+  'X-WorldMonitor-Voter-Kind',
   'X-Api-Key',
   'X-Widget-Key',
   'X-Pro-Key',

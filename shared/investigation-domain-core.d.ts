@@ -64,6 +64,18 @@ export const BRIER_PRIOR_DEFAULT = 0.2;
 export const BRIER_PROBABILITY_MIN = 0.05;
 export const BRIER_PROBABILITY_MAX = 0.95;
 
+export const INVESTIGATION_SUBSCRIPTION_CAP = 25;
+export const INVESTIGATION_PINNED_MAX = 20;
+export const PINNED_INVESTIGATIONS_PREF_KEY = 'wm-pinned-investigations';
+
+export const SUBSCRIBABLE_INVESTIGATION_STATUSES: readonly InvestigationStatus[];
+export const VOTABLE_INVESTIGATION_STATUSES: readonly InvestigationStatus[];
+
+export const SAFE_INVESTIGATION_ID_RE: RegExp;
+export const SAFE_CLIENT_REQUEST_ID_RE: RegExp;
+export const SAFE_VOTE_REASON_CODE_RE: RegExp;
+export const SAFE_SENSOR_ID_RE: RegExp;
+
 export interface DeclarativeSensorSpec {
   sensorId: string;
   sourceUrl: string;
@@ -112,7 +124,12 @@ export declare function canTransitionInvestigationStatus(
 export declare function isInvestigationStatus(value: unknown): value is InvestigationStatus;
 export declare function isPublicInvestigationStatus(value: unknown): value is PublicInvestigationStatus;
 export declare function isPublicInvestigationRecord(raw: unknown): boolean;
+export declare function isSubscribableInvestigationRecord(raw: unknown): boolean;
+export declare function isVotableInvestigationRecord(raw: unknown): boolean;
 export declare function isSensorStatus(value: unknown): value is SensorStatus;
+export declare function normalizePinnedInvestigationIds(raw: unknown): string[];
+export declare function normalizePinnedInvestigationsPreference(raw: unknown): string;
+export declare function normalizeInvestigationPreferences(data: unknown): unknown;
 export declare function validateHttpsPublicUrl(
   rawUrl: unknown,
 ): { ok: true; url: URL } | { ok: false; error: string };

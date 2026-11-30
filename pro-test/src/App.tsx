@@ -1,16 +1,14 @@
 import { Component, useState, useEffect, useRef, createContext, useContext, lazy, Suspense, type ReactElement, type ReactNode } from 'react';
 import type { UserResource } from '@clerk/types';
 import * as Sentry from '@sentry/react';
-import { motion } from 'motion/react';
 import {
-  Globe, ShieldAlert, Zap, Terminal, Database,
-  Send, MessageCircle, Mail, MessageSquare, ChevronDown,
-  ArrowRight, Check, Lock, Server, Cpu, Layers,
+  Globe, ShieldAlert, Terminal, Database,
+  Send, Mail, MessageSquare, ChevronDown,
+  ArrowRight, Lock, Server, Cpu, Layers,
   Bell, Brain, Key, Plug, PanelTop, ExternalLink,
-  BarChart3, Clock, Radio, Ship, Plane, Flame,
-  Cable, Wifi, MapPin, TrendingUp,
-  Boxes, Filter, Lightbulb, SlidersHorizontal, Telescope,
-  LineChart, Search, Shield, Building2,
+  BarChart3, Clock, TrendingUp,
+  Boxes, Filter, SlidersHorizontal, Telescope,
+  LineChart, Search, Building2,
   Landmark, Fuel, Compass, Bot, Users
 } from 'lucide-react';
 import { t } from './i18n';
@@ -20,6 +18,7 @@ import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-u
 import { hasLiveClientSession } from './services/clerk-session';
 import { createTimeoutSignal, isTimeoutOrAbortError } from './services/timeout-signal';
 import { PricingSection } from './components/PricingSection';
+import copyStats from './generated/copy-stats.json';
 import depthProofStats from './generated/depth-stats.json';
 import { WhatsNew } from './components/WhatsNew';
 import { Logo } from './components/Logo';
@@ -54,7 +53,7 @@ import { isInternalSourceTag } from '../../shared/referral-namespaces';
 import { readMcpAttributionFromSearch } from '../../shared/mcp-attribution';
 import { LegalFooterNav } from './components/LegalFooterNav';
 import { PressNav } from './components/PressNav';
-import { ABOUT_DOCS_PATH } from '../../shared/press';
+import { ABOUT_DOCS_PATH, SILICON_CANALS_2M_URL } from '../../shared/press';
 import { parseMissionPreviewAttributionFromSearch } from '../../shared/checkout-attribution';
 import { parseDesktopCheckoutHandoff } from '../../shared/desktop-checkout-handoff';
 
@@ -329,7 +328,7 @@ function ClerkUserButton({ user }: { user: UserResource | null }): ReactElement 
 }
 
 const SlackIcon = () => (
-  <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px]" fill="currentColor" aria-hidden="true">
     <path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/>
   </svg>
 );
@@ -347,22 +346,22 @@ const Navbar = () => {
   const showGoToDashboard = isLoaded && signedIn && !!user && isChecked && isPro;
   return (
     <nav data-wm-nav="primary" className="fixed top-0 left-0 right-0 z-50 glass-panel border-b-0 border-x-0 rounded-none" aria-label="Main navigation">
-      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-        <Logo />
-        <div className="hidden md:flex items-center gap-8 text-sm font-mono text-wm-muted">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <Logo compactOnNarrow />
+        <div className="hidden md:flex items-center gap-6 text-sm text-wm-muted">
           <a href="#pricing" data-umami-event="pro-cta" data-umami-event-target="pro-nav-free" className="hover:text-wm-text transition-colors">{t('nav.free')}</a>
-          <a href="#pro" data-umami-event="pro-cta" data-umami-event-target="pro-nav-pro" className="hover:text-wm-green transition-colors">{t('nav.pro')}</a>
+          <a href="#pro" data-umami-event="pro-cta" data-umami-event-target="pro-nav-pro" className="hover:text-wm-text transition-colors">{t('nav.pro')}</a>
           <a href="#api" data-umami-event="pro-cta" data-umami-event-target="pro-nav-api" className="hover:text-wm-text transition-colors">{t('nav.api')}</a>
           <a href="#enterprise" data-umami-event="pro-cta" data-umami-event-target="pro-nav-enterprise" className="hover:text-wm-text transition-colors">{t('nav.enterprise')}</a>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
           {isLoaded && (signedIn
             ? <ClerkUserButton user={user} />
             : (
               <button
                 type="button"
                 onClick={openSignIn}
-                className="border border-wm-border text-wm-text px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider font-bold hover:border-wm-text transition-colors"
+                className="text-xs sm:text-sm font-medium text-wm-muted hover:text-wm-text transition-colors px-2 py-2 whitespace-nowrap cursor-pointer"
               >
                 {t('nav.signIn')}
               </button>
@@ -372,12 +371,12 @@ const Navbar = () => {
               href={appendRefToUrl(DASHBOARD_URL, getRefCode())}
               data-umami-event="pro-cta"
               data-umami-event-target="pro-nav-dashboard"
-              className="bg-wm-green text-wm-bg px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider font-bold hover:bg-green-400 transition-colors inline-flex items-center gap-1.5"
+              className="bg-wm-green text-wm-bg px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium hover:bg-green-300 transition-colors whitespace-nowrap inline-flex items-center gap-1.5"
             >
-              {t('nav.goToDashboard')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              {t('nav.goToDashboard')} <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
             </a>
           ) : (
-            <a href="#pricing" data-umami-event="pro-cta" data-umami-event-target="pro-nav-upgrade" className="bg-wm-green text-wm-bg px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider font-bold hover:bg-green-400 transition-colors">
+            <a href="#pricing" data-umami-event="pro-cta" data-umami-event-target="pro-nav-upgrade" className="bg-wm-green text-wm-bg px-3.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium hover:bg-green-300 transition-colors whitespace-nowrap">
               {t('nav.upgradeToPro')}
             </a>
           )}
@@ -388,86 +387,74 @@ const Navbar = () => {
 };
 
 /* ─── 1. Hero — Less noise, more signal ─── */
-const SignalBars = () => {
-  const total = 60;
-  const center = total / 2;
-  const signalRadius = 8;
-  const jitter = (index: number, salt: number) => {
-    const x = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453;
-    return x - Math.floor(x);
-  };
-
-  return (
-    <div className="relative my-4 md:my-8 -mx-6">
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="w-64 h-40 md:w-96 md:h-56 bg-wm-green/8 rounded-full blur-[80px]" />
+const ProHeroPreview = () => (
+  <div className="mt-10 sm:mt-12 max-w-4xl mx-auto rounded-xl border border-wm-border bg-wm-card overflow-hidden text-left">
+    <div className="h-10 px-4 border-b border-wm-border bg-wm-bg flex items-center justify-between gap-3 font-mono text-xs text-wm-muted">
+      <span className="inline-flex items-center gap-2 min-w-0">
+        <span className="w-2 h-2 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
+        <span className="truncate text-wm-text">World Monitor · {t('nav.pro')}</span>
+      </span>
+      <span className="hidden sm:block shrink-0 tabular-nums">
+        {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
+      </span>
+    </div>
+    <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-wm-border">
+      <div className="p-5 sm:p-6 min-w-0">
+        <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-3">
+          <span className="truncate">{t('pillars.askIt')}</span>
+          <span className="shrink-0">{t('proShowcase.oneKey')}</span>
+        </div>
+        <div className="rounded-lg bg-wm-raised border border-wm-border px-3.5 py-2.5 text-sm text-wm-text leading-snug">
+          {t('welcome.agents.termQuery')}
+        </div>
+        <div className="mt-4 space-y-2.5 text-xs font-mono">
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#febc2e] shrink-0" aria-hidden="true" />
+              <span className="truncate tabular-nums">{depthProofStats.chokepoints} · {t('welcome.live.cardChokepoints')}</span>
+            </span>
+            <span className="text-wm-muted shrink-0">AISStream · UCDP</span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('welcome.live.cardMarkets')}</span>
+            </span>
+            <span className="text-wm-muted shrink-0">Finnhub · FRED</span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-wm-muted shrink-0" aria-hidden="true" />
+              <span className="truncate tabular-nums">{depthProofStats.hotspots} · {t('welcome.depth.s10l')}</span>
+            </span>
+            <span className="text-wm-muted shrink-0">GDELT · OpenSky</span>
+          </div>
+        </div>
       </div>
-      <div className="flex items-end justify-center gap-[3px] md:gap-1 h-28 md:h-44 relative px-4" aria-hidden="true">
-        {Array.from({ length: total }).map((_, i) => {
-          const distFromCenter = Math.abs(i - center);
-          const isSignal = distFromCenter <= signalRadius;
-          const signalIntensity = isSignal ? 1 - distFromCenter / signalRadius : 0;
-          const peakHeight = 60 + signalIntensity * 110;
-          const noiseBase = Math.max(8, 35 - distFromCenter * 0.8);
-          const barHeight = isSignal ? peakHeight : noiseBase;
-          const initialScale = isSignal ? 0.3 : 0.5;
-          const scaleY = isSignal
-            ? [0.5, 1, 0.65, 0.9]
-            : [1, 0.3, 0.7, 0.15, 0.5];
-          // Motion accelerates `transform` but not the individual `scaleY`
-          // shorthand, so complete transform strings keep these 60 forever-
-          // repeating bars on the browser's compositor instead of Motion's
-          // JavaScript frame loop. Collapsing this back to `scaleY: [...]`
-          // looks identical and silently restores that main-thread cost.
-          const transform = scaleY.map((scale) => `scaleY(${scale})`);
-          // Motion's JS path expands a single `ease` into one easing per
-          // keyframe segment; its native path would apply a lone easing across
-          // the whole iteration and interpolate linearly between keyframes.
-          // Passing the array keeps the per-segment curve the bars had before,
-          // and still leaves the animation eligible for the native path.
-          const ease = scaleY.slice(1).map(() => 'easeInOut' as const);
-
-          return (
-            <div
-              key={i}
-              className="flex flex-1 max-w-2 md:max-w-3 items-end"
-              style={{ height: `${barHeight}px` }}
-            >
-              <motion.div
-                className={`w-full rounded-sm ${isSignal ? 'bg-wm-green' : 'bg-wm-muted/20'}`}
-                style={{
-                  height: '100%',
-                  transformOrigin: 'bottom',
-                  ...(isSignal
-                    ? { boxShadow: `0 0 ${6 + signalIntensity * 12}px rgba(74,222,128,${signalIntensity * 0.5})` }
-                    : null),
-                }}
-                initial={{ transform: `scaleY(${initialScale})`, opacity: isSignal ? 0.4 : 0.08 }}
-                animate={isSignal
-                  ? {
-                      transform,
-                      opacity: [0.6 + signalIntensity * 0.3, 1, 0.75 + signalIntensity * 0.2, 0.95],
-                    }
-                  : {
-                      transform,
-                      opacity: [0.2, 0.06, 0.15, 0.04, 0.12],
-                    }
-                }
-                transition={{
-                  duration: isSignal ? 2.5 + signalIntensity * 0.5 : 1 + jitter(i, 1) * 0.6,
-                  repeat: Infinity,
-                  repeatType: 'reverse',
-                  delay: isSignal ? distFromCenter * 0.07 : jitter(i, 2) * 0.6,
-                  ease,
-                }}
-              />
-            </div>
-          );
-        })}
+      <div className="divide-y divide-wm-border min-w-0">
+        <div className="p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
+            <span className="truncate">{t('pillars.subscribeIt')}</span>
+            <span className="shrink-0">AES-256</span>
+          </div>
+          <div className="text-sm text-wm-text leading-snug">
+            {t('deliveryDesk.channels')}
+          </div>
+        </div>
+        <div className="p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
+            <span className="truncate">{t('pillars.buildOnIt')}</span>
+            <span className="shrink-0 tabular-nums">{depthProofStats.mcpTools} {t('welcome.depth.s12l')}</span>
+          </div>
+          <div className="font-mono text-xs space-y-1.5 text-wm-muted">
+            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_chokepoint_status</div>
+            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_country_risk</div>
+          </div>
+        </div>
       </div>
     </div>
-  );
-};
+  </div>
+);
 
 const Hero = ({ srLead }: { srLead?: string }) => {
   const { user, isLoaded, signedIn } = useClerkUser();
@@ -480,51 +467,43 @@ const Hero = ({ srLead }: { srLead?: string }) => {
   // customer.
   const showGoToDashboard = isLoaded && signedIn && !!user && isChecked && isPro;
   return (
-    <section data-wm-hero="pro" className="pt-28 pb-12 px-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(74,222,128,0.08)_0%,transparent_50%)] pointer-events-none" />
-      <div className="max-w-4xl mx-auto text-center relative z-10">
-        {/* The prerendered /pro HTML paints this hero before React mounts, so
-            an opacity:0 initial state would blank it out until the bundle ran. */}
-        <motion.div
-          initial={false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-        >
-          <div className="mb-4">
-            <WiredBadge />
-          </div>
+    <section data-wm-hero="pro" className="pt-28 sm:pt-32 pb-16 px-4 sm:px-6 relative">
+      <div className="max-w-5xl mx-auto text-center">
+        <div className="mb-4">
+          <WiredBadge />
+        </div>
 
-          <h1 className="text-6xl md:text-8xl font-display font-bold tracking-tighter leading-[0.95]">
-            {srLead && <span className="sr-only">{srLead} </span>}
-            <span className="text-wm-muted/40">{t('hero.noiseWord')}</span>
-            <span className="mx-3 md:mx-5 text-wm-border/50">→</span>
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-wm-green to-emerald-300 text-glow">{t('hero.signalWord')}</span>
-          </h1>
+        <h1 className="text-5xl sm:text-6xl md:text-7xl font-display font-medium tracking-tight leading-[1.04]">
+          {srLead && <span className="sr-only">{srLead} </span>}
+          <span className="text-wm-muted">{t('hero.noiseWord')}</span>{' '}
+          <span className="mx-2 sm:mx-3 text-wm-muted/40" aria-hidden="true">→</span>{' '}
+          <span className="text-wm-text">{t('hero.signalWord')}</span>
+        </h1>
 
-          <SignalBars />
+        <p data-wm-hero-sub="" className="mx-auto mt-5 max-w-xl text-base sm:text-lg text-wm-muted leading-relaxed">
+          {t('hero.valueProps')}
+        </p>
 
-          <p className="text-lg md:text-xl text-wm-muted max-w-xl mx-auto font-light leading-relaxed">
-            {t('hero.valueProps')}
-          </p>
-
-          <div className="flex flex-col sm:flex-row gap-3 justify-center mt-8">
-            {showGoToDashboard ? (
-              <a href={appendRefToUrl(DASHBOARD_URL, getRefCode())} data-umami-event="pro-cta" data-umami-event-target="pro-hero-dashboard" className="bg-wm-green text-wm-bg px-6 py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors flex items-center justify-center gap-2">
-                {t('hero.goToDashboard')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </a>
-            ) : (
-              <a href="#pricing" data-umami-event="pro-cta" data-umami-event-target="pro-hero-choose-plan" className="bg-wm-green text-wm-bg px-6 py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors flex items-center justify-center gap-2">
-                {t('hero.choosePlan')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </a>
-            )}
-          </div>
-
-          <div className="flex items-center justify-center mt-4">
-            <a href={appendRefToUrl(DASHBOARD_URL, getRefCode())} data-umami-event="pro-cta" data-umami-event-target="pro-hero-try-free" className="text-xs text-wm-green font-mono hover:text-green-300 transition-colors flex items-center gap-1">
-              {t('hero.tryFreeDashboard')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
+        <div className="mt-8 mx-auto flex max-w-[22rem] sm:max-w-none flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+          {showGoToDashboard ? (
+            <a href={appendRefToUrl(DASHBOARD_URL, getRefCode())} data-umami-event="pro-cta" data-umami-event-target="pro-hero-dashboard" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-wm-green px-6 py-3 text-sm font-medium text-wm-bg hover:bg-green-300 transition-colors">
+              {t('hero.goToDashboard')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </a>
-          </div>
-        </motion.div>
+          ) : (
+            <a href="#pricing" data-umami-event="pro-cta" data-umami-event-target="pro-hero-choose-plan" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-wm-green px-6 py-3 text-sm font-medium text-wm-bg hover:bg-green-300 transition-colors">
+              {t('hero.choosePlan')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            </a>
+          )}
+          <a href={appendRefToUrl(DASHBOARD_URL, getRefCode())} data-umami-event="pro-cta" data-umami-event-target="pro-hero-try-free" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-wm-border bg-wm-raised px-5 py-3 text-sm font-medium text-wm-text hover:border-white/25 transition-colors">
+            {t('hero.tryFreeDashboard')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+          </a>
+        </div>
+
+        <div className="mt-4 font-mono text-xs text-wm-muted tabular-nums">
+          {t('welcome.hero.ctaPro', { price: `$${copyStats.proMonthlyPrice}` })} · {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
+        </div>
+
+        <ProHeroPreview />
       </div>
     </section>
   );
@@ -532,22 +511,38 @@ const Hero = ({ srLead }: { srLead?: string }) => {
 
 /* ─── 2. Social proof (current — WIRED badge already in hero) ─── */
 const SocialProof = () => (
-  <section className="border-y border-wm-border bg-wm-card/30 py-16 px-6">
+  <section className="border-y border-wm-border py-20 px-6">
     <div className="max-w-5xl mx-auto">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center mb-12">
+      <div className="grid grid-cols-2 md:grid-cols-4 overflow-hidden rounded-xl border border-wm-border bg-wm-card mb-16">
         {[
-          { value: "2M+", label: t('socialProof.uniqueVisitors') },
+          { value: "2M+", label: t('socialProof.uniqueVisitors'), href: SILICON_CANALS_2M_URL, external: true },
           { value: "421K", label: t('socialProof.peakDailyUsers') },
           { value: "190+", label: t('socialProof.countriesReached') },
-          { value: depthProofStats.providers.toLocaleString('en-US'), label: t('welcome.depth.s3l') },
-        ].map((stat, i) => (
-          <div key={i}>
-            <p className="text-3xl md:text-4xl font-display font-bold text-wm-green">{stat.value}</p>
-            <p className="text-xs font-mono text-wm-muted uppercase tracking-widest mt-1">{stat.label}</p>
-          </div>
-        ))}
+          { value: depthProofStats.providers.toLocaleString('en-US'), label: t('welcome.depth.s3l'), href: '/sources/' },
+        ].map((stat, i) => {
+          const cellClass = `px-6 py-5 text-center ${i % 2 === 1 ? 'border-l border-wm-border' : ''} ${i > 1 ? 'border-t border-wm-border md:border-t-0' : ''} ${i > 0 ? 'md:border-l md:border-wm-border' : ''}`;
+          const inner = (
+            <>
+              <p className="text-3xl md:text-4xl font-display font-medium tabular-nums text-wm-text">{stat.value}</p>
+              <p className="text-xs font-mono text-wm-muted mt-1.5">{stat.label}</p>
+            </>
+          );
+          return stat.href ? (
+            <a
+              key={i}
+              href={stat.href}
+              target={stat.external ? '_blank' : undefined}
+              rel={stat.external ? 'noopener noreferrer' : undefined}
+              className={`${cellClass} block hover:bg-white/[0.03] transition-colors`}
+            >
+              {inner}
+            </a>
+          ) : (
+            <div key={i} className={cellClass}>{inner}</div>
+          );
+        })}
       </div>
-      <h2 className="text-2xl md:text-3xl font-display font-bold mb-8 text-center">{t('welcome.voices.title')}</h2>
+      <h2 className="text-2xl md:text-3xl font-display font-medium tracking-tight mb-8 text-center">{t('welcome.voices.title')}</h2>
       <VoiceCards />
       <PressNav className="mt-6" />
     </div>
@@ -557,22 +552,24 @@ const SocialProof = () => (
 /* ─── 4. Why Upgrade (new — from draft) ─── */
 const WhyUpgrade = () => {
   const items = [
-    { icon: <Filter className="w-6 h-6" aria-hidden="true" />, title: t('whyUpgrade.noiseTitle'), desc: t('whyUpgrade.noiseDesc') },
-    { icon: <TrendingUp className="w-6 h-6" aria-hidden="true" />, title: t('whyUpgrade.fasterTitle'), desc: t('whyUpgrade.fasterDesc') },
-    { icon: <SlidersHorizontal className="w-6 h-6" aria-hidden="true" />, title: t('whyUpgrade.controlTitle'), desc: t('whyUpgrade.controlDesc') },
-    { icon: <Telescope className="w-6 h-6" aria-hidden="true" />, title: t('whyUpgrade.deeperTitle'), desc: t('whyUpgrade.deeperDesc') },
+    { icon: <Filter className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('whyUpgrade.noiseTitle'), desc: t('whyUpgrade.noiseDesc') },
+    { icon: <TrendingUp className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('whyUpgrade.fasterTitle'), desc: t('whyUpgrade.fasterDesc') },
+    { icon: <SlidersHorizontal className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('whyUpgrade.controlTitle'), desc: t('whyUpgrade.controlDesc') },
+    { icon: <Telescope className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('whyUpgrade.deeperTitle'), desc: t('whyUpgrade.deeperDesc') },
   ];
 
   return (
-    <section className="py-24 px-6 border-t border-wm-border bg-wm-card/20">
+    <section className="py-24 px-6 border-t border-wm-border">
       <div className="max-w-5xl mx-auto">
-        <h2 className="text-3xl md:text-5xl font-display font-bold mb-16 text-center">{t('whyUpgrade.title')}</h2>
-        <div className="grid md:grid-cols-2 gap-8">
+        <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-14 text-center">{t('whyUpgrade.title')}</h2>
+        <div className="grid md:grid-cols-2 gap-6">
           {items.map((item, i) => (
-            <div key={i} className="flex gap-5">
-              <div className="text-wm-green shrink-0 mt-1">{item.icon}</div>
-              <div>
-                <h3 className="font-bold text-lg mb-2">{item.title}</h3>
+            <div key={i} className="flex gap-4 rounded-xl border border-wm-border bg-wm-card p-6">
+              <div className="w-9 h-9 rounded-lg bg-wm-raised border border-wm-border text-wm-muted flex items-center justify-center shrink-0">
+                {item.icon}
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-medium text-base text-wm-text mb-1.5">{item.title}</h3>
                 <p className="text-sm text-wm-muted leading-relaxed">{item.desc}</p>
               </div>
             </div>
@@ -586,9 +583,9 @@ const WhyUpgrade = () => {
 /* ─── Three Flagship Pillars (new) ─── */
 const Pillars = () => {
   const items = [
-    { icon: <Brain className="w-7 h-7" aria-hidden="true" />, title: t('pillars.askIt'), desc: t('pillars.askItDesc') },
-    { icon: <Bell className="w-7 h-7" aria-hidden="true" />, title: t('pillars.subscribeIt'), desc: t('pillars.subscribeItDesc') },
-    { icon: <Plug className="w-7 h-7" aria-hidden="true" />, title: t('pillars.buildOnIt'), desc: t('pillars.buildOnItDesc') },
+    { num: '01', icon: <Brain className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('pillars.askIt'), desc: t('pillars.askItDesc') },
+    { num: '02', icon: <Bell className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('pillars.subscribeIt'), desc: t('pillars.subscribeItDesc') },
+    { num: '03', icon: <Plug className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('pillars.buildOnIt'), desc: t('pillars.buildOnItDesc') },
   ];
 
   return (
@@ -596,9 +593,12 @@ const Pillars = () => {
       <div className="max-w-5xl mx-auto">
         <div className="grid md:grid-cols-3 gap-6">
           {items.map((item, i) => (
-            <div key={i} className="bg-wm-card border border-wm-border p-6 hover:border-wm-green/30 transition-colors">
-              <div className="text-wm-green mb-4">{item.icon}</div>
-              <h2 className="font-display text-xl font-bold mb-2">{item.title}</h2>
+            <div key={i} className="bg-wm-card border border-wm-border rounded-xl p-6 hover:border-white/20 transition-colors">
+              <div className="flex items-center justify-between text-wm-muted mb-5">
+                {item.icon}
+                <span className="font-mono text-xs tabular-nums">{item.num}</span>
+              </div>
+              <h2 className="font-display text-xl font-medium text-wm-text mb-2">{item.title}</h2>
               <p className="text-sm text-wm-muted leading-relaxed">{item.desc}</p>
             </div>
           ))}
@@ -610,19 +610,19 @@ const Pillars = () => {
 
 /* ─── Delivery Desk (new) ─── */
 const DeliveryDesk = () => (
-  <section className="py-24 px-6 border-t border-wm-border bg-wm-card/20">
-    <div className="max-w-4xl mx-auto text-center">
-      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-wm-green/30 bg-wm-green/10 text-wm-green text-xs font-mono mb-6">
+  <section className="py-24 px-6 border-t border-wm-border">
+    <div className="max-w-3xl mx-auto text-center">
+      <div className="font-mono text-xs text-wm-muted mb-3">
         {t('deliveryDesk.eyebrow')}
       </div>
-      <h2 className="text-3xl md:text-5xl font-display font-bold mb-6">{t('deliveryDesk.title')}</h2>
-      <p className="text-lg text-wm-muted leading-relaxed mb-6">
+      <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('deliveryDesk.title')}</h2>
+      <p className="text-base sm:text-lg text-wm-muted leading-relaxed mb-6">
         {t('deliveryDesk.body')}
       </p>
-      <p className="text-xl md:text-2xl font-display font-bold text-wm-green mb-8">
+      <p className="text-lg md:text-xl font-display font-medium text-wm-text mb-6">
         {t('deliveryDesk.closer')}
       </p>
-      <p className="font-mono text-xs text-wm-muted uppercase tracking-widest">
+      <p className="font-mono text-xs text-wm-muted">
         {t('deliveryDesk.channels')}
       </p>
     </div>
@@ -634,28 +634,26 @@ const DeliveryDesk = () => (
 const LIVE_PREVIEW_IMAGE_SIZES = '(min-width: 1200px) 1152px, calc(100vw - 3rem)';
 
 const LivePreview = () => (
-  <section className="px-6 py-16">
+  <section className="px-6 py-20 border-t border-wm-border">
     <div className="max-w-6xl mx-auto">
-      <div className="relative rounded-lg overflow-hidden border border-wm-border shadow-2xl shadow-wm-green/5">
-        <div className="bg-wm-card px-4 py-2 border-b border-wm-border flex items-center gap-3">
-          <div className="flex gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-red-500/70" />
-            <div className="w-3 h-3 rounded-full bg-yellow-500/70" />
-            <div className="w-3 h-3 rounded-full bg-green-500/70" />
-          </div>
-          <span className="font-mono text-xs text-wm-muted ml-2">{t('livePreview.windowTitle')}</span>
+      <div className="relative rounded-xl overflow-hidden border border-wm-border bg-wm-card">
+        <div className="bg-wm-bg px-4 h-10 border-b border-wm-border flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2 min-w-0 font-mono text-xs text-wm-muted">
+            <span className="w-2 h-2 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('livePreview.windowTitle')}</span>
+          </span>
           <a
             href={appendRefToUrl(DASHBOARD_URL, getRefCode())}
             target="_blank"
             rel="noreferrer"
             data-umami-event="pro-cta"
             data-umami-event-target="pro-preview-fullscreen"
-            className="ml-auto text-xs text-wm-green font-mono hover:text-green-300 transition-colors flex items-center gap-1"
+            className="shrink-0 text-xs text-wm-green font-mono hover:text-green-300 transition-colors inline-flex items-center gap-1.5"
           >
-            {t('livePreview.openFullScreen')} <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            {t('livePreview.openFullScreen')} <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </a>
         </div>
-        <div className="relative aspect-[16/9] bg-black">
+        <div className="relative aspect-[16/9] bg-wm-bg">
           <picture>
             <source type="image/avif" srcSet={DASHBOARD_SCREENSHOT_AVIF_SRCSET} sizes={LIVE_PREVIEW_IMAGE_SIZES} />
             <source type="image/webp" srcSet={DASHBOARD_SCREENSHOT_WEBP_SRCSET} sizes={LIVE_PREVIEW_IMAGE_SIZES} />
@@ -681,16 +679,16 @@ const LivePreview = () => (
             sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           />
           <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-wm-bg/80 via-transparent to-transparent" />
-          <div className="absolute bottom-4 left-0 right-0 text-center pointer-events-auto">
+          <div className="absolute bottom-5 left-0 right-0 text-center pointer-events-auto">
             <a
               href={appendRefToUrl(DASHBOARD_URL, getRefCode())}
               target="_blank"
               rel="noreferrer"
               data-umami-event="pro-cta"
               data-umami-event-target="pro-preview-try-live"
-              className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-6 py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors"
+              className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-6 py-3 rounded-md text-sm font-medium hover:bg-green-300 transition-colors"
             >
-              {t('livePreview.tryLiveDashboard')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              {t('livePreview.tryLiveDashboard')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </a>
           </div>
         </div>
@@ -702,7 +700,7 @@ const LivePreview = () => (
   </section>
 );
 
-/* ─── 6. Source Marquee (current) ─── */
+/* ─── 6. Source Directory Strip (replaces scrolling marquee) ─── */
 const SourceMarquee = () => {
   const sources = [
     "Finnhub", "FRED", "Bloomberg", "CNBC", "Nikkei", "CoinGecko", "Polymarket",
@@ -714,97 +712,101 @@ const SourceMarquee = () => {
     "TechCrunch", "Ars Technica", "The Verge", "Wired",
     "Krebs on Security",
   ];
-  const items = sources.join(" · ");
   return (
-    <section className="border-y border-wm-border bg-wm-card/20 overflow-hidden py-4" aria-label={t('sourceMarquee.label')}>
-      <a href="/sources/" className="block w-fit mx-auto mb-3 px-4 font-mono text-xs text-wm-green hover:underline">
-        {t('sourceMarquee.label')} →
-      </a>
-      <div className="marquee-track whitespace-nowrap font-mono text-xs text-wm-muted uppercase tracking-widest">
-        <span className="inline-block px-4">{items} · </span>
-        <span className="inline-block px-4">{items} · </span>
+    <section className="border-y border-wm-border py-8 px-6" aria-label={t('sourceMarquee.label')}>
+      <div className="max-w-5xl mx-auto">
+        <div className="flex items-center justify-center mb-4">
+          <a href="/sources/" className="font-mono text-xs text-wm-green hover:text-green-300 transition-colors">
+            {t('sourceMarquee.label')} →
+          </a>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-xs text-wm-muted">
+          {sources.map((source) => (
+            <span key={source}>{source}</span>
+          ))}
+        </div>
       </div>
     </section>
   );
 };
 
-/* ─── 7. Pro Showcase + Slack Mock (current) ─── */
+/* ─── 7. Pro Showcase + Live Brief Card ─── */
 const ProShowcase = () => (
-  <section className="py-24 px-6 border-t border-wm-border bg-wm-card/30" id="pro">
-    <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-16 items-start">
+  <section className="py-24 px-6 border-t border-wm-border" id="pro">
+    <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 lg:gap-16 items-start">
       <div>
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-wm-green/30 bg-wm-green/10 text-wm-green text-xs font-mono mb-6">
+        <div className="font-mono text-xs text-wm-muted mb-3">
           {t('proShowcase.proTier')}
         </div>
-        <h2 className="text-3xl md:text-5xl font-display font-bold mb-6">{t('proShowcase.title')}</h2>
-        <p className="text-wm-muted mb-8">
+        <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('proShowcase.title')}</h2>
+        <p className="text-wm-muted leading-relaxed mb-8">
           {t('proShowcase.subtitle')}
         </p>
 
         <div className="space-y-6">
           <div className="flex gap-4">
-            <TrendingUp className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <TrendingUp className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.equityResearch')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.equityResearchDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.equityResearch')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.equityResearchDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <Globe className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <Globe className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.geopoliticalAnalysis')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.geopoliticalAnalysisDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.geopoliticalAnalysis')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.geopoliticalAnalysisDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <BarChart3 className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <BarChart3 className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.economyAnalytics')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.economyAnalyticsDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.economyAnalytics')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.economyAnalyticsDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <ShieldAlert className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <ShieldAlert className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.riskMonitoring')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.riskMonitoringDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.riskMonitoring')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.riskMonitoringDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <Boxes className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <Boxes className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.supplyChainLab')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.supplyChainLabDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.supplyChainLab')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.supplyChainLabDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <Clock className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <Clock className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.morningBriefs')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.morningBriefsDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.morningBriefs')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.morningBriefsDesc')}</p>
             </div>
           </div>
           <div className="flex gap-4">
-            <Key className="w-6 h-6 text-wm-green shrink-0" aria-hidden="true" />
+            <Key className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
             <div>
-              <h3 className="font-bold mb-1">{t('proShowcase.oneKey')}</h3>
-              <p className="text-sm text-wm-muted">{t('proShowcase.oneKeyDesc')}</p>
+              <h3 className="font-medium text-wm-text mb-1">{t('proShowcase.oneKey')}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{t('proShowcase.oneKeyDesc')}</p>
             </div>
           </div>
         </div>
 
         <div className="mt-10 pt-8 border-t border-wm-border">
-          <p className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-4">{t('proShowcase.deliveryLabel')}</p>
+          <p className="font-mono text-xs text-wm-muted mb-4">{t('proShowcase.deliveryLabel')}</p>
           <div className="flex flex-wrap gap-6">
             {[
               { icon: <SlackIcon />, label: "Slack" },
-              { icon: <Users className="w-5 h-5" aria-hidden="true" />, label: "Teams" },
-              { icon: <MessageSquare className="w-5 h-5" aria-hidden="true" />, label: "Discord" },
-              { icon: <Send className="w-5 h-5" aria-hidden="true" />, label: "Telegram" },
-              { icon: <Mail className="w-5 h-5" aria-hidden="true" />, label: "Email" },
-              { icon: <Plug className="w-5 h-5" aria-hidden="true" />, label: "Webhook" },
+              { icon: <Users className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, label: "Teams" },
+              { icon: <MessageSquare className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, label: "Discord" },
+              { icon: <Send className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, label: "Telegram" },
+              { icon: <Mail className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, label: "Email" },
+              { icon: <Plug className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, label: "Webhook" },
             ].map((ch, i) => (
-              <div key={i} className="flex flex-col items-center gap-1.5 text-wm-muted hover:text-wm-text transition-colors cursor-pointer">
+              <div key={i} className="inline-flex items-center gap-2 text-wm-muted">
                 {ch.icon}
                 <span className="text-xs font-mono">{ch.label}</span>
               </div>
@@ -821,26 +823,26 @@ const ProShowcase = () => (
 /* ─── 8. Audience Personas (new — from draft) ─── */
 const AudiencePersonas = () => {
   const personas = [
-    { icon: <LineChart className="w-6 h-6" aria-hidden="true" />, title: t('audience.investorsTitle'), desc: t('audience.investorsDesc') },
-    { icon: <Fuel className="w-6 h-6" aria-hidden="true" />, title: t('audience.tradersTitle'), desc: t('audience.tradersDesc') },
-    { icon: <Search className="w-6 h-6" aria-hidden="true" />, title: t('audience.researchersTitle'), desc: t('audience.researchersDesc') },
-    { icon: <Globe className="w-6 h-6" aria-hidden="true" />, title: t('audience.journalistsTitle'), desc: t('audience.journalistsDesc') },
-    { icon: <Landmark className="w-6 h-6" aria-hidden="true" />, title: t('audience.govTitle'), desc: t('audience.govDesc') },
-    { icon: <Compass className="w-6 h-6" aria-hidden="true" />, title: t('audience.strategyTitle'), desc: t('audience.strategyDesc') },
-    { icon: <Bot className="w-6 h-6" aria-hidden="true" />, title: t('audience.aiTeamsTitle'), desc: t('audience.aiTeamsDesc') },
-    { icon: <Building2 className="w-6 h-6" aria-hidden="true" />, title: t('audience.teamsTitle'), desc: t('audience.teamsDesc') },
+    { icon: <LineChart className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.investorsTitle'), desc: t('audience.investorsDesc') },
+    { icon: <Fuel className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.tradersTitle'), desc: t('audience.tradersDesc') },
+    { icon: <Search className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.researchersTitle'), desc: t('audience.researchersDesc') },
+    { icon: <Globe className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.journalistsTitle'), desc: t('audience.journalistsDesc') },
+    { icon: <Landmark className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.govTitle'), desc: t('audience.govDesc') },
+    { icon: <Compass className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.strategyTitle'), desc: t('audience.strategyDesc') },
+    { icon: <Bot className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.aiTeamsTitle'), desc: t('audience.aiTeamsDesc') },
+    { icon: <Building2 className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('audience.teamsTitle'), desc: t('audience.teamsDesc') },
   ];
 
   return (
-    <section className="py-24 px-6">
+    <section className="py-24 px-6 border-t border-wm-border">
       <div className="max-w-6xl mx-auto">
-        <h2 className="text-3xl md:text-5xl font-display font-bold mb-16 text-center">{t('audience.title')}</h2>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-14 text-center">{t('audience.title')}</h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {personas.map((p, i) => (
-            <div key={i} className="bg-wm-card border border-wm-border p-6 hover:border-wm-green/30 transition-colors">
-              <div className="text-wm-green mb-4">{p.icon}</div>
-              <h3 className="font-bold mb-2">{p.title}</h3>
-              <p className="text-sm text-wm-muted">{p.desc}</p>
+            <div key={i} className="bg-wm-card border border-wm-border rounded-xl p-6 hover:border-white/20 transition-colors">
+              <div className="text-wm-muted mb-4">{p.icon}</div>
+              <h3 className="font-medium text-base text-wm-text mb-2">{p.title}</h3>
+              <p className="text-sm text-wm-muted leading-relaxed">{p.desc}</p>
             </div>
           ))}
         </div>
@@ -851,16 +853,16 @@ const AudiencePersonas = () => {
 
 /* ─── 9. API Section (current) ─── */
 const ApiSection = () => (
-  <section className="py-24 px-6 border-y border-wm-border bg-[#0a0a0a]" id="api">
-    <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-16 items-center">
+  <section className="py-24 px-6 border-t border-wm-border bg-wm-bg" id="api">
+    <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
       <div className="order-2 lg:order-1 min-w-0">
-        <div className="bg-black border border-wm-border rounded-lg overflow-hidden font-mono text-sm">
-          <div className="bg-wm-card px-4 py-2 border-b border-wm-border flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-wm-muted" aria-hidden="true" />
+        <div className="bg-wm-card border border-wm-border rounded-xl overflow-hidden font-mono text-xs sm:text-sm">
+          <div className="bg-wm-bg px-4 h-10 border-b border-wm-border flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-wm-muted" strokeWidth={1.5} aria-hidden="true" />
             <span id="api-example-title" className="text-wm-muted text-xs">api.worldmonitor.app</span>
           </div>
           {/* Focusable so keyboard users can scroll the wide example sideways. */}
-          <div className="p-6 text-gray-300 overflow-x-auto" tabIndex={0} role="region" aria-labelledby="api-example-title">
+          <div className="p-6 text-wm-text overflow-x-auto leading-relaxed" tabIndex={0} role="region" aria-labelledby="api-example-title">
             <pre><code>
 <span className="text-wm-blue">curl</span> \<br/>
 {'  '}<span className="text-wm-green">"https://api.worldmonitor.app/api/intelligence/v1/list-cross-source-signals"</span> \<br/>
@@ -871,11 +873,11 @@ const ApiSection = () => (
 {'      '}<span className="text-wm-blue">"type"</span>: <span className="text-wm-green">"CROSS_SOURCE_SIGNAL_TYPE_COMPOSITE_ESCALATION"</span>,<br/>
 {'      '}<span className="text-wm-blue">"theater"</span>: <span className="text-wm-green">"Middle East"</span>,<br/>
 {'      '}<span className="text-wm-blue">"severity"</span>: <span className="text-wm-green">"CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL"</span>,<br/>
-{'      '}<span className="text-wm-blue">"severityScore"</span>: <span className="text-orange-400">9.6</span>,<br/>
+{'      '}<span className="text-wm-blue">"severityScore"</span>: <span className="text-amber-300">9.6</span>,<br/>
 {'      '}<span className="text-wm-blue">"contributingTypes"</span>: <span className="text-wm-muted">["military flight surge", "gps jamming", "oref alert cluster"]</span><br/>
 {'    '}<span className="text-wm-muted">{"}"}</span><br/>
 {'  '}<span className="text-wm-muted">{"]"}</span>,<br/>
-{'  '}<span className="text-wm-blue">"evaluatedAt"</span>: <span className="text-orange-400">1795564800000</span><br/>
+{'  '}<span className="text-wm-blue">"evaluatedAt"</span>: <span className="text-amber-300">1795564800000</span><br/>
 <span className="text-wm-muted">{"}"}</span>
             </code></pre>
           </div>
@@ -883,35 +885,35 @@ const ApiSection = () => (
       </div>
 
       <div className="order-1 lg:order-2 min-w-0">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-wm-border bg-wm-card text-wm-muted text-xs font-mono mb-6">
+        <div className="font-mono text-xs text-wm-muted mb-3">
           {t('apiSection.apiTier')}
         </div>
-        <h2 className="text-3xl md:text-5xl font-display font-bold mb-6">{t('apiSection.title')}</h2>
-        <p className="text-wm-muted mb-8">
+        <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('apiSection.title')}</h2>
+        <p className="text-wm-muted leading-relaxed mb-8">
           {t('apiSection.subtitle')}
         </p>
         <ul className="space-y-4 mb-8">
           <li className="flex items-start gap-3">
-            <Server className="w-5 h-5 text-wm-muted shrink-0" aria-hidden="true" />
-            <span className="text-sm">{t('apiSection.restApi')}</span>
+            <Server className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-sm text-wm-text leading-relaxed">{t('apiSection.restApi')}</span>
           </li>
           <li className="flex items-start gap-3">
-            <Lock className="w-5 h-5 text-wm-muted shrink-0" aria-hidden="true" />
-            <span className="text-sm">{t('apiSection.authenticated')}</span>
+            <Lock className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-sm text-wm-text leading-relaxed">{t('apiSection.authenticated')}</span>
           </li>
           <li className="flex items-start gap-3">
-            <Database className="w-5 h-5 text-wm-muted shrink-0" aria-hidden="true" />
-            <span className="text-sm">{t('apiSection.structured')}</span>
+            <Database className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-sm text-wm-text leading-relaxed">{t('apiSection.structured')}</span>
           </li>
           <li className="flex items-start gap-3">
-            <Terminal className="w-5 h-5 text-wm-muted shrink-0" aria-hidden="true" />
-            <span className="text-sm">
+            <Terminal className="w-[18px] h-[18px] text-wm-muted shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-sm text-wm-text leading-relaxed">
               {t('apiSection.cli')}{' — '}
               <a
                 href="https://www.npmjs.com/package/worldmonitor"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono text-wm-green hover:underline"
+                className="font-mono text-wm-green hover:text-green-300 transition-colors"
               >
                 npx worldmonitor
               </a>
@@ -919,20 +921,20 @@ const ApiSection = () => (
           </li>
         </ul>
 
-        <div className="grid grid-cols-2 gap-4 mb-8 p-4 bg-wm-card border border-wm-border rounded-sm">
+        <div className="grid grid-cols-2 gap-4 mb-8 p-5 bg-wm-card border border-wm-border rounded-xl">
           <div>
-            <p className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('apiSection.starter')}</p>
-            <p className="text-sm font-bold">{t('apiSection.starterReqs')}</p>
-            <p className="text-xs text-wm-muted">{t('apiSection.starterWebhooks')}</p>
+            <p className="font-mono text-xs text-wm-muted mb-1.5">{t('apiSection.starter')}</p>
+            <p className="text-base font-display font-medium text-wm-text tabular-nums">{t('apiSection.starterReqs')}</p>
+            <p className="text-xs text-wm-muted mt-0.5">{t('apiSection.starterWebhooks')}</p>
           </div>
-          <div>
-            <p className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('apiSection.business')}</p>
-            <p className="text-sm font-bold">{t('apiSection.businessReqs')}</p>
-            <p className="text-xs text-wm-muted">{t('apiSection.businessWebhooks')}</p>
+          <div className="border-l border-wm-border pl-4">
+            <p className="font-mono text-xs text-wm-muted mb-1.5">{t('apiSection.business')}</p>
+            <p className="text-base font-display font-medium text-wm-text tabular-nums">{t('apiSection.businessReqs')}</p>
+            <p className="text-xs text-wm-muted mt-0.5">{t('apiSection.businessWebhooks')}</p>
           </div>
         </div>
 
-        <p className="text-sm text-wm-muted border-l-2 border-wm-border pl-4">
+        <p className="text-sm text-wm-muted border-l-2 border-wm-border pl-4 leading-relaxed">
           {t('apiSection.feedData')}
         </p>
       </div>
@@ -942,69 +944,51 @@ const ApiSection = () => (
 
 /* ─── 10. Enterprise Showcase (current + enriched CTA) ─── */
 const EnterpriseShowcase = () => (
-  <section className="py-24 px-6" id="enterprise">
+  <section className="py-24 px-6 border-t border-wm-border" id="enterprise">
     <div className="max-w-7xl mx-auto">
-      <div className="text-center mb-16">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-wm-border bg-wm-card text-wm-muted text-xs font-mono mb-6">
+      <div className="text-center mb-14">
+        <div className="font-mono text-xs text-wm-muted mb-3">
           {t('enterpriseShowcase.enterpriseTier')}
         </div>
-        <h2 className="text-3xl md:text-5xl font-display font-bold mb-6">{t('enterpriseShowcase.title')}</h2>
-        <p className="text-wm-muted max-w-2xl mx-auto">
+        <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('enterpriseShowcase.title')}</h2>
+        <p className="text-wm-muted max-w-2xl mx-auto leading-relaxed">
           {t('enterpriseShowcase.subtitle')}
         </p>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-6 mb-6">
-        <div className="bg-wm-card border border-wm-border p-6">
-          <ShieldAlert className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.security')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.securityDesc')}</p>
-        </div>
-        <div className="bg-wm-card border border-wm-border p-6">
-          <Cpu className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.aiAgents')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.aiAgentsDesc')}</p>
-        </div>
-        <div className="bg-wm-card border border-wm-border p-6">
-          <Layers className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.dataLayers')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.dataLayersDesc')}</p>
-        </div>
-      </div>
-      <div className="grid md:grid-cols-3 gap-6 mb-12">
-        <div className="bg-wm-card border border-wm-border p-6">
-          <Plug className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.connectors')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.connectorsDesc')}</p>
-        </div>
-        <div className="bg-wm-card border border-wm-border p-6">
-          <PanelTop className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.whiteLabel')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.whiteLabelDesc')}</p>
-        </div>
-        <div className="bg-wm-card border border-wm-border p-6">
-          <BarChart3 className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-          <h3 className="font-bold mb-2">{t('enterpriseShowcase.financial')}</h3>
-          <p className="text-sm text-wm-muted">{t('enterpriseShowcase.financialDesc')}</p>
-        </div>
+      <div className="grid md:grid-cols-3 gap-4 mb-12">
+        {[
+          { icon: <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.security'), desc: t('enterpriseShowcase.securityDesc') },
+          { icon: <Cpu className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.aiAgents'), desc: t('enterpriseShowcase.aiAgentsDesc') },
+          { icon: <Layers className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.dataLayers'), desc: t('enterpriseShowcase.dataLayersDesc') },
+          { icon: <Plug className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.connectors'), desc: t('enterpriseShowcase.connectorsDesc') },
+          { icon: <PanelTop className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.whiteLabel'), desc: t('enterpriseShowcase.whiteLabelDesc') },
+          { icon: <BarChart3 className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.financial'), desc: t('enterpriseShowcase.financialDesc') },
+        ].map((item, i) => (
+          <div key={i} className="bg-wm-card border border-wm-border rounded-xl p-6">
+            <div className="text-wm-muted mb-4">{item.icon}</div>
+            <h3 className="font-medium text-base text-wm-text mb-2">{item.title}</h3>
+            <p className="text-sm text-wm-muted leading-relaxed">{item.desc}</p>
+          </div>
+        ))}
       </div>
 
-      <div className="data-grid mb-12">
+      <div className="data-grid rounded-xl overflow-hidden mb-12">
         <div className="data-cell">
-          <h4 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.commodity')}</h4>
-          <p className="text-sm">{t('enterpriseShowcase.commodityDesc')}</p>
+          <h4 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.commodity')}</h4>
+          <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.commodityDesc')}</p>
         </div>
         <div className="data-cell">
-          <h4 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.government')}</h4>
-          <p className="text-sm">{t('enterpriseShowcase.governmentDesc')}</p>
+          <h4 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.government')}</h4>
+          <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.governmentDesc')}</p>
         </div>
         <div className="data-cell">
-          <h4 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.risk')}</h4>
-          <p className="text-sm">{t('enterpriseShowcase.riskDesc')}</p>
+          <h4 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.risk')}</h4>
+          <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.riskDesc')}</p>
         </div>
         <div className="data-cell">
-          <h4 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.soc')}</h4>
-          <p className="text-sm">{t('enterpriseShowcase.socDesc')}</p>
+          <h4 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.soc')}</h4>
+          <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.socDesc')}</p>
         </div>
       </div>
 
@@ -1014,9 +998,9 @@ const EnterpriseShowcase = () => (
           data-umami-event="pro-cta"
           data-umami-event-target="pro-enterprise-talk-to-sales"
           aria-label="Talk to sales about Enterprise plans"
-          className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-8 py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors"
+          className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-6 py-3 rounded-md text-sm font-medium hover:bg-green-300 transition-colors"
         >
-          {t('enterpriseShowcase.talkToSales')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          {t('enterpriseShowcase.talkToSales')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
         </a>
       </div>
     </div>
@@ -1043,16 +1027,16 @@ const FAQ = () => {
   ];
 
   return (
-    <section className="py-24 px-6 max-w-3xl mx-auto">
-      <h2 className="text-3xl font-display font-bold mb-12 text-center">{t('faq.title')}</h2>
-      <div className="space-y-4">
+    <section className="py-24 px-6 max-w-3xl mx-auto border-t border-wm-border">
+      <h2 className="text-3xl md:text-4xl font-display font-medium tracking-tight mb-12 text-center">{t('faq.title')}</h2>
+      <div className="space-y-3">
         {faqs.map((faq, i) => (
-          <details key={i} open={faq.open} className="group bg-wm-card border border-wm-border rounded-sm [&_summary::-webkit-details-marker]:hidden">
-            <summary className="flex items-center justify-between p-6 cursor-pointer font-medium">
+          <details key={i} open={faq.open} className="group bg-wm-card border border-wm-border rounded-xl [&_summary::-webkit-details-marker]:hidden">
+            <summary className="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer font-medium text-wm-text">
               {faq.q}
-              <ChevronDown className="w-5 h-5 text-wm-muted group-open:rotate-180 transition-transform" aria-hidden="true" />
+              <ChevronDown className="w-4 h-4 text-wm-muted group-open:rotate-180 transition-transform shrink-0" strokeWidth={1.5} aria-hidden="true" />
             </summary>
-            <div className="px-6 pb-6 text-wm-muted text-sm border-t border-wm-border pt-4 mt-2">
+            <div className="px-6 pb-5 text-wm-muted text-sm leading-relaxed border-t border-wm-border pt-4">
               {faq.a}
             </div>
           </details>
@@ -1066,14 +1050,14 @@ const FAQ = () => {
 const EnterprisePage = () => (
   <div className="min-h-screen selection:bg-wm-green/30 selection:text-wm-green">
     <nav data-wm-nav="primary" className="fixed top-0 left-0 right-0 z-50 glass-panel border-b-0 border-x-0 rounded-none" aria-label="Main navigation">
-      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <Logo href="#" onClick={(e) => { e.preventDefault(); window.location.hash = ''; }} />
-        <div className="hidden md:flex items-center gap-8 text-sm font-mono text-wm-muted">
+        <div className="hidden md:flex items-center gap-6 text-sm text-wm-muted">
           <a href="#" onClick={(e) => { e.preventDefault(); window.location.hash = ''; }} className="hover:text-wm-text transition-colors">{t('nav.pro')}</a>
           <a href="#enterprise" onClick={(e) => { e.preventDefault(); document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' }); }} className="hover:text-wm-text transition-colors">{t('nav.enterprise')}</a>
-          <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-nav-talk" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="hover:text-wm-green transition-colors">{t('enterpriseShowcase.talkToSales')}</a>
+          <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-nav-talk" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="hover:text-wm-text transition-colors">{t('enterpriseShowcase.talkToSales')}</a>
         </div>
-        <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-nav-cta" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="bg-wm-green text-wm-bg px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider font-bold hover:bg-green-400 transition-colors">
+        <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-nav-cta" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="bg-wm-green text-wm-bg px-4 py-2 rounded-md text-xs sm:text-sm font-medium hover:bg-green-300 transition-colors whitespace-nowrap">
           {t('enterpriseShowcase.talkToSales')}
         </a>
       </div>
@@ -1083,80 +1067,62 @@ const EnterprisePage = () => (
       {/* Hero */}
       <section className="py-24 px-6 text-center">
         <div className="max-w-4xl mx-auto">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-wm-border bg-wm-card text-wm-muted text-xs font-mono mb-6">
+          <div className="font-mono text-xs text-wm-muted mb-3">
             {t('enterpriseShowcase.enterpriseTier')}
           </div>
-          <h2 className="text-4xl md:text-6xl font-display font-bold mb-6">{t('enterpriseShowcase.title')}</h2>
-          <p className="text-lg text-wm-muted max-w-2xl mx-auto mb-10">
+          <h2 className="text-4xl md:text-6xl font-display font-medium tracking-tight mb-6">{t('enterpriseShowcase.title')}</h2>
+          <p className="text-base sm:text-lg text-wm-muted max-w-2xl mx-auto mb-10 leading-relaxed">
             {t('enterpriseShowcase.subtitle')}
           </p>
-          <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-hero-talk" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-8 py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors">
-            {t('enterpriseShowcase.talkToSales')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          <a href="#enterprise-contact" data-umami-event="pro-cta" data-umami-event-target="pro-enterprise-hero-talk" onClick={(e) => { e.preventDefault(); document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex items-center gap-2 bg-wm-green text-wm-bg px-6 py-3 rounded-md text-sm font-medium hover:bg-green-300 transition-colors">
+            {t('enterpriseShowcase.talkToSales')} <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </a>
         </div>
       </section>
 
       {/* Features grid */}
-      <section className="py-24 px-6" id="features">
+      <section className="py-20 px-6 border-t border-wm-border" id="features">
         <div className="max-w-7xl mx-auto">
           <h2 className="sr-only">Enterprise Features</h2>
-          <div className="grid md:grid-cols-3 gap-6 mb-6">
-            <div className="bg-wm-card border border-wm-border p-6">
-              <ShieldAlert className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.security')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.securityDesc')}</p>
-            </div>
-            <div className="bg-wm-card border border-wm-border p-6">
-              <Cpu className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.aiAgents')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.aiAgentsDesc')}</p>
-            </div>
-            <div className="bg-wm-card border border-wm-border p-6">
-              <Layers className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.dataLayers')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.dataLayersDesc')}</p>
-            </div>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6 mb-12">
-            <div className="bg-wm-card border border-wm-border p-6">
-              <Plug className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.connectors')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.connectorsDesc')}</p>
-            </div>
-            <div className="bg-wm-card border border-wm-border p-6">
-              <PanelTop className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.whiteLabel')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.whiteLabelDesc')}</p>
-            </div>
-            <div className="bg-wm-card border border-wm-border p-6">
-              <BarChart3 className="w-8 h-8 text-wm-muted mb-4" aria-hidden="true" />
-              <h3 className="font-bold mb-2">{t('enterpriseShowcase.financial')}</h3>
-              <p className="text-sm text-wm-muted">{t('enterpriseShowcase.financialDesc')}</p>
-            </div>
+          <div className="grid md:grid-cols-3 gap-4">
+            {[
+              { icon: <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.security'), desc: t('enterpriseShowcase.securityDesc') },
+              { icon: <Cpu className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.aiAgents'), desc: t('enterpriseShowcase.aiAgentsDesc') },
+              { icon: <Layers className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.dataLayers'), desc: t('enterpriseShowcase.dataLayersDesc') },
+              { icon: <Plug className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.connectors'), desc: t('enterpriseShowcase.connectorsDesc') },
+              { icon: <PanelTop className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.whiteLabel'), desc: t('enterpriseShowcase.whiteLabelDesc') },
+              { icon: <BarChart3 className="w-[18px] h-[18px]" strokeWidth={1.5} aria-hidden="true" />, title: t('enterpriseShowcase.financial'), desc: t('enterpriseShowcase.financialDesc') },
+            ].map((item, i) => (
+              <div key={i} className="bg-wm-card border border-wm-border rounded-xl p-6">
+                <div className="text-wm-muted mb-4">{item.icon}</div>
+                <h3 className="font-medium text-base text-wm-text mb-2">{item.title}</h3>
+                <p className="text-sm text-wm-muted leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* Use cases */}
-      <section className="py-24 px-6 border-t border-wm-border">
+      <section className="py-20 px-6 border-t border-wm-border">
         <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl font-display font-bold mb-12 text-center">{t('enterpriseShowcase.title')}</h2>
-          <div className="data-grid">
+          <h2 className="text-3xl font-display font-medium tracking-tight mb-12 text-center">{t('enterpriseShowcase.title')}</h2>
+          <div className="data-grid rounded-xl overflow-hidden">
             <div className="data-cell">
-              <h3 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.commodity')}</h3>
-              <p className="text-sm">{t('enterpriseShowcase.commodityDesc')}</p>
+              <h3 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.commodity')}</h3>
+              <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.commodityDesc')}</p>
             </div>
             <div className="data-cell">
-              <h3 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.government')}</h3>
-              <p className="text-sm">{t('enterpriseShowcase.governmentDesc')}</p>
+              <h3 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.government')}</h3>
+              <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.governmentDesc')}</p>
             </div>
             <div className="data-cell">
-              <h3 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.risk')}</h3>
-              <p className="text-sm">{t('enterpriseShowcase.riskDesc')}</p>
+              <h3 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.risk')}</h3>
+              <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.riskDesc')}</p>
             </div>
             <div className="data-cell">
-              <h3 className="font-mono text-xs text-wm-muted uppercase tracking-widest mb-2">{t('enterpriseShowcase.soc')}</h3>
-              <p className="text-sm">{t('enterpriseShowcase.socDesc')}</p>
+              <h3 className="font-mono text-xs text-wm-muted mb-2">{t('enterpriseShowcase.soc')}</h3>
+              <p className="text-sm text-wm-text leading-relaxed">{t('enterpriseShowcase.socDesc')}</p>
             </div>
           </div>
         </div>
@@ -1165,7 +1131,7 @@ const EnterprisePage = () => (
       {/* Contact form */}
       <section className="py-24 px-6 border-t border-wm-border" id="contact">
         <div className="max-w-xl mx-auto">
-          <h2 className="font-display text-3xl font-bold mb-2 text-center">{t('enterpriseShowcase.contactFormTitle')}</h2>
+          <h2 className="font-display text-3xl font-medium tracking-tight mb-2 text-center">{t('enterpriseShowcase.contactFormTitle')}</h2>
           <p className="text-sm text-wm-muted mb-10 text-center">{t('enterpriseShowcase.contactFormSubtitle')}</p>
           <form className="space-y-4" onSubmit={async (e) => {
             e.preventDefault();
@@ -1233,18 +1199,18 @@ const EnterprisePage = () => (
             }
           }}>
             <input type="text" name="website" autoComplete="off" tabIndex={-1} aria-hidden="true" className="absolute opacity-0 h-0 w-0 pointer-events-none" />
-            <div className="grid grid-cols-2 gap-4">
-              <input type="text" name="name" placeholder={t('enterpriseShowcase.namePlaceholder')} required className="bg-wm-bg border border-wm-border rounded-sm px-4 py-3 text-sm focus:outline-none focus:border-wm-green transition-colors font-mono" />
-              <input type="email" name="email" placeholder={t('enterpriseShowcase.emailPlaceholder')} required className="bg-wm-bg border border-wm-border rounded-sm px-4 py-3 text-sm focus:outline-none focus:border-wm-green transition-colors font-mono" />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <input type="text" name="name" placeholder={t('enterpriseShowcase.namePlaceholder')} required className="bg-wm-card border border-wm-border rounded-lg px-4 py-3 text-sm text-wm-text placeholder:text-wm-muted focus:outline-none focus:ring-2 focus:ring-wm-green/40 focus:border-wm-green transition-colors" />
+              <input type="email" name="email" placeholder={t('enterpriseShowcase.emailPlaceholder')} required className="bg-wm-card border border-wm-border rounded-lg px-4 py-3 text-sm text-wm-text placeholder:text-wm-muted focus:outline-none focus:ring-2 focus:ring-wm-green/40 focus:border-wm-green transition-colors" />
             </div>
-            <span data-form-error className="hidden text-red-400 text-xs font-mono block" />
-            <div className="grid grid-cols-2 gap-4">
-              <input type="text" name="organization" placeholder={t('enterpriseShowcase.orgPlaceholder')} required className="bg-wm-bg border border-wm-border rounded-sm px-4 py-3 text-sm focus:outline-none focus:border-wm-green transition-colors font-mono" />
-              <input type="tel" name="phone" autoComplete="tel" placeholder={t('enterpriseShowcase.phonePlaceholder')} className="bg-wm-bg border border-wm-border rounded-sm px-4 py-3 text-sm focus:outline-none focus:border-wm-green transition-colors font-mono" />
+            <span data-form-error className="hidden text-[#e5484d] text-xs font-mono block" />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <input type="text" name="organization" placeholder={t('enterpriseShowcase.orgPlaceholder')} required className="bg-wm-card border border-wm-border rounded-lg px-4 py-3 text-sm text-wm-text placeholder:text-wm-muted focus:outline-none focus:ring-2 focus:ring-wm-green/40 focus:border-wm-green transition-colors" />
+              <input type="tel" name="phone" autoComplete="tel" placeholder={t('enterpriseShowcase.phonePlaceholder')} className="bg-wm-card border border-wm-border rounded-lg px-4 py-3 text-sm text-wm-text placeholder:text-wm-muted focus:outline-none focus:ring-2 focus:ring-wm-green/40 focus:border-wm-green transition-colors" />
             </div>
-            <textarea name="message" placeholder={t('enterpriseShowcase.messagePlaceholder')} rows={4} className="w-full bg-wm-bg border border-wm-border rounded-sm px-4 py-3 text-sm focus:outline-none focus:border-wm-green transition-colors font-mono resize-none" />
+            <textarea name="message" placeholder={t('enterpriseShowcase.messagePlaceholder')} rows={4} className="w-full bg-wm-card border border-wm-border rounded-lg px-4 py-3 text-sm text-wm-text placeholder:text-wm-muted focus:outline-none focus:ring-2 focus:ring-wm-green/40 focus:border-wm-green transition-colors resize-none" />
             <div className="cf-turnstile mx-auto" />
-            <button type="submit" className="w-full bg-wm-green text-wm-bg py-3 rounded-sm font-mono text-sm uppercase tracking-wider font-bold hover:bg-green-400 transition-colors">
+            <button type="submit" className="w-full bg-wm-green text-wm-bg py-3 rounded-md text-sm font-medium hover:bg-green-300 transition-colors cursor-pointer">
               {t('enterpriseShowcase.submitContact')}
             </button>
           </form>
@@ -1253,13 +1219,13 @@ const EnterprisePage = () => (
     </main>
 
     {/* Footer */}
-    <footer className="border-t border-wm-border bg-[#020202] py-8 px-6 text-center">
+    <footer className="border-t border-wm-border bg-wm-bg py-8 px-6 text-center">
       <div className="flex flex-col md:flex-row items-center justify-between max-w-7xl mx-auto text-xs text-wm-muted font-mono">
         <div className="flex items-center gap-3 mb-4 md:mb-0">
           <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" loading="lazy" className="rounded-full" />
-          <span className="font-display font-bold text-sm leading-none tracking-tight text-wm-text">WORLD MONITOR</span>
+          <span className="font-display font-medium text-sm leading-none tracking-tight text-wm-text">WORLD MONITOR</span>
         </div>
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-6">
           <a href={DASHBOARD_PATH} className="hover:text-wm-text transition-colors">Dashboard</a>
           <a href={ABOUT_DOCS_PATH} className="hover:text-wm-text transition-colors">About</a>
           <a href="https://www.worldmonitor.app/blog/" className="hover:text-wm-text transition-colors">Blog</a>
@@ -1268,7 +1234,7 @@ const EnterprisePage = () => (
           <a href="https://github.com/koala73/worldmonitor" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">GitHub</a>
           <a href="https://x.com/worldmonitorai" target="_blank" rel="noreferrer" className="hover:text-wm-text transition-colors">X (Twitter)</a>
         </div>
-        <span className="text-xs opacity-40 mt-4 md:mt-0">&copy; {new Date().getFullYear()} World Monitor</span>
+        <span className="text-xs text-wm-muted mt-4 md:mt-0">&copy; {new Date().getFullYear()} World Monitor</span>
       </div>
       <PressNav />
       {/* This is the pricing page — the footer a buyer sees on the way to

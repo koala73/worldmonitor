@@ -502,5 +502,29 @@ export function applyAgentBusAction(
       return applyFocusCountry(ctx, parsed.action, options);
     case 'set_map_mode':
       return applySetMapMode(ctx, parsed.action, options);
+    case 'open_investigation': {
+      if (ctx.isDestroyed) {
+        return {
+          ok: false,
+          status: 'denied',
+          actionType: 'open_investigation',
+          label: parsed.action.label,
+          reason: 'app_destroyed',
+          message: 'Dashboard is no longer available.',
+          targets: [],
+        };
+      }
+      window.dispatchEvent(new CustomEvent('wm:open-investigation', {
+        detail: { investigationId: parsed.action.investigationId, transient: true },
+      }));
+      return {
+        ok: true,
+        status: 'applied',
+        actionType: 'open_investigation',
+        label: parsed.action.label ?? `Open ${parsed.action.investigationId}`,
+        message: `Opened investigation ${parsed.action.investigationId} in War Room.`,
+        targets: [{ target: parsed.action.investigationId, status: 'applied' }],
+      };
+    }
   }
 }

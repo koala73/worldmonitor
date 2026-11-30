@@ -65,6 +65,7 @@ export interface GetInvestigationResponse {
   sensor?: ZeroDaySensorSummary;
   dataAvailable: boolean;
   unavailable: boolean;
+  voteTallies?: InvestigationVoteTallies;
 }
 
 export interface InvestigationTripwireSummary {
@@ -92,6 +93,13 @@ export interface ZeroDaySensorSummary {
   updatedAt: number;
 }
 
+export interface InvestigationVoteTallies {
+  humanSignal: number;
+  humanSlop: number;
+  agentSignal: number;
+  agentSlop: number;
+}
+
 export interface ListZeroDaySensorsRequest {
   status: string;
   limit: number;
@@ -112,6 +120,67 @@ export interface GetSensorHealthResponse {
   sensor?: ZeroDaySensorSummary;
   dataAvailable: boolean;
   unavailable: boolean;
+}
+
+export interface SubscribeInvestigationTripwireRequest {
+  investigationId: string;
+  subscribed: boolean;
+  clientRequestId: string;
+}
+
+export interface SubscribeInvestigationTripwireResponse {
+  investigationId: string;
+  subscribed: boolean;
+  activeSubscriptionCount: number;
+  maxSubscriptions: number;
+  idempotent: boolean;
+}
+
+export interface VoteInvestigationRequest {
+  investigationId: string;
+  verdict: string;
+  reasonCode: string;
+  clientRequestId: string;
+}
+
+export interface VoteInvestigationResponse {
+  investigationId: string;
+  verdict: string;
+  voterKind: string;
+  tallies?: InvestigationVoteTallies;
+  idempotent: boolean;
+}
+
+export interface PinInvestigationRequest {
+  investigationId: string;
+  pinned: boolean;
+  variant: string;
+  clientRequestId: string;
+}
+
+export interface PinInvestigationResponse {
+  investigationId: string;
+  pinned: boolean;
+  pinnedInvestigationIds: string[];
+  idempotent: boolean;
+}
+
+export interface GetInvestigationUserStateRequest {
+  variant: string;
+}
+
+export interface GetInvestigationUserStateResponse {
+  pinnedInvestigationIds: string[];
+  subscribedInvestigationIds: string[];
+  maxSubscriptions: number;
+  votes: UserInvestigationVote[];
+}
+
+export interface UserInvestigationVote {
+  investigationId: string;
+  verdict: string;
+  voterKind: string;
+  updatedAt: number;
 }
 
 export interface FieldViolation {
@@ -163,6 +232,10 @@ export interface InvestigationsServiceHandler {
   getInvestigation(ctx: ServerContext, req: GetInvestigationRequest): Promise<GetInvestigationResponse>;
   listZeroDaySensors(ctx: ServerContext, req: ListZeroDaySensorsRequest): Promise<ListZeroDaySensorsResponse>;
   getSensorHealth(ctx: ServerContext, req: GetSensorHealthRequest): Promise<GetSensorHealthResponse>;
+  subscribeInvestigationTripwire(ctx: ServerContext, req: SubscribeInvestigationTripwireRequest): Promise<SubscribeInvestigationTripwireResponse>;
+  voteInvestigation(ctx: ServerContext, req: VoteInvestigationRequest): Promise<VoteInvestigationResponse>;
+  pinInvestigation(ctx: ServerContext, req: PinInvestigationRequest): Promise<PinInvestigationResponse>;
+  getInvestigationUserState(ctx: ServerContext, req: GetInvestigationUserStateRequest): Promise<GetInvestigationUserStateResponse>;
 }
 
 export function createInvestigationsServiceRoutes(
@@ -340,6 +413,182 @@ export function createInvestigationsServiceRoutes(
 
           const result = await handler.getSensorHealth(ctx, body);
           return new Response(JSON.stringify(result as GetSensorHealthResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/investigations/v1/subscribe-investigation-tripwire",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = await req.json() as SubscribeInvestigationTripwireRequest;
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("subscribeInvestigationTripwire", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.subscribeInvestigationTripwire(ctx, body);
+          return new Response(JSON.stringify(result as SubscribeInvestigationTripwireResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/investigations/v1/vote-investigation",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = await req.json() as VoteInvestigationRequest;
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("voteInvestigation", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.voteInvestigation(ctx, body);
+          return new Response(JSON.stringify(result as VoteInvestigationResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/investigations/v1/pin-investigation",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = await req.json() as PinInvestigationRequest;
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("pinInvestigation", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.pinInvestigation(ctx, body);
+          return new Response(JSON.stringify(result as PinInvestigationResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/investigations/v1/get-investigation-user-state",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: GetInvestigationUserStateRequest = {
+            variant: params.get("variant") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("getInvestigationUserState", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getInvestigationUserState(ctx, body);
+          return new Response(JSON.stringify(result as GetInvestigationUserStateResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });

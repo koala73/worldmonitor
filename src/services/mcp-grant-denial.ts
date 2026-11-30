@@ -211,6 +211,8 @@ export interface GrantClientContext {
   client_host?: string;
   /** CIMD clients only: this authorization goes to a localhost callback. */
   localhost_redirect?: boolean;
+  /** True when the OAuth client requested the opt-in `mcp:write` scope. */
+  requests_write_scope?: boolean;
 }
 
 /**

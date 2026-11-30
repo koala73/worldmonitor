@@ -72,6 +72,10 @@ const RELAY_PATHS = new Set([
   '/api/aviation/v1/get-carrier-ops',
   '/api/aviation/v1/get-flight-status',
   '/api/aviation/v1/search-flight-prices',
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);
 
 function refuseMutation() {

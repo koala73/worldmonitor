@@ -145,4 +145,10 @@ export const PREMIUM_RPC_PATHS = new Set<string>([
   // TravelPayouts, billed per search — a different provider from the three
   // above but the same exposure, and the same scraper was spending on it.
   '/api/aviation/v1/search-flight-prices',
+  // Living investigations account-private War Room actions and user state.
+  // Gated so browser Pro callers attach the Clerk bearer and anonymous callers fail closed.
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);

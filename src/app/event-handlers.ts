@@ -349,6 +349,11 @@ export interface EventHandlerCallbacks {
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
   focusStorageFacility?: (facilityId: string) => void;
+  openInvestigation?: (investigationId: string, options?: { transient?: boolean }) => void;
+  exitInvestigationOverlay?: () => void;
+  promoteInvestigationOverlayToPinned?: (pinnedInvestigationId?: string) => void;
+  getActiveTabId?: () => string | null;
+  pinInvestigation?: (investigationId: string) => Promise<{ pinned: boolean; pinnedInvestigationIds: string[] }>;
   /**
    * Dashboard focus (#10453). `canUseFocus`: this account may set a focus.
    * `promptForFocus`: open the focus editor on the active tab (the presets
@@ -397,6 +402,11 @@ export class EventHandlerManager implements AppModule {
   private pendingKeyboardSearchOpen = false;
   private readonly mobilePrimaryNav: MobilePrimaryNav;
   private boundPanelCloseHandler: ((e: Event) => void) | null = null;
+  private boundOpenInvestigationHandler: ((e: Event) => void) | null = null;
+  private boundExitInvestigationHandler: (() => void) | null = null;
+  private boundInvestigationPinnedHandler: ((e: Event) => void) | null = null;
+  private boundPinInvestigationRequestHandler: EventListener | null = null;
+  private boundInvestigationAuthPromptHandler: (() => void) | null = null;
   private boundWidgetModifyHandler: ((e: Event) => void) | null = null;
   private boundUndoHandler: ((e: KeyboardEvent) => void) | null = null;
   private boundNotifyForCountryHandler: ((e: Event) => void) | null = null;
@@ -412,6 +422,8 @@ export class EventHandlerManager implements AppModule {
   private authStateUnsubscribers: Array<() => void> = [];
   private d0EvaluatedUserIds = new Set<string>();
   private d0InFlightUserIds = new Set<string>();
+  private authSessionGen = 0;
+  private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
   private exportPanelLoad: Promise<NonNullable<AppContext['exportPanel']>> | null = null;
   private closedPanelStack: string[] = []; // max-items: 20
@@ -626,6 +638,26 @@ export class EventHandlerManager implements AppModule {
       window.removeEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
       this.boundOpenStorageAtlas = null;
     }
+    if (this.boundOpenInvestigationHandler) {
+      window.removeEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+      this.boundOpenInvestigationHandler = null;
+    }
+    if (this.boundExitInvestigationHandler) {
+      window.removeEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+      this.boundExitInvestigationHandler = null;
+    }
+    if (this.boundInvestigationPinnedHandler) {
+      window.removeEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+      this.boundInvestigationPinnedHandler = null;
+    }
+    if (this.boundPinInvestigationRequestHandler) {
+      window.removeEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+      this.boundPinInvestigationRequestHandler = null;
+    }
+    if (this.boundInvestigationAuthPromptHandler) {
+      window.removeEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+      this.boundInvestigationAuthPromptHandler = null;
+    }
     this.exitMapFullscreen = null;
     if (this.boundTvKeydownHandler) {
       document.removeEventListener('keydown', this.boundTvKeydownHandler);
@@ -838,9 +870,116 @@ export class EventHandlerManager implements AppModule {
     };
     window.addEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
 
+    this.boundOpenInvestigationHandler = ((e: CustomEvent<{ investigationId?: string; transient?: boolean }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId) return;
+      this.exitMapFullscreen?.();
+      this.callbacks.openInvestigation?.(investigationId, { transient: e.detail?.transient !== false });
+    }) as EventListener;
+    window.addEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+
+    this.boundExitInvestigationHandler = () => {
+      this.callbacks.exitInvestigationOverlay?.();
+    };
+    window.addEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+
+    this.boundInvestigationPinnedHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      pinned?: boolean;
+      workspaceTabId?: string | null;
+    }>) => {
+      if (e.detail?.pinned !== true) return;
+      const currentTabId = this.callbacks.getActiveTabId?.() ?? null;
+      if (
+        e.detail?.workspaceTabId !== undefined
+        && e.detail.workspaceTabId !== null
+        && currentTabId !== null
+        && e.detail.workspaceTabId !== currentTabId
+      ) {
+        return;
+      }
+      const pinnedId = e.detail?.investigationId?.trim() || undefined;
+      const config = this.ctx.panelSettings['investigation-war-room'];
+      if (config && !config.enabled) {
+        userSetPanelEnabled(config, true);
+        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+      }
+      const matchesActiveOverlay = Boolean(this.ctx.activeInvestigationOverlayId)
+        && Boolean(pinnedId)
+        && this.ctx.activeInvestigationOverlayId === pinnedId;
+      if (matchesActiveOverlay) {
+        if (this.callbacks.promoteInvestigationOverlayToPinned) {
+          this.callbacks.promoteInvestigationOverlayToPinned(pinnedId);
+        } else {
+          this.ctx.activeInvestigationOverlayId = null;
+          this.applyPanelSettings();
+          this.syncUrlStateIfStarted();
+        }
+      } else {
+        this.applyPanelSettings();
+      }
+      this.ctx.unifiedSettings?.refreshPanelToggles();
+    }) as EventListener;
+    window.addEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+
+    this.lastAuthUserId = getAuthState().user?.id ?? null;
+    this.authStateUnsubscribers.push(subscribeAuthState((state) => {
+      const nextUserId = state.user?.id ?? null;
+      if (nextUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = nextUserId;
+        this.authSessionGen += 1;
+      }
+    }));
+
+    this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      onSuccess?: () => void;
+      onError?: () => void;
+    }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId || !this.callbacks.pinInvestigation) return;
+      const workspaceTabId = this.callbacks.getActiveTabId?.() ?? null;
+      const requestUserId = getAuthState().user?.id ?? null;
+      if (requestUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = requestUserId;
+        this.authSessionGen += 1;
+      }
+      const requestAuthGen = this.authSessionGen;
+      void this.callbacks.pinInvestigation(investigationId)
+        .then((res) => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) return;
+          window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
+            detail: {
+              investigationId,
+              pinned: res.pinned,
+              pinnedInvestigationIds: res.pinnedInvestigationIds,
+              workspaceTabId,
+            },
+          }));
+          e.detail?.onSuccess?.();
+        })
+        .catch(() => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) return;
+          e.detail?.onError?.();
+        });
+    }) as EventListener;
+    window.addEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+
+    this.boundInvestigationAuthPromptHandler = () => {
+      this.ctx.authModal?.open();
+    };
+    window.addEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+
     // Handle panel close (X) button clicks
     this.boundPanelCloseHandler = ((e: CustomEvent<{ panelId: string }>) => {
       const { panelId } = e.detail;
+
+      if (panelId === 'investigation-war-room' && this.ctx.activeInvestigationOverlayId) {
+        this.callbacks.exitInvestigationOverlay?.();
+        return;
+      }
 
       if (panelId.startsWith('cw-')) {
         if (!window.confirm(t('widgets.confirmDelete'))) return;
@@ -2007,6 +2146,7 @@ export class EventHandlerManager implements AppModule {
       country: isCountryVisible ? code : pending?.code,
       expanded: (isCountryVisible ? briefPage?.getIsMaximized?.() : pending?.expanded) ? true : undefined,
       chokepoint: !isCountryVisible && !pending ? (this.ctx.activeChokepoint ?? undefined) : undefined,
+      investigation: this.ctx.activeInvestigationOverlayId ?? undefined,
     });
   }
 

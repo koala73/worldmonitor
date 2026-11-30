@@ -56,6 +56,8 @@ import {
 } from '../../../_shared/intel-history-embed';
 import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contract';
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
+import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
+import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -89,6 +91,7 @@ export interface AnalystContext {
   electricityMix?: string;
   watchedSiteImagery?: string;
   intelHistory?: string;
+  activeInvestigations?: string;
 }
 
 function safeStr(v: unknown): string {
@@ -105,6 +108,43 @@ function formatPct(n: number): string {
 
 function formatChange(n: number): string {
   return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+}
+
+export function buildActiveInvestigations(data: unknown, countryIso2?: string | null): string {
+  if (!data || typeof data !== 'object') return '';
+  const list = Array.isArray((data as Record<string, unknown>).investigations)
+    ? ((data as Record<string, unknown>).investigations as unknown[])
+    : [];
+  const filtered = list.filter((entry): entry is Record<string, unknown> => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    if (!isPublicInvestigationRecord(entry)) return false;
+    if (countryIso2) {
+      const cc = typeof (entry as Record<string, unknown>).countryIso2 === 'string'
+        ? String((entry as Record<string, unknown>).countryIso2).toUpperCase()
+        : '';
+      if (cc && cc !== countryIso2) return false;
+    }
+    return true;
+  });
+
+  const lines: string[] = [];
+  for (const inv of filtered.slice(0, 6)) {
+    const id = sanitizeForPromptLine(safeStr(inv.investigationId)).slice(0, 64);
+    const title = sanitizeForPromptLine(safeStr(inv.title)).slice(0, 140);
+    const status = sanitizeForPromptLine(safeStr(inv.status)).slice(0, 32);
+    const domain = sanitizeForPromptLine(safeStr(inv.domain)).slice(0, 32);
+    const cc = sanitizeForPromptLine(safeStr(inv.countryIso2)).slice(0, 8);
+    const thesis = sanitizeForPromptLine(safeStr(inv.thesisSummary)).slice(0, 200);
+    const nullHyp = sanitizeForPromptLine(safeStr(inv.nullHypothesisSummary)).slice(0, 160);
+    const tripwire = sanitizeForPromptLine(safeStr(inv.tripwireCondition)).slice(0, 160);
+    const prob = safeNum(inv.forecastProbability);
+    const baseRate = safeNum(inv.baseRateBaseline);
+    if (!id || !title) continue;
+    lines.push(
+      `- [${id}] (${status}, ${domain}${cc ? `, ${cc}` : ''}) ${title} | p=${Math.round(prob * 100)}% vs base=${Math.round(baseRate * 100)}% | Thesis: ${thesis} | Null: ${nullHyp} | Tripwire: ${tripwire}`,
+    );
+  }
+  return lines.join('\n');
 }
 
 export function buildWorldBrief(data: unknown): string {
@@ -1392,6 +1432,7 @@ const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' 
   ['electricityMix', 'ElecMix'],
   ['watchedSiteImagery', 'Imagery'],
   ['intelHistory', 'History'],
+  ['activeInvestigations', 'Investigations'],
 ];
 
 export async function assembleAnalystContext(
@@ -1467,6 +1508,7 @@ export async function assembleAnalystContext(
     electricityMixResult,
     siteImageryResult,
     intelHistoryResult,
+    investigationsResult,
   ] = await Promise.allSettled([
     getCachedJson(keys.insights, true),
     getCachedJson(keys.riskScores, true),
@@ -1491,6 +1533,7 @@ export async function assembleAnalystContext(
     needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
     needsSiteImagery ? buildWatchedSiteImagery(iso2, userQuery ?? '', instrumentTerms) : Promise.resolve(undefined),
     retrieveIntelHistory(iso2, resolvedDomain, userQuery, currentTurn, options),
+    getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
 
   const get = (r: PromiseSettledResult<unknown>) =>
@@ -1541,6 +1584,7 @@ export async function assembleAnalystContext(
     electricityMix: getOptStr(electricityMixResult),
     watchedSiteImagery: getOptStr(siteImageryResult),
     intelHistory: getOptStr(intelHistoryResult),
+    activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
   };
 
   ctx.activeSources = SOURCE_LABELS

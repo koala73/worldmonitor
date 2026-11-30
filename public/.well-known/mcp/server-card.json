@@ -5,13 +5,13 @@
   "description": "Real-time global intelligence on conflict, markets, energy, trade, shipping and cyber.",
   "kind": "product",
   "icon": "https://worldmonitor.app/.well-known/mcp/hotlink-ok/icon-512.png",
-  "version": "1.59.0",
+  "version": "1.60.0",
   "url": "https://worldmonitor.app/mcp",
   "serverUrl": "https://worldmonitor.app/mcp",
   "serverInfo": {
     "name": "worldmonitor",
     "title": "WorldMonitor",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "description": "WorldMonitor's live global-intelligence stack as an MCP server, with per-outlet source ratings and a publicly scored forecast record, serving real-time data and AI-generated briefs in these domains: markets, commodities and macro; energy; conflicts, country risk, sanctions, cyber threats and chokepoints; maritime, aviation and supply chains; climate and natural disasters; health signals; displacement and humanitarian crises; AI briefs, forecasts and intel history; tariffs and trade policy.",
     "vendor": "WorldMonitor",
     "homepage": "https://www.worldmonitor.app",
@@ -887,6 +887,70 @@
         "worldmonitor/access": "subscription",
         "worldmonitor/category": "geopolitical-security"
       }
+    },
+    {
+      "name": "list_investigations",
+      "description": "List public living investigations with verified evidence claims, two-sided thesis vs. null-hypothesis summaries, forecast probabilities, and falsifiable tripwire deadlines. Filter optionally by lifecycle status, ISO-2 country code, and limit.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "get_investigation",
+      "description": "Fetch the full public dossier for one living investigation by investigation_id, including thesis and null-hypothesis evidence citations, tripwire state, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "list_zero_day_sensors",
+      "description": "List sanitized operational health summaries for declarative zero-day sensors, exposing source host domain, format, poll cadence, lifecycle status, and quarantine error codes without raw paths or credentials.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "get_sensor_health",
+      "description": "Fetch sanitized operational health telemetry for a single declarative zero-day sensor by sensor_id, including host domain, poll interval, failure count, and quarantine reason.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "pin_investigation",
+      "description": "Pin or unpin a public living investigation in the authenticated account workspace. Requires OAuth scope mcp:write or a user-bound key.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "subscribe_investigation_tripwire",
+      "description": "Follow threshold-crossing tripwire alerts for an active investigation (up to 25 active subscriptions). Requires OAuth scope mcp:write or a user-bound key.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "unsubscribe_investigation_tripwire",
+      "description": "Stop following tripwire alerts for an investigation. Requires OAuth scope mcp:write or a user-bound key.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
+    },
+    {
+      "name": "vote_investigation",
+      "description": "Submit or update an agent-attributed Signal vs. Slop quality vote for a public living investigation. Stored in investigationVotes separately from human votes and maintainer bug reports. Requires OAuth scope mcp:write or a user-bound key.",
+      "_meta": {
+        "worldmonitor/access": "subscription",
+        "worldmonitor/category": "ai-intelligence"
+      }
     }
   ],
   "toolCategories": [
@@ -908,7 +972,8 @@
     ],
     "resource": "https://worldmonitor.app/mcp",
     "scopes": [
-      "mcp"
+      "mcp",
+      "mcp:write"
     ],
     "client_registration": [
       "client_id_metadata_document",

@@ -142,10 +142,12 @@ describe('variant panel config resolution', () => {
     );
     const clamped = enforceFreePanelLimit(allFullEnabled, false, 'full');
     const enabledFreePanels = Object.entries(clamped).filter(([key, cfg]) =>
-      cfg.enabled && key !== 'map' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'full').premium !== 'locked'
+      cfg.enabled && key !== 'map' && key !== 'investigation-war-room' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'full').premium !== 'locked'
     );
     assert.equal(enabledFreePanels.length, FREE_MAX_PANELS);
     assert.equal(countFreePanelCapUsage(clamped, 'full'), FREE_MAX_PANELS);
+    assert.equal(clamped['investigation-war-room']?.enabled, true);
+    assert.equal(clamped['investigation-war-room']?.proGated, undefined);
 
     for (const key of lockedCatalogKeys) {
       const defaultCfg = allFullEnabled[key];
