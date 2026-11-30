@@ -77,6 +77,39 @@ describe('sign-in code card escape to sign-up', () => {
     expect(signUpAction(signUpCode)).toBeNull();
   });
 
+  it('reports the card each time it adds the action, and the funnel counts one view per attempt', async () => {
+    const { createSignUpEscapeFunnel } = await import('../../shared/sign-up-escape-funnel');
+    const events: string[] = [];
+    const funnel = createSignUpEscapeFunnel({
+      surface: 'dashboard',
+      track: (event) => events.push(event),
+      store: () => null,
+    });
+    let shown = 0;
+    disposers.push(installSignInSignUpEscape(document, () => {}, () => {
+      shown += 1;
+      funnel.shown('sia_1');
+    }));
+    const card = clerkCard('cl-signIn-emailCode');
+    await flush();
+    expect(shown).toBe(1);
+    // Clerk replaces the card's children: the action is added again.
+    const form = document.createElement('form');
+    form.append(document.createElement('input'));
+    card.replaceChildren(form);
+    await flush();
+    // Clerk puts the class on an ancestor too: only the inner card is decorated.
+    const outer = document.createElement('div');
+    outer.className = 'cl-cardBox cl-signIn-emailCode';
+    const inner = document.createElement('div');
+    inner.className = 'cl-card cl-signIn-emailCode';
+    outer.append(inner);
+    document.body.append(outer);
+    await flush();
+    expect(shown).toBe(3);
+    expect(events).toEqual(['sign-up-escape-shown']);
+  });
+
   it('dispose removes the action and stops watching', async () => {
     const dispose = installSignInSignUpEscape(document, () => {});
     const card = clerkCard('cl-signIn-emailCode');

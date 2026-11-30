@@ -14,7 +14,15 @@
 
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
-import { ensureClerk, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, type LoadedClerk } from './clerk';
+import {
+  ensureClerk,
+  registerSignUpEscapeFunnel,
+  setAuthReturnUrls,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
+  type LoadedClerk,
+} from './clerk';
+import { createSignUpEscapeFunnel } from '../../../shared/sign-up-escape-funnel';
 export { ensureClerk } from './clerk';
 
 const API_BASE = 'https://api.worldmonitor.app/api';
@@ -166,6 +174,9 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
     /* no-op — analytics can never break checkout */
   }
 }
+
+// The sign-in code card's Create an account funnel goes through the same queued tracker.
+registerSignUpEscapeFunnel(createSignUpEscapeFunnel({ surface: 'pro-page', track: trackFunnelEvent }));
 
 /** Record the first /pro pageview reached through a content handoff. */
 export function trackContentHandoff(): void {

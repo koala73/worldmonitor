@@ -21,7 +21,8 @@ before(async () => {
           ? `export class SiteDataBlockedError extends Error { name = 'SiteDataBlockedError'; }
              export const SITE_DATA_BLOCKED_MESSAGE = ${JSON.stringify(SITE_DATA_BLOCKED_MESSAGE)};
              export const ensureClerk = () => globalThis.__checkoutFixture.clerk({ SiteDataBlockedError });
-             export const setAuthReturnUrls = (urls) => { globalThis.__checkoutFixture.authReturnUrls.push(urls); };`
+             export const setAuthReturnUrls = (urls) => { globalThis.__checkoutFixture.authReturnUrls.push(urls); };
+             export const registerSignUpEscapeFunnel = () => {};`
           : `export const captureException = (...args) => { globalThis.__checkoutFixture.captures.push(args); };
              export const captureMessage = () => {};`,
       }));

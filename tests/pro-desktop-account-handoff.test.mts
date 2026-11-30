@@ -39,7 +39,8 @@ before(async () => {
           ? `export class SiteDataBlockedError extends Error { name = 'SiteDataBlockedError'; }
              export const SITE_DATA_BLOCKED_MESSAGE = 'site data blocked';
              export const ensureClerk = () => globalThis.__checkoutFixture.clerk();
-             export const setAuthReturnUrls = (urls) => { globalThis.__checkoutFixture.authReturnUrls.push(urls); };`
+             export const setAuthReturnUrls = (urls) => { globalThis.__checkoutFixture.authReturnUrls.push(urls); };
+             export const registerSignUpEscapeFunnel = () => {};`
           : 'export const captureException = () => {}; export const captureMessage = () => {};',
       }));
     } }],

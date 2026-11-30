@@ -870,6 +870,18 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
 
 let signInEscapeSwitch: SignUpToSignInSwitch | null = null;
 
+/** Analytics for the sign-in code card's Create an account action; analytics.ts registers it. */
+export interface SignInEscapeFunnel {
+  readonly shown: (signInAttemptId: string | null) => void;
+  readonly clicked: () => void;
+}
+
+let signInEscapeFunnel: SignInEscapeFunnel | null = null;
+
+export function registerSignInEscapeFunnel(funnel: SignInEscapeFunnel | null): void {
+  signInEscapeFunnel = funnel;
+}
+
 /**
  * Add "New here? Create an account" to Clerk's sign-in code card. Under strict
  * enumeration protection a new email typed into sign-in reaches that card and
@@ -881,6 +893,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
   signInEscapeSwitch = escapeSwitch;
   installSignInSignUpEscape(document, () => {
     if (escapeSwitch.inFlight()) return;
+    signInEscapeFunnel?.clicked();
     const emailAddress = clerk.client?.signIn?.identifier ?? null;
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
@@ -891,7 +904,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
         (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),
       );
     });
-  });
+  }, () => signInEscapeFunnel?.shown(clerk.client?.signIn?.id ?? null));
 }
 
 /**
