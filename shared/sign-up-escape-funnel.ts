@@ -85,7 +85,6 @@ export function createSignUpEscapeFunnel(opts: {
   const canDeliver = opts.canDeliver ?? (() => true);
   const schedule = opts.schedule ?? ((cb: () => void) => { setTimeout(cb, DELIVERY_RETRY_MS); });
   const seenAttempts = new Set<string>();
-  let deliveryRetries = 0;
 
   const withStore = <T>(fn: (s: MarkerStore) => T): T | null => {
     try {
@@ -95,6 +94,26 @@ export function createSignUpEscapeFunnel(opts: {
       // Storage blocked: the click still counts; its completion cannot be tied to it.
       return null;
     }
+  };
+
+  /**
+   * Consume the marker this observation read and report its verdict. The
+   * verdict is fixed when the sign-in is seen, so a delivery retry neither
+   * re-applies the max age nor touches a marker a later click wrote.
+   */
+  const settle = (raw: string, credit: SignUpEscapeSurface | null, retries: number): void => {
+    if (credit !== null && !canDeliver()) {
+      if (retries < DELIVERY_MAX_RETRIES) {
+        schedule(() => settle(raw, credit, retries + 1));
+      }
+      return;
+    }
+    const owned = withStore((s) => {
+      if (s.getItem(SIGN_UP_ESCAPE_MARKER_KEY) !== raw) return false;
+      s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
+      return true;
+    });
+    if (owned && credit !== null) track('sign-up-escape-completed', { surface: credit });
   };
 
   const funnel: SignUpEscapeFunnel = {
@@ -109,26 +128,16 @@ export function createSignUpEscapeFunnel(opts: {
       withStore((s) => s.setItem(SIGN_UP_ESCAPE_MARKER_KEY, JSON.stringify({ surface, at: now() })));
     },
     signedIn(createdAtMs) {
-      let awaitingTracker = false;
-      const credited = withStore((s): SignUpEscapeSurface | null => {
+      const observed = withStore((s) => {
         const raw = s.getItem(SIGN_UP_ESCAPE_MARKER_KEY);
         if (raw === null) return null;
         const marker = readMarker(raw, now());
-        const awaitingAccount = marker !== null && createdAtMs === null;
-        if (awaitingAccount) return null;
-        if (marker !== null && !canDeliver()) {
-          awaitingTracker = true;
-          return null;
-        }
-        s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
-        if (!marker || createdAtMs === null) return null;
-        return createdAtMs >= marker.at - CLIENT_CLOCK_AHEAD_TOLERANCE_MS ? marker.surface : null;
+        if (marker !== null && createdAtMs === null) return null; // signed out: keep waiting
+        const credit = marker !== null && createdAtMs !== null
+          && createdAtMs >= marker.at - CLIENT_CLOCK_AHEAD_TOLERANCE_MS ? marker.surface : null;
+        return { raw, credit };
       });
-      if (credited) track('sign-up-escape-completed', { surface: credited });
-      if (awaitingTracker && deliveryRetries < DELIVERY_MAX_RETRIES) {
-        deliveryRetries += 1;
-        schedule(() => funnel.signedIn(createdAtMs));
-      }
+      if (observed) settle(observed.raw, observed.credit, 0);
     },
   };
   return funnel;

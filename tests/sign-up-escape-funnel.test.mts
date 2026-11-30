@@ -163,6 +163,47 @@ describe('sign-up escape funnel', () => {
     assert.deepEqual(dashboard.events, [{ event: 'sign-up-escape-completed', data: { surface: 'pro-page' } }]);
   });
 
+  function deferredFunnel() {
+    const state = { ready: false };
+    const timers: Array<() => void> = [];
+    const events: string[] = [];
+    const f = createSignUpEscapeFunnel({
+      surface: 'pro-page',
+      track: (event) => events.push(event),
+      store: () => localStorage,
+      now,
+      canDeliver: () => state.ready,
+      schedule: (cb) => { timers.push(cb); },
+    });
+    return { f, state, timers, events };
+  }
+
+  it('credits a sign-up seen before the max age even when delivery waits past it', () => {
+    const { f, state, timers, events } = deferredFunnel();
+    f.clicked();
+    clock += SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS - 100;
+    f.signedIn(clock - 1_000);
+    clock += 500;
+    state.ready = true;
+    timers.shift()!();
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
+  });
+
+  it('a pending retry never removes a marker written by a later click', () => {
+    const { f, state, timers, events } = deferredFunnel();
+    f.clicked();
+    f.signedIn(T0 + 1_000); // account A, tracker not ready: retry pending
+    f.signedIn(null); // A signs out
+    clock += 60_000;
+    f.clicked(); // a new click replaces the marker
+    state.ready = true;
+    while (timers.length) timers.shift()!();
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true, 'the new click is still pending');
+    f.signedIn(clock + 1_000); // the sign-up from the new click
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-clicked', 'sign-up-escape-completed']);
+  });
+
   it('keeps the marker while signed out', () => {
     const { f } = funnel('dashboard');
     f.clicked();
@@ -234,7 +275,7 @@ describe('sign-up escape wiring', () => {
   it('/pro: the card reports its sign-in attempt, every auth change checks the marker, and events use the queued tracker', () => {
     const clerk = read('pro-test/src/services/clerk.ts');
     assert.match(clerk, /\(\) => signUpEscapeFunnel\?\.shown\(instance\.client\?\.signIn\?\.id \?\? null\),/);
-    assert.match(clerk, /instance\.addListener\(reportSignedIn\);\n\s+reportSignedIn\(\);/);
+    assert.match(clerk, /instance\.addListener\(\(\) => reportSignedIn\(instance\)\);\n[\s\S]*?\n  reportSignedIn\(instance\);/);
     const checkout = read('pro-test/src/services/checkout.ts');
     assert.match(checkout, /void import\('\.\.\/\.\.\/\.\.\/shared\/sign-up-escape-funnel'\)\n\s+\.then\(\(\{ createSignUpEscapeFunnel \}\) => registerSignUpEscapeFunnel\(createSignUpEscapeFunnel\(\{\n\s+surface: 'pro-page',\n\s+track: trackFunnelEvent,\n[\s\S]*?canDeliver: \(\) => getUmami\(\) !== undefined,\n\s+\}\)\)\)/);
     assert.doesNotMatch(checkout, /^import .*sign-up-escape-funnel/m, 'a static import puts the funnel back on the critical path');

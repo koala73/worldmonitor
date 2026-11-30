@@ -70,6 +70,18 @@ let signUpEscapeFunnel: SignUpEscapeFunnel | null = null;
 
 export function registerSignUpEscapeFunnel(funnel: SignUpEscapeFunnel | null): void {
   signUpEscapeFunnel = funnel;
+  // The funnel loads apart from Clerk; a sign-in Clerk already reported
+  // would otherwise wait for an auth change this page may never see.
+  if (clerk) reportSignedIn(clerk);
+}
+
+function reportSignedIn(instance: LoadedClerk): void {
+  try {
+    const createdAt = instance.user?.createdAt;
+    signUpEscapeFunnel?.signedIn(createdAt ? new Date(createdAt).getTime() : null);
+  } catch {
+    /* analytics can never break sign-in */
+  }
 }
 
 /**
@@ -230,16 +242,12 @@ async function loadClerk(): Promise<LoadedClerk> {
       () => signUpEscapeFunnel?.shown(instance.client?.signIn?.id ?? null),
     );
   }
-  const reportSignedIn = (): void => {
-    const createdAt = instance.user?.createdAt;
-    signUpEscapeFunnel?.signedIn(createdAt ? new Date(createdAt).getTime() : null);
-  };
   try {
-    instance.addListener(reportSignedIn);
-    reportSignedIn();
+    instance.addListener(() => reportSignedIn(instance));
   } catch {
     /* analytics can never break sign-in */
   }
+  reportSignedIn(instance);
   publishClerkLoaded(clerk);
   return clerk;
 }
