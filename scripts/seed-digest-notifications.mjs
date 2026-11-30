@@ -55,7 +55,6 @@ const {
   engagementTagsFor,
   injectUnsubscribeFooterHtml,
   listUnsubscribeHeaders,
-  trackingNoticeFor,
   unsubscribeUrlFor,
 } = require('./lib/email-unsubscribe.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
@@ -1380,13 +1379,12 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
 async function sendEmail(email, subject, text, html, channel = null, occurrence = '', lang = 'en') {
   const unsubscribeUrl = unsubscribeUrlFor(channel, 'brief');
   const label = briefT(lang, 'digest.unsubscribe');
-  const notice = trackingNoticeFor(channel, briefT(lang, 'digest.clickNotice'), briefT(lang, 'digest.clickOptOut'));
   const payload = {
     from: RESEND_FROM, to: email, subject,
-    text: appendUnsubscribeText(text, unsubscribeUrl, label, notice),
-    html: injectUnsubscribeFooterHtml(html, unsubscribeUrl, label, notice),
+    text: appendUnsubscribeText(text, unsubscribeUrl, label),
+    html: injectUnsubscribeFooterHtml(html, unsubscribeUrl, label),
     headers: listUnsubscribeHeaders(unsubscribeUrl),
-    tags: notice ? engagementTagsFor(channel, 'brief') : undefined,
+    tags: engagementTagsFor(channel, 'brief'),
   };
   // sendResendEmail bounds the call at 10s. A send Resend accepted but answered
   // late reads as a failure, so last-sent stays unwritten and the next tick
@@ -2629,7 +2627,6 @@ async function main() {
         .filter((ch) => ch.channelType === 'email')
         .map((ch) => Buffer.byteLength(injectUnsubscribeFooterHtml(
           '', unsubscribeUrlFor(ch, 'brief'), briefT(channelLang, 'digest.unsubscribe'),
-          trackingNoticeFor(ch, briefT(channelLang, 'digest.clickNotice'), briefT(channelLang, 'digest.clickOptOut')),
         ), 'utf8')));
       const { html, truncated: htmlTruncated, bytes: htmlBytes, shownStories } = renderDigestEmailHtml({
         stories: formatterStories,

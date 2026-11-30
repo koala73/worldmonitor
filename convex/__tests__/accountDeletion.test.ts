@@ -455,9 +455,6 @@ const PERSONAL_ROW_SEEDERS: Record<
   emailEngagementEvents: (ctx, userId, _email, now) => ctx.db.insert("emailEngagementEvents", {
     webhookEventId: `msg-${userId}`, userId, kind: "brief", eventType: "email.clicked", occurredAt: now,
   }),
-  emailEngagementOptOuts: (ctx, userId, _email, now) => ctx.db.insert("emailEngagementOptOuts", {
-    userId, optedOutAt: now,
-  }),
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
   }),

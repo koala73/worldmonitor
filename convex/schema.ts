@@ -2182,11 +2182,6 @@ export default defineSchema({
     .index("by_webhookEventId", ["webhookEventId"])
     .index("by_userId", ["userId", "occurredAt"]),
 
-  emailEngagementOptOuts: defineTable({
-    userId: v.string(),
-    optedOutAt: v.number(),
-  }).index("by_userId", ["userId"]),
-
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.
   // Rows older than the window are pruned daily and on the next write for
