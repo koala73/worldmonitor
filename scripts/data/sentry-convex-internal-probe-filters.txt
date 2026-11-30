@@ -183,6 +183,8 @@
 *Could not find public function for 'companyMonitoring/orchestration:scheduleAccountWork'*
 *Could not find public function for 'companyMonitoring/orchestration:scheduleCompanySources'*
 *Could not find public function for 'contactMessages:submit'*
+*Could not find public function for 'digestTrials:getDigestTrialByUserId'*
+*Could not find public function for 'digestTrials:restoreRuleAfterTrial'*
 *Could not find public function for 'emailEngagement:recordEmailEngagement'*
 *Could not find public function for 'emailSuppressions:bulkSuppress'*
 *Could not find public function for 'emailSuppressions:clearSoftBounces'*
@@ -313,6 +315,7 @@
 *Could not find public function for 'payments/businessSeats:sendTeamAccessEndedEmail'*
 *Could not find public function for 'payments/cacheActions:deleteAiRoutingPolicyCache'*
 *Could not find public function for 'payments/cacheActions:deleteEntitlementCache'*
+*Could not find public function for 'payments/cacheActions:invalidateDigestTrialCache'*
 *Could not find public function for 'payments/cacheActions:invalidateEmbedKeyCaches'*
 *Could not find public function for 'payments/cacheActions:invalidateUserApiKeyCaches'*
 *Could not find public function for 'payments/cacheActions:resyncEntitlementCacheFromDb'*

@@ -318,7 +318,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
   const verificationStatus = signedIn ? getEntitlementVerificationStatus() : 'idle';
   const entitlementsUnavailable = verificationStatus === 'unavailable';
   const entitlementsPending = signedIn && (verificationStatus === 'pending' || entitlementsUnavailable);
-  const caps = resolveAlertCapabilities(signedIn ? (getEntitlementState()?.features ?? null) : null);
+  const entState = signedIn ? getEntitlementState() : null;
+  const trialEndsAt = typeof entState?.digestTrialEndsAt === 'number' ? entState.digestTrialEndsAt : null;
+  const activeDigestTrial = !isPro && trialEndsAt !== null && Date.now() < trialEndsAt;
+  const effectiveFeatures = entState?.features
+    ? (!isPro && trialEndsAt !== null && Date.now() >= trialEndsAt
+        ? { ...entState.features, alertDigestModes: undefined, aiDigestAccess: false, allowUnscopedDigest: false }
+        : entState.features)
+    : null;
+  const caps = resolveAlertCapabilities(effectiveFeatures);
   const preselectCountry = normalizePreselectCountry(host.preselectCountry);
 
   let html = '';
@@ -326,7 +334,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
     html += `<div class="wm-pref-group-content wm-notif-tab-content">`;
     if (!isPro && !entitlementsPending) {
       html += `<div class="us-notif-ladder-banner">`;
-      html += `<div class="us-notif-ladder-banner-text">Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.</div>`;
+      html += `<div class="us-notif-ladder-banner-text">${activeDigestTrial
+        ? `7-day Pro digest trial active: daily AI digest is unlocked alongside critical alerts for up to ${caps.maxCountries} countries.${entState?.digestTrialPausedRealtime === true ? ' Your real-time alerts are paused while the trial digest runs and switch back on when it ends.' : ''} Upgrade to keep digests after the trial and unlock Slack, Discord, Telegram, Teams, webhooks, all sensitivities and worldwide scope.`
+        : `Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.`}</div>`;
       html += `<button type="button" class="panel-locked-cta us-notif-ladder-cta" data-ladder-upgrade>Upgrade</button>`;
       html += `</div>`;
     }
@@ -424,14 +434,22 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // reads optionally, and settle the subscription up after it returns —
       // a `const` self-reference would throw a ReferenceError in that replay.
       let offEntitlement: (() => void) | null = null;
-      const onEntitlementFlip = (): void => {
+      const rerenderOnCapabilityChange = (reason: string): void => {
         if (replacementCleanup !== null || signal.aborted) return;
-        if ((signedIn && hasTier(1)) === isPro) return;
         offEntitlement?.();
         release();
         const next = renderNotificationsSettings(host);
-        setTrustedHtml(container, trustedHtml(next.html, 'entitlement flip re-render (#4273)'));
+        setTrustedHtml(container, trustedHtml(next.html, reason));
         replacementCleanup = next.attach(container);
+      };
+      const onEntitlementFlip = (): void => {
+        if (replacementCleanup !== null || signal.aborted) return;
+        const nextIsPro = signedIn && hasTier(1);
+        const nextState = signedIn ? getEntitlementState() : null;
+        const nextTrialEndsAt = typeof nextState?.digestTrialEndsAt === 'number' ? nextState.digestTrialEndsAt : null;
+        const nextActiveTrial = !nextIsPro && nextTrialEndsAt !== null && Date.now() < nextTrialEndsAt;
+        if (nextIsPro === isPro && nextActiveTrial === activeDigestTrial) return;
+        rerenderOnCapabilityChange('entitlement flip re-render (#4273)');
       };
       offEntitlement = onEntitlementChange(onEntitlementFlip);
       if (signal.aborted) {
@@ -441,6 +459,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         offEntitlement();
       } else {
         signal.addEventListener('abort', offEntitlement);
+      }
+
+      // Live open-tab expiry: Convex queries do not re-emit when wall-clock time
+      // crosses digestTrialEndsAt, so schedule a bounded timer to lock the UI
+      // immediately when an active trial expires while the settings tab stays open.
+      if (activeDigestTrial && trialEndsAt !== null && !signal.aborted) {
+        const remainingMs = Math.max(0, trialEndsAt - Date.now());
+        if (remainingMs <= 2_147_483_647) {
+          const trialExpiryTimer = setTimeout(() => {
+            rerenderOnCapabilityChange('digest trial expiry re-render (#11548)');
+          }, remainingMs);
+          signal.addEventListener('abort', () => clearTimeout(trialExpiryTimer));
+        }
       }
 
       // Every locked rung routes here — the per-rung CTA is the upsell.
@@ -788,7 +819,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         // an upgrade CTA, and a legacy digest-mode row presents as realtime
         // (the write path narrows it on the next save; the relay already
         // delivers it as critical-realtime).
-        const digestLocked = !caps.digestModes.has('daily');
+        const dailyLocked = !caps.digestModes.has('daily');
+        const twiceDailyLocked = !caps.digestModes.has('twice_daily');
+        const weeklyLocked = !caps.digestModes.has('weekly');
+        const digestLocked = dailyLocked;
         const sensitivityLocked = !caps.sensitivities.has('all');
         const scopeRequired = caps.requireCountryScope;
 
@@ -801,9 +835,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           ${!DIGEST_CRON_ENABLED ? '<div class="ai-flow-toggle-desc" style="margin-bottom:4px">Digest delivery is not yet active.</div>' : ''}
           <select class="unified-settings-select" id="usDigestMode" aria-label="Delivery mode"${!DIGEST_CRON_ENABLED ? ' disabled' : ''}>
             <option value="realtime"${isRealtime ? ' selected' : ''}>Real-time (immediate)</option>
-            ${DIGEST_CRON_ENABLED ? `<option value="daily"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'daily' ? ' selected' : ''}>Daily digest${digestLocked ? ' (Pro)' : ''}</option>
-            <option value="twice_daily"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'twice_daily' ? ' selected' : ''}>Twice daily${digestLocked ? ' (Pro)' : ''}</option>
-            <option value="weekly"${digestLocked ? ' disabled' : ''}${!digestLocked && digestMode === 'weekly' ? ' selected' : ''}>Weekly digest${digestLocked ? ' (Pro)' : ''}</option>` : ''}
+            ${DIGEST_CRON_ENABLED ? `<option value="daily"${dailyLocked ? ' disabled' : ''}${!dailyLocked && digestMode === 'daily' ? ' selected' : ''}>Daily digest${dailyLocked ? ' (Pro)' : ''}</option>
+            <option value="twice_daily"${twiceDailyLocked ? ' disabled' : ''}${!twiceDailyLocked && digestMode === 'twice_daily' ? ' selected' : ''}>Twice daily${twiceDailyLocked ? ' (Pro)' : ''}</option>
+            <option value="weekly"${weeklyLocked ? ' disabled' : ''}${!weeklyLocked && digestMode === 'weekly' ? ' selected' : ''}>Weekly digest${weeklyLocked ? ' (Pro)' : ''}</option>` : ''}
           </select>
           ${digestLocked && DIGEST_CRON_ENABLED ? `<div class="ai-flow-toggle-desc" style="margin-top:4px">Digest delivery is available on Pro. <button type="button" class="us-notif-ch-btn us-notif-ladder-chip" data-ladder-upgrade>Upgrade</button></div>` : ''}
           <!--
@@ -1248,8 +1282,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
             const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
+            const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
-            if (warn) warn.hidden = !empty;
+            if (warn) warn.hidden = !empty || (caps.requireCountryScope && unscopedDigestAllowed);
           };
           countryPicker = mountCountryChipPicker(pickerRoot, {
             initial,
@@ -1381,7 +1417,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         // while the panel says "alerts are paused". Persist the pause instead:
         // a disabled rule with countries [] passes the gate, and picking a
         // country re-enables because the toggle still reads on.
+        const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
+        const unscopedDigestAllowed = caps.allowUnscopedDigest
+          && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
         const scopeEmptyOnFreePlan = caps.requireCountryScope
+          && !unscopedDigestAllowed
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
@@ -1761,13 +1801,26 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const highOption = sensitivityEl?.querySelector<HTMLOptionElement>('option[value="high"]');
           // Tightened rule: realtime is for Critical only — disable BOTH `all`
           // and `high` options when realtime, only `critical` is allowed.
+          const allLocked = isRt || !caps.sensitivities.has('all');
+          const highLocked = isRt || !caps.sensitivities.has('high');
           if (allOption) {
-            allOption.disabled = isRt;
-            allOption.textContent = isRt ? 'All events (digest only)' : 'All events';
+            allOption.disabled = allLocked;
+            allOption.textContent = !caps.sensitivities.has('all')
+              ? 'All events (Pro)'
+              : isRt ? 'All events (digest only)' : 'All events';
           }
           if (highOption) {
-            highOption.disabled = isRt;
-            highOption.textContent = isRt ? 'High & critical (digest only)' : 'High & critical';
+            highOption.disabled = highLocked;
+            highOption.textContent = !caps.sensitivities.has('high')
+              ? 'High & critical (Pro)'
+              : isRt ? 'High & critical (digest only)' : 'High & critical';
+          }
+          // Refresh the empty-country scope warning when switching between
+          // realtime (country scope required) and daily digest (unscoped trial allowed).
+          const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
+          if (scopeWarnEl && caps.requireCountryScope) {
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical
           // options are disabled); hide it in digest mode.

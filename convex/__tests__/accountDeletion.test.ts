@@ -560,6 +560,12 @@ const PERSONAL_ROW_SEEDERS: Record<
     createdAt: now,
     updatedAt: now,
   }),
+  digestTrials: (ctx, userId, _email, now) => ctx.db.insert("digestTrials", {
+    userId,
+    startedAt: now,
+    endsAt: now + 7 * 24 * 60 * 60 * 1000,
+    source: "d0",
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");

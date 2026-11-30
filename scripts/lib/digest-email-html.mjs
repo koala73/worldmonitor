@@ -42,6 +42,63 @@ const SEVERITY_ORDER = ['critical', 'high', 'medium'];
 export const GMAIL_CLIP_BYTES = 102 * 1000;
 export const DIGEST_EMAIL_MAX_HTML_BYTES = 90_000;
 
+const DIGEST_TRIAL_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Compute 1-based trial day (1..7) when a free account is inside an active
+ * 7-day Pro digest trial, or null once expired / absent.
+ */
+export function computeDigestTrialDay(trialStartedAt, trialEndsAt, nowMs) {
+  if (
+    typeof trialStartedAt !== 'number' ||
+    typeof trialEndsAt !== 'number' ||
+    !Number.isFinite(trialStartedAt) ||
+    !Number.isFinite(trialEndsAt) ||
+    !Number.isFinite(nowMs)
+  ) {
+    return null;
+  }
+  if (nowMs >= trialEndsAt) return null;
+  const elapsedDays = Math.floor(Math.max(0, nowMs - trialStartedAt) / DIGEST_TRIAL_DAY_MS);
+  return Math.min(7, Math.max(1, elapsedDays + 1));
+}
+
+/**
+ * Evaluate whether a user is eligible for digest delivery and whether to stamp
+ * the "Trial day N of 7" banner. Paying Pro users (`tier >= 1`) are always
+ * eligible and never carry a trial banner, even if a trial timestamp exists.
+ */
+export function evaluateDigestDeliveryAccess(access, nowMs) {
+  // Unknown entitlement (relay outage) fails closed for delivery; `unknown`
+  // lets brief composition keep its pre-trial fail-open behaviour.
+  if (access === null || access === undefined) {
+    return { eligible: false, isPro: false, trialDay: null, unknown: true };
+  }
+  const tier = typeof access?.tier === 'number' && Number.isFinite(access.tier) ? access.tier : null;
+  if (tier !== null && tier >= 1) {
+    return { eligible: true, isPro: true, trialDay: null };
+  }
+  const trialDay = computeDigestTrialDay(
+    access?.digestTrialStartedAt ?? null,
+    access?.digestTrialEndsAt ?? null,
+    nowMs,
+  );
+  if (trialDay !== null) {
+    return { eligible: true, isPro: false, trialDay };
+  }
+  return { eligible: false, isPro: false, trialDay: null };
+}
+
+export function formatTrialDayBannerText(trialDay) {
+  if (typeof trialDay !== 'number' || trialDay < 1 || trialDay > 7) return '';
+  return `Pro Digest — Trial day ${trialDay} of 7`;
+}
+
+function trialBannerHtml(trialDay) {
+  if (typeof trialDay !== 'number' || trialDay < 1 || trialDay > 7) return '';
+  return `\n      <div style="margin: 0 0 20px; padding: 8px 12px; background: #161616; border: 1px solid #262626; font-size: 12px; color: #a3e635; letter-spacing: 0.4px;">Pro Digest &middot; Trial day ${trialDay} of 7</div>`;
+}
+
 const DASHBOARD_URL = 'https://worldmonitor.app/dashboard';
 
 function fullBriefNoticeHtml(link, lang = 'en') {
@@ -156,7 +213,7 @@ export function formatDigestHtml(stories, nowMs, options = {}) {
             <span style="font-size: 11px; color: #555; text-transform: uppercase; letter-spacing: 1px;">${dateStr}</span>
           </td>
         </tr>
-      </table>
+      </table>${trialBannerHtml(options.trialDay)}
       <div data-ai-summary-slot></div>
       <div data-brief-cta-slot></div>
       <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom: 24px;">
@@ -259,9 +316,10 @@ export function renderDigestEmailHtml({
   magazineUrl = null,
   maxBytes = DIGEST_EMAIL_MAX_HTML_BYTES,
   lang = 'en',
+  trialDay = null,
 }) {
   const render = (options, withSynthesis = true) => {
-    const raw = formatDigestHtml(stories, nowMs, { ...options, lang });
+    const raw = formatDigestHtml(stories, nowMs, { ...options, lang, trialDay });
     if (!raw) return null;
     return injectBriefCta(injectEmailSummary(raw, withSynthesis ? synthesis : null, lang), magazineUrl, lang);
   };

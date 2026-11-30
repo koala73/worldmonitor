@@ -1305,6 +1305,35 @@ export default defineSchema({
     // New accounts per window, for the sign-up collapse alarm (#11546).
     .index("by_firstSeenAt", ["firstSeenAt"]),
 
+  // One row per account that has explicitly started the 7-day Pro digest trial (#11548).
+  // Immutable once inserted so each account gets at most one trial ever, and stored
+  // separately from `users` to avoid OCC contention on the hot user document.
+  digestTrials: defineTable({
+    userId: v.string(),
+    startedAt: v.number(),
+    endsAt: v.number(),
+    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
+    provisionedRuleId: v.optional(v.id("alertRules")),
+    // Set when the trial switched an existing "full" rule to the daily digest:
+    // the rule's own delivery fields before the switch, written back at
+    // `endsAt` by `digestTrials.restoreRuleAfterTrial`, so a real-time rule
+    // does not stay a digest that a free account can no longer receive.
+    // `trialChannels` is what the trial wrote, so a user edit is detected.
+    restoreRule: v.optional(v.object({
+      digestMode: v.optional(digestModeValidator),
+      enabled: v.boolean(),
+      aiDigestEnabled: v.optional(v.boolean()),
+      channels: v.array(channelTypeValidator),
+      trialChannels: v.array(channelTypeValidator),
+      // Set only when enabling a paused rule trimmed its scope to the free
+      // account-wide cap; restored at expiry if still what the trial wrote.
+      countries: v.optional(v.array(v.string())),
+      trialCountries: v.optional(v.array(v.string())),
+    })),
+    // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
+    restoredAt: v.optional(v.number()),
+  }).index("by_userId", ["userId"]),
+
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({

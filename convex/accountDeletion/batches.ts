@@ -57,6 +57,7 @@ export const PERSONAL_DELETE_TABLES = [
   "users",
   "investigationVotes",
   "investigationSubscriptions",
+  "digestTrials",
 ] as const;
 
 type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -225,6 +226,11 @@ async function takePersonalRows(
     case "investigationSubscriptions":
       return ctx.db
         .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "digestTrials":
+      return ctx.db
+        .query("digestTrials")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(limit);
     default: {

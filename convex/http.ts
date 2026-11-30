@@ -1859,15 +1859,28 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
-    const ent = await ctx.runQuery(
-      internal.entitlements.getEntitlementsByUserId,
-      { userId: body.userId },
-    );
+    const [ent, trial] = await Promise.all([
+      ctx.runQuery(
+        internal.entitlements.getEntitlementsByUserId,
+        { userId: body.userId },
+      ),
+      ctx.runQuery(
+        internal.digestTrials.getDigestTrialByUserId,
+        { userId: body.userId },
+      ),
+    ]);
     const tier = ent?.features?.tier ?? 0;
-    return new Response(JSON.stringify({ tier }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({
+        tier,
+        digestTrialStartedAt: trial?.startedAt ?? null,
+        digestTrialEndsAt: trial?.endsAt ?? null,
+      }),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
   }),
 });
 
