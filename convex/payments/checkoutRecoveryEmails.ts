@@ -66,6 +66,7 @@ import { isAccountDeleting } from "../accountDeletion/guard";
 import { PRODUCT_CATALOG, type CatalogEntry } from "../config/productCatalog";
 import { findEmailSuppression } from "../emailSuppressions";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
+import { blackFridayStampedSince } from "../lib/blackFridayQuietWindow";
 import { liveMemberAccount } from "../lib/enterpriseAccounts";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { buildCheckoutRecoveryEmail, type RecoveryPlan } from "./checkoutRecoveryEmailCopy";
@@ -265,22 +266,6 @@ async function hasPaidAccess(ctx: QueryCtx | MutationCtx, userId: string, now: n
   if (!entitlement) return false;
   // A free row can carry any validUntil; only a paid plan or a comp counts.
   return (entitlement.planKey !== "free" && entitlement.validUntil > now) || (entitlement.compUntil ?? 0) > now;
-}
-
-/** A Black Friday wave stamps the account row, or the waitlist row for the same address. */
-async function blackFridayStampedSince(
-  ctx: QueryCtx | MutationCtx,
-  user: Doc<"users"> | null,
-  email: string,
-  since: number,
-): Promise<boolean> {
-  const stamps = [user?.blackFridayLaunchWaveAssignedAt, user?.blackFridayLastDayWaveAssignedAt];
-  const registration = await ctx.db
-    .query("registrations")
-    .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email.trim().toLowerCase()))
-    .first();
-  stamps.push(registration?.blackFridayLaunchWaveAssignedAt, registration?.blackFridayLastDayWaveAssignedAt);
-  return stamps.some((at) => at !== undefined && at > since);
 }
 
 /**

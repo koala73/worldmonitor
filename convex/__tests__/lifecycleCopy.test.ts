@@ -1,0 +1,114 @@
+import { describe, expect, test } from "vitest";
+import { PRODUCT_CATALOG } from "../config/productCatalog";
+import {
+  buildLifecycleEmail,
+  collectLifecycleCopyStrings,
+  findThreeWordOverlaps,
+  LIFECYCLE_STAGES,
+  type LifecycleEmailInput,
+} from "../lifecycle/copy";
+
+const SAMPLE_UNSUBSCRIBE_URL = "https://example.convex.site/unsubscribe?token=test";
+const PRO_MONTHLY_CENTS = PRODUCT_CATALOG.pro_monthly!.priceCents!;
+
+function sampleInputFor(stage: (typeof LIFECYCLE_STAGES)[number]): LifecycleEmailInput {
+  switch (stage) {
+    case "s0":
+      return { stage: "s0", unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL };
+    case "s1":
+      return { stage: "s1", unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL };
+    case "s2":
+      return {
+        stage: "s2",
+        proMonthlyPriceCents: PRO_MONTHLY_CENTS,
+        unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+      };
+    case "s3":
+      return {
+        stage: "s3",
+        proMonthlyPriceCents: PRO_MONTHLY_CENTS,
+        unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+      };
+    case "s4":
+      return {
+        stage: "s4",
+        countryCode: "UA",
+        countryName: "Ukraine",
+        eventCount: 5,
+        highlights: [
+          "Energy grid operators restore transmission lines after overnight strikes",
+          "Black Sea grain corridor reports steady outbound bulk traffic",
+          "Regional air defense alerts issued across eastern oblasts",
+        ],
+        unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+      };
+  }
+}
+
+describe("signup lifecycle copy and competitor overlap checker (#11549)", () => {
+  test("every stage S0-S4 renders valid HTML + plain text, canonical host links, and zero ref params", () => {
+    for (const stage of LIFECYCLE_STAGES) {
+      const built = buildLifecycleEmail(sampleInputFor(stage));
+      expect(built.subject.length).toBeGreaterThan(8);
+      expect(built.preheader.length).toBeGreaterThan(8);
+      expect(built.html).toContain("<!DOCTYPE html>");
+      expect(built.html).toContain("WORLD MONITOR");
+      expect(built.html).toContain(SAMPLE_UNSUBSCRIBE_URL);
+      expect(built.text).toContain(SAMPLE_UNSUBSCRIBE_URL);
+      expect(built.ctaUrl).toMatch(/^https:\/\/www\.worldmonitor\.app\//);
+      expect(built.ctaUrl).toContain(`utm_content=${stage}`);
+      expect(built.html).not.toMatch(/[?&](?:ref|wm_referral)=/i);
+      expect(built.text).not.toMatch(/[?&](?:ref|wm_referral)=/i);
+    }
+  });
+
+  test("S0 targets ?action=start-digest-trial, S2 quotes canonical Pro price, and S4 links the followed country", () => {
+    const s0 = buildLifecycleEmail(sampleInputFor("s0"));
+    expect(s0.ctaUrl).toContain("/dashboard?action=start-digest-trial");
+
+    const s2 = buildLifecycleEmail(sampleInputFor("s2"));
+    expect(s2.html).toContain("$39.99");
+    expect(s2.text).toContain("$39.99");
+    expect(s2.ctaUrl).toContain("/pro?");
+
+    const s2CustomPrice = buildLifecycleEmail({
+      stage: "s2",
+      proMonthlyPriceCents: 4999,
+      unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+    });
+    expect(s2CustomPrice.html).toContain("$49.99");
+    expect(s2CustomPrice.html).not.toContain("$39.99");
+
+    const s4 = buildLifecycleEmail(sampleInputFor("s4"));
+    expect(s4.ctaUrl).toContain("/dashboard?country=UA");
+    expect(s4.html).toContain("Ukraine");
+    expect(s4.text).toContain("5");
+  });
+
+  test("findThreeWordOverlaps flags synthetic 3-word matches and passes distinct copy", () => {
+    const allCopy = collectLifecycleCopyStrings(
+      LIFECYCLE_STAGES.map((stage) => sampleInputFor(stage)),
+    );
+    expect(allCopy.length).toBeGreaterThanOrEqual(LIFECYCLE_STAGES.length * 3);
+
+    // Distinct synthetic rival strings have zero 3-word overlap
+    const distinctRivalStrings = [
+      "Unlock enterprise geopolitical dashboards with bespoke executive briefings today",
+      "Your complimentary access window closes shortly unless billing resumes",
+      "Discover curated sovereign intelligence alerts tailored exclusively for analysts",
+    ];
+    expect(findThreeWordOverlaps(allCopy, distinctRivalStrings)).toEqual([]);
+
+    // Injecting an exact 3-word phrase from our S0 subject/body triggers detection
+    const s0 = buildLifecycleEmail(sampleInputFor("s0"));
+    const words = s0.text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+    const stolenPhrase = words.slice(0, 3).join(" ");
+    const overlapping = findThreeWordOverlaps(allCopy, [
+      `Completely different opening ${stolenPhrase.toUpperCase()}! And different ending.`,
+    ]);
+    expect(overlapping).toContain(stolenPhrase);
+  });
+});
