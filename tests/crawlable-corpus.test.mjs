@@ -106,6 +106,8 @@ import {
   COMPARISON_PAGES,
 } from '../scripts/build-comparison-pages.mjs';
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
+import { OPTIONAL_PULSE_READINGS } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
+import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
 import { answerFact } from '../scripts/answer-facts.mjs';
 import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
@@ -277,7 +279,9 @@ function assertPulseCountryRecords(countries) {
 // whichever side carries one must carry it well-formed.
 // Optional because captures before them lack the key, and the freeze writes
 // pizzaIndex only when it has a reading.
-const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex', 'militaryAir', 'crisisMaps']);
+// The list lives with the rehearsal, which flips each key, so a key made
+// optional here is rehearsed in both states.
+const OPTIONAL_LIVE_PULSE_KEYS = new Set(Object.keys(OPTIONAL_PULSE_READINGS));
 
 function assertPulseFixtureShape(fixture, live) {
   const requiredKeys = (snapshot) => Object.keys(snapshot).filter((key) => !OPTIONAL_LIVE_PULSE_KEYS.has(key)).sort();
@@ -9144,9 +9148,22 @@ describe('crisis tracker editorial (#8605)', () => {
     );
   });
 
-  it('titles each page with its question and answers it in matching FAQ markup', async () => {
-    const { outDir } = await defaultCorpusBuild();
+  // A pilot page draws its war map when the snapshot the build read carries a
+  // crisisMaps reading for it within the war count's age limit (#11513); every
+  // other page keeps its question title. The expectation comes from that
+  // snapshot, so the committed capture and the fixture each prove their own
+  // state: the first capture with readings failed a test that assumed none.
+  const drawsMap = (snapshot, slug) => {
+    const reading = snapshot.crisisMaps?.[slug];
+    if (!Array.isArray(reading?.events) || reading.events.length === 0) return false;
+    const ageDays = (Date.parse(snapshot.capturedAt) - Date.parse(reading.windowEnd)) / 86_400_000;
+    return ageDays <= MAX_REFERENCE_MONTH_AGE_DAYS;
+  };
+
+  function assertCrisisPageTitles(outDir, snapshot) {
+    const normalized = normalizeCrisisEditorial(editorial, crises);
     const titles = new Set();
+    let maps = 0;
     for (const entry of editorial) {
       const crisis = registry.find((item) => item.slug === entry.slug);
       const window = new Window();
@@ -9154,13 +9171,23 @@ describe('crisis tracker editorial (#8605)', () => {
         window.document.write(read(outDir, `crises/${entry.slug}/index.html`));
         const doc = window.document;
         const title = doc.querySelector('title').textContent;
-        assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
-        assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+        const { map } = normalized.get(entry.slug);
+        const expectMap = drawsMap(snapshot, entry.slug);
+        assert.ok(map || !snapshot.crisisMaps?.[entry.slug], `${entry.slug} has a crisisMaps reading but no editorial map view`);
+        assert.equal(doc.querySelector('main [data-crisis-map]') !== null, expectMap, `${entry.slug} draws a map only for its snapshot reading`);
+        if (expectMap) {
+          maps += 1;
+          assert.equal(title, map.pageTitle);
+          assert.equal(doc.querySelector('main h1').textContent, map.heading);
+        } else {
+          assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
+          assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+          assert.equal(doc.querySelector('main h1').textContent, entry.question);
+        }
         assert.ok([...title].length <= 60, `${entry.slug} title runs ${[...title].length} characters: ${title}`);
         assert.ok(!titles.has(title), `${entry.slug} repeats a crisis title`);
         titles.add(title);
         assert.equal(doc.querySelector('meta[property="og:title"]').getAttribute('content'), title);
-        assert.equal(doc.querySelector('main h1').textContent, entry.question);
         assert.equal(doc.querySelector('main .eyebrow').textContent, crisis.title);
 
         const visible = [...doc.querySelectorAll('main [data-crisis-faq]')].map((item) => ({
@@ -9184,6 +9211,25 @@ describe('crisis tracker editorial (#8605)', () => {
       } finally {
         window.close();
       }
+    }
+    return maps;
+  }
+
+  it('titles each page with its question, or its map when the capture draws one, and answers it in matching FAQ markup', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(readFileSync(resolve(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)), 'utf8'));
+    assertCrisisPageTitles(outDir, snapshot);
+  });
+
+  it('titles the fixture\'s mapped pilot page with its map (#11513)', async () => {
+    const fixturePath = join(repoRoot, 'tests/fixtures/crawlable-live-pulse-fixture.json');
+    const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-crisis-titles-'));
+    try {
+      await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: fixturePath });
+      assert.equal(assertCrisisPageTitles(outDir, fixture), 1, 'the fixture draws exactly its one crisisMaps reading');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
     }
   });
 
