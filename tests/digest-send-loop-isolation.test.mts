@@ -16,7 +16,7 @@ import { truncateForDisplay } from '../shared/brief-text.js';
 // send now fails on its own.
 
 const require = createRequire(import.meta.url);
-const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, trackingNoticeFor, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 
 const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
 const mainSource = source.slice(source.indexOf('async function main() {'), source.lastIndexOf('\nmain().catch'));
@@ -27,10 +27,8 @@ function timeoutError() {
   return new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 }
 
-function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map(), trackingUrl = null }: {
+function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
   failingUsers: Set<string>;
-  /** The channel's `unsubscribeUrls.tracking`; null means the user opted out. */
-  trackingUrl?: string | null;
   issueSlot?: string;
   /** Users whose compose pass produced a localized brief, and its language. */
   localizedLangByUser?: Map<string, string>;
@@ -65,7 +63,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
       if (exitError) throw exitError;
     } },
     console: { log() {}, warn: (...args: unknown[]) => { warnings.push(args.join(' ')); }, error() {} },
-    DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, trackingNoticeFor, engagementTagsFor,
+    DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
     appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
     CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
     scanAndEnqueueWatchlistStoryEvents: async () => {},
@@ -77,7 +75,6 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
       const { userId } = JSON.parse(String(init.body));
       return Response.json([{
         userId, channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account',
-        ...(trackingUrl ? { unsubscribeUrls: { brief: 'https://convex.test/email/unsubscribe?t=b', alerts: null, tracking: trackingUrl } } : {}),
       }]);
     },
     parseDigestOnlyUser: () => ({ kind: 'unset' }),
@@ -290,26 +287,15 @@ test('a localized brief sends in its language, and the next user still gets Engl
   }
 });
 
-test('a brief to a user with a tracking link is tagged and carries the localized click notice', async () => {
-  const trackingUrl = 'https://convex.test/email/unsubscribe?t=trk';
-  const harness = runDigest({ failingUsers: new Set(), trackingUrl, localizedLangByUser: new Map([['first', 'fr']]) });
-  await harness.run();
-  const byUser = new Map(harness.emailMessages.map((m) => [m.to.split('@')[0], m]));
-  const fr = byUser.get('first');
-  assert.deepEqual(Array.from(fr.tags, (t: any) => [t.name, t.value]), [['wm_uid', 'first'], ['wm_kind', 'brief']]);
-  assert.ok(fr.html.includes(briefT('fr', 'digest.clickNotice')));
-  assert.ok(fr.html.includes(`href="${trackingUrl}"`));
-  assert.ok(fr.text.includes(`${briefT('fr', 'digest.clickOptOut')}: ${trackingUrl}`));
-  assert.ok(byUser.get('second').html.includes(briefT('en', 'digest.clickNotice')));
-});
-
-test('a brief to a user without a tracking link has no tags and no click notice', async () => {
-  const harness = runDigest({ failingUsers: new Set() });
+test('every brief is tagged with its user and carries no recording notice', async () => {
+  const harness = runDigest({ failingUsers: new Set(), localizedLangByUser: new Map([['first', 'fr']]) });
   await harness.run();
   assert.equal(harness.emailMessages.length, 3);
   for (const message of harness.emailMessages) {
-    assert.equal(message.tags, undefined);
-    assert.ok(!message.html.includes(briefT('en', 'digest.clickNotice')));
+    const user = message.to.split('@')[0];
+    assert.deepEqual(Array.from(message.tags, (t: any) => [t.name, t.value]), [['wm_uid', user], ['wm_kind', 'brief']]);
+    assert.ok(!message.html.includes('We record'));
+    assert.ok(!message.text.includes('We record'));
   }
 });
 

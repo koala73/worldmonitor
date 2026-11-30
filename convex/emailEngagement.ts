@@ -1,10 +1,8 @@
 // Resend echoes a send's tags on email.opened / email.clicked webhooks, which
-// is how an event maps to a user. Click tracking is a per-domain Resend
-// setting, so links in an opted-out user's email are still rewritten; the
-// opt-out stops our record.
+// is how an event maps to a user.
 
 import { v } from "convex/values";
-import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import { isAccountDeleting } from "./accountDeletion/guard";
 
 const ENGAGEMENT_EVENT_TYPES = ["email.opened", "email.clicked"] as const;
@@ -48,25 +46,6 @@ export function readEngagementTags(
   return { userId, kind };
 }
 
-async function isOptedOut(ctx: QueryCtx | MutationCtx, userId: string): Promise<boolean> {
-  const row = await ctx.db
-    .query("emailEngagementOptOuts")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
-  return row !== null;
-}
-
-export async function optOutOfEngagementTracking(ctx: MutationCtx, userId: string): Promise<boolean> {
-  if (await isOptedOut(ctx, userId) || await isAccountDeleting(ctx, userId)) return false;
-  await ctx.db.insert("emailEngagementOptOuts", { userId, optedOutAt: Date.now() });
-  return true;
-}
-
-export const isEngagementTrackingOff = internalQuery({
-  args: { userId: v.string() },
-  handler: async (ctx, args): Promise<boolean> => isOptedOut(ctx, args.userId),
-});
-
 export const recordEmailEngagement = internalMutation({
   args: {
     webhookEventId: v.string(),
@@ -77,7 +56,6 @@ export const recordEmailEngagement = internalMutation({
     occurredAt: v.number(),
   },
   handler: async (ctx, args) => {
-    if (await isOptedOut(ctx, args.userId)) return { inserted: false, reason: "opted_out" as const };
     if (await isAccountDeleting(ctx, args.userId)) return { inserted: false, reason: "account_deleting" as const };
     const existing = await ctx.db
       .query("emailEngagementEvents")

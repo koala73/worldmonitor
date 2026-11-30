@@ -18,7 +18,6 @@ const {
   engagementTagsFor,
   injectUnsubscribeFooterHtml,
   listUnsubscribeHeaders,
-  trackingNoticeFor,
   unsubscribeUrlFor,
 } = require('../scripts/lib/email-unsubscribe.cjs');
 
@@ -66,39 +65,19 @@ describe('scripts/lib/email-unsubscribe.cjs', () => {
   });
 });
 
-describe('click-recording notice and per-user send tags (#11506)', () => {
-  const TRACK = 'https://synthetic.convex.site/email/unsubscribe?t=v1.trk.sig';
-  const ch = { channelType: 'email', userId: 'user_2abc', unsubscribeUrls: { brief: URL_OK, alerts: URL_OK, tracking: TRACK } };
-  const optedOut = { ...ch, unsubscribeUrls: { ...ch.unsubscribeUrls, tracking: null } };
-
-  it('tags a send with the user and kind only when the channel carries a tracking link', () => {
+describe('per-user send tags (#11506)', () => {
+  it('tags a send with the user and kind whenever the channel names its user', () => {
+    const ch = { channelType: 'email', userId: 'user_2abc', unsubscribeUrls: { brief: URL_OK, alerts: URL_OK } };
     assert.deepEqual(engagementTagsFor(ch, 'brief'), [
       { name: 'wm_uid', value: 'user_2abc' },
       { name: 'wm_kind', value: 'brief' },
     ]);
-    assert.equal(engagementTagsFor(optedOut, 'brief'), undefined);
+    assert.deepEqual(engagementTagsFor({ ...ch, unsubscribeUrls: undefined }, 'alert'), [
+      { name: 'wm_uid', value: 'user_2abc' },
+      { name: 'wm_kind', value: 'alert' },
+    ]);
     assert.equal(engagementTagsFor({ ...ch, userId: undefined }, 'alert'), undefined);
-    assert.equal(engagementTagsFor({ ...ch, unsubscribeUrls: { ...ch.unsubscribeUrls, tracking: 'http://x' } }, 'alert'), undefined);
     assert.equal(engagementTagsFor(null, 'alert'), undefined);
-  });
-
-  it('builds the notice only when there is a working opt-out link', () => {
-    assert.deepEqual(trackingNoticeFor(ch, 'We record clicks.', 'Turn off'), { text: 'We record clicks.', label: 'Turn off', url: TRACK });
-    assert.equal(trackingNoticeFor(optedOut, 'We record clicks.', 'Turn off'), null);
-  });
-
-  it('puts the notice and its escaped opt-out link next to the unsubscribe link', () => {
-    const html = `<div>body</div><p>${UNSUBSCRIBE_SLOT}</p>`;
-    const notice = { text: 'We record <clicks>.', label: 'Turn off', url: `${TRACK}&a="b"` };
-    const out = injectUnsubscribeFooterHtml(html, URL_OK, 'Unsubscribe', notice);
-    assert.ok(out.includes('Unsubscribe</a>'));
-    assert.ok(out.includes('We record &lt;clicks&gt;.'));
-    assert.ok(out.includes(`href="${TRACK}&amp;a=&quot;b&quot;"`));
-    assert.ok(out.includes('>Turn off</a>'));
-    assert.equal(injectUnsubscribeFooterHtml(html, URL_OK, 'Unsubscribe', null), injectUnsubscribeFooterHtml(html, URL_OK, 'Unsubscribe'));
-    assert.equal(appendUnsubscribeText('Alert', URL_OK, 'Unsubscribe', notice),
-      `Alert\n\nUnsubscribe: ${URL_OK}\nWe record <clicks>. Turn off: ${TRACK}&a="b"`);
-    assert.equal(appendUnsubscribeText('Alert', URL_OK, 'Unsubscribe', null), `Alert\n\nUnsubscribe: ${URL_OK}`);
   });
 });
 
@@ -120,16 +99,16 @@ describe('workers wire the unsubscribe URL into recurring mail', () => {
 
   it('relay alert emails (real-time and held batches) pass the alerts URL', () => {
     const src = readFileSync(join(root, 'scripts/notification-relay.cjs'), 'utf8');
-    const realtime = src.match(/sendEmail\(ch\.email, subject, deliveryTextFor\('email'\), unsubscribeUrlFor\(ch, 'alerts'\), undefined, buildAlertEmailForEvent\(event, impactText\), \{ channel: ch, kind: 'alert' \}\)/g) ?? [];
+    const realtime = src.match(/sendEmail\(ch\.email, subject, deliveryTextFor\('email'\), unsubscribeUrlFor\(ch, 'alerts'\), undefined, buildAlertEmailForEvent\(event, impactText\), engagementTagsFor\(ch, 'alert'\)\)/g) ?? [];
     assert.equal(realtime.length, 1, 'real-time alerts pass the alerts URL');
     // Held batches hoist the URL so the idempotency key hashes the exact payload sent.
     assert.match(src, /const unsubscribeUrl = unsubscribeUrlFor\(ch, 'alerts'\);/);
     assert.match(
       src,
-      /createHash\('sha256'\)\.update\(JSON\.stringify\(\[userId, variant, ch\.email, subject, text, html, unsubscribeUrl, trackingUrl\]\)\)/,
-      'the held-batch key covers subject, text, HTML, unsubscribe and tracking URLs so a changed payload gets a new key',
+      /createHash\('sha256'\)\.update\(JSON\.stringify\(\[userId, variant, ch\.email, subject, text, html, unsubscribeUrl\]\)\)/,
+      'the held-batch key covers subject, text, HTML and unsubscribe URL so a changed payload gets a new key',
     );
-    assert.match(src, /sendEmail\(ch\.email, subject, text, unsubscribeUrl, `quiet-held-\$\{batchKey\}`, html, \{ channel: ch, kind: 'digest' \}\)/, 'held batches keep their idempotency key');
+    assert.match(src, /sendEmail\(ch\.email, subject, text, unsubscribeUrl, `quiet-held-\$\{batchKey\}`, html, engagementTagsFor\(ch, 'digest'\)\)/, 'held batches keep their idempotency key');
     assert.match(src, /payload\.headers = listUnsubscribeHeaders\(unsubscribeUrl\)/);
   });
 });

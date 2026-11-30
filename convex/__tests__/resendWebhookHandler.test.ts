@@ -529,13 +529,6 @@ describe("Resend webhook engagement capture for brief and alert emails (#11506)"
     expect(await rows(t)).toEqual([]);
   });
 
-  test("a user who turned recording off gets no row, even for an email already in flight", async () => {
-    const t = setup();
-    await t.mutation(internal.emailUnsubscribe.applyUnsubscribe, { userId: "user_optout", list: "tracking" });
-    await post(t, clicked({ wm_uid: "user_optout", wm_kind: "brief" }), "msg_optout");
-    expect(await rows(t)).toEqual([]);
-  });
-
   test("an account being deleted gets no new row", async () => {
     const t = setup();
     await t.run(async (ctx) => {
