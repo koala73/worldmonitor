@@ -17,7 +17,7 @@ As of 2026-11-30 (weekly snapshot).
 - [Shipping chokepoints](https://www.worldmonitor.app/chokepoints/): 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (World Monitor disruption score; 2026-11-30)
 - [Country Instability Index](https://www.worldmonitor.app/country-instability-index/): Ukraine 88, Yemen 80, Russia 71, Iran 70 and Israel 70; 3 more countries also 70 (World Monitor CII v14; 2026-11-30)
 - [Crisis trackers](https://www.worldmonitor.app/crises/): 18 trackers, each a fixed set of countries (World Monitor crisis registry; 2026-11-30)
-- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 53 worldwide at 05:00 UTC (adsb.lol (ODbL, https://adsb.lol/) and Wingbits; 2026-11-30)
+- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 53 worldwide at 05:00 UTC (adsb.lol (ODbL, [adsb.lol](https://adsb.lol/)) and Wingbits; 2026-11-30)
 
 Cite as World Monitor (https://www.worldmonitor.app) with the page and its date. The [chokepoint dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](https://www.worldmonitor.app/docs/terms). UCDP and IMF PortWatch figures remain their owners'.
 

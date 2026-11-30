@@ -9146,6 +9146,7 @@ describe('crisis tracker editorial (#8605)', () => {
 
   it('titles each page with its question and answers it in matching FAQ markup', async () => {
     const { outDir } = await defaultCorpusBuild();
+    const normalized = normalizeCrisisEditorial(editorial, crises);
     const titles = new Set();
     for (const entry of editorial) {
       const crisis = registry.find((item) => item.slug === entry.slug);
@@ -9154,13 +9155,24 @@ describe('crisis tracker editorial (#8605)', () => {
         window.document.write(read(outDir, `crises/${entry.slug}/index.html`));
         const doc = window.document;
         const title = doc.querySelector('title').textContent;
-        assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
-        assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+        // A pilot page draws its war map only when the capture the build read
+        // holds a current reading for it (#11513), so the title follows the
+        // rendered page, not the committed capture's state.
+        const { map } = normalized.get(entry.slug);
+        const drawn = doc.querySelector('main [data-crisis-map]') !== null;
+        assert.ok(map || !drawn, `${entry.slug} draws a map it has no view for`);
+        if (drawn) {
+          assert.equal(title, map.pageTitle);
+          assert.equal(doc.querySelector('main h1').textContent, map.heading);
+        } else {
+          assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
+          assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+          assert.equal(doc.querySelector('main h1').textContent, entry.question);
+        }
         assert.ok([...title].length <= 60, `${entry.slug} title runs ${[...title].length} characters: ${title}`);
         assert.ok(!titles.has(title), `${entry.slug} repeats a crisis title`);
         titles.add(title);
         assert.equal(doc.querySelector('meta[property="og:title"]').getAttribute('content'), title);
-        assert.equal(doc.querySelector('main h1').textContent, entry.question);
         assert.equal(doc.querySelector('main .eyebrow').textContent, crisis.title);
 
         const visible = [...doc.querySelectorAll('main [data-crisis-faq]')].map((item) => ({
