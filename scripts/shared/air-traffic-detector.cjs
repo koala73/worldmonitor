@@ -102,6 +102,21 @@ const MARKETS = Object.freeze([US_MARKET, ...EUROPE_DETECTOR_MARKETS]);
 
 const STATES = Object.freeze({ NORMAL: 'normal', COLLAPSED: 'collapsed' });
 
+// A market is blind while its feed or coverage check blocks it: it could not
+// raise a collapse if one happened. Quiet and gap bins hold the count, so it
+// measures busy bins only; any judged bin, or warm-up, clears it. An hour of
+// blind busy bins is a market health cannot vouch for. Spain read blocked in
+// 0.6% of busy windows once coverage was judged per market (#11531), and a
+// window refills within four bins after a gap.
+const BLIND_VERDICTS = new Set(['blocked-feed', 'blocked-coverage']);
+const BLIND_HOLD_VERDICTS = new Set(['quiet', 'gap']);
+const BLIND_ALERT_BINS = 12;
+const NO_READINGS = Object.freeze({ ratio: undefined, control: undefined, coverage: undefined, coverageAgainst: undefined, baseline: undefined });
+// Health watches this heartbeat (api/health.js airTrafficDetector). The relay
+// writes it after every run that saved the markets' state.
+const HEALTH_KEY = 'seed-meta:aviation:traffic-detector';
+const HEALTH_ACTIVATION_KEY = 'seed-activated:aviation:traffic-detector';
+
 const offsetFormatters = new Map();
 // Minutes east of UTC in timeZone at instant ms.
 function tzOffsetMinutes(timeZone, ms) {
@@ -214,7 +229,13 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, pe
   const prev = state && state.lastT === t ? state.prior : state;
   const { prior: _older, ...prevFlat } = prev || {};
   const current = prev ? prevFlat : { state: STATES.NORMAL, run: 0, onset: null };
-  const next = (verdict, extra = {}) => ({ ...current, ...extra, lastT: t, prior: prev ? prevFlat : null, verdict });
+  const blindBins = (verdict) => {
+    if (BLIND_VERDICTS.has(verdict)) return (current.blindBins || 0) + 1;
+    return BLIND_HOLD_VERDICTS.has(verdict) ? current.blindBins || 0 : 0;
+  };
+  // A bin's readings are its own: a verdict that stops before a reading leaves
+  // it unset rather than showing the last bin that reached it.
+  const next = (verdict, extra = {}) => ({ ...current, ...NO_READINGS, ...extra, lastT: t, prior: prev ? prevFlat : null, verdict, blindBins: blindBins(verdict) });
 
   const { signal, coverage: seen, control, window: size } = market;
   const at = (bin) => (bin === t ? point : getPoint(bin));
@@ -247,7 +268,7 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, pe
   const checked = controlRatio >= CONTROL_MIN && coverage.ratio >= coverage.min;
   const covered = checked ? Math.min((current.covered || 0) + 1, size) : 0;
 
-  if (base < QUIET_SHARE * peakBaseline || base < market.minBaseline || base === 0) return { state: next('quiet', { covered }), event: null };
+  if (base < QUIET_SHARE * peakBaseline || base < market.minBaseline || base === 0) return { state: next('quiet', { covered, ...detail }), event: null };
 
   if (current.state === STATES.COLLAPSED) {
     // The feed checks guard entry only. Parked aircraft switch their
@@ -276,6 +297,15 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, pe
     state: next('entered', { state: STATES.COLLAPSED, run: 0, covered: 0, onset, ...detail }),
     event: { kind: 'collapse', market: market.code, t, onset, ...detail },
   };
+}
+
+// What health reads after each run: how many markets can still raise a
+// collapse, and which have been blind for BLIND_ALERT_BINS busy bins.
+function detectorHealth(states) {
+  const blind = MARKETS
+    .map(({ code }) => ({ market: code, bins: states?.[code]?.blindBins || 0 }))
+    .filter(({ bins }) => bins >= BLIND_ALERT_BINS);
+  return { judging: MARKETS.length - blind.length, markets: MARKETS.length, blind };
 }
 
 const EVENT_TYPE = 'aviation_traffic_collapse';
@@ -315,6 +345,6 @@ module.exports = {
   EVENT_TYPE, buildCollapseNotification,
   SIGNAL, ENTER_RATIO, EXIT_RATIO, CONSECUTIVE, QUIET_SHARE, CONTROL_MIN,
   COVERAGE_MIN_VS_WINGBITS, COVERAGE_MIN_VS_BASELINE, BASELINE_WEEKS, MIN_BASELINE_DAYS,
-  US_TZ, EUROPE_TZ, STATES, US_MARKET, MARKETS,
+  US_TZ, EUROPE_TZ, STATES, US_MARKET, MARKETS, BLIND_ALERT_BINS, HEALTH_KEY, HEALTH_ACTIVATION_KEY, detectorHealth,
   tzOffsetMinutes, sameLocalBin, baselineBins, baselineAt, peakBaselineFor, evaluateCollapse,
 };

@@ -735,6 +735,9 @@ const STANDALONE_KEYS = {
   airTrafficHistory:        'seed-meta:aviation:traffic-history',
   // The same series from Wingbits receivers, kept apart as a cross-check.
   airTrafficHistoryWingbits: 'seed-meta:aviation:traffic-history-wingbits',
+  // The departure-collapse detector (scripts/shared/air-traffic-detector.cjs):
+  // the relay advances this heartbeat after each run that saved its state.
+  airTrafficDetector:       'seed-meta:aviation:traffic-detector',
   resilienceStaticIndex:    'resilience:static:index:v1',
   resilienceStaticFao:      'resilience:static:fao',
   // USDA PSD food stocks + FAOSTAT production fill (#6440). RPC/MCP only —
@@ -2568,6 +2571,27 @@ const SEED_META = {
       activationKey: 'seed-activated:aviation:traffic-history-wingbits',
     },
   },
+  // Runs after every OpenSky point, so 20 minutes is three missed runs plus
+  // margin, the same as airTrafficHistory. recordCount is the markets still
+  // able to raise a collapse; a market blind for an hour of busy bins (its
+  // feed or coverage check failing) drops out and health reads COVERAGE_PARTIAL.
+  // With every market blind, recordCount 0 reads EMPTY_DATA: the detector can
+  // raise a collapse nowhere. Its records count checks, not data a reader is
+  // served, so no warning is contained behind them.
+  airTrafficDetector: {
+    key: 'seed-meta:aviation:traffic-detector',
+    maxStaleMin: 20,
+    minRecordCount: 6,
+    recordsAreDiagnostics: true,
+    firstPublicationMaxWaitMin: 60,
+    activationKey: 'seed-activated:aviation:traffic-detector',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 10719,
+      activationKey: 'seed-activated:aviation:traffic-detector',
+    },
+  },
   productCatalog:    { key: 'seed-meta:product-catalog',               maxStaleMin: 1080 }, // relay loop every 6h; 1080 = 18h = 3x interval
   vpdTrackerRealtime:   { key: 'seed-meta:health:vpd-tracker',         maxStaleMin: 2880 }, // daily seed (0 2 * * *); 2880min = 48h = 2x interval
   vpdTrackerHistorical: { key: 'seed-meta:health:vpd-tracker',         maxStaleMin: 2880 }, // shares seed-meta key with vpdTrackerRealtime (same run)
@@ -3225,6 +3249,7 @@ const ON_DEMAND_KEYS = new Set([
   'pizzintHistory',
   'airTrafficHistory', // empty until the relay's first ok point after deploy
   'airTrafficHistoryWingbits', // empty until the relay's first ok Wingbits point after deploy
+  'airTrafficDetector', // empty until the relay's first detector run after deploy
   'riskScoresHistory', // first fresh leader build atomically activates daily history
   'ciiEconomicStress', // pending until the first economic publication
   'ciiStructuralPrior', // pending until the first complete prior publication
@@ -3327,6 +3352,7 @@ const ACTIVATION_MARKERS = {
   // Written with the first ok point (scripts/shared/air-traffic-history.cjs).
   airTrafficHistory: SEED_META.airTrafficHistory.activationKey,
   airTrafficHistoryWingbits: SEED_META.airTrafficHistoryWingbits.activationKey,
+  airTrafficDetector: SEED_META.airTrafficDetector.activationKey,
   riskScoresHistory: SEED_META.riskScoresHistory.activationKey,
   ciiStructuralPrior: SEED_META.ciiStructuralPrior.activationKey,
   ciiEconomicStress: SEED_META.ciiEconomicStress.activationKey,
