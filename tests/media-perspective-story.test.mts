@@ -141,4 +141,15 @@ describe('media perspective story view', () => {
     const [perspective] = buildStoryPerspectives([story]);
     assert.deepEqual(perspective!.notCovered.map((group) => group.id), []);
   });
+
+  it('represents a newsroom by its reviewed edition whatever the item order', () => {
+    const story = cluster('order', [
+      item('BBC Asia', 'Flooding closes ports along the Bangladesh coast'),
+      item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+      item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
+      item('AP News', 'Bangladesh coast ports shut by flooding'),
+    ]);
+    const [perspective] = buildStoryPerspectives([story]);
+    assert.deepEqual(perspective!.covered.find((coverage) => coverage.group.id === 'mainstream')?.outlets, ['BBC World']);
+  });
 });
