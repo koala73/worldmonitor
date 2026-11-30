@@ -1493,10 +1493,12 @@ async function getUserDigestAccessRecord(userId) {
   const tierKey = `relay:entitlement:${userId}`;
   const trialKey = `relay:digest-trial:${userId}`;
   try {
-    const [cachedTier, cachedTrial] = await Promise.all([
+    const [tierRes, trialRes] = await Promise.allSettled([
       upstashRest('GET', tierKey),
       upstashRest('GET', trialKey),
     ]);
+    const cachedTier = tierRes.status === 'fulfilled' ? tierRes.value : null;
+    const cachedTrial = trialRes.status === 'fulfilled' ? trialRes.value : null;
     const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
     if (Number.isFinite(tierNum) && tierNum >= 1) {
       const record = {
