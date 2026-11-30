@@ -32063,8 +32063,9 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   }
 }
 
-/* Mobile in-flow sub-header briefing strip: hidden on desktop, visible on phones
-   directly beneath .header so it never overlaps map controls or Live News. */
+/* Mobile in-flow briefing strip: hidden on desktop, mounted directly below
+   #mapSection on phones so the live map and first-visit mission sheet keep
+   their vertical clearance without overlapping map controls or Live News. */
 .analyst-mobile-strip {
   --analyst-accent: #d4a843;
   --analyst-accent-text: #d4a843;

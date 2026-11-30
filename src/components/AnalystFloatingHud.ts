@@ -44,6 +44,8 @@ export interface AnalystOpenRequest {
   angle?: AnalystEntryAngle;
   angleLabel?: string;
   query?: string;
+  /** Optional cancellation signal scoped to this open attempt (e.g. WebMCP abort/supersession). */
+  signal?: AbortSignal;
 }
 
 interface DockedPanelHome {
@@ -385,7 +387,7 @@ export class AnalystFloatingHud {
     request: AnalystOpenRequest,
     triggerEl?: HTMLElement | null,
   ): Promise<boolean> {
-    if (this.destroyed) return false;
+    if (this.destroyed || request.signal?.aborted) return false;
 
     const angle: AnalystEntryAngle = request.angle ?? 'open';
     const tier = this.options.getTier();
@@ -399,8 +401,21 @@ export class AnalystFloatingHud {
       this.setTucked(false);
     }
 
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
     this.options.onBeforeOpen?.();
-    this.lastTriggerEl = triggerEl ?? null;
+    if (triggerEl) {
+      this.lastTriggerEl = triggerEl;
+    } else if (
+      !this.isOpen
+      && activeEl instanceof HTMLElement
+      && activeEl !== document.body
+      && activeEl.isConnected
+      && !this.windowEl.contains(activeEl)
+    ) {
+      this.lastTriggerEl = activeEl;
+    } else if (!this.isOpen) {
+      this.lastTriggerEl = null;
+    }
     this.lastSelectedLabel = request.angleLabel ?? null;
 
     const generation = ++this.openGeneration;
@@ -409,13 +424,27 @@ export class AnalystFloatingHud {
     this.backdropEl.hidden = false;
     this.syncViewportMode(isMobileViewport());
 
+    const signal = request.signal;
+    const onAbort = (): void => {
+      if (this.destroyed || generation !== this.openGeneration || !this.isOpen) return;
+      this.close('control', false);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     if (!this.docked) {
       this.showLoadingPlaceholder();
     }
     this.refresh();
 
-    const panel = await this.options.resolvePanel();
-    if (this.destroyed || !this.isOpen || generation !== this.openGeneration) return false;
+    let panel: AnalystPanelHandle | null = null;
+    try {
+      panel = await this.options.resolvePanel();
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+    if (this.destroyed || !this.isOpen || generation !== this.openGeneration || signal?.aborted) {
+      return false;
+    }
 
     if (!panel) {
       this.showUnavailableMessage();
@@ -437,7 +466,7 @@ export class AnalystFloatingHud {
     return true;
   }
 
-  public close(origin: OverlayCloseOrigin = 'control'): void {
+  public close(origin: OverlayCloseOrigin = 'control', restoreFocus = true): void {
     if (!this.isOpen && !this.docked) return;
     this.openGeneration += 1;
     this.isOpen = false;
@@ -462,7 +491,7 @@ export class AnalystFloatingHud {
       }
     }
 
-    if ((origin === 'control' || origin === 'history') && this.lastTriggerEl?.isConnected) {
+    if (restoreFocus && (origin === 'control' || origin === 'history') && this.lastTriggerEl?.isConnected) {
       this.lastTriggerEl.focus();
     }
     this.lastTriggerEl = null;

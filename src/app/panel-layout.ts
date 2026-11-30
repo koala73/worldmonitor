@@ -943,8 +943,13 @@ export class PanelLayoutManager implements AppModule {
     });
     this.analystFloatingHud = hud;
 
+    const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
     const header = this.ctx.container.querySelector('.header');
-    if (header) {
+    if (panelsGrid) {
+      // Mount directly below #mapSection on phones so the live map and first-visit
+      // mobile mission sheet keep their exact vertical geometry without overlap.
+      panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
+    } else if (header) {
       header.insertAdjacentElement('afterend', hud.getMobileStripElement());
     }
     this.ctx.container.append(
@@ -957,11 +962,12 @@ export class PanelLayoutManager implements AppModule {
       event.preventDefault();
       const detail = (event as CustomEvent<{
         surface?: AnalystEntrySurface;
+        signal?: AbortSignal;
         presentation?: Promise<boolean>;
       }>).detail;
       const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
       const presentation = this.analystFloatingHud
-        ? this.analystFloatingHud.open({ surface, angle: 'open' })
+        ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
         : Promise.resolve(false);
       if (detail) {
         detail.presentation = presentation;

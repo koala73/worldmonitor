@@ -410,9 +410,9 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       failingHud.destroy();
     }
 
-    // 2. Abort path: AbortSignal cancels while resolvePanel is pending -> rejects/cancels cleanly without hanging.
+    // 2. Abort path: AbortSignal cancels while resolvePanel is pending -> cancels & closes the owned HUD opening without docking later.
     let resolveSlow!: (value: ReturnType<typeof makeGridWithAnalystPanel>['handle'] | null) => void;
-    const { handle } = makeGridWithAnalystPanel();
+    const { panelEl: slowPanelEl, handle } = makeGridWithAnalystPanel();
     const slowHud = new AnalystFloatingHud({
       getVariant: () => 'full',
       getActiveSourceCount: () => 10,
@@ -423,24 +423,43 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     document.body.append(slowHud.getDockElement(), slowHud.getWindowElement());
     const slowListener = (event: Event) => {
       event.preventDefault();
-      const detail = (event as CustomEvent<{ surface?: 'command-palette'; presentation?: Promise<boolean> }>).detail;
-      detail.presentation = slowHud.open({ surface: detail.surface ?? 'command-palette', angle: 'open' });
+      const detail = (event as CustomEvent<{
+        surface?: 'command-palette';
+        signal?: AbortSignal;
+        presentation?: Promise<boolean>;
+      }>).detail;
+      detail.presentation = slowHud.open({
+        surface: detail.surface ?? 'command-palette',
+        angle: 'open',
+        signal: detail.signal,
+      });
     };
     window.addEventListener('wm:open-analyst', slowListener);
     const abortController = new AbortController();
     try {
       const pending = dispatcher.selectProgrammaticMatch(match, () => match, abortController.signal);
+      expect(slowHud.getIsOpen()).toBe(true);
       abortController.abort(new DOMException('Cancelled', 'AbortError'));
       await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(slowHud.getIsOpen()).toBe(false);
       resolveSlow(handle);
       await Promise.resolve();
+      expect(slowHud.getIsOpen()).toBe(false);
+      expect(slowHud.getWindowElement().contains(slowPanelEl)).toBe(false);
     } finally {
       window.removeEventListener('wm:open-analyst', slowListener);
       slowHud.destroy();
     }
 
-    // 3. Success path: resolvePanel docks panel -> programmatic caller gets true.
+    // 3. Success path + fallback pre-open focus capture when no triggerEl is supplied.
     const { handle: okHandle } = makeGridWithAnalystPanel();
+    const preOpenControl = document.createElement('button');
+    preOpenControl.type = 'button';
+    preOpenControl.textContent = 'Dashboard control';
+    document.body.appendChild(preOpenControl);
+    preOpenControl.focus();
+    expect(document.activeElement).toBe(preOpenControl);
+
     const okHud = new AnalystFloatingHud({
       getVariant: () => 'full',
       getActiveSourceCount: () => 10,
@@ -451,12 +470,22 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     document.body.append(okHud.getDockElement(), okHud.getWindowElement());
     const okListener = (event: Event) => {
       event.preventDefault();
-      const detail = (event as CustomEvent<{ surface?: 'command-palette'; presentation?: Promise<boolean> }>).detail;
-      detail.presentation = okHud.open({ surface: detail.surface ?? 'command-palette', angle: 'open' });
+      const detail = (event as CustomEvent<{
+        surface?: 'command-palette';
+        signal?: AbortSignal;
+        presentation?: Promise<boolean>;
+      }>).detail;
+      detail.presentation = okHud.open({
+        surface: detail.surface ?? 'command-palette',
+        angle: 'open',
+        signal: detail.signal,
+      });
     };
     window.addEventListener('wm:open-analyst', okListener);
     try {
       expect(await dispatcher.selectProgrammaticMatch(match)).toBe(true);
+      okHud.close('control');
+      expect(document.activeElement).toBe(preOpenControl);
     } finally {
       window.removeEventListener('wm:open-analyst', okListener);
       okHud.destroy();

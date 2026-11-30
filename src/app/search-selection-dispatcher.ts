@@ -563,8 +563,14 @@ export class SearchSelectionDispatcher {
         const [panelId, subTab] = action.split('@');
         if (!panelId) return false;
         if (panelId === 'chat-analyst' && !subTab && typeof window !== 'undefined') {
-          const detail: { surface: string; presentation?: Promise<boolean> } = {
+          const presentationAbort = new AbortController();
+          const detail: {
+            surface: string;
+            signal: AbortSignal;
+            presentation?: Promise<boolean>;
+          } = {
             surface: 'command-palette',
+            signal: presentationAbort.signal,
           };
           const openEvent = new CustomEvent('wm:open-analyst', {
             detail,
@@ -572,9 +578,13 @@ export class SearchSelectionDispatcher {
           });
           if (!window.dispatchEvent(openEvent)) {
             const presentation = detail.presentation;
-            if (!presentation) return false;
+            if (!presentation) {
+              presentationAbort.abort();
+              return false;
+            }
             return this.awaitAnalystPresentation(
               presentation,
+              presentationAbort,
               epoch,
               options.signal,
               options.cancelPanelWaitOnNextHumanSelection,
@@ -818,13 +828,17 @@ export class SearchSelectionDispatcher {
 
   private awaitAnalystPresentation(
     presentation: Promise<boolean>,
+    presentationAbort: AbortController,
     epoch?: number,
     signal?: AbortSignal,
     cancelOnNextHumanSelection = false,
   ): Promise<boolean> {
     const isStale = (): boolean =>
       signal?.aborted === true || (epoch !== undefined && epoch !== this.programmaticEpoch);
-    if (isStale()) return Promise.resolve(false);
+    if (isStale()) {
+      presentationAbort.abort();
+      return Promise.resolve(false);
+    }
 
     let waitSignal = signal;
     let humanWaitAbort: AbortController | null = null;
@@ -839,9 +853,12 @@ export class SearchSelectionDispatcher {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let cancelWait = (): void => {};
-      const finish = (presented: boolean): void => {
+      const finish = (presented: boolean, cancelOwnedPresentation = false): void => {
         if (settled) return;
         settled = true;
+        if (cancelOwnedPresentation) {
+          presentationAbort.abort();
+        }
         this.activePanelWaitCancels.delete(cancelWait);
         waitSignal?.removeEventListener('abort', handleAbort);
         if (humanWaitAbort && this.activeHumanPanelWaitAbort === humanWaitAbort) {
@@ -853,19 +870,19 @@ export class SearchSelectionDispatcher {
         }
         resolve(presented);
       };
-      const handleAbort = (): void => finish(false);
-      cancelWait = (): void => finish(false);
+      const handleAbort = (): void => finish(false, true);
+      cancelWait = (): void => finish(false, true);
       this.activePanelWaitCancels.add(cancelWait);
       waitSignal?.addEventListener('abort', handleAbort, { once: true });
       timer = this.bindings.setTimeout(
-        () => finish(false),
+        () => finish(false, true),
         SearchSelectionDispatcher.DEFERRED_PANEL_PRESENTATION_TIMEOUT_MS,
       );
       if (epoch !== undefined) {
-        this.programmaticTimers.set(timer, () => finish(false));
+        this.programmaticTimers.set(timer, () => finish(false, true));
       }
       void presentation.then(
-        (ok) => finish(Boolean(ok) && !isStale()),
+        (ok) => finish(Boolean(ok) && !isStale(), isStale()),
         () => finish(false),
       );
     });
