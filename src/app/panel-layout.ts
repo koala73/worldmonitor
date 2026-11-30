@@ -831,7 +831,13 @@ export class PanelLayoutManager implements AppModule {
     if (typeof window !== 'undefined') {
       this.boundRevealPanelHandler = (event: Event) => {
         const panelId = (event as CustomEvent<{ panelId?: string }>).detail?.panelId;
-        if (panelId) this.mountDeferredPanel(panelId);
+        if (!panelId) return;
+        const deferred = this.deferredPanelMounts.get(panelId);
+        if (deferred?.failed) {
+          deferred.failed = false;
+          deferred.retryAttempts = 0;
+        }
+        this.mountDeferredPanel(panelId);
       };
       window.addEventListener('wm:reveal-panel', this.boundRevealPanelHandler);
     }
