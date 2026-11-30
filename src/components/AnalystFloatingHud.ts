@@ -11,11 +11,7 @@ import {
   type OverlayCloseOrigin,
   type OverlayOpenHandle,
 } from '@/utils/overlay-history';
-import {
-  getAnalystBriefPresets,
-  getAnalystStripSummary,
-  type AnalystBriefPreset,
-} from './analyst-hud-presets';
+import { getAnalystStripSummary } from './analyst-hud-presets';
 
 const TUCKED_STORAGE_KEY = 'wm-analyst-hud-tucked';
 const MOBILE_BREAKPOINT_QUERY = '(max-width: 768px)';
@@ -30,7 +26,8 @@ export interface AnalystPanelHandle {
 
 export interface AnalystFloatingHudOptions {
   getVariant(): string;
-  getActiveSourceCount(): number;
+  /** @deprecated Unused by the simplified HUD; kept optional for caller compatibility. */
+  getActiveSourceCount?(): number;
   isPro(): boolean;
   getTier(): AnalystTierBucket;
   resolvePanel(): Promise<AnalystPanelHandle | null>;
@@ -100,8 +97,9 @@ function hasStackedModalOutside(ownWindow: HTMLElement): boolean {
 /**
  * Persistent WM Analyst entry and in-place floating window (#11508).
  *
- * - Desktop (>768px): bottom-right Floating Intelligence HUD with live active
- *   source count, variant-aware quick-brief chips, and a minimize/tuck toggle.
+ * - Desktop (>768px): compact bottom-right launcher dock (`WM ANALYST`,
+ *   Open/Close, minimize/tuck). Opening never auto-sends a prompt or spends
+ *   tokens; starter prompts live inside the empty chat state.
  * - Phone (<=768px): in-flow sub-header briefing strip directly beneath the
  *   header so it never overlaps map controls or the live-news player.
  * - Clicking any entry opens the real ChatAnalystPanel in place (elevated
@@ -118,8 +116,6 @@ export class AnalystFloatingHud {
   private readonly bodyEl: HTMLElement;
   private readonly intentEl: HTMLElement;
   private readonly windowStatusEl: HTMLElement;
-  private readonly countEl: HTMLElement;
-  private readonly chipsEl: HTMLElement;
   private readonly openBtn: HTMLButtonElement;
   private readonly idBtn: HTMLButtonElement;
   private readonly idNameEl: HTMLElement;
@@ -163,9 +159,7 @@ export class AnalystFloatingHud {
     this.idNameEl = document.createElement('span');
     this.idNameEl.className = 'analyst-hud-name';
     this.idNameEl.textContent = 'WM ANALYST';
-    this.countEl = document.createElement('span');
-    this.countEl.className = 'analyst-hud-count';
-    this.idBtn.append(pulse, this.idNameEl, this.countEl);
+    this.idBtn.append(pulse, this.idNameEl);
     this.idBtn.addEventListener('click', () => {
       if (this.isTucked) {
         this.setTucked(false);
@@ -178,14 +172,11 @@ export class AnalystFloatingHud {
       void this.open({ surface: 'floating-hud', angle: 'open' }, this.idBtn);
     });
 
-    this.chipsEl = document.createElement('div');
-    this.chipsEl.className = 'analyst-hud-chips';
-
     this.openBtn = document.createElement('button');
     this.openBtn.type = 'button';
     this.openBtn.className = 'analyst-hud-open';
     this.openBtn.setAttribute('aria-expanded', 'false');
-    this.openBtn.textContent = 'Brief \u21B5';
+    this.openBtn.textContent = 'Open';
     this.openBtn.addEventListener('click', () => {
       if (this.isOpen) {
         this.close('control');
@@ -198,13 +189,13 @@ export class AnalystFloatingHud {
     this.tuckBtn.type = 'button';
     this.tuckBtn.className = 'analyst-hud-tuck';
     this.tuckBtn.textContent = '\u2212';
-    this.tuckBtn.title = 'Minimize briefing dock';
-    this.tuckBtn.setAttribute('aria-label', 'Minimize briefing dock');
+    this.tuckBtn.title = 'Minimize WM Analyst dock';
+    this.tuckBtn.setAttribute('aria-label', 'Minimize WM Analyst dock');
     this.tuckBtn.addEventListener('click', () => {
       this.setTucked(!this.isTucked);
     });
 
-    this.dockEl.append(this.idBtn, this.chipsEl, this.openBtn, this.tuckBtn);
+    this.dockEl.append(this.idBtn, this.openBtn, this.tuckBtn);
 
     // --- Phone Sub-Header Briefing Strip ---
     this.mobileStripEl = document.createElement('section');
@@ -226,7 +217,7 @@ export class AnalystFloatingHud {
 
     const mobileCta = document.createElement('span');
     mobileCta.className = 'analyst-mobile-strip-cta';
-    mobileCta.textContent = 'Brief \u2192';
+    mobileCta.textContent = 'Open \u2192';
 
     this.mobileBtn.append(mobileCopy, mobileCta);
     this.mobileBtn.addEventListener('click', () => {
@@ -315,7 +306,6 @@ export class AnalystFloatingHud {
     };
     document.addEventListener('focusin', this.onDocumentFocusIn);
 
-    this.renderChips();
     this.refresh();
   }
 
@@ -348,11 +338,10 @@ export class AnalystFloatingHud {
     return this.docked?.homeMarker?.isConnected ? this.docked.homeMarker : null;
   }
 
-  /** Re-sync Pro/Free styling, live source count, and variant copy. */
+  /** Re-sync Pro/Free styling and variant copy. */
   public refresh(): void {
     if (this.destroyed) return;
     const isPro = this.options.isPro();
-    const count = Math.max(1, this.options.getActiveSourceCount());
     const variant = this.options.getVariant();
 
     this.dockEl.classList.toggle('is-pro', isPro);
@@ -361,24 +350,23 @@ export class AnalystFloatingHud {
     this.mobileStripEl.classList.toggle('is-pro', isPro);
     this.windowEl.classList.toggle('is-pro', isPro);
 
-    this.idNameEl.textContent = this.isTucked ? 'BRIEF' : 'WM ANALYST';
-    this.countEl.textContent = `${count} live`;
+    this.idNameEl.textContent = this.isTucked ? 'ANALYST' : 'WM ANALYST';
     this.tuckBtn.textContent = this.isTucked ? '\u25C2' : '\u2212';
-    this.tuckBtn.title = this.isTucked ? 'Expand briefing dock' : 'Minimize briefing dock';
+    this.tuckBtn.title = this.isTucked ? 'Expand WM Analyst dock' : 'Minimize WM Analyst dock';
     this.tuckBtn.setAttribute('aria-label', this.tuckBtn.title);
 
     this.mobileKickerEl.textContent = isPro
-      ? `WM ANALYST \u00B7 ${count} LIVE FEEDS`
-      : `WM ANALYST \u00B7 PRO \u00B7 ${count} LIVE FEEDS`;
+      ? 'WM ANALYST \u00B7 LIVE'
+      : 'WM ANALYST \u00B7 PRO';
     this.mobilePromptEl.textContent = getAnalystStripSummary(variant);
 
-    this.windowStatusEl.textContent = isPro ? `LIVE \u00B7 ${count} FEEDS` : 'PRO';
+    this.windowStatusEl.textContent = isPro ? 'LIVE' : 'PRO';
 
     const expanded = String(this.isOpen);
     this.idBtn.setAttribute('aria-expanded', expanded);
     this.openBtn.setAttribute('aria-expanded', expanded);
     this.mobileBtn.setAttribute('aria-expanded', expanded);
-    this.openBtn.textContent = this.isOpen ? 'Close' : 'Brief \u21B5';
+    this.openBtn.textContent = this.isOpen ? 'Close' : 'Open';
 
     this.syncIntentBanner();
   }
@@ -560,30 +548,6 @@ export class AnalystFloatingHud {
     }
   }
 
-  private renderChips(): void {
-    const presets: readonly AnalystBriefPreset[] = getAnalystBriefPresets(this.options.getVariant());
-    const buttons = presets.map((preset) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'analyst-hud-chip';
-      btn.dataset.analystAngle = preset.angle;
-      btn.textContent = preset.label;
-      btn.addEventListener('click', () => {
-        void this.open(
-          {
-            surface: 'floating-hud',
-            angle: preset.angle,
-            angleLabel: preset.label,
-            query: preset.query,
-          },
-          btn,
-        );
-      });
-      return btn;
-    });
-    this.chipsEl.replaceChildren(...buttons);
-  }
-
   private setTucked(tucked: boolean): void {
     if (this.isTucked === tucked) return;
     this.isTucked = tucked;
@@ -600,8 +564,7 @@ export class AnalystFloatingHud {
       this.intentEl.hidden = true;
       return;
     }
-    const count = Math.max(1, this.options.getActiveSourceCount());
-    this.intentEl.textContent = `Selected brief: ${this.lastSelectedLabel} \u00B7 ${count} live feeds`;
+    this.intentEl.textContent = `Selected brief: ${this.lastSelectedLabel}`;
     this.intentEl.hidden = false;
   }
 

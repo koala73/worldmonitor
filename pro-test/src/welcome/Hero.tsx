@@ -123,7 +123,7 @@ export const Hero = () => (
         <h1 className="text-4xl sm:text-5xl md:text-7xl font-display font-medium tracking-tight leading-[1.05] break-words hyphens-auto">
           {t('welcome.hero.headline1')}
           <br />
-          <span className="text-wm-green">{t('welcome.hero.headline2')}</span>
+          <span>{t('welcome.hero.headline2')}</span>
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-base md:text-lg text-wm-muted">
           {t('welcome.hero.sub')}

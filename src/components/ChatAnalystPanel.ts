@@ -32,19 +32,19 @@ import {
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
 const DASHBOARD_CONTROL_STORAGE_KEY = 'wm-analyst-dashboard-control-enabled';
+let nextOptionsDrawerId = 0;
 
 interface QuickAction {
   label: string;
-  icon: string;
   query: string;
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'Situation',  icon: '🌍', query: "Summarize today's geopolitical situation" },
-  { label: 'Markets',    icon: '📈', query: 'Key market moves, macro signals, and commodity moves today' },
-  { label: 'Conflicts',  icon: '⚔️',  query: 'Top active conflicts and military developments' },
-  { label: 'Forecasts',  icon: '🔮', query: 'Active forecasts and prediction market outlook' },
-  { label: 'Risk',       icon: '⚠️',  query: 'Highest risk countries and instability hotspots' },
+  { label: 'Situation', query: "Summarize today's geopolitical situation" },
+  { label: 'Risks',     query: 'Highest risk countries and instability hotspots' },
+  { label: 'Markets',   query: 'Key market moves, macro signals, and commodity moves today' },
+  { label: 'Conflicts', query: 'Top active conflicts and military developments' },
+  { label: 'Forecasts', query: 'Active forecasts and prediction market outlook' },
 ];
 
 const DOMAINS = [
@@ -160,8 +160,16 @@ export class ChatAnalystPanel extends Panel {
   private dashboardActionHandler: DashboardActionHandler | null = null;
   private dashboardControlEnabled = loadDashboardControlEnabled();
   private dashboardControlPaused = false;
+  private optionsOpen = false;
+  private hasConversation = false;
   private messagesEl!: HTMLElement;
+  private emptyStateEl: HTMLElement | null = null;
   private inputEl: HTMLTextAreaElement | null = null;
+  private optionsToggleEl: HTMLButtonElement | null = null;
+  private optionsSummaryEl: HTMLElement | null = null;
+  private optionsDrawerEl: HTMLElement | null = null;
+  private clearBtnEl: HTMLButtonElement | null = null;
+  private exportBtnEl: HTMLButtonElement | null = null;
   private controlToggleEl: HTMLInputElement | null = null;
   private controlStatusEl: HTMLElement | null = null;
   private controlPauseBtn: HTMLButtonElement | null = null;
@@ -195,54 +203,119 @@ export class ChatAnalystPanel extends Panel {
 
   private buildUI(): void {
     const wrapper = h('div', { className: 'chat-analyst-wrapper' });
+    this.optionsOpen = false;
 
-    // Domain filter chips
+    // Compact utility toolbar: Options toggle on the left, Export / Clear on the right
+    const toolbar = h('div', { className: 'chat-analyst-toolbar' });
+
+    const optionsDrawerId = `wm-analyst-options-drawer-${++nextOptionsDrawerId}`;
+    const optionsToggle = h('button', {
+      className: 'chat-options-toggle',
+      type: 'button',
+      dataset: { action: 'toggle-options' },
+    }) as HTMLButtonElement;
+    optionsToggle.setAttribute('aria-expanded', 'false');
+    optionsToggle.setAttribute('aria-controls', optionsDrawerId);
+    const optionsLabel = h('span', { className: 'chat-options-toggle-label' }, 'Options');
+    const optionsSummary = h('span', { className: 'chat-options-summary' });
+    optionsSummary.hidden = true;
+    const optionsChevron = h('span', { className: 'chat-options-chevron' }, '\u25BE');
+    optionsChevron.setAttribute('aria-hidden', 'true');
+    optionsToggle.appendChild(optionsLabel);
+    optionsToggle.appendChild(optionsSummary);
+    optionsToggle.appendChild(optionsChevron);
+    this.optionsToggleEl = optionsToggle;
+    this.optionsSummaryEl = optionsSummary;
+
+    const toolbarActions = h('div', { className: 'chat-analyst-toolbar-actions' });
+    const exportBtn = h('button', {
+      className: 'chat-analyst-export',
+      type: 'button',
+      dataset: { action: 'export' },
+      title: 'Export conversation as Markdown',
+    }, 'Export') as HTMLButtonElement;
+    exportBtn.setAttribute('aria-label', 'Export conversation as Markdown');
+    this.exportBtnEl = exportBtn;
+
+    const clearBtn = h('button', {
+      className: 'chat-analyst-clear',
+      type: 'button',
+      dataset: { action: 'clear' },
+      title: 'Clear conversation',
+    }, 'Clear') as HTMLButtonElement;
+    clearBtn.setAttribute('aria-label', 'Clear conversation');
+    this.clearBtnEl = clearBtn;
+
+    toolbarActions.appendChild(exportBtn);
+    toolbarActions.appendChild(clearBtn);
+    toolbar.appendChild(optionsToggle);
+    toolbar.appendChild(toolbarActions);
+
+    // Collapsible Options drawer (domain focus + dashboard control)
+    const optionsDrawer = h('div', {
+      className: 'chat-analyst-options',
+      id: optionsDrawerId,
+    });
+    optionsDrawer.hidden = true;
+    this.optionsDrawerEl = optionsDrawer;
+
+    const focusGroup = h('div', { className: 'chat-options-section' });
+    focusGroup.appendChild(h('div', { className: 'chat-options-heading' }, 'Focus'));
     const chipBar = h('div', { className: 'chat-analyst-chips' });
     for (const d of DOMAINS) {
       const chip = h('button', {
         className: `chat-chip${d.id === this.domainFocus ? ' active' : ''}`,
+        type: 'button',
         dataset: { domain: d.id },
       }, d.label);
       chipBar.appendChild(chip);
     }
+    focusGroup.appendChild(chipBar);
+    focusGroup.appendChild(
+      h('p', { className: 'chat-options-hint' }, 'Narrows which live feeds inform your next reply.'),
+    );
 
-    const controlBar = this.createDashboardControlBar();
+    const controlGroup = h('div', { className: 'chat-options-section' });
+    controlGroup.appendChild(h('div', { className: 'chat-options-heading' }, 'Dashboard control'));
+    controlGroup.appendChild(this.createDashboardControlBar());
+    controlGroup.appendChild(
+      h(
+        'p',
+        { className: 'chat-options-hint' },
+        'Allows replies to open panels (Markets, Risk, Forecasts) or pan the map when you ask.',
+      ),
+    );
 
-    // Messages container
+    optionsDrawer.appendChild(focusGroup);
+    optionsDrawer.appendChild(controlGroup);
+
+    // Messages container (holds empty welcome state + starter prompts when empty)
     const messages = h('div', { className: 'chat-analyst-messages' });
     this.messagesEl = messages;
 
-    // Quick actions bar
-    const quickBar = h('div', { className: 'chat-analyst-quick' });
-    for (const qa of QUICK_ACTIONS) {
-      const btn = h('button', {
-        className: 'chat-quick-btn',
-        dataset: { quickAction: qa.query },
-      }, `${qa.icon} ${qa.label}`);
-      quickBar.appendChild(btn);
-    }
-
-    // Input row
+    // Input row (just the composer + Send button)
     const inputRow = h('div', { className: 'chat-analyst-input-row' });
     const textarea = document.createElement('textarea');
     textarea.className = 'chat-analyst-input';
     textarea.placeholder = 'Ask the analyst...';
     textarea.rows = 2;
+    textarea.setAttribute('aria-label', 'Ask WM Analyst');
     this.inputEl = textarea;
 
-    const sendBtn = h('button', { className: 'chat-analyst-send', dataset: { action: 'send' } }, '▶');
-    const clearBtn = h('button', { className: 'chat-analyst-clear', dataset: { action: 'clear' } }, '✕');
-    const exportBtn = h('button', { className: 'chat-analyst-export', dataset: { action: 'export' } }, '↓');
+    const sendBtn = h('button', {
+      className: 'chat-analyst-send',
+      type: 'button',
+      dataset: { action: 'send' },
+      title: 'Send message (Enter)',
+    }, 'Send') as HTMLButtonElement;
+    sendBtn.setAttribute('aria-label', 'Send message');
 
     inputRow.appendChild(textarea);
-    inputRow.appendChild(clearBtn);
-    inputRow.appendChild(exportBtn);
     inputRow.appendChild(sendBtn);
 
-    wrapper.appendChild(chipBar);
-    wrapper.appendChild(controlBar);
+    wrapper.appendChild(toolbar);
+    wrapper.appendChild(optionsDrawer);
     wrapper.appendChild(messages);
-    wrapper.appendChild(quickBar);
     wrapper.appendChild(inputRow);
 
     // Route through the sanctioned helper (#6557): the chat UI IS the panel's
@@ -251,6 +324,7 @@ export class ChatAnalystPanel extends Panel {
 
     this.showWelcome();
     this.updateDashboardControlUi();
+    this.updateOptionsSummary();
     this.attachListeners();
   }
 
@@ -263,7 +337,7 @@ export class ChatAnalystPanel extends Panel {
     toggle.dataset.controlToggle = 'dashboard';
     this.controlToggleEl = toggle;
     label.appendChild(toggle);
-    label.appendChild(document.createTextNode('Control dashboard'));
+    label.appendChild(document.createTextNode('Let analyst navigate dashboard'));
 
     const status = h('span', { className: 'chat-control-status' });
     this.controlStatusEl = status;
@@ -311,6 +385,7 @@ export class ChatAnalystPanel extends Panel {
         if (a === 'send') this.sendFromInput();
         else if (a === 'clear') this.clear();
         else if (a === 'export') this.exportChat();
+        else if (a === 'toggle-options') this.setOptionsOpen(!this.optionsOpen);
         else if (a === 'toggle-control-pause') this.toggleDashboardControlPause();
       }
     });
@@ -323,6 +398,13 @@ export class ChatAnalystPanel extends Panel {
     });
 
     this.content.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.optionsOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setOptionsOpen(false);
+        this.optionsToggleEl?.focus();
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (!target || target !== this.inputEl) return;
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -333,17 +415,56 @@ export class ChatAnalystPanel extends Panel {
     });
   }
 
+  private setOptionsOpen(open: boolean): void {
+    this.optionsOpen = open;
+    if (this.optionsDrawerEl) {
+      this.optionsDrawerEl.hidden = !open;
+      this.optionsDrawerEl.classList.toggle('is-open', open);
+    }
+    if (this.optionsToggleEl) {
+      this.optionsToggleEl.setAttribute('aria-expanded', String(open));
+      this.optionsToggleEl.classList.toggle('active', open);
+    }
+  }
+
+  private updateOptionsSummary(): void {
+    const parts: string[] = [];
+    if (this.domainFocus !== 'all') {
+      const domain = DOMAINS.find((d) => d.id === this.domainFocus);
+      if (domain) parts.push(domain.label);
+    }
+    if (this.dashboardControlEnabled) {
+      parts.push(this.dashboardControlPaused ? 'Control paused' : 'Control on');
+    }
+    if (this.optionsSummaryEl) {
+      this.optionsSummaryEl.textContent = parts.join(' \u00B7 ');
+      this.optionsSummaryEl.hidden = parts.length === 0;
+    }
+    this.optionsToggleEl?.classList.toggle('has-active-options', parts.length > 0);
+  }
+
+  private updateToolbarActions(): void {
+    if (this.exportBtnEl) {
+      this.exportBtnEl.disabled = this.history.length === 0;
+    }
+    if (this.clearBtnEl) {
+      this.clearBtnEl.disabled = !this.hasConversation && !this.isStreaming;
+    }
+  }
+
   private setDashboardControlEnabled(enabled: boolean): void {
     this.dashboardControlEnabled = enabled;
     if (!enabled) this.dashboardControlPaused = false;
     saveDashboardControlEnabled(enabled);
     this.updateDashboardControlUi();
+    this.updateOptionsSummary();
   }
 
   private toggleDashboardControlPause(): void {
     if (!this.dashboardControlEnabled) return;
     this.dashboardControlPaused = !this.dashboardControlPaused;
     this.updateDashboardControlUi();
+    this.updateOptionsSummary();
   }
 
   private updateDashboardControlUi(): void {
@@ -358,6 +479,7 @@ export class ChatAnalystPanel extends Panel {
     }
     if (this.controlPauseBtn) {
       this.controlPauseBtn.disabled = !this.dashboardControlEnabled;
+      this.controlPauseBtn.hidden = !this.dashboardControlEnabled;
       this.controlPauseBtn.textContent = this.dashboardControlPaused ? 'Resume' : 'Pause';
     }
   }
@@ -369,6 +491,7 @@ export class ChatAnalystPanel extends Panel {
       const el = chip as HTMLElement;
       el.classList.toggle('active', el.dataset.domain === domain);
     }
+    this.updateOptionsSummary();
   }
 
   private sendFromInput(): void {
@@ -380,13 +503,43 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private showWelcome(): void {
-    const bubble = h('div', { className: 'chat-msg chat-msg-assistant' },
-      h('div', { className: 'chat-msg-label' }, 'ANALYST'),
-      h('div', { className: 'chat-msg-body' },
-        'Ready. I have live context across geopolitical, market, military, and economic domains. Ask anything.',
+    const empty = h('div', { className: 'chat-analyst-empty' });
+    empty.appendChild(
+      h(
+        'p',
+        { className: 'chat-empty-intro' },
+        'Ask a question about live geopolitical, market, military, or economic developments.',
       ),
     );
-    replaceChildren(this.messagesEl, bubble);
+
+    const quickSection = h('div', { className: 'chat-analyst-quick' });
+    quickSection.appendChild(h('div', { className: 'chat-quick-heading' }, 'Suggested prompts'));
+    for (const qa of QUICK_ACTIONS) {
+      const btn = h(
+        'button',
+        {
+          className: 'chat-quick-btn',
+          type: 'button',
+          dataset: { quickAction: qa.query },
+        },
+        h('span', { className: 'chat-quick-tag' }, qa.label),
+        h('span', { className: 'chat-quick-query' }, qa.query),
+        h('span', { className: 'chat-quick-arrow' }, '\u21B5'),
+      );
+      quickSection.appendChild(btn);
+    }
+    empty.appendChild(quickSection);
+
+    this.emptyStateEl = empty;
+    this.hasConversation = false;
+    replaceChildren(this.messagesEl, empty);
+    this.updateToolbarActions();
+  }
+
+  private dismissWelcome(): void {
+    if (!this.emptyStateEl) return;
+    this.emptyStateEl = null;
+    replaceChildren(this.messagesEl);
   }
 
   private appendMessage(role: 'user' | 'assistant', content: string): void {
@@ -555,6 +708,10 @@ export class ChatAnalystPanel extends Panel {
       hasUser: Boolean(requestAuthState.user),
     }));
 
+    this.setOptionsOpen(false);
+    this.dismissWelcome();
+    this.hasConversation = true;
+    this.updateToolbarActions();
     this.appendMessage('user', trimmedQuery);
 
     const trimmedHistory = this.history.slice(-MAX_HISTORY).map((m) => ({
@@ -639,6 +796,7 @@ export class ChatAnalystPanel extends Panel {
         this.streamAbort = null;
         this.isStreaming = false;
         this.setSendDisabled(false);
+        this.updateToolbarActions();
       }
       bubble.classList.remove('chat-msg-streaming');
     }
@@ -648,6 +806,7 @@ export class ChatAnalystPanel extends Panel {
     this.history.push({ role: 'user', content: query });
     this.history.push({ role: 'assistant', content: response });
     if (this.history.length > MAX_HISTORY) this.history = this.history.slice(-MAX_HISTORY);
+    this.updateToolbarActions();
   }
 
   private async readStream(
@@ -790,6 +949,9 @@ export class ChatAnalystPanel extends Panel {
   public override clearSensitiveContent(): void {
     this.streamGuard.begin();
     this.history = [];
+    this.hasConversation = false;
+    this.emptyStateEl = null;
+    this.optionsOpen = false;
     this.streamAbort?.abort();
     this.streamAbort = null;
     this.isStreaming = false;

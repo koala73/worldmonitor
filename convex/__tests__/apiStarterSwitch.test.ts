@@ -244,7 +244,10 @@ describe("switch action", () => {
     expect(changePlan).not.toHaveBeenCalled();
   });
 
-  test("an account that holds an API plan, or none that qualifies, is refused before Dodo", async () => {
+  // Every API Starter checkout asks for a quote first, so "no Pro to switch"
+  // is the usual answer for a buyer. A preview returns it; throwing would log
+  // an uncaught ConvexError for each of those checkouts.
+  test("an account that holds an API plan, or none that qualifies, is answered not switchable before Dodo", async () => {
     const t = await setup();
     await t.run((ctx) => ctx.db.insert("subscriptions", {
       userId: USER.subject,
@@ -257,10 +260,13 @@ describe("switch action", () => {
       rawPayload: {},
       updatedAt: NOW,
     }));
-    await expect(run(t, { confirm: false })).rejects.toThrow(/ALREADY_API_PLAN/);
+    await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "not_switchable", reason: "ALREADY_API_PLAN" });
     const none = convexTest(schema, modules);
-    await expect(run(none, { confirm: false })).rejects.toThrow(/NO_UPGRADEABLE_PRO/);
+    await expect(run(none, { confirm: false })).resolves.toEqual({ kind: "not_switchable", reason: "NO_UPGRADEABLE_PRO" });
+    // A confirm never follows a quote here, so one is still an error.
+    await expect(run(none, accepted)).rejects.toThrow(/NO_UPGRADEABLE_PRO/);
     expect(previewChangePlan).not.toHaveBeenCalled();
+    expect(changePlan).not.toHaveBeenCalled();
   });
 
   test("an account whose deletion has started is refused before Dodo", async () => {
@@ -270,7 +276,8 @@ describe("switch action", () => {
       status: "pending", step: "grants", dodoSubscriptionIds: [], cancelledDodoSubscriptionIds: [],
       startedAt: NOW - 2, updatedAt: NOW - 1,
     }));
-    await expect(run(t, { confirm: false })).rejects.toThrow(/ACCOUNT_DELETION_IN_PROGRESS/);
+    await expect(run(t, { confirm: false })).resolves.toEqual({ kind: "not_switchable", reason: "ACCOUNT_DELETION_IN_PROGRESS" });
+    await expect(run(t, accepted)).rejects.toThrow(/ACCOUNT_DELETION_IN_PROGRESS/);
     expect(previewChangePlan).not.toHaveBeenCalled();
   });
 
@@ -309,6 +316,12 @@ describe("switch action", () => {
     const refused = await relayPost(t, "/relay/api-starter-switch", { userId: USER.subject, confirm: false });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: "ALREADY_API_PLAN" });
+
+    // /pro and MCP read the not-switchable answer as a 409, as before.
+    const none = convexTest(schema, modules);
+    const noPro = await relayPost(none, "/relay/api-starter-switch", { userId: USER.subject, confirm: false });
+    expect(noPro.status).toBe(409);
+    expect(await noPro.json()).toEqual({ error: "NO_UPGRADEABLE_PRO" });
   });
 
   // Each plan change keeps its own entry points, so a request for this switch

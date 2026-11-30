@@ -548,7 +548,7 @@
   "whatsNew.m6": "Industrial activity map from Sentinel-5P satellite NO2",
   "whatsNew.m7": "Capital flows for 230 economies and any country pair, for AI agents and the API",
   "whatsNew.m8": "Terminal dashboard and zoomable CLI map — brew install worldmonitor",
-  "whatsNew.proTag": "PRO",
+  "whatsNew.proTag": "Pro",
   "whatsNew.subtitle": "New features from the last 30 days — fixes and plumbing not included.",
   "whatsNew.title": "What's new in World Monitor",
   "whyUpgrade.controlDesc": "Custom widget builder (HTML/CSS/JS + AI) plus MCP for your own AI workflows.",

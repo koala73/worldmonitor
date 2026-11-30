@@ -81,11 +81,13 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(hud.getWindowElement().getAttribute('role')).toBe('dialog');
     expect(hud.getWindowElement().getAttribute('data-reload-policy')).toBe('blocking');
 
-    const chips = hud.getDockElement().querySelectorAll<HTMLButtonElement>('.analyst-hud-chip');
-    expect(chips).toHaveLength(3);
-    expect(hud.getDockElement().querySelector('.analyst-hud-count')?.textContent).toBe('14 live');
+    // Simplified dock removes auto-sending preset chips and the ambiguous panel-count badge.
+    expect(hud.getDockElement().querySelectorAll('.analyst-hud-chip')).toHaveLength(0);
+    expect(hud.getDockElement().querySelector('.analyst-hud-count')).toBeNull();
+    expect(hud.getWindowElement().querySelector('.analyst-floating-status')?.textContent).toBe('PRO');
+    expect(hud.getMobileStripElement().querySelector('.analyst-mobile-strip-kicker')?.textContent).toBe('WM ANALYST \u00B7 PRO');
 
-    chips[0]!.click();
+    hud.getDockElement().querySelector<HTMLButtonElement>('.analyst-hud-open')!.click();
     await vi.waitFor(() => {
       expect(hud.getWindowElement().contains(panelEl)).toBe(true);
     });
@@ -99,10 +101,10 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(hud.getWindowElement().hidden).toBe(false);
     expect(panelEl.classList.contains('analyst-panel-docked')).toBe(true);
     expect(handle.submitBriefQuery).not.toHaveBeenCalled();
-    expect(hud.getWindowElement().querySelector<HTMLElement>('.analyst-floating-intent')?.hidden).toBe(false);
+    expect(hud.getWindowElement().querySelector<HTMLElement>('.analyst-floating-intent')?.hidden).toBe(true);
     expect(trackAnalystEntryClick).toHaveBeenCalledWith({
       surface: 'floating-hud',
-      angle: 'situation',
+      angle: 'open',
       tier: 'free',
     });
 
@@ -126,23 +128,33 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     hud.destroy();
   });
 
-  it('submits the selected brief immediately for Pro subscribers and hides the free intent strip', async () => {
+  it('opens cleanly for Pro subscribers without spending tokens on dock click, and still supports programmatic queries', async () => {
     const { handle } = makeGridWithAnalystPanel();
     const hud = new AnalystFloatingHud({
       getVariant: () => 'finance',
-      getActiveSourceCount: () => 9,
       isPro: () => true,
       getTier: () => 'pro',
       resolvePanel: async () => handle,
     });
-    document.body.append(hud.getDockElement(), hud.getWindowElement());
+    document.body.append(hud.getMobileStripElement(), hud.getDockElement(), hud.getWindowElement());
 
-    const macroChip = hud.getDockElement().querySelector<HTMLButtonElement>('[data-analyst-angle="macro"]')!;
-    macroChip.click();
+    expect(hud.getWindowElement().querySelector('.analyst-floating-status')?.textContent).toBe('LIVE');
+    expect(hud.getMobileStripElement().querySelector('.analyst-mobile-strip-kicker')?.textContent).toBe('WM ANALYST \u00B7 LIVE');
 
+    hud.getDockElement().querySelector<HTMLButtonElement>('.analyst-hud-open')!.click();
     await vi.waitFor(() => {
-      expect(handle.submitBriefQuery).toHaveBeenCalledTimes(1);
+      expect(handle.focusInput).toHaveBeenCalledTimes(1);
     });
+    expect(handle.submitBriefQuery).not.toHaveBeenCalled();
+
+    // Programmatic callers supplying an explicit query still submit it for Pro subscribers.
+    await hud.open({
+      surface: 'floating-hud',
+      angle: 'macro',
+      angleLabel: 'Macro',
+      query: 'Summarize macro stress today',
+    });
+    expect(handle.submitBriefQuery).toHaveBeenCalledTimes(1);
     expect(handle.submitBriefQuery.mock.calls[0]?.[0]).toContain('macro');
     expect(hud.getWindowElement().querySelector<HTMLElement>('.analyst-floating-intent')?.hidden).toBe(true);
     expect(hud.getDockElement().classList.contains('is-pro')).toBe(true);
