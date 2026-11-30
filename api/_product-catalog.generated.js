@@ -27,7 +27,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": false,
       "dashboardAiCallsPerDay": 0,
       "travelRiskAssessment": false,
-      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Basic map view, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
+      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Every map layer except Resilience, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
     },
     {
       "planKey": "pro_monthly",
@@ -260,7 +260,7 @@ export const TIER_CONFIG = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
       "Open source: self-host it free with your own AI keys"
     ],

@@ -191,6 +191,9 @@ async function useSvgNewsMap(page: Page) {
 
 for (const expired of [false, true]) {
   test(`Search reveals the exact second blank-link article with ${expired ? 'past' : 'future'} admission`, async ({ page }, info) => {
+    // The host embeds a 1050px iframe; keep it within the viewport so smooth-scroll
+    // on the first result cannot push the fixed search overlay above the outer viewport.
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await useSvgNewsMap(page);
     const host = await installNewsHost(page, false, true, 'blank-search', true, false, { map_layers: [] }, false, new Date(Date.now() + (expired ? -60_000 : 300_000)).toISOString());
     const frame = page.frameLocator('iframe');
@@ -525,9 +528,11 @@ test('an older failed hydration cannot clear a newer loaded article interaction'
   await expect.poll(() => host.contexts.at(-1)?.latestInteraction).toBeNull();
   const replacement = { ...host.snapshot };
   delete replacement.requestedView;
+  const beforeReplacement = host.contexts.length;
   await page.evaluate(structuredContent => {
     document.querySelector('iframe')!.contentWindow!.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent } }, '*');
   }, replacement);
+  await expect.poll(() => host.contexts.length).toBeGreaterThan(beforeReplacement);
   await expect.poll(() => host.contexts.at(-1)?.latestInteraction).toBeNull();
   await frame.locator('.news-location-marker').first().click();
   await expect.poll(() => host.contexts.at(-1)?.latestInteraction?.link).toBe('https://example.com/news');

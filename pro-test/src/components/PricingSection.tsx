@@ -526,7 +526,7 @@ export function PricingSection({
               >
                 {/* Most Popular badge */}
                 {tier.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 bg-wm-green text-wm-bg px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider">
+                  <div data-most-popular="" className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex whitespace-nowrap items-center gap-1 bg-wm-green text-wm-bg px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider">
                     <Zap className="w-3 h-3" aria-hidden="true" />
                     {t('pricing.mostPopular')}
                   </div>
@@ -567,8 +567,8 @@ export function PricingSection({
                           </span>
                         </div>
                         <span className="sr-only">{t('pricing.promo.srOfferPrice')} </span>
-                        <span className="text-4xl font-display font-bold break-words hyphens-auto">{tierPromo.promoLabel}</span>
-                        <span className="text-sm text-wm-muted ml-1">{t('pricing.promo.suffixFirstYear')}</span>
+                        <span data-price-amount="" className="text-4xl xl:text-[1.75rem] font-display font-bold break-words hyphens-auto">{tierPromo.promoLabel}</span>
+                        <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{t('pricing.promo.suffixFirstYear')}</span>
                         {/* Phones carry the offer end here because they skip
                             the strip; wider screens show it in the strip and
                             keep this line short so the checkout buttons stay
@@ -601,8 +601,8 @@ export function PricingSection({
                       </div>
                     ) : (
                       <>
-                        <span className="text-4xl font-display font-bold break-words hyphens-auto">{price.amount}</span>
-                        <span className="text-sm text-wm-muted ml-1">{price.suffix}</span>
+                        <span data-price-amount="" className="text-4xl xl:text-[1.75rem] font-display font-bold break-words hyphens-auto">{price.amount}</span>
+                        <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
                       </>
                     )}
                     {tierPromo && billing === 'monthly' && (
@@ -682,12 +682,12 @@ export function PricingSection({
               transition={{ duration: 0.5, delay: gridTiers.length * 0.1 }}
             >
               {/* Identity + price */}
-              <div className="lg:w-64 lg:shrink-0">
+              <div className="lg:w-72 lg:shrink-0">
                 <h3 className="font-display text-lg font-bold mb-1 text-wm-text">{bandTier.name}</h3>
                 <p className="text-xs text-wm-muted mb-4">{localized.description}</p>
                 <div>
-                  <span className="text-4xl font-display font-bold break-words hyphens-auto">{price.amount}</span>
-                  <span className="text-sm text-wm-muted ml-1">{price.suffix}</span>
+                  <span data-price-amount="" className="text-4xl font-display font-bold break-words hyphens-auto">{price.amount}</span>
+                  <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
                 </div>
               </div>
 
