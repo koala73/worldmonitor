@@ -3394,6 +3394,9 @@ function investigationErrorResponse(err: unknown): Response {
   if (code === "INVESTIGATION_NOT_FOUND") {
     return intelJson({ error: code }, 404);
   }
+  if (code === "SENSOR_SOURCE_CONFLICT") {
+    return intelJson({ error: code }, 409);
+  }
   const msg = err instanceof Error ? err.message : "investigation relay failed";
   return intelJson({ error: msg }, 500);
 }

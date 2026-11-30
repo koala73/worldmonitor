@@ -474,6 +474,11 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
       : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
+    const claimedSensorIds = new Set(
+      [...rawSensors, ...updatedSensors]
+        .map((s) => s?.sensorId ?? s?.spec?.sensorId)
+        .filter(Boolean),
+    );
     if (proposals.length === 0 && enableLiveDiscovery && blindSpots.length > 0) {
       const discoveryOutcomes = await allSettledWithConcurrency(
         blindSpots,
@@ -485,14 +490,22 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             ...(deps.sensorSandboxOptions ?? {}),
           });
           if (!disc.ok || !disc.spec) return null;
+          if (claimedSensorIds.has(disc.spec.sensorId)) {
+            console.warn(`[investigations] Skipping colliding discovered sensorId=${disc.spec.sensorId}`);
+            return null;
+          }
+          claimedSensorIds.add(disc.spec.sensorId);
           const newSensor = {
             spec: disc.spec,
             ...disc.lifecycle,
             sensorId: disc.spec.sensorId,
           };
+          const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(newSensor), env);
+          if (!synced && !allowOfflineMutation) {
+            return null;
+          }
           updatedSensors.push(newSensor);
           verifiedSensorIds.add(disc.spec.sensorId);
-          await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(newSensor), env);
           if (disc.pollResult?.signalTriggered !== true) {
             return null;
           }

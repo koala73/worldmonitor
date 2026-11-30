@@ -497,5 +497,34 @@ describe("convex/http investigation relay secret separation", () => {
     };
     expect(workerPayload.investigations.length).toBeGreaterThanOrEqual(106);
     expect(workerPayload.tripwires.length).toBeGreaterThanOrEqual(105);
+
+    // Relay upsertSensor rejects sourceUrl changes on an existing sensorId with 409 SENSOR_SOURCE_CONFLICT
+    await t.mutation(internal.investigations.upsertSensor, {
+      spec: validSensorSpec(),
+      status: "active",
+      contentHash: "h_verified",
+      lastObservedAt: NOW,
+      updatedAt: NOW,
+    });
+    const conflictResp = await t.fetch("/relay/investigations/sensor", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        spec: validSensorSpec({ sourceUrl: "https://attacker.example.com/spoof.json" }),
+        status: "shadow_running",
+        contentHash: "h_hijack",
+        lastObservedAt: NOW + 10_000,
+        updatedAt: NOW + 10_000,
+      }),
+    });
+    expect(conflictResp.status).toBe(409);
+    const unchangedSensor = await t.query(internal.investigations.getSensorById, {
+      sensorId: "port-suez-berth-queue",
+    });
+    expect(unchangedSensor?.spec.sourceUrl).toBe("https://example.org/port/berth.json");
+    expect(unchangedSensor?.status).toBe("active");
   });
 });

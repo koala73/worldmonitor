@@ -380,6 +380,12 @@ export const upsertSensor = internalMutation({
     const lastSignalTriggered = args.lastSignalTriggered ?? existing?.lastSignalTriggered;
 
     if (existing) {
+      if (existing.spec?.sourceUrl && existing.spec.sourceUrl !== validated.spec.sourceUrl) {
+        throw new ConvexError({
+          code: "SENSOR_SOURCE_CONFLICT",
+          message: `Cannot change sourceUrl for existing sensor ${validated.spec.sensorId}`,
+        });
+      }
       const unchanged =
         existing.status === args.status &&
         existing.contentHash === args.contentHash &&
