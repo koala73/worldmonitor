@@ -816,6 +816,47 @@ describe("a step held for something temporary", () => {
     expect(await ledgerRows(t)).toHaveLength(0);
   });
 
+  test("D1: a hold made by a late scan still ends six hours after the checkout", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const checkoutAt = Date.now() - 5 * HOUR_MS;
+    await seedSession(t, { occurredAt: checkoutAt });
+    await seedPayment(t, "processing", { occurredAt: checkoutAt + 5 * MINUTE_MS });
+    // First scan five hours after the checkout: held.
+    await runScan(t);
+    expect(await ledgerRows(t)).toMatchObject([{ status: "held", expiresAt: checkoutAt + CHECKOUT_RECOVERY_D1_MAX_AGE_MS }]);
+
+    // Two hours on the payment fails, seven hours after the checkout.
+    vi.setSystemTime(Date.now() + 2 * HOUR_MS);
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 5 * MINUTE_MS });
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(await ledgerRows(t)).toHaveLength(0);
+  });
+
+  test("D2: a hold ends 48 hours after D1 was sent", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
+    const d1SentAt = Date.now();
+    // D2 comes due late in its window, while the buyer is mid-checkout.
+    vi.setSystemTime(d1SentAt + CHECKOUT_RECOVERY_D2_MAX_AGE_MS - 20 * MINUTE_MS);
+    await seedSession(t, { occurredAt: Date.now() - 10 * MINUTE_MS });
+    await runScan(t);
+    expect((await ledgerRows(t)).find((row) => row.step === "d2")).toMatchObject({
+      status: "held",
+      expiresAt: d1SentAt + CHECKOUT_RECOVERY_D2_MAX_AGE_MS,
+    });
+
+    // Quiet 45 minutes later, but that is past the window.
+    vi.setSystemTime(Date.now() + 45 * MINUTE_MS);
+    await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(1);
+    expect((await ledgerRows(t)).map((row) => `${row.step}:${row.status}`)).toEqual(["d1:sent"]);
+  });
+
   test("a held step does not count as an email: it leaves the episode and the cap alone", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
@@ -843,9 +884,13 @@ describe("a step held for something temporary", () => {
     await runScan(t);
 
     vi.setSystemTime(Date.now() + HOUR_MS);
-    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    const secondAt = Date.now() - 50 * MINUTE_MS;
+    await seedSession(t, { occurredAt: secondAt });
     await runScan(t);
-    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "held" }]);
+    // One hold, and its window now runs from the later session.
+    expect(await ledgerRows(t)).toMatchObject([
+      { step: "d1", status: "held", expiresAt: secondAt + CHECKOUT_RECOVERY_D1_MAX_AGE_MS },
+    ]);
   });
 
   test("D2: a buyer mid-checkout when it comes due gets it once they have gone quiet", async () => {
@@ -1322,26 +1367,40 @@ describe("a claim its send never settled", () => {
     expect(rows[0]!.payload).toBeUndefined();
   });
 
-  test("is still reached when older open claims fill the capped read", async () => {
+  test("abandoned rows, however many, take no place in the scan's read of live claims", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
-    // Claims that were never settled, from weeks ago.
     await t.run(async (ctx) => {
-      for (let i = 0; i < CHECKOUT_RECOVERY_SCAN_BATCH; i++) {
+      // More abandoned rows than one batch, older and newer than the live ones.
+      for (let i = 0; i < CHECKOUT_RECOVERY_SCAN_BATCH + 20; i++) {
         await ctx.db.insert("checkoutRecoveryEmails", {
           userId: `user_dead_${i}`,
           step: "d1",
-          episodeAt: Date.now() - 30 * DAY_MS - i,
+          episodeAt: Date.now() - i * MINUTE_MS,
           productId: PRO_MONTHLY,
-          status: "claimed",
-          claimedAt: Date.now() - 30 * DAY_MS,
+          status: "abandoned",
+          claimedAt: i % 2 === 0 ? Date.now() - 30 * DAY_MS : Date.now() - MINUTE_MS,
         });
       }
+      // An expired claim that still holds its email.
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: "user_expired",
+        step: "d1",
+        episodeAt: Date.now() - 9 * HOUR_MS,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - HOUR_MS,
+        payload: { to: "expired@example.com", subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+      });
     });
+    // A live claim past its lease.
     await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
 
     expect((await runScan(t)).retried).toBe(1);
     expect(resendSends(fetchMock)).toHaveLength(1);
+    const expired = (await ledgerRows(t)).find((row) => row.userId === "user_expired")!;
+    expect(expired.status).toBe("abandoned");
+    expect(expired.payload).toBeUndefined();
   });
 
   test("is not retried while sending is off", async () => {

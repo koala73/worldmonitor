@@ -420,10 +420,14 @@ function holdsStep(step: RecoveryStep, reason: RecoverySkipReason): boolean {
   return reason === "payment_processing" || (step === "d2" && reason === "not_quiet");
 }
 
-/** How long a held step is looked at again: the rest of its send window. */
-const HOLD_MAX_AGE_MS: Record<RecoveryStep, number> = {
+/**
+ * A held step's send window, measured from what made it due: the checkout
+ * session for D1, the moment D1 was sent for D2. Not from when it was held,
+ * or a scan that ran late would stretch the window.
+ */
+const HOLD_WINDOW_MS: Record<RecoveryStep, number> = {
   d1: CHECKOUT_RECOVERY_D1_MAX_AGE_MS,
-  d2: CHECKOUT_RECOVERY_D2_MAX_AGE_MS - CHECKOUT_RECOVERY_D2_DELAY_MS,
+  d2: CHECKOUT_RECOVERY_D2_MAX_AGE_MS,
 };
 
 function emptyTally(): StepTally {
@@ -498,24 +502,31 @@ export const runCheckoutRecoveryScan = internalMutation({
       queued += 1;
     };
     /**
-     * `subject` is the row the cursor is passing. When the verdict is a
-     * temporary hold, a `held` row keeps the step alive after the cursor
-     * has moved on.
+     * `subject` is the row the cursor is passing, and `dueSince` the time
+     * that made the step due. When the verdict is a temporary hold, a `held`
+     * row keeps the step alive after the cursor has moved on.
      */
     const settle = async (
       tally: StepTally,
       verdict: RecoveryVerdict,
       subject: { userId: string; step: RecoveryStep; episodeAt: number; productId: string },
+      dueSince: number,
     ) => {
       if (!verdict.ok) {
         tally.skipped[verdict.reason] = (tally.skipped[verdict.reason] ?? 0) + 1;
         if (!enabled || !holdsStep(subject.step, verdict.reason)) return;
+        const expiresAt = dueSince + HOLD_WINDOW_MS[subject.step];
         const rows = await ctx.db
           .query("checkoutRecoveryEmails")
           .withIndex("by_user_episode", (q) => q.eq("userId", subject.userId))
           .collect();
-        if (rows.some((row) => row.status === "held" && row.step === subject.step)) return;
-        await ctx.db.insert("checkoutRecoveryEmails", { ...subject, status: "held", claimedAt: now });
+        const existing = rows.find((row) => row.status === "held" && row.step === subject.step);
+        if (existing) {
+          // A newer session of the same buyer: one hold, with the later window.
+          if (expiresAt > (existing.expiresAt ?? 0)) await ctx.db.patch(existing._id, { expiresAt });
+          return;
+        }
+        await ctx.db.insert("checkoutRecoveryEmails", { ...subject, status: "held", claimedAt: now, expiresAt });
         return;
       }
       tally.wouldSend += 1;
@@ -549,7 +560,7 @@ export const runCheckoutRecoveryScan = internalMutation({
         step: "d1",
         episodeAt: session.occurredAt,
         productId: session.productId,
-      });
+      }, session.occurredAt);
     }
     const d1More = sessions.length === SCAN_BATCH;
     // A full batch resumes at its last row's time; the row is read again and
@@ -569,68 +580,71 @@ export const runCheckoutRecoveryScan = internalMutation({
         d2,
         await evaluateRecovery(ctx, { userId: row.userId, step: "d2", now, mode: "scan", episodeAt: row.episodeAt }),
         { userId: row.userId, step: "d2", episodeAt: row.episodeAt, productId: row.productId },
+        row.sentAt!,
       );
     }
     const d2More = sentD1.length === SCAN_BATCH;
     const d2Next = d2More ? sentD1[sentD1.length - 1]!.sentAt! : d2Until;
 
-    // Rows still in flight: held steps are judged again, unsettled claims are
-    // sent again. Newest first, because abandoned rows are never deleted and
-    // must not crowd out recent ones.
+    // Rows still in flight, oldest first, read by status so that sent and
+    // abandoned rows never take a place in the batch. Both sets drain
+    // themselves: every row here is live, or this pass ends it.
     let retried = 0;
     if (enabled) {
       await writeCursor(ctx, CHECKOUT_RECOVERY_D1_CURSOR, d1Next);
       await writeCursor(ctx, CHECKOUT_RECOVERY_D2_CURSOR, d2Next);
-      for (const step of ["d1", "d2"] as const) {
-        const open = await ctx.db
-          .query("checkoutRecoveryEmails")
-          .withIndex("by_step_sentAt", (q) => q.eq("step", step).eq("sentAt", undefined))
-          .order("desc")
-          .take(SCAN_BATCH);
-        for (const claim of open) {
-          if (claim.status === "held") {
-            // Held this tick, or its window has closed.
-            if (claim.claimedAt === now) continue;
-            if (now - claim.claimedAt > HOLD_MAX_AGE_MS[step]) {
-              await ctx.db.delete(claim._id);
-              continue;
-            }
-            const verdict = await evaluateRecovery(ctx, {
-              userId: claim.userId,
-              step,
-              now,
-              mode: "scan",
-              ...(step === "d2" ? { episodeAt: claim.episodeAt } : {}),
-            });
-            if (verdict.ok) {
-              await ctx.db.patch(claim._id, {
-                status: "claimed",
-                episodeAt: verdict.episodeAt,
-                productId: verdict.productId,
-                claimedAt: now,
-                attemptAt: now,
-              });
-              await schedule(verdict);
-              const tally = step === "d1" ? d1 : d2;
-              tally.wouldSend += 1;
-              tally.scheduled += 1;
-            } else if (!holdsStep(step, verdict.reason) && verdict.reason !== "not_quiet") {
-              // Paid, unsubscribed, already mailed another way: nothing to wait for.
-              await ctx.db.delete(claim._id);
-            }
-            continue;
-          }
-          if (claim.status !== "claimed") continue;
-          if (now - claim.claimedAt > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) {
-            // Too old to send. Keep the row for the cap; drop the stored email.
-            await ctx.db.patch(claim._id, { status: "abandoned", payload: undefined });
-            continue;
-          }
-          if (now - (claim.attemptAt ?? claim.claimedAt) < CHECKOUT_RECOVERY_CLAIM_LEASE_MS) continue;
-          await ctx.db.patch(claim._id, { attemptAt: now });
-          await schedule(claim);
-          retried += 1;
+
+      // Held steps: judge again.
+      const held = await ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_status_claimedAt", (q) => q.eq("status", "held"))
+        .take(SCAN_BATCH);
+      for (const hold of held) {
+        if (now > (hold.expiresAt ?? 0)) {
+          await ctx.db.delete(hold._id);
+          continue;
         }
+        const verdict = await evaluateRecovery(ctx, {
+          userId: hold.userId,
+          step: hold.step,
+          now,
+          mode: "scan",
+          ...(hold.step === "d2" ? { episodeAt: hold.episodeAt } : {}),
+        });
+        if (verdict.ok) {
+          await ctx.db.patch(hold._id, {
+            status: "claimed",
+            episodeAt: verdict.episodeAt,
+            productId: verdict.productId,
+            claimedAt: now,
+            attemptAt: now,
+            expiresAt: undefined,
+          });
+          await schedule(verdict);
+          const tally = hold.step === "d1" ? d1 : d2;
+          tally.wouldSend += 1;
+          tally.scheduled += 1;
+        } else if (!holdsStep(hold.step, verdict.reason) && verdict.reason !== "not_quiet") {
+          // Paid, unsubscribed, already mailed another way: nothing to wait for.
+          await ctx.db.delete(hold._id);
+        }
+      }
+
+      // Unsettled claims: send again, or give up.
+      const claims = await ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_status_claimedAt", (q) => q.eq("status", "claimed"))
+        .take(SCAN_BATCH);
+      for (const claim of claims) {
+        if (now - claim.claimedAt > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) {
+          // Too old to send. Keep the row for the cap; drop the stored email.
+          await ctx.db.patch(claim._id, { status: "abandoned", payload: undefined });
+          continue;
+        }
+        if (now - (claim.attemptAt ?? claim.claimedAt) < CHECKOUT_RECOVERY_CLAIM_LEASE_MS) continue;
+        await ctx.db.patch(claim._id, { attemptAt: now });
+        await schedule(claim);
+        retried += 1;
       }
     }
 

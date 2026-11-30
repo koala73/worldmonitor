@@ -1578,6 +1578,8 @@ export default defineSchema({
     status: v.union(v.literal("held"), v.literal("claimed"), v.literal("sent"), v.literal("abandoned")),
     // When the row was claimed, or first held.
     claimedAt: v.number(),
+    // Held rows only: when the step's send window closes.
+    expiresAt: v.optional(v.number()),
     // When the send was last scheduled. Absent on rows from before it existed.
     attemptAt: v.optional(v.number()),
     // The exact email, kept from the first attempt until Resend accepts it,
@@ -1595,7 +1597,9 @@ export default defineSchema({
   })
     .index("by_user_episode", ["userId", "episodeAt"])
     // D2 is due a day after D1 was sent; a claim that never sent has no sentAt.
-    .index("by_step_sentAt", ["step", "sentAt"]),
+    .index("by_step_sentAt", ["step", "sentAt"])
+    // The scan's read of rows still in flight (held, claimed), oldest first.
+    .index("by_status_claimedAt", ["status", "claimedAt"]),
 
   productPlans: defineTable({
     dodoProductId: v.string(),
