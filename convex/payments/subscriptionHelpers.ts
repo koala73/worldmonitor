@@ -958,9 +958,12 @@ export const backfillAddonPlanEntitlements = internalMutation({
     // Each row reads its sources here and again in the recompute; a page of
     // at most 50 rows stays far under the per-transaction read limit.
     const numItems = Math.min(Math.max(Math.floor(args.numItems ?? 25), 1), 50);
+    // Page in creation order, which a recompute cannot change. On the
+    // by_validUntil index a recompute that moves a row's validUntil later
+    // puts it ahead of the cursor, and a later page counts it again.
     const page = await ctx.db
       .query("entitlements")
-      .withIndex("by_validUntil", (q) => q.gte("validUntil", now))
+      .filter((q) => q.gte(q.field("validUntil"), now))
       .paginate({ cursor: args.cursor ?? null, numItems });
     let multiPlan = 0;
     let proBusinessWithApi = 0;

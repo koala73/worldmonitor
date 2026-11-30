@@ -305,7 +305,7 @@ describe("#11512: backfill for rows written before add-ons", () => {
     await t.run(async (ctx) => {
       const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
       await ctx.db.patch(row!._id, { addonPlans: undefined });
-      // A second, single-plan account sorts before the first by validUntil.
+      // A second, single-plan account, created after the first.
       await ctx.db.insert("entitlements", {
         userId: "synthetic_11512_single", planKey: "pro_monthly", features: PRODUCT_CATALOG.pro_monthly.features,
         validUntil: at("2026-03-20T00:00:00Z"), updatedAt: 0,
@@ -314,14 +314,49 @@ describe("#11512: backfill for rows written before add-ons", () => {
     const now = at("2026-03-15T00:00:00Z");
     vi.setSystemTime(now);
     const first = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, { dryRun: false, now, numItems: 1 });
-    expect(first).toMatchObject({ scanned: 1, multiPlan: 0, isDone: false });
+    expect(first).toMatchObject({ scanned: 1, multiPlan: 1, recomputed: 1, isDone: false });
     // The clock moves between pages; the range bound must not.
     vi.setSystemTime(at("2026-03-15T01:00:00Z"));
     const second = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, {
       dryRun: false, now, numItems: 1, cursor: first.continueCursor,
     });
-    expect(second).toMatchObject({ scanned: 1, multiPlan: 1, recomputed: 1 });
+    expect(second).toMatchObject({ scanned: 1, multiPlan: 0, isDone: true });
     expect((await read(t, "2026-03-15T01:00:00Z")).features.maxDesktopKeys).toBe(3);
+  });
+
+  test("a row whose recompute moves its validUntil later is not visited again", async () => {
+    const t = await setup("api_starter");
+    // API Starter wins on tier and ends first; Pro Business outlives it.
+    await send(t, "subscription.active", proBusiness({ next_billing_date: "2026-04-10T00:00:00Z" }), PB_PAID_FROM, "2026-03-01T00:00:01Z");
+    await send(t, "subscription.active", apiPlan({ next_billing_date: "2026-04-01T00:00:00Z" }), API_PAID_FROM, "2026-03-10T00:00:01Z");
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", USER)).unique();
+      expect(row).toMatchObject({ planKey: "api_starter", validUntil: at("2026-04-01T00:00:00Z") });
+      await ctx.db.patch(row!._id, { addonPlans: undefined });
+      // Sorts between the two ends.
+      await ctx.db.insert("entitlements", {
+        userId: "synthetic_11512_single", planKey: "pro_monthly", features: PRODUCT_CATALOG.pro_monthly.features,
+        validUntil: at("2026-04-05T00:00:00Z"), updatedAt: 0,
+      });
+    });
+    const now = at("2026-03-31T00:00:00Z");
+    // API Starter ends before the real run reaches the row, so the recompute
+    // makes Pro Business the winner and moves validUntil to 04-10.
+    vi.setSystemTime(at("2026-04-02T00:00:00Z"));
+    let cursor: string | null = null;
+    let scanned = 0;
+    let recomputed = 0;
+    for (let pageNo = 0; pageNo < 5; pageNo += 1) {
+      const page = await t.mutation(internal.payments.subscriptionHelpers.backfillAddonPlanEntitlements, {
+        dryRun: false, now, numItems: 1, cursor,
+      });
+      scanned += page.scanned;
+      recomputed += page.recomputed;
+      cursor = page.continueCursor;
+      if (page.isDone) break;
+    }
+    expect(scanned).toBe(2);
+    expect(recomputed).toBe(1);
   });
 
   test("counts and repairs an account whose second source is a comp, not a subscription", async () => {
