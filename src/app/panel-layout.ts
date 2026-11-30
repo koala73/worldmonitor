@@ -2541,6 +2541,11 @@ export class PanelLayoutManager implements AppModule {
     }));
   }
 
+  private isPanelLayoutSlot(el: Element): el is HTMLElement {
+    return el instanceof HTMLElement
+      && (el.classList.contains('panel') || el.dataset.analystDockMarker === 'true');
+  }
+
   private collectPanelLayoutEntries(): {
     panels: PanelLayoutEntry[];
     bottomAvailable: boolean;
@@ -2555,7 +2560,7 @@ export class PanelLayoutManager implements AppModule {
     const collectFromGrid = (grid: HTMLElement, region: PanelLayoutRegion): void => {
       let index = 0;
       for (const child of Array.from(grid.children)) {
-        if (!(child instanceof HTMLElement) || !child.classList.contains('panel')) continue;
+        if (!this.isPanelLayoutSlot(child)) continue;
         const id = child.dataset.panel;
         if (!id) continue;
         const instance = this.ctx.panels[id];
@@ -2596,7 +2601,7 @@ export class PanelLayoutManager implements AppModule {
     }
 
     const panelEl = this.getPanelElementForOrdering(panelId);
-    if (!panelEl || !panelEl.classList.contains('panel')) {
+    if (!panelEl || !this.isPanelLayoutSlot(panelEl)) {
       return {
         ok: false,
         reason: 'panel_not_mounted',
@@ -2607,8 +2612,7 @@ export class PanelLayoutManager implements AppModule {
     const targetGrid = region === 'bottom' ? bottomGrid : sidebarGrid;
     const peers = Array.from(targetGrid.children).filter(
       (child): child is HTMLElement =>
-        child instanceof HTMLElement
-        && child.classList.contains('panel')
+        this.isPanelLayoutSlot(child)
         && child.dataset.panel !== panelId,
     );
 

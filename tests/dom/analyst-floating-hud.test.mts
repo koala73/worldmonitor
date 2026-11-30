@@ -271,11 +271,27 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(movedMarkers).toHaveLength(1);
       grid.appendChild(movedMarkers[0]!);
 
-      // Narrow across 768px while open: switches to modal sheet + registers overlayHistory.
+      // Narrow across 768px while an external stacked modal owns focus: must NOT steal focus from it.
+      const stackedModal = document.createElement('div');
+      stackedModal.setAttribute('aria-modal', 'true');
+      const modalInput = document.createElement('button');
+      modalInput.type = 'button';
+      modalInput.textContent = 'Modal action';
+      stackedModal.appendChild(modalInput);
+      document.body.appendChild(stackedModal);
+      modalInput.focus();
+      expect(document.activeElement).toBe(modalInput);
+
       mobileMatches = true;
       for (const listener of listeners) listener();
       expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('true');
       expect(overlayOpenCancelable).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(modalInput);
+
+      // Once the external modal closes and focus shifts, the deferred mobile trap activates inside Analyst.
+      stackedModal.remove();
+      document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      expect(hud.getWindowElement().contains(document.activeElement)).toBe(true);
 
       // Widen back across 768px while open: leaves modal sheet + cancels/closes overlayHistory.
       mobileMatches = false;

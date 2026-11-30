@@ -137,8 +137,10 @@ export class AnalystFloatingHud {
   private historyRegistered = false;
   private historyOpenHandle: OverlayOpenHandle | null = null;
   private mobileFocusTrap: FocusTrap | null = null;
+  private pendingMobileFocusTrap = false;
   private readonly mobileMediaQuery: MediaQueryList | null;
   private readonly onViewportChange: () => void;
+  private readonly onDocumentFocusIn: () => void;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
   constructor(options: AnalystFloatingHudOptions) {
@@ -303,6 +305,14 @@ export class AnalystFloatingHud {
     };
     this.mobileMediaQuery?.addEventListener?.('change', this.onViewportChange);
 
+    this.onDocumentFocusIn = () => {
+      if (!this.pendingMobileFocusTrap || this.destroyed || !this.isOpen) return;
+      if (!hasStackedModalOutside(this.windowEl)) {
+        this.activateMobileFocusTrapIfUnobstructed();
+      }
+    };
+    document.addEventListener('focusin', this.onDocumentFocusIn);
+
     this.renderChips();
     this.refresh();
   }
@@ -432,6 +442,7 @@ export class AnalystFloatingHud {
     this.windowEl.hidden = true;
     this.backdropEl.hidden = true;
     this.windowEl.setAttribute('aria-modal', 'false');
+    this.pendingMobileFocusTrap = false;
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     this.restoreDockedPanel();
@@ -459,7 +470,9 @@ export class AnalystFloatingHud {
     this.destroyed = true;
     this.openGeneration += 1;
     document.removeEventListener('keydown', this.onKeyDown);
+    document.removeEventListener('focusin', this.onDocumentFocusIn);
     this.mobileMediaQuery?.removeEventListener?.('change', this.onViewportChange);
+    this.pendingMobileFocusTrap = false;
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.isOpen || this.docked) {
@@ -480,6 +493,17 @@ export class AnalystFloatingHud {
     this.windowEl.remove();
   }
 
+  private activateMobileFocusTrapIfUnobstructed(): void {
+    if (!this.isOpen || this.mobileFocusTrap) return;
+    if (hasStackedModalOutside(this.windowEl)) {
+      this.pendingMobileFocusTrap = true;
+      return;
+    }
+    this.pendingMobileFocusTrap = false;
+    this.mobileFocusTrap = createFocusTrap(this.windowEl);
+    this.mobileFocusTrap.activate();
+  }
+
   private syncViewportMode(mobile: boolean): void {
     this.windowEl.setAttribute('aria-modal', mobile ? 'true' : 'false');
     if (mobile) {
@@ -487,13 +511,11 @@ export class AnalystFloatingHud {
         this.historyRegistered = true;
         this.historyOpenHandle = overlayHistory.openCancelable('analyst', (origin) => this.close(origin));
       }
-      if (!this.mobileFocusTrap) {
-        this.mobileFocusTrap = createFocusTrap(this.windowEl);
-        this.mobileFocusTrap.activate();
-      }
+      this.activateMobileFocusTrapIfUnobstructed();
       return;
     }
 
+    this.pendingMobileFocusTrap = false;
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.historyOpenHandle) {
