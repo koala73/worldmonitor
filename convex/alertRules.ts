@@ -461,6 +461,7 @@ export const setAlertRulesForUser = internalMutation({
         // setNotificationConfigForUser.
         enabled,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: existing?.digestMode,
         // Judge the union when this call writes the scope AND when it
         // re-enables a row carrying a stored scope: staging disabled variant
         // rows and enabling them without resending `countries` must not
@@ -678,6 +679,7 @@ export const setQuietHoursForUser = internalMutation({
         countriesCount: normalizedCountries.length,
         enabled: ruleEnabled,
         effectiveCountriesCount: normalizedCountries.length,
+        effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
     const patch = {
@@ -822,6 +824,7 @@ export const setNotificationConfigForUser = internalMutation({
         // ladder does not include. Disables stay allowed.
         enabled: enabled ?? existing?.enabled ?? true,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         // Union also judged on a re-enable without countries — see the sister
         // comment in setAlertRulesForUser (Strix review 7).
       }, normalizedCountries !== undefined || (enabled === true && existing?.enabled === false)

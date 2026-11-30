@@ -1498,6 +1498,15 @@ async function getUserDigestAccessRecord(userId) {
       upstashRest('GET', trialKey),
     ]);
     const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
+    if (Number.isFinite(tierNum) && tierNum >= 1) {
+      const record = {
+        tier: tierNum,
+        digestTrialStartedAt: null,
+        digestTrialEndsAt: null,
+      };
+      runDigestAccessCache.set(userId, record);
+      return record;
+    }
     const trialParsed = parseTrialCacheValue(cachedTrial);
     if (Number.isFinite(tierNum) && trialParsed.hit) {
       const record = {
@@ -2589,7 +2598,7 @@ async function main() {
       if (!isDue(rule, lastSentAt)) continue;
 
       const deliveryAccess = typeof getDigestDeliveryAccess === 'function'
-        ? await getDigestDeliveryAccess(rule.userId, nowMs)
+        ? await getDigestDeliveryAccess(rule.userId, Date.now())
         : { eligible: await isUserPro(rule.userId), isPro: true, trialDay: null };
       if (!deliveryAccess.eligible) {
         console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
@@ -2896,6 +2905,17 @@ async function main() {
       // the cron's isDue gate (per-rule grain). Two separate concerns;
       // both writes happen on success.
       const deliveredLogResults = [];
+
+      // Re-check trial eligibility against wall-clock Date.now() immediately before
+      // channel dispatch so a 7-day trial that expired during buildDigest / channel
+      // fetch / cooldown reads is never delivered past expiresAt.
+      if (!deliveryAccess.isPro && typeof getDigestDeliveryAccess === 'function') {
+        const preDispatchAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
+        if (!preDispatchAccess.eligible) {
+          console.log(`[digest] Skipping ${rule.userId} — trial expired before dispatch`);
+          continue;
+        }
+      }
 
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {

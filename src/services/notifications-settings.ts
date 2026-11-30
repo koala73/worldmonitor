@@ -1282,8 +1282,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
             const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
+            const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
-            if (warn) warn.hidden = !empty;
+            if (warn) warn.hidden = !empty || (caps.requireCountryScope && unscopedDigestAllowed);
           };
           countryPicker = mountCountryChipPicker(pickerRoot, {
             initial,
@@ -1799,13 +1801,26 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           const highOption = sensitivityEl?.querySelector<HTMLOptionElement>('option[value="high"]');
           // Tightened rule: realtime is for Critical only — disable BOTH `all`
           // and `high` options when realtime, only `critical` is allowed.
+          const allLocked = isRt || !caps.sensitivities.has('all');
+          const highLocked = isRt || !caps.sensitivities.has('high');
           if (allOption) {
-            allOption.disabled = isRt;
-            allOption.textContent = isRt ? 'All events (digest only)' : 'All events';
+            allOption.disabled = allLocked;
+            allOption.textContent = !caps.sensitivities.has('all')
+              ? 'All events (Pro)'
+              : isRt ? 'All events (digest only)' : 'All events';
           }
           if (highOption) {
-            highOption.disabled = isRt;
-            highOption.textContent = isRt ? 'High & critical (digest only)' : 'High & critical';
+            highOption.disabled = highLocked;
+            highOption.textContent = !caps.sensitivities.has('high')
+              ? 'High & critical (Pro)'
+              : isRt ? 'High & critical (digest only)' : 'High & critical';
+          }
+          // Refresh the empty-country scope warning when switching between
+          // realtime (country scope required) and daily digest (unscoped trial allowed).
+          const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
+          if (scopeWarnEl && caps.requireCountryScope) {
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical
           // options are disabled); hide it in digest mode.

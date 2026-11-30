@@ -157,6 +157,12 @@ export interface AlertRuleCapabilityState {
    */
   enabled?: boolean;
   effectiveCountriesCount?: number;
+  /**
+   * The rule's EFFECTIVE digestMode (incoming or stored) for the trial
+   * unscoped-digest scope exemption, without re-judging untouched digestMode
+   * fields against `caps.digestModes`.
+   */
+  effectiveDigestMode?: string;
 }
 
 /**
@@ -202,10 +208,11 @@ export function firstAlertCapabilityViolation(
       limit: caps.maxCountries,
     };
   }
+  const effectiveDigestMode = state.effectiveDigestMode ?? state.digestMode;
   const unscopedDigestAllowed =
     caps.allowUnscopedDigest &&
-    state.digestMode !== undefined &&
-    state.digestMode !== "realtime";
+    effectiveDigestMode !== undefined &&
+    effectiveDigestMode !== "realtime";
   if (
     caps.requireCountryScope &&
     !unscopedDigestAllowed &&

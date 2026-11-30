@@ -639,6 +639,18 @@ describe('free alert ladder UI (#4273)', () => {
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="twice_daily"]').disabled).toBe(true);
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="weekly"]').disabled).toBe(true);
+    // Unscoped daily digest during trial does NOT display the empty-country pause warning
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(true);
+    // Switching realtime -> daily keeps non-critical sensitivities locked (Pro)
+    const modeSelect = q<HTMLSelectElement>(container, '#usDigestMode');
+    modeSelect.value = 'realtime';
+    modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(false);
+    modeSelect.value = 'daily';
+    modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usNotifSensitivity option[value="all"]').disabled).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usNotifSensitivity option[value="high"]').disabled).toBe(true);
 
     // Advance wall clock past trial expiry on the open tab: timer re-renders locked Pro upgrade state
     await vi.advanceTimersByTimeAsync(5_000);

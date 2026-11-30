@@ -218,10 +218,30 @@ describe("7-day Pro digest trial (#11548)", () => {
       ).rejects.toThrow(/ACCOUNT_PRE_LAUNCH|not eligible/i);
     }
 
+    // 2b. Missing users row fails closed (not known to be post-launch)
+    {
+      const t = convexTest(schema, modules);
+      const authed = t.withIdentity({
+        subject: "user-no-row",
+        email: "norow@example.org",
+        emailVerified: true,
+      });
+      await expect(
+        authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" }),
+      ).rejects.toThrow(/ACCOUNT_PRE_LAUNCH|not eligible/i);
+    }
+
     // 3. Lapsed-Pro with expired subscription
     {
       const t = convexTest(schema, modules);
       await t.run(async (ctx) => {
+        await ctx.db.insert("users", {
+          userId: "user-lapsed-sub",
+          email: "lapsed@example.org",
+          normalizedEmail: "lapsed@example.org",
+          firstSeenAt: POST_LAUNCH_NOW,
+          lastSeenAt: POST_LAUNCH_NOW,
+        });
         await ctx.db.insert("subscriptions", {
           userId: "user-lapsed-sub",
           dodoSubscriptionId: "sub_expired_1",
@@ -249,6 +269,13 @@ describe("7-day Pro digest trial (#11548)", () => {
     {
       const t = convexTest(schema, modules);
       await t.run(async (ctx) => {
+        await ctx.db.insert("users", {
+          userId: "user-new-clerk-id",
+          email: "returning@example.org",
+          normalizedEmail: "returning@example.org",
+          firstSeenAt: POST_LAUNCH_NOW,
+          lastSeenAt: POST_LAUNCH_NOW,
+        });
         await ctx.db.insert("customers", {
           userId: "deleted:abcdef123456",
           dodoCustomerId: "cus_deleted_1",
@@ -268,10 +295,17 @@ describe("7-day Pro digest trial (#11548)", () => {
       ).rejects.toThrow(/PRO_OR_LAPSED_PRO|not eligible/i);
     }
 
-    // 5. Business Pro grant recipient
+    // 5. Accepted Business Pro grant recipient (blocked), whereas a pending invite is allowed
     {
       const t = convexTest(schema, modules);
       await t.run(async (ctx) => {
+        await ctx.db.insert("users", {
+          userId: "user-biz-grant",
+          email: "teammate@example.org",
+          normalizedEmail: "teammate@example.org",
+          firstSeenAt: POST_LAUNCH_NOW,
+          lastSeenAt: POST_LAUNCH_NOW,
+        });
         await ctx.db.insert("businessProGrants", {
           businessSubscriptionId: "sub_biz_1",
           ownerUserId: "owner-1",
@@ -280,6 +314,7 @@ describe("7-day Pro digest trial (#11548)", () => {
           status: "expired",
           inviteeUserId: "user-biz-grant",
           createdAt: PRE_LAUNCH_TS,
+          acceptedAt: PRE_LAUNCH_TS + 1_000,
           expiresAt: PRE_LAUNCH_TS + 86_400_000,
         });
       });
@@ -291,6 +326,48 @@ describe("7-day Pro digest trial (#11548)", () => {
       await expect(
         authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" }),
       ).rejects.toThrow(/PRO_OR_LAPSED_PRO|not eligible/i);
+    }
+
+    // 6. Pending Business Pro invite does NOT block trial eligibility
+    {
+      const t = convexTest(schema, modules);
+      await t.run(async (ctx) => {
+        await ctx.db.insert("users", {
+          userId: "user-pending-invite",
+          email: "pending@example.org",
+          normalizedEmail: "pending@example.org",
+          firstSeenAt: POST_LAUNCH_NOW,
+          lastSeenAt: POST_LAUNCH_NOW,
+        });
+        await ctx.db.insert("businessProGrants", {
+          businessSubscriptionId: "sub_biz_2",
+          ownerUserId: "owner-1",
+          inviteeEmail: "pending@example.org",
+          domain: "example.org",
+          status: "pending",
+          createdAt: POST_LAUNCH_NOW,
+          expiresAt: POST_LAUNCH_NOW + 86_400_000,
+        });
+      });
+      const authed = t.withIdentity({
+        subject: "user-pending-invite",
+        email: "pending@example.org",
+        emailVerified: true,
+      });
+      const started = await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+      expect(started.endsAt).toBe(POST_LAUNCH_NOW + DIGEST_TRIAL_DURATION_MS);
+
+      // Saving alert rules on the unscoped daily trial rule without passing digestMode succeeds
+      await t.mutation(internal.alertRules.setAlertRulesForUser, {
+        userId: "user-pending-invite",
+        variant: "full",
+        enabled: true,
+        eventTypes: [],
+        sensitivity: "critical",
+        channels: ["email"],
+        aiDigestEnabled: true,
+        enforceEntitlement: true,
+      });
     }
   });
 });

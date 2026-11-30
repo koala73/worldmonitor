@@ -58,6 +58,12 @@ export const syncEntitlementCache = internalAction({
       ? await ctx.runQuery(internal.enterpriseAccounts.getLiveAccountBlockByUserId, { userId: args.userId })
       : null;
     await writeEntitlementCacheToRedis(args.userId, account ? { ...args, account } : args);
+    if (args.features.tier >= 1 && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+      const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId: args.userId });
+      if (trial) {
+        await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${args.userId}`]).catch(() => {});
+      }
+    }
   },
 });
 
@@ -78,6 +84,12 @@ export const resyncEntitlementCacheFromDb = internalAction({
       { userId: args.userId },
     );
     await writeEntitlementCacheToRedis(args.userId, current);
+    if (current.features.tier >= 1 && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+      const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId: args.userId });
+      if (trial) {
+        await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${args.userId}`]).catch(() => {});
+      }
+    }
   },
 });
 
@@ -126,14 +138,6 @@ async function writeEntitlementCacheToRedis(
           `[cacheActions] Redis SET failed: HTTP ${resp.status} for user ${userId}`,
         );
       }
-      // Best-effort drop of the Railway relay tier cache (`relay:entitlement:<userId>`)
-      // so a mid-trial Pro upgrade drops the trial label on the next digest tick
-      // instead of waiting out the 15-minute TTL.
-      await fetch(`${url}/del/${encodeURIComponent(`relay:entitlement:${userId}`)}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        signal: controller.signal,
-      }).catch(() => {});
     } catch (err) {
       console.warn(
         "[cacheActions] Redis cache sync failed:",

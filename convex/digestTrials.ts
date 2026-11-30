@@ -66,7 +66,7 @@ export async function isDigestTrialEligible(
     .query("users")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
-  if (userRow && userRow.firstSeenAt < getLifecycleLaunchCutoffMs()) {
+  if (!userRow || userRow.firstSeenAt < getLifecycleLaunchCutoffMs()) {
     return { eligible: false, reason: "ACCOUNT_PRE_LAUNCH" };
   }
 
@@ -107,8 +107,8 @@ export async function isDigestTrialEligible(
   const enterpriseByUser = await ctx.db
     .query("enterpriseMembers")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
-  if (enterpriseByUser) {
+    .collect();
+  if (enterpriseByUser.some((row) => row.status === "active" || row.joinedAt !== undefined)) {
     return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
   }
 
@@ -116,8 +116,8 @@ export async function isDigestTrialEligible(
     const enterpriseByEmail = await ctx.db
       .query("enterpriseMembers")
       .withIndex("by_email", (q) => q.eq("email", normalizedEmail))
-      .first();
-    if (enterpriseByEmail) {
+      .collect();
+    if (enterpriseByEmail.some((row) => row.status === "active" || row.joinedAt !== undefined)) {
       return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
     }
   }
@@ -129,8 +129,8 @@ export async function isDigestTrialEligible(
   const businessGrantByUser = await ctx.db
     .query("businessProGrants")
     .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
-    .first();
-  if (businessGrantByUser) {
+    .collect();
+  if (businessGrantByUser.some((row) => row.status === "accepted" || row.acceptedAt !== undefined)) {
     return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
   }
 
@@ -138,8 +138,8 @@ export async function isDigestTrialEligible(
     const businessGrantByEmail = await ctx.db
       .query("businessProGrants")
       .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", normalizedEmail))
-      .first();
-    if (businessGrantByEmail) {
+      .collect();
+    if (businessGrantByEmail.some((row) => row.status === "accepted" || row.acceptedAt !== undefined)) {
       return { eligible: false, reason: "PRO_OR_LAPSED_PRO" };
     }
   }
