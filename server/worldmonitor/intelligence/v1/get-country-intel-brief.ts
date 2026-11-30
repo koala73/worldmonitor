@@ -657,6 +657,9 @@ Rules:
         timeoutMs: UPSTREAM_TIMEOUT_MS,
         systemAppend: frameworkRaw || undefined,
         stage: 'country-intel-brief',
+        // A brief cut off at maxTokens is cached for six hours as complete,
+        // and the non-English path has no validate step to catch it.
+        retryOnLengthLimit: true,
         routingPolicy: toLlmRoutingPolicy(aiRouting),
         validate: english
           ? content => renderEvidenceGroundedCountryBrief(content, entrySources, evidence, countryName) !== null
