@@ -7,11 +7,9 @@ import {
   getEffectivePanelConfig,
 } from '@/config/panels';
 import { SITE_VARIANT } from '@/config/variant';
-import { CURATED_COUNTRIES } from '@/config/countries';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
 import { isStockResearchPath } from '@/features/stock-research/stock-research-route';
-import { ORBITAL_SHARE_KEY } from '@/utils/urlState';
 import {
   MISSION_PRESET_STORAGE_KEY,
   type MissionPresetId,
@@ -66,23 +64,6 @@ export interface ResetMissionPresetState {
   mapLayers: MapLayers;
 }
 
-export interface MissionPickerItem {
-  preset: MissionPreset;
-  displayLabel: string;
-  displayDescription: string;
-  primary: boolean;
-}
-
-export interface MissionPickerGroups {
-  primary: MissionPickerItem[];
-  secondary: MissionPickerItem[];
-}
-
-export interface MissionCountryJumpOption {
-  code: string;
-  name: string;
-}
-
 const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
   'ref',
   'wm_referral',
@@ -98,35 +79,6 @@ const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
   'mc_cid',
   'mc_eid',
 ]);
-
-const PRIMARY_INTENT_PRESENTATION: ReadonlyArray<{
-  id: MissionPresetId;
-  displayLabel: string;
-  displayDescription: string;
-}> = [
-  {
-    id: 'osint-newsroom',
-    displayLabel: 'Breaking World News',
-    displayDescription: 'Live headlines, regional feeds, webcams, and world events.',
-  },
-  {
-    id: 'macro-market-watch',
-    displayLabel: 'Markets & Macro',
-    displayDescription: 'Equities, commodities, macro signals, and market breadth.',
-  },
-  {
-    id: 'crisis-desk',
-    displayLabel: 'Crisis & Security',
-    displayDescription: 'Active conflicts, military posture, instability, and alerts.',
-  },
-  {
-    id: 'country-watcher',
-    displayLabel: 'Track a Country',
-    displayDescription: 'Instability, sanctions, advisories, and risk in one view.',
-  },
-];
-
-const FEATURED_COUNTRY_JUMP_CODES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 
 export const MISSION_PRESETS: readonly MissionPreset[] = [
   {
@@ -567,7 +519,7 @@ export function isMissionPromptUrlEligible(
   if (options?.pathname && isStockResearchPath(options.pathname)) {
     return false;
   }
-  if (options?.hash && options.hash.includes(`${ORBITAL_SHARE_KEY}=`)) {
+  if (options?.hash && /(?:^|[#&])orbital=/i.test(options.hash)) {
     return false;
   }
   const trimmed = search.trim();
@@ -582,58 +534,6 @@ export function isMissionPromptUrlEligible(
     return false;
   }
   return true;
-}
-
-export function getMissionPickerGroups(options: {
-  variant?: string;
-  includeFocusLocked?: boolean;
-} = {}): MissionPickerGroups {
-  const variant = options.variant ?? SITE_VARIANT;
-  const includeFocusLocked = options.includeFocusLocked ?? false;
-  const available = getMissionPresetsForVariant(variant).filter(
-    (preset) => includeFocusLocked || !preset.requiresFocus,
-  );
-  const byId = new Map(available.map((preset) => [preset.id, preset]));
-  const primary: MissionPickerItem[] = [];
-  const primaryIds = new Set<MissionPresetId>();
-
-  for (const spec of PRIMARY_INTENT_PRESENTATION) {
-    const preset = byId.get(spec.id);
-    if (!preset) continue;
-    primaryIds.add(preset.id);
-    primary.push({
-      preset,
-      displayLabel: spec.displayLabel,
-      displayDescription: spec.displayDescription,
-      primary: true,
-    });
-  }
-
-  const secondary: MissionPickerItem[] = available
-    .filter((preset) => !primaryIds.has(preset.id))
-    .map((preset) => ({
-      preset,
-      displayLabel: preset.label,
-      displayDescription: preset.description,
-      primary: false,
-    }));
-
-  return { primary, secondary };
-}
-
-export function getMissionCountryJumpOptions(): {
-  featured: MissionCountryJumpOption[];
-  all: MissionCountryJumpOption[];
-} {
-  const featured: MissionCountryJumpOption[] = [];
-  for (const code of FEATURED_COUNTRY_JUMP_CODES) {
-    const config = CURATED_COUNTRIES[code];
-    if (config) featured.push({ code, name: config.name });
-  }
-  const all: MissionCountryJumpOption[] = Object.entries(CURATED_COUNTRIES)
-    .map(([code, config]) => ({ code, name: config.name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { featured, all };
 }
 
 export function loadStoredMissionPreset(variant: string = SITE_VARIANT): MissionPreset | null {

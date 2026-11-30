@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createMissionPickerPopover,
-} from '@/components/mission-picker-popover';
-import {
   getMissionCountryJumpOptions,
   getMissionPickerGroups,
+} from '@/components/mission-picker-popover';
+import {
   getMissionPreset,
 } from '@/services/mission-presets';
 

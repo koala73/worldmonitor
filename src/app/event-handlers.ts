@@ -66,8 +66,6 @@ import { resolveNewsCategories, enabledNewsCategoryKeys } from '@/config/feed-re
 import { VARIANT_META } from '@/config/variant-meta';
 import { isDesktopRuntime } from '@/services/runtime';
 import {
-  getMissionCountryJumpOptions,
-  getMissionPickerGroups,
   getMissionPreset,
   applyMissionPresetToState,
   clearMissionPreset,
@@ -81,9 +79,6 @@ import {
   type MissionPreset,
   type MissionPresetId,
 } from '@/services/mission-presets';
-import {
-  createMissionPickerPopover,
-} from '@/components/mission-picker-popover';
 import {
   saveSnapshot,
   initAisStream,
@@ -402,6 +397,8 @@ export class EventHandlerManager implements AppModule {
   private boundEmbedModalKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private missionPresetPopover: HTMLElement | null = null;
   private destroyMissionPresetPopover: (() => void) | null = null;
+  private missionPopoverOpenToken = 0;
+  private missionPopoverOpening = false;
   private missionPresetReturnFocus: HTMLElement | null = null;
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
@@ -1168,11 +1165,11 @@ export class EventHandlerManager implements AppModule {
   }
 
   private toggleMissionPresetPopover(anchor: HTMLElement | null, mobile: boolean): void {
-    if (this.missionPresetPopover) {
+    if (this.missionPresetPopover || this.missionPopoverOpening) {
       this.closeMissionPresetPopover();
       return;
     }
-    this.openMissionPresetPopover(anchor, mobile);
+    void this.openMissionPresetPopover(anchor, mobile);
   }
 
   private positionDesktopMissionPopover(popover: HTMLElement, anchor: HTMLElement | null): void {
@@ -1193,86 +1190,101 @@ export class EventHandlerManager implements AppModule {
     anchor: HTMLElement | null,
     mobile: boolean,
     trigger: MissionPickerTrigger = 'manual',
-  ): void {
+  ): Promise<void> {
     this.closeMissionPresetPopover();
-    const surface: 'desktop' | 'mobile' = mobile ? 'mobile' : 'desktop';
-    // One emission site covers every path onto the picker: the desktop button,
-    // the mobile menu item, the deferred auto-open, and the WebMCP entry
-    // (tagged 'agent' so the human funnel reads clean).
-    trackMissionPickerShown(trigger, surface);
-    // The desktop trigger (#missionPresetBtn) is display:none on mobile, where the
-    // popover opens from the menu item or auto-sheet instead, so remember the real opener.
-    this.missionPresetReturnFocus = anchor ?? (mobile ? null : document.getElementById('missionPresetBtn'));
+    const openToken = ++this.missionPopoverOpenToken;
+    this.missionPopoverOpening = true;
+    return import('@/components/mission-picker-popover')
+      .then(({ createMissionPickerPopover, getMissionCountryJumpOptions, getMissionPickerGroups }) => {
+        if (this.ctx.isDestroyed || openToken !== this.missionPopoverOpenToken) return;
+        this.missionPopoverOpening = false;
+        const surface: 'desktop' | 'mobile' = mobile ? 'mobile' : 'desktop';
+        // One emission site covers every path onto the picker: the desktop button,
+        // the mobile menu item, the deferred auto-open, and the WebMCP entry
+        // (tagged 'agent' so the human funnel reads clean).
+        trackMissionPickerShown(trigger, surface);
+        // The desktop trigger (#missionPresetBtn) is display:none on mobile, where the
+        // popover opens from the menu item or auto-sheet instead, so remember the real opener.
+        this.missionPresetReturnFocus = anchor ?? (mobile ? null : document.getElementById('missionPresetBtn'));
 
-    const active = loadStoredMissionPreset();
-    const canFocus = this.callbacks.canUseFocus?.() === true;
-    const includeFocusLocked = canFocus || (hasPremiumAccess() && trigger !== 'auto');
-    const groups = getMissionPickerGroups({
-      variant: SITE_VARIANT,
-      includeFocusLocked,
-    });
-    const countryJump = getMissionCountryJumpOptions();
+        const active = loadStoredMissionPreset();
+        const canFocus = this.callbacks.canUseFocus?.() === true;
+        const includeFocusLocked = canFocus || (hasPremiumAccess() && trigger !== 'auto');
+        const groups = getMissionPickerGroups({
+          variant: SITE_VARIANT,
+          includeFocusLocked,
+        });
+        const countryJump = getMissionCountryJumpOptions();
 
-    const dismissPicker = (reason: MissionPickerDismissReason): void => {
-      trackMissionPickerDismissed(trigger, surface, reason);
-      // Accidental outside clicks to the map must not permanently suppress the
-      // first-visit prompt; only explicit closes persist the dismissal flag.
-      if (reason !== 'outside') {
-        dismissMissionPresetPrompt();
-      }
-      this.renderMissionPresetControl();
-      this.closeMissionPresetPopover();
-    };
+        const dismissPicker = (reason: MissionPickerDismissReason): void => {
+          trackMissionPickerDismissed(trigger, surface, reason);
+          // Accidental outside clicks to the map must not permanently suppress the
+          // first-visit prompt; only explicit closes persist the dismissal flag.
+          if (reason !== 'outside') {
+            dismissMissionPresetPrompt();
+          }
+          this.renderMissionPresetControl();
+          this.closeMissionPresetPopover();
+        };
 
-    const handle = createMissionPickerPopover({
-      activePreset: active,
-      groups,
-      countryJump,
-      mobile,
-      trigger,
-      onSelectPreset: (presetId) => {
-        this.applyMissionPreset(presetId);
-      },
-      onSelectCountry: (code, name) => {
-        this.closeMissionPresetPopover();
-        this.callbacks.openCountryBrief?.(code, name);
-      },
-      onReset: () => {
-        this.resetMissionPreset();
-      },
-      onDismiss: dismissPicker,
-      onLayoutChange: () => {
-        if (!mobile) this.positionDesktopMissionPopover(handle.element, anchor);
-      },
-    });
+        const handle = createMissionPickerPopover({
+          activePreset: active,
+          groups,
+          countryJump,
+          mobile,
+          trigger,
+          onSelectPreset: (presetId) => {
+            this.applyMissionPreset(presetId);
+          },
+          onSelectCountry: (code, name) => {
+            this.closeMissionPresetPopover();
+            this.callbacks.openCountryBrief?.(code, name);
+          },
+          onReset: () => {
+            this.resetMissionPreset();
+          },
+          onDismiss: dismissPicker,
+          onLayoutChange: () => {
+            if (!mobile) this.positionDesktopMissionPopover(handle.element, anchor);
+          },
+        });
 
-    const popover = handle.element;
-    document.body.appendChild(popover);
-    this.missionPresetPopover = popover;
-    this.destroyMissionPresetPopover = handle.destroy;
-    document.getElementById('missionPresetBtn')?.setAttribute('aria-expanded', 'true');
+        const popover = handle.element;
+        document.body.appendChild(popover);
+        this.missionPresetPopover = popover;
+        this.destroyMissionPresetPopover = handle.destroy;
+        document.getElementById('missionPresetBtn')?.setAttribute('aria-expanded', 'true');
 
-    if (!mobile && anchor) {
-      this.positionDesktopMissionPopover(popover, anchor);
-    }
+        if (!mobile && anchor) {
+          this.positionDesktopMissionPopover(popover, anchor);
+        }
 
-    const outsideHandler = (e: MouseEvent) => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (popover.contains(target) || anchor?.contains(target)) return;
-      dismissPicker('outside');
-    };
-    this.boundMissionOutsideHandler = outsideHandler;
-    window.setTimeout(() => {
-      if (this.ctx.isDestroyed || this.missionPresetPopover !== popover) return;
-      popover.focus({ preventScroll: true });
-      if (this.boundMissionOutsideHandler === outsideHandler) {
-        document.addEventListener('click', outsideHandler);
-      }
-    }, 0);
+        const outsideHandler = (e: MouseEvent) => {
+          const target = e.target as Node | null;
+          if (!target) return;
+          if (popover.contains(target) || anchor?.contains(target)) return;
+          dismissPicker('outside');
+        };
+        this.boundMissionOutsideHandler = outsideHandler;
+        window.setTimeout(() => {
+          if (this.ctx.isDestroyed || this.missionPresetPopover !== popover) return;
+          popover.focus({ preventScroll: true });
+          if (this.boundMissionOutsideHandler === outsideHandler) {
+            document.addEventListener('click', outsideHandler);
+          }
+        }, 0);
+      })
+      .catch((err) => {
+        if (openToken === this.missionPopoverOpenToken) {
+          this.missionPopoverOpening = false;
+        }
+        console.warn('[mission-picker] failed to load popover module', err);
+      });
   }
 
   private closeMissionPresetPopover(): void {
+    this.missionPopoverOpenToken += 1;
+    this.missionPopoverOpening = false;
     if (this.boundMissionOutsideHandler) {
       document.removeEventListener('click', this.boundMissionOutsideHandler);
       this.boundMissionOutsideHandler = null;
@@ -1494,8 +1506,8 @@ export class EventHandlerManager implements AppModule {
     if (this.ctx.isDestroyed) return false;
     const mobile = this.ctx.isMobile;
     const anchor = document.getElementById(mobile ? 'mobileMenuMission' : 'missionPresetBtn');
-    this.openMissionPresetPopover(anchor, mobile, 'agent');
-    return this.missionPresetPopover !== null;
+    void this.openMissionPresetPopover(anchor, mobile, 'agent');
+    return this.missionPresetPopover !== null || this.missionPopoverOpening;
   }
 
   /**

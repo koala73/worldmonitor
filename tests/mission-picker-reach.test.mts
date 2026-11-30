@@ -88,7 +88,7 @@ describe('manual reach', () => {
 
 describe('funnel emission sites', () => {
   it('openMissionPresetPopover is the single mission-picker-shown emitter', () => {
-    const open = section(eventHandlers, 'private openMissionPresetPopover(', 900);
+    const open = section(eventHandlers, 'private openMissionPresetPopover(', 1200);
     assert.ok(open.includes('trackMissionPickerShown(trigger'), 'picker-shown emission lost from the open path');
     assert.equal(
       eventHandlers.split('trackMissionPickerShown(').length - 1,

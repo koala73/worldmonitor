@@ -31,8 +31,6 @@ import {
   filterMissionLayersForRenderer,
   getMissionPreset,
   getMissionPresetsForVariant,
-  getMissionPickerGroups,
-  getMissionCountryJumpOptions,
   isMissionPresetAvailableForVariant,
   isMissionPresetPromptDismissed,
   isMissionPromptUrlEligible,
@@ -41,6 +39,10 @@ import {
   resetMissionPresetState,
   saveMissionPreset,
 } from '../src/services/mission-presets.ts';
+import {
+  getMissionCountryJumpOptions,
+  getMissionPickerGroups,
+} from '../src/components/mission-picker-popover.ts';
 import { MARKET_WATCHLIST_STORAGE_KEY } from '../src/services/market-watchlist.ts';
 
 class MemoryStorage {
@@ -368,7 +370,12 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
   );
   const stubs = new Map<string, string>([
     ['@/components/mission-picker-popover', `
-      import { createMissionPickerPopover as realCreateMissionPickerPopover } from ${missionPickerPopoverModule};
+      import {
+        createMissionPickerPopover as realCreateMissionPickerPopover,
+        getMissionCountryJumpOptions,
+        getMissionPickerGroups,
+      } from ${missionPickerPopoverModule};
+      export { getMissionCountryJumpOptions, getMissionPickerGroups };
       export function createMissionPickerPopover(options) {
         const handle = realCreateMissionPickerPopover(options);
         globalThis.__missionPopoverCalls = globalThis.__missionPopoverCalls || [];
@@ -1540,14 +1547,14 @@ describe('mission preset shell integration', () => {
     setMissionAccess({ premium: true, tierResolved: true });
     const proNoFocus = createMissionHarness({ focusAllowed: false });
     proNoFocus.manager.setupMissionPresets();
-    proNoFocus.manager.openMissionPresetPopover(null, false, 'auto');
+    await proNoFocus.manager.openMissionPresetPopover(null, false, 'auto');
     assert.equal(
       hasProtectiveTravel(readCalls().at(-1)!),
       false,
       'auto prompt must hide protective-travel for Pro users without Focus',
     );
 
-    proNoFocus.manager.openMissionPresetPopover(null, false, 'manual');
+    await proNoFocus.manager.openMissionPresetPopover(null, false, 'manual');
     assert.equal(
       hasProtectiveTravel(readCalls().at(-1)!),
       true,
@@ -1558,7 +1565,7 @@ describe('mission preset shell integration', () => {
     // 2. Entitled Focus user: included even on auto
     const proFocus = createMissionHarness({ focusAllowed: true });
     proFocus.manager.setupMissionPresets();
-    proFocus.manager.openMissionPresetPopover(null, false, 'auto');
+    await proFocus.manager.openMissionPresetPopover(null, false, 'auto');
     assert.equal(
       hasProtectiveTravel(readCalls().at(-1)!),
       true,
@@ -1571,7 +1578,7 @@ describe('mission preset shell integration', () => {
     setMissionAccess({ premium: false, tierResolved: true });
     const dismissHarness = createMissionHarness({ focusAllowed: false });
     dismissHarness.manager.setupMissionPresets();
-    dismissHarness.manager.openMissionPresetPopover(null, false, 'auto');
+    await dismissHarness.manager.openMissionPresetPopover(null, false, 'auto');
     await wait(10); // let the setTimeout(..., 0) outside-click listener register
     const outsideEl = document.createElement('div');
     document.body.appendChild(outsideEl);
@@ -1590,7 +1597,7 @@ describe('mission preset shell integration', () => {
       resetMissionGlobals();
       const harness = createMissionHarness({ focusAllowed: false });
       harness.manager.setupMissionPresets();
-      harness.manager.openMissionPresetPopover(null, true, 'auto');
+      await harness.manager.openMissionPresetPopover(null, true, 'auto');
       const latest = readCalls().at(-1)!;
       if (reason === 'escape') {
         const escapeEvent = new Event('keydown');
