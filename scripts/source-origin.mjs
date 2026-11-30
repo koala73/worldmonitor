@@ -360,6 +360,7 @@ const HOST_ORIGINS = Object.freeze({
   'simaniger.net': 'NE',
   'data.1212.mn': 'MN',
   'datos.odepa.gob.cl': 'CL',
+  'www.stats.gov.sa': 'SA',
   'theatlantic.com': 'US',
   'www.ocpv-ci.com': 'CI',
   'api.cammesa.com': 'AR',

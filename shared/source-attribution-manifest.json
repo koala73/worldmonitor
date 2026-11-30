@@ -21665,6 +21665,20 @@
       ]
     },
     {
+      "host": "www.stats.gov.sa",
+      "provider": "www.stats.gov.sa",
+      "kind": "structured",
+      "observed": true,
+      "license": "GASTAT Use Policy section 1.2.2: open data may be reused with attribution to GASTAT as the official source, and any modification marked (read 2026-11-30)",
+      "attribution": "Credit the General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, as the official source, link stats.gov.sa, and note that item labels and units were tidied.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/gastat.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.stimson.org",
       "provider": "www.stimson.org",
       "kind": "feed",
