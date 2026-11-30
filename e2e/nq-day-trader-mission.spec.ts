@@ -57,6 +57,16 @@ async function openMissionPopover(page: Page): Promise<void> {
   await expect(popover).toBeVisible();
 }
 
+async function ensureMissionCardVisible(page: Page, presetId: string): Promise<void> {
+  const card = page.locator(`[data-mission-id="${presetId}"]`);
+  if (await card.isVisible().catch(() => false)) return;
+  const moreToggle = page.locator('[data-mission-more-toggle]');
+  if (await moreToggle.isVisible().catch(() => false)) {
+    await moreToggle.click();
+  }
+  await expect(card).toBeVisible();
+}
+
 function nqQuotePayload(asOf: string, includeVxn = true) {
   const quotes = [
     { symbol: 'NQ=F', name: 'E-mini Nasdaq-100', display: 'NQ', price: 21012.5, change: -0.21, sparkline: [21000, 21012] },
@@ -149,7 +159,8 @@ test.describe('NQ Day Trader mission', () => {
     expect(nqNewsRequests).toEqual([]);
 
     await openMissionPopover(page);
-    await expect(page.locator('.mission-preset-card')).toHaveCount(8);
+    await ensureMissionCardVisible(page, 'nq-day-trader');
+    await expect(page.locator('.mission-preset-card')).toHaveCount(9);
     await expect(page.locator('[data-mission-id="nq-day-trader"]')).toContainText('NQ Day Trader');
     await page.locator('[data-mission-id="nq-day-trader"]').click();
     await expect.poll(() => readLocalStorage(page, PRESET_KEY)).toBe('nq-day-trader');
@@ -191,6 +202,7 @@ test.describe('NQ Day Trader mission', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await waitForEventHandlers(page);
     await openMissionPopover(page);
+    await ensureMissionCardVisible(page, 'nq-day-trader');
     await page.locator('[data-mission-id="nq-day-trader"]').click();
     const pulse = page.locator('.panel[data-panel="nq-pulse"]:not(.hidden)');
     await expect(pulse).toBeVisible({ timeout: 30_000 });
@@ -225,6 +237,7 @@ test.describe('NQ Day Trader mission', () => {
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+    await ensureMissionCardVisible(page, 'nq-day-trader');
     await page.locator('[data-mission-id="nq-day-trader"]').click();
     await expect.poll(() => readLocalStorage(page, PRESET_KEY)).toBe('nq-day-trader');
     await expect(page.locator('.panel[data-panel="nq-pulse"]:not(.hidden)')).toBeVisible({ timeout: 30_000 });

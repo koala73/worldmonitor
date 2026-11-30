@@ -849,7 +849,7 @@ describe('llms.txt current figures (#11509)', () => {
     assert.match(block, new RegExp(`\\nAs of ${capturedAt} \\(weekly snapshot\\)\\.\\n`));
     assert.match(block, /\nCite as World Monitor \(https:\/\/www\.worldmonitor\.app\) with the page and its date\. The \[chokepoint dataset\]\([^)]+\) is CC BY 4\.0; other pages fall under the \[Terms\]\([^)]+\)\. UCDP and IMF PortWatch figures remain their owners'\.\n/);
     for (const fact of statableFacts(readAnswerFacts(loadAnswerInputs(repoRoot)))) {
-      assert.ok(block.includes(`- [${fact.label}](https://www.worldmonitor.app${fact.path}): ${fact.value} (${fact.source}; ${fact.asOf})\n`), `${fact.id} line`);
+      assert.ok(block.includes(`${currentFigureLine(fact)}\n`), `${fact.id} line`);
     }
     assert.match(body, /^- \[How many wars are there right now\?\]\(https:\/\/www\.worldmonitor\.app\/crises\/how-many-wars\/\)/m);
     assert.match(body, /^- \[Where can I see live military flights\?\]\(https:\/\/www\.worldmonitor\.app\/tools\/live-military-flights\/\): /m);
@@ -861,7 +861,7 @@ describe('llms.txt current figures (#11509)', () => {
       militaryAir: { coverage: 'global', total: 52, capturedAt: '2026-12-07T04:43:00.000Z', byType: {}, theaters: [] },
     } });
     const text = withCurrentFigures(llmsTxt(), { facts: [fact], capturedAt: '2026-12-07' });
-    assert.ok(text.includes('\n- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 52 worldwide at 04:43 UTC (adsb.lol (ODbL, https://adsb.lol/) and Wingbits; 2026-12-07)\n'));
+    assert.ok(text.includes('\n- [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 52 worldwide at 04:43 UTC (adsb.lol (ODbL, [adsb.lol](https://adsb.lol/)) and Wingbits; 2026-12-07)\n'), 'the ODbL credit keeps its link, as a Markdown link');
     assert.match(text, /^- \[Where can I see live military flights\?\]\([^)]+\): [^\n]* Now: 52 worldwide at 04:43 UTC \(2026-12-07\)\.$/m);
   });
 

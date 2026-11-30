@@ -65,6 +65,7 @@ function cleanupWindow(): void {
 
 const FUNNEL_EVENTS = [
   'mission-picker-shown',
+  'mission-picker-dismissed',
   'mission-selected',
   'panel-viewed',
   'pro-preview-viewed',
@@ -158,12 +159,35 @@ describe('funnel context fields', () => {
 
     analytics.trackPanelView('cii');
     analytics.trackMissionPickerShown('manual', 'mobile');
+    analytics.trackMissionPickerDismissed('auto', 'mobile', 'outside');
     analytics.trackMissionSelected('crisis-desk');
 
     for (const call of calls) {
       assert.equal(typeof call.data!.variant, 'string', `${call.name} missing variant`);
       assert.equal(call.data!.deviceClass, 'mobile', `${call.name} wrong deviceClass`);
     }
+  });
+
+  it('mission-picker-dismissed records trigger, surface, reason, and funnel context', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const { calls } = installWindow({ innerWidth: 390 });
+    analytics.resetMissionFunnelAnalyticsForTesting();
+
+    for (const reason of ['close', 'escape', 'outside', 'keep-default'] as const) {
+      analytics.trackMissionPickerDismissed('auto', 'mobile', reason);
+    }
+
+    const dismissed = calls.filter((c) => c.name === 'mission-picker-dismissed');
+    assert.equal(dismissed.length, 4);
+    assert.deepEqual(
+      dismissed.map((c) => c.data!.reason),
+      ['close', 'escape', 'outside', 'keep-default'],
+    );
+    assert.equal(dismissed[0]!.data!.trigger, 'auto');
+    assert.equal(dismissed[0]!.data!.surface, 'mobile');
+    assert.equal(dismissed[0]!.data!.deviceClass, 'mobile');
+    assert.equal(typeof dismissed[0]!.data!.variant, 'string');
   });
 
   it('classifies device by the shared mobile breakpoint', async () => {

@@ -5,6 +5,7 @@ import {
   agentFeedbackKindValidator,
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
+import { signupAlertEpisodeFields, signupPendingNoticeValidator } from "./lib/signupAlertValidators";
 import {
   channelTypeValidator,
   digestModeValidator,
@@ -1291,7 +1292,22 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_normalizedEmail", ["normalizedEmail"])
-    .index("by_localePrimary", ["localePrimary"]),
+    .index("by_localePrimary", ["localePrimary"])
+    // New accounts per window, for the sign-up collapse alarm (#11546).
+    .index("by_firstSeenAt", ["firstSeenAt"]),
+
+  // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
+  // Written only after the alert email is sent, so a failed send retries.
+  signupAlertState: defineTable({
+    key: v.literal("global"),
+    ...signupAlertEpisodeFields,
+    lastCheckedAt: v.number(),
+    lastCurrent: v.number(),
+    lastBaseline: v.number(),
+    // The email decided but not yet confirmed sent, with its Idempotency-Key
+    // and the episode state it applies once confirmed.
+    pendingNotice: v.optional(signupPendingNoticeValidator),
+  }).index("by_key", ["key"]),
 
   // Durable DSAR tombstone for a Clerk subject. Personal Convex rows are
   // deleted or anonymized by `convex/accountDeletion`; Company Monitoring

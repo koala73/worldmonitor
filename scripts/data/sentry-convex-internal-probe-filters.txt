@@ -350,6 +350,9 @@
 *Could not find public function for 'payments/webhookMutations:resolveWebhookFailure'*
 *Could not find public function for 'registerInterest:register'*
 *Could not find public function for 'registerInterest:registerUserReferralCode'*
+*Could not find public function for 'signupHealth:checkSignupCollapse'*
+*Could not find public function for 'signupHealth:claimSignupCheck'*
+*Could not find public function for 'signupHealth:confirmSignupNotice'*
 *Could not find public function for 'telegramPairingTokens:cleanupExpired'*
 *Could not find public function for 'userPreferences:getPreferencesByUserId'*
 *Could not find public function for 'userPreferences:pruneStaleWriteRateLimits'*

@@ -88,3 +88,44 @@ test('mobile SVG disclosure buttons remain available except during fullscreen vi
   await expect(page.locator('.layer-toggles')).toBeVisible();
   await expect(page.locator('.map-legend')).toBeVisible();
 });
+
+test('open desktop layer lists sit clear of the legend', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/tests/runtime-harness.html');
+  for (const [renderer, height] of [['svg', 698], ['deckgl', 698], ['svg', 420], ['deckgl', 420]] as const) {
+    await page.evaluate(async ([renderer, height]) => {
+      await import('/src/styles/main.css');
+      const { bindMapControlDisclosure } = await import('/src/components/map-control-disclosure.ts');
+      document.body.replaceChildren();
+      localStorage.removeItem('worldmonitor-map-layers-expanded');
+      localStorage.removeItem('worldmonitor-map-legend-expanded');
+      const container = document.createElement('div');
+      container.style.cssText = `position:relative;width:862px;height:${height}px`;
+      document.body.append(container);
+      const layers = document.createElement('div');
+      const labels = Array.from({ length: 24 }, (_, i) => `Layer name ${i}`);
+      if (renderer === 'deckgl') {
+        layers.className = 'layer-toggles deckgl-layer-toggles';
+        layers.innerHTML = `<div class="toggle-header"><span>Layers</span><button class="toggle-collapse"></button></div>
+          <div class="toggle-list">${labels.map(l => `<div class="layer-toggle-row"><label class="layer-toggle">${l}</label></div>`).join('')}</div>`;
+      } else {
+        layers.className = 'layer-toggles';
+        layers.innerHTML = labels.map(l => `<div class="layer-toggle-row"><button class="layer-toggle">${l}</button><button class="layer-explain-btn">i</button></div>`).join('');
+      }
+      const legend = document.createElement('div');
+      legend.className = renderer === 'deckgl' ? 'map-legend deckgl-legend' : 'map-legend';
+      legend.innerHTML = ['HIGH', 'ELEVATED', 'MONITORING', 'CONFLICT', 'EARTHQUAKE', 'APT']
+        .map(l => `<div class="map-legend-item">${l}</div>`).join('');
+      container.append(layers, legend);
+      bindMapControlDisclosure(container, layers, 'layers', 'Layers');
+      bindMapControlDisclosure(container, legend, 'legend', 'Legend');
+    }, [renderer, height] as const);
+    const layers = await page.locator('.layer-toggles').boundingBox();
+    const legend = await page.locator('.map-legend').boundingBox();
+    const label = `${renderer} ${height}px`;
+    expect(layers!.y, label).toBeGreaterThanOrEqual(0);
+    expect(layers!.y + layers!.height, label).toBeLessThanOrEqual(legend!.y);
+    const background = await page.locator('.layer-toggles').evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(background, label).not.toBe('rgba(0, 0, 0, 0)');
+  }
+});
