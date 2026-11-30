@@ -1855,6 +1855,12 @@ export class App {
       canUseFocus: () => this.panelLayout.canFocus(),
       promptForFocus: () => this.panelLayout.promptForFocus(),
       showFocusGate: () => this.panelLayout.showFocusGateNotice(),
+      openCountryBrief: (code, name) => {
+        const resolvedName = name || getCountryNameByCode(code) || code;
+        void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
+          console.error('[CountryBrief] Failed to open country brief:', err);
+        });
+      },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });

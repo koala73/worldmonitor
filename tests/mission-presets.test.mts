@@ -31,8 +31,11 @@ import {
   filterMissionLayersForRenderer,
   getMissionPreset,
   getMissionPresetsForVariant,
+  getMissionPickerGroups,
+  getMissionCountryJumpOptions,
   isMissionPresetAvailableForVariant,
   isMissionPresetPromptDismissed,
+  isMissionPromptUrlEligible,
   loadStoredMissionPreset,
   onMissionPresetChange,
   resetMissionPresetState,
@@ -246,6 +249,15 @@ class MiniDocument extends EventTarget {
     return this.body.querySelector(selector);
   }
 
+  querySelectorAll(selector: string): MiniElement[] {
+    const matches: MiniElement[] = [];
+    for (const part of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (matchesSelector(this.body, part)) matches.push(this.body);
+      matches.push(...this.body.querySelectorAll(part));
+    }
+    return matches;
+  }
+
   register(el: MiniElement): void {
     if (el.id) this.byId.set(el.id, el);
     el.children.forEach((child) => this.register(child));
@@ -448,6 +460,7 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
       export function track(...args) { push('track', args); }
       export function trackPanelView(...args) { push('trackPanelView', args); }
       export function trackMissionPickerShown(...args) { push('trackMissionPickerShown', args); }
+      export function trackMissionPickerDismissed(...args) { push('trackMissionPickerDismissed', args); }
       export function trackMissionSelected(...args) { push('trackMissionSelected', args); }
       export function trackVariantSwitch(...args) { push('trackVariantSwitch', args); }
       export function trackDashboardFirstInteraction(...args) { push('trackDashboardFirstInteraction', args); }
@@ -700,6 +713,80 @@ describe('mission preset definitions', () => {
   it('returns null for unknown preset ids', () => {
     assert.equal(getMissionPreset('missing'), null);
     assert.equal(getMissionPreset(null), null);
+  });
+});
+
+describe('first-visit mission prompt eligibility and intent grouping (#11542)', () => {
+  it('allows clean URLs and non-deep-link tracking/locale query params', () => {
+    for (const search of [
+      '',
+      '?',
+      '?utm_source=email&utm_medium=broadcast&utm_campaign=launch',
+      '?UTM_SOURCE=chatgpt.com&ref=home',
+      '?lang=es',
+      '?fbclid=IwAR0abc&gclid=Cj0KCQ',
+      '?utm_source=twitter&lang=fr&ref=bio&msclkid=123',
+    ]) {
+      assert.equal(isMissionPromptUrlEligible(search), true, `expected eligible: ${search}`);
+    }
+  });
+
+  it('skips auto-prompt when any explicit deep-link query param is present', () => {
+    for (const search of [
+      '?c=UA',
+      '?country=UA',
+      '?chokepoint=hormuz',
+      '?settings=notifications',
+      '?q=taiwan',
+      '?lat=35.6&lon=51.3',
+      '?embed=1',
+      '?wm_checkout=success',
+      '?view=mena&zoom=4',
+      '?layers=conflicts',
+      '?utm_source=newsletter&c=US',
+      '?lang=en&q=iran',
+    ]) {
+      assert.equal(isMissionPromptUrlEligible(search), false, `expected ineligible: ${search}`);
+    }
+  });
+
+  it('leads with plain-language first-visit intents and hides focus-locked presets when unentitled', () => {
+    const freeGroups = getMissionPickerGroups({ variant: 'full', includeFocusLocked: false });
+    assert.deepEqual(
+      freeGroups.primary.map((item) => [item.preset.id, item.displayLabel]),
+      [
+        ['osint-newsroom', 'Breaking World News'],
+        ['macro-market-watch', 'Markets & Macro'],
+        ['crisis-desk', 'Crisis & Security'],
+        ['country-watcher', 'Track a Country'],
+      ],
+    );
+    assert.equal(
+      [...freeGroups.primary, ...freeGroups.secondary].some((item) => item.preset.id === 'protective-travel'),
+      false,
+      'free/signed-out first-timers must not see Pro-locked protective-travel',
+    );
+    assert.deepEqual(
+      freeGroups.secondary.map((item) => item.preset.id),
+      ['supply-chain-risk', 'energy-security', 'tech-ai-watch', 'good-news-explorer'],
+    );
+
+    const focusGroups = getMissionPickerGroups({ variant: 'full', includeFocusLocked: true });
+    assert.equal(
+      focusGroups.secondary.some((item) => item.preset.id === 'protective-travel'),
+      true,
+      'focus-entitled users keep protective-travel in More views',
+    );
+  });
+
+  it('provides curated quick-jump countries and sorted full country options', () => {
+    const { featured, all } = getMissionCountryJumpOptions();
+    assert.ok(featured.length >= 5 && featured.length <= 8, 'featured quick-jump countries should stay compact');
+    assert.ok(featured.some((c) => c.code === 'US'));
+    assert.ok(featured.some((c) => c.code === 'UA'));
+    assert.ok(all.length >= 25, 'all jump options should include the curated country catalog');
+    const names = all.map((c) => c.name);
+    assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)));
   });
 });
 
@@ -1309,6 +1396,44 @@ describe('mission preset shell integration', () => {
     tasks[0]!();
 
     assert.deepEqual(opened, [], 'stored mission state should cancel the delayed auto-open');
+  });
+
+  it('auto-opens on mobile and UTM/lang arrivals while skipping deep links and customized layouts (#11542)', () => {
+    // 1. Mobile + UTM arrival schedules auto-open with mobile=true, trigger='auto'
+    const mobileHarness = createMissionHarness({ mobile: true });
+    (window.location as { search: string }).search = '?utm_source=email&lang=es&ref=newsletter';
+    const mobileOpened: Array<{ anchor: unknown; mobile: unknown; trigger: unknown }> = [];
+    mobileHarness.manager.openMissionPresetPopover = (anchor: unknown, mobile: unknown, trigger: unknown) => {
+      mobileOpened.push({ anchor, mobile, trigger });
+    };
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    mobileHarness.manager.setupMissionPresets();
+    const mobileTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    assert.equal(mobileTasks.length, 1, 'mobile UTM first visit should schedule the mission prompt');
+    mobileTasks[0]!();
+    assert.deepEqual(mobileOpened, [{ anchor: null, mobile: true, trigger: 'auto' }]);
+
+    // 2. Deep-link arrival skips the mission prompt even when combined with UTM params
+    const deepLinkHarness = createMissionHarness();
+    (window.location as { search: string }).search = '?utm_source=email&c=UA';
+    const deepLinkOpened: unknown[] = [];
+    deepLinkHarness.manager.openMissionPresetPopover = (...args: unknown[]) => deepLinkOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    deepLinkHarness.manager.setupMissionPresets();
+    const deepLinkTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    for (const run of deepLinkTasks) run();
+    assert.deepEqual(deepLinkOpened, [], 'deep-link query param must suppress auto-open');
+
+    // 3. Existing customized layout (panel-spans) skips auto-open
+    const customHarness = createMissionHarness();
+    localStorage.setItem('worldmonitor-panel-spans', JSON.stringify({ 'live-news': 2 }));
+    const customOpened: unknown[] = [];
+    customHarness.manager.openMissionPresetPopover = (...args: unknown[]) => customOpened.push(args);
+    (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks = [];
+    customHarness.manager.setupMissionPresets();
+    const customTasks = (globalThis as { __missionAfterPaintTasks?: Array<() => void> }).__missionAfterPaintTasks ?? [];
+    for (const run of customTasks) run();
+    assert.deepEqual(customOpened, [], 'existing custom layout must suppress auto-open');
   });
 
   it('opens the WebMCP mission picker from the visible trigger', () => {
