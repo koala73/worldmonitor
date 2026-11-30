@@ -55,10 +55,18 @@ describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
     expect(suggestions.length).toBeGreaterThan(0);
     expect(suggestions.some((btn) => /ukraine/i.test(btn.textContent ?? ''))).toBe(true);
 
-    // ArrowDown highlights the first suggestion and Enter activates it
+    // ArrowDown highlights the first suggestion, updates ARIA active-descendant,
+    // ignores IME composing Enter, and activates on non-composing Enter.
     const input = container.querySelector<HTMLInputElement>('.search-input')!;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }));
     expect(suggestions[0]?.classList.contains('selected')).toBe(true);
+    expect(suggestions[0]?.getAttribute('role')).toBe('option');
+    expect(suggestions[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(suggestions[0]?.id);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, cancelable: true }));
+    expect(onCommand).not.toHaveBeenCalled();
+
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
     expect(onCommand).toHaveBeenCalledTimes(1);
   });

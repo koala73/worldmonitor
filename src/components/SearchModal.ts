@@ -1364,6 +1364,9 @@ export class SearchModal {
 
   private handleKeydown(e: KeyboardEvent): void {
     this.onHumanInteraction?.();
+    if (e.isComposing && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
+      return;
+    }
     // The keystroke search is debounced (180ms). Flush it before Arrow/Enter so
     // selection runs against results for the CURRENT query, not stale ones from
     // before the debounce fired (#4537 follow-up — review #4556).
@@ -1409,9 +1412,16 @@ export class SearchModal {
         ? (delta > 0 ? 0 : count - 1)
         : (this.emptySuggestionIndex + delta + count) % count;
       suggestions.forEach((btn, i) => {
+        btn.setAttribute('role', 'option');
         btn.classList.toggle('selected', i === this.emptySuggestionIndex);
+        btn.setAttribute('aria-selected', String(i === this.emptySuggestionIndex));
       });
-      suggestions[this.emptySuggestionIndex]?.scrollIntoView({ block: 'nearest' });
+      const active = suggestions[this.emptySuggestionIndex];
+      if (active) {
+        if (!active.id) active.id = `search-empty-suggestion-${this.emptySuggestionIndex}`;
+        this.input?.setAttribute('aria-activedescendant', active.id);
+      }
+      active?.scrollIntoView({ block: 'nearest' });
       return;
     }
 
