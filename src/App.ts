@@ -297,7 +297,11 @@ import {
   isCheckoutOrProFlow,
   startDigestTrialForUser,
 } from '@/services/signup-lifecycle';
-import { bindPromptToAccount, reportD0PromptDecision } from '@/services/onboarding-prompt';
+import {
+  bindPromptToAccount,
+  reserveD0Prompt,
+  type D0PromptReservation,
+} from '@/services/onboarding-prompt';
 import { isClerkAuthEnabled } from '@/services/clerk';
 import {
   FREE_TIER_FOLLOW_LIMIT,
@@ -383,11 +387,29 @@ export class App {
   });
   private unsubDigestTrialIntent: (() => void) | null = null;
   private disposeDigestTrialOverlay: (() => void) | null = null;
+  private digestTrialD0Reservation: D0PromptReservation | null = null;
 
   private async openDigestTrialConfirm(userId: string): Promise<void> {
-    if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
-    const { mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay');
-    if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+    try {
+      ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
+    } catch (err) {
+      console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
+      this.digestTrialIntent.restore();
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
     const emailVerified = Boolean(getAuthState().user?.email);
     const overlay = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
@@ -397,6 +419,7 @@ export class App {
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });
+    this.digestTrialD0Reservation = null;
     this.disposeDigestTrialOverlay?.();
     this.disposeDigestTrialOverlay = bindPromptToAccount(overlay, userId, subscribeAuthState);
   }
@@ -3364,7 +3387,7 @@ export class App {
     }
     this.digestTrialIntent.capture();
     if (this.digestTrialIntent.isPending()) {
-      reportD0PromptDecision('will-open');
+      this.digestTrialD0Reservation = reserveD0Prompt();
       this.unsubDigestTrialIntent = subscribeAuthState(() => {
         if (this.digestTrialIntent.resume() !== 'opened') return;
         queueMicrotask(() => {
@@ -4031,6 +4054,8 @@ export class App {
       this.unsubAccountSettingsIntent?.();
       this.unsubDigestTrialIntent?.();
       this.unsubDigestTrialIntent = null;
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
       this.disposeDigestTrialOverlay?.();
       this.disposeDigestTrialOverlay = null;
       this.unsubEntitlementPremiumLoaders?.();

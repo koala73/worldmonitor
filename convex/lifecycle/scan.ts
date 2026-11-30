@@ -28,8 +28,9 @@ import {
   type LifecycleSkipReason,
 } from "./send";
 
-const SCAN_BATCH = 200;
-const S4_SCAN_BATCH = 50;
+const SCAN_BATCH = 40;
+const S4_SCAN_BATCH = 25;
+const TIE_DRAIN_BATCH = 120;
 
 const STAGE_CURSORS: Record<LifecycleStage, string> = {
   s0: "lifecycle_scan_s0_cursor",
@@ -55,6 +56,22 @@ type ClaimAttemptResult =
   | { outcome: "claimed" }
   | { outcome: "skipped"; reason: LifecycleSkipReason }
   | { outcome: "deferred"; reason: LifecycleSkipReason };
+
+async function drainSameTimestampTail<T extends { _id: string }>(
+  rows: T[],
+  batchSize: number,
+  getTs: (row: T) => number,
+  fetchTiedAt: (ts: number) => Promise<T[]>,
+): Promise<{ rows: T[]; nextCursorOverride: number | null }> {
+  if (rows.length < batchSize) return { rows, nextCursorOverride: null };
+  const firstTs = getTs(rows[0]!);
+  const lastTs = getTs(rows[rows.length - 1]!);
+  if (firstTs !== lastTs) return { rows, nextCursorOverride: null };
+  const tied = await fetchTiedAt(lastTs);
+  const seen = new Set(rows.map((r) => r._id));
+  const extra = tied.filter((r) => !seen.has(r._id));
+  return { rows: [...rows, ...extra], nextCursorOverride: lastTs + 1 };
+}
 
 async function readCursor(ctx: MutationCtx, name: string): Promise<number> {
   const row = await ctx.db
@@ -82,6 +99,7 @@ async function attemptStageClaim(
     delayMs: number;
     holdExpiresAt?: number;
     existingHeldId?: Id<"lifecycleEmails">;
+    respectHoldBackoff?: boolean;
     preloaded?: LifecyclePreloadedDocs;
     s4CountryActivityCache?: Map<string, boolean>;
   },
@@ -94,6 +112,16 @@ async function attemptStageClaim(
           q.eq("userId", args.userId).eq("stage", args.stage),
         )
         .first();
+  if (
+    args.respectHoldBackoff &&
+    existingRow?.status === "held" &&
+    (existingRow.nextAttemptAt ?? 0) > args.now
+  ) {
+    return {
+      outcome: "deferred",
+      reason: (existingRow.skippedReason as LifecycleSkipReason | undefined) ?? "daily_cap",
+    };
+  }
   const heldId = existingRow?.status === "held" ? existingRow._id : undefined;
 
   const verdict = await evaluateLifecycleEligibility(ctx, {
@@ -246,6 +274,8 @@ export const scanLifecycleEmails = internalMutation({
       )
       .take(SCAN_BATCH);
     for (const claim of expiredClaims) {
+      const lastAttempt = claim.attemptAt ?? claim.claimedAt;
+      if (now - lastAttempt < LIFECYCLE_CLAIM_LEASE_MS) continue;
       await ctx.db.patch(claim._id, {
         status: "abandoned",
         skippedReason: "retry_window_expired",
@@ -262,6 +292,7 @@ export const scanLifecycleEmails = internalMutation({
       return result;
     }
 
+    const claimedUsersThisTick = new Set<string>();
     const dueClaims = await ctx.db
       .query("lifecycleEmails")
       .withIndex("by_status_nextAttemptAt", (q) =>
@@ -269,6 +300,13 @@ export const scanLifecycleEmails = internalMutation({
       )
       .take(SCAN_BATCH);
     for (const claim of dueClaims) {
+      const lastAttempt = claim.attemptAt ?? claim.claimedAt;
+      if (now - lastAttempt < LIFECYCLE_CLAIM_LEASE_MS) {
+        await ctx.db.patch(claim._id, {
+          nextAttemptAt: lastAttempt + LIFECYCLE_CLAIM_LEASE_MS,
+        });
+        continue;
+      }
       if (now - claim.claimedAt > LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS) {
         await ctx.db.patch(claim._id, {
           status: "abandoned",
@@ -280,13 +318,6 @@ export const scanLifecycleEmails = internalMutation({
         abandoned += 1;
         continue;
       }
-      const lastAttempt = claim.attemptAt ?? claim.claimedAt;
-      if (now - lastAttempt < LIFECYCLE_CLAIM_LEASE_MS) {
-        await ctx.db.patch(claim._id, {
-          nextAttemptAt: lastAttempt + LIFECYCLE_CLAIM_LEASE_MS,
-        });
-        continue;
-      }
       await ctx.db.patch(claim._id, {
         attemptAt: now,
         nextAttemptAt: now + LIFECYCLE_CLAIM_LEASE_MS,
@@ -296,12 +327,12 @@ export const scanLifecycleEmails = internalMutation({
         internal.lifecycle.send.sendLifecycleEmail,
         { userId: claim.userId, stage: claim.stage },
       );
+      claimedUsersThisTick.add(claim.userId);
       queued += 1;
       retried += 1;
     }
 
     const cutoff = getEffectiveLifecycleCutoffMs();
-    const claimedUsersThisTick = new Set<string>();
     const s4CountryActivityCache = new Map<string, boolean>();
 
     const runCandidate = async (
@@ -310,6 +341,7 @@ export const scanLifecycleEmails = internalMutation({
       opts: {
         holdExpiresAt?: number;
         existingHeldId?: Id<"lifecycleEmails">;
+        respectHoldBackoff?: boolean;
         preloaded?: LifecyclePreloadedDocs;
       } = {},
     ) => {
@@ -356,6 +388,7 @@ export const scanLifecycleEmails = internalMutation({
         delayMs: queued * SEND_SPACING_MS,
         holdExpiresAt: opts.holdExpiresAt,
         existingHeldId: opts.existingHeldId,
+        respectHoldBackoff: opts.respectHoldBackoff,
         preloaded: opts.preloaded,
         s4CountryActivityCache,
       });
@@ -401,7 +434,7 @@ export const scanLifecycleEmails = internalMutation({
     const s4Since = Math.max(cutoff, now - LIFECYCLE_S4_END_OFFSET_MS, s4Cur);
     const s4Until = now - LIFECYCLE_S4_START_OFFSET_MS;
 
-    const [recentUsers, s1Users, s2Trials, s3Trials, s4Users] = await Promise.all([
+    const [rawRecentUsers, rawS1Users, rawS2Trials, rawS3Trials, rawS4Users] = await Promise.all([
       s0Until >= s0Since
         ? ctx.db
             .query("users")
@@ -444,7 +477,40 @@ export const scanLifecycleEmails = internalMutation({
         : Promise.resolve([]),
     ]);
 
-    for (const user of recentUsers) {
+    const [s0Batch, s1Batch, s2Batch, s3Batch, s4Batch] = await Promise.all([
+      drainSameTimestampTail(rawRecentUsers, SCAN_BATCH, (u) => u.firstSeenAt, (ts) =>
+        ctx.db
+          .query("users")
+          .withIndex("by_firstSeenAt", (q) => q.eq("firstSeenAt", ts))
+          .take(TIE_DRAIN_BATCH),
+      ),
+      drainSameTimestampTail(rawS1Users, SCAN_BATCH, (u) => u.firstSeenAt, (ts) =>
+        ctx.db
+          .query("users")
+          .withIndex("by_firstSeenAt", (q) => q.eq("firstSeenAt", ts))
+          .take(TIE_DRAIN_BATCH),
+      ),
+      drainSameTimestampTail(rawS2Trials, SCAN_BATCH, (t) => t.startedAt, (ts) =>
+        ctx.db
+          .query("digestTrials")
+          .withIndex("by_startedAt", (q) => q.eq("startedAt", ts))
+          .take(TIE_DRAIN_BATCH),
+      ),
+      drainSameTimestampTail(rawS3Trials, SCAN_BATCH, (t) => t.endsAt, (ts) =>
+        ctx.db
+          .query("digestTrials")
+          .withIndex("by_endsAt", (q) => q.eq("endsAt", ts))
+          .take(TIE_DRAIN_BATCH),
+      ),
+      drainSameTimestampTail(rawS4Users, S4_SCAN_BATCH, (u) => u.firstSeenAt, (ts) =>
+        ctx.db
+          .query("users")
+          .withIndex("by_firstSeenAt", (q) => q.eq("firstSeenAt", ts))
+          .take(TIE_DRAIN_BATCH),
+      ),
+    ]);
+
+    for (const user of s0Batch.rows) {
       const enrolled = await enrollNewAccountIfEligible(ctx, {
         userId: user.userId,
         emailVerified: false,
@@ -454,34 +520,39 @@ export const scanLifecycleEmails = internalMutation({
       if (!enrolled || enrolled.cohort !== "treatment") continue;
       await runCandidate(user.userId, "s0", {
         holdExpiresAt: user.firstSeenAt + LIFECYCLE_S0_MAX_AGE_MS,
+        respectHoldBackoff: true,
         preloaded: { user },
       });
     }
 
-    for (const user of s1Users) {
+    for (const user of s1Batch.rows) {
       await runCandidate(user.userId, "s1", {
         holdExpiresAt: user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS,
+        respectHoldBackoff: true,
         preloaded: { user },
       });
     }
 
-    for (const trial of s2Trials) {
+    for (const trial of s2Batch.rows) {
       await runCandidate(trial.userId, "s2", {
         holdExpiresAt: trial.startedAt + LIFECYCLE_S2_END_OFFSET_MS,
+        respectHoldBackoff: true,
         preloaded: { trial },
       });
     }
 
-    for (const trial of s3Trials) {
+    for (const trial of s3Batch.rows) {
       await runCandidate(trial.userId, "s3", {
         holdExpiresAt: trial.endsAt + LIFECYCLE_S3_WINDOW_MS,
+        respectHoldBackoff: true,
         preloaded: { trial },
       });
     }
 
-    for (const user of s4Users) {
+    for (const user of s4Batch.rows) {
       await runCandidate(user.userId, "s4", {
         holdExpiresAt: user.firstSeenAt + LIFECYCLE_S4_END_OFFSET_MS,
+        respectHoldBackoff: true,
         preloaded: { user },
       });
     }
@@ -490,20 +561,60 @@ export const scanLifecycleEmails = internalMutation({
       rows: ReadonlyArray<{ ts: number }>,
       until: number,
       since: number,
+      nextCursorOverride: number | null,
       batchSize = SCAN_BATCH,
     ): number | null => {
       if (until < since) return null;
+      if (nextCursorOverride !== null) return nextCursorOverride;
       return rows.length === batchSize ? rows[rows.length - 1]!.ts : until;
     };
 
     const cursorUpdates: Array<[LifecycleStage, number | null]> = [
-      ["s0", nextCursor(recentUsers.map((u) => ({ ts: u.firstSeenAt })), s0Until, s0Since)],
-      ["s1", nextCursor(s1Users.map((u) => ({ ts: u.firstSeenAt })), s1Until, s1Since)],
-      ["s2", nextCursor(s2Trials.map((t) => ({ ts: t.startedAt })), s2Until, s2Since)],
-      ["s3", nextCursor(s3Trials.map((t) => ({ ts: t.endsAt })), s3Until, s3Since)],
+      [
+        "s0",
+        nextCursor(
+          rawRecentUsers.map((u) => ({ ts: u.firstSeenAt })),
+          s0Until,
+          s0Since,
+          s0Batch.nextCursorOverride,
+        ),
+      ],
+      [
+        "s1",
+        nextCursor(
+          rawS1Users.map((u) => ({ ts: u.firstSeenAt })),
+          s1Until,
+          s1Since,
+          s1Batch.nextCursorOverride,
+        ),
+      ],
+      [
+        "s2",
+        nextCursor(
+          rawS2Trials.map((t) => ({ ts: t.startedAt })),
+          s2Until,
+          s2Since,
+          s2Batch.nextCursorOverride,
+        ),
+      ],
+      [
+        "s3",
+        nextCursor(
+          rawS3Trials.map((t) => ({ ts: t.endsAt })),
+          s3Until,
+          s3Since,
+          s3Batch.nextCursorOverride,
+        ),
+      ],
       [
         "s4",
-        nextCursor(s4Users.map((u) => ({ ts: u.firstSeenAt })), s4Until, s4Since, S4_SCAN_BATCH),
+        nextCursor(
+          rawS4Users.map((u) => ({ ts: u.firstSeenAt })),
+          s4Until,
+          s4Since,
+          s4Batch.nextCursorOverride,
+          S4_SCAN_BATCH,
+        ),
       ],
     ];
     for (const [stage, value] of cursorUpdates) {

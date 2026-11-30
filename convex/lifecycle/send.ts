@@ -227,7 +227,7 @@ async function hasRecentIntelForUser(
     const hit = await ctx.db
       .query("intelHistory")
       .withIndex("by_country_occurredAt", (q) =>
-        q.eq("country", code).gte("occurredAt", since),
+        q.eq("country", code).gte("occurredAt", since).lte("occurredAt", now),
       )
       .take(1);
     const active = hit.length > 0;
@@ -255,7 +255,7 @@ export async function selectS4CountrySummary(
       const events = await ctx.db
         .query("intelHistory")
         .withIndex("by_country_occurredAt", (q) =>
-          q.eq("country", countryCode).gte("occurredAt", since),
+          q.eq("country", countryCode).gte("occurredAt", since).lte("occurredAt", now),
         )
         .order("desc")
         .take(INTEL_HISTORY_PER_COUNTRY_LIMIT + 1);
@@ -533,11 +533,19 @@ export const storeLifecyclePayload = internalMutation({
 export const markLifecycleSent = internalMutation({
   args: { userId: v.string(), stage: lifecycleStageValidator },
   handler: async (ctx, args): Promise<boolean> => {
-    const claim = await openClaim(ctx, args.userId, args.stage);
-    if (!claim) return false;
-    await ctx.db.patch(claim._id, {
+    const row = await ctx.db
+      .query("lifecycleEmails")
+      .withIndex("by_userId_stage", (q) =>
+        q.eq("userId", args.userId).eq("stage", args.stage),
+      )
+      .first();
+    // Record an accepted provider send even if a concurrent expiry sweep just
+    // flipped the row to `abandoned`, so the ledger never loses delivery truth.
+    if (!row || (row.status !== "claimed" && row.status !== "abandoned")) return false;
+    await ctx.db.patch(row._id, {
       status: "sent",
       sentAt: Date.now(),
+      skippedReason: undefined,
       payload: undefined,
       expiresAt: undefined,
       nextAttemptAt: undefined,
@@ -838,7 +846,12 @@ export const sendLifecycleEmail = internalAction({
     );
     if (!payload) return settleNotSent("no_claim", false);
 
-    if (!sameAddress(payload.to, ready.email)) {
+    // Recheck live eligibility, deletion state, and verified recipient right
+    // before the initial POST (closing the race after storeLifecyclePayload).
+    const preSend = await resolve();
+    if (!preSend.ok) return settleNotSent(preSend.reason, preSend.retryWithinWindow);
+
+    if (!sameAddress(payload.to, preSend.email)) {
       await ctx.runMutation(internal.lifecycle.send.abandonLifecycleClaim, {
         ...args,
         reason: "address_changed",
@@ -971,23 +984,35 @@ export const sendLifecycleTestPreview = internalAction({
         countryName,
       });
       const built = buildLifecycleEmail(input);
-      const res = await sendResendEmail(ctx, {
-        apiKey,
-        from: MARKETING_FROM,
-        to,
-        subject: `[TEST ${stage.toUpperCase()}] ${built.subject}`,
-        html: built.html,
-        text: built.text,
-        purpose: "marketing",
-        headers: listUnsubscribeHeaders(unsubscribeUrl),
-        tags: [
-          { name: "wm_uid", value: "lifecycle_test_preview" },
-          { name: "wm_kind", value: ENGAGEMENT_KIND },
-          { name: "wm_stage", value: stage },
-        ],
-      });
+      let res: Awaited<ReturnType<typeof sendResendEmail>>;
+      try {
+        res = await sendResendEmail(ctx, {
+          apiKey,
+          from: MARKETING_FROM,
+          to,
+          subject: `[TEST ${stage.toUpperCase()}] ${built.subject}`,
+          html: built.html,
+          text: built.text,
+          purpose: "marketing",
+          headers: listUnsubscribeHeaders(unsubscribeUrl),
+          tags: [
+            { name: "wm_uid", value: "lifecycle_test_preview" },
+            { name: "wm_kind", value: ENGAGEMENT_KIND },
+            { name: "wm_stage", value: stage },
+          ],
+        });
+      } catch (err) {
+        const completed = sent.map((item) => item.stage).join(", ") || "none";
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `Test preview failed at ${stage} (already sent: ${completed}): ${detail}`,
+        );
+      }
       if (!res.sent) {
-        throw new Error(`Test preview for ${stage} was not sent (${res.reason})`);
+        const completed = sent.map((item) => item.stage).join(", ") || "none";
+        throw new Error(
+          `Test preview for ${stage} was not sent (${res.reason}; already sent: ${completed})`,
+        );
       }
       sent.push({ stage, subject: built.subject, resendId: res.id });
     }

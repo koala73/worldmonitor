@@ -111,6 +111,7 @@ import {
   isPasskeyOfferPresent,
   isSignupLifecycleOverlayPresent,
   reportD0PromptDecision,
+  reserveD0Prompt,
   waitForActivationPromptDecision,
   waitForD0PromptDecision,
 } from '@/services/onboarding-prompt';
@@ -1184,11 +1185,12 @@ export class EventHandlerManager implements AppModule {
       return;
     }
     const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
+    // An in-flight attempt already owns the decision for this account; publish nothing here.
+    if (userId && !this.ctx.isDestroyed && this.d0InFlightUserIds.has(userId)) return;
     if (
       !userId ||
       this.ctx.isDestroyed ||
-      this.d0EvaluatedUserIds.has(userId) ||
-      this.d0InFlightUserIds.has(userId)
+      this.d0EvaluatedUserIds.has(userId)
     ) {
       reportD0PromptDecision('not-due');
       return;
@@ -1219,23 +1221,39 @@ export class EventHandlerManager implements AppModule {
         isPasskeyOfferPresent(document) ||
         isSignupLifecycleOverlayPresent(document)
       ) {
-        if (stillCurrent() && (!state?.eligible || isEntitled() || activation !== 'not-due')) {
+        // Keep the account retryable when `state === null` (failed/unavailable load).
+        if (
+          stillCurrent() &&
+          ((state !== null && !state.eligible) || isEntitled() || activation !== 'not-due')
+        ) {
           this.d0EvaluatedUserIds.add(userId);
         }
         reportD0PromptDecision('not-due');
         return;
       }
-      reportD0PromptDecision('will-open');
-      const [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
-        import('@/components/SignupLifecycleOverlay'),
-        import('@/services/followed-countries'),
-      ]);
+      const reservation = reserveD0Prompt();
+      if (!reservation) {
+        return;
+      }
+      let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+      let addCountry: typeof import('@/services/followed-countries').addCountry;
+      try {
+        [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
+          import('@/components/SignupLifecycleOverlay'),
+          import('@/services/followed-countries'),
+        ]);
+      } catch (err) {
+        reservation.release();
+        throw err;
+      }
       if (
         !stillCurrent() ||
+        isEntitled() ||
         isModalOpen(document) ||
         isPasskeyOfferPresent(document) ||
         isSignupLifecycleOverlayPresent(document)
       ) {
+        reservation.release();
         return;
       }
       this.d0EvaluatedUserIds.add(userId);

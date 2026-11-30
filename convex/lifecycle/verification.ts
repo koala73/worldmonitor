@@ -38,13 +38,10 @@ export async function syncLifecycleEmailVerification(
     return;
   }
 
-  // If the account's email changed to an unverified or empty address, clear the
-  // old address's verification stamp so lifecycle emails cannot send to an
+  // If the identity is unverified or the email is missing/changed, clear any
+  // existing verification stamp so lifecycle emails cannot send to an
   // unverified address.
-  if (
-    existing.emailVerifiedAt !== undefined &&
-    (!normalized || existing.verifiedEmail !== normalized)
-  ) {
+  if (existing.emailVerifiedAt !== undefined) {
     await ctx.db.patch(existing._id, {
       emailVerifiedAt: undefined,
       verifiedEmail: undefined,

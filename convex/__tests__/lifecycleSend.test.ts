@@ -470,6 +470,32 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     );
     expect(summary?.eventCount).toBe(50);
     expect(summary?.eventCountCapped).toBe(true);
+
+    // 7. Future-dated intelHistory events (> now) are ignored by S4 eligibility and summary
+    const tFuture = convexTest(schema, modules);
+    const futureUser = await findTreatmentUserId("user_s4_future");
+    await tFuture.run(async (ctx) => {
+      await ctx.db.insert("followedCountries", {
+        userId: futureUser,
+        country: "UA",
+        addedAt: POST_LAUNCH_NOW - 10 * 86_400_000,
+      });
+      await ctx.db.insert("intelHistory", {
+        domain: "conflict",
+        resource: "acled",
+        country: "UA",
+        title: "Future event",
+        occurredAt: POST_LAUNCH_NOW + 60_000,
+        ingestedAt: POST_LAUNCH_NOW,
+        runId: "run_future",
+        dedupeKey: "dk_future_1",
+        embedding: new Array(512).fill(0),
+      });
+    });
+    const futureSummary = await tFuture.run((ctx) =>
+      selectS4CountrySummary(ctx, futureUser, POST_LAUNCH_NOW),
+    );
+    expect(futureSummary).toBeNull();
   });
 
   test("sendLifecycleTestPreview renders and sends S0-S4 to an explicit test inbox even when LIFECYCLE_EMAILS_ENABLED is off", async () => {
@@ -488,5 +514,20 @@ describe("signup lifecycle Resend sender (#11549)", () => {
     expect(reqs[2]!.html).toContain(
       `$${(PRODUCT_CATALOG.pro_monthly!.priceCents! / 100).toFixed(2)}`,
     );
+
+    // Partial failure reports failed stage and already-sent stages
+    let previewCalls = 0;
+    fetchSpy.mockImplementation(async () => {
+      previewCalls += 1;
+      if (previewCalls === 3) {
+        return new Response("upstream failure", { status: 500 });
+      }
+      return new Response(JSON.stringify({ id: `re_preview_${previewCalls}` }), { status: 200 });
+    });
+    await expect(
+      t.action(internal.lifecycle.send.sendLifecycleTestPreview, {
+        to: "owner-inbox@worldmonitor-qa.io",
+      }),
+    ).rejects.toThrow(/failed at s2.*already sent: s0, s1/i);
   });
 });

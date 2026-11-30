@@ -695,4 +695,142 @@ describe("signup lifecycle S0 trigger and S1-S4 periodic scan (#11549)", () => {
     expect(stagesSent(fetchSpy)).toContain("s3");
     expect(stagesSent(fetchSpy)).toContain("s4");
   });
+
+  test("preserves hold backoff during fresh scans, protects in-flight leases from abandon, blocks same-tick second stage on retry, and advances past same-ms ties", async () => {
+    const t = convexTest(schema, modules);
+    mockResendOk();
+    const backoffUser = await findUserIdForCohort("treatment", "user_backoff_guard");
+    const leaseUser = await findUserIdForCohort("treatment", "user_lease_guard");
+    const retryUser = await findUserIdForCohort("treatment", "user_retry_same_tick");
+
+    const futureNextAttempt = T0 + 26 * HOUR_MS + 10 * 60_000;
+    await t.run(async (ctx) => {
+      // 1. Fresh-stage hold backoff: held S1 with future nextAttemptAt must not be overwritten by fresh S1 scan
+      await ctx.db.insert("users", {
+        userId: backoffUser,
+        email: "backoff@worldmonitor-qa.io",
+        normalizedEmail: "backoff@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: backoffUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "backoff@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: backoffUser,
+        stage: "s1",
+        status: "held",
+        claimedAt: T0 + 25 * HOUR_MS,
+        expiresAt: T0 + 72 * HOUR_MS,
+        nextAttemptAt: futureNextAttempt,
+        skippedReason: "daily_cap",
+      });
+
+      // 2. Active lease past 6h claimedAt: must NOT be abandoned while attemptAt < 20m old
+      await ctx.db.insert("lifecycleEmails", {
+        userId: leaseUser,
+        stage: "s0",
+        status: "claimed",
+        claimedAt: T0 + 26 * HOUR_MS - 6 * HOUR_MS - 5 * 60_000,
+        attemptAt: T0 + 26 * HOUR_MS - 5 * 60_000,
+        nextAttemptAt: T0 + 26 * HOUR_MS + 15 * 60_000,
+        idempotencyKey: `lifecycle/${leaseUser}/s0`,
+      });
+
+      // 3. Retried claim in dueClaims blocks a second stage (held S1) for the same user in the same tick
+      await ctx.db.insert("users", {
+        userId: retryUser,
+        email: "retry@worldmonitor-qa.io",
+        normalizedEmail: "retry@worldmonitor-qa.io",
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: retryUser,
+        cohort: "treatment",
+        enrolledAt: T0,
+        emailVerifiedAt: T0,
+        verifiedEmail: "retry@worldmonitor-qa.io",
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: retryUser,
+        stage: "s0",
+        status: "claimed",
+        claimedAt: T0 + 25 * HOUR_MS,
+        attemptAt: T0 + 25 * HOUR_MS,
+        nextAttemptAt: T0 + 25 * HOUR_MS + 20 * 60_000,
+        idempotencyKey: `lifecycle/${retryUser}/s0`,
+      });
+      await ctx.db.insert("lifecycleEmails", {
+        userId: retryUser,
+        stage: "s1",
+        status: "held",
+        claimedAt: T0 + 25 * HOUR_MS,
+        expiresAt: T0 + 72 * HOUR_MS,
+        nextAttemptAt: T0 + 25 * HOUR_MS,
+        skippedReason: "daily_cap",
+      });
+
+      // 4. 45 users tied at the exact same millisecond (> SCAN_BATCH=40)
+      for (let i = 0; i < 45; i += 1) {
+        await ctx.db.insert("users", {
+          userId: `tied_u_${i}`,
+          email: `tied_${i}@worldmonitor-qa.io`,
+          normalizedEmail: `tied_${i}@worldmonitor-qa.io`,
+          firstSeenAt: T0,
+          lastSeenAt: T0,
+        });
+      }
+    });
+
+    vi.setSystemTime(T0 + 26 * HOUR_MS);
+    const scanRes = await t.mutation(internal.lifecycle.scan.scanLifecycleEmails, {});
+    expect(scanRes.retried).toBe(1);
+
+    const [backoffRow, leaseRow, retryS1Row, s1CursorRow] = await t.run((ctx) =>
+      Promise.all([
+        ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", backoffUser).eq("stage", "s1"))
+          .first(),
+        ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", leaseUser).eq("stage", "s0"))
+          .first(),
+        ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", retryUser).eq("stage", "s1"))
+          .first(),
+        ctx.db
+          .query("counters")
+          .withIndex("by_name", (q) => q.eq("name", "lifecycle_scan_s1_cursor"))
+          .unique(),
+      ]),
+    );
+    expect(backoffRow?.status).toBe("held");
+    expect(backoffRow?.nextAttemptAt).toBe(futureNextAttempt);
+    expect(leaseRow?.status).toBe("claimed");
+    expect(retryS1Row?.status).toBe("held");
+    expect(retryS1Row?.nextAttemptAt).toBeGreaterThan(T0 + 26 * HOUR_MS);
+    expect(s1CursorRow?.value).toBeGreaterThan(T0);
+
+    // Late markLifecycleSent succeeds even if a row was concurrently marked abandoned
+    await t.run(async (ctx) => {
+      await ctx.db.patch(leaseRow!._id, { status: "abandoned", skippedReason: "retry_window_expired" });
+    });
+    const marked = await t.mutation(internal.lifecycle.send.markLifecycleSent, {
+      userId: leaseUser,
+      stage: "s0",
+    });
+    expect(marked).toBe(true);
+    const sentRow = await t.run((ctx) => ctx.db.get(leaseRow!._id));
+    expect(sentRow?.status).toBe("sent");
+    expect(sentRow?.sentAt).toBeDefined();
+
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5_000));
+  });
 });

@@ -222,6 +222,7 @@ export interface DigestTrialIntent {
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
   isPending(): boolean;
   resume(): DigestTrialResumeState;
+  restore(): boolean;
 }
 
 function defaultSessionStorage(): IntentStorage | null {
@@ -236,7 +237,20 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   const storage = deps.storage === undefined ? defaultSessionStorage() : deps.storage;
   const now = deps.now ?? Date.now;
   let capturedAt: number | null = null;
+  let lastClearedAt: number | null = null;
   let promptedSignIn = false;
+
+  const readStoredTimestamp = (): number | null => {
+    let raw: string | null = null;
+    try {
+      raw = storage?.getItem(PENDING_DIGEST_TRIAL_KEY) ?? null;
+    } catch {
+      return null;
+    }
+    if (raw === null) return null;
+    const savedAt = Number(raw);
+    return Number.isFinite(savedAt) ? savedAt : null;
+  };
 
   const clear = (): void => {
     capturedAt = null;
@@ -248,15 +262,9 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   };
 
   const storedFresh = (): boolean => {
-    let raw: string | null = null;
-    try {
-      raw = storage?.getItem(PENDING_DIGEST_TRIAL_KEY) ?? null;
-    } catch {
-      return false;
-    }
-    if (raw === null) return false;
-    const savedAt = Number(raw);
-    if (Number.isFinite(savedAt) && now() - savedAt <= PENDING_DIGEST_TRIAL_TTL_MS) {
+    const savedAt = readStoredTimestamp();
+    if (savedAt === null) return false;
+    if (now() - savedAt <= PENDING_DIGEST_TRIAL_TTL_MS) {
       return true;
     }
     clear();
@@ -294,6 +302,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
         // History API unavailable.
       }
       capturedAt = now();
+      lastClearedAt = null;
       try {
         storage?.setItem(PENDING_DIGEST_TRIAL_KEY, String(capturedAt));
       } catch {
@@ -309,6 +318,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       const auth = deps.getAuth();
       if (auth.isPending) return 'waiting';
       if (auth.userId) {
+        lastClearedAt = capturedAt ?? readStoredTimestamp();
         clear();
         deps.openTrialConfirm(auth.userId);
         return 'opened';
@@ -318,6 +328,21 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
         deps.openSignIn();
       }
       return 'sign-in';
+    },
+
+    restore() {
+      if (lastClearedAt === null || now() - lastClearedAt > PENDING_DIGEST_TRIAL_TTL_MS) {
+        lastClearedAt = null;
+        return false;
+      }
+      capturedAt = lastClearedAt;
+      lastClearedAt = null;
+      try {
+        storage?.setItem(PENDING_DIGEST_TRIAL_KEY, String(capturedAt));
+      } catch {
+        // Storage unavailable; in-memory capture keeps working for this load.
+      }
+      return true;
     },
   };
 }

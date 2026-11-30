@@ -56,6 +56,7 @@ export function decideAboutYouPrompt(input: AboutYouPromptInput): AboutYouPrompt
 
 interface PromptDecisionBarrier<T extends string> {
   report: (decision: T) => void;
+  forceReport: (decision: T) => void;
   wait: (timeoutMs: number) => Promise<T | 'unknown'>;
   get: () => T | null;
   reset: () => void;
@@ -67,14 +68,19 @@ function createPromptDecisionBarrier<T extends string>(options?: {
   let current: T | null = null;
   let pendingWaiters: Array<(decision: T) => void> = [];
 
+  const apply = (decision: T): void => {
+    current = decision;
+    const pending = pendingWaiters;
+    pendingWaiters = [];
+    for (const resolve of pending) resolve(decision);
+  };
+
   return {
     report(decision: T): void {
       if (options?.ignoreReport?.(current, decision)) return;
-      current = decision;
-      const pending = pendingWaiters;
-      pendingWaiters = [];
-      for (const resolve of pending) resolve(decision);
+      apply(decision);
     },
+    forceReport: apply,
     wait(timeoutMs: number): Promise<T | 'unknown'> {
       if (current !== null) return Promise.resolve(current);
       return new Promise((resolve) => {
@@ -101,6 +107,32 @@ const activationBarrier = createPromptDecisionBarrier<Exclude<ActivationPromptDe
 const d0Barrier = createPromptDecisionBarrier<Exclude<D0PromptDecision, 'unknown'>>({
   ignoreReport: (current, next) => current === 'will-open' && next === 'not-due',
 });
+let d0ReservationOwner: symbol | null = null;
+
+export interface D0PromptReservation {
+  release(): void;
+}
+
+/**
+ * Reserve the D0 prompt slot on this page load. Returns `null` if a D0/trial
+ * prompt has already reserved or opened. Only the returned handle may release
+ * its own reservation back to `'not-due'` if an async guard or import aborts
+ * before mounting; unrelated `reportD0PromptDecision('not-due')` calls remain
+ * ignored while the reservation is held.
+ */
+export function reserveD0Prompt(): D0PromptReservation | null {
+  if (d0Barrier.get() === 'will-open') return null;
+  const owner = Symbol('d0-prompt-reservation');
+  d0ReservationOwner = owner;
+  d0Barrier.report('will-open');
+  return {
+    release(): void {
+      if (d0ReservationOwner !== owner) return;
+      d0ReservationOwner = null;
+      d0Barrier.forceReport('not-due');
+    },
+  };
+}
 
 /** Called by the Pro activation controller once it knows whether it opens. */
 export const reportActivationPromptDecision = activationBarrier.report;
@@ -113,7 +145,10 @@ export const _resetActivationPromptDecisionForTests = activationBarrier.reset;
 export const reportD0PromptDecision = d0Barrier.report;
 export const waitForD0PromptDecision = d0Barrier.wait;
 export const getD0PromptDecision = d0Barrier.get;
-export const _resetD0PromptDecisionForTests = d0Barrier.reset;
+export function _resetD0PromptDecisionForTests(): void {
+  d0ReservationOwner = null;
+  d0Barrier.reset();
+}
 
 /** The part of a mounted prompt the account binding touches. */
 export interface AccountBoundPrompt {

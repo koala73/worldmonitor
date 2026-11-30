@@ -66,22 +66,35 @@ describe("signup lifecycle copy and competitor overlap checker (#11549)", () => 
     const s0 = buildLifecycleEmail(sampleInputFor("s0"));
     expect(s0.ctaUrl).toContain("/dashboard?action=start-digest-trial");
 
+    const expectedCanonicalUsd = `$${(PRO_MONTHLY_CENTS / 100).toFixed(2)}`;
     const s2 = buildLifecycleEmail(sampleInputFor("s2"));
-    expect(s2.html).toContain("$39.99");
-    expect(s2.text).toContain("$39.99");
+    expect(s2.html).toContain(expectedCanonicalUsd);
+    expect(s2.text).toContain(expectedCanonicalUsd);
     expect(s2.ctaUrl).toContain("/pro?");
 
+    const customPriceCents = PRO_MONTHLY_CENTS + 1000;
+    const expectedCustomUsd = `$${(customPriceCents / 100).toFixed(2)}`;
     const s2CustomPrice = buildLifecycleEmail({
       stage: "s2",
-      proMonthlyPriceCents: 4999,
+      proMonthlyPriceCents: customPriceCents,
       trialEndsAt: Date.parse("2026-12-17T12:00:00Z"),
       unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
     });
-    expect(s2CustomPrice.html).toContain("$49.99");
-    expect(s2CustomPrice.html).not.toContain("$39.99");
+    expect(s2CustomPrice.html).toContain(expectedCustomUsd);
+    expect(s2CustomPrice.html).not.toContain(expectedCanonicalUsd);
     expect(s2CustomPrice.subject).toContain("17 Dec 2026");
     expect(s2CustomPrice.html).toContain("17 Dec 2026");
     expect(s2CustomPrice.subject.toLowerCase()).not.toContain("tomorrow");
+
+    const s2Promo = buildLifecycleEmail({
+      stage: "s2",
+      proMonthlyPriceCents: PRO_MONTHLY_CENTS,
+      promoPriceCents: 1999,
+      trialEndsAt: Date.parse("2026-12-17T12:00:00Z"),
+      unsubscribeUrl: SAMPLE_UNSUBSCRIBE_URL,
+    });
+    expect(s2Promo.subject).toContain("$19.99 for your first month");
+    expect(s2Promo.subject).not.toContain("$19.99/mo");
 
     const s4 = buildLifecycleEmail(sampleInputFor("s4"));
     expect(s4.ctaUrl).toContain("/dashboard?country=UA");

@@ -271,7 +271,7 @@ crons.interval(
 );
 
 // Signup lifecycle emails (#11549): scans due S0 fallback, S1 (+24h setup
-// nudge), S2 (trial day 6), S3 (day after trial expiry), and S4 (day 14
+// nudge), S2 (trial day 6), S3 (on/after trial expiry), and S4 (day 14
 // followed-country update) for post-launch treatment accounts. Ships gated
 // OFF by default unless LIFECYCLE_EMAILS_ENABLED === "true" and past the
 // 2026-12-04T21:45:00Z floor.

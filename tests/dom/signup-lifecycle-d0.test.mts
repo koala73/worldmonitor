@@ -4,6 +4,7 @@ import {
   decideAboutYouPrompt,
   getD0PromptDecision,
   reportD0PromptDecision,
+  reserveD0Prompt,
   waitForD0PromptDecision,
 } from '@/services/onboarding-prompt';
 import { __setClerkInstanceForTests } from '@/services/clerk';
@@ -264,6 +265,11 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(afterRedirect.isPending()).toBe(true);
     expect(afterRedirect.resume()).toBe('opened');
     expect(openAfterOAuth).toHaveBeenCalledWith('user_oauth_2');
+    expect(afterRedirect.isPending()).toBe(false);
+    // Restoring after an async overlay load failure preserves the intent in memory and storage
+    expect(afterRedirect.restore()).toBe(true);
+    expect(afterRedirect.isPending()).toBe(true);
+    expect(memStore.size).toBe(1);
   });
 
   it('suppresses D0 during /pro and checkout flows (including wm_checkout and payment_id)', () => {
@@ -288,11 +294,25 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     );
   });
 
-  it('preserves will-open on the D0 barrier against subsequent not-due reports', async () => {
-    reportD0PromptDecision('will-open');
+  it('preserves will-open against unrelated not-due reports while allowing the reservation owner to release it', async () => {
+    const reservation = reserveD0Prompt();
+    expect(reservation).not.toBeNull();
+    expect(reserveD0Prompt()).toBeNull();
     reportD0PromptDecision('not-due');
     expect(getD0PromptDecision()).toBe('will-open');
     expect(await waitForD0PromptDecision(50)).toBe('will-open');
+
+    reservation!.release();
+    expect(getD0PromptDecision()).toBe('not-due');
+    expect(await waitForD0PromptDecision(50)).toBe('not-due');
+
+    // A subsequent reservation can be claimed and releasing the stale handle cannot clobber it
+    const next = reserveD0Prompt();
+    expect(next).not.toBeNull();
+    reservation!.release();
+    expect(getD0PromptDecision()).toBe('will-open');
+    next!.release();
+    expect(getD0PromptDecision()).toBe('not-due');
   });
 
   it('handles unverified email, transient trial retry, FREE_CAP follow error, notification settings link, remount focus trap cleanup, and close-mid-flight guards', async () => {

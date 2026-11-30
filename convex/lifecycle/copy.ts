@@ -106,7 +106,7 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
           ["Included", "Daily AI intelligence brief emailed every morning for 7 days"],
           ["Billing", "No card required; stops automatically after day 7"],
         ],
-        body: "Open the dashboard below to start your 7-day digest trial in one click.",
+        body: "Open the dashboard below to confirm and start your 7-day digest trial.",
         buttonLabel: "Start the trial",
         ctaUrl,
         note: "Prefer to browse first? Your free live map, country briefs, and critical alerts stay open whenever you return.",
@@ -141,10 +141,14 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
           : `${formatUsd(input.proMonthlyPriceCents)} a month`;
       const endDate =
         input.trialEndsAt !== undefined ? formatUtcDate(input.trialEndsAt) : null;
+      const subjectPrice =
+        input.promoPriceCents !== undefined
+          ? `${formatUsd(input.promoPriceCents)} for your first month`
+          : `${formatUsd(input.proMonthlyPriceCents)}/mo to keep it`;
       return {
         kicker: "Trial day 6 of 7",
         accent: EMAIL_AMBER,
-        subject: `Your Pro digest trial ends ${endDate ? `on ${endDate}` : "in under two days"} (${formatUsd(input.promoPriceCents ?? input.proMonthlyPriceCents)}/mo to keep it)`,
+        subject: `Your Pro digest trial ends ${endDate ? `on ${endDate}` : "in under two days"} (${subjectPrice})`,
         preheader: `Day 6 of your 7-day digest trial${endDate ? ` (ends ${endDate} UTC)` : ""}. Upgrade to Pro at ${priceText} to keep daily briefs running.`,
         heading: endDate ? `Your digest trial ends on ${endDate}` : "Your digest trial wraps up soon",
         intro: `You are on day 6 of your 7-day Pro digest trial${endDate ? `, which ends on ${endDate} (UTC)` : ""}. Once day 7 finishes, daily AI briefs pause automatically and you will not be charged.`,

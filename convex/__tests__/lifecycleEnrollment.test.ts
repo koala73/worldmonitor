@@ -275,7 +275,34 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     expect(enrollment?.emailVerifiedAt).toBe(POST_LAUNCH_NOW + 60_000);
     expect(enrollment?.verifiedEmail).toBe("late@worldmonitor-qa.io");
 
-    // 3. User changes Clerk email to a new unverified address -> old verification stamp is cleared
+    // 3. Revoking emailVerified on the SAME email clears the verification stamp too
+    vi.setSystemTime(POST_LAUNCH_NOW + 90_000);
+    const sameEmailUnverified = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "late@worldmonitor-qa.io",
+      emailVerified: false,
+    });
+    await sameEmailUnverified.mutation(api.users.ensureRecord, {
+      localeTag: "en-US",
+      localePrimary: "en",
+    });
+
+    enrollment = await t.run((ctx) =>
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    );
+    expect(enrollment?.emailVerifiedAt).toBeUndefined();
+    expect(enrollment?.verifiedEmail).toBeUndefined();
+
+    // 4. Re-verify then change Clerk email to a new unverified address -> old verification stamp is cleared
+    vi.setSystemTime(POST_LAUNCH_NOW + 100_000);
+    await verifiedAuthed.mutation(api.users.ensureRecord, {
+      localeTag: "en-US",
+      localePrimary: "en",
+    });
     vi.setSystemTime(POST_LAUNCH_NOW + 120_000);
     const changedUnverified = t.withIdentity({
       subject: userId,
