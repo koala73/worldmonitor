@@ -757,7 +757,10 @@
       "sentAlerts": "Сповіщення, надіслані вам",
       "sentAlertTime": "Надіслано {{time}}",
       "trySearching": "Спробуйте пошукати",
-      "searchAllIntel": "Шукати в усіх даних"
+      "searchAllIntel": "Шукати в усіх даних",
+      "countryBrief": "Огляд країни",
+      "oilEnergy": "Нафта та енергетика",
+      "popularSearches": "Популярні запити"
     },
     "signal": {
       "title": "РОЗВІДУВАЛЬНА ЗНАХІДКА",

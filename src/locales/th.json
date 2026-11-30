@@ -679,7 +679,10 @@
       "sentAlerts": "การแจ้งเตือนที่ส่งให้คุณ",
       "sentAlertTime": "ส่งแล้ว {{time}}",
       "trySearching": "ลองค้นหา",
-      "searchAllIntel": "ค้นหาข้อมูลทั้งหมด"
+      "searchAllIntel": "ค้นหาข้อมูลทั้งหมด",
+      "countryBrief": "ภาพรวมประเทศ",
+      "oilEnergy": "น้ำมันและพลังงาน",
+      "popularSearches": "การค้นหายอดนิยม"
     },
     "signal": {
       "title": "ผลการตรวจสอบข่าวกรอง",

@@ -262,7 +262,10 @@
       "sentAlerts": "Meldingen die naar u zijn verzonden",
       "sentAlertTime": "Verzonden {{time}}",
       "trySearching": "Probeer te zoeken",
-      "searchAllIntel": "Zoek in alle intel"
+      "searchAllIntel": "Zoek in alle intel",
+      "countryBrief": "Landenoverzicht",
+      "oilEnergy": "Olie en energie",
+      "popularSearches": "Populaire zoekopdrachten"
     },
     "signal": {
       "source": "Source",

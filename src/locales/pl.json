@@ -688,7 +688,10 @@
       "sentAlerts": "Wysłane Ci alerty",
       "sentAlertTime": "Wysłano {{time}}",
       "trySearching": "Spróbuj wyszukać",
-      "searchAllIntel": "Szukaj we wszystkich danych"
+      "searchAllIntel": "Szukaj we wszystkich danych",
+      "countryBrief": "Przegląd kraju",
+      "oilEnergy": "Ropa i energia",
+      "popularSearches": "Popularne wyszukiwania"
     },
     "signal": {
       "title": "WYKONANIE INTELIGENCJI",

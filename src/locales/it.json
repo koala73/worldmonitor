@@ -685,7 +685,10 @@
       "sentAlerts": "Avvisi inviati a te",
       "sentAlertTime": "Inviato {{time}}",
       "trySearching": "Prova a cercare",
-      "searchAllIntel": "Cerca in tutta l’intel"
+      "searchAllIntel": "Cerca in tutta l’intel",
+      "countryBrief": "Scheda paese",
+      "oilEnergy": "Petrolio ed energia",
+      "popularSearches": "Ricerche popolari"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",

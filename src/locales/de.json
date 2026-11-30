@@ -682,7 +682,10 @@
       "sentAlerts": "An dich gesendete Benachrichtigungen",
       "sentAlertTime": "Gesendet {{time}}",
       "trySearching": "Versuchen Sie zu suchen",
-      "searchAllIntel": "Alle Daten durchsuchen"
+      "searchAllIntel": "Alle Daten durchsuchen",
+      "countryBrief": "Länderübersicht",
+      "oilEnergy": "Öl und Energie",
+      "popularSearches": "Beliebte Suchanfragen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",

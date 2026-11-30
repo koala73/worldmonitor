@@ -685,7 +685,10 @@
       "sentAlerts": "Alertes qui vous ont été envoyées",
       "sentAlertTime": "Envoyée {{time}}",
       "trySearching": "Essayez de rechercher",
-      "searchAllIntel": "Rechercher dans tout"
+      "searchAllIntel": "Rechercher dans tout",
+      "countryBrief": "Fiche pays",
+      "oilEnergy": "Pétrole et énergie",
+      "popularSearches": "Recherches populaires"
     },
     "signal": {
       "title": "DÉCOUVERTE RENSEIGNEMENT",

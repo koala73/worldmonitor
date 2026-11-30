@@ -262,7 +262,10 @@
       "sentAlerts": "Aviseringar skickade till dig",
       "sentAlertTime": "Skickat {{time}}",
       "trySearching": "Prova att söka",
-      "searchAllIntel": "Sök i all intel"
+      "searchAllIntel": "Sök i all intel",
+      "countryBrief": "Landsöversikt",
+      "oilEnergy": "Olja och energi",
+      "popularSearches": "Populära sökningar"
     },
     "signal": {
       "source": "Source",

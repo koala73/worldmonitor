@@ -679,7 +679,10 @@
       "sentAlerts": "あなたに送信されたアラート",
       "sentAlertTime": "{{time}}に送信",
       "trySearching": "検索候補",
-      "searchAllIntel": "すべての情報を検索"
+      "searchAllIntel": "すべての情報を検索",
+      "countryBrief": "国の概要",
+      "oilEnergy": "石油・エネルギー",
+      "popularSearches": "人気の検索"
     },
     "signal": {
       "title": "インテリジェンス所見",

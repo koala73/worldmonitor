@@ -685,7 +685,10 @@
       "sentAlerts": "Alerte trimise către tine",
       "sentAlertTime": "Trimisă {{time}}",
       "trySearching": "Încearcă să cauți",
-      "searchAllIntel": "Caută în toate datele"
+      "searchAllIntel": "Caută în toate datele",
+      "countryBrief": "Profil de țară",
+      "oilEnergy": "Petrol și energie",
+      "popularSearches": "Căutări populare"
     },
     "signal": {
       "title": "DESCOPERIRE INFORMAȚII",

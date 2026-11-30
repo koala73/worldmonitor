@@ -751,7 +751,10 @@
       "sentAlerts": "आपको भेजे गए अलर्ट",
       "sentAlertTime": "{{time}} को भेजा गया",
       "trySearching": "यह खोजने का प्रयास करें",
-      "searchAllIntel": "सभी इंटेल में खोजें"
+      "searchAllIntel": "सभी इंटेल में खोजें",
+      "countryBrief": "देश संक्षिप्त विवरण",
+      "oilEnergy": "तेल और ऊर्जा",
+      "popularSearches": "लोकप्रिय खोजें"
     },
     "signal": {
       "title": "इंटेलिजेंस खोज",

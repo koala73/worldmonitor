@@ -685,7 +685,10 @@
       "sentAlerts": "Alertas enviadas",
       "sentAlertTime": "Enviada {{time}}",
       "trySearching": "Prueba a buscar",
-      "searchAllIntel": "Buscar en toda la intel"
+      "searchAllIntel": "Buscar en toda la intel",
+      "countryBrief": "Resumen del país",
+      "oilEnergy": "Petróleo y energía",
+      "popularSearches": "Búsquedas populares"
     },
     "signal": {
       "title": "ENCUENTRO DE INTELIGENCIA",

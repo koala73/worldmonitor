@@ -694,7 +694,10 @@
       "sentAlerts": "التنبيهات المرسلة إليك",
       "sentAlertTime": "تم الإرسال {{time}}",
       "trySearching": "جرّب البحث",
-      "searchAllIntel": "ابحث في كل المعلومات"
+      "searchAllIntel": "ابحث في كل المعلومات",
+      "countryBrief": "ملخص البلد",
+      "oilEnergy": "النفط والطاقة",
+      "popularSearches": "عمليات البحث الشائعة"
     },
     "signal": {
       "title": "نتيجة استخباراتية",

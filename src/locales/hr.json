@@ -754,7 +754,10 @@
       "sentAlerts": "Upozorenja poslana vama",
       "sentAlertTime": "Poslano {{time}}",
       "trySearching": "Pokušajte pretražiti",
-      "searchAllIntel": "Pretraži sve podatke"
+      "searchAllIntel": "Pretraži sve podatke",
+      "countryBrief": "Sažetak zemlje",
+      "oilEnergy": "Nafta i energija",
+      "popularSearches": "Popularne pretrage"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",
