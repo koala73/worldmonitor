@@ -576,6 +576,31 @@ describe('WebMCP live dashboard bindings', () => {
     assert.equal(showCalls, 1);
   });
 
+  for (const failed of [true, false]) {
+    it(`${failed ? 'denies' : 'rethrows'} a map action when renderer readiness rejects ${failed ? 'after' : 'without'} a renderer failure`, async () => {
+      const ctx = makeContext();
+      (ctx.map as unknown as { hasRendererFailed: () => boolean }).hasRendererFailed = () => failed;
+      const pending = runDashboardActionBinding(
+        ctx,
+        { type: 'set_map_mode', mode: '2d' },
+        {
+          waitForUiReady: () => Promise.resolve(),
+          waitForMapReady: () => Promise.reject(new Error('SVG chunk unavailable')),
+          applierOptions,
+          syncUrlStateNow: () => {},
+        },
+      );
+      if (!failed) {
+        await assert.rejects(pending, /SVG chunk unavailable/);
+        return;
+      }
+      const result = await pending;
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 'denied');
+      assert.equal(result.reason, 'map_unavailable');
+    });
+  }
+
   it('returns invalid actions without waiting for concrete renderer readiness', async () => {
     let rendererReadyCalls = 0;
     const result = await runDashboardActionBinding(
