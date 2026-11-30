@@ -314,6 +314,13 @@ exit 0
     }
   });
 
+  test('removes any prior version stamp before replacing binaries so a failed install never leaves a stale stamp', () => {
+    if (process.platform === 'win32') return;
+    const res = runInstallPlugins({ existingVersion: 'v0.10.0', failInstall: true });
+    assert.notEqual(res.status, 0);
+    assert.equal(res.stamp, null);
+  });
+
   test('does not write version stamp when go install fails', () => {
     if (process.platform === 'win32') return;
     const res = runInstallPlugins({ failInstall: true });

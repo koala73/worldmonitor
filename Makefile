@@ -45,7 +45,8 @@ install-plugins: ## Install sebuf protoc plugins (requires Go)
 		echo "sebuf protoc plugins already installed: $(SEBUF_VERSION)"; \
 	else \
 		echo "Installing sebuf protoc plugins $(SEBUF_VERSION)..."; \
-		$(GO_INSTALL) github.com/SebastienMelki/sebuf/cmd/protoc-gen-ts-client@$(SEBUF_VERSION) \
+		rm -f "$$STAMP" \
+		&& $(GO_INSTALL) github.com/SebastienMelki/sebuf/cmd/protoc-gen-ts-client@$(SEBUF_VERSION) \
 		&& $(GO_INSTALL) github.com/SebastienMelki/sebuf/cmd/protoc-gen-ts-server@$(SEBUF_VERSION) \
 		&& $(GO_INSTALL) github.com/SebastienMelki/sebuf/cmd/protoc-gen-openapiv3@$(SEBUF_VERSION) \
 		&& mkdir -p "$$PLUGIN_DIR" \
