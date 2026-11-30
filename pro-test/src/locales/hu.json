@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Építőknek és AI ágenseknek",
       "title": "Hogyan építhetek rá a World Monitor-ra a saját stack-ből?",
-      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Egy ingyenes fiók napi 5 gyorsítótárazott MCP-hívást kap. A teljes MCP-hozzáférés a Pro csomaggal jár, ${{proMonthlyPrice}}/hó-tól.",
+      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
       "b1": "{{mcpTools}} MCP-eszköz — kockázati pontszámok, szűk keresztmetszetek, konfliktusok, piacok, rövid helyzet­jelentések",
       "b2": "Dokumentált REST API — egy OpenAPI 3.1 specifikáció, egy kulcs",
       "b3": "Hivatalos SDK-k az npm-en, PyPI-n, RubyGemsen és Go-n — zéró függőség, MCP-első",
@@ -610,7 +610,7 @@
       "eyebrow": "Nincs másodszándék",
       "title": "Milyen gyakori kérdések vannak a World Monitor-ról?",
       "q1": "Tényleg ingyenes a World Monitor?",
-      "a1": "Igen. Az élő térkép $0-ba kerül, nincs regisztráció és nincs próbaidő: {{mapLayers}} térképréteg-típus, minden az Resilience kivételével, valamint válogatott feedek, országbriefek, breaking riasztások és monitoring felületek. A Pro verzió a feedeket finanszírozza: hozzáadja a WM Analyst elemzőt, a scenario engine-t, a Route Explorer-t, ütemezett digesteket, teljes MCP-hozzáférést AI-klienseknek (egy ingyenes fiók napi 5 gyorsítótárazott hívást kap) és a Resilience térképréteget. Nincs hirdetés, és mivel nincs fiók, nincs felhasználói adat az eladáshoz.",
+      "a1": "Igen. Az élő térkép $0-ba kerül, nincs regisztráció és nincs próbaidő: {{mapLayers}} térképréteg-típus, minden az Resilience kivételével, valamint válogatott feedek, országbriefek, breaking riasztások és monitoring felületek. A Pro verzió a feedeket finanszírozza: hozzáadja a WM Analyst elemzőt, a scenario engine-t, a Route Explorer-t, ütemezett digesteket, magasabb korlátú MCP-hozzáférést AI-klienseknek (egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott hívást kap) és a Resilience térképréteget. Nincs hirdetés, és mivel nincs fiók, nincs felhasználói adat az eladáshoz.",
       "q2": "Mi az a globális hírszerzési irányítópult?",
       "a2": "Egy egyetlen élő nézet, amely olyan jeleket egyesít, amelyeket a legtöbb eszköz külön tárol: konfliktusesemények, hajó- és légiforgalom-követés, szállítási szűk keresztmetszetek, műholdak, tengeralatti kábelek, vezetékek, piacok és kiberfenyegetések — egy valós idejű világtérképen, AI-pontozással és összefoglalókkal. A World Monitor egy ingyenes ilyen.",
       "q3": "Honnan származnak az adatok?",

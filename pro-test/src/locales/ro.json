@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Pentru constructori și agenți AI",
       "title": "Cum construiesc pe World Monitor din propriul meu stack?",
-      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Un cont gratuit primește 5 apeluri MCP din cache pe zi. Accesul MCP complet vine cu Pro, de la ${{proMonthlyPrice}}/lună.",
+      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
       "b1": "{{mcpTools}} instrumente MCP — scoruri de risc, puncte vulnerabile, conflicte, piețe, scurte rapoarte",
       "b2": "REST API documentat — o specificație OpenAPI 3.1, o cheie",
       "b3": "SDK-uri oficiale pe npm, PyPI, RubyGems și Go — fără dependințe, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Fără surprize",
       "title": "Care sunt întrebările frecvente despre World Monitor?",
       "q1": "Este World Monitor cu adevărat gratuit?",
-      "a1": "Da. Harta live costă 0$ fără înregistrare și fără trial: {{mapLayers}} tipuri de straturi de hartă, toate cu excepția Resilience, plus feed-uri curate, scurte informative pe țări, alerte breaking și suprafețe de monitorizare. Pro plătește pentru feed-uri: adaugă WM Analyst, motorul de scenarii, Route Explorer, digest-uri programate, acces MCP complet pentru clienți AI (un cont gratuit primește 5 apeluri din cache pe zi) și stratul de hartă Resilience. Fără reclame și fără cont înseamnă că nu există date de utilizator de vândut.",
+      "a1": "Da. Harta live costă 0$ fără înregistrare și fără trial: {{mapLayers}} tipuri de straturi de hartă, toate cu excepția Resilience, plus feed-uri curate, scurte informative pe țări, alerte breaking și suprafețe de monitorizare. Pro plătește pentru feed-uri: adaugă WM Analyst, motorul de scenarii, Route Explorer, digest-uri programate, acces MCP cu limite mai mari pentru clienți AI (un cont gratuit primește până la 5 apeluri din cache pe zi) și stratul de hartă Resilience. Fără reclame și fără cont înseamnă că nu există date de utilizator de vândut.",
       "q2": "Ce este un tablou de bord de informații globale?",
       "a2": "O viziune live unică care fuzionează semnale pe care majoritatea instrumentelor le păstrează separate: evenimente de conflict, urmărirea navelor și aeronavelor, puncte de strângulare maritimă, sateliți, cabluri subsalinie, conducte, piețe și amenințări cibernetice — pe o hartă mondială în timp real, cu scoruri AI și rezumate în partea de sus. World Monitor este una gratuită.",
       "q3": "De unde provin datele?",

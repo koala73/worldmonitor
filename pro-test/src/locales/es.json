@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Para creadores y agentes de IA",
       "title": "¿Cómo construyo sobre World Monitor desde mi propio stack?",
-      "sub": "Todo en el mapa también es una API. Intégrala en Claude a través de MCP con {{mcpTools}} herramientas en directo, llama a los endpoints REST desde cualquier lugar, o instala un cliente nativo para Python, Ruby, Go o JavaScript — tu código investiga con datos en directo en lugar de recuerdos de datos de entrenamiento. Una cuenta gratuita obtiene 5 llamadas MCP en caché al día. El acceso completo a MCP viene con Pro, desde ${{proMonthlyPrice}}/mes.",
+      "sub": "Todo en el mapa también es una API. Intégrala en Claude a través de MCP con {{mcpTools}} herramientas en directo, llama a los endpoints REST desde cualquier lugar, o instala un cliente nativo para Python, Ruby, Go o JavaScript — tu código investiga con datos en directo en lugar de recuerdos de datos de entrenamiento. Una cuenta gratuita obtiene hasta 5 llamadas MCP en caché al día. Pro amplía el límite y desbloquea herramientas de datos en directo, desde ${{proMonthlyPrice}}/mes.",
       "b1": "{{mcpTools}} herramientas MCP — puntuaciones de riesgo, puntos de estrangulamiento, conflictos, mercados, informes",
       "b2": "API REST documentada — una especificación OpenAPI 3.1, una clave",
       "b3": "SDKs oficiales en npm, PyPI, RubyGems y Go — sin dependencias, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Sin trampa",
       "title": "¿Cuáles son las preguntas comunes sobre World Monitor?",
       "q1": "¿World Monitor es realmente gratuito?",
-      "a1": "Sí. El mapa en vivo cuesta $0 sin registro y sin reloj de prueba: {{mapLayers}} tipos de capas de mapa, todos excepto Resilience, más feeds curados, briefings de país, alertas de breaking y superficies de monitoreo. Pro paga por los feeds: añade WM Analyst, el motor de escenarios, Route Explorer, digests programados, acceso MCP completo para clientes AI (una cuenta gratuita obtiene 5 llamadas en caché al día) y la capa de mapa Resilience. Sin anuncios, y sin cuenta significa que no hay datos de usuario para vender.",
+      "a1": "Sí. El mapa en vivo cuesta $0 sin registro y sin reloj de prueba: {{mapLayers}} tipos de capas de mapa, todos excepto Resilience, más feeds curados, briefings de país, alertas de breaking y superficies de monitoreo. Pro paga por los feeds: añade WM Analyst, el motor de escenarios, Route Explorer, digests programados, acceso MCP con límites más altos para clientes AI (una cuenta gratuita obtiene hasta 5 llamadas en caché al día) y la capa de mapa Resilience. Sin anuncios, y sin cuenta significa que no hay datos de usuario para vender.",
       "q2": "¿Qué es un panel de inteligencia global?",
       "a2": "Una vista en vivo única que fusiona señales que la mayoría de herramientas mantienen separadas: eventos de conflicto, seguimiento de barcos y aeronaves, cuellos de botella de envío, satélites, cables submarinos, oleoductos, mercados y amenazas cibernéticas — en un mapa mundial en tiempo real, con puntuación de IA y resúmenes incluidos. World Monitor es uno gratuito.",
       "q3": "¿De dónde provienen los datos?",

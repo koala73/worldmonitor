@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Voor makers & AI-agents",
       "title": "Hoe bouw ik voort op World Monitor vanuit mijn eigen stack?",
-      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. Een gratis account krijgt 5 gecachte MCP-aanroepen per dag. Volledige MCP-toegang komt met Pro, vanaf ${{proMonthlyPrice}}/mo.",
+      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP-tools — risicocijfers, knelpunten, conflicten, markten, briefings",
       "b2": "Gedocumenteerde REST API — één OpenAPI 3.1-spec, één sleutel",
       "b3": "Officiële SDK's op npm, PyPI, RubyGems en Go — nul afhankelijkheden, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Geen addertje onder het gras",
       "title": "Wat zijn veelgestelde vragen over World Monitor?",
       "q1": "Is World Monitor echt gratis?",
-      "a1": "Ja. De live kaart kost $0 zonder aanmelding en zonder proefperiode: {{mapLayers}} kaartlaagtypen, allemaal behalve Resilience, plus geselecteerde feeds, landenrapporten, breaking-meldingen en monitoringoppervlakken. Pro betaalt voor de feeds: het voegt WM Analyst toe, de scenariomotor, Route Explorer, geplande digests, volledige MCP-toegang voor AI-clients (een gratis account krijgt 5 gecachte aanroepen per dag) en de Resilience-kaartlaag. Geen advertenties en geen account betekent dat er geen gebruikersgegevens zijn om te verkopen.",
+      "a1": "Ja. De live kaart kost $0 zonder aanmelding en zonder proefperiode: {{mapLayers}} kaartlaagtypen, allemaal behalve Resilience, plus geselecteerde feeds, landenrapporten, breaking-meldingen en monitoringoppervlakken. Pro betaalt voor de feeds: het voegt WM Analyst toe, de scenariomotor, Route Explorer, geplande digests, MCP-toegang met hogere limieten voor AI-clients (een gratis account krijgt tot 5 gecachte aanroepen per dag) en de Resilience-kaartlaag. Geen advertenties en geen account betekent dat er geen gebruikersgegevens zijn om te verkopen.",
       "q2": "Wat is een global intelligence dashboard?",
       "a2": "Een enkele live weergave die signalen samenvoegt die de meeste tools gescheiden houden: conflictgebeurtenissen, schip- en vliegtuigtracking, scheepvaartknelpunten, satellieten, onderzeese kabels, pijpleidingen, markten en cyberbedreigingen — op één realtime wereldkaart, met AI-scoring en samenvattingen erbovenop. World Monitor is een gratis versie.",
       "q3": "Waar komen de gegevens vandaan?",

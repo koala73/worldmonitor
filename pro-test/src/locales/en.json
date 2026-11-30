@@ -578,7 +578,7 @@
     "agents": {
       "eyebrow": "For builders & AI agents",
       "title": "How do I build on World Monitor from my own stack?",
-      "sub": "Everything on the map is also an API. Wire it into Claude over MCP with {{mcpTools}} live tools, call the REST endpoints from anywhere, or install a native client for Python, Ruby, Go, or JavaScript — your code researches with live data instead of training-data memories. A free account gets 5 cached MCP calls a day. Full MCP access comes with Pro, from ${{proMonthlyPrice}}/mo.",
+      "sub": "Everything on the map is also an API. Wire it into Claude over MCP with {{mcpTools}} live tools, call the REST endpoints from anywhere, or install a native client for Python, Ruby, Go, or JavaScript — your code researches with live data instead of training-data memories. A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP tools — risk scores, chokepoints, conflicts, markets, briefs",
       "b2": "Documented REST API — one OpenAPI 3.1 spec, one key",
       "b3": "Official SDKs on npm, PyPI, RubyGems, and Go — zero-dependency, MCP-first",
@@ -624,7 +624,7 @@
       "title": "What are common questions about World Monitor?",
       "sub": "{{answers}} straight answers on price, data, alerts and AI access. The short version: the dashboard costs $0, needs no account, and the code is open source under AGPL-3.0.",
       "q1": "Is World Monitor really free?",
-      "a1": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, full MCP access for AI clients (a free account gets 5 cached calls a day) and the Resilience map layer. No ads, and no account means there's no user data to sell.",
+      "a1": "Yes. The live map costs $0 with no signup and no trial clock: {{mapLayers}} map layer types, every one but Resilience, plus curated feeds, country briefs, breaking alerts and monitoring surfaces. Pro pays for the feeds: it adds WM Analyst, the scenario engine, Route Explorer, scheduled digests, higher-limit MCP access for AI clients (a free account gets up to 5 cached calls a day) and the Resilience map layer. No ads, and no account means there's no user data to sell.",
       "q2": "What is a global intelligence dashboard?",
       "a2": "A single live view that fuses signals most tools keep separate: conflict events, ship and aircraft tracking, shipping chokepoints, satellites, subsea cables, pipelines, markets and cyber threats — on one real-time world map, with AI scoring and briefs on top. World Monitor is a free one.",
       "q3": "Where does the data come from?",

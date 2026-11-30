@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Für Builder & KI-Agenten",
       "title": "Wie baue ich auf World Monitor aus meinem eigenen Stack auf?",
-      "sub": "Alles auf der Karte ist auch eine API. Verbinden Sie sie mit Claude über MCP mit {{mcpTools}} Live-Tools, rufen Sie die REST-Endpoints von überall auf, oder installieren Sie einen nativen Client für Python, Ruby, Go oder JavaScript – Ihr Code recherchiert mit Live-Daten statt mit Trainings-Erinnerungen. Ein kostenloses Konto erhält 5 gecachte MCP-Aufrufe pro Tag. Voller MCP-Zugriff ist in Pro enthalten, ab {{proMonthlyPrice}}$/Monat.",
+      "sub": "Alles auf der Karte ist auch eine API. Verbinden Sie sie mit Claude über MCP mit {{mcpTools}} Live-Tools, rufen Sie die REST-Endpoints von überall auf, oder installieren Sie einen nativen Client für Python, Ruby, Go oder JavaScript – Ihr Code recherchiert mit Live-Daten statt mit Trainings-Erinnerungen. Ein kostenloses Konto erhält bis zu 5 gecachte MCP-Aufrufe pro Tag. Pro hebt das Limit an und schaltet Live-Daten-Tools frei, ab {{proMonthlyPrice}}$/Monat.",
       "b1": "{{mcpTools}} MCP-Tools – Risikoscores, Engpässe, Konflikte, Märkte, Lageberichte",
       "b2": "Dokumentierte REST API – eine OpenAPI-3.1-Spezifikation, ein Key",
       "b3": "Offizielle SDKs auf npm, PyPI, RubyGems und Go — nullabhängig, MCP-First",
@@ -610,7 +610,7 @@
       "eyebrow": "Kein Haken",
       "title": "Was sind häufige Fragen zu World Monitor?",
       "q1": "Ist World Monitor wirklich kostenlos?",
-      "a1": "Ja. Die Live-Karte kostet $0 ohne Anmeldung und ohne Testphase: {{mapLayers}} Kartenebenen-Typen, alle außer Resilience, plus kuratierte Feeds, Länderberichte, Breaking-Alerts und Monitoring-Oberflächen. Pro bezahlt für die Feeds: Es ergänzt WM Analyst, die Szenario-Engine, Route Explorer, geplante Digests, vollen MCP-Zugang für KI-Clients (ein kostenloses Konto erhält 5 gecachte Aufrufe pro Tag) und die Resilience-Kartenebene. Keine Werbung und kein Benutzerkonto bedeutet, dass es keine Nutzerdaten zum Verkauf gibt.",
+      "a1": "Ja. Die Live-Karte kostet $0 ohne Anmeldung und ohne Testphase: {{mapLayers}} Kartenebenen-Typen, alle außer Resilience, plus kuratierte Feeds, Länderberichte, Breaking-Alerts und Monitoring-Oberflächen. Pro bezahlt für die Feeds: Es ergänzt WM Analyst, die Szenario-Engine, Route Explorer, geplante Digests, MCP-Zugang mit höheren Limits für KI-Clients (ein kostenloses Konto erhält bis zu 5 gecachte Aufrufe pro Tag) und die Resilience-Kartenebene. Keine Werbung und kein Benutzerkonto bedeutet, dass es keine Nutzerdaten zum Verkauf gibt.",
       "q2": "Was ist ein globales Intelligence-Dashboard?",
       "a2": "Eine einzige Live-Ansicht, die Signale zusammenführt, die die meisten Tools separat halten: Konfliktereignisse, Schiffs- und Flugzeugverfolgung, Versandengpässe, Satelliten, Unterseekabel, Pipelines, Märkte und Cyber-Bedrohungen — auf einer Echtzeit-Weltkarte mit KI-Bewertung und Zusammenfassungen. World Monitor ist eine kostenlose Version davon.",
       "q3": "Woher stammen die Daten?",
