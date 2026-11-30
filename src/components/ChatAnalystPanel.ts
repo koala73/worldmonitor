@@ -7,7 +7,7 @@ import { yieldToMain } from '@/utils/after-paint';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
 import { getAuthState } from '@/services/auth-state';
-import { getEntitlementState } from '@/services/entitlements';
+import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
 import { readClientEntitlementBelief, readPremiumAccessGrant } from '@/services/panel-gating';
 import {
   analystDenialMessage,
@@ -548,8 +548,9 @@ export class ChatAnalystPanel extends Panel {
     const requestAuthState = getAuthState();
     const requestUserId = requestAuthState.user?.id ?? null;
     const requestBelief = readClientEntitlementBelief(requestAuthState);
+    const entitlement = getEntitlementState();
     trackAnalystQuestionSent(bucketAnalystTier({
-      planKey: getEntitlementState()?.planKey ?? null,
+      planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
       accessGrant: readPremiumAccessGrant(requestAuthState),
       hasUser: Boolean(requestAuthState.user),
     }));

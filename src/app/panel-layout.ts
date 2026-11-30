@@ -867,6 +867,10 @@ export class PanelLayoutManager implements AppModule {
 
     const deferred = this.deferredPanelMounts.get(key);
     if (deferred) {
+      if (deferred.failed) {
+        deferred.failed = false;
+        deferred.retryAttempts = 0;
+      }
       this.mountDeferredPanel(key);
       if (deferred.loading) {
         await deferred.loading;
@@ -877,7 +881,15 @@ export class PanelLayoutManager implements AppModule {
     }
 
     const loaded = await this.loadRegisteredPanel(key);
-    if (loaded) return loaded as unknown as AnalystPanelHandle;
+    if (loaded) {
+      const grid = this.getPanelMountGrid(key);
+      if (grid && !loaded.getElement().parentNode) {
+        if (this.mountPanelElement(grid, key, loaded)) {
+          this.afterPanelMounted(key, loaded);
+        }
+      }
+      return loaded as unknown as AnalystPanelHandle;
+    }
     return null;
   }
 
@@ -895,8 +907,9 @@ export class PanelLayoutManager implements AppModule {
       isPro: () => hasPremiumAccess(getAuthState()),
       getTier: () => {
         const auth = getAuthState();
+        const entitlement = getEntitlementState();
         return bucketAnalystTier({
-          planKey: getEntitlementState()?.planKey ?? null,
+          planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
           accessGrant: readPremiumAccessGrant(auth),
           hasUser: Boolean(auth.user),
         });
@@ -907,6 +920,23 @@ export class PanelLayoutManager implements AppModule {
         if (mapSection?.classList.contains('live-news-fullscreen')) {
           document.getElementById('mapFullscreenBtn')?.click();
         }
+        // Exit any other fullscreen panel (Live News / Live Webcams) so the floating window is never hidden behind it.
+        document.querySelectorAll<HTMLElement>('.panel.live-news-fullscreen').forEach((fsPanel) => {
+          const fsBtn = fsPanel.querySelector<HTMLButtonElement>(
+            '.live-news-fullscreen-btn, .webcam-fullscreen-btn, [data-action="fullscreen"]',
+          );
+          if (fsBtn) {
+            fsBtn.click();
+          } else {
+            fsPanel.classList.remove('live-news-fullscreen');
+            document.body.classList.remove('live-news-fullscreen-active');
+          }
+        });
+      },
+      onAfterRestore: (panelEl) => {
+        const enabled = Boolean(this.ctx.panelSettings['chat-analyst']?.enabled);
+        this.ctx.panels['chat-analyst']?.toggle(enabled);
+        this.mobilePanelNav?.applyToNewPanel(panelEl);
       },
     });
     this.analystFloatingHud = hud;
@@ -2968,6 +2998,7 @@ export class PanelLayoutManager implements AppModule {
     panelOrder: string[],
     bottomSet: string[],
   ): boolean {
+    this.analystFloatingHud?.close('control');
     const isDynamicPanel = (k: string) =>
       !ALL_PANELS[k] && (k === 'runtime-config' || k.startsWith('cw-') || k.startsWith('mcp-'));
 
@@ -3602,6 +3633,10 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private getPanelElementForOrdering(key: string): HTMLElement | null {
+    if (key === 'chat-analyst') {
+      const marker = this.analystFloatingHud?.getDockedHomeMarker();
+      if (marker) return marker;
+    }
     const deferred = this.deferredPanelMounts.get(key);
     if (deferred && !deferred.mounted) {
       if (deferred.placeholder) return deferred.placeholder;
@@ -4605,6 +4640,9 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private openProWidgetCreator(initialMessage?: string): void {
+    // Close an open analyst sheet so WidgetChatModal (.modal-overlay, z-index 9999)
+    // is never occluded beneath the mobile sheet layer (10004).
+    this.analystFloatingHud?.close('control');
     void launchWidgetBuilder({
       mode: 'create',
       tier: 'pro',
@@ -5081,6 +5119,7 @@ export class PanelLayoutManager implements AppModule {
 
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      if (el.classList.contains('analyst-panel-docked')) return;
       const target = e.target as HTMLElement;
       if (el.dataset.resizing === 'true') return;
       if (

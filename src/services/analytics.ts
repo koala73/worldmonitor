@@ -1013,12 +1013,14 @@ export function bucketAnalystTier(input: {
   accessGrant?: string | null;
   hasUser?: boolean;
 }): AnalystTierBucket {
-  const normalizedPlan = typeof input.planKey === 'string' ? input.planKey.trim().toLowerCase() : '';
-  if (normalizedPlan) {
-    if (normalizedPlan.includes('enterprise')) return 'enterprise';
-    if (normalizedPlan.includes('business')) return 'business';
-    if (normalizedPlan.includes('pro') || normalizedPlan.includes('starter') || normalizedPlan.includes('plus')) {
-      return 'pro';
+  if (input.accessGrant !== 'none') {
+    const normalizedPlan = typeof input.planKey === 'string' ? input.planKey.trim().toLowerCase() : '';
+    if (normalizedPlan) {
+      if (normalizedPlan.includes('enterprise')) return 'enterprise';
+      if (normalizedPlan.includes('business')) return 'business';
+      if (normalizedPlan.includes('pro') || normalizedPlan.includes('starter') || normalizedPlan.includes('plus')) {
+        return 'pro';
+      }
     }
   }
   switch (input.accessGrant) {

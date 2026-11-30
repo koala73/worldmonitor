@@ -76,6 +76,7 @@ async function loadChatAnalystPanel() {
     `],
     ['entitlements-stub', `
       export function getEntitlementState() { return null; }
+      export function isEntitlementActive() { return false; }
     `],
     ['ai-flow-settings-stub', `
       export function getAiFlowSettings() { return { badgeAnimation: false }; }

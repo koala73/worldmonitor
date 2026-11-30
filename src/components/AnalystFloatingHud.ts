@@ -4,7 +4,13 @@ import {
   type AnalystEntrySurface,
   type AnalystTierBucket,
 } from '@/services/analytics';
-import { overlayHistory, type OverlayCloseOrigin } from '@/utils/overlay-history';
+import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
+import { declareOverlay } from '@/utils/open-modal';
+import {
+  overlayHistory,
+  type OverlayCloseOrigin,
+  type OverlayOpenHandle,
+} from '@/utils/overlay-history';
 import {
   getAnalystBriefPresets,
   getAnalystStripSummary,
@@ -13,6 +19,7 @@ import {
 
 const TUCKED_STORAGE_KEY = 'wm-analyst-hud-tucked';
 const MOBILE_BREAKPOINT_QUERY = '(max-width: 768px)';
+const STACKED_MODAL_SELECTOR = '[aria-modal="true"], .cl-modalBackdrop, .modal-overlay.active, dialog[open]';
 
 export interface AnalystPanelHandle {
   getElement(): HTMLElement;
@@ -28,6 +35,8 @@ export interface AnalystFloatingHudOptions {
   getTier(): AnalystTierBucket;
   resolvePanel(): Promise<AnalystPanelHandle | null>;
   onBeforeOpen?(): void;
+  /** Reconcile panel visibility & mobile category filtering after returning from the floating host. */
+  onAfterRestore?(panelEl: HTMLElement): void;
 }
 
 export interface AnalystOpenRequest {
@@ -41,8 +50,6 @@ interface DockedPanelHome {
   panelEl: HTMLElement;
   homeParent: Node | null;
   homeMarker: HTMLElement | null;
-  wasHidden: boolean;
-  wasMobileHidden: boolean;
 }
 
 function readTuckedState(): boolean {
@@ -68,17 +75,37 @@ function isMobileViewport(): boolean {
     : false;
 }
 
+function isElementVisible(el: Element): boolean {
+  const htmlEl = el as HTMLElement;
+  if (htmlEl.hidden || htmlEl.getAttribute('aria-hidden') === 'true') return false;
+  if (typeof htmlEl.checkVisibility === 'function') {
+    return htmlEl.checkVisibility();
+  }
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(htmlEl) : null;
+  return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+}
+
+/** True when another visible modal/dialog is stacked outside `ownWindow`. */
+function hasStackedModalOutside(ownWindow: HTMLElement): boolean {
+  const candidates = document.querySelectorAll(STACKED_MODAL_SELECTOR);
+  for (const el of candidates) {
+    if (el === ownWindow || ownWindow.contains(el)) continue;
+    if (isElementVisible(el)) return true;
+  }
+  return false;
+}
+
 /**
  * Persistent WM Analyst entry and in-place floating window (#11508).
  *
- * - Desktop (>768px): bottom-center Floating Intelligence HUD with live active
+ * - Desktop (>768px): bottom-right Floating Intelligence HUD with live active
  *   source count, variant-aware quick-brief chips, and a minimize/tuck toggle.
  * - Phone (<=768px): in-flow sub-header briefing strip directly beneath the
  *   header so it never overlaps map controls or the live-news player.
  * - Clicking any entry opens the real ChatAnalystPanel in place (elevated
- *   floating window beside the live map on desktop; full-height sheet on
- *   phones), preserving live map visibility and Dashboard Control. Closing
- *   restores the panel element cleanly to its original grid slot.
+ *   floating window beside the live map on desktop; sheet with focus trap and
+ *   overlayHistory Back support on phones), preserving live map visibility and
+ *   Dashboard Control. Closing restores the panel element cleanly to its grid slot.
  */
 export class AnalystFloatingHud {
   private readonly options: AnalystFloatingHudOptions;
@@ -108,6 +135,8 @@ export class AnalystFloatingHud {
   private lastTriggerEl: HTMLElement | null = null;
   private lastSelectedLabel: string | null = null;
   private historyRegistered = false;
+  private historyOpenHandle: OverlayOpenHandle | null = null;
+  private mobileFocusTrap: FocusTrap | null = null;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
   constructor(options: AnalystFloatingHudOptions) {
@@ -215,6 +244,7 @@ export class AnalystFloatingHud {
     this.windowEl.setAttribute('role', 'dialog');
     this.windowEl.setAttribute('aria-modal', 'false');
     this.windowEl.setAttribute('aria-label', 'WM Analyst');
+    declareOverlay(this.windowEl, { reload: 'blocking' });
     this.windowEl.hidden = true;
 
     const header = document.createElement('div');
@@ -252,10 +282,11 @@ export class AnalystFloatingHud {
     this.windowEl.append(header, this.intentEl, this.bodyEl);
 
     this.onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && this.isOpen) {
-        event.preventDefault();
-        this.close('control');
-      }
+      if (event.key !== 'Escape' || !this.isOpen || event.defaultPrevented) return;
+      if (document.body.classList.contains('live-news-fullscreen-active')) return;
+      if (hasStackedModalOutside(this.windowEl)) return;
+      event.preventDefault();
+      this.close('control');
     };
     document.addEventListener('keydown', this.onKeyDown);
 
@@ -281,6 +312,15 @@ export class AnalystFloatingHud {
 
   public getIsOpen(): boolean {
     return this.isOpen;
+  }
+
+  /**
+   * Returns the hidden placeholder currently holding `chat-analyst`'s grid
+   * slot while docked, so panel ordering / zone moves reorder the marker
+   * rather than ripping the panel out of the floating window.
+   */
+  public getDockedHomeMarker(): HTMLElement | null {
+    return this.docked?.homeMarker?.isConnected ? this.docked.homeMarker : null;
   }
 
   /** Re-sync Pro/Free styling, live source count, and variant copy. */
@@ -342,14 +382,20 @@ export class AnalystFloatingHud {
 
     const generation = ++this.openGeneration;
     const wasOpen = this.isOpen;
+    const mobile = isMobileViewport();
     this.isOpen = true;
     this.windowEl.hidden = false;
     this.backdropEl.hidden = false;
-    this.windowEl.setAttribute('aria-modal', isMobileViewport() ? 'true' : 'false');
+    this.windowEl.setAttribute('aria-modal', mobile ? 'true' : 'false');
 
-    if (!wasOpen && isMobileViewport() && !this.historyRegistered) {
+    if (!wasOpen && mobile && !this.historyRegistered) {
       this.historyRegistered = true;
-      overlayHistory.open('analyst', (origin) => this.close(origin));
+      this.historyOpenHandle = overlayHistory.openCancelable('analyst', (origin) => this.close(origin));
+    }
+
+    if (mobile && !this.mobileFocusTrap) {
+      this.mobileFocusTrap = createFocusTrap(this.windowEl);
+      this.mobileFocusTrap.activate();
     }
 
     if (!this.docked) {
@@ -384,9 +430,16 @@ export class AnalystFloatingHud {
     this.lastSelectedLabel = null;
     this.windowEl.hidden = true;
     this.backdropEl.hidden = true;
+    this.windowEl.setAttribute('aria-modal', 'false');
+    this.mobileFocusTrap?.deactivate({ restoreFocus: false });
+    this.mobileFocusTrap = null;
     this.restoreDockedPanel();
     this.refresh();
 
+    if (this.historyOpenHandle) {
+      this.historyOpenHandle.cancel();
+      this.historyOpenHandle = null;
+    }
     if (this.historyRegistered) {
       this.historyRegistered = false;
       if (origin === 'control') {
@@ -405,9 +458,15 @@ export class AnalystFloatingHud {
     this.destroyed = true;
     this.openGeneration += 1;
     document.removeEventListener('keydown', this.onKeyDown);
+    this.mobileFocusTrap?.deactivate({ restoreFocus: false });
+    this.mobileFocusTrap = null;
     if (this.isOpen || this.docked) {
       this.restoreDockedPanel();
       this.isOpen = false;
+    }
+    if (this.historyOpenHandle) {
+      this.historyOpenHandle.cancel();
+      this.historyOpenHandle = null;
     }
     if (this.historyRegistered) {
       this.historyRegistered = false;
@@ -492,6 +551,8 @@ export class AnalystFloatingHud {
     if (homeParent && homeParent !== this.bodyEl) {
       homeMarker = document.createElement('div');
       homeMarker.className = 'analyst-dock-home-marker';
+      homeMarker.dataset.panel = 'chat-analyst';
+      homeMarker.dataset.analystDockMarker = 'true';
       homeMarker.hidden = true;
       homeParent.insertBefore(homeMarker, panelEl);
     }
@@ -500,8 +561,6 @@ export class AnalystFloatingHud {
       panelEl,
       homeParent: homeParent !== this.bodyEl ? homeParent : null,
       homeMarker,
-      wasHidden: panelEl.classList.contains('hidden'),
-      wasMobileHidden: panelEl.classList.contains('mobile-cat-hidden'),
     };
 
     panelEl.classList.remove('hidden', 'mobile-cat-hidden');
@@ -515,18 +574,19 @@ export class AnalystFloatingHud {
     if (!state) return;
     this.docked = null;
 
-    const { panelEl, homeParent, homeMarker, wasHidden, wasMobileHidden } = state;
+    const { panelEl, homeParent, homeMarker } = state;
     panelEl.classList.remove('analyst-panel-docked');
-    if (wasHidden) panelEl.classList.add('hidden');
-    if (wasMobileHidden) panelEl.classList.add('mobile-cat-hidden');
 
-    if (homeParent && homeMarker && homeMarker.parentNode === homeParent) {
-      homeParent.insertBefore(panelEl, homeMarker);
+    const markerParent = homeMarker?.parentNode ?? null;
+    if (markerParent && homeMarker) {
+      markerParent.insertBefore(panelEl, homeMarker);
       homeMarker.remove();
-    } else if (homeParent && !homeMarker) {
+    } else if (homeParent) {
       homeParent.appendChild(panelEl);
     } else if (panelEl.parentNode === this.bodyEl) {
       panelEl.remove();
     }
+
+    this.options.onAfterRestore?.(panelEl);
   }
 }

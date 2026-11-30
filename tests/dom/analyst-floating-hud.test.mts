@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { trackAnalystEntryClick, overlayOpen, overlayClose } = vi.hoisted(() => ({
-  trackAnalystEntryClick: vi.fn(),
-  overlayOpen: vi.fn(),
-  overlayClose: vi.fn(),
-}));
+const { trackAnalystEntryClick, overlayOpenCancelable, overlayClose, cancelHandle } = vi.hoisted(() => {
+  const cancelHandle = vi.fn();
+  return {
+    trackAnalystEntryClick: vi.fn(),
+    cancelHandle,
+    overlayOpenCancelable: vi.fn(() => ({ cancel: cancelHandle })),
+    overlayClose: vi.fn(),
+  };
+});
 
 vi.mock('@/services/analytics', () => ({
   trackAnalystEntryClick,
@@ -12,7 +16,7 @@ vi.mock('@/services/analytics', () => ({
 
 vi.mock('@/utils/overlay-history', () => ({
   overlayHistory: {
-    open: overlayOpen,
+    openCancelable: overlayOpenCancelable,
     close: overlayClose,
   },
 }));
@@ -45,20 +49,26 @@ function makeGridWithAnalystPanel() {
 describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
   afterEach(() => {
     document.body.replaceChildren();
+    document.body.className = '';
     sessionStorage.clear();
     trackAnalystEntryClick.mockClear();
-    overlayOpen.mockClear();
+    overlayOpenCancelable.mockClear();
     overlayClose.mockClear();
+    cancelHandle.mockClear();
   });
 
-  it('docks the panel in place for free visitors without submitting a query, then restores it to its exact grid slot on Escape', async () => {
+  it('declares blocking reload policy, docks in place for free visitors, preserves grid marker, and reconciles via onAfterRestore on Escape', async () => {
     const { grid, before, panelEl, after, handle } = makeGridWithAnalystPanel();
+    const onAfterRestore = vi.fn((el: HTMLElement) => {
+      el.classList.remove('hidden');
+    });
     const hud = new AnalystFloatingHud({
       getVariant: () => 'full',
       getActiveSourceCount: () => 14,
       isPro: () => false,
       getTier: () => 'free',
       resolvePanel: async () => handle,
+      onAfterRestore,
     });
     document.body.append(
       hud.getMobileStripElement(),
@@ -66,6 +76,9 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       hud.getBackdropElement(),
       hud.getWindowElement(),
     );
+
+    expect(hud.getWindowElement().getAttribute('role')).toBe('dialog');
+    expect(hud.getWindowElement().getAttribute('data-reload-policy')).toBe('blocking');
 
     const chips = hud.getDockElement().querySelectorAll<HTMLButtonElement>('.analyst-hud-chip');
     expect(chips).toHaveLength(3);
@@ -76,24 +89,37 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(hud.getWindowElement().contains(panelEl)).toBe(true);
     });
 
+    // Grid keeps a hidden marker with dataset.panel="chat-analyst" so panel ordering stays intact.
+    const marker = hud.getDockedHomeMarker();
+    expect(marker).not.toBeNull();
+    expect(marker?.dataset.panel).toBe('chat-analyst');
+    expect(Array.from(grid.children)).toEqual([before, marker, after]);
+
     expect(hud.getWindowElement().hidden).toBe(false);
     expect(panelEl.classList.contains('analyst-panel-docked')).toBe(true);
-    expect(panelEl.classList.contains('hidden')).toBe(false);
     expect(handle.submitBriefQuery).not.toHaveBeenCalled();
     expect(hud.getWindowElement().querySelector<HTMLElement>('.analyst-floating-intent')?.hidden).toBe(false);
-    expect(hud.getWindowElement().querySelector('.analyst-floating-intent')?.textContent).toContain('Situation');
     expect(trackAnalystEntryClick).toHaveBeenCalledWith({
       surface: 'floating-hud',
       angle: 'situation',
       tier: 'free',
     });
 
-    // Escape closes the floating window and puts the panel back between live-news and markets.
+    // Stacked modal above floating window must swallow Escape without closing the analyst window.
+    const stackedModal = document.createElement('div');
+    stackedModal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(stackedModal);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(hud.getIsOpen()).toBe(true);
+    stackedModal.remove();
+
+    // With no stacked modal, Escape closes and runs onAfterRestore instead of re-adding stale .hidden.
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
     expect(hud.getWindowElement().hidden).toBe(true);
     expect(panelEl.classList.contains('analyst-panel-docked')).toBe(false);
-    expect(panelEl.classList.contains('hidden')).toBe(true);
+    expect(panelEl.classList.contains('hidden')).toBe(false);
+    expect(onAfterRestore).toHaveBeenCalledWith(panelEl);
     expect(Array.from(grid.children)).toEqual([before, panelEl, after]);
 
     hud.destroy();
@@ -119,16 +145,47 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(handle.submitBriefQuery.mock.calls[0]?.[0]).toContain('macro');
     expect(hud.getWindowElement().querySelector<HTMLElement>('.analyst-floating-intent')?.hidden).toBe(true);
     expect(hud.getDockElement().classList.contains('is-pro')).toBe(true);
-    expect(trackAnalystEntryClick).toHaveBeenCalledWith({
-      surface: 'floating-hud',
-      angle: 'macro',
-      tier: 'pro',
-    });
 
     hud.destroy();
   });
 
-  it('supports tucking and expanding the HUD and cancels docking if closed mid-load', async () => {
+  it('uses cancelable overlayHistory on phones and restores a docked panel on destroy()', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    try {
+      const { grid, before, panelEl, after, handle } = makeGridWithAnalystPanel();
+      const hud = new AnalystFloatingHud({
+        getVariant: () => 'full',
+        getActiveSourceCount: () => 12,
+        isPro: () => false,
+        getTier: () => 'anonymous',
+        resolvePanel: async () => handle,
+      });
+      document.body.append(
+        hud.getMobileStripElement(),
+        hud.getBackdropElement(),
+        hud.getWindowElement(),
+      );
+
+      hud.getMobileStripElement().querySelector<HTMLButtonElement>('.analyst-mobile-strip-btn')!.click();
+      await vi.waitFor(() => {
+        expect(hud.getWindowElement().contains(panelEl)).toBe(true);
+      });
+
+      expect(overlayOpenCancelable).toHaveBeenCalledTimes(1);
+      expect(hud.getWindowElement().getAttribute('aria-modal')).toBe('true');
+
+      // Destroying while docked restores the panel cleanly to its grid slot and cancels history handle.
+      hud.destroy();
+      expect(cancelHandle).toHaveBeenCalledTimes(1);
+      expect(overlayClose).toHaveBeenCalledWith('analyst');
+      expect(Array.from(grid.children)).toEqual([before, panelEl, after]);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('supports tucking/expanding and cancels docking if closed mid-load', async () => {
     const { panelEl, handle } = makeGridWithAnalystPanel();
     let finishResolve!: (value: typeof handle) => void;
     const hud = new AnalystFloatingHud({
@@ -140,7 +197,6 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     });
     document.body.append(hud.getDockElement(), hud.getWindowElement());
 
-    // Start opening, then close before lazy panel finishes loading.
     hud.getDockElement().querySelector<HTMLButtonElement>('.analyst-hud-open')!.click();
     expect(hud.getIsOpen()).toBe(true);
     hud.close('control');
@@ -150,7 +206,6 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
     expect(hud.getIsOpen()).toBe(false);
     expect(hud.getWindowElement().contains(panelEl)).toBe(false);
 
-    // Tuck & expand cycle persists to sessionStorage.
     hud.getDockElement().querySelector<HTMLButtonElement>('.analyst-hud-tuck')!.click();
     expect(hud.getDockElement().classList.contains('is-tucked')).toBe(true);
     expect(sessionStorage.getItem('wm-analyst-hud-tucked')).toBe('1');

@@ -36,6 +36,8 @@ describe('WM Analyst telemetry registry and bucketing (#11508)', () => {
     assert.equal(bucketAnalystTier({ planKey: null, accessGrant: 'auth_role', hasUser: true }), 'pro');
     assert.equal(bucketAnalystTier({ planKey: null, accessGrant: 'none', hasUser: true }), 'free');
     assert.equal(bucketAnalystTier({ planKey: null, accessGrant: 'none', hasUser: false }), 'anonymous');
+    assert.equal(bucketAnalystTier({ planKey: 'pro_monthly', accessGrant: 'none', hasUser: true }), 'free');
+    assert.equal(bucketAnalystTier({ planKey: 'enterprise_annual', accessGrant: 'none', hasUser: false }), 'anonymous');
     assert.equal(bucketAnalystTier({ planKey: 'custom-unmapped-tier', accessGrant: 'none', hasUser: false }), 'anonymous');
   });
 
@@ -101,5 +103,19 @@ describe('ChatAnalystPanel — question-sent telemetry privacy (#11508 / #5741)'
     const recorded = globals.__wmAnalystQuestionTelemetry[0];
     assert.equal(typeof recorded, 'string', 'records only the tier bucket string');
     assert.ok(!JSON.stringify(globals.__wmAnalystQuestionTelemetry).includes(secretQuery));
+  });
+
+  it('blocks submitBriefQuery while the panel is locked so non-paying visitors never trigger inference', () => {
+    const globals = globalThis as typeof globalThis & { __wmAnalystQuestionTelemetry?: unknown[] };
+    globals.__wmAnalystQuestionTelemetry = [];
+
+    const panel = harness.createPanel() as {
+      showGatedCta: (reason: string, onAction: () => void) => void;
+      submitBriefQuery: (query: string) => void;
+    };
+    panel.showGatedCta('free_tier', () => {});
+    panel.submitBriefQuery('Summarize today geopolitical situation');
+
+    assert.equal(globals.__wmAnalystQuestionTelemetry.length, 0, 'locked panel must never fire question-sent');
   });
 });

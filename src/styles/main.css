@@ -32280,9 +32280,13 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   text-align: center;
 }
 
-/* Seamlessly fit the real docked ChatAnalystPanel inside the floating window */
-.analyst-panel-docked {
+/* Seamlessly fit the real docked ChatAnalystPanel inside the floating window
+   (beats .panel.panel-collapsed specificity so a collapsed grid panel still fills the host). */
+.panel.analyst-panel-docked,
+.panel.panel-collapsed.analyst-panel-docked {
   flex: 1 1 auto !important;
+  align-self: stretch !important;
+  width: 100% !important;
   min-height: 0 !important;
   height: 100% !important;
   max-height: none !important;
@@ -32295,13 +32299,13 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   flex-direction: column !important;
 }
 
-.analyst-panel-docked > .panel-header,
-.analyst-panel-docked > .panel-resize-handle,
-.analyst-panel-docked > .panel-col-resize-handle {
+.panel.analyst-panel-docked > .panel-header,
+.panel.analyst-panel-docked > .panel-resize-handle,
+.panel.analyst-panel-docked > .panel-col-resize-handle {
   display: none !important;
 }
 
-.analyst-panel-docked > .panel-content {
+.panel.analyst-panel-docked > .panel-content {
   flex: 1 1 auto !important;
   min-height: 0 !important;
   height: 100% !important;
@@ -32312,18 +32316,24 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   overscroll-behavior: contain;
 }
 
-.analyst-panel-docked .panel-locked-state {
+.panel.analyst-panel-docked .panel-locked-state {
   flex: 1 1 auto;
   justify-content: center;
 }
 
-/* Yield cleanly during fullscreen video/map, playback mode, and embeds */
+/* Yield cleanly during fullscreen video/map, playback mode, and Happy TV mode */
 body.live-news-fullscreen-active .analyst-hud-dock,
 body.live-news-fullscreen-active .analyst-mobile-strip,
+body.live-news-fullscreen-active .analyst-floating-window,
+body.live-news-fullscreen-active .analyst-floating-backdrop,
 body.playback-mode .analyst-hud-dock,
 body.playback-mode .analyst-mobile-strip,
-html.embed-mode .analyst-hud-dock,
-html.embed-mode .analyst-mobile-strip {
+body.playback-mode .analyst-floating-window,
+body.playback-mode .analyst-floating-backdrop,
+[data-tv-mode] .analyst-hud-dock,
+[data-tv-mode] .analyst-mobile-strip,
+[data-tv-mode] .analyst-floating-window,
+[data-tv-mode] .analyst-floating-backdrop {
   display: none !important;
 }
 
@@ -32364,8 +32374,8 @@ html.embed-mode .analyst-mobile-strip {
   }
 
   .analyst-floating-close {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* Prevent iOS Safari input auto-zoom while typing inside the sheet. */
