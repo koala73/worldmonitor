@@ -124,7 +124,17 @@
         "why": "Trump has ruled out US attacks before 3 November; any strike before then breaks that pledge, and one after it confirms the escalation both governments have signalled.",
         "trackedBy": "Middle East Strikes"
       }
-    ]
+    ],
+    "map": {
+      "place": "Iran–Israel",
+      "bbox": [
+        33,
+        24,
+        64,
+        41
+      ],
+      "zoom": 4
+    }
   },
   {
     "slug": "ukraine-war",
@@ -251,7 +261,17 @@
         "why": "Trump's October 2026 move on Russian diesel drew EU objections; further waivers or new designations show whether pressure on Moscow is easing or tightening.",
         "trackedBy": "Sanctions Pressure"
       }
-    ]
+    ],
+    "map": {
+      "place": "Ukraine",
+      "bbox": [
+        22,
+        44,
+        41,
+        53
+      ],
+      "zoom": 5
+    }
   },
   {
     "slug": "red-sea-security",
@@ -2417,6 +2437,16 @@
         "why": "UNHCR recorded 1,717,964 refugee returns and about 1.97 million IDP returns by August 2026, while about 15.6 million people still need assistance.",
         "trackedBy": "UNHCR Displacement"
       }
-    ]
+    ],
+    "map": {
+      "place": "Syria",
+      "bbox": [
+        35.5,
+        32.2,
+        42.5,
+        37.4
+      ],
+      "zoom": 6
+    }
   }
 ]

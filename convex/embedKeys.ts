@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireUserId, resolveUserId } from "./lib/auth";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { hasAccountEmbedAccess } from "../shared/embed-access";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 
@@ -79,7 +79,7 @@ export const createEmbedKeyForUser = internalMutation({
     // billing event happened to rewrite their row.
     const merged = entitlement
       ? {
-          features: mergeEntitlementFeatures(entitlement.planKey, entitlement.features),
+          features: rowFeatures(entitlement, Date.now()),
           validUntil: entitlement.validUntil,
         }
       : null;
