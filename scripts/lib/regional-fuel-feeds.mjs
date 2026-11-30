@@ -851,6 +851,12 @@ const OSINERGMIN_MAX_UNREADABLE = 0.05;
 // Peru is UTC-5 year-round with no daylight saving time.
 const OSINERGMIN_OFFSET = '-05:00';
 
+const rawMedian = values => {
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
 const osinergminPrice = raw => {
   if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return NaN;
   const value = Number(raw.replace(',', '.'));
@@ -892,7 +898,7 @@ export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistribut
   const period = validDay(new Date(newest - 5 * 3600000).toISOString().slice(0, 10));
   const points = new Map();
   for (const product of OSINERGMIN_PRODUCTS) {
-    const mids = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS).map(d => seargMedian(d.mids));
+    const mids = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS).map(d => rawMedian(d.mids));
     if (product === OSINERGMIN_HEADLINE && mids.length < minDistributors) {
       throw new Error('Osinergmin distributor sample is incomplete');
     }
