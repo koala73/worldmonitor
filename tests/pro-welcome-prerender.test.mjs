@@ -85,6 +85,18 @@ const welcomeRoot = () => {
   };
 };
 
+// The Pro tier tags are spaced by CSS margin; without a text space crawlers
+// and answer engines read "Rates + FXPro" (#11600 review).
+test('welcome Pro tier tags stay separate words in the prerendered text', { skip }, () => {
+  const text = tagsToText(withoutElements(welcomeHtml(), ['script', 'style']), '');
+  const proTag = enLocale().whatsNew.proTag;
+  const glued = [...text.matchAll(new RegExp(`[\\p{L}\\p{N}]${proTag}(?!\\p{Ll})`, 'gu'))].map((m) =>
+    text.slice(Math.max(0, m.index - 20), m.index + proTag.length + 1),
+  );
+  assert.ok(text.includes(` ${proTag}`), 'welcome page should render at least one Pro tier tag');
+  assert.deepEqual(glued, [], 'a Pro tag is glued to the word before it');
+});
+
 test('welcome FAQPage JSON-LD matches every visible FAQ entry', { skip }, () => {
   const en = enLocale();
   const facts = proofFacts();

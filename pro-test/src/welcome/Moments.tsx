@@ -21,9 +21,11 @@ const MOMENTS: MomentConfig[] = [
   { key: 'm4', twoLineTitle: false, signals: ['CABLE', 'BGP', 'PORTS', 'RISK'], chips: ['free', 'free', 'free', 'free'], href: DASHBOARD_PATH },
 ];
 
-const CHIP_CLASS: Record<ChipTier, string> = {
-  free: 'border-wm-green/30 bg-wm-green/10 text-wm-green',
-  pro: 'border-amber-400/30 bg-amber-400/10 text-amber-400',
+// Free signals sit on neutral hairlines; Pro signals carry the accent and,
+// on the chips, the word "Pro", so the paid layer stays visible and labeled.
+const TAG_CLASS: Record<ChipTier, string> = {
+  free: 'border-wm-border bg-white/[0.03] text-wm-muted',
+  pro: 'border-wm-green/30 bg-wm-green/10 text-wm-green',
 };
 
 export const Moments = () => (
@@ -70,7 +72,7 @@ export const Moments = () => (
                 <div className="space-y-3">
                   {signalRows.map((signal, si) => (
                     <div key={signal} className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-3 items-start">
-                      <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${CHIP_CLASS[chips[si] ?? 'free']}`}>
+                      <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${TAG_CLASS[chips[si] ?? 'free']}`}>
                         {signal}
                       </span>
                       <p className="text-sm text-wm-muted leading-relaxed break-words hyphens-auto">
@@ -81,7 +83,7 @@ export const Moments = () => (
                 </div>
                 <div className="mt-5 border-t border-wm-border pt-5">
                   <div className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-3 items-start">
-                    <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${CHIP_CLASS[correlationTier]}`}>
+                    <span className={`mt-0.5 inline-flex items-center justify-center rounded-sm border px-2 py-1 font-mono text-xs ${TAG_CLASS[correlationTier]}`}>
                       {correlationCode}
                     </span>
                     <div>
@@ -97,8 +99,9 @@ export const Moments = () => (
               </div>
               <div className="flex flex-wrap gap-2 mb-6">
                 {chips.map((tier, ci) => (
-                  <span key={ci} className={`px-2.5 py-1 rounded-full border text-xs font-mono ${CHIP_CLASS[tier]}`}>
+                  <span key={ci} className={`px-2.5 py-1 rounded-md border text-xs font-mono ${TAG_CLASS[tier]}`}>
                     {t(`welcome.moments.${key}.c${ci + 1}`)}
+                    {tier === 'pro' && <>{' '}<span className="ms-1">{t('whatsNew.proTag')}</span></>}
                   </span>
                 ))}
               </div>

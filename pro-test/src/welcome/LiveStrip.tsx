@@ -224,13 +224,11 @@ export const LiveStrip = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: '-80px' }}
           transition={{ duration: 0.5 }}
-          className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-8"
+          className="mb-8"
         >
-          <div>
-            <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
-            <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
-          </div>
-          <p className="text-sm text-wm-muted font-mono">{t('welcome.live.subtitle')}</p>
+          <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
+          <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
+          <p className="mt-3 text-sm text-wm-muted">{t('welcome.live.subtitle')}</p>
         </motion.div>
 
         <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
