@@ -277,6 +277,19 @@ describe('POST /oauth/revoke (RFC 7009)', () => {
     assert.equal(store.get(refreshFamilyRevocationKey(familyId)), '1');
   });
 
+  it('revokes the family when oauth:famptr uses the legacy object form', async () => {
+    const refreshToken = '57575757-5757-4575-8575-575757575757';
+    const familyId = 'fam-legacy-object-ptr';
+    const store = new Map([
+      [refreshFamilyPointerKey(refreshToken), JSON.stringify({ family_id: familyId })],
+    ]);
+    const { deps } = makeDeps(store);
+
+    const res = await revokeHandler(makePost({ token: refreshToken }), deps);
+    assert.equal(res.status, 200);
+    assert.equal(store.get(refreshFamilyRevocationKey(familyId)), '1');
+  });
+
   it('revokes an access token without revoking its refresh family', async () => {
     const accessToken = '88888888-8888-4888-8888-888888888888';
     const familyId = 'fam-access-only';

@@ -34,6 +34,7 @@ import { captureSilentError } from '../_sentry-edge.js';
 import { invalidateProMcpTokenCache } from '../../server/_shared/pro-mcp-token';
 import {
   REFRESH_TTL_SECONDS,
+  familyIdFromRefreshPointer,
   parseRefreshSuccessor,
   refreshFamilyPointerKey,
   refreshFamilyRevocationKey,
@@ -176,9 +177,33 @@ async function readBoundedText(req: Request): Promise<string | null> {
     const parsed = Number(contentLength);
     if (Number.isFinite(parsed) && parsed > MAX_BODY_BYTES) return null;
   }
-  const text = await req.text().catch(() => '');
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return null;
-  return text;
+  if (!req.body) {
+    const text = await req.text().catch(() => '');
+    return new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES ? null : text;
+  }
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch {
+    return '';
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export async function revokeHandler(req: Request, deps: RevokeHandlerDeps): Promise<Response> {
@@ -286,7 +311,7 @@ export async function revokeHandler(req: Request, deps: RevokeHandlerDeps): Prom
       return okEmpty(baseHeaders);
     }
 
-    const familyId = typeof famPtrRaw === 'string' && famPtrRaw ? famPtrRaw : null;
+    const familyId = familyIdFromRefreshPointer(famPtrRaw);
     if (familyId || successorRecord) {
       if (clientId && successorRecord && successorRecord.client_id !== clientId) {
         return okEmpty(baseHeaders);
