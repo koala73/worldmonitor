@@ -1,13 +1,3 @@
-/**
- * Signup lifecycle enrollment, 20% holdout assignment, and D0 state (#11549).
- *
- * Stored in `lifecycleEnrollments` (separate from `users` to avoid OCC on the
- * hot user document). Enrollment runs synchronously inside `users:ensureRecord`
- * on first insert when `isLifecycleSendingEnabled(now)` is true, so D0 is
- * immediately eligible on signup boot while pre-launch accounts and disabled
- * environments incur zero writes.
- */
-
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import { mutation, query, type MutationCtx } from "../_generated/server";
@@ -19,7 +9,6 @@ import {
 } from "../digestTrials";
 
 export const LIFECYCLE_EMAILS_ENABLED_ENV = "LIFECYCLE_EMAILS_ENABLED";
-/** Hard earliest-send floor (after the Black Friday last-day waves finish). */
 export const LIFECYCLE_HARD_FLOOR_MS = DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS;
 export const LIFECYCLE_HOLDOUT_PERCENT = 20;
 export const D0_SESSION_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -36,19 +25,10 @@ export type D0LifecycleState = {
   emailVerified: boolean;
 };
 
-/**
- * Effective launch cutoff: respects `LIFECYCLE_LAUNCH_CUTOFF_MS` when pushed
- * later, while never allowing live lifecycle sends before the hard floor.
- */
 export function getEffectiveLifecycleCutoffMs(): number {
   return Math.max(LIFECYCLE_HARD_FLOOR_MS, getLifecycleLaunchCutoffMs());
 }
 
-/**
- * Gate governing all real-user lifecycle enrollment, D0 prompts, and S0-S4 sends.
- * Ships OFF by default until the owner sets `LIFECYCLE_EMAILS_ENABLED="true"`
- * and the clock is at or past the hard launch floor.
- */
 export function isLifecycleSendingEnabled(now = Date.now()): boolean {
   return (
     process.env[LIFECYCLE_EMAILS_ENABLED_ENV] === "true" &&
@@ -56,11 +36,6 @@ export function isLifecycleSendingEnabled(now = Date.now()): boolean {
   );
 }
 
-/**
- * Deterministic 80/20 treatment/holdout assignment keyed on `userId` via
- * SHA-256 so repeated checks agree without extra state and holdout readout
- * splits uniformly across Clerk subjects.
- */
 export async function assignLifecycleCohort(userId: string): Promise<LifecycleCohort> {
   const bytes = new TextEncoder().encode(`lifecycle-holdout-v1:${userId}`);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -69,11 +44,15 @@ export async function assignLifecycleCohort(userId: string): Promise<LifecycleCo
   return value % 100 < LIFECYCLE_HOLDOUT_PERCENT ? "holdout" : "treatment";
 }
 
-/**
- * Synchronously enrolls a newly inserted account in `lifecycleEnrollments`.
- * Called only from `users:ensureRecord`'s insert branch (and as a fallback
- * from the periodic scan for accounts inserted via `recordTermsAcceptance`).
- */
+function resolveNextD0Action(
+  current: LifecycleD0Action | undefined,
+  incoming: LifecycleD0Action,
+): LifecycleD0Action {
+  if (incoming === "trial_started" || current === "trial_started") return "trial_started";
+  if (incoming === "country_followed") return "country_followed";
+  return current ?? "dismissed";
+}
+
 export async function enrollNewAccountIfEligible(
   ctx: MutationCtx,
   args: { userId: string; emailVerified: boolean; now: number; scheduleS0?: boolean },
@@ -148,21 +127,14 @@ export const getD0LifecycleState = query({
       };
     }
 
-    if (await isAccountDeleting(ctx, userId)) {
-      return {
-        eligible: false,
-        cohort: null,
-        d0ShownAt: null,
-        d0Action: null,
-        emailVerified,
-      };
-    }
-
-    const enrollment = await ctx.db
-      .query("lifecycleEnrollments")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .first();
-    if (!enrollment) {
+    const [deleting, enrollment] = await Promise.all([
+      isAccountDeleting(ctx, userId),
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    ]);
+    if (deleting || !enrollment) {
       return {
         eligible: false,
         cohort: null,
@@ -279,14 +251,7 @@ export const markD0Action = mutation({
     }
 
     const now = Date.now();
-    const nextAction: LifecycleD0Action =
-      args.action === "trial_started"
-        ? "trial_started"
-        : args.action === "country_followed"
-          ? enrollment.d0Action === "trial_started"
-            ? "trial_started"
-            : "country_followed"
-          : enrollment.d0Action ?? "dismissed";
+    const nextAction = resolveNextD0Action(enrollment.d0Action, args.action);
 
     await ctx.db.patch(enrollment._id, {
       d0ShownAt: enrollment.d0ShownAt ?? now,

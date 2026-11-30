@@ -54,70 +54,66 @@ export function decideAboutYouPrompt(input: AboutYouPromptInput): AboutYouPrompt
   return { kind: 'none' };
 }
 
-let activationDecision: Exclude<ActivationPromptDecision, 'unknown'> | null = null;
-let waiters: Array<(decision: Exclude<ActivationPromptDecision, 'unknown'>) => void> = [];
+interface PromptDecisionBarrier<T extends string> {
+  report: (decision: T) => void;
+  wait: (timeoutMs: number) => Promise<T | 'unknown'>;
+  get: () => T | null;
+  reset: () => void;
+}
+
+function createPromptDecisionBarrier<T extends string>(options?: {
+  ignoreReport?: (current: T | null, next: T) => boolean;
+}): PromptDecisionBarrier<T> {
+  let current: T | null = null;
+  let pendingWaiters: Array<(decision: T) => void> = [];
+
+  return {
+    report(decision: T): void {
+      if (options?.ignoreReport?.(current, decision)) return;
+      current = decision;
+      const pending = pendingWaiters;
+      pendingWaiters = [];
+      for (const resolve of pending) resolve(decision);
+    },
+    wait(timeoutMs: number): Promise<T | 'unknown'> {
+      if (current !== null) return Promise.resolve(current);
+      return new Promise((resolve) => {
+        const waiter = (decision: T): void => {
+          clearTimeout(timer);
+          resolve(decision);
+        };
+        const timer = setTimeout(() => {
+          pendingWaiters = pendingWaiters.filter((w) => w !== waiter);
+          resolve('unknown');
+        }, timeoutMs);
+        pendingWaiters.push(waiter);
+      });
+    },
+    get: () => current,
+    reset(): void {
+      current = null;
+      pendingWaiters = [];
+    },
+  };
+}
+
+const activationBarrier = createPromptDecisionBarrier<Exclude<ActivationPromptDecision, 'unknown'>>();
+const d0Barrier = createPromptDecisionBarrier<Exclude<D0PromptDecision, 'unknown'>>({
+  ignoreReport: (current, next) => current === 'will-open' && next === 'not-due',
+});
 
 /** Called by the Pro activation controller once it knows whether it opens. */
-export function reportActivationPromptDecision(decision: Exclude<ActivationPromptDecision, 'unknown'>): void {
-  activationDecision = decision;
-  const pending = waiters;
-  waiters = [];
-  for (const resolve of pending) resolve(decision);
-}
+export const reportActivationPromptDecision = activationBarrier.report;
 
 /** The activation decision, or `unknown` when none arrives within `timeoutMs`. */
-export function waitForActivationPromptDecision(timeoutMs: number): Promise<ActivationPromptDecision> {
-  if (activationDecision !== null) return Promise.resolve(activationDecision);
-  return new Promise((resolve) => {
-    const waiter = (decision: Exclude<ActivationPromptDecision, 'unknown'>): void => {
-      clearTimeout(timer);
-      resolve(decision);
-    };
-    const timer = setTimeout(() => {
-      waiters = waiters.filter((w) => w !== waiter);
-      resolve('unknown');
-    }, timeoutMs);
-    waiters.push(waiter);
-  });
-}
+export const waitForActivationPromptDecision = activationBarrier.wait;
 
-export function _resetActivationPromptDecisionForTests(): void {
-  activationDecision = null;
-  waiters = [];
-}
+export const _resetActivationPromptDecisionForTests = activationBarrier.reset;
 
-let d0Decision: Exclude<D0PromptDecision, 'unknown'> | null = null;
-let d0Waiters: Array<(decision: Exclude<D0PromptDecision, 'unknown'>) => void> = [];
-
-/** Called once the D0 post-signup screen knows whether it opens on this load. */
-export function reportD0PromptDecision(decision: Exclude<D0PromptDecision, 'unknown'>): void {
-  if (d0Decision === 'will-open' && decision === 'not-due') return;
-  d0Decision = decision;
-  const pending = d0Waiters;
-  d0Waiters = [];
-  for (const resolve of pending) resolve(decision);
-}
-
-/** The D0 decision, or `unknown` when none arrives within `timeoutMs`. */
-export function waitForD0PromptDecision(timeoutMs: number): Promise<D0PromptDecision> {
-  if (d0Decision !== null) return Promise.resolve(d0Decision);
-  return new Promise((resolve) => {
-    const waiter = (decision: Exclude<D0PromptDecision, 'unknown'>): void => {
-      clearTimeout(timer);
-      resolve(decision);
-    };
-    const timer = setTimeout(() => {
-      d0Waiters = d0Waiters.filter((w) => w !== waiter);
-      resolve('unknown');
-    }, timeoutMs);
-    d0Waiters.push(waiter);
-  });
-}
-
-export function _resetD0PromptDecisionForTests(): void {
-  d0Decision = null;
-  d0Waiters = [];
-}
+export const reportD0PromptDecision = d0Barrier.report;
+export const waitForD0PromptDecision = d0Barrier.wait;
+export const getD0PromptDecision = d0Barrier.get;
+export const _resetD0PromptDecisionForTests = d0Barrier.reset;
 
 /** The part of a mounted prompt the account binding touches. */
 export interface AccountBoundPrompt {

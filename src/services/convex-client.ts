@@ -77,11 +77,13 @@ function notifyEnsureRecordWaiters(userId: string, ok: boolean): void {
   for (const resolve of list) resolve(ok);
 }
 
-/**
- * Waits (bounded) for `users:ensureRecord` to settle for `userId` so signup
- * surfaces (such as the D0 lifecycle prompt) read the enrolled row rather than
- * racing the initial insert.
- */
+function settleAllEnsureRecordWaiters(ok: boolean): void {
+  for (const [id, list] of ensureRecordWaiters.entries()) {
+    ensureRecordWaiters.delete(id);
+    for (const resolve of list) resolve(ok);
+  }
+}
+
 export function waitForUserRecordEnsured(userId: string, timeoutMs = 5_000): Promise<boolean> {
   if (lastEnsuredUserId === userId) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -413,7 +415,10 @@ async function callEnsureRecord(c: ConvexClient): Promise<void> {
     if (cookieMatch?.[1]) country = cookieMatch[1];
 
     const api = await getConvexApi();
-    if (!api) return;
+    if (!api) {
+      notifyEnsureRecordWaiters(userId, false);
+      return;
+    }
 
     // First-touch agent link (`?ref=agent-claude`), if one is stored. The
     // server keeps it only when it creates the row, so this is the sign-up
@@ -730,6 +735,7 @@ export function invalidateConvexAuthForSignOut(): void {
   resetSameUserRecovery(null);
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
 
   if (!client) return;
   try {
@@ -761,6 +767,7 @@ export function __setConvexClientForTests(
   apiRef = null;
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
   if (client) installConvexAuth(client);
 }
 

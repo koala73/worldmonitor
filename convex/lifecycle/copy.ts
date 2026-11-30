@@ -1,11 +1,3 @@
-/**
- * Signup lifecycle email copy (S0-S4) and 3-word overlap checker (#11549).
- *
- * Pure module with zero Convex runtime dependencies so unit tests and preview
- * scripts can render every stage directly. Uses canonical `www.worldmonitor.app`
- * links with `utm_*` tracking only (never `?ref=` or `?wm_referral=`).
- */
-
 import {
   EMAIL_ACCENT,
   EMAIL_AMBER,
@@ -19,6 +11,7 @@ import {
   emailParagraph,
   escapeEmailHtml,
 } from "../../shared/email-frame";
+import { formatUsd } from "../payments/checkoutRecoveryEmailCopy";
 
 export const LIFECYCLE_STAGES = ["s0", "s1", "s2", "s3", "s4"] as const;
 export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number];
@@ -58,10 +51,6 @@ export type BuiltLifecycleEmail = {
   html: string;
   text: string;
 };
-
-function formatUsd(cents: number): string {
-  return `$${(cents / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-}
 
 function lifecycleUrl(path: string, stage: LifecycleStage, extraParams?: Record<string, string>): string {
   const params = new URLSearchParams(extraParams);

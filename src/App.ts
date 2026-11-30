@@ -292,7 +292,7 @@ import {
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
 import { createAccountSettingsIntent } from '@/services/settings-account-intent';
-import { createDigestTrialIntent } from '@/services/signup-lifecycle';
+import { createDigestTrialIntent, startDigestTrialForUser } from '@/services/signup-lifecycle';
 import { bindPromptToAccount, reportD0PromptDecision } from '@/services/onboarding-prompt';
 import { isClerkAuthEnabled } from '@/services/clerk';
 import {
@@ -367,8 +367,6 @@ export class App {
   });
   private unsubAccountSettingsIntent: (() => void) | null = null;
 
-  // /dashboard?action=start-digest-trial: S0 email deep link. Opens an explicit
-  // confirmation dialog once signed in so GET prefetches never start a trial.
   private readonly digestTrialIntent = createDigestTrialIntent({
     getAuth: () => {
       const session = getAuthState();
@@ -384,18 +382,14 @@ export class App {
 
   private async openDigestTrialConfirm(userId: string): Promise<void> {
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
-    const [{ mountSignupLifecycleOverlay }, lifecycle] = await Promise.all([
-      import('@/components/SignupLifecycleOverlay'),
-      import('@/services/signup-lifecycle'),
-    ]);
+    const { mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay');
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) return;
     const emailVerified = Boolean(getAuthState().user?.email);
     const overlay = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
       emailVerified,
       deps: {
-        startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
-        followCountry: (code) => addCountry(code),
+        startTrial: (source) => startDigestTrialForUser(userId, source),
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });

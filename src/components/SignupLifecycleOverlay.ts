@@ -1,16 +1,3 @@
-/**
- * Post-signup lifecycle overlay (D0) and S0 `?action=start-digest-trial`
- * confirmation dialog (#11549).
- *
- * - Registered as `reload: 'blocking'` via `declareOverlay` and focus-trapped
- *   via `createFocusTrap`.
- * - Built strictly with DOM nodes (no `innerHTML`).
- * - Every interactive control carries `data-umami-event` with zero query params
- *   on same-site actions.
- * - Requires an explicit click to invoke `startDigestTrial` so GET prefetches
- *   from email scanners can never start a trial.
- */
-
 import { CURATED_COUNTRIES } from '@/config/countries';
 import type { FollowMutationResult } from '@/services/followed-countries';
 import type {
@@ -28,7 +15,7 @@ export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm';
 
 export interface SignupLifecycleOverlayDeps {
   startTrial: (source: 'd0' | 's0') => Promise<StartDigestTrialResult>;
-  followCountry: (code: string) => Promise<FollowMutationResult>;
+  followCountry?: (code: string) => Promise<FollowMutationResult>;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
   openNotificationsSettings?: () => void;
 }
@@ -369,8 +356,8 @@ export function mountSignupLifecycleOverlay(
   trialSection.append(trialLabel, facts, startBtn, trialStatus);
   card.append(header, subtitle, trialSection);
 
-  // Country-follow section (shown on D0)
-  if (isD0) {
+  if (isD0 && options.deps.followCountry) {
+    const followCountry = options.deps.followCountry;
     const followSection = doc.createElement('div');
     followSection.className = 'wm-lifecycle-section';
     const followLabel = doc.createElement('p');
@@ -390,7 +377,7 @@ export function mountSignupLifecycleOverlay(
       if (followedSet.has(code)) return;
       followStatus.className = 'wm-lifecycle-status';
       followStatus.textContent = `Following ${name}...`;
-      const res = await options.deps.followCountry(code);
+      const res = await followCountry(code);
       if (res.ok) {
         followedSet.add(code);
         const btn = chipMap.get(code);

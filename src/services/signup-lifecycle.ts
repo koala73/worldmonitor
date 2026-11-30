@@ -1,14 +1,3 @@
-/**
- * Browser service for the signup lifecycle D0 screen and S0 deep-link flow (#11549).
- *
- * - Account-bound Convex wrappers for `getD0LifecycleState`, `markD0Shown`,
- *   `markD0Action`, and `startDigestTrial` (never throwing).
- * - `?action=start-digest-trial` intent manager: strips the param cleanly
- *   without touching referral capture, stores intent in `sessionStorage`
- *   (inside try/catch so storage-blocked browsers keep working in-memory),
- *   and resumes on both in-place Clerk sign-in and post-OAuth redirect.
- */
-
 import {
   getConvexApi,
   getConvexClient,
@@ -63,6 +52,18 @@ const TERMINAL_TRIAL_CODES: ReadonlySet<DigestTrialErrorCode> = new Set([
   'ACCOUNT_DELETING',
 ]);
 
+const ERROR_CODE_ALIASES: ReadonlyArray<readonly [string, DigestTrialErrorCode]> = [
+  ['TRIAL_ALREADY_USED', 'TRIAL_ALREADY_USED'],
+  ['PRO_OR_LAPSED_PRO', 'PRO_OR_LAPSED_PRO'],
+  ['ACCOUNT_PRE_LAUNCH', 'ACCOUNT_PRE_LAUNCH'],
+  ['EMAIL_NOT_VERIFIED', 'EMAIL_NOT_VERIFIED'],
+  ['ACCOUNT_DELETING', 'ACCOUNT_DELETING'],
+  ['ACCOUNT_DELETION_IN_PROGRESS', 'ACCOUNT_DELETING'],
+  ['UNAUTHENTICATED', 'UNAUTHENTICATED'],
+];
+
+const ERROR_CODE_MAP = new Map<string, DigestTrialErrorCode>(ERROR_CODE_ALIASES);
+
 async function boundClient(userId: string) {
   const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) return null;
@@ -72,8 +73,10 @@ async function boundClient(userId: string) {
 
 export async function loadD0LifecycleState(userId: string): Promise<D0LifecycleState | null> {
   try {
-    await waitForUserRecordEnsured(userId, 5_000);
-    const bound = await boundClient(userId);
+    const [, bound] = await Promise.all([
+      waitForUserRecordEnsured(userId, 5_000),
+      boundClient(userId),
+    ]);
     if (!bound) return null;
     return (await bound.client.query(bound.api.lifecycle.enrollment.getD0LifecycleState, {})) ?? null;
   } catch (error) {
@@ -109,56 +112,6 @@ export async function markD0Action(
   }
 }
 
-function parseConvexError(err: unknown): { code: DigestTrialErrorCode; message: string } {
-  const data = (err as { data?: unknown } | null)?.data;
-  if (data && typeof data === 'object') {
-    const rawCode = (data as { code?: unknown; kind?: unknown }).code ??
-      (data as { kind?: unknown }).kind;
-    const rawMessage = (data as { message?: unknown }).message;
-    const code = normalizeErrorCode(rawCode);
-    return {
-      code,
-      message:
-        typeof rawMessage === 'string' && rawMessage.length > 0
-          ? rawMessage
-          : defaultMessageForCode(code),
-    };
-  }
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  for (const known of [
-    'TRIAL_ALREADY_USED',
-    'PRO_OR_LAPSED_PRO',
-    'ACCOUNT_PRE_LAUNCH',
-    'EMAIL_NOT_VERIFIED',
-    'ACCOUNT_DELETING',
-    'ACCOUNT_DELETION_IN_PROGRESS',
-    'UNAUTHENTICATED',
-  ] as const) {
-    if (msg.includes(known)) {
-      const code: DigestTrialErrorCode =
-        known === 'ACCOUNT_DELETION_IN_PROGRESS' ? 'ACCOUNT_DELETING' : known;
-      return { code, message: defaultMessageForCode(code) };
-    }
-  }
-  return { code: 'UNKNOWN', message: 'Could not start the digest trial right now. Please try again.' };
-}
-
-function normalizeErrorCode(raw: unknown): DigestTrialErrorCode {
-  switch (raw) {
-    case 'UNAUTHENTICATED':
-    case 'EMAIL_NOT_VERIFIED':
-    case 'ACCOUNT_DELETING':
-    case 'TRIAL_ALREADY_USED':
-    case 'ACCOUNT_PRE_LAUNCH':
-    case 'PRO_OR_LAPSED_PRO':
-      return raw;
-    case 'ACCOUNT_DELETION_IN_PROGRESS':
-      return 'ACCOUNT_DELETING';
-    default:
-      return 'UNKNOWN';
-  }
-}
-
 function defaultMessageForCode(code: DigestTrialErrorCode): string {
   switch (code) {
     case 'TRIAL_ALREADY_USED':
@@ -176,6 +129,31 @@ function defaultMessageForCode(code: DigestTrialErrorCode): string {
     default:
       return 'Could not start the digest trial right now. Please try again.';
   }
+}
+
+function parseConvexError(err: unknown): { code: DigestTrialErrorCode; message: string } {
+  const data = (err as { data?: unknown } | null)?.data;
+  if (data && typeof data === 'object') {
+    const rawCode =
+      (data as { code?: unknown; kind?: unknown }).code ??
+      (data as { kind?: unknown }).kind;
+    const rawMessage = (data as { message?: unknown }).message;
+    const code = (typeof rawCode === 'string' && ERROR_CODE_MAP.get(rawCode)) || 'UNKNOWN';
+    return {
+      code,
+      message:
+        typeof rawMessage === 'string' && rawMessage.length > 0
+          ? rawMessage
+          : defaultMessageForCode(code),
+    };
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  for (const [token, code] of ERROR_CODE_ALIASES) {
+    if (msg.includes(token)) {
+      return { code, message: defaultMessageForCode(code) };
+    }
+  }
+  return { code: 'UNKNOWN', message: defaultMessageForCode('UNKNOWN') };
 }
 
 export async function startDigestTrialForUser(
@@ -210,7 +188,6 @@ export async function startDigestTrialForUser(
   }
 }
 
-/** True when the current URL is on `/pro` or inside a checkout handoff/return flow. */
 export function isCheckoutOrProFlow(
   loc: Pick<Location, 'pathname' | 'search'> = typeof window !== 'undefined'
     ? window.location
@@ -240,11 +217,8 @@ export interface DigestTrialIntentDeps {
 export type DigestTrialResumeState = 'none' | 'waiting' | 'sign-in' | 'opened';
 
 export interface DigestTrialIntent {
-  /** Strip `?action=start-digest-trial` from the URL and persist the intent. */
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
-  /** True while an intent from this load or a fresh stored one is waiting. */
   isPending(): boolean;
-  /** Act on a waiting intent for the current session. Safe on every auth emission. */
   resume(): DigestTrialResumeState;
 }
 
@@ -267,7 +241,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
     try {
       storage?.removeItem(PENDING_DIGEST_TRIAL_KEY);
     } catch {
-      // Ignore storage failures.
+      // Storage unavailable.
     }
   };
 
@@ -315,13 +289,13 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       try {
         replace(url.toString());
       } catch {
-        // Ignore history errors.
+        // History API unavailable.
       }
       capturedAt = now();
       try {
         storage?.setItem(PENDING_DIGEST_TRIAL_KEY, String(capturedAt));
       } catch {
-        // Storage-blocked browsers still retain the in-memory intent for this load.
+        // Storage unavailable; in-memory capture keeps working for this load.
       }
       return true;
     },
