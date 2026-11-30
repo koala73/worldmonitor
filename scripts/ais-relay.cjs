@@ -7761,7 +7761,18 @@ async function runAirTrafficDetector(t) {
       }
       next[market.code] = s;
     }
-    await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS);
+    if (!(await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS))) {
+      console.warn('[AirTrafficDetector] state write failed');
+      return;
+    }
+    // The heartbeat advances only after a run saved state, so a detector that
+    // stops running or saving goes stale in health.
+    const health = airTrafficDetector.detectorHealth(next);
+    await upstashPipeline([
+      ['SET', airTrafficDetector.HEALTH_KEY, JSON.stringify({ fetchedAt: Date.now(), recordCount: health.judging, markets: health.markets, blind: health.blind }), 'EX', String(AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS)],
+      ['SET', airTrafficDetector.HEALTH_ACTIVATION_KEY, '1'],
+    ]);
+    if (health.blind.length) console.warn(`[AirTrafficDetector] blind for ${airTrafficDetector.BLIND_ALERT_BINS}+ busy bins: ${health.blind.map((b) => `${b.market}(${b.bins})`).join(' ')}`);
   } catch (e) {
     console.warn('[AirTrafficDetector] error:', e?.message || e);
   }

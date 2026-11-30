@@ -74,6 +74,7 @@ const TTL_DEBT = new Set([
 const UNRECORDED_WRITERS = new Set([
   'airTrafficHistory',
   'airTrafficHistoryWingbits',
+  'airTrafficDetector',
   'aisGaps',
   'albertaRoads',
   'bisDsr',

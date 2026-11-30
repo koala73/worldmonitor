@@ -157,6 +157,7 @@ function ucdpPayload(candidateVersion = '26.0.9') {
     dateStart: lastMonth,
     dateEnd: lastMonth,
     country,
+    location: country === 'Ukraine' ? { latitude: 48.5, longitude: 37.5 } : undefined,
     sideA: 'Government of Russia (Soviet Union)',
     sideB: 'Government of Ukraine',
     deathsBest,
@@ -799,6 +800,8 @@ describe('freeze crawlable live pulse coverage gates', () => {
     assert.equal(snapshot.activeWars.candidateVersion, '26.0.9');
     assert.equal(snapshot.coverage.activeWarsCaptured, true);
     assert.deepEqual(snapshot.errors.activeWars, []);
+    assert.equal(snapshot.crisisMaps['ukraine-war'].eventCount, 2, 'the Ukraine map reads the same release (#11513)');
+    assert.equal(snapshot.crisisMaps['ukraine-war'].candidateVersion, '26.0.9');
   });
 
   for (const [ucdpStatus, reason, message] of [
@@ -821,6 +824,8 @@ describe('freeze crawlable live pulse coverage gates', () => {
       assert.equal(snapshot.coverage.activeWarsCaptured, false);
       assert.equal(snapshot.coverage.activeWarsRetained, true);
       assert.match(snapshot.errors.activeWars[0].message, message);
+      assert.deepEqual(snapshot.crisisMaps['ukraine-war'], good.snapshot.crisisMaps['ukraine-war'], 'the map is carried too');
+      assert.ok(snapshot.coverage.crisisMapsRetained.includes('ukraine-war'));
     });
   }
 
