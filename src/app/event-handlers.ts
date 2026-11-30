@@ -1101,13 +1101,6 @@ export class EventHandlerManager implements AppModule {
       !loadStoredMissionPreset() &&
       !isMissionPresetPromptDismissed() &&
       !this.hasStoredCustomLayout();
-    scheduleAfterFirstPaint(() => {
-      this.maybeOpenD0LifecycleOverlay().catch((err) => {
-        reportD0PromptDecision('not-due');
-        console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
-      });
-    });
-
     if (shouldPrompt) {
       // Defer the onboarding auto-open to browser idle after first paint so it
       // never competes with load or first-interaction work. Re-check state at
@@ -1118,24 +1111,37 @@ export class EventHandlerManager implements AppModule {
       // swallow the modal's Escape. Skipping costs nothing: an undismissed
       // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
-        const openMissionIfAllowed = async (): Promise<void> => {
-          const auth = getAuthState();
-          if (auth.user !== null || auth.isPending) {
-            const d0 = await waitForD0PromptDecision(ABOUT_YOU_WAIT_MS);
-            if (d0 !== 'not-due') return;
-          }
+        const auth = getAuthState();
+        if (!auth.user?.id || auth.user.role === 'pro' || isEntitled()) {
           if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
           const mobile = this.ctx.isMobile;
           const anchor = mobile ? null : document.getElementById('missionPresetBtn');
           void this.openMissionPresetPopover(anchor, mobile, 'auto');
-        };
-        void openMissionIfAllowed();
+          return;
+        }
+        void this.maybeOpenD0LifecycleOverlay()
+          .catch((err) => {
+            reportD0PromptDecision('not-due');
+            console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
+          })
+          .then(async () => {
+            const d0 = await waitForD0PromptDecision(ABOUT_YOU_WAIT_MS);
+            if (d0 !== 'not-due') return;
+            if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
+            const mobile = this.ctx.isMobile;
+            const anchor = mobile ? null : document.getElementById('missionPresetBtn');
+            void this.openMissionPresetPopover(anchor, mobile, 'auto');
+          });
       });
     }
     // One onboarding prompt per load: when the mission picker owns a fresh
     // visitor's first load (desktop or mobile), the About-you card waits.
     if (!shouldPrompt) {
       scheduleAfterFirstPaint(() => {
+        this.maybeOpenD0LifecycleOverlay().catch((err) => {
+          reportD0PromptDecision('not-due');
+          console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
+        });
         this.maybeOpenAboutYouCard().catch((err) => {
           console.warn('[about-you] could not open the card', err);
         });
