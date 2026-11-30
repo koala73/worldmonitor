@@ -618,4 +618,51 @@ describe('agent bus applier', () => {
     assert.deepEqual(result.effective, { mode: '2d', renderer: 'svg' });
     assert.equal(result.compatibility?.adjusted, true);
   });
+
+  it('denies 3d as map_unavailable when the globe and its SVG fallback both fail', async () => {
+    let globeMode = false;
+    const ctx = makeCtx();
+    ctx.map.switchToGlobe = async () => {
+      globeMode = true;
+      await Promise.resolve();
+      globeMode = false;
+      throw new Error('SVG chunk unavailable');
+    };
+    ctx.map.isGlobeMode = () => globeMode;
+    ctx.map.isDeckGLActive = () => false;
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '3d' });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 'denied');
+      assert.equal(result.reason, 'map_unavailable');
+      assert.deepEqual(result.requested, { mode: '3d' });
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  it('denies an already-active 2d request as map_unavailable while no renderer loaded', async () => {
+    const ctx = makeCtx();
+    ctx.map.isGlobeMode = () => false;
+    ctx.map.isDeckGLActive = () => false;
+    (ctx.map as { hasRendererFailed?: () => boolean }).hasRendererFailed = () => true;
+
+    const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '2d' });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'map_unavailable');
+  });
+
+  it('keeps an already-active healthy 2d renderer applied', async () => {
+    const ctx = makeCtx();
+    ctx.map.isGlobeMode = () => false;
+    ctx.map.isDeckGLActive = () => false;
+    (ctx.map as { hasRendererFailed?: () => boolean }).hasRendererFailed = () => false;
+
+    const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '2d' });
+
+    assert.equal(result.ok, true);
+  });
 });

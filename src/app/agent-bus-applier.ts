@@ -433,6 +433,19 @@ async function applySetMapMode(
       },
     );
   }
+  if (result.rendererFailed) {
+    return denied(
+      'The map renderer could not load.',
+      'map_unavailable',
+      [{ target: result.requested, status: 'denied', reason: 'map_unavailable' }],
+      action,
+      {
+        requested: { mode: result.requested },
+        effective: { mode: result.effective, renderer: result.renderer },
+        compatibility,
+      },
+    );
+  }
   if (result.fellBack) {
     return denied(
       'Globe startup fell back to the 2D map.',
