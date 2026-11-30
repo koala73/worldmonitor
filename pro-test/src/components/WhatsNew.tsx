@@ -39,7 +39,7 @@ export function WhatsNew() {
                 {t(`whatsNew.${key}`)}
                 {pro && ' '}
                 {pro && (
-                  <span className="ms-1 font-mono text-xs text-wm-muted">
+                  <span className="ms-1 inline-block align-middle font-mono text-xs text-wm-green border border-wm-green/40 rounded px-1 py-px">
                     {t('whatsNew.proTag')}
                   </span>
                 )}
