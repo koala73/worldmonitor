@@ -24,7 +24,7 @@ describe('/pro shows pricing once', () => {
   });
 
   it('points the nav Free link at the price cards', () => {
-    const nav = app.slice(app.indexOf('const Navbar = '), app.indexOf('const SignalBars = '));
+    const nav = app.slice(app.indexOf('const Navbar = '), app.indexOf('const ProHeroPreview = '));
     assert.match(nav, /<a href="#pricing"[^>]*>\{t\('nav\.free'\)\}<\/a>/);
     assert.doesNotMatch(nav, /#tiers/);
   });

@@ -390,7 +390,7 @@ describe('pro built HTML critical CSS contract', { skip: shouldSkipProBuiltOutpu
     const proOnly = proCritical.slice(shared.length);
     const welcomeOnly = welcomeCritical.slice(shared.length);
     assert.match(proOnly, /\.sr-only\{/, '/pro must mirror the hero h1 sr-only lead');
-    assert.match(proOnly, /main>section\[data-wm-hero=pro\]>div:first-child\{/, '/pro keeps its hero wash geometry');
+    assert.match(proOnly, /main>section\[data-wm-hero=pro\]\{/, '/pro keeps its hero geometry');
     assert.ok(!welcomeCritical.includes(proOnly), 'the /pro block must not reach /');
     assert.ok(!proCritical.includes(welcomeOnly), 'the / hero block must not reach /pro');
     // A blanket `main p` rule is unlayered, so it would override every

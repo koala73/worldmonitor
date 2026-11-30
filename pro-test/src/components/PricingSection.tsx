@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { motion } from 'motion/react';
-import { Check, ShieldCheck, ArrowRight, Zap, Loader2 } from 'lucide-react';
+import { Check, ShieldCheck, ArrowRight, Loader2 } from 'lucide-react';
 import { startCheckout, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
 import { createTimeoutSignal } from '../services/timeout-signal';
 import { CheckoutConsent } from './CheckoutConsent';
@@ -101,13 +100,13 @@ function PromoStrip({ pricing, endLabel }: { pricing: PromoPricing; endLabel: st
   return (
     <div
       data-promo-strip=""
-      className="hidden md:block mb-5 mx-auto max-w-6xl text-center border border-wm-green/40 bg-wm-green/5 rounded-sm px-4 py-2"
+      className="hidden md:block mb-5 mx-auto max-w-6xl text-center border border-wm-green/30 bg-wm-card rounded-xl px-5 py-2.5"
     >
-      <p className="font-display text-lg font-bold text-wm-green">
+      <p className="font-display text-base font-medium text-wm-green">
         {headline}
         <span
           data-promo-ends=""
-          className="ml-3 align-middle whitespace-nowrap border border-wm-green/40 rounded-sm px-1.5 py-0.5 text-xs font-mono font-normal uppercase tracking-wider text-wm-muted"
+          className="ml-3 align-middle whitespace-nowrap text-xs font-mono font-normal text-wm-muted"
         >
           {t('pricing.promo.stripEnds', { date: endLabel })}
         </span>
@@ -275,13 +274,13 @@ function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }
         href={cta.href}
         target={cta.external ? "_blank" : undefined}
         rel={cta.external ? "noreferrer" : undefined}
-        className={`block text-center py-3 rounded-sm font-mono text-xs uppercase tracking-wider font-bold transition-colors ${
+        className={`flex w-full items-center justify-center gap-1.5 text-center py-2.5 px-4 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wm-green/50 ${
           highlighted
-            ? 'bg-wm-green text-wm-bg hover:bg-green-400'
-            : 'border border-wm-border text-wm-muted hover:text-wm-text hover:border-wm-text'
+            ? 'bg-wm-green text-wm-bg hover:bg-green-300'
+            : 'bg-wm-raised border border-wm-border text-wm-text hover:border-white/25 hover:bg-white/[0.06]'
         }`}
       >
-        {cta.label} <ArrowRight className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
+        {cta.label} <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </a>
     );
   }
@@ -299,22 +298,22 @@ function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }
       onClick={() => onCheckout(cta.productId)}
       disabled={isDisabled}
       aria-busy={isLoading || undefined}
-      className={`block w-full text-center py-3 rounded-sm font-mono text-xs uppercase tracking-wider font-bold transition-colors ${
+      className={`flex w-full items-center justify-center gap-1.5 text-center py-2.5 px-4 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wm-green/50 ${
         isLoading ? 'cursor-wait opacity-70' : rateLimited ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
       } ${
         highlighted
-          ? 'bg-wm-green text-wm-bg hover:bg-green-400'
-          : 'border border-wm-border text-wm-muted hover:text-wm-text hover:border-wm-text'
+          ? 'bg-wm-green text-wm-bg hover:bg-green-300'
+          : 'bg-wm-raised border border-wm-border text-wm-text hover:border-white/25 hover:bg-white/[0.06]'
       }`}
     >
       {isLoading ? (
         <>
-          <Loader2 className="w-3.5 h-3.5 inline-block mr-2 animate-spin" aria-hidden="true" />
+          <Loader2 className="w-4 h-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
           <span>{t('pricing.opening')}</span>
         </>
       ) : (
         <>
-          {cta.label} <ArrowRight className="w-3.5 h-3.5 inline-block ml-1" aria-hidden="true" />
+          {cta.label} <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
         </>
       )}
     </button>
@@ -382,30 +381,18 @@ export function PricingSection({
   }, [refCode, attributionSource, checkoutAttribution, desktopHandoff]);
 
   return (
-    <section id="pricing" className="py-24 px-6 border-t border-wm-border bg-[#060606]">
+    <section id="pricing" className="pt-20 pb-24 px-6 border-t border-wm-border bg-wm-bg">
       <div className="max-w-7xl mx-auto">
         {/* Header. The promotion strip (md and up) sits under it with a
             tighter gap, so the checkout buttons stay in a 1440x900 first
             screen with the site's own fonts loaded (#10843). */}
-        <div className={`text-center mb-16 ${promo && promoStripPricing ? 'md:mb-8' : ''}`}>
-          <motion.h2
-            className="text-3xl md:text-5xl font-display font-bold mb-4"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
-          >
+        <div className={`text-center mb-10 ${promo && promoStripPricing ? 'md:mb-6' : ''}`}>
+          <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-4">
             {t('pricing.headerTitle')}
-          </motion.h2>
-          <motion.p
-            className="text-wm-muted max-w-xl mx-auto mb-8"
-            initial={{ opacity: 0, y: 10 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-          >
+          </h2>
+          <p className="text-wm-muted max-w-xl mx-auto mb-8">
             {t('pricing.headerSubtitle')}
-          </motion.p>
+          </p>
 
           {/* Billing toggle — disabled while a checkout is active.
               Switching billing mid-flight would change cta.productId
@@ -413,30 +400,26 @@ export function PricingSection({
               vanish from the tier the user clicked. Locking the toggle
               during the flow is the simplest correct behavior: the
               user committed to a plan by clicking Checkout. */}
-          <motion.div
-            className="inline-flex items-center gap-3 bg-wm-card border border-wm-border rounded-sm p-1"
-            initial={{ opacity: 0, y: 10 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
+          <div className="inline-flex items-center gap-1 bg-wm-card border border-wm-border rounded-lg p-1">
             <button
+              type="button"
               onClick={() => setBilling('monthly')}
               disabled={loadingProductId !== null}
-              className={`px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 billing === 'monthly'
-                  ? 'bg-wm-green text-wm-bg font-bold'
+                  ? 'bg-wm-green text-wm-bg'
                   : 'text-wm-muted hover:text-wm-text'
               }`}
             >
               {t('pricing.billingMonthly')}
             </button>
             <button
+              type="button"
               onClick={() => setBilling('annual')}
               disabled={loadingProductId !== null}
-              className={`px-4 py-2 rounded-sm font-mono text-xs uppercase tracking-wider transition-colors flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${
                 billing === 'annual'
-                  ? 'bg-wm-green text-wm-bg font-bold'
+                  ? 'bg-wm-green text-wm-bg'
                   : 'text-wm-muted hover:text-wm-text'
               }`}
             >
@@ -445,20 +428,20 @@ export function PricingSection({
                   is covered by the backdrop anyway; locking during the
                   modal was unnecessary. */}
               {t('pricing.billingAnnual')}
-              <span className={`text-xs px-1.5 py-0.5 rounded-sm ${
+              <span className={`font-mono text-xs px-1.5 py-0.5 rounded ${
                 billing === 'annual'
-                  ? 'bg-wm-bg/20 text-wm-bg'
+                  ? 'bg-wm-bg/15 text-wm-bg'
                   : 'bg-wm-green/10 text-wm-green'
               }`}>
                 {t('pricing.saveAnnual')}
               </span>
             </button>
-          </motion.div>
+          </div>
 
           {/* Cancellation terms follow the EULA: cancelling stops future
               renewals and access runs to the end of the paid period. No
               partial-period refund is offered, so the note promises none. */}
-          <p className="text-xs text-wm-muted font-mono mt-4">
+          <p className="text-xs text-wm-muted mt-4">
             {t('pricing.cancelAnytime')}
           </p>
         </div>
@@ -483,25 +466,21 @@ export function PricingSection({
               (Personal = Free + Pro, Commercial = the three licensed tiers).
               Below xl the grid wraps to 3+2 or 2-up, where a spanning header
               would sit above the wrong cards; there the per-card license
-              chips carry the same story.
-              Deliberately NOT motion elements: they start `display: none`, so
-              an entrance animation gated on whileInView would depend on the
-              observer re-firing when a resize past xl reveals them — a label
-              stuck at opacity 0 is a worse failure than no animation. */}
+              chips carry the same story. */}
           <div className="hidden xl:block xl:col-span-2 border-t border-wm-border pt-3">
-            <p className="font-mono text-xs uppercase tracking-wider text-wm-muted">
+            <p className="font-mono text-xs text-wm-text">
               {t('pricing.axisPersonal')}
             </p>
             <p className="text-xs text-wm-muted mt-0.5">{t('pricing.axisPersonalNote')}</p>
           </div>
-          <div className="hidden xl:block xl:col-span-3 border-t border-wm-green pt-3">
-            <p className="font-mono text-xs uppercase tracking-wider text-wm-green font-bold">
+          <div className="hidden xl:block xl:col-span-3 border-t border-wm-green/50 pt-3">
+            <p className="font-mono text-xs text-wm-green">
               {t('pricing.axisCommercial')}
             </p>
             <p className="text-xs text-wm-muted mt-0.5">{t('pricing.axisCommercialNote')}</p>
           </div>
 
-          {gridTiers.map((tier, i) => {
+          {gridTiers.map((tier) => {
             const price = formatPrice(tier, billing);
             const localized = localizeTier(tier);
             // Build a localized tier shape so getCtaProps picks the right
@@ -511,37 +490,39 @@ export function PricingSection({
             const tierPromo = promoPricingForTier(tier, promo);
 
             return (
-              <motion.div
+              <div
                 key={tier.name}
                 id={`plan-${tierKey(tier)}`}
-                className={`relative bg-zinc-900 rounded-lg p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 ${
+                className={`relative overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 ${
                   tier.highlighted
-                    ? 'border-2 border-wm-green shadow-lg shadow-wm-green/10 order-first md:order-none'
+                    ? 'border border-wm-green/40 order-first md:order-none'
                     : 'border border-wm-border'
                 }`}
-                initial={{ opacity: 0, y: 30 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: i * 0.1 }}
               >
-                {/* Most Popular badge */}
                 {tier.highlighted && (
-                  <div data-most-popular="" className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex whitespace-nowrap items-center gap-1 bg-wm-green text-wm-bg px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider">
-                    <Zap className="w-3 h-3" aria-hidden="true" />
-                    {t('pricing.mostPopular')}
-                  </div>
+                  <div className="absolute top-0 inset-x-0 h-0.5 bg-wm-green" aria-hidden="true" />
                 )}
 
                 {/* Header: name, description, price */}
                 <div>
-                  <h3 className={`font-display text-lg font-bold mb-1 ${
-                    tier.highlighted ? 'text-wm-green' : 'text-wm-text'
-                  }`}>
-                    {tier.name}
-                  </h3>
+                  <div className="flex items-baseline justify-between gap-2 mb-1">
+                    <h3 className={`font-display text-lg font-medium ${
+                      tier.highlighted ? 'text-wm-green' : 'text-wm-text'
+                    }`}>
+                      {tier.name}
+                    </h3>
+                    {tier.highlighted && (
+                      <span
+                        data-most-popular=""
+                        className="whitespace-nowrap font-mono text-xs text-wm-green"
+                      >
+                        {t('pricing.mostPopular')}
+                      </span>
+                    )}
+                  </div>
 
                   {/* Description */}
-                  <p className="text-xs text-wm-muted mb-4">{localized.description}</p>
+                  <p className="text-xs text-wm-muted mb-4 leading-relaxed">{localized.description}</p>
 
                   {/* Price */}
                   <div>
@@ -550,7 +531,7 @@ export function PricingSection({
                         {/* The struck reference is the price the badge's
                             percentage is measured against: twelve monthly
                             payments when known, else the yearly list price. */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-wm-muted">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-wm-muted tabular-nums">
                           <span className="sr-only">{t('pricing.promo.srReferencePrice')} </span>
                           {tierPromo.monthlyTotalLabel !== null ? (
                             <span>
@@ -560,14 +541,14 @@ export function PricingSection({
                           ) : (
                             <s className="font-mono">{tierPromo.listLabel}{t('pricing.suffixPerYear')}</s>
                           )}
-                          <span className="bg-wm-green text-wm-bg px-1.5 py-0.5 rounded-sm text-xs font-mono font-bold uppercase tracking-wider">
+                          <span className="bg-wm-green text-wm-bg px-1.5 py-0.5 rounded text-xs font-mono font-medium">
                             {tierPromo.savingsVsMonthlyPct !== null
                               ? t('pricing.promo.badge', { percent: tierPromo.savingsVsMonthlyPct })
                               : t('pricing.promo.badge', { percent: tierPromo.percentOff })}
                           </span>
                         </div>
                         <span className="sr-only">{t('pricing.promo.srOfferPrice')} </span>
-                        <span data-price-amount="" className="text-4xl xl:text-[1.75rem] font-display font-bold break-words hyphens-auto">{tierPromo.promoLabel}</span>
+                        <span data-price-amount="" className="text-3xl sm:text-4xl xl:text-[1.75rem] font-display font-medium tabular-nums break-words hyphens-auto text-wm-text">{tierPromo.promoLabel}</span>
                         <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{t('pricing.promo.suffixFirstYear')}</span>
                         {/* Phones carry the offer end here because they skip
                             the strip; wider screens show it in the strip and
@@ -601,7 +582,7 @@ export function PricingSection({
                       </div>
                     ) : (
                       <>
-                        <span data-price-amount="" className="text-4xl xl:text-[1.75rem] font-display font-bold break-words hyphens-auto">{price.amount}</span>
+                        <span data-price-amount="" className="text-3xl sm:text-4xl xl:text-[1.75rem] font-display font-medium tabular-nums break-words hyphens-auto text-wm-text">{price.amount}</span>
                         <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
                       </>
                     )}
@@ -619,7 +600,7 @@ export function PricingSection({
                       </button>
                     )}
                     {cta.type === 'checkout' && cta.billedMonthlyOnly && (
-                      <p className="mt-1 text-xs font-mono uppercase tracking-wider text-wm-muted">
+                      <p className="mt-1 text-xs font-mono text-wm-muted">
                         {t('pricing.billedMonthlyNote', { defaultValue: 'Billed monthly — no annual plan' })}
                       </p>
                     )}
@@ -639,32 +620,30 @@ export function PricingSection({
                 </div>
 
                 {/* Features */}
-                <ul className="space-y-3">
+                <ul className="space-y-2.5">
                   {localized.features.map((feature, fi) => (
-                    <li key={fi} className="flex items-start gap-2 text-sm">
+                    <li key={fi} className="flex items-start gap-2.5 text-sm leading-snug">
                       <Check className={`w-4 h-4 shrink-0 mt-0.5 ${
                         tier.highlighted ? 'text-wm-green' : 'text-wm-muted'
-                      }`} aria-hidden="true" />
+                      }`} strokeWidth={1.5} aria-hidden="true" />
                       <span className="text-wm-muted">{feature}</span>
                     </li>
                   ))}
                   {localized.highlightFeatures?.map((hf, hi) => (
-                    <li key={`hl-${hi}`} className="flex items-start gap-2 text-sm">
-                      <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-wm-green" aria-hidden="true" />
-                      <span className="text-wm-green font-medium">{hf}</span>
+                    <li key={`hl-${hi}`} className="flex items-start gap-2.5 text-sm leading-snug">
+                      <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-wm-green" strokeWidth={1.5} aria-hidden="true" />
+                      <span className="text-wm-text font-medium">{hf}</span>
                     </li>
                   ))}
                 </ul>
-              </motion.div>
+              </div>
             );
           })}
         </div>
 
         {/* Enterprise band — full width below the self-serve columns:
             identity + custom price on the left, features across the middle,
-            Contact Sales on the right. Stacks to a single column below lg.
-            Its stagger delay continues from the band's rendered position
-            (after the grid), not from Enterprise's index in the catalog. */}
+            Contact Sales on the right. Stacks to a single column below lg. */}
         {bandTier && (() => {
           const price = formatPrice(bandTier, billing);
           const localized = localizeTier(bandTier);
@@ -672,37 +651,33 @@ export function PricingSection({
           const cta = getCtaProps(localizedTier, billing);
 
           return (
-            <motion.div
+            <div
               id={`plan-${tierKey(bandTier)}`}
               data-tier-band={BAND_TIER_KEY}
-              className="mt-6 bg-zinc-900 border border-wm-border rounded-lg p-6 md:p-8 flex flex-col gap-6 lg:flex-row lg:items-center lg:gap-10"
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: gridTiers.length * 0.1 }}
+              className="mt-6 bg-wm-card border border-wm-border rounded-xl p-6 md:p-8 flex flex-col gap-6 lg:flex-row lg:items-center lg:gap-10"
             >
               {/* Identity + price */}
               <div className="lg:w-72 lg:shrink-0">
-                <h3 className="font-display text-lg font-bold mb-1 text-wm-text">{bandTier.name}</h3>
-                <p className="text-xs text-wm-muted mb-4">{localized.description}</p>
+                <h3 className="font-display text-lg font-medium mb-1 text-wm-text">{bandTier.name}</h3>
+                <p className="text-xs text-wm-muted mb-4 leading-relaxed">{localized.description}</p>
                 <div>
-                  <span data-price-amount="" className="text-4xl font-display font-bold break-words hyphens-auto">{price.amount}</span>
+                  <span data-price-amount="" className="text-3xl sm:text-4xl font-display font-medium tabular-nums break-words hyphens-auto text-wm-text">{price.amount}</span>
                   <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
                 </div>
               </div>
 
               {/* Features — multi-column so the band stays a band */}
-              <ul className="flex-1 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-3">
+              <ul className="flex-1 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-2.5">
                 {localized.features.map((feature, fi) => (
-                  <li key={fi} className="flex items-start gap-2 text-sm">
-                    <Check className="w-4 h-4 shrink-0 mt-0.5 text-wm-muted" aria-hidden="true" />
+                  <li key={fi} className="flex items-start gap-2.5 text-sm leading-snug">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5 text-wm-muted" strokeWidth={1.5} aria-hidden="true" />
                     <span className="text-wm-muted">{feature}</span>
                   </li>
                 ))}
                 {localized.highlightFeatures?.map((hf, hi) => (
-                  <li key={`hl-${hi}`} className="flex items-start gap-2 text-sm">
-                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-wm-green" aria-hidden="true" />
-                    <span className="text-wm-green font-medium">{hf}</span>
+                  <li key={`hl-${hi}`} className="flex items-start gap-2.5 text-sm leading-snug">
+                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-wm-green" strokeWidth={1.5} aria-hidden="true" />
+                    <span className="text-wm-text font-medium">{hf}</span>
                   </li>
                 ))}
               </ul>
@@ -717,7 +692,7 @@ export function PricingSection({
                   onCheckout={handleCheckout}
                 />
               </div>
-            </motion.div>
+            </div>
           );
         })()}
 
@@ -727,18 +702,18 @@ export function PricingSection({
             access. */}
         <div
           data-pricing-self-host
-          className="mt-6 border border-dashed border-wm-border rounded-lg p-6 flex flex-col gap-3 md:flex-row md:items-center md:gap-8"
+          className="mt-6 border border-wm-border bg-wm-card/60 rounded-xl p-6 flex flex-col gap-3 md:flex-row md:items-center md:gap-8"
         >
           <div className="flex-1">
             {/* role="heading", not an <h3>: every h3 in #pricing is a plan
                 title (e2e/pro-pricing-anchor.spec.ts), and this is not a plan,
                 but screen-reader heading navigation should still reach it. */}
-            <p role="heading" aria-level={3} className="font-display text-base font-bold text-wm-text mb-1">{t('pricing.selfHost.title')}</p>
-            <p className="text-sm text-wm-muted">{t('pricing.selfHost.body')}</p>
+            <p role="heading" aria-level={3} className="font-display text-base font-medium text-wm-text mb-1">{t('pricing.selfHost.title')}</p>
+            <p className="text-sm text-wm-muted leading-relaxed">{t('pricing.selfHost.body')}</p>
           </div>
           <a
             href="/docs/self-hosting"
-            className="shrink-0 font-mono text-sm text-wm-green hover:underline"
+            className="shrink-0 font-mono text-xs text-wm-green hover:text-green-300 transition-colors"
           >
             {t('pricing.selfHost.link')} →
           </a>
