@@ -305,7 +305,8 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
     const labels = keptLabels(existing[subject], now);
     stores[subject] = labels;
     for (const item of candidates[subject]) {
-      if (labels[item.hash]?.titleHash !== framingTitleHash(item.title)) pending.push({ subject, item });
+      const stored = labels[item.hash];
+      if (stored?.link !== item.link || stored.titleHash !== framingTitleHash(item.title)) pending.push({ subject, item });
     }
   }
   for (const subject of Object.keys(existing)) if (!stores[subject]) stores[subject] = keptLabels(existing[subject], now);

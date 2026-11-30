@@ -116,6 +116,11 @@ describe('seed-media-framing', () => {
     const third = await labelFraming({ candidates: { FR: [{ ...items[0], title: 'France blamed for climate deal collapse' }] }, existing: first.stores, now: NOW, llm: rewritten.llm });
     assert.equal(rewritten.calls.length, 1, 'a headline rewritten at the same link is labelled again');
     assert.equal(third.stores.FR.labels.a.framing, 'critical');
+
+    const collided = stubLlm(() => 'neutral');
+    const fourth = await labelFraming({ candidates: { FR: [{ ...items[0], link: 'https://x.test/other' }] }, existing: first.stores, now: NOW, llm: collided.llm });
+    assert.equal(collided.calls.length, 1, 'a different link under the same hash is labelled again');
+    assert.equal(fourth.stores.FR.labels.a.link, 'https://x.test/other');
   });
 
   it('drops labels past retention or from another prompt version', async () => {
