@@ -22,6 +22,10 @@ export const SENSOR_FETCH_TIMEOUT_MS = SENSOR_TIMEOUT_MAX_MS;
 export { SENSOR_SHADOW_PROMOTE_POLLS };
 
 const MAX_REDIRECTS = 3;
+export const MAX_EXTRACTED_METRIC_NAME_CHARS = 256;
+export const MAX_EXTRACTED_UNIT_CHARS = 64;
+export const MAX_EXTRACTED_SCALAR_CHARS = 64;
+export const MAX_EXTRACTED_RECORD_URL_CHARS = 2048;
 const ISO2_RE = /^[A-Z]{2}$/;
 const UNSAFE_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const CAPTCHA_HTML_RE = /(just a moment\.\.\.|cf-turnstile|g-recaptcha|hcaptcha|captcha-delivery|attention required!)/i;
@@ -323,6 +327,9 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     if (typeof rawTs !== 'number' && typeof rawTs !== 'string') {
       continue;
     }
+    if (typeof rawTs === 'string' && rawTs.length > MAX_EXTRACTED_SCALAR_CHARS) {
+      continue;
+    }
     const observedAt = typeof rawTs === 'number'
       ? rawTs
       : Date.parse(rawTs);
@@ -335,15 +342,18 @@ export async function pollDeclarativeSensor(spec, options = {}) {
       continue;
     }
     const metricName = String(rawMetricName).trim();
+    if (!metricName || metricName.length > MAX_EXTRACTED_METRIC_NAME_CHARS) {
+      continue;
+    }
     const rawMetricVal = resolvePath(row, fields.metricValue);
     if (
       typeof rawMetricVal !== 'number'
-      && (typeof rawMetricVal !== 'string' || rawMetricVal.trim() === '')
+      && (typeof rawMetricVal !== 'string' || rawMetricVal.length > MAX_EXTRACTED_SCALAR_CHARS || rawMetricVal.trim() === '')
     ) {
       continue;
     }
     const metricValue = typeof rawMetricVal === 'number' ? rawMetricVal : Number(rawMetricVal);
-    if (!metricName || !Number.isFinite(metricValue)) continue;
+    if (!Number.isFinite(metricValue)) continue;
 
     const rawUnit = resolvePath(row, fields.unit);
     if (
@@ -355,12 +365,13 @@ export async function pollDeclarativeSensor(spec, options = {}) {
       continue;
     }
     const unit = rawUnit === undefined || rawUnit === null ? 'unit' : (String(rawUnit).trim() || 'unit');
+    if (unit.length > MAX_EXTRACTED_UNIT_CHARS) continue;
 
     let countryIso2 = checked.spec.attribution.regionFallback ?? '';
     if (checked.spec.attribution.countryIso2Field) {
       const rawCountryVal = resolvePath(row, checked.spec.attribution.countryIso2Field);
       if (rawCountryVal !== undefined && rawCountryVal !== null) {
-        if (typeof rawCountryVal !== 'string') continue;
+        if (typeof rawCountryVal !== 'string' || rawCountryVal.length > MAX_EXTRACTED_SCALAR_CHARS) continue;
         const normalizedCountry = rawCountryVal.trim().toUpperCase();
         if (ISO2_RE.test(normalizedCountry)) {
           countryIso2 = normalizedCountry;
@@ -380,7 +391,9 @@ export async function pollDeclarativeSensor(spec, options = {}) {
         }
       }
     }
-    const recordUrl = rawRecordUrl ? sanitizeRecordUrl(rawRecordUrl) : null;
+    const recordUrl = rawRecordUrl && rawRecordUrl.length <= MAX_EXTRACTED_RECORD_URL_CHARS
+      ? sanitizeRecordUrl(rawRecordUrl)
+      : null;
 
     observations.push({
       observedAt,

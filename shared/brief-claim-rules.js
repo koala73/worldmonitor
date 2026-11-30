@@ -33,6 +33,31 @@ const numberFacts = (text) => [...extractNumericFacts(text)].filter((fact) => fa
 const dateFacts = (text) => [...extractNumericFacts(text)].filter((fact) => fact.startsWith('date:'));
 
 /**
+ * Precompute cited date and value facts once so repeated checks over multiple
+ * sentences do not re-scan every evidence item's `factText`.
+ *
+ * @param {Array<{ kind?: string, value: string, factText: string }>} cited
+ * @returns {(claim: string) => boolean}
+ */
+export function prepareEvidenceGrounder(cited) {
+  // The complete energy atom also binds its provenance year, which is not
+  // the metric value. Exact matching cannot license a spliced number.
+  if (cited.some(item => item.kind === 'energy')) return (claim) => energyEvidenceGrounded(claim, 0, cited);
+  if (cited.some(item => item.kind === 'imagery')) return (claim) => imageryEvidenceGrounded(claim, 0, cited);
+  const citedDates = new Set(cited.flatMap((item) => dateFacts(item.factText)));
+  const values = cited.map((item) => numberFacts(item.value)[0]).filter(Boolean);
+  return (claim) => {
+    const claimDates = (claim.match(DATE_TEXT_RE) || []).flatMap((date) => dateFacts(date));
+    if (claimDates.some((fact) => !citedDates.has(fact))) return false;
+
+    const numbers = numberFacts(claim.replace(DATE_TEXT_RE, ' ').replace(SCALE_RE, '$1'));
+    if (numbers.length === 0) return true;
+    if (values.length !== 1) return false;
+    return numbers.every((fact) => fact === values[0]);
+  };
+}
+
+/**
  * True when every number and date in an evidence-citing claim is bound to the
  * data point it cites. Dates must appear in a cited fact text. Every other
  * number must be the cited item's own value (the first number in `value`),
@@ -45,19 +70,7 @@ const dateFacts = (text) => [...extractNumericFacts(text)].filter((fact) => fact
  * @param {Array<{ value: string, factText: string }>} cited
  */
 export function evidenceNumbersGrounded(claim, cited) {
-  // The complete energy atom also binds its provenance year, which is not
-  // the metric value. Exact matching cannot license a spliced number.
-  if (cited.some(item => item.kind === 'energy')) return energyEvidenceGrounded(claim, 0, cited);
-  if (cited.some(item => item.kind === 'imagery')) return imageryEvidenceGrounded(claim, 0, cited);
-  const citedDates = new Set(cited.flatMap((item) => dateFacts(item.factText)));
-  const claimDates = (claim.match(DATE_TEXT_RE) || []).flatMap((date) => dateFacts(date));
-  if (claimDates.some((fact) => !citedDates.has(fact))) return false;
-
-  const numbers = numberFacts(claim.replace(DATE_TEXT_RE, ' ').replace(SCALE_RE, '$1'));
-  if (numbers.length === 0) return true;
-  const values = cited.map((item) => numberFacts(item.value)[0]).filter(Boolean);
-  if (values.length !== 1) return false;
-  return numbers.every((fact) => fact === values[0]);
+  return prepareEvidenceGrounder(cited)(claim);
 }
 
 // A sentence about the material rather than the country: "the headlines do

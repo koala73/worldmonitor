@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   DUPLICATE_SIMILARITY_THRESHOLD,
+  MAX_GATE1_PROSE_CHARS,
+  MAX_GATE1_SENTENCES,
   evaluateFourGateGauntlet,
 } from '../scripts/lib/investigation-gauntlet.mjs';
 import {
@@ -281,6 +283,43 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
     assert.equal(res.status, 'gauntlet_rejected');
     assert.ok(res.gateVerdicts.gate3NoveltyDistance < 1 - DUPLICATE_SIMILARITY_THRESHOLD);
     assert.match(res.gateVerdicts.rejectionReason, /duplicate_existing/);
+  });
+
+  it('rejects candidates exceeding Gate 1 prose length or sentence bounds before per-sentence grounding', async () => {
+    let criticCalls = 0;
+    const tooLongProse = makeCandidate({
+      thesisSummary: `Dark AIS transits rose 42 percent. ${'Additional context without numbers. '.repeat(Math.ceil(MAX_GATE1_PROSE_CHARS / 35))}`,
+    });
+    const longRes = await evaluateFourGateGauntlet(tooLongProse, {
+      shadowMode: true,
+      nowMs: NOW_MS,
+      existingInvestigations: [],
+      criticLlm: async () => {
+        criticCalls += 1;
+        return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 });
+      },
+    });
+    assert.equal(longRes.accepted, false);
+    assert.equal(longRes.gateVerdicts.gate1Status, 'unverified');
+    assert.equal(longRes.gateVerdicts.rejectionReason, 'prose_exceeds_length_bound');
+
+    const manySentences = makeCandidate({
+      thesisSummary: `Dark AIS transits rose 42 percent. ${'Ok. '.repeat(MAX_GATE1_SENTENCES + 5)}`,
+    });
+    assert.ok(manySentences.thesisSummary.length <= MAX_GATE1_PROSE_CHARS);
+    const sentRes = await evaluateFourGateGauntlet(manySentences, {
+      shadowMode: true,
+      nowMs: NOW_MS,
+      existingInvestigations: [],
+      criticLlm: async () => {
+        criticCalls += 1;
+        return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 });
+      },
+    });
+    assert.equal(sentRes.accepted, false);
+    assert.equal(sentRes.gateVerdicts.gate1Status, 'unverified');
+    assert.equal(sentRes.gateVerdicts.rejectionReason, 'prose_exceeds_sentence_bound');
+    assert.equal(criticCalls, 0);
   });
 });
 

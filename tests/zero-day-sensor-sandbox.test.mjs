@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 
 import {
+  MAX_EXTRACTED_METRIC_NAME_CHARS,
+  MAX_EXTRACTED_UNIT_CHARS,
   MAX_SENSOR_BYTES,
   SENSOR_FETCH_TIMEOUT_MS,
   pollDeclarativeSensor,
@@ -460,5 +462,64 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     );
     assert.equal(uniA.deltaRatio, uniB.deltaRatio);
     assert.equal(uniA.signalTriggered, uniB.signalTriggered);
+  });
+
+  it('drops observations whose extracted metricName or unit exceeds bounded field limits', async () => {
+    const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const freshIso = new Date(nowMs - 5 * 60_000).toISOString();
+    const freshOldIso = new Date(nowMs - 30 * 60_000).toISOString();
+    const oversizedMetric = 'Sentence one. '.repeat(25);
+    assert.ok(oversizedMetric.length > MAX_EXTRACTED_METRIC_NAME_CHARS);
+    const oversizedUnit = 'u'.repeat(MAX_EXTRACTED_UNIT_CHARS + 1);
+
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/bounded-fields.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [
+            { country: 'YE', ts: freshIso, metric: oversizedMetric, value: 99, unit: '%' },
+            { country: 'YE', ts: freshIso, metric: 'valid_metric', value: 75, unit: oversizedUnit },
+            { country: 'YE', ts: freshIso, metric: 'valid_metric', value: 50, unit: '%' },
+            { country: 'YE', ts: freshOldIso, metric: 'valid_metric', value: 25, unit: '%' },
+          ],
+        }),
+      },
+      'https://feeds.example.org/only-oversized.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [
+            { country: 'YE', ts: freshIso, metric: oversizedMetric, value: 99, unit: '%' },
+          ],
+        }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const filteredRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/bounded-fields.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'metric', metricValue: 'value', unit: 'unit', recordUrl: null },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(filteredRes.ok, true);
+    assert.equal(filteredRes.observations.length, 2);
+    assert.equal(filteredRes.observations[0].metricName, 'valid_metric');
+
+    const emptyRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/only-oversized.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: { observedAt: 'ts', metricName: 'metric', metricValue: 'value', unit: 'unit', recordUrl: null },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.2 },
+    );
+    assert.equal(emptyRes.ok, false);
+    assert.equal(emptyRes.errorCode, 'schema_drift');
   });
 });

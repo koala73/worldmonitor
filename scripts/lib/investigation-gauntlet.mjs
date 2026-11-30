@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import {
-  evidenceNumbersGrounded,
   isEvidenceLimitClaim,
+  prepareEvidenceGrounder,
 } from '../shared/brief-claim-rules.js';
 import {
   MIN_CORROBORATING_PUBLISHERS,
@@ -19,6 +19,8 @@ const require = createRequire(import.meta.url);
 const { callLLM } = require('./llm-chain.cjs');
 
 export const DUPLICATE_SIMILARITY_THRESHOLD = 0.82;
+export const MAX_GATE1_PROSE_CHARS = 8_000;
+export const MAX_GATE1_SENTENCES = 120;
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+|\s+\bwhile\b\s+/i;
 const NUMERIC_TOKEN_RE = /\d+(?:\.\d+)?/;
 
@@ -63,12 +65,8 @@ function extractClaimSubjects(text) {
   return new Set(tokens);
 }
 
-function subjectOverlapCount(clauseSubjects, item) {
-  if (clauseSubjects.size === 0) return 0;
-  const itemText = [item?.factText, item?.title, item?.metricName, item?.publisherFamily, item?.sourceName]
-    .filter((v) => typeof v === 'string' && v.trim())
-    .join(' ');
-  const itemSubjects = extractClaimSubjects(itemText);
+function subjectOverlapCount(clauseSubjects, itemSubjects) {
+  if (clauseSubjects.size === 0 || itemSubjects.size === 0) return 0;
   let matches = 0;
   for (const tok of clauseSubjects) {
     if (itemSubjects.has(tok)) matches += 1;
@@ -76,15 +74,14 @@ function subjectOverlapCount(clauseSubjects, item) {
   return matches;
 }
 
-function itemOwnsClauseSubject(clause, item, allItems = []) {
-  if (!Array.isArray(allItems) || allItems.length <= 1) return true;
-  const clauseSubjects = extractClaimSubjects(clause);
+function itemOwnsClauseSubject(clauseSubjects, entry, preparedItems) {
+  if (!Array.isArray(preparedItems) || preparedItems.length <= 1) return true;
   if (clauseSubjects.size === 0) return true;
-  const ownOverlap = subjectOverlapCount(clauseSubjects, item);
+  const ownOverlap = subjectOverlapCount(clauseSubjects, entry.subjects);
   let maxOtherOverlap = 0;
-  for (const other of allItems) {
-    if (!other || other === item) continue;
-    const overlap = subjectOverlapCount(clauseSubjects, other);
+  for (const other of preparedItems) {
+    if (!other || other === entry) continue;
+    const overlap = subjectOverlapCount(clauseSubjects, other.subjects);
     if (overlap > maxOtherOverlap) maxOtherOverlap = overlap;
   }
   return ownOverlap >= maxOtherOverlap;
@@ -98,34 +95,55 @@ function withUnitVariants(item) {
   return [item];
 }
 
-function checkSingleItemGrounded(clause, item, allItems = []) {
+function prepareEvidenceItems(verifiedItems) {
+  return verifiedItems.map((item) => {
+    const subjectText = [
+      item?.factText,
+      item?.title,
+      item?.metricName,
+      item?.publisherFamily,
+      item?.sourceName,
+    ]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+    return {
+      item,
+      subjects: extractClaimSubjects(subjectText),
+      factLower: typeof item?.factText === 'string' ? item.factText.toLowerCase() : '',
+      grounders: withUnitVariants(item).map((variant) => prepareEvidenceGrounder([variant])),
+    };
+  });
+}
+
+function checkSingleItemGrounded(clause, clauseSubjects, entry, preparedItems) {
   if (!NUMERIC_TOKEN_RE.test(clause)) return true;
-  if (!itemOwnsClauseSubject(clause, item, allItems)) return false;
-  const variants = withUnitVariants(item);
-  if (variants.some((variant) => evidenceNumbersGrounded(clause, [variant]))) return true;
-  const factLower = typeof item?.factText === 'string' ? item.factText.toLowerCase() : '';
-  if (!factLower) return false;
+  if (!itemOwnsClauseSubject(clauseSubjects, entry, preparedItems)) return false;
+  if (entry.grounders.some((grounder) => grounder(clause))) return true;
+  if (!entry.factLower) return false;
   let stripped = false;
   const cleaned = clause.replace(DURATION_WINDOW_RE, (match) => {
-    if (factLower.includes(match.toLowerCase())) {
+    if (entry.factLower.includes(match.toLowerCase())) {
       stripped = true;
       return ' ';
     }
     return match;
   });
-  return stripped && variants.some((variant) => evidenceNumbersGrounded(cleaned, [variant]));
+  return stripped && entry.grounders.some((grounder) => grounder(cleaned));
 }
 
-function checkSentenceGrounded(sentence, items) {
+function checkSentenceGrounded(sentence, preparedItems) {
   if (!NUMERIC_TOKEN_RE.test(sentence)) return true;
-  if (items.some((item) => checkSingleItemGrounded(sentence, item, items))) {
+  const sentenceSubjects = preparedItems.length > 1 ? extractClaimSubjects(sentence) : null;
+  if (preparedItems.some((entry) => checkSingleItemGrounded(sentence, sentenceSubjects, entry, preparedItems))) {
     return true;
   }
   const subClauses = sentence.split(/\s+(?:and|with|after|as)\s+/i).filter(Boolean);
   if (subClauses.length > 1) {
-    return subClauses.every((sub) => (
-      !NUMERIC_TOKEN_RE.test(sub) || items.some((item) => checkSingleItemGrounded(sub, item, items))
-    ));
+    return subClauses.every((sub) => {
+      if (!NUMERIC_TOKEN_RE.test(sub)) return true;
+      const subSubjects = preparedItems.length > 1 ? extractClaimSubjects(sub) : null;
+      return preparedItems.some((entry) => checkSingleItemGrounded(sub, subSubjects, entry, preparedItems));
+    });
   }
   return false;
 }
@@ -137,14 +155,31 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
     return { gate1Status: 'no-content', rejectionReason: 'no_evidence_items' };
   }
 
-  for (const fieldText of [candidate.title, candidate.thesisSummary, candidate.nullHypothesisSummary]) {
+  const proseFields = [candidate.title, candidate.thesisSummary, candidate.nullHypothesisSummary];
+  const proseChars = proseFields.reduce((sum, text) => sum + (typeof text === 'string' ? text.length : 0), 0);
+  if (proseChars > MAX_GATE1_PROSE_CHARS) {
+    return { gate1Status: 'unverified', rejectionReason: 'prose_exceeds_length_bound' };
+  }
+
+  const statements = [];
+  for (const fieldText of proseFields) {
     for (const sentence of splitProseStatements(fieldText)) {
-      if (isEvidenceLimitClaim(sentence)) {
-        return { gate1Status: 'unverified', rejectionReason: 'evidence_limit_disclaimer' };
+      statements.push(sentence);
+      if (statements.length > MAX_GATE1_SENTENCES) {
+        return { gate1Status: 'unverified', rejectionReason: 'prose_exceeds_sentence_bound' };
       }
-      if (!checkSentenceGrounded(sentence, verifiedItems)) {
-        return { gate1Status: 'unverified', rejectionReason: 'ungrounded_prose_number' };
-      }
+    }
+  }
+
+  // Hoist evidence fact-set & subject tokenization out of the sentence loop so
+  // large evidence text is parsed once per evidence item, not per sentence.
+  const preparedItems = prepareEvidenceItems(verifiedItems);
+  for (const sentence of statements) {
+    if (isEvidenceLimitClaim(sentence)) {
+      return { gate1Status: 'unverified', rejectionReason: 'evidence_limit_disclaimer' };
+    }
+    if (!checkSentenceGrounded(sentence, preparedItems)) {
+      return { gate1Status: 'unverified', rejectionReason: 'ungrounded_prose_number' };
     }
   }
 
