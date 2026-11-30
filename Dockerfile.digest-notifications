@@ -82,6 +82,9 @@ COPY shared/ephemeral-live-classifier.js shared/ephemeral-live-classifier.d.ts .
 # seed-digest-notifications.mjs imports shared/story-phase.js for the
 # notification-path phase derivation and digest email badge rendering.
 COPY shared/story-phase.js shared/story-phase.d.ts ./shared/
+# 7-day Pro digest trial helpers (#11548): imported by digest-orchestration-helpers.mjs
+# and digest-email-html.mjs for trial boundary checks and "trial day N of 7" rendering.
+COPY shared/digest-trial.js shared/digest-trial.d.ts ./shared/
 # brief-filter.js imports diplomacy-keywords.json (canonical lead-coherence
 # keyword set). seed-digest-notifications.mjs ALSO imports it directly.
 # Without this COPY, the cron crashes at startup with ERR_MODULE_NOT_FOUND

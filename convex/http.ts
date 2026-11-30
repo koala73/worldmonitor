@@ -1864,10 +1864,14 @@ http.route({
       { userId: body.userId },
     );
     const tier = ent?.features?.tier ?? 0;
-    return new Response(JSON.stringify({ tier }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    const digestTrialEndsAt = tier >= 1 ? null : (ent?.features?.digestTrialEndsAt ?? null);
+    return new Response(
+      JSON.stringify({ tier, digestTrialEndsAt }),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
   }),
 });
 

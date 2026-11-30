@@ -23,15 +23,28 @@ export async function loadAlertCapabilities(
   ctx: MutationCtx | QueryCtx,
   userId: string,
 ): Promise<AlertCapabilities> {
+  const now = Date.now();
   const entitlement = await ctx.db
     .query("entitlements")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
   const features =
-    entitlement && entitlement.validUntil >= Date.now()
-      ? rowFeatures(entitlement, Date.now())
+    entitlement && entitlement.validUntil >= now
+      ? rowFeatures(entitlement, now)
       : FREE_FEATURES;
-  return resolveAlertCapabilities(features);
+  if ((features.tier ?? 0) >= 1) {
+    return resolveAlertCapabilities(features, now);
+  }
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  return resolveAlertCapabilities(
+    user?.digestTrialEndsAt !== undefined
+      ? { ...features, digestTrialEndsAt: user.digestTrialEndsAt }
+      : features,
+    now,
+  );
 }
 
 /**

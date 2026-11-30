@@ -85,9 +85,9 @@ import {
   carouselUrlsFrom,
   digestWindowStartMs,
   getDigestScoreMin,
-  isDigestDeliveryTier,
   pickWinningCandidateWithPool,
   readTimeAgeCutoffMs,
+  resolveDigestDeliveryAccess,
   runSynthesisWithFallback,
   selectCanonicalSendRule,
   shouldDropTrackByAge,
@@ -1449,13 +1449,33 @@ async function sendWebhook(userId, webhookEnvelope, stories, aiSummary, webhookS
  * widens a ranking bias, so a transient outage must not demote a
  * paying user's brief.
  */
-async function getUserTier(userId) {
+const digestEntitlementMemo = new Map();
+
+/**
+ * Resolve the caller's entitlement tier and active digest trial end timestamp.
+ * Uses the shared `relay:entitlement:{userId}` Redis cache fast path for paid
+ * users (`tier >= 1`) so Pro behavior and notification-relay cache format stay
+ * unchanged. On cache miss or `tier === 0`, queries `/relay/entitlement` so
+ * explicit trial opt-in and expiry take effect immediately without stale cache.
+ *
+ * Failure mode: returns `null` when neither cache nor relay yields a usable
+ * tier. Callers treat `null` as unknown (fail-closed in digest delivery,
+ * fail-open in the followed-country bias clamp).
+ */
+async function getUserDigestEntitlement(userId) {
+  if (digestEntitlementMemo.has(userId)) {
+    return digestEntitlementMemo.get(userId);
+  }
   const cacheKey = `relay:entitlement:${userId}`;
   try {
     const cached = await upstashRest('GET', cacheKey);
     if (cached !== null) {
       const n = Number(cached);
-      if (Number.isFinite(n)) return n;
+      if (Number.isFinite(n) && n >= 1) {
+        const result = { tier: n, digestTrialEndsAt: null };
+        digestEntitlementMemo.set(userId, result);
+        return result;
+      }
     }
   } catch { /* miss */ }
   try {
@@ -1466,17 +1486,28 @@ async function getUserTier(userId) {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null; // unknown — caller decides fail-open polarity
-    const { tier } = await res.json();
+    const { tier, digestTrialEndsAt } = await res.json();
     const safeTier = Number.isFinite(tier) ? tier : 0;
+    const safeTrialEndsAt =
+      typeof digestTrialEndsAt === 'number' && Number.isFinite(digestTrialEndsAt)
+        ? digestTrialEndsAt
+        : null;
     await upstashRest('SET', cacheKey, String(safeTier), 'EX', String(ENTITLEMENT_CACHE_TTL));
-    return safeTier;
+    const result = { tier: safeTier, digestTrialEndsAt: safeTrialEndsAt };
+    digestEntitlementMemo.set(userId, result);
+    return result;
   } catch {
     return null;
   }
 }
 
-async function isUserPro(userId) {
-  return isDigestDeliveryTier(await getUserTier(userId));
+async function getUserTier(userId) {
+  const ent = await getUserDigestEntitlement(userId);
+  return ent ? ent.tier : null;
+}
+
+async function getDigestDeliveryAccess(userId, nowMs) {
+  return resolveDigestDeliveryAccess(await getUserDigestEntitlement(userId), nowMs);
 }
 
 // ── Per-channel body composition ─────────────────────────────────────────────
@@ -2491,9 +2522,9 @@ async function main() {
 
       if (!isDue(rule, lastSentAt)) continue;
 
-      const pro = await isUserPro(rule.userId);
-      if (!pro) {
-        console.log(`[digest] Skipping ${rule.userId} — not PRO`);
+      const deliveryAccess = await getDigestDeliveryAccess(rule.userId, nowMs);
+      if (!deliveryAccess.allowed) {
+        console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
         continue;
       }
 
@@ -2635,6 +2666,7 @@ async function main() {
         magazineUrl,
         maxBytes: DIGEST_EMAIL_MAX_HTML_BYTES - unsubscribeBytes,
         lang: channelLang,
+        trialDay: deliveryAccess.trialDay,
       });
       if (htmlTruncated) {
         console.warn(

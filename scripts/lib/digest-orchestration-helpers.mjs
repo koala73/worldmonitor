@@ -8,6 +8,7 @@
 import { compareRules, MAX_STORIES_PER_USER } from './brief-compose.mjs';
 import { generateDigestProse } from './brief-llm.mjs';
 import { briefT } from '../../shared/brief-strings.js';
+import { digestTrialDayNumber } from '../../shared/digest-trial.js';
 
 /**
  * Whether an entitlement tier may receive the Pro digest. Unknown (`null`,
@@ -20,6 +21,34 @@ import { briefT } from '../../shared/brief-strings.js';
  */
 export function isDigestDeliveryTier(tier) {
   return tier !== null && tier >= 1;
+}
+
+/**
+ * Resolve whether a user may receive the Pro digest and, when delivering under
+ * an active 7-day trial (#11548), the 1-based trial day (1..7) to stamp into
+ * the email.
+ *
+ * Unknown entitlement (`null`) fails closed like `isDigestDeliveryTier`.
+ * Active Pro (`tier >= 1`) delivers with `trialDay: null`.
+ * Free (`tier === 0`) delivers strictly while `nowMs < digestTrialEndsAt`,
+ * and stops at the expiry boundary (`nowMs >= digestTrialEndsAt`).
+ *
+ * @param {{ tier: number | null | undefined, digestTrialEndsAt?: number | null } | null | undefined} entitlement
+ * @param {number} [nowMs]
+ * @returns {{ allowed: boolean, trialDay: number | null }}
+ */
+export function resolveDigestDeliveryAccess(entitlement, nowMs = Date.now()) {
+  if (!entitlement || entitlement.tier === null || entitlement.tier === undefined) {
+    return { allowed: false, trialDay: null };
+  }
+  if (isDigestDeliveryTier(entitlement.tier)) {
+    return { allowed: true, trialDay: null };
+  }
+  const trialDay = digestTrialDayNumber(entitlement.digestTrialEndsAt, nowMs);
+  if (trialDay !== null) {
+    return { allowed: true, trialDay };
+  }
+  return { allowed: false, trialDay: null };
 }
 
 /**

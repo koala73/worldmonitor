@@ -87,6 +87,8 @@ export interface EntitlementState {
      * is fail-closed on `undefined`. The MCP tool enforces it on the server.
      */
     travelRiskAssessment?: boolean;
+    /** Active 7-day Pro digest trial end time (ms since epoch, #11548). */
+    digestTrialEndsAt?: number;
   };
   validUntil: number;
 }

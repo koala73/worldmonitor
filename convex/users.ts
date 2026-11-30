@@ -17,12 +17,13 @@
  * so a transient validation or auth blip on session init never crashes
  * the auth path. Client retries on next session.
  */
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
 import { agentRefColumns } from "../shared/agent-client-source";
 import { briefL10nDeliverableLanguages, isUiLanguage, resolveBriefLanguage } from "../shared/ui-languages";
+import { DIGEST_TRIAL_DURATION_MS } from "../shared/digest-trial.js";
 
 // Validation invariants. Length-bounded BEFORE regex (defense in depth
 // against memory-exhaustion via huge strings).
@@ -373,5 +374,92 @@ export const getBriefLanguageForUser = internalQuery({
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .unique();
     return resolveBriefLanguage({ uiLanguage: row?.uiLanguage, briefLanguage: row?.briefLanguage });
+  },
+});
+
+async function isPaidOrLapsedProAccount(ctx: MutationCtx, userId: string): Promise<boolean> {
+  const [subscription, entitlement, enterpriseMember, businessGrant] = await Promise.all([
+    ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ctx.db.query("enterpriseMembers").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ctx.db.query("businessProGrants").withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId)).first(),
+  ]);
+  if (subscription || enterpriseMember) return true;
+  if (businessGrant && (businessGrant.status === "accepted" || businessGrant.status === "revoked")) {
+    return true;
+  }
+  if (
+    entitlement &&
+    (entitlement.planKey !== "free" ||
+      (entitlement.features?.tier ?? 0) >= 1 ||
+      entitlement.compUntil !== undefined)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+type StartDigestTrialResult =
+  | { ok: true; digestTrialStartedAt: number; digestTrialEndsAt: number }
+  | { ok: false; reason: "unauthenticated" | "account_deleting" | "already_used" | "not_eligible_paid" };
+
+async function startDigestTrialHandler(
+  ctx: MutationCtx,
+  userId: string,
+): Promise<StartDigestTrialResult> {
+  if (await isAccountDeleting(ctx, userId)) {
+    return { ok: false, reason: "account_deleting" };
+  }
+  const existing = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  if (existing?.digestTrialEndsAt !== undefined || existing?.digestTrialStartedAt !== undefined) {
+    return { ok: false, reason: "already_used" };
+  }
+  if (await isPaidOrLapsedProAccount(ctx, userId)) {
+    return { ok: false, reason: "not_eligible_paid" };
+  }
+  const now = Date.now();
+  const digestTrialEndsAt = now + DIGEST_TRIAL_DURATION_MS;
+  if (existing) {
+    await ctx.db.patch(existing._id, {
+      digestTrialStartedAt: now,
+      digestTrialEndsAt,
+      lastSeenAt: now,
+    });
+  } else {
+    await ctx.db.insert("users", {
+      userId,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      digestTrialStartedAt: now,
+      digestTrialEndsAt,
+    });
+  }
+  return { ok: true, digestTrialStartedAt: now, digestTrialEndsAt };
+}
+
+/**
+ * Explicitly opt a free account into the one-time 7-day Pro digest trial (#11548).
+ * Called by the post-signup screen or settings action; never set automatically.
+ */
+export const startDigestTrial = mutation({
+  args: {},
+  handler: async (ctx): Promise<StartDigestTrialResult> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { ok: false, reason: "unauthenticated" };
+    return startDigestTrialHandler(ctx, identity.subject);
+  },
+});
+
+/**
+ * Server-side explicit opt-in (e.g., welcome email trial button click handler).
+ * Shares the exact same one-trial and eligibility guards as `startDigestTrial`.
+ */
+export const startDigestTrialForUser = internalMutation({
+  args: { userId: v.string() },
+  handler: async (ctx, args): Promise<StartDigestTrialResult> => {
+    return startDigestTrialHandler(ctx, args.userId);
   },
 });

@@ -12,6 +12,7 @@ import { digestCoverageText } from './digest-corroboration.mjs';
 import { briefPlural, briefT, formatBriefDate } from '../../shared/brief-strings.js';
 import { truncateForDisplay } from '../../shared/brief-text.js';
 import { isRtlLanguage } from '../../shared/ui-languages.js';
+import { formatDigestTrialLabel } from '../../shared/digest-trial.js';
 
 /** Chrome string for HTML. English table values are HTML-safe and stay byte-identical. */
 function chromeHtml(lang, key, vars) {
@@ -47,6 +48,11 @@ const DASHBOARD_URL = 'https://worldmonitor.app/dashboard';
 function fullBriefNoticeHtml(link, lang = 'en') {
   if (!link?.url) return '';
   return `<div style="margin: 0 0 24px; padding: 14px 16px; background: #161616; border: 1px solid #222; font-size: 13px; color: #bbb; line-height: 1.5;">${chromeHtml(lang, 'email.shortened')} <a href="${escapeHtml(link.url)}" style="color: #4ade80; font-weight: 700; text-decoration: none;">${escapeHtml(link.label)} ${isRtlLanguage(lang) ? '&larr;' : '&rarr;'}</a></div>`;
+}
+
+function digestTrialBannerHtml(trialDay, startSide) {
+  if (typeof trialDay !== 'number' || !Number.isInteger(trialDay) || trialDay < 1) return '';
+  return `<div data-digest-trial-banner style="margin: 0 0 20px; padding: 10px 14px; background: #161616; border: 1px solid #262626; border-${startSide}: 3px solid #4ade80; font-size: 12px; color: #bbb; line-height: 1.5;">Pro digest &mdash; ${escapeHtml(formatDigestTrialLabel(trialDay))}</div>`;
 }
 
 /**
@@ -156,7 +162,7 @@ export function formatDigestHtml(stories, nowMs, options = {}) {
             <span style="font-size: 11px; color: #555; text-transform: uppercase; letter-spacing: 1px;">${dateStr}</span>
           </td>
         </tr>
-      </table>
+      </table>${options.trialDay ? `\n      ${digestTrialBannerHtml(options.trialDay, startSide)}` : ''}
       <div data-ai-summary-slot></div>
       <div data-brief-cta-slot></div>
       <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom: 24px;">
@@ -259,9 +265,10 @@ export function renderDigestEmailHtml({
   magazineUrl = null,
   maxBytes = DIGEST_EMAIL_MAX_HTML_BYTES,
   lang = 'en',
+  trialDay = null,
 }) {
   const render = (options, withSynthesis = true) => {
-    const raw = formatDigestHtml(stories, nowMs, { ...options, lang });
+    const raw = formatDigestHtml(stories, nowMs, { ...options, lang, trialDay });
     if (!raw) return null;
     return injectBriefCta(injectEmailSummary(raw, withSynthesis ? synthesis : null, lang), magazineUrl, lang);
   };

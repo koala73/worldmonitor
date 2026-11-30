@@ -472,6 +472,8 @@
       "shared/brief-text.js",
       "shared/diplomacy-keywords.json",
       "shared/ephemeral-live-classifier.d.ts",
+      "shared/digest-trial.d.ts",
+      "shared/digest-trial.js",
       "shared/ephemeral-live-classifier.js",
       "shared/publisher-families.d.ts",
       "shared/publisher-name.d.ts",

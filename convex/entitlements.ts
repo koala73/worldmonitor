@@ -16,6 +16,7 @@ import { v } from "convex/values";
 import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
+import { isDigestTrialActive } from "../shared/digest-trial.js";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -23,23 +24,35 @@ const FREE_TIER_DEFAULTS = {
   validUntil: 0,
 };
 
+async function withActiveDigestTrial<T extends { tier: number }>(
+  ctx: QueryCtx,
+  userId: string,
+  features: T,
+  now: number,
+): Promise<T & { digestTrialEndsAt?: number }> {
+  if ((features.tier ?? 0) >= 1) return features;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  if (!isDigestTrialActive(user?.digestTrialEndsAt, now)) return features;
+  return { ...features, digestTrialEndsAt: user!.digestTrialEndsAt };
+}
+
 /** Shared handler logic for both public and internal queries. */
 async function getEntitlementsHandler(
   ctx: QueryCtx,
   userId: string,
 ) {
+  const now = Date.now();
   const entitlement = await ctx.db
     .query("entitlements")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
 
-  if (!entitlement) {
-    return FREE_TIER_DEFAULTS;
-  }
-
-  // Expired entitlements fall back to free tier (Pitfall 7 from research)
-  if (entitlement.validUntil < Date.now()) {
-    return FREE_TIER_DEFAULTS;
+  if (!entitlement || entitlement.validUntil < now) {
+    const features = await withActiveDigestTrial(ctx, userId, FREE_TIER_DEFAULTS.features, now);
+    return { ...FREE_TIER_DEFAULTS, features };
   }
 
   // Read-time merge with the canonical product catalog so feature flags added
@@ -50,7 +63,7 @@ async function getEntitlementsHandler(
   // `mcpAccess` post-plan-2026-05-10-001 U10) inherit the catalog default
   // for the user's plan.
   // `planLimits` is nested, so the shared helper merges it independently.
-  const mergedFeatures = rowFeatures(entitlement, Date.now());
+  const mergedFeatures = await withActiveDigestTrial(ctx, userId, rowFeatures(entitlement, now), now);
   return {
     planKey: entitlement.planKey,
     features: mergedFeatures,

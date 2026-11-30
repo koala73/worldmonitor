@@ -1275,6 +1275,10 @@ export default defineSchema({
     discoveryDropOptOut: v.optional(v.boolean()),
     blackFridayLastDayWave: v.optional(v.string()),
     blackFridayLastDayWaveAssignedAt: v.optional(v.number()),
+    // 7-day Pro digest trial (#11548): set once by an explicit user action
+    // (never automatically). One trial per account, ever.
+    digestTrialStartedAt: v.optional(v.number()),
+    digestTrialEndsAt: v.optional(v.number()),
     // About-you answers (what the account uses WorldMonitor for, personal or
     // work, who pays, role, and an optional free-text alternative). Option ids
     // come from shared/audience-profile.ts; `convex/audienceProfile.ts` is the

@@ -98,7 +98,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     },
     selectCanonicalSendRule: (_brief: unknown, userRules: unknown[]) => userRules[0] ?? null,
     readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-    getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+    getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ allowed: true, trialDay: null }),
     digestWindowStartMs: () => 0,
     buildDigest: async (rule: { userId: string }) => {
       if (failingUsers.has(rule.userId)) throw timeoutError();

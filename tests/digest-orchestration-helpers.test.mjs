@@ -757,9 +757,11 @@ describe('isDigestDeliveryTier', () => {
 
   it('is the gate the cron applies before building a digest', () => {
     const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
-    const body = source.match(/async function isUserPro\(userId\) \{([\s\S]*?)\n\}/)?.[1];
-    assert.ok(body, 'isUserPro not found');
-    assert.match(body, /return isDigestDeliveryTier\(await getUserTier\(userId\)\);/);
+    const body = source.match(/async function getDigestDeliveryAccess\(userId, nowMs\) \{([\s\S]*?)\n\}/)?.[1];
+    assert.ok(body, 'getDigestDeliveryAccess not found');
+    assert.match(body, /return resolveDigestDeliveryAccess\(await getUserDigestEntitlement\(userId\), nowMs\);/);
     assert.doesNotMatch(body, /return true/);
+    assert.match(source, /const deliveryAccess = await getDigestDeliveryAccess\(rule\.userId, nowMs\);/);
+    assert.match(source, /if \(!deliveryAccess\.allowed\)/);
   });
 });

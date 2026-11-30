@@ -116,6 +116,33 @@ describe("resolveAlertCapabilities — by-tier fallback", () => {
     expect(violation?.value).toBe("slack");
     expect(violation?.upgradeUrl).toContain("/pro");
   });
+
+  test("active digest trial unlocks digest modes and aiDigestAccess without widening other free rungs (#11548)", () => {
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    const trialEndsAt = now + 7 * 24 * 60 * 60 * 1000;
+    const active = resolveAlertCapabilities(
+      { tier: 0, alertDigestModes: [...FREE_ALERT_DIGEST_MODES], aiDigestAccess: false, digestTrialEndsAt: trialEndsAt },
+      trialEndsAt - 1,
+    );
+    expect(active.digestModes.has("daily")).toBe(true);
+    expect(active.digestModes.has("twice_daily")).toBe(true);
+    expect(active.digestModes.has("weekly")).toBe(true);
+    expect(active.aiDigestAccess).toBe(true);
+    // Other free rungs stay locked during the digest trial.
+    expect(active.channels.has("slack")).toBe(false);
+    expect(active.sensitivities.has("all")).toBe(false);
+    expect(active.maxCountries).toBe(FREE_ALERT_MAX_COUNTRIES);
+    expect(active.requireCountryScope).toBe(true);
+
+    // At the exact boundary (now === trialEndsAt), the trial has ended.
+    const expired = resolveAlertCapabilities(
+      { tier: 0, alertDigestModes: [...FREE_ALERT_DIGEST_MODES], aiDigestAccess: false, digestTrialEndsAt: trialEndsAt },
+      trialEndsAt,
+    );
+    expect(expired.digestModes.has("daily")).toBe(false);
+    expect(expired.digestModes.has("realtime")).toBe(true);
+    expect(expired.aiDigestAccess).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

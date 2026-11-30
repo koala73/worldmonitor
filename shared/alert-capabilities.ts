@@ -16,6 +16,8 @@
  * customer for a stale cache), a free row fails closed to the free ladder.
  */
 
+import { isDigestTrialActive } from "./digest-trial.js";
+
 export const ALERT_UPGRADE_URL = "https://worldmonitor.app/pro";
 
 export const ALL_ALERT_CHANNELS = [
@@ -60,6 +62,7 @@ export interface AlertCapabilityFeatures {
   alertSensitivities?: readonly string[];
   alertDigestModes?: readonly string[];
   aiDigestAccess?: boolean;
+  digestTrialEndsAt?: number;
 }
 
 export interface AlertCapabilities {
@@ -80,8 +83,10 @@ export interface AlertCapabilities {
 
 export function resolveAlertCapabilities(
   features: AlertCapabilityFeatures | null | undefined,
+  nowMs: number = Date.now(),
 ): AlertCapabilities {
   const paid = (features?.tier ?? 0) >= 1;
+  const digestTrialActive = !paid && isDigestTrialActive(features?.digestTrialEndsAt, nowMs);
   return {
     maxCountries:
       features?.alertMaxCountries ??
@@ -94,10 +99,12 @@ export function resolveAlertCapabilities(
         (paid ? ALL_ALERT_SENSITIVITIES : FREE_ALERT_SENSITIVITIES),
     ),
     digestModes: new Set(
-      features?.alertDigestModes ??
-        (paid ? ALL_ALERT_DIGEST_MODES : FREE_ALERT_DIGEST_MODES),
+      digestTrialActive
+        ? ALL_ALERT_DIGEST_MODES
+        : (features?.alertDigestModes ??
+            (paid ? ALL_ALERT_DIGEST_MODES : FREE_ALERT_DIGEST_MODES)),
     ),
-    aiDigestAccess: features?.aiDigestAccess ?? paid,
+    aiDigestAccess: digestTrialActive ? true : (features?.aiDigestAccess ?? paid),
     requireCountryScope: !paid,
   };
 }
