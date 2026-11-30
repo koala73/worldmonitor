@@ -12,6 +12,7 @@ const OVERLAY_IDS = [
   'settings-pending',
   'map-popup',
   'deep-dive',
+  'analyst',
 ] as const;
 
 export type OverlayId = (typeof OVERLAY_IDS)[number];

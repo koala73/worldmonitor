@@ -562,6 +562,13 @@ export class SearchSelectionDispatcher {
       case 'panel': {
         const [panelId, subTab] = action.split('@');
         if (!panelId) return false;
+        if (panelId === 'chat-analyst' && !subTab && typeof window !== 'undefined') {
+          const openEvent = new CustomEvent('wm:open-analyst', {
+            detail: { surface: 'command-palette' },
+            cancelable: true,
+          });
+          if (!window.dispatchEvent(openEvent)) return true;
+        }
         const config = ctx.panelSettings[panelId];
         if (config && !config.enabled) {
           if (!this.bindings.enablePanel(panelId, { trackDetailedAnalytics })) return false;

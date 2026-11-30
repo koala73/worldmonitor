@@ -35,6 +35,8 @@ import type { TheaterPostureSummary } from '@/services/military-surge';
 import type { NewsPanel } from '@/components/NewsPanel';
 import type { AviationCommandBar } from '@/components/AviationCommandBar';
 import { MobilePanelNav } from '@/components/MobilePanelNav';
+import { AnalystFloatingHud, type AnalystPanelHandle } from '@/components/AnalystFloatingHud';
+import { countActiveAnalystSources } from '@/components/analyst-hud-presets';
 import { debounce, loadFromStorage, saveToStorage } from '@/utils';
 import { escapeHtml } from '@/utils/sanitize';
 import { renderExpandIconSvg } from '@/utils/ui-icons';
@@ -65,7 +67,7 @@ import { NQ_PULSE_DISCLOSURE } from '@/config/nq-context';
 import { t } from '@/services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
-import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn } from '@/services/analytics';
+import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
 import { ProPreviewSection } from '@/components/ProPreviewSection';
 import { syncPanelPreview } from '@/services/mission-preview-registry';
 import { loadStoredMissionPreset } from '@/services/mission-presets';
@@ -165,7 +167,7 @@ import { loadMcpPanels, saveMcpPanel } from '@/services/mcp-store';
 import type { McpPanelSpec } from '@/services/mcp-store';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import type { AuthSession } from '@/services/auth-state';
-import { PanelGateReason, getPanelGateReason, hasPremiumAccess, resolveBillingAwareGateReason, resolveGateAction } from '@/services/panel-gating';
+import { PanelGateReason, getPanelGateReason, hasPremiumAccess, readPremiumAccessGrant, resolveBillingAwareGateReason, resolveGateAction } from '@/services/panel-gating';
 import { evaluateTabCap, exportLockToGateReason } from '@/services/gates/export';
 import { primeExportGateActivation } from '@/services/gates/export-resolver';
 import type { TabCapVerdict } from '@/services/gates/export-resolver';
@@ -516,6 +518,8 @@ export class PanelLayoutManager implements AppModule {
   private bottomSetMemory: Set<string> = new Set();
   private criticalBannerEl: HTMLElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
+  private analystFloatingHud: AnalystFloatingHud | null = null;
+  private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
   private mobileMapCollapseBtn: HTMLButtonElement | null = null;
   private panelTabBar: PanelTabBar | null = null;
   private tabsState: TabsState | null = null;
@@ -832,14 +836,18 @@ export class PanelLayoutManager implements AppModule {
   }
 
   /**
-   * Open + scroll the WM Analyst (chat-analyst) panel into view. The panel is a
-   * lazy/deferred premium panel, so it may not be in `ctx.panels` yet at click
-   * time; scrolling to its reserved grid slot trips the mount observer, and we
-   * retry briefly until the element appears (mirrors search-manager's
-   * scrollToPanelWhenReady contract).
+   * Open WM Analyst (chat-analyst) in place via the floating HUD window/sheet,
+   * falling back to scrolling the grid slot when the HUD is not mounted.
    */
-  private revealAnalystPanel(attemptsLeft = 12): void {
+  private revealAnalystPanel(
+    attemptsLeft = 12,
+    surface: AnalystEntrySurface = 'activation',
+  ): void {
     if (this.ctx.isDestroyed || typeof document === 'undefined') return;
+    if (this.analystFloatingHud) {
+      void this.analystFloatingHud.open({ surface, angle: 'open' });
+      return;
+    }
     const key = 'chat-analyst';
     this.ctx.panels[key]?.show();
     const el = document.querySelector(`[data-panel="${key}"]`);
@@ -848,7 +856,78 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
     if (attemptsLeft <= 0) return;
-    window.setTimeout(() => this.revealAnalystPanel(attemptsLeft - 1), 80);
+    window.setTimeout(() => this.revealAnalystPanel(attemptsLeft - 1, surface), 80);
+  }
+
+  private async ensureAnalystPanelInstance(): Promise<AnalystPanelHandle | null> {
+    if (this.ctx.isDestroyed) return null;
+    const key = 'chat-analyst';
+    const existing = this.ctx.panels[key];
+    if (existing) return existing as unknown as AnalystPanelHandle;
+
+    const deferred = this.deferredPanelMounts.get(key);
+    if (deferred) {
+      this.mountDeferredPanel(key);
+      if (deferred.loading) {
+        await deferred.loading;
+      }
+      if (this.ctx.panels[key]) {
+        return this.ctx.panels[key] as unknown as AnalystPanelHandle;
+      }
+    }
+
+    const loaded = await this.loadRegisteredPanel(key);
+    if (loaded) return loaded as unknown as AnalystPanelHandle;
+    return null;
+  }
+
+  private setupAnalystFloatingHud(): void {
+    if (this.ctx.isDestroyed || typeof document === 'undefined') return;
+    this.analystFloatingHud?.destroy();
+    if (this.boundOpenAnalystHandler) {
+      window.removeEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
+      this.boundOpenAnalystHandler = null;
+    }
+
+    const hud = new AnalystFloatingHud({
+      getVariant: () => SITE_VARIANT,
+      getActiveSourceCount: () => countActiveAnalystSources(this.ctx.panelSettings),
+      isPro: () => hasPremiumAccess(getAuthState()),
+      getTier: () => {
+        const auth = getAuthState();
+        return bucketAnalystTier({
+          planKey: getEntitlementState()?.planKey ?? null,
+          accessGrant: readPremiumAccessGrant(auth),
+          hasUser: Boolean(auth.user),
+        });
+      },
+      resolvePanel: () => this.ensureAnalystPanelInstance(),
+      onBeforeOpen: () => {
+        const mapSection = document.getElementById('mapSection');
+        if (mapSection?.classList.contains('live-news-fullscreen')) {
+          document.getElementById('mapFullscreenBtn')?.click();
+        }
+      },
+    });
+    this.analystFloatingHud = hud;
+
+    const header = this.ctx.container.querySelector('.header');
+    if (header) {
+      header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+    }
+    this.ctx.container.append(
+      hud.getDockElement(),
+      hud.getBackdropElement(),
+      hud.getWindowElement(),
+    );
+
+    this.boundOpenAnalystHandler = (event: Event) => {
+      event.preventDefault();
+      const detail = (event as CustomEvent<{ surface?: AnalystEntrySurface }>).detail;
+      const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
+      void this.analystFloatingHud?.open({ surface, angle: 'open' });
+    };
+    window.addEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
   }
 
   private async reconcileCheckoutReturnFocus(): Promise<void> {
@@ -988,6 +1067,12 @@ export class PanelLayoutManager implements AppModule {
     }
     this.mobilePanelNav?.destroy();
     this.mobilePanelNav = null;
+    if (this.boundOpenAnalystHandler) {
+      window.removeEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
+      this.boundOpenAnalystHandler = null;
+    }
+    this.analystFloatingHud?.destroy();
+    this.analystFloatingHud = null;
     this.mobileMapCollapseBtn = null;
     this.panelTabBar?.destroy();
     this.panelTabBar = null;
@@ -1132,6 +1217,7 @@ export class PanelLayoutManager implements AppModule {
     // An auth-only subscription would miss the post-checkout snapshot — the
     // bug documented at the proBlock wiring below.
     this.updateTabCapLock();
+    this.analystFloatingHud?.refresh();
   }
 
   private gateReasonFor(
@@ -1523,8 +1609,9 @@ export class PanelLayoutManager implements AppModule {
       }
     });
 
-    // Mount the chip nav before createPanels() yields: a nav added after that await paints one
-    // frame with #panelsGrid 49px too high, then shifts it down.
+    // Mount the chip nav and persistent analyst briefing strip before createPanels() yields
+    // so mobile layout paints without a post-await shift.
+    this.setupAnalystFloatingHud();
     if (this.ctx.isMobile) this.setupMobilePanelNav();
 
     await this.createPanels();
@@ -3097,6 +3184,7 @@ export class PanelLayoutManager implements AppModule {
       }
     });
     this.mobilePanelNav?.refresh();
+    this.analystFloatingHud?.refresh();
     this.syncAllMissionPreviews();
   }
 
