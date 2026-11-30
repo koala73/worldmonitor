@@ -102,4 +102,13 @@ describe('media perspective story view', () => {
     ]);
     assert.deepEqual(buildStoryPerspectives([bbcOnly]), [], 'BBC World and BBC Asia are one outlet, so only two outlets covered it');
   });
+
+  it('counts each publisher a topic feed carries as its own outlet', () => {
+    const topic = cluster('topic', [
+      item('Google News Iran', 'Iran expands uranium enrichment after IAEA vote', { publisher: 'Reuters' }),
+      item('Google News Iran', 'Iran expands enrichment as talks stall', { publisher: 'AP News' }),
+      item('Google News Iran', 'Iran answers IAEA censure with new centrifuges', { publisher: 'The Guardian' }),
+    ]);
+    assert.equal(buildStoryPerspectives([topic])[0]?.publisherCount, 3);
+  });
 });

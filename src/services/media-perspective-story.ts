@@ -1,4 +1,4 @@
-import { publisherFamilyForItem } from '../../shared/publisher-families.js';
+import { publisherFamilyFor } from '../../shared/publisher-families.js';
 import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
 import type { ClusteredEvent, NewsItem } from '@/types';
 import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
@@ -100,7 +100,7 @@ function feedLanguage(outlet: string): string | undefined {
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   const byFamily = new Map<string, NewsItem>();
   for (const item of items) {
-    const family = publisherFamilyForItem(item) || outletNameOf(item);
+    const family = publisherFamilyFor(outletNameOf(item)) || outletNameOf(item);
     if (!byFamily.has(family)) byFamily.set(family, item);
   }
   return new Map([...byFamily.values()].map((item) => [outletNameOf(item), item]));
