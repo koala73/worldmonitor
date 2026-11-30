@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const { DEFAULT_REPLY_TO, buildResendEmailPayload, sendResendEmail } = require('../scripts/lib/resend-send.cjs');
+const { DEFAULT_REPLY_TO, buildResendEmailPayload, sendResendEmail, setResendRetrySleepForTests } = require('../scripts/lib/resend-send.cjs');
 
 function fakeClient(result) {
   const calls = [];
@@ -87,6 +87,84 @@ describe('scripts/lib/resend-send.cjs', () => {
     const client = fakeClient({ data: null, error: { name: 'validation_error', message: 'bad to' } });
     const result = await quiet(() => sendResendEmail(client, { from: 'x', to: 'bad', subject: 's', text: 't' }));
     assert.deepEqual(result, { ok: false, reason: 'rejected' });
+  });
+
+  describe('429 retry (#11550)', () => {
+    const input = { from: 'x', to: 'a@example.com', subject: 's', text: 't' };
+    const rateLimited = { data: null, error: { statusCode: 429, name: 'rate_limit_exceeded', message: 'Too many requests' } };
+
+    function scriptedClient(results) {
+      const calls = [];
+      return {
+        calls,
+        emails: {
+          send: async (payload, options) => {
+            calls.push({ payload, options });
+            return results[Math.min(calls.length - 1, results.length - 1)];
+          },
+        },
+      };
+    }
+
+    async function withSleeps(fn) {
+      const waits = [];
+      const restore = setResendRetrySleepForTests(async (ms) => { waits.push(ms); });
+      try {
+        return { result: await quiet(fn), waits };
+      } finally {
+        restore();
+      }
+    }
+
+    it('a 429 followed by a 200 delivers once, reusing the idempotency key', async () => {
+      const client = scriptedClient([rateLimited, { data: { id: 'email_2' }, error: null }]);
+      const { result, waits } = await withSleeps(() => sendResendEmail(client, input, { idempotencyKey: 'k1' }));
+      assert.deepEqual(result, { ok: true, id: 'email_2' });
+      assert.equal(client.calls.length, 2);
+      assert.equal(waits.length, 1);
+      assert.ok(client.calls.every((c) => c.options.idempotencyKey === 'k1'));
+      assert.notEqual(client.calls[0].options.signal, client.calls[1].options.signal, 'each attempt gets a fresh timeout');
+    });
+
+    it('repeated 429s give up after three attempts and log it', async () => {
+      const client = scriptedClient([rateLimited]);
+      const logged = [];
+      const warn = console.warn;
+      const restore = setResendRetrySleepForTests(async () => {});
+      console.warn = (msg) => logged.push(String(msg));
+      let result;
+      try {
+        result = await sendResendEmail(client, input, { logPrefix: '[digest]' });
+      } finally {
+        console.warn = warn;
+        restore();
+      }
+      assert.deepEqual(result, { ok: false, reason: 'rate_limited' });
+      assert.equal(client.calls.length, 3);
+      assert.ok(logged.some((m) => m.startsWith('[digest]') && /429/.test(m) && /3 attempts/.test(m)), logged.join('\n'));
+    });
+
+    it('does not retry other errors, including a 429 for a used-up quota', async () => {
+      for (const error of [
+        { statusCode: 422, name: 'validation_error', message: 'bad to' },
+        { statusCode: 429, name: 'daily_quota_exceeded', message: 'quota' },
+        { name: 'application_error', message: 'Internal server error' },
+      ]) {
+        const client = scriptedClient([{ data: null, error }]);
+        const { result, waits } = await withSleeps(() => sendResendEmail(client, input));
+        assert.deepEqual(result, { ok: false, reason: 'rejected' }, error.name);
+        assert.equal(client.calls.length, 1, error.name);
+        assert.equal(waits.length, 0, error.name);
+      }
+    });
+
+    it('waits a bounded, growing delay between attempts', async () => {
+      const client = scriptedClient([rateLimited]);
+      const { waits } = await withSleeps(() => sendResendEmail(client, input));
+      assert.equal(waits.length, 2);
+      assert.ok(waits[0] >= 600 && waits[0] <= 720, String(waits[0]));
+      assert.ok(waits[1] >= 1_200 && waits[1] <= 1_440, String(waits[1]));
+    });
   });
 
   it('treats a thrown error and a missing client as failures', async () => {
