@@ -78,6 +78,26 @@ describe('deduct-situation LLM call', () => {
     assert.equal(requests[0]?.reasoning?.enabled, false, 'the first attempt must disable hidden reasoning');
   });
 
+  it('does not accept an analysis the provider cut off at the token limit; the fallback answers', async () => {
+    const models: string[] = [];
+    globalThis.fetch = (async (_input, init) => {
+      if (init?.method !== 'POST') return new Response('ok');
+      const body = JSON.parse(String(init.body)) as ChatBody;
+      models.push(body.model);
+      if (body.model.endsWith(':free')) return chatResponse(ANSWER, 'stop', 420);
+      return chatResponse('**Bottom line**\n- Tanker traffic cuts tighten Asian crude supply, and the', 'length', body.max_tokens);
+    }) as typeof fetch;
+
+    const res = await deductSituation(
+      { request: new Request('https://api.worldmonitor.app/api/intelligence/v1/deduct-situation', { method: 'POST' }) } as never,
+      { query: `Hormuz truncated analysis ${Date.now()}`, geoContext: '', framework: '' },
+    );
+
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+    assert.equal(res.provider, 'openrouter-free');
+    assert.equal(res.analysis, ANSWER);
+  });
+
   for (const fallbackSucceeds of [true, false]) {
     it(`uses the remaining deadline after a primary timeout when the fallback ${fallbackSucceeds ? 'answers' : 'also times out'}`, async () => {
       let now = 1_000;
