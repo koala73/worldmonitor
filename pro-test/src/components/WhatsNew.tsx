@@ -38,7 +38,7 @@ export function WhatsNew() {
               <span>
                 {t(`whatsNew.${key}`)}
                 {pro && (
-                  <span className="ml-2 font-mono text-xs text-wm-muted">
+                  <span className="ms-2 font-mono text-xs text-wm-muted">
                     {t('whatsNew.proTag')}
                   </span>
                 )}

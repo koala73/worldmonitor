@@ -15,10 +15,10 @@ interface MomentConfig {
 }
 
 const MOMENTS: MomentConfig[] = [
-  { key: 'm1', twoLineTitle: true, signals: ['Risk', 'Flow', 'Macro', 'Price'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://finance.worldmonitor.app/dashboard' },
-  { key: 'm2', twoLineTitle: true, signals: ['AIS', 'Weather', 'Supply', 'Spread'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://commodity.worldmonitor.app/dashboard' },
-  { key: 'm3', twoLineTitle: true, signals: ['AI', 'Grid', 'Climate', 'Market'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://tech.worldmonitor.app/dashboard' },
-  { key: 'm4', twoLineTitle: false, signals: ['Cable', 'BGP', 'Ports', 'Risk'], chips: ['free', 'free', 'free', 'free'], href: DASHBOARD_PATH },
+  { key: 'm1', twoLineTitle: true, signals: ['RISK', 'FLOW', 'MACRO', 'PRICE'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://finance.worldmonitor.app/dashboard' },
+  { key: 'm2', twoLineTitle: true, signals: ['AIS', 'WEATHER', 'SUPPLY', 'SPREAD'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://commodity.worldmonitor.app/dashboard' },
+  { key: 'm3', twoLineTitle: true, signals: ['AI', 'GRID', 'CLIMATE', 'MARKET'], chips: ['free', 'free', 'pro', 'pro'], href: 'https://tech.worldmonitor.app/dashboard' },
+  { key: 'm4', twoLineTitle: false, signals: ['CABLE', 'BGP', 'PORTS', 'RISK'], chips: ['free', 'free', 'free', 'free'], href: DASHBOARD_PATH },
 ];
 
 // Tags are neutral hairlines: tier is named in words ("Pro") on the chip,
@@ -36,7 +36,7 @@ export const Moments = () => (
       <div className="grid md:grid-cols-2 gap-6">
         {MOMENTS.map(({ key, twoLineTitle, signals, chips, href }, mi) => {
           const signalRows = signals.slice(0, -1);
-          const correlationCode = signals[signals.length - 1] ?? 'Sync';
+          const correlationCode = signals[signals.length - 1] ?? 'SYNC';
           return (
             <motion.article
               key={key}

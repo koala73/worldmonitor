@@ -224,7 +224,7 @@ export const LiveStrip = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: '-80px' }}
           transition={{ duration: 0.5 }}
-          className="mb-8 text-left"
+          className="mb-8"
         >
           <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
           <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
