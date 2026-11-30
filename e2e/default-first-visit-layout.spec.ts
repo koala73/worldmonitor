@@ -235,7 +235,7 @@ test.describe('first-visit curated full dashboard layout (#11543)', () => {
     });
     await stubDashboardTestData(page);
 
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await page.goto('/dashboard?layers=conflicts,hotspots,bases,nuclear,military,weather,natural', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-wm-event-handlers-ready', 'true', { timeout: 45_000 });
 
     // Returning user's saved panels and map layers remain intact.
@@ -279,5 +279,9 @@ test.describe('first-visit curated full dashboard layout (#11543)', () => {
     expect(resetState.layers.military).toBe(false);
     expect(resetState.layers.conflicts).toBe(true);
     expect(resetState.layers.hotspots).toBe(true);
+    const reloadedLayersParam = (new URL(page.url()).searchParams.get('layers') ?? '').split(',').filter(Boolean);
+    expect(reloadedLayersParam).not.toContain('bases');
+    expect(reloadedLayersParam).not.toContain('nuclear');
+    expect(reloadedLayersParam).not.toContain('military');
   });
 });

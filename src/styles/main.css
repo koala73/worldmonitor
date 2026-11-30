@@ -3127,7 +3127,7 @@ body.panel-resize-active iframe {
 }
 
 .panel-data-badge.unavailable {
-  color: var(--semantic-critical-text, var(--semantic-critical));
+  color: var(--semantic-critical-text, #ff8a8a);
   border-color: rgba(255, 139, 139, 0.45);
   background: rgba(255, 139, 139, 0.12);
 }

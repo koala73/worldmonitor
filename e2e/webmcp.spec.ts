@@ -1855,6 +1855,10 @@ test.describe('top-level WebMCP dashboard contract', () => {
     await expect(page.locator('#panelsGrid > .panel[data-panel]').first()).toBeAttached({
       timeout: 60_000,
     });
+    const liveNewsPanel = page.locator('#panelsGrid > .panel[data-panel="live-news"]');
+    if (await liveNewsPanel.count() > 0) {
+      await liveNewsPanel.scrollIntoViewIfNeeded();
+    }
 
     await expect.poll(async () => {
       const layout = await readFullPanelLayout(page);

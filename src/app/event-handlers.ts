@@ -2582,6 +2582,7 @@ export class EventHandlerManager implements AppModule {
         removeStorageValue('map-split-height');
         removeStorageValue('map-col-width');
         removeStorageValue('map-side');
+        window.history.replaceState(null, '', withoutVariantScopedUrlState(window.location.href));
         window.location.reload();
       },
       isDesktopApp: this.ctx.isDesktopApp,
