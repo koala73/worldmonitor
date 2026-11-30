@@ -63,6 +63,28 @@
   --font-body-base: var(--font-mono);
   /* Effective body font used throughout the app */
   --font-body: var(--font-body-base);
+
+  /* Panel type, shape and tint scale. Theme-invariant. Sizes are raw px: multiply
+     by var(--wm-panel-effective-scale, 1) at the use site, because .panel sets
+     the scale and a :root calc() would freeze it at 1. */
+  --fs-2xs: 9px;   /* labels, badges, meta; the minimum text size */
+  --fs-xs: 10px;   /* secondary meta, filter chips */
+  --fs-sm: 11px;   /* tabs, controls, dense body */
+  --fs-md: 12px;   /* body and item titles */
+  --fs-lg: 14px;   /* emphasised values */
+  --fs-xl: 18px;   /* stat numerals */
+  --fs-2xl: 24px;
+  --fs-3xl: 32px;
+  --fw-regular: 400;
+  --fw-strong: 600;
+  --fw-numeral: 700;
+  --tracking-caps: 0.5px;
+  --radius-none: 0;
+  --radius-sm: 3px;
+  /* Tint levels for color-mix(in srgb, <tone> var(--tint), transparent) */
+  --tint-weak: 6%;
+  --tint: 12%;
+  --tint-line: 40%;
 }
 
 /* System font selection via data-font attribute (avoids inline style specificity issues with RTL) */
@@ -247,6 +269,15 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+/* Browsers give form controls their own font (Arial on macOS Chromium) instead
+   of inheriting. Family only: the `font` shorthand would also reset control sizes. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 html {
@@ -26587,7 +26618,11 @@ body.map-width-resizing {
 }
 
 .auth-signin-btn {
-  padding: 6px 14px;
+  /* The label renders in the body font: 8px padding keeps the mono button at
+     its old 73px so the free reason beside it keeps its room, and min-width
+     stops narrower fonts (Nunito on happy) from shrinking the CTA. */
+  padding: 6px 8px;
+  min-width: 73px;
   border: 1px solid var(--green);
   border-radius: 6px;
   background: var(--green);
