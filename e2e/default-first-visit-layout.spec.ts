@@ -93,7 +93,11 @@ async function stubDashboardTestData(page: Page): Promise<void> {
   }));
 }
 
+const ACTIVE_VARIANT = process.env.VITE_VARIANT || 'full';
+
 test.describe('first-visit curated full dashboard layout (#11543)', () => {
+  test.skip(ACTIVE_VARIANT !== 'full', 'Curated full starter layout applies only to the full variant');
+
   test('fresh desktop visit renders curated starter panels, 5 map layers, and "+ Add panels (N more)" bar', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => {
