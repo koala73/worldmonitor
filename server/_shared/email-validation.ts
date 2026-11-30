@@ -43,10 +43,12 @@ async function hasMxRecords(domain: string): Promise<boolean> {
     );
     if (!res.ok) return true;
     const data = (await res.json()) as { Answer?: Array<{ type?: number; data?: string }> };
-    if (!Array.isArray(data.Answer)) return false;
+    if (!Array.isArray(data.Answer) || data.Answer.length === 0) return false;
     // RFC 7505 null MX ("0 .") declares that the domain accepts no mail.
-    // example.com, example.org and example.net publish one.
-    return data.Answer.some((r) => r.type === 15 && typeof r.data === 'string' && !/^\d+\s+\.$/.test(r.data.trim()));
+    // example.com, example.org and example.net publish one. Any other answer,
+    // including a CNAME-only one, keeps the previous accept behaviour.
+    const mx = data.Answer.filter((r) => r.type === 15 && typeof r.data === 'string');
+    return !(mx.length > 0 && mx.every((r) => /^\d+\s+\.$/.test((r.data as string).trim())));
   } catch {
     return true;
   }
