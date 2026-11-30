@@ -111,4 +111,13 @@ describe('media perspective story view', () => {
     ]);
     assert.equal(buildStoryPerspectives([topic])[0]?.publisherCount, 3);
   });
+
+  it('ignores the publisher credit a topic feed appends to each headline', () => {
+    const topic = cluster('credits', [
+      item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure vote - Reuters', { publisher: 'Reuters' }),
+      item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure vote - BBC News', { publisher: 'BBC News' }),
+      item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure, officials - The Associated Press', { publisher: 'The Associated Press' }),
+    ]);
+    assert.deepEqual(buildStoryPerspectives([topic])[0]!.divergent, []);
+  });
 });

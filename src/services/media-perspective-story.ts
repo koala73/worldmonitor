@@ -1,4 +1,5 @@
 import { publisherFamilyFor } from '../../shared/publisher-families.js';
+import { stripAttributionSuffix } from '../../shared/story-identity.js';
 import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
 import type { ClusteredEvent, NewsItem } from '@/types';
 import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
@@ -97,6 +98,11 @@ function feedLanguage(outlet: string): string | undefined {
   return feedLanguages.get(outlet);
 }
 
+function withoutCredit(item: NewsItem): string {
+  const credit = ` - ${outletNameOf(item)}`;
+  return stripAttributionSuffix(item.title.endsWith(credit) ? item.title.slice(0, -credit.length) : item.title);
+}
+
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   const byFamily = new Map<string, NewsItem>();
   for (const item of items) {
@@ -118,7 +124,7 @@ function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsI
 
   const entries = [...byOutlet]
     .filter(([, item]) => langOf(item) === mainLang)
-    .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(item.title) }));
+    .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(withoutCredit(item)) }));
   const outletsPerTerm = new Map<string, number>();
   for (const { terms } of entries) for (const term of terms) outletsPerTerm.set(term, (outletsPerTerm.get(term) ?? 0) + 1);
 
