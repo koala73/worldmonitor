@@ -46,6 +46,7 @@ import {
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { upsertContactToSegment } from "./_resendContacts";
+import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
 
 /**
  * Redact an email for log output: keep the first 2 chars of the local
@@ -135,6 +136,7 @@ type ExportStats = {
   linkedExisting: number;    // pre-existing global contact, attached to our segment by this call
   alreadyExists: number;     // verified already in this segment before this call
   unsubscribedSkipped: number; // existing Resend contact is globally unsubscribed
+  reservedSkipped: number; // RFC 2606/6761 domain, never sent to Resend
   failed: number;
   // Dedup-only counters: shared between live and dry-run (don't depend on Resend).
   suppressedSkipped: number;
@@ -200,6 +202,7 @@ export const exportProLaunchAudience = internalAction({
       linkedExisting: 0,
       alreadyExists: 0,
       unsubscribedSkipped: 0,
+      reservedSkipped: 0,
       failed: 0,
       suppressedSkipped: 0,
       paidSkipped: 0,
@@ -210,6 +213,7 @@ export const exportProLaunchAudience = internalAction({
       continueCursor: page.continueCursor,
       pageProcessed: page.page.length,
     };
+    const reservedDomains = new Map<string, number>();
 
     for (const row of page.page) {
       const email = row.normalizedEmail;
@@ -231,6 +235,13 @@ export const exportProLaunchAudience = internalAction({
       // duplicate email when the broadcast fires.
       if (row.proLaunchWave) {
         stats.alreadyInPriorWaveSkipped++;
+        continue;
+      }
+
+      const reservedDomain = reservedTestEmailDomain(email);
+      if (reservedDomain) {
+        stats.reservedSkipped++;
+        reservedDomains.set(reservedDomain, (reservedDomains.get(reservedDomain) ?? 0) + 1);
         continue;
       }
 
@@ -279,6 +290,11 @@ export const exportProLaunchAudience = internalAction({
       }
     }
 
+    if (reservedDomains.size > 0) {
+      console.log(
+        `[exportProLaunchAudience] skippedReserved=${stats.reservedSkipped} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
+    }
     console.log(
       `[exportProLaunchAudience] page complete: ${JSON.stringify(stats)}`,
     );
