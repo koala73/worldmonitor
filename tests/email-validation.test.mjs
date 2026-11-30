@@ -89,13 +89,19 @@ describe('validateEmail', () => {
 
   it('rejects a domain whose only MX is the RFC 7505 null MX', async () => {
     // example.com publishes "0 ." — the domain declares it accepts no mail.
-    mockFetch({ Status: 0, Answer: [{ name: 'example.com', type: 15, data: '0 .' }] });
-    const result = await validateEmail('qa@example.com');
-    assert.strictEqual(result.valid, false);
-    assert.ok(result.reason.includes('does not accept mail'));
+    // Use a non-reserved name so the DNS path, not the reserved list, decides.
+    const queried = [];
+    globalThis.fetch = async (url) => {
+      queried.push(String(url));
+      return { ok: true, json: async () => ({ Status: 0, Answer: [{ name: 'no-mail-domain.com', type: 15, data: '0 .' }] }) };
+    };
+    const result = await validateEmail('qa@no-mail-domain.com');
+    assert.strictEqual(queried.length, 1);
+    assert.ok(queried[0].includes('name=no-mail-domain.com'));
+    assert.deepStrictEqual(result, { valid: false, reason: 'This email domain does not accept mail. Please check for typos.' });
   });
 
-  for (const email of ['qa@example.com', 'a@sub.example.org', 'a@example.net', 'a@foo.test', 'a@x.example', 'a@host.invalid', 'a@localhost', 'a@app.localhost']) {
+  for (const email of ['qa@example.com', 'qa@example.com.', 'qa@foo.test.', 'a@sub.example.org', 'a@example.net', 'a@foo.test', 'a@x.example', 'a@host.invalid', 'a@localhost', 'a@app.localhost']) {
     it(`rejects reserved test domain ${email} even when DNS fails open`, async () => {
       globalThis.fetch = async () => { throw new Error('network error'); };
       const result = await validateEmail(email);

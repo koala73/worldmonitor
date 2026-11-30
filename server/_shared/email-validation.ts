@@ -57,7 +57,8 @@ export async function validateEmail(email: string): Promise<EmailValidationResul
   const atIdx = normalized.indexOf('@');
   if (atIdx < 1) return { valid: false, reason: 'Invalid email format' };
 
-  const domain = normalized.slice(atIdx + 1);
+  // A trailing dot names the same DNS domain ("example.com." is example.com).
+  const domain = normalized.slice(atIdx + 1).replace(/\.+$/, '');
   const localPart = normalized.slice(0, atIdx);
 
   if (OFFENSIVE_RE.test(localPart) || OFFENSIVE_RE.test(domain)) {
