@@ -38,7 +38,12 @@ function countryName(code: string): string {
       regionNames = null;
     }
   }
-  return regionNames?.of(code) ?? code;
+  if (code === 'INTL') return 'International organisations';
+  try {
+    return regionNames?.of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 const OUTLET_REGIONS = Object.entries(unM49.regions)
