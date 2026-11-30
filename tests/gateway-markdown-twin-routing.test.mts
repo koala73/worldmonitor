@@ -12,6 +12,7 @@ import mdTwinHandler from '../api/md-twin.ts';
 import notFoundHandler from '../api/not-found.ts';
 import middleware from '../middleware';
 import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const TWIN_TEST_KEY = 'markdown-twin-test-operator-key';
 const CALLER_IP = '198.51.100.7';
@@ -70,7 +71,7 @@ function countNetworkFetches(): { count: number } {
     if (url.hostname === 'redis.example') {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       const cmds = Array.isArray(body?.[0]) ? body : body ? [body] : [];
-      if (cmds.some((c: unknown[]) => /^evalsha$/i.test(String(c[0])))) {
+      if (cmds.some((c: unknown[]) => isLimiterCommand(c))) {
         return Response.json(cmds.map((c: unknown[]) => {
           const tokens = Number(c[3 + Number(c[2])]);
           return { result: [tokens - 1, tokens] };
@@ -209,9 +210,9 @@ describe('gateway markdown twins run every gate the direct route runs', () => {
       if (url.hostname === 'redis.example') {
         const body = init?.body ? JSON.parse(String(init.body)) : null;
         const cmds = Array.isArray(body?.[0]) ? body : body ? [body] : [];
-        if (cmds.some((c: unknown[]) => /^evalsha$/i.test(String(c[0])))) {
+        if (cmds.some((c: unknown[]) => isLimiterCommand(c))) {
           return Response.json(cmds.map((c: unknown[]) => {
-            if (!/^evalsha$/i.test(String(c[0]))) return { result: null };
+            if (!isLimiterCommand(c)) return { result: null };
             const numKeys = Number(c[2]);
             const keys = c.slice(3, 3 + numKeys).map(String);
             const tokens = Number(c[3 + numKeys]);
@@ -396,9 +397,9 @@ describe('legacy /api/*.md twins (api/not-found.ts)', () => {
       if (url.hostname === 'redis.example') {
         const body = init?.body ? JSON.parse(String(init.body)) : null;
         const cmds = Array.isArray(body?.[0]) ? body : body ? [body] : [];
-        if (cmds.some((c: unknown[]) => /^evalsha$/i.test(String(c[0])))) {
+        if (cmds.some((c: unknown[]) => isLimiterCommand(c))) {
           return Response.json(cmds.map((c: unknown[]) => {
-            if (!/^evalsha$/i.test(String(c[0]))) return { result: null };
+            if (!isLimiterCommand(c)) return { result: null };
             const key = String(c[3]);
             const tokens = Number(c[3 + Number(c[2])]);
             limiterKeys.push(key);

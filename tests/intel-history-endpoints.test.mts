@@ -39,6 +39,7 @@ import { getIntelTimeline } from '../server/worldmonitor/intelligence/v1/get-int
 import { getSimilarEvents } from '../server/worldmonitor/intelligence/v1/get-similar-events';
 import { searchIntelHistory } from '../server/worldmonitor/intelligence/v1/search-intel-history';
 import { validationFailure } from './helpers/validation-failure.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
@@ -91,7 +92,7 @@ function stubFetch(routes: Record<string, (call: RecordedCall) => Response>): vo
     // Scoped rate limits (the regional miss budget): allow, with tokens to spare.
     if (!route && url === 'https://fake-upstash.upstash.io/pipeline') {
       return jsonResponse((body as unknown as unknown[][] ?? []).map((cmd) => (
-        String(cmd[0]).toUpperCase() === 'EVALSHA' ? { result: [4, 60_000] } : { result: null })));
+        isLimiterCommand(cmd) ? { result: [4, 60_000] } : { result: null })));
     }
     if (!route && url === 'https://fake-upstash.upstash.io/') return jsonResponse({ result: 'OK' });
     if (!route) throw new Error(`unstubbed fetch: ${url}`);
@@ -308,7 +309,7 @@ describe('regional timeline', () => {
     stubFetch({
       // Upstash rate-limit script reply: no tokens left in this window.
       'https://fake-upstash.upstash.io/pipeline': (call) => jsonResponse(
-        (call.body as unknown as unknown[][]).map((cmd) => (String(cmd[0]).toUpperCase() === 'EVALSHA' ? { result: [-1, 60_000] } : { result: null })),
+        (call.body as unknown as unknown[][]).map((cmd) => (isLimiterCommand(cmd) ? { result: [-1, 60_000] } : { result: null })),
       ),
     });
     await assert.rejects(

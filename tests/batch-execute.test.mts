@@ -38,6 +38,7 @@ import {
   TRUSTED_RATE_LIMIT_PRINCIPAL_HEADER,
 } from '../server/_shared/rate-limit.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand, countLimiterCommands } from './helpers/upstash-limiter-wire.mjs';
 
 const ORIGIN = 'https://www.worldmonitor.app';
 const CALLER_IP = '203.0.113.9';
@@ -269,10 +270,10 @@ describe('executeBatch handler', () => {
     const keys: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const body = typeof init?.body === 'string' ? init.body : '';
-      admissions += [...body.matchAll(/evalsha/gi)].length;
+      admissions += countLimiterCommands(body);
       // Concurrent limiter calls are auto-pipelined into one HTTP request, and
       // the sliding window touches two window keys per admission — so count
-      // EVALSHA commands and assert separately on the key SHAPE.
+      // limiter commands and assert separately on the key SHAPE.
       for (const match of body.matchAll(/"(rl:[^"]+)"/g)) keys.push(match[1]!);
       return base(input, init);
     }) as typeof fetch;
@@ -340,7 +341,7 @@ describe('executeBatch handler', () => {
       const results = await response.json();
       for (let i = 0; i < commands.length; i += 1) {
         // The shared fake is always-allow; model an exhausted window instead.
-        if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+        if (isLimiterCommand(commands[i])) {
           results[i] = { result: [-1, Date.now() + 60_000] };
         }
       }

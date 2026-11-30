@@ -37,6 +37,7 @@ import {
 import { dispatchServerSubRequest } from '../server/_shared/server-sub-request-dispatch.ts';
 import { SUB_REQUEST_MARKER_HEADER } from '../server/_shared/sub-request-admission.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand, countLimiterCommands } from './helpers/upstash-limiter-wire.mjs';
 
 const POLICY_PATH = '/api/market/v1/list-market-quotes';
 const CALLER_IP = '203.0.113.9';
@@ -53,7 +54,7 @@ function collectLimiterKeys(base: typeof fetch): { keys: string[]; countEvalsha:
   let evalsha = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = typeof init?.body === 'string' ? init.body : '';
-    evalsha += [...body.matchAll(/evalsha/gi)].length;
+    evalsha += countLimiterCommands(body);
     for (const match of body.matchAll(/"(rl:[^"]+)"/g)) keys.push(match[1]!);
     return base(input, init);
   }) as typeof fetch;
@@ -195,7 +196,7 @@ describe('server-initiated sub-request dispatch path (#8399)', () => {
       const results = await response.json();
       for (let i = 0; i < commands.length; i += 1) {
         // The shared fake is always-allow; model an exhausted window instead.
-        if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+        if (isLimiterCommand(commands[i])) {
           results[i] = { result: [-1, Date.now() + 60_000] };
         }
       }
