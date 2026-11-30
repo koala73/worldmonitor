@@ -414,6 +414,8 @@ const BOOTSTRAP_KEYS = {
 // aggregate is cleanly absent. Include both fallback keys in the same health
 // sweep so the canadaAlerts probe grades the data clients actually receive.
 const STANDALONE_KEYS = {
+  // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
+  mediaFraming: 'news:media-framing:v1:index',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
   // ICESat-2 strategic reservoir levels (scripts/seed-reservoir-levels.mjs). Served by
   // /api/climate/v1/list-reservoir-levels with no dashboard consumer yet.
@@ -1133,6 +1135,13 @@ const SEED_META = {
       issue: 7489,
       activationKey: 'seed-activated:prediction:markets-country-index',
     },
+  },
+  // 30-min cron; four missed runs before STALE. The Railway service lands
+  // planned (#11384); health stays soft until the first publish sets the marker.
+  mediaFraming: {
+    key: 'seed-meta:news:media-framing', maxStaleMin: 120,
+    activationKey: 'seed-activated:news:media-framing',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11384, activationKey: 'seed-activated:news:media-framing' },
   },
   newsInsights:     {
     key: 'seed-meta:news:insights',
@@ -3117,6 +3126,9 @@ const ON_DEMAND_KEYS = new Set([
   // unactionable EMPTY/CRIT for up to a day. seed-cbr-rates.mjs SETs the durable
   // marker after its first successful publish; from then on it is strict forever.
   'cbrRates',
+  // Same bridge: the reader ships before the seed-media-framing Railway service
+  // exists. seed-media-framing.mjs SETs the marker after its first publish.
+  'mediaFraming',
   // Same bridge for IOM DTM: the reader ships before seed-bundle-health's next
   // daily tick publishes. seed-dtm-displacement.mjs SETs the marker after its
   // first successful publish.
@@ -3363,6 +3375,7 @@ const ACTIVATION_MARKERS = {
   // Written by scripts/seed-cbr-rates.mjs (CBR_ACTIVATION_KEY) in runSeed's
   // afterPublish hook, so it exists only once a real table has been published.
   cbrRates: 'seed-activated:economic:cbr-rates',
+  mediaFraming: SEED_META.mediaFraming.activationKey,
   // Written by scripts/seed-dtm-displacement.mjs in runSeed's afterPublish hook.
   dtmDisplacement: SEED_META.dtmDisplacement.activationKey,
   // Written by scripts/seed-idmc-idu-displacement.mjs in runSeed's afterPublish hook.
@@ -3850,6 +3863,7 @@ const MISSING_DATA_IS_FAILURE_KEYS = new Set([
 // Keys where a present payload with meta recordCount=0 is valid, but the data
 // key itself must still exist. Do not use this set in the missing-key branch.
 const ZERO_RECORD_DATA_OK_KEYS = new Set([
+  'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
   ...EMPTY_DATA_OK_KEYS,

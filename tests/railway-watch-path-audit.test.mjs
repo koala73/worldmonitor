@@ -1047,6 +1047,9 @@ describe('planned Railway service lifecycle', () => {
       // deploy-drift checks, and the fleet guard would refuse the whole fleet.
       'seed-crypto-sectors',
       'seed-market-quotes',
+      // seed-media-framing (#11384) lands planned until its Railway service
+      // exists with OPENROUTER_API_KEY.
+      'seed-media-framing',
       'seed-service-statuses',
       // seed-ukmto-incidents (#9832) is deliberately ABSENT now: service
       // fa702bee-b70c-44de-9aca-9cea889e89fb runs
