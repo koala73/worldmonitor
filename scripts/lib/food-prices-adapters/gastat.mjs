@@ -37,7 +37,7 @@ export function parseGastat(sheets, { year, month }) {
   const observations = [];
   for (const row of rows.slice(start + 1)) {
     const name = text(row[9]);
-    const heading = !text(row[3]) && !text(row[8]);
+    const heading = [3, 4, 5, 8].every(column => !text(row[column]));
     // Top-level groups are upper case ("TOBACCO"); food subgroups are not ("Fish and other seafood").
     if (heading && name && name === name.toUpperCase()) break;
     if (heading) continue;
