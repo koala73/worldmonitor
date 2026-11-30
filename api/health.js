@@ -916,6 +916,7 @@ const SEED_META = {
     cutover: {
       mode: 'activation-marker',
       fromKey: null,
+      issue: 11556,
       activationKey: 'seed-activated:investigations:index',
     },
   },
