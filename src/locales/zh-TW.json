@@ -340,8 +340,6 @@
     "tech": "科技",
     "live": "即時",
     "search": "搜尋",
-    "searchPlaceholder": "Search country, topic, ticker, panel…",
-    "searchMobilePlaceholder": "Search country, topic…",
     "settings": "設定",
     "sources": "資料來源",
     "copyLink": "複製連結",
@@ -415,7 +413,9 @@
     "panelCatCommodityEcon": "經濟與貿易",
     "panelCatHappyNews": "好訊息",
     "panelCatHappyPlanet": "地球與慈善",
-    "embed": "嵌入"
+    "embed": "嵌入",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "即時新聞",
@@ -637,8 +637,6 @@
       "recent": "最近搜尋",
       "empty": "搜尋資料或執行命令",
       "noResults": "無結果",
-      "trySearching": "Try searching",
-      "searchAllIntel": "Search all intel",
       "resultAnnouncement_other": "“{{query}}”有 {{count}} 個結果",
       "commands": "命令",
       "results": "結果",
@@ -679,7 +677,9 @@
       "flightNotFound": "未找到 {{callsign}} 的即時位置",
       "addPanel": "新增",
       "sentAlerts": "傳送給您的警報",
-      "sentAlertTime": "傳送於 {{time}}"
+      "sentAlertTime": "傳送於 {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "情報發現",
