@@ -26,6 +26,10 @@ export const SIGN_UP_ESCAPE_MARKER_MAX_AGE_MS = 60 * 60_000;
 
 const CLIENT_CLOCK_AHEAD_TOLERANCE_MS = 5_000;
 
+// Matches the /pro funnel queue's flush poll: 500 ms for about 30 s.
+const DELIVERY_RETRY_MS = 500;
+const DELIVERY_MAX_RETRIES = 60;
+
 type MarkerStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export interface SignUpEscapeFunnel {
@@ -67,11 +71,21 @@ export function createSignUpEscapeFunnel(opts: {
   track: (event: SignUpEscapeEvent, data: { surface: SignUpEscapeSurface }) => void;
   store?: () => MarkerStore | null;
   now?: () => number;
+  /**
+   * False while `track` would only queue in memory. The marker is then kept,
+   * so a redirect (checkout on /pro) cannot lose the completion: this page
+   * retries, and the other surface credits it if this page unloads first.
+   */
+  canDeliver?: () => boolean;
+  schedule?: (cb: () => void) => void;
 }): SignUpEscapeFunnel {
   const { surface, track } = opts;
   const store = opts.store ?? defaultStore;
   const now = opts.now ?? Date.now;
+  const canDeliver = opts.canDeliver ?? (() => true);
+  const schedule = opts.schedule ?? ((cb: () => void) => { setTimeout(cb, DELIVERY_RETRY_MS); });
   const seenAttempts = new Set<string>();
+  let deliveryRetries = 0;
 
   const withStore = <T>(fn: (s: MarkerStore) => T): T | null => {
     try {
@@ -83,7 +97,7 @@ export function createSignUpEscapeFunnel(opts: {
     }
   };
 
-  return {
+  const funnel: SignUpEscapeFunnel = {
     shown(attemptId) {
       const key = attemptId ?? '';
       if (seenAttempts.has(key)) return;
@@ -95,17 +109,27 @@ export function createSignUpEscapeFunnel(opts: {
       withStore((s) => s.setItem(SIGN_UP_ESCAPE_MARKER_KEY, JSON.stringify({ surface, at: now() })));
     },
     signedIn(createdAtMs) {
+      let awaitingTracker = false;
       const credited = withStore((s): SignUpEscapeSurface | null => {
         const raw = s.getItem(SIGN_UP_ESCAPE_MARKER_KEY);
         if (raw === null) return null;
         const marker = readMarker(raw, now());
         const awaitingAccount = marker !== null && createdAtMs === null;
         if (awaitingAccount) return null;
+        if (marker !== null && !canDeliver()) {
+          awaitingTracker = true;
+          return null;
+        }
         s.removeItem(SIGN_UP_ESCAPE_MARKER_KEY);
         if (!marker || createdAtMs === null) return null;
         return createdAtMs >= marker.at - CLIENT_CLOCK_AHEAD_TOLERANCE_MS ? marker.surface : null;
       });
       if (credited) track('sign-up-escape-completed', { surface: credited });
+      if (awaitingTracker && deliveryRetries < DELIVERY_MAX_RETRIES) {
+        deliveryRetries += 1;
+        schedule(() => funnel.signedIn(createdAtMs));
+      }
     },
   };
+  return funnel;
 }

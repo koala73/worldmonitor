@@ -22,7 +22,6 @@ import {
   SiteDataBlockedError,
   type LoadedClerk,
 } from './clerk';
-import { createSignUpEscapeFunnel } from '../../../shared/sign-up-escape-funnel';
 export { ensureClerk } from './clerk';
 
 const API_BASE = 'https://api.worldmonitor.app/api';
@@ -175,7 +174,17 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
   }
 }
 
-registerSignUpEscapeFunnel(createSignUpEscapeFunnel({ surface: 'pro-page', track: trackFunnelEvent }));
+// Loaded off the critical path (#5396 budget); Clerk, which shows the card,
+// loads later still.
+void import('../../../shared/sign-up-escape-funnel')
+  .then(({ createSignUpEscapeFunnel }) => registerSignUpEscapeFunnel(createSignUpEscapeFunnel({
+    surface: 'pro-page',
+    track: trackFunnelEvent,
+    // trackFunnelEvent only queues in memory before Umami loads, and a
+    // checkout redirect would drop the completion with the page.
+    canDeliver: () => getUmami() !== undefined,
+  })))
+  .catch(() => { /* analytics can never break checkout */ });
 
 /** Record the first /pro pageview reached through a content handoff. */
 export function trackContentHandoff(): void {

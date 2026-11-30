@@ -117,6 +117,52 @@ describe('sign-up escape funnel', () => {
     assert.deepEqual(tooFar.events.map((e) => e.event), ['sign-up-escape-clicked']);
   });
 
+  it('keeps the marker until the tracker can deliver, so a checkout redirect cannot lose the completion', () => {
+    let ready = false;
+    const timers: Array<() => void> = [];
+    const events: string[] = [];
+    const f = createSignUpEscapeFunnel({
+      surface: 'pro-page',
+      track: (event) => events.push(event),
+      store: () => localStorage,
+      now,
+      canDeliver: () => ready,
+      schedule: (cb) => { timers.push(cb); },
+    });
+    f.clicked();
+    f.signedIn(T0 + 1_000);
+    assert.deepEqual(events, ['sign-up-escape-clicked']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true, 'the page can unload now and another surface still credits it');
+    timers.shift()!();
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true);
+    ready = true;
+    timers.shift()!();
+    assert.deepEqual(events, ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
+    assert.equal(timers.length, 0);
+  });
+
+  it('stops retrying a tracker that never loads and leaves the marker for the other surface', () => {
+    const timers: Array<() => void> = [];
+    const f = createSignUpEscapeFunnel({
+      surface: 'pro-page',
+      track: () => {},
+      store: () => localStorage,
+      now,
+      canDeliver: () => false,
+      schedule: (cb) => { timers.push(cb); },
+    });
+    f.clicked();
+    f.signedIn(T0 + 1_000);
+    let runs = 0;
+    while (timers.length && runs < 1_000) { timers.shift()!(); runs += 1; }
+    assert.ok(runs > 0 && runs < 1_000, `bounded retries, ran ${runs}`);
+    assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), true);
+    const dashboard = funnel('dashboard');
+    dashboard.f.signedIn(T0 + 1_000);
+    assert.deepEqual(dashboard.events, [{ event: 'sign-up-escape-completed', data: { surface: 'pro-page' } }]);
+  });
+
   it('keeps the marker while signed out', () => {
     const { f } = funnel('dashboard');
     f.clicked();
@@ -190,6 +236,7 @@ describe('sign-up escape wiring', () => {
     assert.match(clerk, /\(\) => signUpEscapeFunnel\?\.shown\(instance\.client\?\.signIn\?\.id \?\? null\),/);
     assert.match(clerk, /instance\.addListener\(reportSignedIn\);\n\s+reportSignedIn\(\);/);
     const checkout = read('pro-test/src/services/checkout.ts');
-    assert.match(checkout, /registerSignUpEscapeFunnel\(createSignUpEscapeFunnel\(\{ surface: 'pro-page', track: trackFunnelEvent \}\)\);/);
+    assert.match(checkout, /void import\('\.\.\/\.\.\/\.\.\/shared\/sign-up-escape-funnel'\)\n\s+\.then\(\(\{ createSignUpEscapeFunnel \}\) => registerSignUpEscapeFunnel\(createSignUpEscapeFunnel\(\{\n\s+surface: 'pro-page',\n\s+track: trackFunnelEvent,\n[\s\S]*?canDeliver: \(\) => getUmami\(\) !== undefined,\n\s+\}\)\)\)/);
+    assert.doesNotMatch(checkout, /^import .*sign-up-escape-funnel/m, 'a static import puts the funnel back on the critical path');
   });
 });
