@@ -690,30 +690,35 @@ async function latestSentD1(ctx: QueryCtx, userId: string): Promise<Doc<"checkou
   return rows.find((row) => row.step === "d1" && row.status === "sent") ?? null;
 }
 
+type Tally = { wouldSend: number; skipped: Partial<Record<RecoverySkipReason, number>> };
+
 type PreviewRow = {
   userId: string;
   episodeAt: number;
   hoursAgo: number;
   planKey: string | null;
   d1: "would_send" | RecoverySkipReason;
+  /** `waiting`: D1 was sent less than 24 hours ago, so D2 is not due yet. */
+  d2?: "would_send" | "waiting" | RecoverySkipReason;
   /**
-   * Present once the episode is 24 hours old and D1 would have gone, or when
-   * D1 was sent: then it is what the scan will do in the D2 window.
+   * `sent_d1`: a D1 really went out and this is what the live scan does next.
+   * `projected`: no D1 was sent (a dry run), judged as if one had been.
    */
-  d2?: "would_send" | RecoverySkipReason;
+  d2Basis?: "sent_d1" | "projected";
 };
 
 /**
  * The dry run. For every signed-in account that started a checkout in the
  * lookback, says whether D1 and D2 would be sent, judged on the account's
- * state now, with the timing windows ignored. Writes and sends nothing, and
- * returns user ids but no email addresses.
+ * state now. Writes and sends nothing, and returns user ids but no email
+ * addresses.
  *
  *   npx convex run payments/checkoutRecoveryEmails:previewCheckoutRecovery '{"lookbackHours":168}'
  *
- * D2 is judged as if D1 had been sent, since a dry run sends no D1. Once
- * sending is on, an account whose D1 went reports `d1: already_handled` and
- * its D2 verdict.
+ * `d1` and `d2Projected` ignore the timing windows, so they can judge
+ * checkouts from days ago: they answer "would this account have been mailed".
+ * `d2Due` is separate and real: follow-ups to a D1 that was actually sent,
+ * counted only while the live scan can still send them.
  */
 export const previewCheckoutRecovery = internalQuery({
   args: { lookbackHours: v.optional(v.number()) },
@@ -730,43 +735,50 @@ export const previewCheckoutRecovery = internalQuery({
       { sessions: PREVIEW_SESSION_LIMIT, accounts: PREVIEW_ACCOUNT_LIMIT },
     );
 
-    const d1 = { wouldSend: 0, skipped: {} as Partial<Record<RecoverySkipReason, number>> };
-    const d2 = { wouldSend: 0, skipped: {} as Partial<Record<RecoverySkipReason, number>> };
+    const d1: Tally = { wouldSend: 0, skipped: {} };
+    const d2Projected: Tally = { wouldSend: 0, skipped: {} };
+    const d2Due: Tally & { waiting: number } = { wouldSend: 0, waiting: 0, skipped: {} };
+    const count = (tally: Tally, verdict: RecoveryVerdict) => {
+      if (verdict.ok) tally.wouldSend += 1;
+      else tally.skipped[verdict.reason] = (tally.skipped[verdict.reason] ?? 0) + 1;
+    };
+    const hoursSince = (at: number) => Math.round(((now - at) / HOUR_MS) * 10) / 10;
+
     const rows: PreviewRow[] = [];
     for (const userId of userIds) {
       const first = await evaluateRecovery(ctx, { userId, step: "d1", now, mode: "preview" });
-      if (!first.ok) {
-        d1.skipped[first.reason] = (d1.skipped[first.reason] ?? 0) + 1;
-        const row: PreviewRow = { userId, episodeAt: 0, hoursAgo: 0, planKey: null, d1: first.reason };
-        // D1 already went for this episode: say what the live scan will do
-        // about its D2.
-        const sent = first.reason === "already_handled" ? await latestSentD1(ctx, userId) : null;
-        if (sent) {
-          row.episodeAt = sent.episodeAt;
-          row.hoursAgo = Math.round(((now - sent.episodeAt) / HOUR_MS) * 10) / 10;
-          const second = await evaluateRecovery(ctx, {
+      count(d1, first);
+      const row: PreviewRow = first.ok
+        ? {
             userId,
-            step: "d2",
-            now,
-            mode: "preview",
-            episodeAt: sent.episodeAt,
-          });
-          if (second.ok) d2.wouldSend += 1;
-          else d2.skipped[second.reason] = (d2.skipped[second.reason] ?? 0) + 1;
-          row.d2 = second.ok ? "would_send" : second.reason;
-        }
-        rows.push(row);
-        continue;
-      }
-      d1.wouldSend += 1;
-      const row: PreviewRow = {
-        userId,
-        episodeAt: first.episodeAt,
-        hoursAgo: Math.round(((now - first.episodeAt) / HOUR_MS) * 10) / 10,
-        planKey: first.chosenPlanKey,
-        d1: "would_send",
-      };
-      if (now - first.episodeAt >= CHECKOUT_RECOVERY_D2_DELAY_MS) {
+            episodeAt: first.episodeAt,
+            hoursAgo: hoursSince(first.episodeAt),
+            planKey: first.chosenPlanKey,
+            d1: "would_send",
+          }
+        : { userId, episodeAt: 0, hoursAgo: 0, planKey: null, d1: first.reason };
+
+      // A D1 that really went out, still inside the window where D2 can
+      // follow. Checked whatever D1 says now: a later checkout turns D1 into
+      // `already_handled` or `episode_cap` without cancelling the follow-up.
+      const sent = await latestSentD1(ctx, userId);
+      const sentAt = sent?.sentAt;
+      if (sent && sentAt !== undefined && now - sentAt <= CHECKOUT_RECOVERY_D2_MAX_AGE_MS) {
+        const second = await evaluateRecovery(ctx, {
+          userId,
+          step: "d2",
+          now,
+          mode: "scan",
+          episodeAt: sent.episodeAt,
+        });
+        const waiting = second.ok && now - sentAt < CHECKOUT_RECOVERY_D2_DELAY_MS;
+        if (waiting) d2Due.waiting += 1;
+        else count(d2Due, second);
+        row.episodeAt = sent.episodeAt;
+        row.hoursAgo = hoursSince(sent.episodeAt);
+        row.d2 = waiting ? "waiting" : second.ok ? "would_send" : second.reason;
+        row.d2Basis = "sent_d1";
+      } else if (first.ok && now - first.episodeAt >= CHECKOUT_RECOVERY_D2_DELAY_MS) {
         const second = await evaluateRecovery(ctx, {
           userId,
           step: "d2",
@@ -774,12 +786,21 @@ export const previewCheckoutRecovery = internalQuery({
           mode: "preview",
           episodeAt: first.episodeAt,
         });
-        if (second.ok) d2.wouldSend += 1;
-        else d2.skipped[second.reason] = (d2.skipped[second.reason] ?? 0) + 1;
+        count(d2Projected, second);
         row.d2 = second.ok ? "would_send" : second.reason;
+        row.d2Basis = "projected";
       }
       rows.push(row);
     }
-    return { enabled: checkoutRecoveryEnabled(), lookbackHours, accounts: userIds.length, truncated, d1, d2, rows };
+    return {
+      enabled: checkoutRecoveryEnabled(),
+      lookbackHours,
+      accounts: userIds.length,
+      truncated,
+      d1,
+      d2Projected,
+      d2Due,
+      rows,
+    };
   },
 });

@@ -1043,8 +1043,10 @@ describe("kill switch", () => {
       enabled: false,
       accounts: 3,
       d1: { wouldSend: 2, skipped: { paid: 1 } },
-      d2: { wouldSend: 1 },
+      d2Projected: { wouldSend: 1 },
+      d2Due: { wouldSend: 0, waiting: 0, skipped: {} },
     });
+    expect(preview.rows.find((row) => row.userId === "user_old")).toMatchObject({ d2: "would_send", d2Basis: "projected" });
     expect(preview.rows.find((row) => row.userId === USER_ID)).toMatchObject({ d1: "would_send", planKey: "pro_monthly" });
     expect(JSON.stringify(preview)).not.toContain("@");
     expect(resendSends(fetchMock)).toHaveLength(0);
@@ -1058,13 +1060,44 @@ describe("preview after sending is on", () => {
     const t = convexTest(schema, modules);
     const episodeAt = await sendD1ThenReachD2(t);
 
-    const due = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
-    expect(due.d2).toEqual({ wouldSend: 1, skipped: {} });
-    expect(due.rows).toMatchObject([{ userId: USER_ID, d1: "already_handled", d2: "would_send", episodeAt }]);
+    const preview = () =>
+      t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 96 });
+
+    const due = await preview();
+    expect(due.d2Due).toEqual({ wouldSend: 1, waiting: 0, skipped: {} });
+    expect(due.d2Projected).toEqual({ wouldSend: 0, skipped: {} });
+    expect(due.rows).toMatchObject([
+      { userId: USER_ID, d1: "already_handled", d2: "would_send", d2Basis: "sent_d1", episodeAt },
+    ]);
+
+    // A new checkout after the episode's 24 hours turns D1 into episode_cap;
+    // the follow-up to the D1 that went out is still due.
+    await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS });
+    const capped = await preview();
+    expect(capped.rows).toMatchObject([{ d1: "episode_cap", d2: "would_send", d2Basis: "sent_d1" }]);
+    expect(capped.d2Due.wouldSend).toBe(1);
 
     await seedPayment(t, "succeeded", { occurredAt: Date.now() - HOUR_MS });
-    const paid = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
-    expect(paid.d2).toEqual({ wouldSend: 0, skipped: { paid: 1 } });
+    expect((await preview()).d2Due).toEqual({ wouldSend: 0, waiting: 0, skipped: { paid: 1 } });
+  });
+
+  test("a D1 sent under 24 hours ago is waiting, and one sent over 48 hours ago is no longer reported", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await runScan(t);
+    const preview = () =>
+      t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 96 });
+
+    vi.setSystemTime(Date.now() + 2 * HOUR_MS);
+    const early = await preview();
+    expect(early.d2Due).toEqual({ wouldSend: 0, waiting: 1, skipped: {} });
+    expect(early.rows).toMatchObject([{ d2: "waiting", d2Basis: "sent_d1" }]);
+
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_MAX_AGE_MS);
+    const late = await preview();
+    expect(late.d2Due).toEqual({ wouldSend: 0, waiting: 0, skipped: {} });
+    expect(late.rows[0]!.d2).toBeUndefined();
   });
 });
 
