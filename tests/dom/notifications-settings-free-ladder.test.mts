@@ -17,6 +17,7 @@ import { initTestI18n } from './helpers/i18n.mts';
 const gate = vi.hoisted(() => ({
   tier: false,
   trialEndsAt: null as number | null,
+  trialPausedRealtime: false,
   // Mirrors the real service: when true, subscribing replays the current
   // snapshot synchronously before onEntitlementChange returns.
   replayOnSubscribe: false,
@@ -84,6 +85,7 @@ vi.mock('@/services/entitlements', () => ({
         },
         digestTrialStartedAt: gate.trialEndsAt - 7 * 24 * 60 * 60 * 1000,
         digestTrialEndsAt: gate.trialEndsAt,
+        digestTrialPausedRealtime: gate.trialPausedRealtime,
       };
     }
     return null;
@@ -636,6 +638,7 @@ describe('free alert ladder UI (#4273)', () => {
     } as Partial<ChannelsData>));
 
     expect(container.querySelector('.us-notif-ladder-banner')?.textContent).toContain('7-day Pro digest trial active');
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).not.toContain('real-time alerts are paused');
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="twice_daily"]').disabled).toBe(true);
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="weekly"]').disabled).toBe(true);
@@ -662,5 +665,24 @@ describe('free alert ladder UI (#4273)', () => {
 
     gate.trialEndsAt = null;
     vi.useRealTimers();
+  });
+
+  it('tells a trial user whose real-time rule became the digest that real-time alerts are paused until it ends (#11548)', async () => {
+    gate.tier = false;
+    gate.trialEndsAt = Date.now() + 86_400_000;
+    gate.trialPausedRealtime = true;
+    try {
+      const container = await mount(data({
+        alertRules: [{
+          variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+          channels: ['web_push', 'email'], digestMode: 'daily', countries: ['UA'],
+        }],
+      } as Partial<ChannelsData>));
+      expect(container.querySelector('.us-notif-ladder-banner')?.textContent)
+        .toContain('Your real-time alerts are paused while the trial digest runs and switch back on when it ends.');
+    } finally {
+      gate.trialEndsAt = null;
+      gate.trialPausedRealtime = false;
+    }
   });
 });

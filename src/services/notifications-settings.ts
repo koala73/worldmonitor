@@ -335,7 +335,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
     if (!isPro && !entitlementsPending) {
       html += `<div class="us-notif-ladder-banner">`;
       html += `<div class="us-notif-ladder-banner-text">${activeDigestTrial
-        ? `7-day Pro digest trial active: daily AI digest is unlocked alongside critical alerts for up to ${caps.maxCountries} countries. Upgrade to keep digests after the trial and unlock Slack, Discord, Telegram, Teams, webhooks, all sensitivities and worldwide scope.`
+        ? `7-day Pro digest trial active: daily AI digest is unlocked alongside critical alerts for up to ${caps.maxCountries} countries.${entState?.digestTrialPausedRealtime === true ? ' Your real-time alerts are paused while the trial digest runs and switch back on when it ends.' : ''} Upgrade to keep digests after the trial and unlock Slack, Discord, Telegram, Teams, webhooks, all sensitivities and worldwide scope.`
         : `Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.`}</div>`;
       html += `<button type="button" class="panel-locked-cta us-notif-ladder-cta" data-ladder-upgrade>Upgrade</button>`;
       html += `</div>`;

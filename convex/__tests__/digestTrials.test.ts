@@ -370,4 +370,202 @@ describe("7-day Pro digest trial (#11548)", () => {
       });
     }
   });
+
+  test("keeps an existing verified email channel instead of overwriting it with the login email", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("notificationChannels", {
+        userId: VERIFIED_USER.subject,
+        channelType: "email",
+        email: "earlier-account-address@example.org",
+        emailOwnership: "verified_account",
+        verified: true,
+        linkedAt: POST_LAUNCH_NOW - 50_000,
+      });
+    });
+
+    await t.withIdentity(VERIFIED_USER).mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+
+    const channels = await t.run((ctx) =>
+      ctx.db
+        .query("notificationChannels")
+        .withIndex("by_user_channel", (q) => q.eq("userId", VERIFIED_USER.subject).eq("channelType", "email"))
+        .collect(),
+    );
+    expect(channels).toHaveLength(1);
+    expect(channels[0]!.email).toBe("earlier-account-address@example.org");
+    expect(channels[0]!.linkedAt).toBe(POST_LAUNCH_NOW - 50_000);
+  });
+
+  test("upgrades a legacy (unverified-ownership) email channel to the verified login email", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("notificationChannels", {
+        userId: VERIFIED_USER.subject,
+        channelType: "email",
+        email: "typed-but-unproven@example.org",
+        verified: true,
+        linkedAt: POST_LAUNCH_NOW - 50_000,
+      });
+    });
+
+    await t.withIdentity(VERIFIED_USER).mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+
+    const channel = await t.run((ctx) =>
+      ctx.db
+        .query("notificationChannels")
+        .withIndex("by_user_channel", (q) => q.eq("userId", VERIFIED_USER.subject).eq("channelType", "email"))
+        .unique(),
+    );
+    expect(channel?.email).toBe(VERIFIED_USER.email);
+    expect(channel?.emailOwnership).toBe("verified_account");
+  });
+
+  async function seedRealtimeRuleUser(t: ReturnType<typeof convexTest>, enabled: boolean) {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: VERIFIED_USER.subject,
+        variant: "full",
+        enabled,
+        eventTypes: [],
+        sensitivity: "critical",
+        channels: ["web_push"],
+        digestMode: "realtime",
+        countries: ["UA"],
+        updatedAt: POST_LAUNCH_NOW - 5_000,
+      });
+    });
+  }
+
+  async function fullRule(t: ReturnType<typeof convexTest>) {
+    return t.run((ctx) =>
+      ctx.db
+        .query("alertRules")
+        .withIndex("by_user_variant", (q) => q.eq("userId", VERIFIED_USER.subject).eq("variant", "full"))
+        .unique(),
+    );
+  }
+
+  test("a real-time rule switched to the trial digest is restored when the trial ends", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, true);
+    const authed = t.withIdentity(VERIFIED_USER);
+
+    const started = await authed.mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    expect(started.pausedRealtimeAlerts).toBe(true);
+    const during = await authed.query(api.entitlements.getEntitlementsForUser, {});
+    expect((during as { digestTrialPausedRealtime?: boolean }).digestTrialPausedRealtime).toBe(true);
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const rule = await fullRule(t);
+    expect(rule?.digestMode).toBe("realtime");
+    expect(rule?.enabled).toBe(true);
+    expect(rule?.channels).toEqual(["web_push"]);
+    expect(rule?.aiDigestEnabled).toBeUndefined();
+    expect(rule?.countries).toEqual(["UA"]);
+  });
+
+  test("a paused real-time rule is enabled for the trial and paused again at expiry", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, false);
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    expect((await fullRule(t))?.enabled).toBe(true);
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rule = await fullRule(t);
+    expect(rule?.digestMode).toBe("realtime");
+    expect(rule?.enabled).toBe(false);
+  });
+
+  test("expiry leaves the rule alone when the user changed its delivery mode during the trial", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, true);
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    await t.run(async (ctx) => {
+      const rule = await ctx.db
+        .query("alertRules")
+        .withIndex("by_user_variant", (q) => q.eq("userId", VERIFIED_USER.subject).eq("variant", "full"))
+        .unique();
+      await ctx.db.patch(rule!._id, { digestMode: "realtime", channels: ["email"], updatedAt: Date.now() });
+    });
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rule = await fullRule(t);
+    expect(rule?.digestMode).toBe("realtime");
+    expect(rule?.channels).toEqual(["email"]);
+  });
+
+  test("a trial that created a new rule reports no paused real-time alerts", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: VERIFIED_USER.subject,
+        email: VERIFIED_USER.email,
+        normalizedEmail: VERIFIED_USER.email,
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+    });
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    expect(started.pausedRealtimeAlerts).toBe(false);
+  });
+
+  test("expiry keeps the daily digest for an account that upgraded to Pro during the trial", async () => {
+    const t = convexTest(schema, modules);
+    await seedRealtimeRuleUser(t, true);
+    const started = await t
+      .withIdentity(VERIFIED_USER)
+      .mutation(api.digestTrials.startDigestTrial, { source: "d0" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: VERIFIED_USER.subject,
+        planKey: "pro_monthly",
+        features: {
+          tier: 1,
+          maxDashboards: 10,
+          apiAccess: false,
+          apiRateLimit: 0,
+          prioritySupport: false,
+          exportFormats: [],
+        },
+        validUntil: started.endsAt + 30 * 86_400_000,
+        updatedAt: Date.now(),
+      });
+    });
+
+    vi.setSystemTime(started.endsAt);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await fullRule(t))?.digestMode).toBe("daily");
+  });
 });

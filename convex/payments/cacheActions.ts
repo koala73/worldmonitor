@@ -8,7 +8,7 @@
  * because Convex actions run in a different environment than Vercel.
  */
 
-import { internalAction } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import { entitlementFeaturesValidator } from "../lib/entitlementFeaturesValidator";
@@ -58,12 +58,7 @@ export const syncEntitlementCache = internalAction({
       ? await ctx.runQuery(internal.enterpriseAccounts.getLiveAccountBlockByUserId, { userId: args.userId })
       : null;
     await writeEntitlementCacheToRedis(args.userId, account ? { ...args, account } : args);
-    if (args.features.tier >= 1 && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-      const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId: args.userId });
-      if (trial) {
-        await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${args.userId}`]).catch(() => {});
-      }
-    }
+    await dropTrialUserRelayTierCache(ctx, args.userId);
   },
 });
 
@@ -84,14 +79,26 @@ export const resyncEntitlementCacheFromDb = internalAction({
       { userId: args.userId },
     );
     await writeEntitlementCacheToRedis(args.userId, current);
-    if (current.features.tier >= 1 && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-      const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId: args.userId });
-      if (trial) {
-        await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${args.userId}`]).catch(() => {});
-      }
-    }
+    await dropTrialUserRelayTierCache(ctx, args.userId);
   },
 });
+
+/**
+ * A digest-trial account's cached relay tier (`relay:entitlement:<userId>`) can
+ * still read 0 after an entitlement change, so the digest worker would keep
+ * stamping "Trial day N of 7" on a now-paid account (or deny a lapsed trial an
+ * upgrade) until the cache expired. Drop it for trial accounts on every sync so
+ * the next digest tick re-reads the tier. Best-effort: the TTL bounds a miss.
+ */
+async function dropTrialUserRelayTierCache(
+  ctx: { runQuery: ActionCtx["runQuery"] },
+  userId: string,
+): Promise<void> {
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
+  const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId });
+  if (!trial) return;
+  await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${userId}`]).catch(() => {});
+}
 
 async function writeEntitlementCacheToRedis(
   userId: string,

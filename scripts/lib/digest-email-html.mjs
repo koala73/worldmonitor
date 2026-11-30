@@ -69,6 +69,11 @@ export function computeDigestTrialDay(trialStartedAt, trialEndsAt, nowMs) {
  * eligible and never carry a trial banner, even if a trial timestamp exists.
  */
 export function evaluateDigestDeliveryAccess(access, nowMs) {
+  // Unknown entitlement (relay outage) fails closed for delivery; `unknown`
+  // lets brief composition keep its pre-trial fail-open behaviour.
+  if (access === null || access === undefined) {
+    return { eligible: false, isPro: false, trialDay: null, unknown: true };
+  }
   const tier = typeof access?.tier === 'number' && Number.isFinite(access.tier) ? access.tier : null;
   if (tier !== null && tier >= 1) {
     return { eligible: true, isPro: true, trialDay: null };

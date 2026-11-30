@@ -11,8 +11,9 @@
 
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
+  internalMutation,
   internalQuery,
   mutation,
   type MutationCtx,
@@ -21,6 +22,7 @@ import {
 import { FREE_ALERT_MAX_COUNTRIES } from "../shared/alert-capabilities";
 import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { liveMemberAccount } from "./lib/enterpriseAccounts";
+import { loadAlertCapabilities } from "./lib/alertCapabilities";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS = Date.parse("2026-12-04T21:45:00Z");
@@ -169,7 +171,12 @@ export const startDigestTrial = mutation({
   handler: async (
     ctx,
     args,
-  ): Promise<{ startedAt: number; endsAt: number; provisionedRuleId: Id<"alertRules"> }> => {
+  ): Promise<{
+    startedAt: number;
+    endsAt: number;
+    provisionedRuleId: Id<"alertRules">;
+    pausedRealtimeAlerts: boolean;
+  }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity?.subject) {
       throw new ConvexError({
@@ -217,10 +224,14 @@ export const startDigestTrial = mutation({
       verified: true,
       linkedAt: now,
     };
-    if (existingChannel) {
-      await ctx.db.replace(existingChannel._id, channelDoc);
-    } else {
+    // A channel already proven to be an account address is the user's choice
+    // (possibly an earlier primary address) and already delivers, so it is
+    // kept. Only an absent or legacy channel, which digest delivery treats as
+    // unverified, is set to the verified login email.
+    if (!existingChannel) {
       await ctx.db.insert("notificationChannels", channelDoc);
+    } else if (!(existingChannel.channelType === "email" && existingChannel.verified && existingChannel.emailOwnership === "verified_account")) {
+      await ctx.db.replace(existingChannel._id, channelDoc);
     }
 
     // Provision or upgrade the `"full"` variant alert rule to daily AI digest
@@ -239,10 +250,22 @@ export const startDigestTrial = mutation({
       .first();
 
     let provisionedRuleId: Id<"alertRules">;
+    let restoreRule: Doc<"digestTrials">["restoreRule"];
     if (existingRule) {
       const channels = existingRule.channels.includes("email")
         ? existingRule.channels
         : ([...existingRule.channels, "email"] as typeof existingRule.channels);
+      // The relay delivers only real-time rules, so this switch pauses the
+      // rule's real-time alerts for the trial; `restoreRuleAfterTrial` puts
+      // them back at `endsAt`. A paused rule is enabled for the trial, since
+      // starting it asks for the digest, and paused again afterwards.
+      restoreRule = {
+        digestMode: existingRule.digestMode,
+        enabled: existingRule.enabled,
+        aiDigestEnabled: existingRule.aiDigestEnabled,
+        channels: existingRule.channels,
+        trialChannels: channels,
+      };
       await ctx.db.patch(existingRule._id, {
         enabled: true,
         digestMode: "daily",
@@ -273,7 +296,11 @@ export const startDigestTrial = mutation({
       endsAt,
       source: args.source,
       provisionedRuleId,
+      ...(restoreRule ? { restoreRule } : {}),
     });
+    if (restoreRule) {
+      await ctx.scheduler.runAt(endsAt, internal.digestTrials.restoreRuleAfterTrial, { userId });
+    }
 
     await ctx.scheduler.runAfter(
       0,
@@ -281,6 +308,55 @@ export const startDigestTrial = mutation({
       { userId },
     );
 
-    return { startedAt: now, endsAt, provisionedRuleId };
+    return { startedAt: now, endsAt, provisionedRuleId, pausedRealtimeAlerts: pausesRealtime(restoreRule) };
+  },
+});
+
+/** Whether the trial switched an enabled real-time rule (a paused one sent nothing). */
+export function pausesRealtime(restoreRule: Doc<"digestTrials">["restoreRule"]): boolean {
+  return restoreRule !== undefined
+    && restoreRule.enabled
+    && (restoreRule.digestMode === undefined || restoreRule.digestMode === "realtime");
+}
+
+function sameChannels(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((ch, i) => ch === b[i]);
+}
+
+/**
+ * Runs at `endsAt` (scheduled by `startDigestTrial`) and writes back the
+ * delivery fields the trial changed on an existing rule. It leaves the rule
+ * alone when the user picked another delivery mode during the trial, when the
+ * account can still receive digests (it upgraded), or when the rule is gone.
+ * Channels are restored only if they are still exactly what the trial wrote.
+ */
+export const restoreRuleAfterTrial = internalMutation({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const trial = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    if (!trial?.restoreRule || trial.restoredAt !== undefined || !trial.provisionedRuleId) return;
+    if (await isAccountDeleting(ctx, userId)) return;
+    const now = Date.now();
+    // A run that fires early (it should not) retries at the boundary.
+    if (now < trial.endsAt) {
+      await ctx.scheduler.runAt(trial.endsAt, internal.digestTrials.restoreRuleAfterTrial, { userId });
+      return;
+    }
+    const rule = await ctx.db.get(trial.provisionedRuleId);
+    const caps = await loadAlertCapabilities(ctx, userId);
+    if (rule && rule.digestMode === "daily" && !caps.digestModes.has("daily")) {
+      const saved = trial.restoreRule;
+      await ctx.db.patch(rule._id, {
+        digestMode: saved.digestMode,
+        enabled: saved.enabled,
+        aiDigestEnabled: saved.aiDigestEnabled,
+        ...(sameChannels(rule.channels, saved.trialChannels) ? { channels: saved.channels } : {}),
+        updatedAt: now,
+      });
+    }
+    await ctx.db.patch(trial._id, { restoredAt: now });
   },
 });

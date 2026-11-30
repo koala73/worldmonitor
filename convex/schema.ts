@@ -1314,6 +1314,20 @@ export default defineSchema({
     endsAt: v.number(),
     source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
     provisionedRuleId: v.optional(v.id("alertRules")),
+    // Set when the trial switched an existing "full" rule to the daily digest:
+    // the rule's own delivery fields before the switch, written back at
+    // `endsAt` by `digestTrials.restoreRuleAfterTrial`, so a real-time rule
+    // does not stay a digest that a free account can no longer receive.
+    // `trialChannels` is what the trial wrote, so a user edit is detected.
+    restoreRule: v.optional(v.object({
+      digestMode: v.optional(digestModeValidator),
+      enabled: v.boolean(),
+      aiDigestEnabled: v.optional(v.boolean()),
+      channels: v.array(channelTypeValidator),
+      trialChannels: v.array(channelTypeValidator),
+    })),
+    // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
+    restoredAt: v.optional(v.number()),
   }).index("by_userId", ["userId"]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).

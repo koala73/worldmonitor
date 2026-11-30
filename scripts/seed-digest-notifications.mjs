@@ -85,7 +85,6 @@ import {
   carouselUrlsFrom,
   digestWindowStartMs,
   getDigestScoreMin,
-  isDigestDeliveryTier,
   pickWinningCandidateWithPool,
   readTimeAgeCutoffMs,
   runSynthesisWithFallback,
@@ -1445,8 +1444,9 @@ async function sendWebhook(userId, webhookEnvelope, stories, aiSummary, webhookS
  * usable number. Callers MUST treat null as "unknown" — never "free"
  * — so a transient relay outage doesn't accidentally clamp legitimate
  * paying users out of paywalled affordances. The digest cron's
- * `isUserPro` treats null as not-Pro and skips the rule until a later
- * run can resolve the tier (fail-closed, see isDigestDeliveryTier).
+ * `getDigestDeliveryAccess` treats null as no access and skips the send
+ * until a later run can resolve the tier (fail-closed), while brief
+ * composition still runs for an unknown tier, as it always has.
  * The followed-country composer clamp uses null → "skip clamp": it only
  * widens a ranking bias, so a transient outage must not demote a
  * paying user's brief.
@@ -1572,10 +1572,6 @@ async function getUserTier(userId) {
 async function getDigestDeliveryAccess(userId, nowMs = Date.now()) {
   const record = await getUserDigestAccessRecord(userId);
   return evaluateDigestDeliveryAccess(record, nowMs);
-}
-
-async function isUserPro(userId) {
-  return isDigestDeliveryTier(await getUserTier(userId));
 }
 
 // ── Per-channel body composition ─────────────────────────────────────────────
@@ -1732,8 +1728,12 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   for (const [userId, candidates] of groupEligibleRulesByUser(rules)) {
     const allBriefOnly = candidates.every((r) => r.briefOnly);
     if (!allBriefOnly) {
+      // Skip only a KNOWN ineligible account (free, or an ended trial) so an
+      // expired trial's leftover daily rule stops spending LLM compose. An
+      // unknown tier (entitlement outage) still composes, as before the
+      // trial: a transient outage must not cost a paying user their brief.
       const access = await getDigestDeliveryAccess(userId, nowMs);
-      if (!access.eligible) continue;
+      if (!access.eligible && !access.unknown) continue;
     }
     const annotated = [];
     for (const rule of candidates) {
@@ -1981,7 +1981,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       const tier = await getUserTier(userId);
       // tier === null (relay unreachable) → fail-open: skip the clamp,
       // honor the user's full followed list. Same polarity as
-      // isUserPro's fail-open (true = Pro). A transient outage must
+      // brief composition on an unknown tier. A transient outage must
       // not silently demote a paying user's bias.
       const isFree = tier !== null && tier < 1;
       followedCountriesUsed = isFree ? followed.slice(0, FREE_TIER_FOLLOW_LIMIT) : followed;
@@ -2588,7 +2588,7 @@ async function main() {
           composeMissUsers.add(rule.userId);
         }
         // Fall through — no canonical filter; this rule iterates
-        // through isDue / isUserPro / buildDigest / send normally.
+        // through isDue / getDigestDeliveryAccess / buildDigest / send normally.
       }
 
       const lastSentKey = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
@@ -2599,9 +2599,7 @@ async function main() {
 
       if (!isDue(rule, lastSentAt)) continue;
 
-      const deliveryAccess = typeof getDigestDeliveryAccess === 'function'
-        ? await getDigestDeliveryAccess(rule.userId, Date.now())
-        : { eligible: await isUserPro(rule.userId), isPro: true, trialDay: null };
+      const deliveryAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
       if (!deliveryAccess.eligible) {
         console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
         continue;
@@ -2911,7 +2909,7 @@ async function main() {
       // Re-check trial eligibility against wall-clock Date.now() immediately before
       // channel dispatch so a 7-day trial that expired during buildDigest / channel
       // fetch / cooldown reads is never delivered past expiresAt.
-      if (!deliveryAccess.isPro && typeof getDigestDeliveryAccess === 'function') {
+      if (!deliveryAccess.isPro) {
         const preDispatchAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
         if (!preDispatchAccess.eligible) {
           console.log(`[digest] Skipping ${rule.userId} — trial expired before dispatch`);

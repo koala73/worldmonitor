@@ -16,6 +16,7 @@ import { v } from "convex/values";
 import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
+import { pausesRealtime } from "./digestTrials";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -91,6 +92,7 @@ export const getEntitlementsForUser = query({
         },
         digestTrialStartedAt: trial.startedAt,
         digestTrialEndsAt: trial.endsAt,
+        digestTrialPausedRealtime: pausesRealtime(trial.restoreRule),
       };
     }
     return base;
