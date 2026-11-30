@@ -1,6 +1,9 @@
 import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
+import { getAuthState } from '@/services/auth-state';
+import { readClientEntitlementBelief } from '@/services/panel-gating';
+import { classifyPremiumDenial } from '@/services/premium-denial';
 import type {
   ListMediaPerspectiveResponse,
   MediaPerspectiveGroup,
@@ -14,6 +17,19 @@ export type CountryPerspectiveResult =
   | { kind: 'unavailable' };
 
 const COUNTRY_PERSPECTIVE_TIMEOUT_MS = 10_000;
+
+function isPlanDenial(status: number, body: unknown): boolean {
+  let errorCode: string | null = null;
+  try {
+    const parsed: unknown = typeof body === 'string' ? JSON.parse(body) : null;
+    const code = (parsed as { error?: unknown } | null)?.error;
+    if (typeof code === 'string') errorCode = code;
+  } catch {
+    errorCode = null;
+  }
+  const belief = readClientEntitlementBelief(getAuthState());
+  return classifyPremiumDenial({ status, errorCode, belief }) === 'upgrade_required';
+}
 
 let client: InstanceType<typeof NewsServiceClient> | null = null;
 
@@ -38,8 +54,8 @@ export async function fetchCountryPerspective(
   } catch (error) {
     // Read the status off the error: importing the generated ApiError class
     // would pull the lazily loaded RPC client into this chunk.
-    const status = (error as { statusCode?: unknown } | null)?.statusCode;
-    if (status === 401 || status === 403) return { kind: 'locked' };
+    const { statusCode, body } = (error ?? {}) as { statusCode?: unknown; body?: unknown };
+    if (typeof statusCode === 'number' && isPlanDenial(statusCode, body)) return { kind: 'locked' };
     if (signal?.aborted) throw error;
     return { kind: 'unavailable' };
   }
