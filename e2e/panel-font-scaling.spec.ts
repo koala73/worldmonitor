@@ -187,12 +187,12 @@ test.describe('panel font scaling', () => {
 
     const chatPanel = page.locator('.panel[data-panel="chat-analyst"]');
     await chatPanel.scrollIntoViewIfNeeded();
-    const chatButtons = chatPanel.locator('.chat-analyst-send, .chat-analyst-clear, .chat-analyst-export');
-    await expect(chatButtons).toHaveCount(3);
+    const chatButtons = chatPanel.locator('.chat-analyst-send, .chat-analyst-clear, .chat-analyst-export, .chat-options-toggle');
+    await expect(chatButtons).toHaveCount(4);
     await expect(chatButtons.first()).toBeVisible({ timeout: 60_000 });
     const clipping = await chatButtons.evaluateAll(buttons => buttons.map((button) => {
       const element = button as HTMLElement;
-      const row = element.closest<HTMLElement>('.chat-analyst-input-row')!;
+      const row = element.closest<HTMLElement>('.chat-analyst-input-row, .chat-analyst-toolbar')!;
       const buttonRect = element.getBoundingClientRect();
       const rowRect = row.getBoundingClientRect();
       return {

@@ -36,7 +36,6 @@ import type { NewsPanel } from '@/components/NewsPanel';
 import type { AviationCommandBar } from '@/components/AviationCommandBar';
 import { MobilePanelNav } from '@/components/MobilePanelNav';
 import { AnalystFloatingHud, type AnalystPanelHandle } from '@/components/AnalystFloatingHud';
-import { countActiveAnalystSources } from '@/components/analyst-hud-presets';
 import { debounce, loadFromStorage, saveToStorage } from '@/utils';
 import { escapeHtml } from '@/utils/sanitize';
 import { renderExpandIconSvg } from '@/utils/ui-icons';
@@ -908,7 +907,6 @@ export class PanelLayoutManager implements AppModule {
 
     const hud = new AnalystFloatingHud({
       getVariant: () => SITE_VARIANT,
-      getActiveSourceCount: () => countActiveAnalystSources(this.ctx.panelSettings),
       isPro: () => hasPremiumAccess(getAuthState()),
       getTier: () => {
         const auth = getAuthState();
