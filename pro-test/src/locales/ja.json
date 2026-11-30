@@ -416,7 +416,7 @@
       "trustUsers": "利用者200万人以上",
       "trustOpenSource": "オープンソース · AGPL-3.0",
       "screenshotAlt": "World Monitor のライブインテリジェンスダッシュボード — 紛争・海運・市場のレイヤーを重ねた世界地図",
-      "plateNote": "ライブマップのキャプチャ — クリックで開く",
+      "plateNote": "ダッシュボードのスナップショット — ライブマップを開く",
       "trustBuild": "開発に使う:",
       "positioningLink": "World Monitor はオープンソース版の Palantir ではありません",
       "asOf": "{{date}}時点",

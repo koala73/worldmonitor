@@ -78,6 +78,7 @@ import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
+import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
 
 /**
  * Mask an email for log output — same convention as `audienceExport.ts`
@@ -250,6 +251,8 @@ export type WaveExportStats = {
   // Existing Resend contacts that are globally unsubscribed. They are not
   // attached to the segment and are not stamped for this wave.
   unsubscribedSkipped: number;
+  // Reserved test domains. Not posted, not stamped, not a failure.
+  reservedSkipped: number;
   // Push-side failures (Resend rejected the contact). Not stamped, so
   // available for retry in the next wave.
   failed: number;
@@ -316,6 +319,7 @@ export const assignAndExportWave = internalAction({
     const paidSet = new Set(paid);
 
     const reservoir = new Reservoir<string>(count);
+    const reservedDomains = new Map<string, number>();
     let cursor: string | null = null;
     while (true) {
       // Explicit type — `internalAction → runQuery → internalQuery` chain
@@ -340,6 +344,14 @@ export const assignAndExportWave = internalAction({
         if (suppressedSet.has(email)) continue;
         if (paidSet.has(email)) continue;
         if (row.proLaunchWave) continue;
+        const reservedDomain = reservedTestEmailDomain(email);
+        if (reservedDomain) {
+          reservedDomains.set(
+            reservedDomain,
+            (reservedDomains.get(reservedDomain) ?? 0) + 1,
+          );
+          continue;
+        }
         reservoir.offer(email);
       }
       if (page.isDone) break;
@@ -350,8 +362,19 @@ export const assignAndExportWave = internalAction({
     const poolSize = reservoir.totalSeen();
 
     if (picked.length === 0) {
+      let skippedReserved = 0;
+      for (const count of reservedDomains.values()) skippedReserved += count;
+      if (skippedReserved > 0) {
+        console.log(
+          `[assignAndExportWave] skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+        );
+      }
+      const reservedNote =
+        skippedReserved > 0
+          ? ` Reserved domains: ${formatReservedDomainCounts(reservedDomains)}.`
+          : "";
       throw new Error(
-        `[assignAndExportWave] pool empty — all registrations are suppressed/paid/already-stamped. Nothing to send.`,
+        `[assignAndExportWave] pool empty — all registrations are suppressed, paid, already stamped, or on a reserved test domain.${reservedNote} Nothing to send.`,
       );
     }
 
@@ -379,6 +402,8 @@ export const assignAndExportWave = internalAction({
     // and we log + count, but we don't try to roll back the Resend
     // push — that would require a DELETE call we trust less than the
     // duplicate-email risk.
+    let reservedSkipped = 0;
+    for (const skipped of reservedDomains.values()) reservedSkipped += skipped;
     const stats: WaveExportStats = {
       waveLabel,
       segmentId,
@@ -388,6 +413,7 @@ export const assignAndExportWave = internalAction({
       linkedExisting: 0,
       alreadyExists: 0,
       unsubscribedSkipped: 0,
+      reservedSkipped,
       failed: 0,
       stampFailed: 0,
       underfilled: picked.length < count,
@@ -417,6 +443,10 @@ export const assignAndExportWave = internalAction({
           stats.unsubscribedSkipped++;
           // Do not stamp an address that Resend says opted out. It remains
           // out of the segment and is now locally suppressed.
+          continue;
+        case "skippedReserved":
+          stats.reservedSkipped++;
+          reservedDomains.set(outcome.domain, (reservedDomains.get(outcome.domain) ?? 0) + 1);
           continue;
         case "failed":
           stats.failed++;
@@ -454,6 +484,11 @@ export const assignAndExportWave = internalAction({
       }
     }
 
+    if (reservedDomains.size > 0) {
+      console.log(
+        `[assignAndExportWave] skippedReserved=${stats.reservedSkipped} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
+    }
     console.log(
       `[assignAndExportWave] complete: ${JSON.stringify(stats)}`,
     );

@@ -25,9 +25,15 @@
  *   3. A duplicate contact can be globally unsubscribed. Read its contact
  *      state before attaching it to a segment, and fail closed if that
  *      state is absent or malformed.
+ *
+ *   4. A contact on a reserved test domain is not sent to Resend. One
+ *      such address makes `POST /broadcasts/{id}/send` return 422
+ *      validation_error and Resend sends nothing. Callers count
+ *      `skippedReserved` and continue.
  */
 
 import { fetchResendWithRateLimitRetry } from "../lib/resendEmail";
+import { reservedTestEmailDomain } from "./_reservedTestEmail";
 
 export const RESEND_API_BASE = "https://api.resend.com";
 export const USER_AGENT =
@@ -66,6 +72,7 @@ export type UpsertOutcome =
   | { kind: "linkedExisting" }
   | { kind: "alreadyInSegment" }
   | { kind: "unsubscribed" }
+  | { kind: "skippedReserved"; domain: string }
   | { kind: "failed"; reason: string };
 
 /**
@@ -78,6 +85,9 @@ export async function upsertContactToSegment(
   email: string,
   segmentId: string,
 ): Promise<UpsertOutcome> {
+  const reservedDomain = reservedTestEmailDomain(email);
+  if (reservedDomain) return { kind: "skippedReserved", domain: reservedDomain };
+
   const createRes = await fetch(`${RESEND_API_BASE}/contacts`, {
     signal: AbortSignal.timeout(10_000),
     method: "POST",

@@ -416,7 +416,7 @@
       "trustUsers": "بیش از 2 میلیون کاربر",
       "trustOpenSource": "متن‌باز · AGPL-3.0",
       "screenshotAlt": "داشبورد اطلاعات زنده World Monitor — نقشهٔ جهانی با لایه‌های درگیری، کشتیرانی و بازار",
-      "plateNote": "ثبت‌شده از نقشهٔ زنده — برای باز کردن روی آن کلیک کنید",
+      "plateNote": "تصویری از داشبورد — نقشهٔ زنده را باز کنید",
       "trustBuild": "ساخت بر اساس آن:",
       "positioningLink": "World Monitor یک Palantir متن‌باز نیست",
       "asOf": "تا {{date}}",

@@ -416,7 +416,7 @@
       "trustUsers": "2M+ användare",
       "trustOpenSource": "Öppen källkod · AGPL-3.0",
       "screenshotAlt": "World Monitor live underrättelseinstrumentpanel — global karta med konflikt-, sjöfarts- och marknadslager",
-      "plateNote": "Fångad från live-kartan — klicka för att öppna den",
+      "plateNote": "Ögonblicksbild av instrumentpanelen — öppna live-kartan",
       "trustBuild": "Bygg på den:",
       "positioningLink": "World Monitor är inte en öppen källkod Palantir",
       "asOf": "Per {{date}}",

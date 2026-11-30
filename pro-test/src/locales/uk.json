@@ -416,7 +416,7 @@
       "trustUsers": "2M+ користувачів",
       "trustOpenSource": "Відкритий код · AGPL-3.0",
       "screenshotAlt": "Жива панель World Monitor — глобальна мапа з шарами конфліктів, судноплавства та ринків",
-      "plateNote": "Знято з живої мапи — натисніть, щоб відкрити",
+      "plateNote": "Знімок дашборда — відкрийте живу мапу",
       "trustBuild": "Розробляйте на ньому:",
       "positioningLink": "World Monitor — це не Palantir з відкритим кодом",
       "asOf": "Станом на {{date}}",

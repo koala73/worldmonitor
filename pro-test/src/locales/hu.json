@@ -416,7 +416,7 @@
       "trustUsers": "2M+ felhasználó",
       "trustOpenSource": "Nyílt forrás · AGPL-3.0",
       "screenshotAlt": "World Monitor élő hírszerzési irányítópult — globális térkép konfliktus, szállítás és piaci rétegekkel",
-      "plateNote": "Az élő térképről rögzítve — kattints a megnyitásához",
+      "plateNote": "Pillanatkép az irányítópultról — nyisd meg az élő térképet",
       "trustBuild": "Építs rá:",
       "positioningLink": "A World Monitor nem nyílt forráskódú Palantir",
       "asOf": "Állapot: {{date}}",
