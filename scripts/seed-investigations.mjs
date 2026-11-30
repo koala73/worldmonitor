@@ -7,7 +7,7 @@ import {
   runSeed,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds } from './_upstash-rest.mjs';
-import { defaultRedisPipeline } from './lib/_upstash-pipeline.mjs';
+import { defaultRedisEval, defaultRedisPipeline } from './lib/_upstash-pipeline.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
@@ -142,6 +142,12 @@ async function postConvexRelayResult(path, payload, env = process.env) {
 
 const TRIPWIRE_EVENTS_QUEUE_KEY = 'wm:events:queue';
 const TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS = 30 * 86_400;
+const ENQUEUE_TRIPWIRE_SCRIPT = [
+  "if redis.call('EXISTS', KEYS[1]) == 1 then return 'EXISTS' end",
+  "redis.call('RPUSH', KEYS[2], ARGV[1])",
+  "redis.call('SET', KEYS[1], '1', 'EX', ARGV[2])",
+  "return 'OK'",
+].join('\n');
 
 function tripwireOccurrenceClaimKey(coalesceKey) {
   return `tripwire:enqueued:${coalesceKey}`;
@@ -169,34 +175,24 @@ export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds,
     return true;
   }
   const hasRestCreds = Boolean((creds?.restUrl ?? creds?.url) && creds?.token);
-  if (!deps.redisPipeline && !hasRestCreds) return false;
-  const pipe = deps.redisPipeline ?? defaultRedisPipeline;
+  if (!deps.redisEval && !hasRestCreds) return false;
+  const evalFn = deps.redisEval ?? defaultRedisEval;
   const occKey = tripwireOccurrenceClaimKey(tripwire.coalesceKey);
   try {
-    // Durable occurrence-level claim prevents duplicate queue pushes across runs
-    // if enqueue succeeds but the subsequent Convex status transition fails.
-    const claimRes = await pipe(
-      [['SET', occKey, '1', 'NX', 'EX', String(TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS)]],
+    // Atomic check + RPUSH + 30d claim avoids duplicate appends across transition retries
+    // as well as lost pushes if the process exits between claim and append.
+    const result = await evalFn(
+      ENQUEUE_TRIPWIRE_SCRIPT,
+      [occKey, TRIPWIRE_EVENTS_QUEUE_KEY],
+      [JSON.stringify(eventPayload), String(TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS)],
       { timeoutMs: 3_000 },
     );
-    if (!Array.isArray(claimRes) || claimRes.length === 0 || claimRes[0]?.error) {
-      console.warn(`[investigations] tripwire occurrence claim failed (${inv.investigationId}): ${claimRes === null ? 'null' : JSON.stringify(claimRes[0]?.error)}`);
-      return false;
-    }
-    if (claimRes[0]?.result !== 'OK') {
-      // Already durably claimed and pushed on an earlier run for this occurrence.
-      return true;
-    }
-
-    const res = await pipe([['RPUSH', TRIPWIRE_EVENTS_QUEUE_KEY, JSON.stringify(eventPayload)]], { timeoutMs: 3_000 });
-    if (!Array.isArray(res) || res.length === 0 || res[0]?.error) {
-      await pipe([['DEL', occKey]], { timeoutMs: 3_000 }).catch(() => {});
-      console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): pipeline returned ${res === null ? 'null' : JSON.stringify(res[0]?.error)}`);
+    if (result !== 'OK' && result !== 'EXISTS') {
+      console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): eval returned ${JSON.stringify(result)}`);
       return false;
     }
     return true;
   } catch (err) {
-    await pipe([['DEL', occKey]], { timeoutMs: 3_000 }).catch(() => {});
     console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): ${err.message}`);
     return false;
   }
@@ -519,6 +515,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       };
       const canEnqueueTripwire = Boolean(
         typeof deps.enqueueTripwireEvent === 'function'
+        || typeof deps.redisEval === 'function'
         || typeof deps.redisPipeline === 'function'
         || ((creds?.restUrl ?? creds?.url) && creds?.token),
       );

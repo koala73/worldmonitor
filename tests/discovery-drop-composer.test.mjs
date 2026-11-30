@@ -303,13 +303,13 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     };
 
     const first = await processTripwireTriggeredEvent(event, deps);
-    assert.deepEqual(first, { matched: 2, sent: 1, deduped: 0, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0 });
+    assert.deepEqual(first, { matched: 2, sent: 1, deduped: 0, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0, requeued: false });
     assert.equal(emailed.length, 1);
     assert.equal(emailed[0].to, 'sub@example.com');
     assert.match(emailed[0].html, /https:\/\/finance\.worldmonitor\.app\/\?investigation=inv-eg-port-1/);
 
     const retry = await processTripwireTriggeredEvent(event, deps);
-    assert.deepEqual(retry, { matched: 2, sent: 0, deduped: 1, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0 });
+    assert.deepEqual(retry, { matched: 2, sent: 0, deduped: 1, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0, requeued: false });
     assert.equal(emailed.length, 1);
 
     const callerSubmitted = await processTripwireTriggeredEvent({ ...event, userId: 'attacker_user' }, deps);
@@ -348,7 +348,7 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
         return true;
       },
     });
-    assert.deepEqual(optOutRes, { matched: 2, sent: 1, deduped: 0, skippedFree: 0, failed: 1, quietSuppressed: 0, quietHeld: 0 });
+    assert.deepEqual(optOutRes, { matched: 2, sent: 1, deduped: 0, skippedFree: 0, failed: 1, quietSuppressed: 0, quietHeld: 0, requeued: false });
     assert.equal(webhooks.length, 1);
     assert.equal(webhooks[0].payload.investigationId, 'inv-eg-port-1');
     assert.equal(webhooks[0].payload.coalesceKey, 'tripwire:inv-eg-port-1:1796286400000');
@@ -357,7 +357,7 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     assert.equal(released[0].decision.dedupResult, 'new');
     assert.ok(typeof released[0].claim.key === 'string' && typeof released[0].claim.token === 'string');
 
-    // Quiet hours suppress / hold + subscriber lookup requeue
+    // Quiet hours suppress / hold (preserving War Room URL) + subscriber lookup requeue
     const held = [];
     const quietRes = await processTripwireTriggeredEvent(event, {
       subscribers: [
@@ -375,13 +375,17 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
       getUserTier: async () => 1,
       resolveQuietAction: (policy) => (policy.variant === 'finance' ? 'hold' : 'suppress'),
       checkDedup: async () => 'new',
-      holdEvent: async (uid, variant) => {
-        held.push({ uid, variant });
+      holdEvent: async (uid, variant, eventJson) => {
+        held.push({ uid, variant, parsed: JSON.parse(eventJson) });
         return true;
       },
     });
-    assert.deepEqual(quietRes, { matched: 2, sent: 0, deduped: 0, skippedFree: 0, failed: 0, quietSuppressed: 1, quietHeld: 1 });
-    assert.deepEqual(held, [{ uid: 'user_quiet_hold', variant: 'finance' }]);
+    assert.deepEqual(quietRes, { matched: 2, sent: 0, deduped: 0, skippedFree: 0, failed: 0, quietSuppressed: 1, quietHeld: 1, requeued: false });
+    assert.equal(held.length, 1);
+    assert.equal(held[0].uid, 'user_quiet_hold');
+    assert.equal(held[0].variant, 'finance');
+    assert.equal(held[0].parsed.payload.url, 'https://finance.worldmonitor.app/?investigation=inv-eg-port-1');
+    assert.equal(held[0].parsed.payload.link, 'https://finance.worldmonitor.app/?investigation=inv-eg-port-1');
 
     let requeueArgs = null;
     const lookupFail = await processTripwireTriggeredEvent(event, {
@@ -457,23 +461,15 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     assert.equal(fetchCalls[1].init.body, JSON.stringify({ userId: 'user_pro_1' }));
   });
 
-  it('enqueues tripwire events durably once per occurrence and records live weekly timestamps + released hold claims', async () => {
+  it('enqueues tripwire events durably once per occurrence and records live weekly timestamps + isolated hold failure requeue', async () => {
     const { enqueueTripwireTriggeredEvent } = await import('../scripts/seed-investigations.mjs');
     const calls = [];
     let claimSet = false;
-    const pipe = async (commands, opts) => {
-      calls.push({ commands, opts });
-      const cmd = commands[0][0];
-      if (cmd === 'SET') {
-        if (claimSet) return [{ result: null }];
-        claimSet = true;
-        return [{ result: 'OK' }];
-      }
-      if (cmd === 'DEL') {
-        claimSet = false;
-        return [{ result: 1 }];
-      }
-      return [{ result: 1 }];
+    const evalMock = async (script, keys, args, opts) => {
+      calls.push({ script, keys, args, opts });
+      if (claimSet) return 'EXISTS';
+      claimSet = true;
+      return 'OK';
     };
 
     const ok = await enqueueTripwireTriggeredEvent(
@@ -488,15 +484,14 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
       { coalesceKey: 'tripwire:inv-enqueue-1:100' },
       NOW_MS,
       { restUrl: 'https://redis.example', token: 'tok' },
-      { redisPipeline: pipe },
+      { redisEval: evalMock },
     );
     assert.equal(ok, true);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].commands[0][0], 'SET');
-    assert.equal(calls[1].commands[0][0], 'RPUSH');
-    assert.deepEqual(calls[1].opts, { timeoutMs: 3_000 });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].keys, ['tripwire:enqueued:tripwire:inv-enqueue-1:100', 'wm:events:queue']);
+    assert.deepEqual(calls[0].opts, { timeoutMs: 3_000 });
 
-    // Transition retry on the next tick skips duplicate RPUSH because durable claim exists.
+    // Transition retry on the next tick gets 'EXISTS' without duplicating queue append.
     const dup = await enqueueTripwireTriggeredEvent(
       {
         investigationId: 'inv-enqueue-1',
@@ -508,34 +503,25 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
       { coalesceKey: 'tripwire:inv-enqueue-1:100' },
       NOW_MS + 60_000,
       { restUrl: 'https://redis.example', token: 'tok' },
-      { redisPipeline: pipe },
+      { redisEval: evalMock },
     );
     assert.equal(dup, true);
-    assert.equal(calls.length, 3);
 
-    // Failed RPUSH rolls back durable claim so next tick retries.
-    const rollbackCalls = [];
+    // Null/transport failure returns false so next tick retries atomically.
     const fail = await enqueueTripwireTriggeredEvent(
       { investigationId: 'inv-enqueue-2', title: 'Test', tripwireCondition: 'c', domain: 'd', countryIso2: 'EG' },
       { coalesceKey: 'tripwire:inv-enqueue-2:100' },
       NOW_MS,
       { restUrl: 'https://redis.example', token: 'tok' },
-      {
-        redisPipeline: async (commands) => {
-          rollbackCalls.push(commands[0][0]);
-          if (commands[0][0] === 'SET') return [{ result: 'OK' }];
-          if (commands[0][0] === 'RPUSH') return null;
-          return [{ result: 1 }];
-        },
-      },
+      { redisEval: async () => null },
     );
     assert.equal(fail, false);
-    assert.deepEqual(rollbackCalls, ['SET', 'RPUSH', 'DEL']);
 
-    // Hold failure retries holdEvent once then releases tokenized claim
+    // Thrown hold failure is isolated to that subscriber, releases tokenized claim, and triggers bounded requeue while healthy subscribers proceed
     const heldClaims = [];
     const releasedHolds = [];
-    let holdCalls = 0;
+    const sentFallback = [];
+    let holdRequeueOpts = null;
     const holdFailRes = await processTripwireTriggeredEvent(
       {
         eventType: 'investigation_tripwire_triggered',
@@ -543,27 +529,40 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
         payload: { investigationId: 'inv-hold-1', title: 'H', condition: 'C', domain: 'd', countryCode: 'EG' },
       },
       {
-        subscribers: [{ userId: 'u_hold', quietPolicy: { quietHoursEnabled: true }, channels: [{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: '1' }] }],
+        subscribers: [
+          { userId: 'u_hold_throws', quietPolicy: { quietHoursEnabled: true, variant: 'full' }, channels: [{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: '1' }] },
+          { userId: 'u_healthy', channels: [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', email: 'ok@example.com' }] },
+        ],
         getUserTier: async () => 1,
-        resolveQuietAction: () => 'hold',
-        checkDedup: async (_u, _e, _t, _c, token) => {
-          heldClaims.push(token);
+        resolveQuietAction: (policy) => (policy ? 'hold' : 'deliver'),
+        checkDedup: async (uid, _e, _t, _c, token) => {
+          heldClaims.push({ uid, token });
           return 'new';
         },
         holdEvent: async () => {
-          holdCalls += 1;
-          return false;
+          throw new Error('hold transport error');
+        },
+        sendEmail: async (to) => {
+          sentFallback.push(to);
+          return true;
         },
         releaseRealtimeClaim: async (decision, claim) => {
           releasedHolds.push({ decision, claim });
           return true;
         },
+        requeueAfterFetchFailure: async (_ev, _err, opts) => {
+          holdRequeueOpts = opts;
+          return true;
+        },
       },
     );
     assert.equal(holdFailRes.failed, 1);
-    assert.equal(holdCalls, 2);
+    assert.equal(holdFailRes.sent, 1);
+    assert.equal(holdFailRes.requeued, true);
+    assert.deepEqual(sentFallback, ['ok@example.com']);
     assert.equal(releasedHolds.length, 1);
-    assert.equal(releasedHolds[0].claim.token, heldClaims[0]);
+    assert.equal(releasedHolds[0].claim.token, heldClaims[0].token);
+    assert.equal(holdRequeueOpts.counterField, 'tripwireDeliveryRetryAttempts');
 
     // Clock timestamp at reservation is stored in weekly Redis key instead of pass start time
     let tick = NOW_MS;

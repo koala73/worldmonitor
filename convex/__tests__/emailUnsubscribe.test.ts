@@ -231,6 +231,17 @@ describe("/relay/channels", () => {
       body: JSON.stringify({ userId: USER, forAlerts: true, deliveryChannels: ["email", "telegram"] }),
     })).json()) as Array<{ channelType: string }>;
     expect(alertChannels.map((c) => c.channelType)).toEqual(["telegram"]);
+
+    // Re-enabling email on a realtime alert rule in settings clears alertsEmailOptOut
+    await t.mutation(internal.alertRules.setAlertRulesForUser, {
+      userId: USER,
+      variant: "full",
+      enabled: true,
+      eventTypes: ["conflict"],
+      channels: ["email", "telegram"],
+      countries: ["EG"],
+    });
+    expect(await t.query(internal.investigations.isAlertsEmailOptedOut, { userId: USER })).toBe(false);
   });
 });
 

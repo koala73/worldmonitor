@@ -2456,13 +2456,19 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
           continue;
         }
         const heldVariant = sub.quietPolicy.variant ?? 'full';
-        const heldPayload = JSON.stringify(event);
+        const heldPayload = JSON.stringify({
+          ...event,
+          payload: {
+            ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+            url: content.warRoomUrl,
+            link: content.warRoomUrl,
+          },
+        });
         let heldOk = false;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          if (await holdEventFn(userId, heldVariant, heldPayload)) {
-            heldOk = true;
-            break;
-          }
+        try {
+          heldOk = Boolean(await holdEventFn(userId, heldVariant, heldPayload));
+        } catch (err) {
+          console.warn(`[relay] Tripwire hold error for ${userId}:`, err instanceof Error ? err.message : String(err));
         }
         if (heldOk) {
           quietHeld += 1;
@@ -2569,7 +2575,22 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
     }
   }
 
-  return { matched: subscribers.length, sent, deduped, skippedFree, failed, quietSuppressed, quietHeld };
+  let requeued = false;
+  if (failed > 0 && (deps.subscribers === undefined || typeof deps.requeueAfterFetchFailure === 'function')) {
+    const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+    requeued = await requeueFn(
+      event,
+      new Error(`${failed} subscriber tripwire delivery/hold failure(s)`),
+      {
+        counterField: 'tripwireDeliveryRetryAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Tripwire delivery had ${failed} failed subscriber(s) for ${content.investigationId}`,
+        dropReason: 'tripwire delivery failures',
+      },
+    );
+  }
+
+  return { matched: subscribers.length, sent, deduped, skippedFree, failed, quietSuppressed, quietHeld, requeued };
 }
 
 async function processEventDelivery(event) {
