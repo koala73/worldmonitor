@@ -2,6 +2,7 @@ import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
 import { getAuthState } from '@/services/auth-state';
+import { t } from '@/services/i18n';
 import { readClientEntitlementBelief } from '@/services/panel-gating';
 import { classifyPremiumDenial } from '@/services/premium-denial';
 import type {
@@ -62,10 +63,10 @@ export async function fetchCountryPerspective(
 }
 
 export const FRAMING_LABELS = [
-  { key: 'favorable', label: 'favourable' },
-  { key: 'neutral', label: 'neutral' },
-  { key: 'critical', label: 'critical' },
-  { key: 'hostile', label: 'hostile' },
+  { key: 'favorable', label: 'framingFavorable' },
+  { key: 'neutral', label: 'framingNeutral' },
+  { key: 'critical', label: 'framingCritical' },
+  { key: 'hostile', label: 'framingHostile' },
 ] as const;
 
 /** True when no headline in any group carries a framing label yet. */
@@ -73,11 +74,11 @@ export function isFramingUnlabelled(groups: readonly MediaPerspectiveGroup[]): b
   return groups.every((group) => FRAMING_LABELS.every(({ key }) => !(group.framing?.[key] ?? 0)));
 }
 
-/** Plain-word framing counts for one group, e.g. "2 favourable, 1 critical, 3 not labelled". */
+/** Plain-word framing counts for one group, e.g. "Favourable: 2, Critical: 1, Not labelled: 3". */
 export function describeFraming(group: MediaPerspectiveGroup): string {
   const framing = group.framing;
   if (!framing) return '';
-  const parts = FRAMING_LABELS.flatMap(({ key, label }) => (framing[key] > 0 ? [`${framing[key]} ${label}`] : []));
-  if (framing.unlabeled > 0) parts.push(`${framing.unlabeled} not labelled`);
+  const parts = FRAMING_LABELS.flatMap(({ key, label }) => (framing[key] > 0 ? [t(`components.mediaPerspective.${label}`, { count: framing[key] })] : []));
+  if (framing.unlabeled > 0) parts.push(t('components.mediaPerspective.framingUnlabeled', { count: framing.unlabeled }));
   return parts.join(', ');
 }

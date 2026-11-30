@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { lockSvg } from './gate-icons';
 import type { ClusteredEvent } from '@/types';
-import { t } from '@/services/i18n';
+import { getCurrentLanguage, t } from '@/services/i18n';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
@@ -33,12 +33,12 @@ let regionNames: Intl.DisplayNames | null | undefined;
 function countryName(code: string): string {
   if (regionNames === undefined) {
     try {
-      regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+      regionNames = new Intl.DisplayNames([getCurrentLanguage(), 'en'], { type: 'region' });
     } catch {
       regionNames = null;
     }
   }
-  if (code === 'INTL') return 'International organisations';
+  if (code === 'INTL') return t('components.mediaPerspective.intlOrganisations');
   try {
     return regionNames?.of(code) ?? code;
   } catch {
@@ -61,11 +61,9 @@ function listSubjectCountries(): Array<{ code: string; name: string }> {
 }
 
 function audienceLabel(audience: string): string {
-  return audience ? `${audience.charAt(0).toUpperCase()}${audience.slice(1)} audience` : 'Audience not recorded';
-}
-
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
+  if (audience === 'domestic') return t('components.mediaPerspective.audienceDomestic');
+  if (audience === 'international') return t('components.mediaPerspective.audienceInternational');
+  return t('components.mediaPerspective.audienceUnknown');
 }
 
 function headlineLink(title: string, link: string): HTMLElement {
@@ -89,7 +87,7 @@ export class MediaPerspectivePanel extends Panel {
     super({
       id: 'media-perspective',
       title: t('panels.mediaPerspective'),
-      infoTooltip: 'Which kinds of outlets covered each story, which did not, and how outlets in each country covered a chosen country.',
+      infoTooltip: t('components.mediaPerspective.tooltip'),
     });
     const recheck = () => {
       const premium = hasPremiumAccess(getAuthState());
@@ -149,23 +147,23 @@ export class MediaPerspectivePanel extends Panel {
       return button;
     };
     return h('div', { className: 'panel-tabs' },
-      tab('stories', 'Stories'),
-      tab('countries', 'Countries', h('span', { className: 'media-perspective-pro' }, 'PRO')),
+      tab('stories', t('components.mediaPerspective.tabStories')),
+      tab('countries', t('components.mediaPerspective.tabCountries'), h('span', { className: 'media-perspective-pro' }, 'PRO')),
     );
   }
 
   private renderStories(): DomChild[] {
-    if (!this._hasData) return [h('div', { className: 'media-perspective-empty' }, 'Loading coverage from the news feeds…')];
+    if (!this._hasData) return [h('div', { className: 'media-perspective-empty' }, t('components.mediaPerspective.loadingStories'))];
     if (this.stories.length === 0) {
-      return [h('div', { className: 'media-perspective-empty' }, 'No story has coverage from 3 or more outlets yet.')];
+      return [h('div', { className: 'media-perspective-empty' }, t('components.mediaPerspective.noStories'))];
     }
     return [
       ...this.stories.map((story) => this.renderStory(story)),
       this.renderMethod([
-        'Each story groups the headlines in one news cluster. Only stories covered by 3 or more different outlets appear.',
-        'Outlet groups come from WorldMonitor\'s reviewed source list: state affiliation first, then the outlet type.',
-        '"No coverage" lists groups that covered other current stories but not this one.',
-        '"Different wording" marks a headline that uses several words no other outlet used for the same story. Only headlines in the story\'s main language are compared.',
+        t('components.mediaPerspective.storyMethodCluster'),
+        t('components.mediaPerspective.storyMethodGroups'),
+        t('components.mediaPerspective.storyMethodNoCoverage'),
+        t('components.mediaPerspective.storyMethodWording'),
       ]),
     ];
   }
@@ -173,30 +171,30 @@ export class MediaPerspectivePanel extends Panel {
   private renderStory(story: StoryPerspective): HTMLElement {
     const rows: DomChild[] = story.covered.map((coverage) =>
       h('li', { className: 'media-perspective-row' },
-        h('span', { className: 'media-perspective-label' }, coverage.group.label),
+        h('span', { className: 'media-perspective-label' }, t(`components.mediaPerspective.groups.${coverage.group.id}`)),
         h('span', { className: 'media-perspective-outlets' }, coverage.outlets.join(', ')),
       ),
     );
     return h('article', { className: 'media-perspective-card' },
       h('div', { className: 'media-perspective-card-head' },
         headlineLink(story.title, story.link),
-        h('span', { className: 'media-perspective-meta' }, plural(story.publisherCount, 'outlet')),
+        h('span', { className: 'media-perspective-meta' }, t('components.mediaPerspective.outletCount', { count: story.publisherCount })),
       ),
-      h('div', { className: 'media-perspective-subhead' }, 'Covered by'),
+      h('div', { className: 'media-perspective-subhead' }, t('components.mediaPerspective.coveredBy')),
       h('ul', { className: 'media-perspective-rows' }, ...rows),
       story.notCovered.length > 0
         ? h('div', { className: 'media-perspective-missing' },
-          h('span', { className: 'media-perspective-subhead' }, 'No coverage from '),
-          story.notCovered.map((group) => group.label).join(', '))
+          h('span', { className: 'media-perspective-subhead' }, `${t('components.mediaPerspective.noCoverageFrom')} `),
+          story.notCovered.map((group) => t(`components.mediaPerspective.groups.${group.id}`)).join(', '))
         : null,
       story.divergent.length > 0
         ? h('div', { className: 'media-perspective-divergent' },
-          h('div', { className: 'media-perspective-subhead' }, 'Different wording'),
+          h('div', { className: 'media-perspective-subhead' }, t('components.mediaPerspective.differentWording')),
           ...story.divergent.map((headline) =>
             h('div', { className: 'media-perspective-divergent-item' },
               h('span', { className: 'media-perspective-outlet' }, headline.outlet),
               headlineLink(headline.title, headline.link),
-              h('span', { className: 'media-perspective-terms' }, `Words only this outlet used: ${headline.terms.join(', ')}`),
+              h('span', { className: 'media-perspective-terms' }, t('components.mediaPerspective.uniqueWords', { terms: headline.terms.join(', ') })),
             ),
           ))
         : null,
@@ -210,23 +208,23 @@ export class MediaPerspectivePanel extends Panel {
     const nodes: DomChild[] = [this.renderCountryPicker(), this.renderRegionPicker()];
     const state = this.country;
     if (state.kind === 'idle') {
-      nodes.push(h('div', { className: 'media-perspective-empty' }, 'Choose a country to see how outlets in each country covered it.'));
+      nodes.push(h('div', { className: 'media-perspective-empty' }, t('components.mediaPerspective.chooseCountryPrompt')));
     } else if (state.kind === 'loading') {
-      nodes.push(h('div', { className: 'media-perspective-empty' }, `Reading coverage of ${countryName(state.country)}…`));
+      nodes.push(h('div', { className: 'media-perspective-empty' }, t('components.mediaPerspective.readingCountry', { country: countryName(state.country) })));
     } else if (state.result.kind === 'ok') {
       nodes.push(...this.renderCountryPerspective(state.result.perspective));
     } else {
-      const retry = h('button', { type: 'button', className: 'media-perspective-retry' }, 'Try again');
+      const retry = h('button', { type: 'button', className: 'media-perspective-retry' }, t('components.mediaPerspective.tryAgain'));
       retry.addEventListener('click', () => void this.loadCountry(state.country));
-      nodes.push(h('div', { className: 'media-perspective-empty' }, 'Coverage for this country could not be read right now. ', retry));
+      nodes.push(h('div', { className: 'media-perspective-empty' }, `${t('components.mediaPerspective.countryUnavailable')} `, retry));
     }
     return nodes;
   }
 
   private renderCountryPicker(): HTMLElement {
     const selected = this.country.kind === 'idle' ? '' : this.country.country;
-    const select = h('select', { className: 'media-perspective-select', 'aria-label': 'Country covered' },
-      h('option', { value: '' }, 'Choose a country'),
+    const select = h('select', { className: 'media-perspective-select', 'aria-label': t('components.mediaPerspective.countryCovered') },
+      h('option', { value: '' }, t('components.mediaPerspective.chooseCountry')),
       ...listSubjectCountries().map(({ code, name }) => h('option', { value: code }, name)),
     ) as HTMLSelectElement;
     select.value = selected;
@@ -237,12 +235,12 @@ export class MediaPerspectivePanel extends Panel {
         this.render();
       }
     });
-    return h('label', { className: 'media-perspective-picker' }, h('span', {}, 'Country covered'), select);
+    return h('label', { className: 'media-perspective-picker' }, h('span', {}, t('components.mediaPerspective.countryCovered')), select);
   }
 
   private renderRegionPicker(): HTMLElement {
-    const select = h('select', { className: 'media-perspective-select', 'aria-label': 'Outlets from' },
-      h('option', { value: '' }, 'All countries'),
+    const select = h('select', { className: 'media-perspective-select', 'aria-label': t('components.mediaPerspective.outletsFrom') },
+      h('option', { value: '' }, t('components.mediaPerspective.allCountries')),
       ...OUTLET_REGIONS.map(({ id, name }) => h('option', { value: id }, name)),
     ) as HTMLSelectElement;
     select.value = this.outletRegion;
@@ -251,7 +249,7 @@ export class MediaPerspectivePanel extends Panel {
       if (this.country.kind === 'idle') this.render();
       else void this.loadCountry(this.country.country);
     });
-    return h('label', { className: 'media-perspective-picker' }, h('span', {}, 'Outlets from'), select);
+    return h('label', { className: 'media-perspective-picker' }, h('span', {}, t('components.mediaPerspective.outletsFrom')), select);
   }
 
   private async loadCountry(country: string): Promise<void> {
@@ -275,24 +273,24 @@ export class MediaPerspectivePanel extends Panel {
   private renderCountryPerspective(perspective: CountryPerspective): DomChild[] {
     const nodes: DomChild[] = [];
     if (perspective.state === 'partial') {
-      nodes.push(h('div', { className: 'media-perspective-notice' }, 'Some feeds did not load. This view is partial.'));
+      nodes.push(h('div', { className: 'media-perspective-notice' }, t('components.mediaPerspective.partial')));
     }
     const unlabelled = isFramingUnlabelled(perspective.groups);
     if (perspective.groups.length === 0) {
       const region = OUTLET_REGIONS.find(({ id }) => id === this.outletRegion)?.name;
       nodes.push(h('div', { className: 'media-perspective-empty' }, region
-        ? `No outlet from ${region} covered ${countryName(perspective.subjectCountry)} in this window.`
-        : `No outlet covered ${countryName(perspective.subjectCountry)} in this window.`));
+        ? t('components.mediaPerspective.noOutletFromRegion', { region, country: countryName(perspective.subjectCountry) })
+        : t('components.mediaPerspective.noOutletCovered', { country: countryName(perspective.subjectCountry) })));
     } else {
-      if (unlabelled) nodes.push(h('div', { className: 'media-perspective-note' }, 'Framing is not labelled yet.'));
+      if (unlabelled) nodes.push(h('div', { className: 'media-perspective-note' }, t('components.mediaPerspective.framingNotLabelled')));
       nodes.push(...perspective.groups.map((group) =>
         h('article', { className: 'media-perspective-card' },
           h('div', { className: 'media-perspective-card-head' },
-            h('span', { className: 'media-perspective-label' }, `Outlet country: ${group.homeCountry ? countryName(group.homeCountry) : 'Not recorded'}`),
-            h('span', { className: 'media-perspective-meta' }, `${plural(group.outletCount, 'outlet')} · ${plural(group.headlineCount, 'headline')}`),
+            h('span', { className: 'media-perspective-label' }, t('components.mediaPerspective.outletCountry', { country: group.homeCountry ? countryName(group.homeCountry) : t('components.mediaPerspective.notRecorded') })),
+            h('span', { className: 'media-perspective-meta' }, `${t('components.mediaPerspective.outletCount', { count: group.outletCount })} · ${t('components.mediaPerspective.headlineCount', { count: group.headlineCount })}`),
           ),
           h('div', { className: 'media-perspective-subhead' }, audienceLabel(group.audience)),
-          unlabelled ? null : h('div', { className: 'media-perspective-framing' }, `Framing: ${describeFraming(group)}`),
+          unlabelled ? null : h('div', { className: 'media-perspective-framing' }, t('components.mediaPerspective.framing', { counts: describeFraming(group) })),
           h('ul', { className: 'media-perspective-rows' },
             ...group.headlines.slice(0, HEADLINES_PER_COUNTRY_GROUP).map((headline) =>
               h('li', { className: 'media-perspective-row' },
@@ -306,30 +304,30 @@ export class MediaPerspectivePanel extends Panel {
     }
     if (perspective.noCoverageCountries.length > 0) {
       nodes.push(h('div', { className: 'media-perspective-missing' },
-        h('span', { className: 'media-perspective-subhead' }, 'No coverage from outlets in '),
+        h('span', { className: 'media-perspective-subhead' }, `${t('components.mediaPerspective.noCoverageFromCountries')} `),
         perspective.noCoverageCountries.map(countryName).join(', ')));
     }
     if (!this.outletRegion && perspective.groups.length > 0) {
-      nodes.push(h('div', { className: 'media-perspective-note' }, 'Choose where outlets are from to see which countries had no coverage.'));
+      nodes.push(h('div', { className: 'media-perspective-note' }, t('components.mediaPerspective.chooseRegionHint')));
     }
     if (perspective.unattributedCount > 0) {
       nodes.push(h('div', { className: 'media-perspective-note' },
-        `${plural(perspective.unattributedCount, 'headline')} came from outlets with no recorded home country.`));
+        t('components.mediaPerspective.unattributed', { count: perspective.unattributedCount })));
     }
     const framingMethod = perspective.groups.find((group) => group.framing?.method)?.framing;
     nodes.push(this.renderMethod([
-      `Headlines from the last ${perspective.windowHours} hours that mention ${countryName(perspective.subjectCountry)}, grouped by the outlet's home country and the audience it writes for.`,
-      `Feeds read: ${perspective.feedCached} of ${perspective.feedTotal}.`,
+      t('components.mediaPerspective.countryMethodScope', { hours: perspective.windowHours, country: countryName(perspective.subjectCountry) }),
+      t('components.mediaPerspective.countryMethodFeeds', { cached: perspective.feedCached, total: perspective.feedTotal }),
       framingMethod
-        ? `Framing labels: ${framingMethod.method}${framingMethod.model ? `, ${framingMethod.model}` : ''}${framingMethod.promptVersion ? `, prompt ${framingMethod.promptVersion}` : ''}.`
-        : 'Framing labels: none yet.',
+        ? t('components.mediaPerspective.countryMethodLabels', { method: [framingMethod.method, framingMethod.model, framingMethod.promptVersion].filter(Boolean).join(', ') })
+        : t('components.mediaPerspective.countryMethodNoLabels'),
     ]));
     return nodes;
   }
 
   private renderMethod(lines: string[]): HTMLElement {
     return h('details', { className: 'media-perspective-method' },
-      h('summary', {}, 'How this is built'),
+      h('summary', {}, t('components.mediaPerspective.howBuilt')),
       ...lines.map((line) => h('p', {}, line)),
     );
   }
@@ -337,7 +335,7 @@ export class MediaPerspectivePanel extends Panel {
   private renderUpgradeGate(): HTMLElement {
     const icon = h('div', { className: 'panel-locked-icon' });
     setTrustedHtml(icon, trustedHtml(lockSvg, 'static lock icon'));
-    const cta = h('button', { type: 'button', className: 'panel-locked-cta' }, 'Upgrade to Pro');
+    const cta = h('button', { type: 'button', className: 'panel-locked-cta' }, t('components.mediaPerspective.upgrade'));
     cta.dataset.dashboardInteraction = 'upgrade';
     cta.addEventListener('click', () => {
       import('@/services/upgrade-flow').then((m) => m.openUpgradePlans()).catch(() => {
@@ -346,7 +344,7 @@ export class MediaPerspectivePanel extends Panel {
     });
     return h('div', { className: 'panel-locked-state media-perspective-gate' },
       icon,
-      h('div', { className: 'panel-locked-desc' }, 'Country coverage is part of Pro. See how outlets in each country covered any country, and where it had no coverage.'),
+      h('div', { className: 'panel-locked-desc' }, t('components.mediaPerspective.gateDescription')),
       cta,
     );
   }

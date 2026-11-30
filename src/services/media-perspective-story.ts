@@ -4,12 +4,12 @@ import type { ClusteredEvent, NewsItem } from '@/types';
 import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
 
 export const OUTLET_GROUPS = [
-  { id: 'state', label: 'State-affiliated outlets' },
-  { id: 'wire', label: 'Wire services' },
-  { id: 'mainstream', label: 'Major news outlets' },
-  { id: 'official', label: 'Government and official sources' },
-  { id: 'specialist', label: 'Specialist and analysis outlets' },
-  { id: 'other', label: 'Other or unreviewed outlets' },
+  { id: 'state' },
+  { id: 'wire' },
+  { id: 'mainstream' },
+  { id: 'official' },
+  { id: 'specialist' },
+  { id: 'other' },
 ] as const;
 
 export type OutletGroup = typeof OUTLET_GROUPS[number];
