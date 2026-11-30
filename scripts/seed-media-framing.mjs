@@ -400,6 +400,7 @@ async function main() {
     validateFn: data => data?.feedsCached > 0,
     declareRecords: data => data?.labels ?? 0,
     zeroIsValid: true,
+    emptyDataIsFailure: true,
     sourceVersion: `${MEDIA_FRAMING_METHOD}-${MEDIA_FRAMING_PROMPT_VERSION}`,
     schemaVersion: 1,
     maxStaleMin: 120,
