@@ -186,6 +186,7 @@ async function closeMissionPresetPromptIfOpen(page: Page): Promise<void> {
 }
 
 async function clickWidgetBuilderBlock(page: Page, selector: string): Promise<void> {
+  await expect(page.locator('html')).toHaveAttribute('data-wm-event-handlers-ready', 'true', { timeout: 45_000 });
   await expect(page.locator(selector)).toBeVisible({ timeout: 30_000 });
   await closeMissionPresetPromptIfOpen(page);
   await page.locator(selector).click();
@@ -375,6 +376,10 @@ test.describe('AI widget builder — PRO tier', () => {
     expect(storage!.proHtmlStored).toBeNull();
 
     await page.reload();
+    // A stored widget boots as a deferred shell and mounts once it scrolls into view.
+    const restoredShell = page.locator(`#panelsGrid [data-panel="${storage!.entry.id}"]`);
+    await expect(restoredShell).toHaveCount(1, { timeout: 20000 });
+    await restoredShell.scrollIntoViewIfNeeded();
     await expect(page.locator('.custom-widget-panel', {
       has: page.locator('.panel-title', { hasText: 'Crypto Table' }),
     })).toBeVisible({ timeout: 20000 });
@@ -545,17 +550,21 @@ test.describe('AI widget builder — PRO tier', () => {
     await expect(widgetPanel.locator('iframe[sandbox="allow-scripts"]')).toBeVisible();
 
     await page.reload();
+    const storedWidgets = await page.evaluate(() => {
+      return JSON.parse(localStorage.getItem('wm-custom-widgets') || '[]') as Array<{ id: string; title: string }>;
+    });
+    const savedWidget = storedWidgets.find((entry) => entry.title === 'Oil vs Gold');
+    expect(savedWidget).toBeDefined();
+    // A stored widget boots as a deferred shell and mounts once it scrolls into view.
+    const restoredShell = page.locator(`#panelsGrid [data-panel="${savedWidget!.id}"]`);
+    await expect(restoredShell).toHaveCount(1, { timeout: 20000 });
+    await restoredShell.scrollIntoViewIfNeeded();
     const restoredPanel = page.locator('.custom-widget-panel', {
       has: page.locator('.panel-title', { hasText: 'Oil vs Gold' }),
     });
     await expect(restoredPanel).toBeVisible({ timeout: 20000 });
     // A PRO record that lost its tier would restore as an inline basic widget, not this iframe.
     await expect(restoredPanel.locator('iframe[sandbox="allow-scripts"]').contentFrame().locator('.oil-gold-widget')).toBeVisible();
-
-    const storedWidgets = await page.evaluate(() => {
-      return JSON.parse(localStorage.getItem('wm-custom-widgets') || '[]') as Array<{ title: string }>;
-    });
-    expect(storedWidgets.some((entry) => entry.title === 'Oil vs Gold')).toBe(true);
   });
 
   test('a stored legacy basic widget renders contained in its panel', async ({ page }) => {

@@ -83,6 +83,8 @@ test('enable grid clock, inspect a California warning and Tennessee coverage', a
   const newYorkScreenshot = testInfo.outputPath('new-york-desktop.png');
   await evidenceScreenshot(panel, { path: newYorkScreenshot }, { testInfo, name: 'New York fixture, six-state selector' });
   await page.setViewportSize({ width: 390, height: 844 });
+  // Keep the panel's region buttons clear of the fixed bottom #mobileTabBar.
+  await panel.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await panel.getByRole('button', { name: 'Texas', exact: true }).click();
   await expect(panel.getByText('321', { exact: true })).toBeVisible();
   await page.clock.fastForward(60_000);
