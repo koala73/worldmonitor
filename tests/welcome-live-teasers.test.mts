@@ -112,6 +112,20 @@ describe('welcome strip upgrades to live data', () => {
     assert.equal(state.chokepoints.items[0].name, 'Strait of Hormuz');
   });
 
+  // The story-matcher chunk load races a 5 s timer. Left armed after the chunk
+  // loads, it held this suite's process open for 5 s after its last test.
+  it('leaves no timer running once the strip has loaded', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter(r => r === 'Timeout').length;
+    globalThis.fetch = productionLikeFetch({
+      digest: { categories: { world: { items: [{ title: 'Fed holds rates steady', source: 'Reuters', link: 'https://www.reuters.com/a', publishedAt: Date.now(), importanceScore: 40 }] } } },
+    }) as typeof fetch;
+    const before = timers();
+    const state = await fetchLiveTeasers();
+    assert.equal(state.headlines.live, true, 'the headline path, which waits on the chunk, ran');
+    // At most: an earlier test's timer may still be clearing; this call must add none.
+    assert.ok(timers() <= before, `${timers()} timers running after the strip loaded, ${before} before`);
+  });
+
   it('keeps the published snapshot when the chokepoint rows are old', async () => {
     globalThis.fetch = productionLikeFetch({
       chokepoints: { fetchedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() },
