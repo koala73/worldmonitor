@@ -2631,7 +2631,7 @@ async function main() {
       if (!storyListPlain) continue;
 
       const magazineUrl = brief?.magazineUrl ?? null;
-      const { text, telegramText, slackText, discordText } = buildChannelBodies(
+      const { text: baseText, telegramText, slackText, discordText } = buildChannelBodies(
         {
           plain: storyListPlain,
           telegram: formatDigest(formatterStories, nowMs, 'telegram', channelLang),
@@ -2642,6 +2642,9 @@ async function main() {
         magazineUrl,
         channelLang,
       );
+      const text = deliveryAccess.trialLabel
+        ? `Pro digest — ${deliveryAccess.trialLabel}\n\n${baseText}`
+        : baseText;
       // Email gets the FULL structured synthesis (lead + threads +
       // signals) so the editorial block matches the old Brain B
       // multi-paragraph richness — not just the magazine pull-quote.
@@ -2867,10 +2870,7 @@ async function main() {
           } else if (ch.channelType === 'email' && ch.email) {
             // cooldownSlot is YYYY-MM-DD-HHMM; the hour prefix stays fixed across
             // retries within one scheduled hour.
-            const emailText = deliveryAccess.trialLabel
-              ? `Pro digest — ${deliveryAccess.trialLabel}\n\n${text}`
-              : text;
-            ok = await sendEmail(ch.email, subject, emailText, html, ch, cooldownSlot.slice(0, 13), channelLang);
+            ok = await sendEmail(ch.email, subject, text, html, ch, cooldownSlot.slice(0, 13), channelLang);
           } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
             // Webhook payload's `summary` field reads the canonical
             // briefLead — same string the email exec block + magazine
