@@ -120,4 +120,14 @@ describe('media perspective story view', () => {
     ]);
     assert.deepEqual(buildStoryPerspectives([topic])[0]!.divergent, []);
   });
+
+  it('groups an outlet whose name is an object prototype key as other', () => {
+    const odd = cluster('odd', [
+      item('Reuters', 'Port strike halts container traffic in Rotterdam'),
+      item('AP News', 'Port strike halts container traffic in Rotterdam'),
+      item('Google News', 'Port strike halts container traffic in Rotterdam', { publisher: 'constructor' }),
+    ]);
+    const story = buildStoryPerspectives([odd])[0]!;
+    assert.deepEqual(story.covered.find((coverage) => coverage.group.id === 'other')?.outlets, ['constructor']);
+  });
 });

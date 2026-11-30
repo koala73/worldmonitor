@@ -854,7 +854,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
 };
 
 export function getSourceType(sourceName: string): SourceType {
-  return SOURCE_TYPES[sourceName] ?? 'unknown';
+  return hasReviewedSourceType(sourceName) ? SOURCE_TYPES[sourceName]! : 'unknown';
 }
 
 export function hasReviewedSourceType(sourceName: string): boolean {
