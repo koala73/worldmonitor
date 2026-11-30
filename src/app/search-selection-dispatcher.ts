@@ -92,8 +92,11 @@ export class SearchSelectionDispatcher {
   // still preventing a permanently stuck import from hanging the tool call.
   private static readonly DEFERRED_PANEL_PRESENTATION_TIMEOUT_MS = 30_000;
   private highlightTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+  private destroyed = false;
+  private humanEpoch = 0;
   private programmaticEpoch = 0;
   private activeProgrammaticAbort: AbortController | null = null;
+  private readonly humanTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly programmaticTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
   private readonly programmaticMatchResolvers = new Map<number, () => SearchMatch | undefined>();
   private readonly activePanelWaitCancels = new Set<() => void>();
@@ -102,6 +105,7 @@ export class SearchSelectionDispatcher {
   public constructor(private readonly bindings: SearchSelectionDispatcherBindings) {}
 
   public destroy(): void {
+    this.destroyed = true;
     this.cancelPendingProgrammaticSelection();
     this.cancelPendingHumanPanelWait();
     for (const cancel of this.activePanelWaitCancels) cancel();
@@ -742,6 +746,7 @@ export class SearchSelectionDispatcher {
     signal?: AbortSignal,
     cancelOnNextHumanSelection = false,
   ): Promise<boolean> {
+    const selectionHumanEpoch = this.humanEpoch;
     const presented = await this.scrollToPanelWhenReady(
       panelId,
       trackDetailedAnalytics,
@@ -749,7 +754,19 @@ export class SearchSelectionDispatcher {
       signal,
       cancelOnNextHumanSelection,
     );
-    if (!presented || !this.isProgrammaticSelectionCurrent(epoch)) return false;
+    const isCurrentHumanSelection = epoch === undefined
+      && !this.destroyed
+      && selectionHumanEpoch === this.humanEpoch;
+    if (!presented) {
+      // A failed or timed-out chunk load (as opposed to cancellation by a newer
+      // selection or destroy) still falls back to opening the article for a human.
+      return isCurrentHumanSelection
+        ? this.bindings.openArticle((result.data as NewsItem).link)
+        : false;
+    }
+    if (epoch === undefined ? !isCurrentHumanSelection : !this.isProgrammaticSelectionCurrent(epoch)) {
+      return false;
+    }
     const commitMatch = epoch === undefined
       ? undefined
       : this.programmaticMatchResolvers.get(epoch)?.();
@@ -764,7 +781,7 @@ export class SearchSelectionDispatcher {
       commitTarget[1].scrollToNewsItem(commitItem.link);
       return true;
     }
-    return epoch === undefined ? this.bindings.openArticle(commitItem.link) : false;
+    return isCurrentHumanSelection ? this.bindings.openArticle(commitItem.link) : false;
   }
 
   private dispatchRevealPanel(panelId: string): void {
@@ -819,8 +836,13 @@ export class SearchSelectionDispatcher {
   }
 
   private cancelPendingHumanPanelWait(): void {
+    this.humanEpoch += 1;
     this.activeHumanPanelWaitAbort?.abort();
     this.activeHumanPanelWaitAbort = null;
+    for (const timer of this.humanTimers) {
+      this.bindings.clearTimeout(timer);
+    }
+    this.humanTimers.clear();
   }
 
   private dispatchPanelTabAfterPresentation(
@@ -1000,7 +1022,13 @@ export class SearchSelectionDispatcher {
     epoch?: number,
   ): boolean | Promise<boolean> {
     if (epoch === undefined) {
-      this.bindings.setTimeout(() => { void callback(); }, delay);
+      const scheduledHumanEpoch = this.humanEpoch;
+      const timer = this.bindings.setTimeout(() => {
+        this.humanTimers.delete(timer);
+        if (this.destroyed || scheduledHumanEpoch !== this.humanEpoch) return;
+        void callback();
+      }, delay);
+      this.humanTimers.add(timer);
       return true;
     }
     return new Promise<boolean>((resolve, reject) => {

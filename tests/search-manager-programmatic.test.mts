@@ -2330,6 +2330,73 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
     }
   });
 
+  it('falls back to opening the article when a deferred news panel fails to mount, unless superseded or destroyed', async () => {
+    const link = 'https://www.reuters.com/world/failed-mount-story';
+    const news = resultMatch('news', link, 'Needle failed mount story', {
+      link, title: 'Needle failed mount story', source: 'Reuters', pubDate: new Date(),
+    });
+    const shell = { dataset: { panel: 'politics' }, isConnected: true };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      getElementById: () => null,
+      querySelectorAll: (selector: string) => (selector.includes('data-deferred-panel') ? [shell] : []),
+    } as unknown as Document;
+
+    try {
+      // Uncancelled mount failure -> opens the article as recovery for a human.
+      const failedScenario = makeScenario([news]);
+      failedScenario.ctx.panelSettings.politics = { enabled: true };
+      failedScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      failedScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      failedScenario.ctx.newsPanels = {};
+      failedScenario.manager.searchSelection.scrollToPanelWhenReady = async () => false;
+      assert.equal(await failedScenario.manager.searchSelection.handleSearchResult(news.result), true);
+      assert.deepEqual(failedScenario.runtime.openedArticles, [link]);
+
+      // Superseded by a newer human selection while waiting -> does NOT open the old article.
+      const supersededScenario = makeScenario([news]);
+      supersededScenario.ctx.panelSettings.politics = { enabled: true };
+      supersededScenario.ctx.newsCategoryPanelKeys = new Map([['politics', 'politics']]);
+      supersededScenario.ctx.newsByCategory = { politics: [news.result.data] };
+      supersededScenario.ctx.newsPanels = {};
+      let finishWait: ((presented: boolean) => void) | null = null;
+      supersededScenario.manager.searchSelection.scrollToPanelWhenReady = () => new Promise<boolean>((resolve) => {
+        finishWait = resolve;
+      });
+      const pending = supersededScenario.manager.searchSelection.handleSearchResult(news.result);
+      supersededScenario.manager.searchSelection.handleCommand({ id: 'nav:global', label: 'Global', category: 'navigate', icon: '', keywords: [] });
+      finishWait!(false);
+      assert.equal(await pending, false);
+      assert.deepEqual(supersededScenario.runtime.openedArticles, []);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  it('cancels a pending 300ms human news highlight timer on destroy or a newer selection so stale articles never open', () => {
+    const link = 'https://www.reuters.com/world/stale-timer-story';
+    const news = resultMatch('news', link, 'Needle stale timer story', { link });
+    const scenario = makeScenario([news]);
+    scenario.runtime.deferTimers = true;
+    scenario.ctx.panelSettings.politics = { enabled: true };
+    scenario.ctx.panels.politics = { getElement: () => ({ isConnected: true }) };
+    scenario.ctx.newsPanels = {
+      politics: {
+        hasNewsItem: (candidate: string) => candidate === link,
+        scrollToNewsItem: () => {},
+      },
+    };
+
+    assert.equal(scenario.manager.searchSelection.handleSearchResult(news.result), true);
+    assert.equal(scenario.runtime.pendingTimers.size, 1);
+
+    // Tear down before the 300ms timer fires; clearTimeout must remove the timer and never open the article.
+    scenario.ctx.newsPanels = {};
+    scenario.manager.searchSelection.destroy();
+    assert.equal(scenario.runtime.pendingTimers.size, 0);
+    assert.deepEqual(scenario.runtime.openedArticles, []);
+  });
+
   it('keeps alerts sent to the user out of agent search, and opens the article for a human', async () => {
     const link = 'https://www.reuters.com/world/needle-story';
     const alert = resultMatch('alert', '1763370000000:needle', 'Needle alert headline', {
