@@ -4,29 +4,25 @@ import type {
   InvestigationsServiceHandler,
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/investigations/v1/service_server';
+import { getCachedJson } from '../../../_shared/redis';
+import { isRecord } from '../../../_shared/cache-contract';
 import {
   INVESTIGATIONS_DETAIL_KEY_PREFIX,
   assertValidInvestigationId,
-  projectInvestigationRecord,
+  projectPublicInvestigationRecord,
   projectSensorSummary,
   projectTripwireSummary,
   queryConvexInvestigations,
-  readRawRedisSeed,
 } from '../../../_shared/investigations-client';
 
-function buildDetailResponse(detail: unknown): GetInvestigationResponse | null {
-  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
-  const record = detail as {
-    investigation?: unknown;
-    tripwire?: unknown;
-    sensor?: unknown;
-  };
-  const investigation = projectInvestigationRecord(record.investigation);
+function buildPublicDetailResponse(detail: unknown): GetInvestigationResponse | null {
+  if (!isRecord(detail)) return null;
+  const investigation = projectPublicInvestigationRecord(detail.investigation);
   if (!investigation) return null;
   return {
     investigation,
-    tripwire: projectTripwireSummary(record.tripwire),
-    sensor: projectSensorSummary(record.sensor),
+    tripwire: projectTripwireSummary(detail.tripwire),
+    sensor: projectSensorSummary(detail.sensor),
     dataAvailable: true,
     unavailable: false,
   };
@@ -37,9 +33,13 @@ export const getInvestigation: InvestigationsServiceHandler['getInvestigation'] 
   req: GetInvestigationRequest,
 ): Promise<GetInvestigationResponse> => {
   const investigationId = assertValidInvestigationId(req.investigationId);
-  const cached = await readRawRedisSeed(`${INVESTIGATIONS_DETAIL_KEY_PREFIX}${investigationId}`);
-  const fromCache = buildDetailResponse(cached);
-  if (fromCache) return fromCache;
+  const cached = await getCachedJson(`${INVESTIGATIONS_DETAIL_KEY_PREFIX}${investigationId}`, true);
+  if (cached !== null) {
+    return buildPublicDetailResponse(cached) ?? {
+      dataAvailable: false,
+      unavailable: false,
+    };
+  }
 
   const convexResult = await queryConvexInvestigations({ investigationId });
   if (!convexResult) {
@@ -49,12 +49,8 @@ export const getInvestigation: InvestigationsServiceHandler['getInvestigation'] 
     };
   }
 
-  const fromConvex = buildDetailResponse(convexResult.detail);
-  if (!fromConvex) {
-    return {
-      dataAvailable: false,
-      unavailable: false,
-    };
-  }
-  return fromConvex;
+  return buildPublicDetailResponse(convexResult.detail) ?? {
+    dataAvailable: false,
+    unavailable: false,
+  };
 };

@@ -229,6 +229,7 @@
 *Could not find public function for 'investigations:getByInvestigationId'*
 *Could not find public function for 'investigations:getDomainBaseRate'*
 *Could not find public function for 'investigations:listByStatus'*
+*Could not find public function for 'investigations:listRecentBrier'*
 *Could not find public function for 'investigations:listSensorsByStatus'*
 *Could not find public function for 'investigations:recordBrierCalibration'*
 *Could not find public function for 'investigations:recordVoteInternal'*

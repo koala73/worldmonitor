@@ -3,14 +3,18 @@ import type {
   InvestigationGateVerdicts,
   InvestigationRecord,
   InvestigationTripwireSummary,
-  ZeroDaySensorSummary,
 } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
 import { ValidationError } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
-import { getCachedJson } from './redis';
+import { isRecord } from './cache-contract';
 import {
   INVESTIGATION_STATUSES,
+  PUBLIC_INVESTIGATION_STATUSES,
   SENSOR_STATUSES,
+  isPublicInvestigationStatus,
+  projectSensorSummary,
 } from '../../shared/investigation-domain';
+
+export { projectSensorSummary, isPublicInvestigationStatus };
 
 export const INVESTIGATIONS_INDEX_KEY = 'investigations:index:v1';
 export const INVESTIGATIONS_DETAIL_KEY_PREFIX = 'investigations:detail:v1:';
@@ -25,13 +29,9 @@ const MAX_LIMIT = 100;
 export const SAFE_INVESTIGATION_ID_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
 export const SAFE_SENSOR_ID_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const ISO2_RE = /^[A-Z]{2}$/;
+const PUBLIC_STATUS_SET = new Set<string>(PUBLIC_INVESTIGATION_STATUSES);
 const INVESTIGATION_STATUS_SET = new Set<string>(INVESTIGATION_STATUSES);
 const SENSOR_STATUS_SET = new Set<string>(SENSOR_STATUSES);
-const CLOSED_ERROR_CODE_RE = /^[a-z0-9_-]{1,64}$/i;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -39,21 +39,6 @@ function asString(value: unknown, fallback = ''): string {
 
 function asFiniteNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function extractSafeHostname(rawUrl: unknown, fallbackDomain = ''): string {
-  if (typeof rawUrl === 'string' && rawUrl.trim().length > 0) {
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.hostname) return parsed.hostname.toLowerCase();
-    } catch {
-      // Ignore malformed URLs and fall back to explicit sanitized domain.
-    }
-  }
-  if (typeof fallbackDomain === 'string' && /^[a-z0-9.-]{1,253}$/i.test(fallbackDomain)) {
-    return fallbackDomain.toLowerCase();
-  }
-  return '';
 }
 
 function sanitizeHttpsLink(rawUrl: unknown): string {
@@ -67,12 +52,6 @@ function sanitizeHttpsLink(rawUrl: unknown): string {
   } catch {
     return '';
   }
-}
-
-function sanitizeErrorCode(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  return CLOSED_ERROR_CODE_RE.test(trimmed) ? trimmed : 'internal_error';
 }
 
 export function clampListLimit(limit: number | undefined): number {
@@ -100,24 +79,37 @@ export function assertValidSensorId(sensorId: unknown): string {
   return sensorId;
 }
 
-export function normalizeInvestigationStatusFilter(status: unknown): string {
-  if (typeof status !== 'string' || status === '') return '';
-  if (!INVESTIGATION_STATUS_SET.has(status)) {
-    throw new ValidationError([
-      { field: 'status', description: 'Invalid investigation status filter' },
-    ]);
+function normalizeEnumFilter(
+  value: unknown,
+  allowed: Set<string>,
+  field: string,
+  description: string,
+): string {
+  if (typeof value !== 'string' || value === '') return '';
+  if (!allowed.has(value)) {
+    throw new ValidationError([{ field, description }]);
   }
-  return status;
+  return value;
+}
+
+export function normalizePublicInvestigationStatusFilter(status: unknown): string {
+  const validated = normalizeEnumFilter(
+    status,
+    INVESTIGATION_STATUS_SET,
+    'status',
+    'Invalid investigation status filter',
+  );
+  if (!validated) return '';
+  return PUBLIC_STATUS_SET.has(validated) ? validated : '__non_public__';
 }
 
 export function normalizeSensorStatusFilter(status: unknown): string {
-  if (typeof status !== 'string' || status === '') return '';
-  if (!SENSOR_STATUS_SET.has(status)) {
-    throw new ValidationError([
-      { field: 'status', description: 'Invalid sensor status filter' },
-    ]);
-  }
-  return status;
+  return normalizeEnumFilter(
+    status,
+    SENSOR_STATUS_SET,
+    'status',
+    'Invalid sensor status filter',
+  );
 }
 
 export function normalizeCountryIso2Filter(countryIso2: unknown): string {
@@ -162,10 +154,11 @@ export function projectEvidenceItems(raw: unknown): InvestigationEvidenceItem[] 
   return items;
 }
 
-export function projectInvestigationRecord(raw: unknown): InvestigationRecord | undefined {
+export function projectPublicInvestigationRecord(raw: unknown): InvestigationRecord | undefined {
   if (!isRecord(raw)) return undefined;
   const investigationId = asString(raw.investigationId);
-  if (!investigationId) return undefined;
+  const status = asString(raw.status);
+  if (!investigationId || !isPublicInvestigationStatus(status)) return undefined;
   return {
     investigationId,
     domain: asString(raw.domain),
@@ -174,7 +167,7 @@ export function projectInvestigationRecord(raw: unknown): InvestigationRecord | 
     region: asString(raw.region),
     thesisSummary: asString(raw.thesisSummary),
     nullHypothesisSummary: asString(raw.nullHypothesisSummary),
-    status: asString(raw.status),
+    status,
     gateVerdicts: projectGateVerdicts(raw.gateVerdicts),
     evidenceItems: projectEvidenceItems(raw.evidenceItems),
     sensorId: asString(raw.sensorId),
@@ -204,35 +197,20 @@ export function projectTripwireSummary(raw: unknown): InvestigationTripwireSumma
   };
 }
 
-export function projectSensorSummary(raw: unknown): ZeroDaySensorSummary | undefined {
-  if (!isRecord(raw)) return undefined;
-  const specObj = isRecord(raw.spec) ? raw.spec : undefined;
-  const sensorId = asString(raw.sensorId) || asString(specObj?.sensorId);
-  if (!sensorId) return undefined;
-  const rawUrl = raw.sourceUrl ?? specObj?.sourceUrl;
-  return {
-    sensorId,
-    sourceDomain: extractSafeHostname(rawUrl, asString(raw.sourceDomain)),
-    format: asString(raw.format) || asString(specObj?.format),
-    status: asString(raw.status),
-    pollIntervalMin: Math.trunc(
-      asFiniteNumber(raw.pollIntervalMin ?? specObj?.pollIntervalMin),
-    ),
-    consecutiveFailures: Math.trunc(asFiniteNumber(raw.consecutiveFailures)),
-    quarantineReason: sanitizeErrorCode(raw.quarantineReason),
-    lastRunAt: asFiniteNumber(raw.lastRunAt),
-    lastSuccessAt: asFiniteNumber(raw.lastSuccessAt),
-    lastErrorCode: sanitizeErrorCode(raw.lastErrorCode),
-    updatedAt: asFiniteNumber(raw.updatedAt),
-  };
-}
-
-export async function readRawRedisSeed(key: string): Promise<unknown | null> {
-  try {
-    return await getCachedJson(key, true);
-  } catch {
-    return null;
+export function collectBounded<T>(
+  rawList: unknown,
+  limit: number,
+  projectAndFilter: (raw: unknown) => T | undefined,
+): T[] {
+  if (!Array.isArray(rawList) || limit <= 0) return [];
+  const items: T[] = [];
+  for (const rawItem of rawList) {
+    const item = projectAndFilter(rawItem);
+    if (!item) continue;
+    items.push(item);
+    if (items.length >= limit) break;
   }
+  return items;
 }
 
 export async function queryConvexInvestigations(

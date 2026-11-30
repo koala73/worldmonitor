@@ -6,6 +6,14 @@ import {
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
 import {
+  evidenceItemValidator,
+  gateVerdictsValidator,
+  investigationStatusValidator,
+  sensorSpecValidator,
+  sensorStatusValidator,
+  tripwireStatusValidator,
+} from "./lib/investigationValidators";
+import {
   channelTypeValidator,
   digestModeValidator,
   proActivationStepIdValidator,
@@ -2375,47 +2383,9 @@ export default defineSchema({
     region: v.optional(v.string()),
     thesisSummary: v.string(),
     nullHypothesisSummary: v.string(),
-    status: v.union(
-      v.literal("candidate"),
-      v.literal("gauntlet_pending"),
-      v.literal("gauntlet_rejected"),
-      v.literal("shadow_only"),
-      v.literal("active"),
-      v.literal("tripwire_triggered"),
-      v.literal("tripwire_expired"),
-      v.literal("resolved_true"),
-      v.literal("resolved_false"),
-      v.literal("resolution_deferred"),
-      v.literal("retracted"),
-    ),
-    gateVerdicts: v.object({
-      gate1Status: v.union(
-        v.literal("verified"),
-        v.literal("unverified"),
-        v.literal("no-content"),
-      ),
-      gate2Status: v.union(v.literal("passed"), v.literal("rejected")),
-      gate3NoveltyDistance: v.number(),
-      gate4TripwireReady: v.boolean(),
-      rejectionReason: v.optional(v.string()),
-    }),
-    evidenceItems: v.array(
-      v.object({
-        evidenceId: v.string(),
-        kind: v.string(),
-        publisherFamily: v.string(),
-        value: v.string(),
-        unit: v.string(),
-        factText: v.string(),
-        sourceUrl: v.optional(v.string()),
-        observedAt: v.number(),
-        verdict: v.union(
-          v.literal("verified"),
-          v.literal("unverified"),
-          v.literal("no-content"),
-        ),
-      }),
-    ),
+    status: investigationStatusValidator,
+    gateVerdicts: gateVerdictsValidator,
+    evidenceItems: v.array(evidenceItemValidator),
     sensorId: v.optional(v.string()),
     forecastProbability: v.number(),
     baseRateBaseline: v.number(),
@@ -2429,43 +2399,13 @@ export default defineSchema({
     .index("by_investigationId", ["investigationId"])
     .index("by_status_updatedAt", ["status", "updatedAt"])
     .index("by_country_status", ["countryIso2", "status"])
+    .index("by_country_updatedAt", ["countryIso2", "updatedAt"])
     .index("by_domain_status", ["domain", "status"]),
 
   investigationSensors: defineTable({
     sensorId: v.string(),
-    spec: v.object({
-      sensorId: v.string(),
-      sourceUrl: v.string(),
-      format: v.union(v.literal("json"), v.literal("csv"), v.literal("rss")),
-      pollIntervalMin: v.number(),
-      timeoutMs: v.number(),
-      maxBytes: v.number(),
-      attribution: v.object({
-        countryIso2Field: v.union(v.string(), v.null()),
-        regionFallback: v.union(v.string(), v.null()),
-      }),
-      extractor: v.object({
-        rowsPath: v.string(),
-        fields: v.object({
-          observedAt: v.string(),
-          metricName: v.string(),
-          metricValue: v.string(),
-          unit: v.string(),
-          recordUrl: v.union(v.string(), v.null()),
-        }),
-      }),
-      freshness: v.object({
-        maxContentAgeMin: v.number(),
-      }),
-    }),
-    status: v.union(
-      v.literal("discovered"),
-      v.literal("dry_run_validating"),
-      v.literal("shadow_running"),
-      v.literal("active"),
-      v.literal("quarantined"),
-      v.literal("retired"),
-    ),
+    spec: sensorSpecValidator,
+    status: sensorStatusValidator,
     cleanShadowCount: v.number(),
     consecutiveFailures: v.number(),
     lastErrorCode: v.optional(v.string()),
@@ -2481,15 +2421,7 @@ export default defineSchema({
     investigationId: v.string(),
     deadlineAt: v.number(),
     condition: v.string(),
-    status: v.union(
-      v.literal("armed"),
-      v.literal("triggered"),
-      v.literal("expired"),
-      v.literal("resolved_true"),
-      v.literal("resolved_false"),
-      v.literal("resolution_deferred"),
-      v.literal("retracted"),
-    ),
+    status: tripwireStatusValidator,
     coalesceKey: v.string(),
     deferralCount: v.number(),
     lastCheckedAt: v.number(),

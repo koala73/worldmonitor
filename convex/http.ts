@@ -30,6 +30,11 @@ import {
   INTEL_HISTORY_MAX_RETRACT_IDENTIFIERS,
 } from "./intelHistory";
 import {
+  isInvestigationStatus,
+  isPublicInvestigationStatus,
+  isSensorStatus,
+} from "../shared/investigation-domain";
+import {
   isInvalidCursorPage,
   isInvalidPaginationCursorError,
 } from "./paginationCursor";
@@ -3367,14 +3372,24 @@ http.route({
   }),
 });
 
+async function internalSharedSecretUnauthorized(request: Request): Promise<boolean> {
+  const providedSecret = request.headers.get("x-convex-shared-secret") ?? "";
+  const expectedSecret = process.env.CONVEX_SERVER_SHARED_SECRET ?? "";
+  return !expectedSecret || !(await timingSafeEqualStrings(providedSecret, expectedSecret));
+}
+
 function investigationErrorResponse(err: unknown): Response {
   const code = extractConvexErrorCode(err);
+  if (code === "FORBIDDEN_RETRACTION") {
+    return intelJson({ error: code }, 403);
+  }
   if (
     code === "INVALID_INVESTIGATION_TRANSITION" ||
     code === "INVALID_SENSOR_SPEC" ||
-    code === "INVALID_SENSOR_STATUS"
+    code === "INVALID_SENSOR_STATUS" ||
+    (err instanceof Error && err.message.includes("ArgumentValidationError"))
   ) {
-    return intelJson({ error: code }, 400);
+    return intelJson({ error: code ?? "INVALID_BODY" }, 400);
   }
   if (code === "INVESTIGATION_NOT_FOUND") {
     return intelJson({ error: code }, 404);
@@ -3392,8 +3407,41 @@ http.route({
     }
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
     if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    if (!isInvestigationStatus(body.status)) {
+      return intelJson({ error: "INVALID_STATUS" }, 400);
+    }
+    if (body.status === "retracted") {
+      return intelJson({ error: "FORBIDDEN_RETRACTION" }, 403);
+    }
     try {
       const result = await ctx.runMutation(internal.investigations.upsertCandidate, body as never);
+      return intelJson(result, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/transition",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body || typeof body.investigationId !== "string" || !isInvestigationStatus(body.nextStatus)) {
+      return intelJson({ error: "INVALID_BODY" }, 400);
+    }
+    if (body.nextStatus === "retracted") {
+      return intelJson({ error: "FORBIDDEN_RETRACTION" }, 403);
+    }
+    try {
+      const result = await ctx.runMutation(internal.investigations.transitionInvestigationStatus, {
+        investigationId: body.investigationId,
+        nextStatus: body.nextStatus as never,
+        updatedAt: typeof body.updatedAt === "number" ? body.updatedAt : Date.now(),
+      });
       return intelJson(result, 200);
     } catch (err) {
       return investigationErrorResponse(err);
@@ -3409,7 +3457,9 @@ http.route({
       return intelJson({ error: "UNAUTHORIZED" }, 401);
     }
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
-    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+    if (!body || !isSensorStatus(body.status)) {
+      return intelJson({ error: "INVALID_BODY" }, 400);
+    }
     try {
       const result = await ctx.runMutation(internal.investigations.upsertSensor, body as never);
       return intelJson(result, 200);
@@ -3462,6 +3512,29 @@ http.route({
 });
 
 http.route({
+  path: "/relay/investigations/worker-state",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (await intelRelayUnauthorized(request, { retraction: false })) {
+      return intelJson({ error: "UNAUTHORIZED" }, 401);
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const limit = typeof body?.limit === "number" ? body.limit : 100;
+    const sinceMs = typeof body?.sinceMs === "number" ? body.sinceMs : Date.now() - 72 * 3_600_000;
+    try {
+      const [investigations, sensors, recentBrierRecords] = await Promise.all([
+        ctx.runQuery(internal.investigations.listByStatus, { limit }),
+        ctx.runQuery(internal.investigations.listSensorsByStatus, { limit }),
+        ctx.runQuery(internal.investigations.listRecentBrier, { sinceMs, limit }),
+      ]);
+      return intelJson({ investigations, sensors, recentBrierRecords }, 200);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+http.route({
   path: "/relay/investigations/delivery-list",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
@@ -3469,6 +3542,9 @@ http.route({
     if (authErr) return authErr;
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
     const status = typeof body?.status === "string" ? body.status : "active";
+    if (!isPublicInvestigationStatus(status)) {
+      return intelJson({ error: "INVALID_STATUS" }, 400);
+    }
     try {
       const items = await ctx.runQuery(internal.investigations.listByStatus, {
         status: status as never,
@@ -3485,9 +3561,7 @@ http.route({
   path: "/api/internal-investigations-query",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const providedSecret = request.headers.get("x-convex-shared-secret") ?? "";
-    const expectedSecret = process.env.CONVEX_SERVER_SHARED_SECRET ?? "";
-    if (!expectedSecret || !(await timingSafeEqualStrings(providedSecret, expectedSecret))) {
+    if (await internalSharedSecretUnauthorized(request)) {
       return intelJson({ error: "UNAUTHORIZED" }, 401);
     }
     const body = await parseJsonObjectBody<Record<string, unknown>>(request);
@@ -3500,11 +3574,17 @@ http.route({
         return intelJson({ detail }, 200);
       }
       if (body.kind === "sensors") {
+        if (body.status !== undefined && !isSensorStatus(body.status)) {
+          return intelJson({ error: "INVALID_STATUS" }, 400);
+        }
         const sensors = await ctx.runQuery(internal.investigations.listSensorsByStatus, {
           ...(typeof body.status === "string" ? { status: body.status as never } : {}),
           ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
         });
         return intelJson({ sensors }, 200);
+      }
+      if (body.status !== undefined && !isInvestigationStatus(body.status)) {
+        return intelJson({ error: "INVALID_STATUS" }, 400);
       }
       const items = await ctx.runQuery(internal.investigations.listByStatus, {
         ...(typeof body.status === "string" ? { status: body.status as never } : {}),

@@ -4,85 +4,32 @@ import {
   BRIER_PRIOR_DEFAULT,
   canTransitionInvestigationStatus,
   clampForecastProbability,
-  isInvestigationStatus,
-  isSensorStatus,
   validateDeclarativeSensorSpec,
+  type InvestigationStatus,
+  type TripwireStatus,
 } from "../shared/investigation-domain";
+import {
+  evidenceItemValidator,
+  gateVerdictsValidator,
+  investigationStatusValidator,
+  sensorSpecValidator,
+  sensorStatusValidator,
+} from "./lib/investigationValidators";
 
-const investigationStatusValidator = v.union(
-  v.literal("candidate"),
-  v.literal("gauntlet_pending"),
-  v.literal("gauntlet_rejected"),
-  v.literal("shadow_only"),
-  v.literal("active"),
-  v.literal("tripwire_triggered"),
-  v.literal("tripwire_expired"),
-  v.literal("resolved_true"),
-  v.literal("resolved_false"),
-  v.literal("resolution_deferred"),
-  v.literal("retracted"),
-);
+const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS: Partial<Record<InvestigationStatus, TripwireStatus>> = {
+  tripwire_triggered: "triggered",
+  tripwire_expired: "expired",
+  resolved_true: "resolved_true",
+  resolved_false: "resolved_false",
+  resolution_deferred: "resolution_deferred",
+  retracted: "retracted",
+};
 
-const sensorStatusValidator = v.union(
-  v.literal("discovered"),
-  v.literal("dry_run_validating"),
-  v.literal("shadow_running"),
-  v.literal("active"),
-  v.literal("quarantined"),
-  v.literal("retired"),
-);
-
-const gate1VerdictValidator = v.union(
-  v.literal("verified"),
-  v.literal("unverified"),
-  v.literal("no-content"),
-);
-
-const gateVerdictsValidator = v.object({
-  gate1Status: gate1VerdictValidator,
-  gate2Status: v.union(v.literal("passed"), v.literal("rejected")),
-  gate3NoveltyDistance: v.number(),
-  gate4TripwireReady: v.boolean(),
-  rejectionReason: v.optional(v.string()),
-});
-
-const evidenceItemValidator = v.object({
-  evidenceId: v.string(),
-  kind: v.string(),
-  publisherFamily: v.string(),
-  value: v.string(),
-  unit: v.string(),
-  factText: v.string(),
-  sourceUrl: v.optional(v.string()),
-  observedAt: v.number(),
-  verdict: gate1VerdictValidator,
-});
-
-const sensorSpecValidator = v.object({
-  sensorId: v.string(),
-  sourceUrl: v.string(),
-  format: v.union(v.literal("json"), v.literal("csv"), v.literal("rss")),
-  pollIntervalMin: v.number(),
-  timeoutMs: v.number(),
-  maxBytes: v.number(),
-  attribution: v.object({
-    countryIso2Field: v.union(v.string(), v.null()),
-    regionFallback: v.union(v.string(), v.null()),
-  }),
-  extractor: v.object({
-    rowsPath: v.string(),
-    fields: v.object({
-      observedAt: v.string(),
-      metricName: v.string(),
-      metricValue: v.string(),
-      unit: v.string(),
-      recordUrl: v.union(v.string(), v.null()),
-    }),
-  }),
-  freshness: v.object({
-    maxContentAgeMin: v.number(),
-  }),
-});
+const TERMINAL_UPSERT_GUARD_STATUSES = new Set<InvestigationStatus>([
+  "resolved_true",
+  "resolved_false",
+  "retracted",
+]);
 
 export const upsertCandidate = internalMutation({
   args: {
@@ -105,18 +52,26 @@ export const upsertCandidate = internalMutation({
     updatedAt: v.number(),
   },
   handler: async (ctx, args) => {
+    if (args.status === "retracted") {
+      throw new ConvexError({ code: "FORBIDDEN_RETRACTION" });
+    }
     const existing = await ctx.db
       .query("investigations")
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
       .first();
 
     const forecastProbability = clampForecastProbability(args.forecastProbability);
-    const baseRateBaseline = clampForecastProbability(
-      Number.isFinite(args.baseRateBaseline) ? args.baseRateBaseline : BRIER_PRIOR_DEFAULT,
-    );
+    const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
 
     if (existing) {
-      if (!canTransitionInvestigationStatus(existing.status, args.status)) {
+      if (TERMINAL_UPSERT_GUARD_STATUSES.has(existing.status as InvestigationStatus)) {
+        throw new ConvexError({
+          code: "INVALID_INVESTIGATION_TRANSITION",
+          from: existing.status,
+          to: args.status,
+        });
+      }
+      if (!canTransitionInvestigationStatus(existing.status as InvestigationStatus, args.status)) {
         throw new ConvexError({
           code: "INVALID_INVESTIGATION_TRANSITION",
           from: existing.status,
@@ -171,6 +126,9 @@ export const transitionInvestigationStatus = internalMutation({
     retractionReason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (args.nextStatus === "retracted") {
+      throw new ConvexError({ code: "FORBIDDEN_RETRACTION" });
+    }
     const existing = await ctx.db
       .query("investigations")
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
@@ -178,7 +136,7 @@ export const transitionInvestigationStatus = internalMutation({
     if (!existing) {
       throw new ConvexError({ code: "INVESTIGATION_NOT_FOUND", investigationId: args.investigationId });
     }
-    if (!canTransitionInvestigationStatus(existing.status, args.nextStatus)) {
+    if (!canTransitionInvestigationStatus(existing.status as InvestigationStatus, args.nextStatus)) {
       throw new ConvexError({
         code: "INVALID_INVESTIGATION_TRANSITION",
         from: existing.status,
@@ -199,20 +157,7 @@ export const transitionInvestigationStatus = internalMutation({
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
       .first();
     if (tripwire) {
-      const nextTripwireStatus =
-        args.nextStatus === "tripwire_triggered"
-          ? "triggered"
-          : args.nextStatus === "tripwire_expired"
-            ? "expired"
-            : args.nextStatus === "resolved_true"
-              ? "resolved_true"
-              : args.nextStatus === "resolved_false"
-                ? "resolved_false"
-                : args.nextStatus === "resolution_deferred"
-                  ? "resolution_deferred"
-                  : args.nextStatus === "retracted"
-                    ? "retracted"
-                    : tripwire.status;
+      const nextTripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.nextStatus] ?? tripwire.status;
       if (nextTripwireStatus !== tripwire.status) {
         await ctx.db.patch(tripwire._id, {
           status: nextTripwireStatus,
@@ -285,9 +230,6 @@ export const upsertSensor = internalMutation({
     const validated = validateDeclarativeSensorSpec(args.spec);
     if (!validated.ok) {
       throw new ConvexError({ code: "INVALID_SENSOR_SPEC", error: validated.error });
-    }
-    if (!isSensorStatus(args.status)) {
-      throw new ConvexError({ code: "INVALID_SENSOR_STATUS" });
     }
 
     const existing = await ctx.db
@@ -436,9 +378,17 @@ export const listByStatus = internalQuery({
         .withIndex("by_country_status", (q) =>
           q.eq("countryIso2", args.countryIso2).eq("status", args.status!),
         )
+        .order("desc")
         .take(cap);
     }
-    if (args.status && isInvestigationStatus(args.status)) {
+    if (args.countryIso2) {
+      return ctx.db
+        .query("investigations")
+        .withIndex("by_country_updatedAt", (q) => q.eq("countryIso2", args.countryIso2))
+        .order("desc")
+        .take(cap);
+    }
+    if (args.status) {
       return ctx.db
         .query("investigations")
         .withIndex("by_status_updatedAt", (q) => q.eq("status", args.status!))
@@ -457,17 +407,31 @@ export const getByInvestigationId = internalQuery({
       .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
       .first();
     if (!investigation) return null;
-    const tripwire = await ctx.db
-      .query("investigationTripwires")
-      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
-      .first();
-    const sensor = investigation.sensorId
-      ? await ctx.db
-          .query("investigationSensors")
-          .withIndex("by_sensorId", (q) => q.eq("sensorId", investigation.sensorId!))
-          .first()
-      : null;
+    const [tripwire, sensor] = await Promise.all([
+      ctx.db
+        .query("investigationTripwires")
+        .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+        .first(),
+      investigation.sensorId
+        ? ctx.db
+            .query("investigationSensors")
+            .withIndex("by_sensorId", (q) => q.eq("sensorId", investigation.sensorId!))
+            .first()
+        : Promise.resolve(null),
+    ]);
     return { investigation, tripwire, sensor };
+  },
+});
+
+export const listRecentBrier = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const cap = Math.min(Math.max(args.limit ?? 100, 1), 200);
+    const rows = await ctx.db.query("brierCalibrations").order("desc").take(cap);
+    return rows.filter((row) => row.resolvedAt >= args.sinceMs);
   },
 });
 

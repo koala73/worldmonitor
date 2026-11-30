@@ -11,6 +11,7 @@ import {
   computeDomainBaseRate,
   evaluateTripwireOutcome,
 } from '../scripts/lib/investigation-brier.mjs';
+import { findBlindSpots } from '../scripts/lib/zero-day-sensor-discovery.mjs';
 
 const NOW_MS = 1_796_100_000_000;
 
@@ -67,7 +68,7 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
         shadowMode: true,
         nowMs: NOW_MS,
         existingInvestigations: [],
-        criticLlm: async ({ userPrompt }) => {
+        criticLlm: async (_systemPrompt, userPrompt) => {
           sawPrompt = userPrompt;
           return JSON.stringify({
             verdict: 'passed',
@@ -105,6 +106,42 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
     assert.equal(res.status, 'gauntlet_rejected');
     assert.equal(res.gateVerdicts.gate1Status, 'unverified');
     assert.match(res.gateVerdicts.rejectionReason, /ungrounded_prose_number/);
+
+    // Swapped numbers across evidence items fail single-item binding when in distinct clauses
+    const swappedRes = await evaluateFourGateGauntlet(
+      makeCandidate({
+        thesisSummary: 'Tanker dwell time rose 42 percent while AIS gaps fell 18 percent.',
+        evidenceItems: [
+          {
+            evidenceId: 'e1',
+            kind: 'sensor',
+            publisherFamily: 'ukmto',
+            value: '42',
+            unit: '%',
+            factText: 'AIS gaps increased 42 percent',
+            observedAt: NOW_MS - 3600_000,
+            verdict: 'verified',
+          },
+          {
+            evidenceId: 'e2',
+            kind: 'news',
+            publisherFamily: 'reuters',
+            value: '99',
+            unit: '%',
+            factText: 'Other report recorded 99 percent',
+            observedAt: NOW_MS - 1800_000,
+            verdict: 'verified',
+          },
+        ],
+      }),
+      {
+        shadowMode: true,
+        nowMs: NOW_MS,
+        existingInvestigations: [],
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.4 }),
+      },
+    );
+    assert.equal(swappedRes.accepted, false);
   });
 
   it('collapses wire-reprint news items into one publisher family and rejects uncorroborated news-only claims', async () => {
@@ -160,7 +197,7 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
         shadowMode: true,
         nowMs: NOW_MS,
         existingInvestigations: [],
-        criticLlm: async ({ userPrompt }) => {
+        criticLlm: async (_systemPrompt, userPrompt) => {
           promptSeen = userPrompt;
           return JSON.stringify({
             verdict: 'rejected',
@@ -175,6 +212,18 @@ describe('Four-gate anti-slop investigation gauntlet', () => {
     assert.equal(res.accepted, false);
     assert.equal(res.gateVerdicts.gate2Status, 'rejected');
     assert.equal(res.gateVerdicts.rejectionReason, 'null_hypothesis_dominates');
+
+    const highNullRes = await evaluateFourGateGauntlet(makeCandidate(), {
+      shadowMode: true,
+      nowMs: NOW_MS,
+      existingInvestigations: [],
+      criticLlm: async () => JSON.stringify({
+        verdict: 'passed',
+        nullHypothesisStrength: 0.62,
+      }),
+    });
+    assert.equal(highNullRes.accepted, false);
+    assert.equal(highNullRes.gateVerdicts.gate2Status, 'rejected');
   });
 
   it('deduplicates against active investigations exceeding similarity threshold in Gate 3', async () => {
@@ -217,6 +266,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       { upstreamUnavailable: true, triggered: false, nowMs: NOW_MS + 100 * 3600_000 },
     );
     assert.equal(deferred.nextStatus, 'resolution_deferred');
+    assert.deepEqual(deferred.steps, ['tripwire_expired', 'resolution_deferred']);
     assert.equal(deferred.brierRecord, null);
 
     const resolvedFalse = evaluateTripwireOutcome(
@@ -224,19 +274,39 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       { upstreamUnavailable: false, triggered: false, nowMs: NOW_MS + 100 * 3600_000 },
     );
     assert.equal(resolvedFalse.nextStatus, 'resolved_false');
+    assert.deepEqual(resolvedFalse.steps, ['tripwire_expired', 'resolved_false']);
     assert.equal(resolvedFalse.brierRecord.outcome, 0);
     assert.ok(Math.abs(resolvedFalse.brierRecord.brierScore - 0.64) < 1e-9);
     assert.ok(Math.abs(resolvedFalse.brierRecord.baselineBrierScore - 0.04) < 1e-9);
   });
 
-  it('flags noScoredWithinSla when aged investigations lack any resolved Brier scores within SLA', () => {
-    const staleCohort = [
-      makeCandidate({ createdAt: NOW_MS - 96 * 3600_000, status: 'shadow_only' }),
+  it('flags noScoredWithinSla only when past-deadline cohort lacks resolved Brier scores within SLA', () => {
+    const overdueCohort = [
+      makeCandidate({ tripwireDeadline: NOW_MS - 96 * 3600_000, status: 'resolution_deferred' }),
     ];
-    assert.equal(assessOutcomeSlaHealth(staleCohort, [], NOW_MS, 72).noScoredWithinSla, true);
+    assert.equal(assessOutcomeSlaHealth(overdueCohort, [], NOW_MS, 72).noScoredWithinSla, true);
     assert.equal(
-      assessOutcomeSlaHealth(staleCohort, [{ resolvedAt: NOW_MS - 3600_000 }], NOW_MS, 72).noScoredWithinSla,
+      assessOutcomeSlaHealth(overdueCohort, [{ resolvedAt: NOW_MS - 3600_000 }], NOW_MS, 72).noScoredWithinSla,
       false,
     );
+    const nonDueCohort = [
+      makeCandidate({ tripwireDeadline: NOW_MS + 96 * 3600_000, status: 'shadow_only' }),
+    ];
+    assert.equal(assessOutcomeSlaHealth(nonDueCohort, [], NOW_MS, 72).noScoredWithinSla, false);
+  });
+
+  it('extracts blind spots from correlation:cards-bootstrap:v1 grouped payload', () => {
+    const spots = findBlindSpots(
+      {
+        maritime: [],
+        escalation: [{ id: 'c1', countries: ['YE'], score: 82, title: 'Red Sea escalation surge' }],
+      },
+      null,
+      [],
+      3,
+    );
+    assert.equal(spots.length, 1);
+    assert.equal(spots[0]?.countryIso2, 'YE');
+    assert.equal(spots[0]?.domain, 'escalation');
   });
 });

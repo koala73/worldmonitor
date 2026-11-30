@@ -254,6 +254,29 @@ describe("convex/http investigation relay secret separation", () => {
     });
     expect(denied.status).toBe(401);
 
+    const upsertRetractDenied = await t.fetch("/relay/investigations/upsert", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(validInvestigationInput({ status: "retracted" })),
+    });
+    expect(upsertRetractDenied.status).toBe(403);
+
+    const transitionRetractDenied = await t.fetch("/relay/investigations/transition", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer ingest-secret-123456",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        investigationId: "inv_test_suez_01",
+        nextStatus: "retracted",
+      }),
+    });
+    expect(transitionRetractDenied.status).toBe(403);
+
     const allowed = await t.fetch("/relay/investigations/retract", {
       method: "POST",
       headers: {

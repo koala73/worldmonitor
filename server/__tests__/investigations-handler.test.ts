@@ -142,6 +142,13 @@ describe('InvestigationsService handlers and health contract', () => {
     expect(res.unavailable).toBe(false);
     expect(res.investigations).toHaveLength(1);
     expect(res.investigations[0]?.investigationId).toBe('inv-red-sea-ais-2026');
+
+    const shadowFiltered = await investigationsHandler.listInvestigations(ctx(), {
+      status: 'shadow_only',
+      countryIso2: '',
+      limit: 10,
+    });
+    expect(shadowFiltered.investigations).toEqual([]);
   });
 
   it('falls back to Convex on Redis miss without overwriting seed-owned key and marks unavailable when unconfigured', async () => {

@@ -4,26 +4,23 @@ import type {
   ListZeroDaySensorsResponse,
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/investigations/v1/service_server';
+import { getCachedJson } from '../../../_shared/redis';
 import {
   INVESTIGATIONS_SENSORS_KEY,
   clampListLimit,
+  collectBounded,
   normalizeSensorStatusFilter,
   projectSensorSummary,
   queryConvexInvestigations,
-  readRawRedisSeed,
 } from '../../../_shared/investigations-client';
 
 function filterSensors(rawList: unknown, status: string, limit: number) {
-  if (!Array.isArray(rawList)) return [];
-  const items = [];
-  for (const rawItem of rawList) {
+  return collectBounded(rawList, limit, (rawItem) => {
     const summary = projectSensorSummary(rawItem);
-    if (!summary) continue;
-    if (status && summary.status !== status) continue;
-    items.push(summary);
-    if (items.length >= limit) break;
-  }
-  return items;
+    if (!summary) return undefined;
+    if (status && summary.status !== status) return undefined;
+    return summary;
+  });
 }
 
 export const listZeroDaySensors: InvestigationsServiceHandler['listZeroDaySensors'] = async (
@@ -33,7 +30,7 @@ export const listZeroDaySensors: InvestigationsServiceHandler['listZeroDaySensor
   const status = normalizeSensorStatusFilter(req.status);
   const limit = clampListLimit(req.limit);
 
-  const cached = await readRawRedisSeed(INVESTIGATIONS_SENSORS_KEY) as {
+  const cached = await getCachedJson(INVESTIGATIONS_SENSORS_KEY, true) as {
     sensors?: unknown;
     fetchedAt?: unknown;
   } | null;

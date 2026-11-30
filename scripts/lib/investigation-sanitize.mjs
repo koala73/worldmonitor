@@ -35,27 +35,19 @@ function isRolePrefixedInjectionLine(line) {
 }
 
 /**
- * Strip prompt injection markers and non-printable characters from untrusted
- * upstream text before including it in LLM discovery or critic prompts.
- */
-export function sanitizeForPrompt(input) {
-  if (typeof input !== 'string') return '';
-  let result = input.replace(CONTROL_CHARS_RE, '');
-  for (const pattern of INJECTION_PATTERNS) {
-    result = pattern === ROLE_TAG_RE ? replaceRoleTags(result) : result.replace(pattern, ' ');
-  }
-  result = result
-    .split('\n')
-    .map((line) => (isRolePrefixedInjectionLine(line) ? line.replace(ROLE_PREFIX_RE, ' ') : line))
-    .join('\n');
-  result = result.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  return result;
-}
-
-/**
- * Collapse newlines after sanitization so untrusted strings stay single-line
- * inside structured prompt bullet lists.
+ * Sanitize untrusted upstream strings for safe single-line inclusion in LLM
+ * discovery and critic prompts, matching server/_shared/llm-sanitize.js.
  */
 export function sanitizeForPromptLine(input) {
-  return sanitizeForPrompt(input).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (typeof input !== 'string') return '';
+  let s = input.replace(CONTROL_CHARS_RE, '');
+  s = s
+    .split('\n')
+    .filter((line) => !isRolePrefixedInjectionLine(line))
+    .join('\n');
+  for (const pattern of INJECTION_PATTERNS) {
+    pattern.lastIndex = 0;
+    s = pattern === ROLE_TAG_RE ? replaceRoleTags(s) : s.replace(pattern, ' ');
+  }
+  return s.replace(/\s+/g, ' ').trim();
 }

@@ -76,6 +76,7 @@ import type * as lib_entitlementFeaturesValidator from "../lib/entitlementFeatur
 import type * as lib_entitlements from "../lib/entitlements.js";
 import type * as lib_env from "../lib/env.js";
 import type * as lib_identitySigning from "../lib/identitySigning.js";
+import type * as lib_investigationValidators from "../lib/investigationValidators.js";
 import type * as lib_iso2 from "../lib/iso2.js";
 import type * as lib_notificationDelivery from "../lib/notificationDelivery.js";
 import type * as lib_notificationEmail from "../lib/notificationEmail.js";
@@ -185,6 +186,7 @@ declare const fullApi: ApiFromModules<{
   "lib/entitlements": typeof lib_entitlements;
   "lib/env": typeof lib_env;
   "lib/identitySigning": typeof lib_identitySigning;
+  "lib/investigationValidators": typeof lib_investigationValidators;
   "lib/iso2": typeof lib_iso2;
   "lib/notificationDelivery": typeof lib_notificationDelivery;
   "lib/notificationEmail": typeof lib_notificationEmail;

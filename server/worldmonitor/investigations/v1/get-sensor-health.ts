@@ -4,14 +4,26 @@ import type {
   InvestigationsServiceHandler,
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/investigations/v1/service_server';
+import { getCachedJson } from '../../../_shared/redis';
+import { isRecord } from '../../../_shared/cache-contract';
 import {
   INVESTIGATIONS_SENSORS_KEY,
   INVESTIGATIONS_SENSOR_KEY_PREFIX,
   assertValidSensorId,
   projectSensorSummary,
   queryConvexInvestigations,
-  readRawRedisSeed,
 } from '../../../_shared/investigations-client';
+
+function findSensorById(rawSensors: unknown[], sensorId: string) {
+  for (const entry of rawSensors) {
+    if (!isRecord(entry)) continue;
+    const specId = isRecord(entry.spec) ? entry.spec.sensorId : undefined;
+    if (entry.sensorId === sensorId || specId === sensorId) {
+      return projectSensorSummary(entry);
+    }
+  }
+  return undefined;
+}
 
 export const getSensorHealth: InvestigationsServiceHandler['getSensorHealth'] = async (
   _ctx: ServerContext,
@@ -20,7 +32,7 @@ export const getSensorHealth: InvestigationsServiceHandler['getSensorHealth'] = 
   const sensorId = assertValidSensorId(req.sensorId);
 
   const direct = projectSensorSummary(
-    await readRawRedisSeed(`${INVESTIGATIONS_SENSOR_KEY_PREFIX}${sensorId}`),
+    await getCachedJson(`${INVESTIGATIONS_SENSOR_KEY_PREFIX}${sensorId}`, true),
   );
   if (direct) {
     return {
@@ -30,13 +42,11 @@ export const getSensorHealth: InvestigationsServiceHandler['getSensorHealth'] = 
     };
   }
 
-  const cachedList = await readRawRedisSeed(INVESTIGATIONS_SENSORS_KEY) as {
+  const cachedList = await getCachedJson(INVESTIGATIONS_SENSORS_KEY, true) as {
     sensors?: unknown;
   } | null;
   if (cachedList && Array.isArray(cachedList.sensors)) {
-    const match = cachedList.sensors
-      .map((entry) => projectSensorSummary(entry))
-      .find((entry) => entry?.sensorId === sensorId);
+    const match = findSensorById(cachedList.sensors, sensorId);
     if (match) {
       return {
         sensor: match,
@@ -54,10 +64,7 @@ export const getSensorHealth: InvestigationsServiceHandler['getSensorHealth'] = 
     };
   }
 
-  const match = convexResult.sensors
-    .map((entry) => projectSensorSummary(entry))
-    .find((entry) => entry?.sensorId === sensorId);
-
+  const match = findSensorById(convexResult.sensors, sensorId);
   if (!match) {
     return {
       dataAvailable: false,

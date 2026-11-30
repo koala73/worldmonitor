@@ -2,6 +2,13 @@ import https from 'node:https';
 import { createRequire } from 'node:module';
 import Papa from 'papaparse';
 import { XMLParser } from 'fast-xml-parser';
+import {
+  SENSOR_MAX_BYTES_LIMIT,
+  SENSOR_SHADOW_PROMOTE_POLLS,
+  SENSOR_TIMEOUT_MAX_MS,
+  validateDeclarativeSensorSpec,
+  validateHttpsPublicUrl,
+} from '../shared/investigation-domain-core.js';
 
 const require = createRequire(import.meta.url);
 const {
@@ -10,116 +17,53 @@ const {
   createGuardedLookup,
 } = require('./notification-webhook-ssrf.cjs');
 
-export const MAX_SENSOR_BYTES = 1_048_576;
-export const SENSOR_FETCH_TIMEOUT_MS = 8_000;
-export const SENSOR_SHADOW_PROMOTE_POLLS = 3;
+export const MAX_SENSOR_BYTES = SENSOR_MAX_BYTES_LIMIT;
+export const SENSOR_FETCH_TIMEOUT_MS = SENSOR_TIMEOUT_MAX_MS;
+export { SENSOR_SHADOW_PROMOTE_POLLS };
 
 const MAX_REDIRECTS = 3;
-const SENSOR_ID_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const ISO2_RE = /^[A-Z]{2}$/;
-const FORMATS = new Set(['json', 'csv', 'rss']);
 const UNSAFE_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const CAPTCHA_HTML_RE = /(just a moment\.\.\.|cf-turnstile|cloudflare|g-recaptcha|hcaptcha|captcha-delivery|attention required!)/i;
+const CAPTCHA_HTML_RE = /(just a moment\.\.\.|cf-turnstile|g-recaptcha|hcaptcha|captcha-delivery|attention required!)/i;
+const HTML_DOC_RE = /<(?:!doctype|html)\b/i;
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   allowBooleanAttributes: true,
+  processEntities: false,
   trimValues: true,
 });
 
 function validatePublicHttpsUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 2048) {
-    return { ok: false, error: 'invalid_url' };
+  const base = validateHttpsPublicUrl(rawUrl);
+  if (!base.ok) {
+    return {
+      ok: false,
+      error: base.error.includes('URL could not be parsed') || base.error.includes('non-empty')
+        ? 'invalid_url'
+        : 'ssrf_blocked',
+    };
   }
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return { ok: false, error: 'invalid_url' };
-  }
-  if (parsed.protocol !== 'https:') {
+  if (blockedNotificationWebhookUrlReason(base.url.toString())) {
     return { ok: false, error: 'ssrf_blocked' };
   }
-  if (parsed.username !== '' || parsed.password !== '') {
-    return { ok: false, error: 'ssrf_blocked' };
-  }
-  if (parsed.port !== '' && parsed.port !== '443') {
-    return { ok: false, error: 'ssrf_blocked' };
-  }
-  if (blockedNotificationWebhookUrlReason(parsed.toString())) {
-    return { ok: false, error: 'ssrf_blocked' };
-  }
-  return { ok: true, url: parsed };
-}
-
-function isNonEmptySelector(value) {
-  return typeof value === 'string' && value.trim().length > 0 && value.length <= 128;
-}
-
-function isBoundedInt(value, min, max) {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+  return { ok: true, url: base.url };
 }
 
 /**
- * Validate a declarative sensor spec before dry-run polling or persistence.
+ * Validate a declarative sensor spec including SSRF literal host/port guards.
  */
 export function validateSensorSpec(spec) {
-  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
-    return { ok: false, error: 'spec must be an object' };
+  const domainCheck = validateDeclarativeSensorSpec(spec);
+  if (!domainCheck.ok) {
+    return domainCheck;
   }
-  if (typeof spec.sensorId !== 'string' || !SENSOR_ID_RE.test(spec.sensorId)) {
-    return { ok: false, error: 'invalid sensorId' };
+  const ssrfCheck = validatePublicHttpsUrl(domainCheck.spec.sourceUrl);
+  if (!ssrfCheck.ok) {
+    return { ok: false, error: ssrfCheck.error };
   }
-  const urlCheck = validatePublicHttpsUrl(spec.sourceUrl);
-  if (!urlCheck.ok) {
-    return { ok: false, error: urlCheck.error };
-  }
-  if (typeof spec.format !== 'string' || !FORMATS.has(spec.format)) {
-    return { ok: false, error: 'invalid format' };
-  }
-  if (!isBoundedInt(spec.pollIntervalMin, 15, 360)) {
-    return { ok: false, error: 'pollIntervalMin out of bounds' };
-  }
-  if (!isBoundedInt(spec.timeoutMs, 1000, SENSOR_FETCH_TIMEOUT_MS)) {
-    return { ok: false, error: 'timeoutMs out of bounds' };
-  }
-  if (!isBoundedInt(spec.maxBytes, 1024, MAX_SENSOR_BYTES)) {
-    return { ok: false, error: 'maxBytes out of bounds' };
-  }
-  if (!spec.attribution || typeof spec.attribution !== 'object') {
-    return { ok: false, error: 'attribution required' };
-  }
-  if (spec.attribution.countryIso2Field !== null && !isNonEmptySelector(spec.attribution.countryIso2Field)) {
-    return { ok: false, error: 'invalid countryIso2Field' };
-  }
-  if (
-    spec.attribution.regionFallback !== null &&
-    (typeof spec.attribution.regionFallback !== 'string' || !ISO2_RE.test(spec.attribution.regionFallback))
-  ) {
-    return { ok: false, error: 'invalid regionFallback' };
-  }
-  if (!spec.extractor || typeof spec.extractor !== 'object' || !isNonEmptySelector(spec.extractor.rowsPath)) {
-    return { ok: false, error: 'extractor.rowsPath required' };
-  }
-  const fields = spec.extractor.fields;
-  if (
-    !fields ||
-    typeof fields !== 'object' ||
-    !isNonEmptySelector(fields.observedAt) ||
-    !isNonEmptySelector(fields.metricName) ||
-    !isNonEmptySelector(fields.metricValue) ||
-    !isNonEmptySelector(fields.unit)
-  ) {
-    return { ok: false, error: 'extractor.fields incomplete' };
-  }
-  if (fields.recordUrl !== null && fields.recordUrl !== undefined && !isNonEmptySelector(fields.recordUrl)) {
-    return { ok: false, error: 'invalid recordUrl selector' };
-  }
-  if (!spec.freshness || !isBoundedInt(spec.freshness.maxContentAgeMin, 15, 43_200)) {
-    return { ok: false, error: 'maxContentAgeMin out of bounds' };
-  }
-  return { ok: true, spec };
+  return domainCheck;
 }
 
 function resolvePath(root, dotPath) {
@@ -140,14 +84,21 @@ function sanitizeRecordUrl(rawUrl) {
   return check.ok ? check.url.toString() : null;
 }
 
-function requestOnce({ url, timeoutMs, maxBytes, lookup, requestImpl }) {
+function requestOnce({ url, remainingMs, maxBytes, lookup, requestImpl }) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let aborted = false;
     const settle = (fn, value) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       fn(value);
+    };
+
+    const failRequest = (err) => {
+      aborted = true;
+      req.destroy(err);
+      settle(reject, err);
     };
 
     const req = requestImpl(
@@ -164,23 +115,37 @@ function requestOnce({ url, timeoutMs, maxBytes, lookup, requestImpl }) {
         lookup,
       },
       (res) => {
+        const statusCode = res.statusCode ?? 0;
+        const isRedirect = statusCode >= 300 && statusCode < 400 && res.headers?.location;
+        if (isRedirect) {
+          if (typeof res.resume === 'function') res.resume();
+          settle(resolve, {
+            statusCode,
+            headers: res.headers ?? {},
+            body: '',
+          });
+          return;
+        }
+
         const chunks = [];
         let totalBytes = 0;
         res.on('error', (err) => settle(reject, err));
         res.on('data', (chunk) => {
+          if (aborted) return;
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
           totalBytes += buf.length;
           if (totalBytes > maxBytes) {
             const limitErr = new Error('Sensor response exceeded byte cap');
             limitErr.code = 'ERR_PAYLOAD_TOO_LARGE';
-            req.destroy(limitErr);
+            failRequest(limitErr);
             return;
           }
           chunks.push(buf);
         });
         res.on('end', () => {
+          if (aborted) return;
           settle(resolve, {
-            statusCode: res.statusCode ?? 0,
+            statusCode,
             headers: res.headers ?? {},
             body: Buffer.concat(chunks).toString('utf8'),
           });
@@ -191,30 +156,32 @@ function requestOnce({ url, timeoutMs, maxBytes, lookup, requestImpl }) {
     const timer = setTimeout(() => {
       const timeoutErr = new Error('Sensor fetch timed out');
       timeoutErr.code = 'ERR_FETCH_TIMEOUT';
-      req.destroy(timeoutErr);
-    }, timeoutMs);
+      failRequest(timeoutErr);
+    }, Math.max(1, remainingMs));
 
     req.on('error', (err) => settle(reject, err));
-    req.setTimeout(timeoutMs, () => {
-      const timeoutErr = new Error('Sensor fetch timed out');
-      timeoutErr.code = 'ERR_FETCH_TIMEOUT';
-      req.destroy(timeoutErr);
-    });
     req.end();
   });
 }
 
 async function fetchWithValidatedRedirects(initialUrl, spec, options) {
-  const timeoutMs = Math.min(spec.timeoutMs, SENSOR_FETCH_TIMEOUT_MS);
+  const timeoutBudgetMs = Math.min(spec.timeoutMs, SENSOR_FETCH_TIMEOUT_MS);
+  const deadlineAt = Date.now() + timeoutBudgetMs;
   const maxBytes = Math.min(spec.maxBytes, MAX_SENSOR_BYTES);
   const requestImpl = options.requestImpl ?? https.request;
   const lookup = createGuardedLookup(options.resolveHostnameRecords);
 
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      const timeoutErr = new Error('Sensor fetch timed out');
+      timeoutErr.code = 'ERR_FETCH_TIMEOUT';
+      throw timeoutErr;
+    }
     const resp = await requestOnce({
       url: currentUrl,
-      timeoutMs,
+      remainingMs,
       maxBytes,
       lookup,
       requestImpl,
@@ -277,6 +244,12 @@ function classifyFailureError(err) {
   return { errorCode: 'fetch_failed', quarantineImmediate: false };
 }
 
+function isCaptchaOrWafResponse(statusCode, body) {
+  if (statusCode === 403 || statusCode === 429) return true;
+  if (!HTML_DOC_RE.test(body)) return false;
+  return CAPTCHA_HTML_RE.test(body);
+}
+
 /**
  * Poll a declarative zero-day sensor inside strict network, size, and schema bounds.
  */
@@ -294,11 +267,11 @@ export async function pollDeclarativeSensor(spec, options = {}) {
 
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const minDeltaRatio = Number.isFinite(options.minDeltaRatio) ? options.minDeltaRatio : 0.25;
-  const maxContentAgeMs = spec.freshness.maxContentAgeMin * 60_000;
+  const maxContentAgeMs = checked.spec.freshness.maxContentAgeMin * 60_000;
 
   let response;
   try {
-    response = await fetchWithValidatedRedirects(new URL(spec.sourceUrl), spec, options);
+    response = await fetchWithValidatedRedirects(new URL(checked.spec.sourceUrl), checked.spec, options);
   } catch (err) {
     return {
       ok: false,
@@ -308,7 +281,7 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     };
   }
 
-  if (response.statusCode === 403 || response.statusCode === 429 || CAPTCHA_HTML_RE.test(response.body)) {
+  if (isCaptchaOrWafResponse(response.statusCode, response.body)) {
     return {
       ok: false,
       errorCode: 'captcha_or_waf',
@@ -330,7 +303,7 @@ export async function pollDeclarativeSensor(spec, options = {}) {
 
   let rawRows;
   try {
-    rawRows = parseRawRows(spec, response.body);
+    rawRows = parseRawRows(checked.spec, response.body);
   } catch {
     return {
       ok: false,
@@ -341,7 +314,7 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     };
   }
 
-  const { fields } = spec.extractor;
+  const { fields } = checked.spec.extractor;
   const observations = [];
   for (const row of rawRows.slice(0, 100)) {
     if (!row || typeof row !== 'object') continue;
@@ -359,12 +332,12 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     if (!metricName || !Number.isFinite(metricValue)) continue;
 
     const unit = String(resolvePath(row, fields.unit) ?? '').trim() || 'unit';
-    const rawCountry = spec.attribution.countryIso2Field
-      ? String(resolvePath(row, spec.attribution.countryIso2Field) ?? '').trim().toUpperCase()
+    const rawCountry = checked.spec.attribution.countryIso2Field
+      ? String(resolvePath(row, checked.spec.attribution.countryIso2Field) ?? '').trim().toUpperCase()
       : '';
     const countryIso2 = ISO2_RE.test(rawCountry)
       ? rawCountry
-      : (spec.attribution.regionFallback ?? '');
+      : (checked.spec.attribution.regionFallback ?? '');
     const recordUrl = fields.recordUrl ? sanitizeRecordUrl(resolvePath(row, fields.recordUrl)) : null;
 
     observations.push({
@@ -390,8 +363,11 @@ export async function pollDeclarativeSensor(spec, options = {}) {
   let deltaRatio = 1;
   if (observations.length >= 2) {
     const latest = observations[0].metricValue;
-    const baselineSlice = observations.slice(1);
-    const baseline = baselineSlice.reduce((s, item) => s + item.metricValue, 0) / baselineSlice.length;
+    let baselineSum = 0;
+    for (let i = 1; i < observations.length; i += 1) {
+      baselineSum += observations[i].metricValue;
+    }
+    const baseline = baselineSum / (observations.length - 1);
     deltaRatio = baseline === 0
       ? (latest === 0 ? 0 : 1)
       : Math.abs(latest - baseline) / Math.abs(baseline);
