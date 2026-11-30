@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Gospodarka i Handel",
     "panelCatHappyNews": "Dobre Wiadomości",
     "panelCatHappyPlanet": "Planeta i Filantropia",
-    "embed": "Osadź"
+    "embed": "Osadź",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Wiadomości na żywo",
@@ -684,7 +686,9 @@
       "flightNotFound": "Nie znaleziono bieżącej pozycji dla {{callsign}}",
       "addPanel": "Dodaj",
       "sentAlerts": "Wysłane Ci alerty",
-      "sentAlertTime": "Wysłano {{time}}"
+      "sentAlertTime": "Wysłano {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "WYKONANIE INTELIGENCJI",

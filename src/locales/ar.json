@@ -423,7 +423,9 @@
     "panelCatCommodityEcon": "الاقتصاد والتجارة",
     "panelCatHappyNews": "أخبار إيجابية",
     "panelCatHappyPlanet": "الكوكب والعطاء",
-    "embed": "تضمين"
+    "embed": "تضمين",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "أخبار مباشرة",
@@ -690,7 +692,9 @@
       "flightNotFound": "لم يتم العثور على موقع حالي لـ {{callsign}}",
       "addPanel": "إضافة",
       "sentAlerts": "التنبيهات المرسلة إليك",
-      "sentAlertTime": "تم الإرسال {{time}}"
+      "sentAlertTime": "تم الإرسال {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "نتيجة استخباراتية",

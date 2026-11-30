@@ -417,7 +417,9 @@
     "panelCatCommodityEcon": "Economía y Comercio",
     "panelCatHappyNews": "Buenas Noticias",
     "panelCatHappyPlanet": "Planeta y Donaciones",
-    "embed": "Insertar"
+    "embed": "Insertar",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Noticias en vivo",
@@ -681,7 +683,9 @@
       "flightNotFound": "No se encontró posición en vivo para {{callsign}}",
       "addPanel": "Añadir",
       "sentAlerts": "Alertas enviadas",
-      "sentAlertTime": "Enviada {{time}}"
+      "sentAlertTime": "Enviada {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "ENCUENTRO DE INTELIGENCIA",

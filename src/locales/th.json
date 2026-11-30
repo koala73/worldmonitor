@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "เศรษฐกิจและการค้า",
     "panelCatHappyNews": "ข่าวดี",
     "panelCatHappyPlanet": "โลกและการให้กำลังใจ",
-    "embed": "ฝังตัว"
+    "embed": "ฝังตัว",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "ข่าวสด",
@@ -675,7 +677,9 @@
       "flightNotFound": "ไม่พบตำแหน่งสดสำหรับ {{callsign}}",
       "addPanel": "เพิ่ม",
       "sentAlerts": "การแจ้งเตือนที่ส่งให้คุณ",
-      "sentAlertTime": "ส่งแล้ว {{time}}"
+      "sentAlertTime": "ส่งแล้ว {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "ผลการตรวจสอบข่าวกรอง",

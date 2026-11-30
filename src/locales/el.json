@@ -415,7 +415,9 @@
     "panelCatCommodityEcon": "Οικονομία & Εμπόριο",
     "panelCatHappyNews": "Καλές Ειδήσεις",
     "panelCatHappyPlanet": "Πλανήτης & Δωρεές",
-    "embed": "Ενσωμάτωση"
+    "embed": "Ενσωμάτωση",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Ζωντανές Ειδήσεις",
@@ -678,7 +680,9 @@
       "flightNotFound": "Δεν βρέθηκε ζωντανή θέση για {{callsign}}",
       "addPanel": "Προσθήκη",
       "sentAlerts": "Ειδοποιήσεις που σας στάλθησαν",
-      "sentAlertTime": "Στάλθη {{time}}"
+      "sentAlertTime": "Στάλθη {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "ΕΥΡΗΜΑ ΠΛΗΡΟΦΟΡΙΩΝ",

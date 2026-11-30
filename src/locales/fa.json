@@ -484,7 +484,9 @@
     "panelCatMining": "معدن و زنجیره تأمین",
     "panelCatCommodityEcon": "اقتصاد و تجارت",
     "panelCatHappyNews": "اخبار خوب",
-    "panelCatHappyPlanet": "سیاره و نیکوکاری"
+    "panelCatHappyPlanet": "سیاره و نیکوکاری",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "اخبار زنده",
@@ -747,7 +749,9 @@
       "flightSearchHint": "برای یافتن موقعیت زنده Enter را بزنید یا کلیک کنید",
       "flightNotFound": "موقعیت زنده‌ای برای {{callsign}} یافت نشد",
       "sentAlerts": "هشدارهایی که برای شما ارسال شده‌اند",
-      "sentAlertTime": "ارسال شده {{time}}"
+      "sentAlertTime": "ارسال شده {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "یافته اطلاعاتی",

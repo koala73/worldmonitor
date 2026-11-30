@@ -261,7 +261,9 @@
       "flightNotFound": "Nenhuma posição ao vivo encontrada para {{callsign}}",
       "addPanel": "Adicionar",
       "sentAlerts": "Alertas enviados para você",
-      "sentAlertTime": "Enviado {{time}}"
+      "sentAlertTime": "Enviado {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "source": "Source",
@@ -4288,7 +4290,9 @@
     "panelCatCommodityEcon": "Economia & Comércio",
     "panelCatHappyNews": "Boas Notícias",
     "panelCatHappyPlanet": "Planeta & Doações",
-    "embed": "Incorporar"
+    "embed": "Incorporar",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "countryBrief": {
     "identifying": "Identificando país...",

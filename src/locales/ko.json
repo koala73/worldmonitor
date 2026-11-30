@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "경제 & 무역",
     "panelCatHappyNews": "좋은 소식",
     "panelCatHappyPlanet": "지구 & 기부",
-    "embed": "삽입"
+    "embed": "삽입",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "실시간 뉴스",
@@ -675,7 +677,9 @@
       "flightNotFound": "{{callsign}}의 실시간 위치를 찾을 수 없음",
       "addPanel": "추가",
       "sentAlerts": "나에게 전송된 알림",
-      "sentAlertTime": "{{time}}에 전송됨"
+      "sentAlertTime": "{{time}}에 전송됨",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "정보 발견",

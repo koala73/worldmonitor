@@ -486,7 +486,9 @@
     "panelCatCommodityEcon": "Ekonomija i trgovina",
     "panelCatHappyNews": "Dobre vijesti",
     "panelCatHappyPlanet": "Planet i pomoć",
-    "embed": "Ugradi"
+    "embed": "Ugradi",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Vijesti uživo",
@@ -750,7 +752,9 @@
       "flightNotFound": "Nijedna aktivna pozicija pronađena za {{callsign}}",
       "addPanel": "Dodaj",
       "sentAlerts": "Upozorenja poslana vama",
-      "sentAlertTime": "Poslano {{time}}"
+      "sentAlertTime": "Poslano {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",

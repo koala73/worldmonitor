@@ -484,7 +484,9 @@
     "panelCatCommodityEcon": "अर्थव्यवस्था और व्यापार",
     "panelCatHappyNews": "अच्छी खबरें",
     "panelCatHappyPlanet": "प्लैनेट और दान",
-    "embed": "एम्बेड"
+    "embed": "एम्बेड",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "ताजा खबरें",
@@ -747,7 +749,9 @@
       "flightSearchHint": "लाइव स्थिति देखने के लिए Enter दबाएं या क्लिक करें",
       "flightNotFound": "{{callsign}} के लिए कोई लाइव स्थिति नहीं मिली",
       "sentAlerts": "आपको भेजे गए अलर्ट",
-      "sentAlertTime": "{{time}} को भेजा गया"
+      "sentAlertTime": "{{time}} को भेजा गया",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "इंटेलिजेंस खोज",

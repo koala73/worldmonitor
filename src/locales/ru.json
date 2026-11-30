@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Экономика и торговля",
     "panelCatHappyNews": "Хорошие новости",
     "panelCatHappyPlanet": "Планета и благотворительность",
-    "embed": "Встроить"
+    "embed": "Встроить",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Новости в реальном времени",
@@ -684,7 +686,9 @@
       "flightNotFound": "Текущая позиция не найдена для {{callsign}}",
       "addPanel": "Добавить",
       "sentAlerts": "Отправленные вам оповещения",
-      "sentAlertTime": "Отправлено {{time}}"
+      "sentAlertTime": "Отправлено {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "РАЗВЕДЫВАТЕЛЬНОЕ ОБНАРУЖЕНИЕ",

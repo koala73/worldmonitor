@@ -415,7 +415,9 @@
     "panelCatCommodityEcon": "Економија & Трговија",
     "panelCatHappyNews": "Добри Вести",
     "panelCatHappyPlanet": "Планета & Давање",
-    "embed": "Вграждане"
+    "embed": "Вграждане",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Живи новини",
@@ -678,7 +680,9 @@
       "flightNotFound": "Живата позиция не е намерена за {{callsign}}",
       "addPanel": "Добави",
       "sentAlerts": "Получени известия",
-      "sentAlertTime": "Изпратено {{time}}"
+      "sentAlertTime": "Изпратено {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "РАЗУЗНАВАТЕЛНА НАХОДКА",

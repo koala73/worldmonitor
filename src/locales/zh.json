@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "经济与贸易",
     "panelCatHappyNews": "好消息",
     "panelCatHappyPlanet": "地球与慈善",
-    "embed": "嵌入"
+    "embed": "嵌入",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "实时新闻",
@@ -675,7 +677,9 @@
       "flightNotFound": "未找到 {{callsign}} 的实时位置",
       "addPanel": "添加",
       "sentAlerts": "发送给您的警报",
-      "sentAlertTime": "发送于 {{time}}"
+      "sentAlertTime": "发送于 {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "情报发现",

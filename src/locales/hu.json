@@ -484,7 +484,9 @@
     "panelCatCommodityEcon": "Gazdaság & Kereskedelem",
     "panelCatHappyNews": "Jó Hírek",
     "panelCatHappyPlanet": "Bolygó & Adományozás",
-    "embed": "Beágyazás"
+    "embed": "Beágyazás",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…"
   },
   "panels": {
     "liveNews": "Élő Hírek",
@@ -747,7 +749,9 @@
       "flightNotFound": "Nincs elérhető élő pozíció a {{callsign}} járathoz",
       "addPanel": "Hozzáadás",
       "sentAlerts": "Önnek küldött értesítések",
-      "sentAlertTime": "Elküldve: {{time}}"
+      "sentAlertTime": "Elküldve: {{time}}",
+      "trySearching": "Try searching",
+      "searchAllIntel": "Search all intel"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",
