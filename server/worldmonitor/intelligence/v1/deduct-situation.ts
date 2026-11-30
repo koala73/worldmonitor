@@ -198,6 +198,9 @@ export async function deductSituation(
                 enableReasoning: false,
                 timeoutMs: DEDUCT_TIMEOUT_MS,
                 stage: 'deduct-situation',
+                // An analysis cut off at maxTokens is cached for an hour as
+                // complete; treat it as a failed attempt instead.
+                retryOnLengthLimit: true,
                 systemAppend: framework || undefined,
                 routingPolicy: toLlmRoutingPolicy(aiRouting),
             });

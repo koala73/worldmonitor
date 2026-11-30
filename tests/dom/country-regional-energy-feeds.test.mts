@@ -65,6 +65,7 @@ describe('regional energy presentation', () => {
     expect(regionalMetricLabel('generation.solar_pv')).toBe('Solar PV generation');
     expect(regionalMetricLabel('energy.wind')).toBe('Wind output');
     expect(regionalMetricLabel('fuel.retail_price')).toBe('Retail price');
+    expect(regionalMetricLabel('fuel.distributor_price')).toBe('Distributor price');
     expect(regionalMetricLabel('imports.india')).toBe('Imports from India');
     expect(regionalMetricLabel('gas.lng_share_of_supply')).toBe('LNG share of gas supply');
     expect(regionalMetricLabel('price.day_ahead')).toBe('Day-ahead price');
@@ -79,6 +80,7 @@ describe('regional energy presentation', () => {
     expect(regionalAreaLabel('LPG 12 Kg Cylinder; LPG Schedule 1')).toBe('LPG 12 kg cylinder, Price zone 1');
     expect(regionalAreaLabel('Motor Spirit; Schedule 3')).toBe('Petrol, Price zone 3');
     expect(regionalAreaLabel('Gas Oil Grado 2; median of stations')).toBe('Diesel grade 2, Median of stations');
+    expect(regionalAreaLabel('PETRÓLEO INDUSTRIAL Nº 6; median of distributors')).toBe('Industrial fuel oil No. 6, Median of distributors');
     expect(regionalAreaLabel('SADI')).toBe('');
     expect(regionalAreaLabel('Eskom; week starting')).toBe('Week starting');
     expect(regionalAreaLabel('evening peak; gas and diesel oil')).toBe('Evening peak, Gas and diesel oil');
@@ -87,6 +89,7 @@ describe('regional energy presentation', () => {
   it('names feeds in plain words and keeps the registry name as a fallback', () => {
     expect(regionalFeedTitle(feed())).toBe('Ministry of Energy and Mines, Guatemala');
     expect(regionalFeedTitle(feed({ sourceId: 'cammesa', name: 'CAMMESA SADI' }))).toBe('CAMMESA, Argentina grid operator');
+    expect(regionalFeedTitle(feed({ sourceId: 'osinergmin', name: 'Peru Osinergmin' }))).toBe('Osinergmin, Peru distributor fuel prices');
     expect(regionalFeedTitle(feed({ sourceId: 'future', name: 'Future feed' }))).toBe('Future feed');
   });
 

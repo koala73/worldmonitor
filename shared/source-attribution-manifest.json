@@ -20606,6 +20606,20 @@
       ]
     },
     {
+      "host": "www.osinergmin.gob.pe",
+      "provider": "www.osinergmin.gob.pe",
+      "kind": "structured",
+      "observed": true,
+      "license": "Unconfirmed (no licence stated on the SCOP daily price register CSV; checked 2026-11-30)",
+      "attribution": "Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.oslobodjenje.ba",
       "provider": "www.oslobodjenje.ba",
       "kind": "feed",
@@ -21661,6 +21675,20 @@
         },
         {
           "path": "scripts/china-macro/source-contracts.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.stats.gov.sa",
+      "provider": "www.stats.gov.sa",
+      "kind": "structured",
+      "observed": true,
+      "license": "GASTAT Use Policy section 1.2.2: open data may be reused with attribution to GASTAT as the official source, and any modification marked (read 2026-11-30)",
+      "attribution": "Credit the General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, as the official source, link stats.gov.sa, and note that item labels and units were tidied.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/gastat.mjs"
         }
       ]
     },

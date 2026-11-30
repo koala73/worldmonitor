@@ -27,7 +27,7 @@ const json = name => JSON.parse(fixture(name));
 const point = (rows, metric) => rows.find(r => r.metric === metric);
 const BATCH_2 = new Set(['evn', 'korem', 'coes', 'iccc', 'fccc', 'mem']);
 const BATCH_3 = new Set(['qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'ems', 'nosbih', 'mepso']);
-const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113 };
+const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113, osinergmin: 11559 };
 // Parked feeds keep their parser and tests but have no bundle section or health entry.
 const liveFeeds = feeds.filter(feed => !feed.parkedIssue);
 const parkedFeeds = feeds.filter(feed => feed.parkedIssue);

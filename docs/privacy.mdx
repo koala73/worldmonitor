@@ -5,7 +5,7 @@ description: "How World Monitor handles personal data: what we collect, subproce
 
 {/* REVIEW — operator based in the UAE (party naming decided 20 August 2026: "World Monitor", country only); effective date 20 August 2026 (DebugBear RUM and the self-hosted Umami collector disclosed, #6978/#5388). Still optional: (1) a dedicated privacy@ inbox vs support@; (2) PIPEDA coverage and a DPA are still open (#6638). NOT legal advice — a legal review is still recommended. */}
 
-_Last updated: 2 November 2026_
+_Last updated: 30 November 2026_
 
 **Download:** [PDF](https://www.worldmonitor.app/legal/privacy.pdf) · [Markdown](https://www.worldmonitor.app/docs/privacy.md)
 
@@ -70,7 +70,7 @@ We share personal data only with the service providers below, which process it o
 | Axiom | Application logging and observability | IP address and approximate location (city, region), user agent, referrer, request metadata, and your account identifier |
 | Anthropic | AI model provider for analysis, briefings, the widget builder, and our weekly product-research report | The text of your AI queries and the context sent with them; for the product-research report, your answers to the questions we ask you, the reasons you give for cancelling, and your account identifier, plan, payment status, and usage |
 | OpenRouter | AI model routing for analysis and forecasts; it passes each request to the model provider it routes to | The text of your AI queries and the context sent with them |
-| Resend | Transactional email delivery | Recipient email address and the email's content |
+| Resend | Transactional and new-account lifecycle email delivery | Recipient email address, email content, and delivery and link-click metadata |
 
 We give at least 30 days' notice before a new subprocessor starts processing personal data, as set out in section 8 of the [Data Processing Addendum](/dpa).
 
@@ -83,6 +83,10 @@ Those destinations are not our subprocessors: they receive your alerts because y
 ## How we use information
 
 We use the information above to operate and secure the Service, authenticate users, process subscriptions, generate AI analysis you request, communicate with you about your account, understand who uses the Service and why so we can shape plans and pricing, and improve reliability and performance. We rely on legitimate interests, contract performance, and — where applicable — your consent as the legal bases for this processing.
+
+**Product and lifecycle email to new accounts.** For accounts created after this update, we send a short series of product and lifecycle emails — welcome messages, setup help, and digest trial reminders — relying on our legitimate interests in helping new accounts set up and use the Service. Existing accounts created before this update are not enrolled in this new-account sequence. Separately, transactional unfinished-checkout reminders may be sent to any account that starts a checkout and does not finish it. Every lifecycle and checkout-reminder email includes a one-click unsubscribe link so you can opt out at any time.
+
+**Per-user email click recording.** When you click a link in a brief, alert, lifecycle, or unfinished-checkout reminder email, Resend notifies us and we record that click against your account identifier in Convex so we can see which emails are useful. Open tracking is disabled on our sending domain. Using the one-click unsubscribe link in an email stops future emails in that category (and stops click recording on future emails); you can also request opt-out or deletion of recorded click events at [support@worldmonitor.app](mailto:support@worldmonitor.app) or by deleting your account.
 
 ## Data retention
 
