@@ -2557,6 +2557,7 @@ export class DataLoaderManager implements AppModule {
       // has a scheduled refresh). callPanel() queues instead, and panel-layout
       // replays on lazy load. Both renders are safe while detached.
       this.callPanel('insights', 'updateInsights', this.ctx.latestClusters);
+      this.callPanel('media-perspective', 'updateClusters', this.ctx.latestClusters);
       if (isPanelInVariantDefaults('threat-timeline')) {
         this.callPanel('threat-timeline', 'refresh', this.ctx.latestClusters);
       }

@@ -23,6 +23,7 @@ export const PANEL_NATURAL_FOOTPRINTS: Readonly<Record<string, PanelNaturalFootp
   'internet-disruptions': { rowSpan: 2 },
   'live-news': { className: 'panel-wide' },
   'live-webcams': { className: 'panel-wide' },
+  'media-perspective': { rowSpan: 2 },
   'news-market-correlation': { rowSpan: 2, className: 'panel-wide' },
   'oil-inventories': { rowSpan: 2 },
   'pipeline-status': { rowSpan: 2 },

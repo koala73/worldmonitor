@@ -3699,6 +3699,14 @@ export class PanelLayoutManager implements AppModule {
         (DeductionPanel) => new DeductionPanel(() => this.ctx.allNews),
       ),
     );
+    this.lazyPanel('media-perspective', () =>
+      this.importPanel(
+        'media-perspective',
+        () => import('@/components/MediaPerspectivePanel'),
+        'MediaPerspectivePanel',
+        (MediaPerspectivePanel) => new MediaPerspectivePanel(),
+      ),
+    );
     this.lazyPanel('regional-intelligence', () =>
       this.importPanel(
         'regional-intelligence',
