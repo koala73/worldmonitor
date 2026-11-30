@@ -1133,8 +1133,13 @@ const SEED_META = {
       activationKey: 'seed-activated:prediction:markets-country-index',
     },
   },
-  // 30-min cron; four missed runs before STALE.
-  mediaFraming:     { key: 'seed-meta:news:media-framing', maxStaleMin: 120 },
+  // 30-min cron; four missed runs before STALE. The Railway service lands
+  // planned (#11384); health stays soft until the first publish sets the marker.
+  mediaFraming: {
+    key: 'seed-meta:news:media-framing', maxStaleMin: 120,
+    activationKey: 'seed-activated:news:media-framing',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11384, activationKey: 'seed-activated:news:media-framing' },
+  },
   newsInsights:     {
     key: 'seed-meta:news:insights',
     maxStaleMin: 30,
@@ -3344,7 +3349,7 @@ const ACTIVATION_MARKERS = {
   // Written by scripts/seed-cbr-rates.mjs (CBR_ACTIVATION_KEY) in runSeed's
   // afterPublish hook, so it exists only once a real table has been published.
   cbrRates: 'seed-activated:economic:cbr-rates',
-  mediaFraming: 'seed-activated:news:media-framing',
+  mediaFraming: SEED_META.mediaFraming.activationKey,
   // Written by scripts/seed-dtm-displacement.mjs in runSeed's afterPublish hook.
   dtmDisplacement: SEED_META.dtmDisplacement.activationKey,
   // Written by scripts/seed-idmc-idu-displacement.mjs in runSeed's afterPublish hook.
