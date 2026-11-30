@@ -76,6 +76,8 @@ type ChangeClassifierOptions = {
   actor?: string;
   baseSha?: string;
   changedFiles?: number;
+  failAttempts?: number;
+  failFilesAttempts?: number;
   headRepository?: string;
   headSha?: string;
   pullRequestAuthor?: string;
@@ -115,10 +117,37 @@ function runChangeClassifier(
     };
     writeFileSync(filesJson, JSON.stringify(pages ?? []));
     writeFileSync(metadataJson, JSON.stringify(metadata));
+    const failCountFile = join(temp, 'fail-count');
+    const failFilesCountFile = join(temp, 'fail-files-count');
+    writeFileSync(failCountFile, String(options.failAttempts ?? 0));
+    writeFileSync(failFilesCountFile, String(options.failFilesAttempts ?? 0));
     writeFileSync(
       join(fakeBin, 'gh'),
       pages
-        ? `#!/bin/sh\nprintf '%s\\n' "$*" >> '${commands}'\ncase "$*" in\n  */files*) /bin/cat '${filesJson}' ;;\n  *) /bin/cat '${metadataJson}' ;;\nesac\n`
+        ? `#!/bin/sh
+printf '%s\\n' "$*" >> '${commands}'
+case "$*" in
+  */files*)
+    left=$(/bin/cat '${failFilesCountFile}')
+    if [ "$left" -gt 0 ]; then
+      printf '%s' "$(( left - 1 ))" > '${failFilesCountFile}'
+      printf '[{"filename":"partial.proto"}'
+      echo "gh: No server is currently available to service your request. (HTTP 503)" >&2
+      exit 1
+    fi
+    /bin/cat '${filesJson}'
+    ;;
+  *)
+    left=$(/bin/cat '${failCountFile}')
+    if [ "$left" -gt 0 ]; then
+      printf '%s' "$(( left - 1 ))" > '${failCountFile}'
+      echo "gh: No server is currently available to service your request. (HTTP 503)" >&2
+      exit 1
+    fi
+    /bin/cat '${metadataJson}'
+    ;;
+esac
+`
         : '#!/bin/sh\nexit 73\n',
       { mode: 0o755 },
     );
@@ -134,6 +163,7 @@ function runChangeClassifier(
         EVENT_BASE_SHA: eventBaseSha,
         EVENT_HEAD_REPOSITORY: options.headRepository ?? 'contributor/worldmonitor',
         EVENT_HEAD_SHA: eventHeadSha,
+        GH_API_RETRY_DELAY_SECONDS: '0',
         GITHUB_OUTPUT: output,
         PATH: `${fakeBin}:${process.env.PATH}`,
         PR_AUTHOR: options.pullRequestAuthor ?? 'contributor',
@@ -570,6 +600,30 @@ describe('proto codegen workflow trust boundaries (#3340)', () => {
     const result = runChangeClassifier();
     assert.equal(result.status, 73, result.stderr);
     assert.equal(result.output, '');
+  });
+
+  it('retries transient GitHub API 503 responses before classifying (#11567)', () => {
+    const recoveredMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 2 });
+    assert.equal(recoveredMeta.status, 0, recoveredMeta.stderr);
+    assert.match(recoveredMeta.output, /^codegen=true$/m);
+    assert.match(recoveredMeta.output, /^breaking=true$/m);
+
+    const exhaustedMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 3 });
+    assert.equal(exhaustedMeta.status, 1, exhaustedMeta.stderr);
+    assert.equal(exhaustedMeta.output, '');
+
+    const recoveredFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
+      failFilesAttempts: 2,
+    });
+    assert.equal(recoveredFiles.status, 0, recoveredFiles.stderr);
+    assert.match(recoveredFiles.output, /^codegen=true$/m);
+    assert.match(recoveredFiles.output, /^breaking=true$/m);
+
+    const exhaustedFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
+      failFilesAttempts: 3,
+    });
+    assert.equal(exhaustedFiles.status, 1, exhaustedFiles.stderr);
+    assert.equal(exhaustedFiles.output, '');
   });
 
   it('fails closed when PR metadata moves or GitHub truncates the file list', () => {
