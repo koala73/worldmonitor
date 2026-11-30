@@ -46,6 +46,7 @@ import { isAccountDeleting } from "../accountDeletion/guard";
 import { PRODUCT_CATALOG, type CatalogEntry } from "../config/productCatalog";
 import { findEmailSuppression } from "../emailSuppressions";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
+import { liveMemberAccount } from "../lib/enterpriseAccounts";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { buildCheckoutRecoveryEmail, type RecoveryPlan } from "./checkoutRecoveryEmailCopy";
 import { SEND_SPACING_MS, reserveResendSlotWithOccRetry, resendPacingWaitMs } from "./subscriptionEmails";
@@ -202,11 +203,12 @@ async function paymentGate(
       newestByPayment.set(event.dodoPaymentId, event);
     }
   }
-  const newest = [...newestByPayment.values()].sort((a, b) => b.occurredAt - a.occurredAt)[0];
-  // The buyer backed out on purpose.
-  if (newest?.status === "cancelled") return "cancelled";
-  // Still with the bank: it may yet succeed.
-  if (newest?.status === "processing") return "payment_processing";
+  const payments = [...newestByPayment.values()].sort((a, b) => b.occurredAt - a.occurredAt);
+  // Any payment still with the bank may yet succeed, even when a later
+  // attempt has already failed.
+  if (payments.some((payment) => payment.status === "processing")) return "payment_processing";
+  // The buyer backed out of their latest attempt on purpose.
+  if (payments[0]?.status === "cancelled") return "cancelled";
 
   if (step === "d2") {
     // The stuck-payment reminder already followed up on this checkout.
@@ -222,13 +224,15 @@ async function paymentGate(
 }
 
 async function hasPaidAccess(ctx: QueryCtx | MutationCtx, userId: string, now: number): Promise<boolean> {
-  const [subscriptions, entitlement, memberships] = await Promise.all([
+  const [subscriptions, entitlement, enterpriseAccount] = await Promise.all([
     ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).collect(),
     ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
-    ctx.db.query("enterpriseMembers").withIndex("by_userId", (q) => q.eq("userId", userId)).collect(),
+    // A membership row stays active after its contract ends, so only a live
+    // contract counts.
+    liveMemberAccount(ctx, userId, now),
   ]);
   if (subscriptions.some((subscription) => isCoveringAt(subscription, now))) return true;
-  if (memberships.some((member) => member.status === "active")) return true;
+  if (enterpriseAccount) return true;
   if (!entitlement) return false;
   // A free row can carry any validUntil; only a paid plan or a comp counts.
   return (entitlement.planKey !== "free" && entitlement.validUntil > now) || (entitlement.compUntil ?? 0) > now;
@@ -627,13 +631,26 @@ export const sendCheckoutRecoveryEmail = internalAction({
   },
 });
 
+/** The user's most recent D1 that was actually sent. */
+async function latestSentD1(ctx: QueryCtx, userId: string): Promise<Doc<"checkoutRecoveryEmails"> | null> {
+  const rows = await ctx.db
+    .query("checkoutRecoveryEmails")
+    .withIndex("by_user_episode", (q) => q.eq("userId", userId))
+    .order("desc")
+    .collect();
+  return rows.find((row) => row.step === "d1" && row.status === "sent") ?? null;
+}
+
 type PreviewRow = {
   userId: string;
   episodeAt: number;
   hoursAgo: number;
   planKey: string | null;
   d1: "would_send" | RecoverySkipReason;
-  /** Present once the episode is 24 hours old and D1 would have gone. */
+  /**
+   * Present once the episode is 24 hours old and D1 would have gone, or when
+   * D1 was sent: then it is what the scan will do in the D2 window.
+   */
   d2?: "would_send" | RecoverySkipReason;
 };
 
@@ -645,7 +662,9 @@ type PreviewRow = {
  *
  *   npx convex run payments/checkoutRecoveryEmails:previewCheckoutRecovery '{"lookbackHours":168}'
  *
- * D2 is judged as if D1 had been sent, since a dry run sends no D1.
+ * D2 is judged as if D1 had been sent, since a dry run sends no D1. Once
+ * sending is on, an account whose D1 went reports `d1: already_handled` and
+ * its D2 verdict.
  */
 export const previewCheckoutRecovery = internalQuery({
   args: { lookbackHours: v.optional(v.number()) },
@@ -669,7 +688,25 @@ export const previewCheckoutRecovery = internalQuery({
       const first = await evaluateRecovery(ctx, { userId, step: "d1", now, mode: "preview" });
       if (!first.ok) {
         d1.skipped[first.reason] = (d1.skipped[first.reason] ?? 0) + 1;
-        rows.push({ userId, episodeAt: 0, hoursAgo: 0, planKey: null, d1: first.reason });
+        const row: PreviewRow = { userId, episodeAt: 0, hoursAgo: 0, planKey: null, d1: first.reason };
+        // D1 already went for this episode: say what the live scan will do
+        // about its D2.
+        const sent = first.reason === "already_handled" ? await latestSentD1(ctx, userId) : null;
+        if (sent) {
+          row.episodeAt = sent.episodeAt;
+          row.hoursAgo = Math.round(((now - sent.episodeAt) / HOUR_MS) * 10) / 10;
+          const second = await evaluateRecovery(ctx, {
+            userId,
+            step: "d2",
+            now,
+            mode: "preview",
+            episodeAt: sent.episodeAt,
+          });
+          if (second.ok) d2.wouldSend += 1;
+          else d2.skipped[second.reason] = (d2.skipped[second.reason] ?? 0) + 1;
+          row.d2 = second.ok ? "would_send" : second.reason;
+        }
+        rows.push(row);
         continue;
       }
       d1.wouldSend += 1;

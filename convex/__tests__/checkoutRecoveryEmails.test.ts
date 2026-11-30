@@ -332,6 +332,57 @@ describe("D1: the recovery email", () => {
     expect(resendSends(fetchMock)).toHaveLength(0);
   });
 
+  test("an earlier payment still processing holds the email even after a later one failed", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 44 * MINUTE_MS, dodoPaymentId: "pay_first" });
+    await seedPayment(t, "failed", { occurredAt: Date.now() - 20 * MINUTE_MS, dodoPaymentId: "pay_second" });
+
+    const result = await runScan(t);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(result.d1.skipped).toEqual({ payment_processing: 1 });
+  });
+
+  test("an Enterprise seat blocks the email only while its contract is live", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const seat = async (userId: string, contractEnd: number) => {
+      await t.run(async (ctx) => {
+        const accountId = await ctx.db.insert("enterpriseAccounts", {
+          name: `Acme ${userId}`,
+          contractStart: Date.now() - 400 * DAY_MS,
+          contractEnd,
+          dailyRequestAllowance: 1000,
+          perMinuteBurst: 60,
+          monthlyInputTokens: 1,
+          monthlyOutputTokens: 1,
+          overagePerThousandRequestsUsd: 0,
+          overagePerMillionInputTokensUsd: 0,
+          overagePerMillionOutputTokensUsd: 0,
+          breakerMultiple: 2,
+          seatCap: 5,
+          allowedProviders: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        await ctx.db.insert("enterpriseMembers", { accountId, userId, status: "active", role: "member", updatedAt: Date.now() });
+      });
+    };
+    // Contract ended a month ago; the membership row is still active.
+    await seat(USER_ID, Date.now() - 30 * DAY_MS);
+    await seedUser(t, { userId: "user_live_seat", email: "seat@example.com" });
+    await seedSession(t, { userId: "user_live_seat", occurredAt: Date.now() - 50 * MINUTE_MS });
+    await seat("user_live_seat", Date.now() + 30 * DAY_MS);
+
+    const result = await runScan(t);
+    const sends = resendSends(fetchMock);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.to).toEqual([EMAIL]);
+    expect(result.d1.skipped).toEqual({ entitled: 1 });
+  });
+
   test("no email when the user has an active paid entitlement", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
@@ -848,6 +899,22 @@ describe("kill switch", () => {
     expect(JSON.stringify(preview)).not.toContain("@");
     expect(resendSends(fetchMock)).toHaveLength(0);
     expect(await ledgerRows(t)).toHaveLength(0);
+  });
+});
+
+describe("preview after sending is on", () => {
+  test("an account whose D1 went reports what will happen to its D2", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+
+    const due = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    expect(due.d2).toEqual({ wouldSend: 1, skipped: {} });
+    expect(due.rows).toMatchObject([{ userId: USER_ID, d1: "already_handled", d2: "would_send", episodeAt }]);
+
+    await seedPayment(t, "succeeded", { occurredAt: Date.now() - HOUR_MS });
+    const paid = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    expect(paid.d2).toEqual({ wouldSend: 0, skipped: { paid: 1 } });
   });
 });
 
