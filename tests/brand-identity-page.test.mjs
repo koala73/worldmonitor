@@ -55,6 +55,21 @@ describe('World Monitor brand-identity page', () => {
     assert.doesNotMatch(body, /\|\s*Street\s*\|/i);
   });
 
+  it('names the same lookalike hosts in llms.txt as on the brand page, with the canonical site (#11509)', () => {
+    // Answer engines read llms.txt without following its links, so the list
+    // has to be in the file itself, and the two copies must not drift apart.
+    const hostRe = /\b(?:[a-z0-9-]+\.)+(?:com|io|app)\b/g;
+    const brandSection = read(BRAND_PAGE).match(/## Not World Monitor\n([\s\S]*?)\n## /)[1];
+    const brandHosts = [...new Set(brandSection.match(hostRe))].filter((host) => !host.endsWith('github.com')).sort();
+    const llms = read('public/llms.txt');
+    const llmsLine = llms.match(/^Not affiliated with World Monitor: (.*)$/m)?.[1];
+    assert.ok(llmsLine, 'llms.txt must state the not-affiliated list in the file itself');
+    assert.deepEqual([...new Set(llmsLine.match(hostRe))].sort(), brandHosts);
+    assert.ok(brandHosts.includes('theworldmonitor.com') && brandHosts.includes('worldwidemonitor.com'), brandHosts.join(', '));
+    assert.match(llmsLine, /copies of the code under other GitHub accounts/);
+    assert.match(llms, /^The canonical site is https:\/\/www\.worldmonitor\.app; the MCP server and OAuth run on the apex, worldmonitor\.app\. The maintained source is https:\/\/github\.com\/koala73\/worldmonitor\.$/m);
+  });
+
   it('cites press mentions that already name World Monitor and link the product', () => {
     const body = read(BRAND_PAGE);
     assert.match(body, /www\.wired\.com\/story\/world-monitor-elie-habib/);

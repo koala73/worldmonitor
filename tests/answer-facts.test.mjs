@@ -4,7 +4,9 @@ import { afterEach, describe, it, mock } from 'node:test';
 import {
   ANSWER_FACTS,
   ANSWER_PAGE_ROUTES,
+  FREE_OSINT_TOOL_PATH,
   HOW_MANY_WARS_PATH,
+  MILITARY_FLIGHTS_PATH,
   activeWarConflicts,
   answerFact,
   readAnswerFacts,
@@ -54,6 +56,20 @@ function ciiRanking(scores, updatedAt = '2026-11-24T05:00:00.000Z') {
   };
 }
 
+// A freeze that started at 04:41 UTC and read the air count two minutes later.
+const PULSE_CAPTURED_AT_MS = Date.parse('2026-12-07T04:41:00.000Z');
+const militaryAir = (overrides = {}) => ({
+  attemptedAt: '2026-12-07T04:43:10.000Z',
+  capturedAt: '2026-12-07T04:43:00.000Z',
+  coverage: 'global',
+  total: 52,
+  byType: { transport: 20, unknown: 14, tanker: 8 },
+  theaters: [{ id: 'baltic-theater', name: 'Baltic Theater', total: 14 }],
+  failureCode: '',
+  retained: false,
+  ...overrides,
+});
+
 const inputs = (overrides = {}) => ({
   livePulse: { capturedAt: '2026-11-24', chokepoints: {} },
   activeWars: null,
@@ -102,7 +118,12 @@ describe('answer facts', () => {
   it('reads no clock and no file', () => {
     mock.method(Date, 'now', () => { throw new Error('a fact read the clock'); });
     const all = readAnswerFacts(inputs({
-      livePulse: { capturedAt: '2026-11-24', chokepoints: { ...chokepointsPulse(['Red']), hormuz_strait: HORMUZ_PULSE } },
+      livePulse: {
+        capturedAt: '2026-11-24',
+        capturedAtMs: PULSE_CAPTURED_AT_MS,
+        chokepoints: { ...chokepointsPulse(['Red']), hormuz_strait: HORMUZ_PULSE },
+        militaryAir: militaryAir(),
+      },
       activeWars: activeWarsFixture([war('Ukraine', 100, 'Government of Russia', 'Government of Ukraine')]),
       ciiRanking: ciiRanking([['Yemen', 88], ['Iran', 80], ['Syria', 80], ['Ukraine', 75], ['Israel', 70]]),
       crises: [{ slug: 'a' }, { slug: 'b' }],
@@ -229,7 +250,48 @@ describe('answer facts', () => {
     assert.equal(answerFact('crisis-trackers', inputs({ crises: [] })), null);
   });
 
-  it('files the war answer page as an answer route', () => {
-    assert.deepEqual(ANSWER_PAGE_ROUTES, [HOW_MANY_WARS_PATH]);
+  it('states the military air count with its exact UTC time and the adsb.lol licence', () => {
+    const fact = answerFact('military-air', inputs({ livePulse: { capturedAtMs: PULSE_CAPTURED_AT_MS, militaryAir: militaryAir() } }));
+    assert.equal(fact.path, MILITARY_FLIGHTS_PATH);
+    assert.equal(fact.question, 'Where can I see live military flights?');
+    assert.equal(fact.label, 'Military aircraft tracked');
+    assert.equal(fact.value, '52 worldwide at 04:43 UTC');
+    assert.equal(fact.sentence, 'At 04:43 UTC on December 7, 2026, World Monitor tracked 52 military aircraft worldwide in adsb.lol and Wingbits flight-tracking data, leaving out any reported on the ground.');
+    assert.equal(fact.asOf, '2026-12-07');
+    assert.match(fact.source, /^adsb\.lol \(ODbL, https:\/\/adsb\.lol\/\) and Wingbits$/);
+    assert.match(fact.definition, /transponders? (?:switched )?off/);
+    assert.match(fact.definition, /one instant/);
+    const one = answerFact('military-air', inputs({ livePulse: { capturedAtMs: PULSE_CAPTURED_AT_MS, militaryAir: militaryAir({ total: 1 }) } }));
+    assert.match(one.sentence, / tracked 1 military aircraft worldwide /);
+  });
+
+  it('states a carried reading by its own time and drops one older than 14 days', () => {
+    const read = (capturedAt, extra = {}) => answerFact('military-air', inputs({
+      livePulse: { capturedAtMs: PULSE_CAPTURED_AT_MS, militaryAir: militaryAir({ capturedAt, retained: true, failureCode: 'not-global', ...extra }) },
+    }));
+    const fourteenDays = new Date(PULSE_CAPTURED_AT_MS - 14 * 86_400_000).toISOString();
+    assert.equal(read(fourteenDays).asOf, '2026-11-23');
+    assert.match(read(fourteenDays).sentence, /^At 04:41 UTC on November 23, 2026, /);
+    assert.equal(read(new Date(PULSE_CAPTURED_AT_MS - 14 * 86_400_000 - 1).toISOString()), null);
+    assert.notEqual(read('2026-12-07T05:21:00.000Z'), null, 'a reading taken after the freeze started is current');
+  });
+
+  it('withholds the military air count without a global reading', () => {
+    const read = (reading, pulse = {}) => answerFact('military-air', inputs({
+      livePulse: { capturedAtMs: PULSE_CAPTURED_AT_MS, militaryAir: reading, ...pulse },
+    }));
+    assert.equal(read(undefined), null);
+    assert.equal(read(null), null);
+    assert.equal(read(militaryAir({ coverage: 'regional', total: 24 })), null);
+    assert.equal(read(militaryAir({ coverage: null, total: null, capturedAt: null, failureCode: 'no-service-key' })), null);
+    assert.equal(read(militaryAir({ total: 0 })), null);
+    assert.equal(read(militaryAir({ capturedAt: 'not a time' })), null);
+    assert.equal(read(militaryAir(), { capturedAtMs: undefined }), null, 'no capture instant to age it against');
+  });
+
+  it('files the answer pages as answer routes', () => {
+    assert.deepEqual(ANSWER_PAGE_ROUTES, [HOW_MANY_WARS_PATH, MILITARY_FLIGHTS_PATH, FREE_OSINT_TOOL_PATH]);
+    assert.equal(MILITARY_FLIGHTS_PATH, '/tools/live-military-flights/');
+    assert.equal(FREE_OSINT_TOOL_PATH, '/tools/free-osint-tool/');
   });
 });
