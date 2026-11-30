@@ -245,4 +245,74 @@ describe("reserved test domains never enter a Resend segment", () => {
     expect(message).not.toContain("reserved test domain");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  test("an all-reserved audience names the domain and does not call Resend", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(" "));
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: RESERVED,
+        normalizedEmail: RESERVED,
+        registeredAt: Date.now(),
+        appVersion: "test",
+      });
+    });
+
+    const error = await t.action(internal.broadcast.audienceWaveExport.assignAndExportWave, {
+      waveLabel: "reserved-only",
+      count: 1,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain("reserved test domain");
+    expect(message).toContain("example.com:1");
+    expect(message).not.toContain("qa@");
+    expect(lines.join("\n")).toContain("skippedReserved=1 domains=example.com:1");
+    expect(lines.join("\n")).not.toContain(RESERVED);
+    expect(fetchMock).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  test("a mixed audience still exports the real contact", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const posted: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/segments")) {
+        return new Response(JSON.stringify({ id: "seg_mixed" }), { status: 201 });
+      }
+      posted.push(JSON.parse(String(init?.body)).email as string);
+      return new Response(JSON.stringify({ id: "contact_1" }), { status: 201 });
+    }));
+    await t.run(async (ctx) => {
+      for (const email of [RESERVED, REAL]) {
+        await ctx.db.insert("registrations", {
+          email,
+          normalizedEmail: email,
+          registeredAt: Date.now(),
+          appVersion: "test",
+        });
+      }
+    });
+
+    const stats = await t.action(internal.broadcast.audienceWaveExport.assignAndExportWave, {
+      waveLabel: "mixed-wave",
+      count: 2,
+    });
+
+    expect(posted).toEqual([REAL]);
+    expect(stats.reservedSkipped).toBe(1);
+    expect(stats.assigned).toBe(1);
+    const rows = await t.run(async (ctx) => ctx.db.query("registrations").collect());
+    const byEmail = new Map(rows.map((row) => [row.normalizedEmail, row.proLaunchWave]));
+    expect(byEmail.get(REAL)).toBe("mixed-wave");
+    expect(byEmail.get(RESERVED)).toBeUndefined();
+  });
 });

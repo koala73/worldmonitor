@@ -362,8 +362,19 @@ export const assignAndExportWave = internalAction({
     const poolSize = reservoir.totalSeen();
 
     if (picked.length === 0) {
+      let skippedReserved = 0;
+      for (const count of reservedDomains.values()) skippedReserved += count;
+      if (skippedReserved > 0) {
+        console.log(
+          `[assignAndExportWave] skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+        );
+      }
+      const reservedNote =
+        skippedReserved > 0
+          ? ` Reserved domains: ${formatReservedDomainCounts(reservedDomains)}.`
+          : "";
       throw new Error(
-        `[assignAndExportWave] pool empty — all registrations are suppressed/paid/already-stamped. Nothing to send.`,
+        `[assignAndExportWave] pool empty — all registrations are suppressed, paid, already stamped, or on a reserved test domain.${reservedNote} Nothing to send.`,
       );
     }
 
