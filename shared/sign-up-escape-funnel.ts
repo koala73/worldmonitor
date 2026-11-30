@@ -4,10 +4,11 @@
  * clicked, and a sign-up that started from the action completes. Shown is the
  * denominator: an existing account also reaches the card and gets its code.
  *
- * Every event carries only the surface where the action was clicked, never
- * the email. The click writes a marker to localStorage, which the dashboard
- * and /pro share, so whichever surface first sees the new account counts the
- * completion once.
+ * Events carry the surface, never the email. The click writes a marker to
+ * localStorage, which the dashboard and /pro share, so whichever surface first
+ * sees the new account counts the completion once. Any account created within
+ * the marker's max age counts, including one made through another sign-up
+ * entry after the click was abandoned.
  *
  * Shared by the dashboard and /pro, which load Clerk and Umami separately.
  */

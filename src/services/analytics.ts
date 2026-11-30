@@ -278,7 +278,8 @@ const EVENTS = {
   // "New here? Create an account" on Clerk's sign-in code card (#11510):
   // shown once per sign-in attempt, clicked, and completed when the account
   // that signs in next was created after the click. `surface` is dashboard |
-  // pro-page (the click's surface); /pro sends the same names via its tracker.
+  // pro-page: where the card was shown or clicked, and for completed, where
+  // the click happened. /pro sends the same names via its tracker.
   'sign-up-escape-shown': true,
   'sign-up-escape-clicked': true,
   'sign-up-escape-completed': true,

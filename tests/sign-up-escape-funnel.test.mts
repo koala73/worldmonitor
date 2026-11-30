@@ -106,6 +106,17 @@ describe('sign-up escape funnel', () => {
     assert.equal(store.has(SIGN_UP_ESCAPE_MARKER_KEY), false);
   });
 
+  it('allows the client clock to run up to 5s ahead of Clerk', () => {
+    const ahead = funnel('dashboard');
+    ahead.f.clicked();
+    ahead.f.signedIn(T0 - 5_000);
+    const tooFar = funnel('dashboard');
+    tooFar.f.clicked();
+    tooFar.f.signedIn(T0 - 5_001);
+    assert.deepEqual(ahead.events.map((e) => e.event), ['sign-up-escape-clicked', 'sign-up-escape-completed']);
+    assert.deepEqual(tooFar.events.map((e) => e.event), ['sign-up-escape-clicked']);
+  });
+
   it('keeps the marker while signed out', () => {
     const { f } = funnel('dashboard');
     f.clicked();
@@ -153,7 +164,6 @@ describe('dashboard sign-up escape events', () => {
     analytics.trackSignUpEscapeShown('sia_9');
     analytics.trackSignUpEscapeShown('sia_9');
     analytics.trackSignUpEscapeClicked();
-    clock = Date.now();
     analytics.trackSignUpEscapeSignedIn(Date.now() + 1_000);
     assert.deepEqual(calls, [
       { event: 'sign-up-escape-shown', data: { surface: 'dashboard' } },
