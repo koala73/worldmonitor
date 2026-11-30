@@ -280,6 +280,8 @@ function resultPerTypeLimit(type: SearchResultType, isMobile: boolean): number {
   return 3;
 }
 
+const FLIGHT_TOPIC_WORDS = new Set(['radar', 'news', 'delays', 'tracker', 'status', 'map', 'layer']);
+
 /**
  * Pure matching/ranking implementation shared by the command-deck UI and
  * programmatic dashboard search. It never writes DOM, recent-search, modal,
@@ -299,8 +301,11 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
 
   const byType = new Map<SearchResultType, (SearchResult & { _score: number })[]>();
   let flightCallsign: string | null = null;
+  const flightArg = query.startsWith('flight ') ? query.slice(7).trim() : '';
   const flightPrefixAllowed = (
     query.startsWith('flight ')
+    && flightArg.length > 0
+    && !FLIGHT_TOPIC_WORDS.has(flightArg)
     && options.flightPrefixEnabled
     && resultMatchesSearchScope(options.scope, 'flight')
   );

@@ -9,7 +9,7 @@ function runFirstLoadSearch(rawInput: string) {
     sources: [],
     commands: getAllCommands(),
     isMobile: false,
-    flightPrefixEnabled: false,
+    flightPrefixEnabled: true,
     isPanelCommandVisible: () => true,
     isLayerCommandExecutable: () => true,
     isCommandVisible: () => true,

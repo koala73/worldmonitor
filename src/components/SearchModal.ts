@@ -1262,7 +1262,9 @@ export class SearchModal {
     this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-query]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const query = btn.dataset.suggestQuery || '';
-        if (query) this.applyProgrammaticQuery(query);
+        if (!query) return;
+        if (this.activeScope !== 'all') this.setActiveScope('all');
+        this.applyProgrammaticQuery(query);
       });
     });
   }

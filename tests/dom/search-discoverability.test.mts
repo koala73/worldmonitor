@@ -80,5 +80,14 @@ describe('SearchModal starter chips and zero-result fallback (#11544)', () => {
 
     // After resetting to 'all', 'ukraine' now finds results
     expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
+
+    // Clicking a starter suggestion from a narrow scope switches back to 'all' so results appear
+    const actionsScopeBtn = container.querySelector<HTMLButtonElement>('[data-search-scope="actions"]')!;
+    actionsScopeBtn.click();
+    modal.applyQuery('zxqvbnm12345');
+    const marketsSuggestion = [...container.querySelectorAll<HTMLButtonElement>('[data-suggest-query]')]
+      .find((b) => b.dataset.suggestQuery === 'markets')!;
+    marketsSuggestion.click();
+    expect(container.querySelectorAll('.search-result-item').length).toBeGreaterThan(0);
   });
 });

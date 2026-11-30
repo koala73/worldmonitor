@@ -62,6 +62,30 @@ describe('search telemetry instrumentation (#11544)', () => {
     expect(trackMock).not.toHaveBeenCalled();
   });
 
+  it('does not count a cancelling second Cmd+K while searchModal is still lazy-loading', () => {
+    const openSearch = vi.fn();
+    const ctx = {
+      searchModal: null,
+      panels: {},
+      panelSettings: {},
+      mapLayers: {},
+      newsPanels: {},
+      isDesktopApp: false,
+      container: document.body,
+    } as never;
+
+    manager = new EventHandlerManager(ctx, { openSearch } as never);
+    manager.setupSearchControls();
+
+    // 1st Cmd+K before load -> emits search-open
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true }));
+    expect(trackMock).toHaveBeenCalledTimes(1);
+
+    // 2nd Cmd+K before load cancels pending open -> does NOT emit search-open
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true }));
+    expect(trackMock).toHaveBeenCalledTimes(1);
+  });
+
   it('emits search-result-selected with closed command:<category> vocabulary from applyCommand', async () => {
     const trackSearchResultSelected = vi.fn();
     const mapLayers: Record<string, boolean> = { conflicts: false };

@@ -4,6 +4,7 @@ import {
   type SearchMatch,
   type SearchResult,
 } from '@/components/search-types';
+import { normalizeSearchText } from '@/components/search-engine';
 import type { NewsItem, MapLayers, MilitaryBase, MilitaryFlight } from '@/types';
 import type { Command } from '@/config/commands';
 import { SearchModal } from '@/components/SearchModal';
@@ -261,9 +262,10 @@ export class SearchManager implements AppModule {
         this.ctx.searchModal?.registerSource('headline', items, { updateVisibleMetrics: false });
         if (refresh) this.ctx.searchModal?.refreshResultsInBackground();
       },
-      isLoadedMatch: (titleKey, query) => (
-        this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(query)) ?? false
-      ),
+      isLoadedMatch: (titleKey, query) => {
+        const normalizedQuery = normalizeSearchText(query);
+        return this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery)) ?? false;
+      },
       isOpenable: isOpenableExternalUrl,
       formatAge: formatTime,
       setPending: (pending) => {
@@ -1007,7 +1009,7 @@ export class SearchManager implements AppModule {
       const titleKey = headlineTitleKey(item.title);
       const texts = loadedNewsSearchText.get(titleKey) ?? [];
       // Title and publisher on separate lines: a query never spans both.
-      texts.push(`${item.title}\n${item.subtitle ?? ''}`.toLowerCase());
+      texts.push(normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`));
       loadedNewsSearchText.set(titleKey, texts);
     }
     this.loadedNewsSearchText = loadedNewsSearchText;
