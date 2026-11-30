@@ -256,6 +256,11 @@ function getCtaProps(tier: Tier, billing: 'monthly' | 'annual'): CtaProps {
   return { type: 'link', label: t('pricing.cta.learnMore'), href: '#', external: false };
 }
 
+const PRIMARY_CTA_CLASS = 'border border-wm-green bg-wm-green text-wm-bg hover:bg-green-300';
+// Every plan's CTA must read as a button: grey-on-grey made the non-Pro plans
+// look like they had no way to buy (a customer asked how to get API Starter).
+const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
+
 /**
  * The tier CTA — rendered identically by the card columns and the Enterprise
  * band, so the checkout spinner/disabled semantics and the external-link rel
@@ -275,9 +280,7 @@ function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }
         target={cta.external ? "_blank" : undefined}
         rel={cta.external ? "noreferrer" : undefined}
         className={`flex w-full items-center justify-center gap-1.5 text-center py-2.5 px-4 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wm-green/50 ${
-          highlighted
-            ? 'bg-wm-green text-wm-bg hover:bg-green-300'
-            : 'bg-wm-raised border border-wm-border text-wm-text hover:border-white/25 hover:bg-white/[0.06]'
+          highlighted ? PRIMARY_CTA_CLASS : SECONDARY_CTA_CLASS
         }`}
       >
         {cta.label} <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
@@ -301,9 +304,7 @@ function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }
       className={`flex w-full items-center justify-center gap-1.5 text-center py-2.5 px-4 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wm-green/50 ${
         isLoading ? 'cursor-wait opacity-70' : rateLimited ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
       } ${
-        highlighted
-          ? 'bg-wm-green text-wm-bg hover:bg-green-300'
-          : 'bg-wm-raised border border-wm-border text-wm-text hover:border-white/25 hover:bg-white/[0.06]'
+        highlighted ? PRIMARY_CTA_CLASS : SECONDARY_CTA_CLASS
       }`}
     >
       {isLoading ? (
