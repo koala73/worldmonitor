@@ -631,6 +631,10 @@
                   {
                     "group": "Leads",
                     "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Investigations",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }
@@ -1278,6 +1282,10 @@
                   {
                     "group": "线索",
                     "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "调查",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }

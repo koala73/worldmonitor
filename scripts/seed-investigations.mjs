@@ -1,0 +1,760 @@
+#!/usr/bin/env node
+
+import {
+  allSettledWithConcurrency,
+  loadEnvFile,
+  resolveConvexSiteUrl,
+  runSeed,
+} from './_seed-utils.mjs';
+import { getOptionalUpstashCreds } from './_upstash-rest.mjs';
+import { defaultRedisPipeline } from './lib/_upstash-pipeline.mjs';
+import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { isMainModule } from './lib/main-module.mjs';
+import {
+  isPublicInvestigationRecord,
+  projectSensorSummary,
+} from './shared/investigation-domain-core.js';
+import {
+  advanceSensorLifecycle,
+  findBlindSpots,
+  proposeAndDryRunSensor,
+} from './lib/zero-day-sensor-discovery.mjs';
+import { pollDeclarativeSensor } from './lib/zero-day-sensor-sandbox.mjs';
+import {
+  buildNoveltyEntry,
+  buildNoveltyIndex,
+  evaluateFourGateGauntlet,
+} from './lib/investigation-gauntlet.mjs';
+import {
+  assessOutcomeSlaHealth,
+  computeDomainBaseRate,
+  evaluateTripwireOutcome,
+  verifyTripwireAgainstSensorOutcome,
+} from './lib/investigation-brier.mjs';
+
+export const canonicalKey = 'investigations:index:v1';
+export const CACHE_TTL = 14_400; // 4h (> 90m health maxStaleMin and > 3x 30m cron interval)
+export const ACTIVATION_KEY = 'seed-activated:investigations:index';
+
+const SENSORS_LIST_KEY = 'investigations:sensors:v1';
+const DETAIL_KEY_PREFIX = 'investigations:detail:v1:';
+const SENSOR_KEY_PREFIX = 'investigations:sensor:v1:';
+const WORKER_CONCURRENCY = 4;
+const WORKER_USER_AGENT = 'WorldMonitor-InvestigationsWorker/1.0 (+https://www.worldmonitor.app)';
+const SLA_WINDOW_MS = 72 * 3_600_000;
+const BRIER_HISTORY_WINDOW_MS = 180 * 86_400_000;
+
+const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS = {
+  tripwire_triggered: 'triggered',
+  tripwire_expired: 'expired',
+  resolved_true: 'resolved_true',
+  resolved_false: 'resolved_false',
+  resolution_deferred: 'resolution_deferred',
+  retracted: 'retracted',
+};
+
+const cachedTripwiresBySnapshot = new WeakMap();
+
+function isShadowMode(env = process.env) {
+  return env.SHADOW_ENABLED !== 'false';
+}
+
+async function readUpstashEnvelope(creds, key) {
+  if (!creds) return null;
+  try {
+    const resp = await defaultRedisPipeline([['GET', key]]);
+    const raw = resp?.[0]?.result;
+    if (typeof raw !== 'string') return null;
+    const parsed = JSON.parse(raw);
+    return unwrapEnvelope(parsed).data ?? parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchConvexWorkerState(nowMs, env = process.env) {
+  const siteUrl = resolveConvexSiteUrl(env);
+  const relaySecret = env.RELAY_SHARED_SECRET ?? '';
+  if (!siteUrl || !relaySecret) {
+    throw new Error('[investigations] Missing CONVEX_SITE_URL or RELAY_SHARED_SECRET');
+  }
+
+  const resp = await globalThis.fetch(new URL('/relay/investigations/worker-state', siteUrl), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${relaySecret}`,
+      'User-Agent': WORKER_USER_AGENT,
+    },
+    body: JSON.stringify({
+      limit: 100,
+      sinceMs: nowMs - SLA_WINDOW_MS,
+      brierSinceMs: nowMs - BRIER_HISTORY_WINDOW_MS,
+    }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!resp.ok) {
+    throw new Error(`[investigations] worker-state HTTP ${resp.status}`);
+  }
+  const json = await resp.json();
+  return {
+    investigations: Array.isArray(json?.investigations) ? json.investigations : [],
+    sensors: Array.isArray(json?.sensors) ? json.sensors : [],
+    tripwires: Array.isArray(json?.tripwires) ? json.tripwires : [],
+    recentBrierRecords: Array.isArray(json?.recentBrierRecords) ? json.recentBrierRecords : [],
+  };
+}
+
+function hasConvexRelayConfig(env = process.env) {
+  return Boolean(resolveConvexSiteUrl(env) && (env.RELAY_SHARED_SECRET ?? ''));
+}
+
+async function postConvexRelayResult(path, payload, env = process.env) {
+  const siteUrl = resolveConvexSiteUrl(env);
+  const secret = env.RELAY_SHARED_SECRET ?? '';
+  if (!siteUrl || !secret) return { ok: false, status: 0, data: null };
+  try {
+    const resp = await globalThis.fetch(new URL(path, siteUrl), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${secret}`,
+        'User-Agent': WORKER_USER_AGENT,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!resp.ok) {
+      console.warn(`[investigations] relay ${path} returned HTTP ${resp.status}`);
+    }
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
+    return { ok: resp.ok, status: resp.status, data };
+  } catch (err) {
+    console.warn(`[investigations] relay ${path} failed: ${err.message}`);
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+async function postConvexRelay(path, payload, env = process.env) {
+  const res = await postConvexRelayResult(path, payload, env);
+  return res.ok;
+}
+
+function projectCandidateMutationArgs(inv) {
+  return {
+    investigationId: inv.investigationId,
+    domain: inv.domain,
+    title: inv.title,
+    ...(inv.countryIso2 ? { countryIso2: inv.countryIso2 } : {}),
+    ...(inv.region ? { region: inv.region } : {}),
+    thesisSummary: inv.thesisSummary,
+    nullHypothesisSummary: inv.nullHypothesisSummary,
+    status: inv.status,
+    shadowOnly: inv.shadowOnly ?? inv.status === 'shadow_only',
+    gateVerdicts: inv.gateVerdicts,
+    evidenceItems: inv.evidenceItems,
+    ...(inv.sensorId ? { sensorId: inv.sensorId } : {}),
+    forecastProbability: inv.forecastProbability,
+    baseRateBaseline: inv.baseRateBaseline,
+    tripwireDeadline: inv.tripwireDeadline,
+    tripwireCondition: inv.tripwireCondition,
+    createdAt: inv.createdAt,
+    updatedAt: inv.updatedAt,
+  };
+}
+
+function projectSensorMutationArgs(sensor) {
+  return {
+    spec: sensor.spec,
+    status: sensor.status,
+    cleanShadowCount: sensor.cleanShadowCount ?? 0,
+    consecutiveFailures: sensor.consecutiveFailures ?? 0,
+    ...(sensor.lastErrorCode ? { lastErrorCode: sensor.lastErrorCode } : {}),
+    ...(sensor.status === 'quarantined' && sensor.quarantineReason
+      ? { quarantineReason: sensor.quarantineReason }
+      : {}),
+    ...(sensor.contentHash ? { contentHash: sensor.contentHash } : {}),
+    ...(sensor.lastObservedAt !== undefined ? { lastObservedAt: sensor.lastObservedAt } : {}),
+    ...(sensor.lastRunAt !== undefined ? { lastRunAt: sensor.lastRunAt } : {}),
+    ...(sensor.lastSuccessAt !== undefined ? { lastSuccessAt: sensor.lastSuccessAt } : {}),
+    ...(sensor.lastSignalTriggered !== undefined ? { lastSignalTriggered: sensor.lastSignalTriggered } : {}),
+    updatedAt: sensor.updatedAt,
+  };
+}
+
+function projectBrierMutationArgs(record) {
+  return {
+    investigationId: record.investigationId,
+    domain: record.domain,
+    forecastProbability: record.forecastProbability,
+    baseRateBaseline: record.baseRateBaseline,
+    outcome: record.outcome,
+    resolvedAt: record.resolvedAt,
+    isShadow: Boolean(record.isShadow),
+  };
+}
+
+function buildPublicIndexInvestigation(inv) {
+  return {
+    investigationId: inv.investigationId,
+    domain: inv.domain,
+    title: inv.title,
+    countryIso2: inv.countryIso2 ?? '',
+    region: inv.region ?? '',
+    thesisSummary: inv.thesisSummary,
+    nullHypothesisSummary: inv.nullHypothesisSummary,
+    status: inv.status,
+    gateVerdicts: inv.gateVerdicts,
+    evidenceItems: inv.evidenceItems,
+    sensorId: inv.sensorId ?? '',
+    forecastProbability: inv.forecastProbability,
+    baseRateBaseline: inv.baseRateBaseline,
+    tripwireDeadline: inv.tripwireDeadline,
+    tripwireCondition: inv.tripwireCondition,
+    retractionReason: inv.retractionReason ?? '',
+    createdAt: inv.createdAt,
+    updatedAt: inv.updatedAt,
+  };
+}
+
+function buildStoredTripwireSummary(inv, storedTripwire, fetchedAt) {
+  const mappedStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[inv.status] ?? 'armed';
+  return {
+    investigationId: inv.investigationId,
+    deadlineAt: storedTripwire?.deadlineAt ?? inv.tripwireDeadline,
+    condition: storedTripwire?.condition ?? inv.tripwireCondition,
+    conditionRevision: Number.isFinite(storedTripwire?.conditionRevision) ? storedTripwire.conditionRevision : 1,
+    status: storedTripwire?.status ?? mappedStatus,
+    coalesceKey: storedTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
+    deferralCount: Number.isFinite(storedTripwire?.deferralCount) ? storedTripwire.deferralCount : 0,
+    lastCheckedAt: Number.isFinite(storedTripwire?.lastCheckedAt) ? storedTripwire.lastCheckedAt : fetchedAt,
+    ...(storedTripwire?.triggeredConfirmed === true ? { triggeredConfirmed: true } : {}),
+    updatedAt: Number.isFinite(storedTripwire?.updatedAt) ? storedTripwire.updatedAt : inv.updatedAt,
+  };
+}
+
+function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRateBaseline) {
+  const obs = discoveryResult.pollResult?.observations?.[0];
+  if (!obs) return null;
+  const country = spot.countryIso2 || obs.countryIso2 || 'GLOBAL';
+  const metricText = `${obs.metricName} (${country}) recorded ${obs.metricValue} ${obs.unit} alongside ${spot.summary}`;
+  return {
+    investigationId: `inv-${spot.blindSpotId}`.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 96),
+    domain: spot.domain,
+    title: `${spot.summary} (${obs.metricName} ${obs.metricValue} ${obs.unit})`,
+    countryIso2: /^[A-Z]{2}$/.test(country) ? country : undefined,
+    region: spot.region || undefined,
+    thesisSummary: `Detected ${obs.metricValue} ${obs.unit} shift on ${obs.metricName} alongside ${spot.summary}.`,
+    nullHypothesisSummary: `Temporary reporting lag in ${spot.domain} could revert within the next observation window.`,
+    evidenceItems: [
+      {
+        evidenceId: `ev-${discoveryResult.spec.sensorId}`,
+        kind: 'sensor',
+        publisherFamily: discoveryResult.spec.sensorId,
+        value: String(obs.metricValue),
+        unit: String(obs.unit),
+        factText: metricText,
+        ...(obs.recordUrl ? { sourceUrl: obs.recordUrl } : {}),
+        observedAt: obs.observedAt,
+        verdict: 'verified',
+      },
+    ],
+    sensorId: discoveryResult.spec.sensorId,
+    forecastProbability: 0.65,
+    baseRateBaseline,
+    tripwireDeadline: nowMs + 72 * 3_600_000,
+    tripwireCondition: `${obs.metricName} sustains abnormal deviation through next 72 hours`,
+  };
+}
+
+/**
+ * Compute and publish the living investigations index, sensor summaries,
+ * and shadow gauntlet diagnostics for the current cron tick.
+ */
+export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
+  const nowMs = Number.isFinite(deps.nowMs) ? deps.nowMs : Date.now();
+  const env = deps.env ?? process.env;
+  const allowOfflineMutation = !hasConvexRelayConfig(env) && deps.convexState !== undefined;
+  const creds = deps.creds === undefined ? getOptionalUpstashCreds() : deps.creds;
+  const shadowMode = isShadowMode(env);
+
+  const [correlationCards, newsInsights, convexState] = await Promise.all([
+    deps.correlationCards !== undefined
+      ? deps.correlationCards
+      : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1'),
+    deps.newsInsights !== undefined
+      ? deps.newsInsights
+      : readUpstashEnvelope(creds, 'news:insights:v1'),
+    deps.convexState !== undefined
+      ? deps.convexState
+      : fetchConvexWorkerState(nowMs, env),
+  ]);
+
+  const investigations = [...(convexState.investigations ?? [])];
+  const rawSensors = [...(convexState.sensors ?? [])];
+  const brierRecords = [...(convexState.recentBrierRecords ?? [])];
+  const tripwiresByInvestigationId = new Map(
+    (convexState.tripwires ?? [])
+      .filter((t) => t?.investigationId)
+      .map((t) => [t.investigationId, t]),
+  );
+  const scoredInvestigationIds = new Set(
+    brierRecords.map((rec) => rec?.investigationId).filter(Boolean),
+  );
+
+  const sensorOutcomeMap = new Map();
+  const sensorPollResults = await allSettledWithConcurrency(
+    rawSensors,
+    WORKER_CONCURRENCY,
+    async (sensor) => {
+      if (!sensor || sensor.status === 'quarantined' || sensor.status === 'retired' || !sensor.spec) {
+        return { sensor, skipped: true };
+      }
+      const lastRunAt = Number.isFinite(sensor.lastRunAt)
+        ? sensor.lastRunAt
+        : (Number.isFinite(sensor.updatedAt) ? sensor.updatedAt : 0);
+      const pollIntervalMs = (Number.isFinite(sensor.spec.pollIntervalMin) ? sensor.spec.pollIntervalMin : 30) * 60_000;
+      if (lastRunAt > 0 && nowMs - lastRunAt < pollIntervalMs) {
+        return {
+          sensor,
+          pollResult: {
+            ok: (sensor.consecutiveFailures ?? 0) === 0,
+            signalTriggered: Boolean(sensor.lastSignalTriggered),
+            cached: true,
+          },
+          skipped: false,
+        };
+      }
+      const pollResult = await pollDeclarativeSensor(sensor.spec, {
+        nowMs,
+        ...(deps.sensorSandboxOptions ?? {}),
+      });
+      const lifecycle = advanceSensorLifecycle(sensor, pollResult, nowMs);
+      const merged = { ...sensor, ...lifecycle };
+      const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(merged), env);
+      return {
+        sensor: synced || allowOfflineMutation ? merged : sensor,
+        pollResult,
+        skipped: false,
+      };
+    },
+  );
+
+  const updatedSensors = [];
+  for (const outcome of sensorPollResults) {
+    if (outcome.status !== 'fulfilled') continue;
+    const { sensor, pollResult, skipped } = outcome.value;
+    updatedSensors.push(sensor);
+    const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
+    if (id && !skipped && pollResult) {
+      sensorOutcomeMap.set(id, pollResult);
+    }
+  }
+
+  const sensorStatusById = new Map(
+    updatedSensors.map((s) => [s?.sensorId ?? s?.spec?.sensorId, s?.status]),
+  );
+
+  for (let i = 0; i < investigations.length; i += 1) {
+    const inv = investigations[i];
+    if (!inv) continue;
+    if (
+      (inv.status === 'resolved_true' || inv.status === 'resolved_false')
+      && !scoredInvestigationIds.has(inv.investigationId)
+    ) {
+      const retryRecord = {
+        investigationId: inv.investigationId,
+        domain: inv.domain,
+        forecastProbability: inv.forecastProbability,
+        baseRateBaseline: inv.baseRateBaseline,
+        outcome: inv.status === 'resolved_true' ? 1 : 0,
+        resolvedAt: Number.isFinite(inv.resolvedAt) ? inv.resolvedAt : (inv.updatedAt ?? nowMs),
+        isShadow: Boolean(inv.shadowOnly ?? inv.isShadow),
+      };
+      const saved = await postConvexRelay('/relay/investigations/brier', projectBrierMutationArgs(retryRecord), env);
+      if (saved) {
+        brierRecords.push(retryRecord);
+        scoredInvestigationIds.add(inv.investigationId);
+      }
+      continue;
+    }
+
+    if (!['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred'].includes(inv.status)) {
+      continue;
+    }
+    const sensorId = inv.sensorId;
+    const sensorStatus = sensorId ? sensorStatusById.get(sensorId) : undefined;
+    const sensorOutcome = sensorId ? sensorOutcomeMap.get(sensorId) : undefined;
+    const tripwireCheck = verifyTripwireAgainstSensorOutcome(inv, sensorOutcome);
+    const sensorMissingOrBroken = !sensorId || !tripwireCheck.compatible || Boolean(
+      sensorStatus === 'quarantined' ||
+      sensorStatus === 'retired' ||
+      !sensorOutcome ||
+      !sensorOutcome.ok
+    );
+    const rawTriggered = !sensorMissingOrBroken && tripwireCheck.triggered;
+    const existingTripwire = tripwiresByInvestigationId.get(inv.investigationId);
+    const evaluatedConditionRevision = existingTripwire?.conditionRevision ?? 1;
+    const resolution = evaluateTripwireOutcome(inv, {
+      nowMs,
+      upstreamUnavailable: sensorMissingOrBroken,
+      triggered: rawTriggered,
+      signalTriggeredSince: existingTripwire?.signalTriggeredSince,
+      priorTriggered: existingTripwire?.triggeredConfirmed === true || inv.triggeredConfirmed === true,
+    });
+
+    if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
+      const nextSince = rawTriggered ? (existingTripwire.signalTriggeredSince ?? nowMs) : undefined;
+      if (nextSince !== existingTripwire.signalTriggeredSince) {
+        const obsRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
+          investigationId: inv.investigationId,
+          triggered: rawTriggered,
+          checkedAt: nowMs,
+          conditionRevision: evaluatedConditionRevision,
+        }, env);
+        if (obsRes.ok && obsRes.data?.stale === true) {
+          tripwiresByInvestigationId.set(inv.investigationId, {
+            ...existingTripwire,
+            lastCheckedAt: Number.isFinite(obsRes.data.lastCheckedAt)
+              ? obsRes.data.lastCheckedAt
+              : existingTripwire.lastCheckedAt,
+            conditionRevision: Number.isFinite(obsRes.data.conditionRevision)
+              ? obsRes.data.conditionRevision
+              : evaluatedConditionRevision,
+            signalTriggeredSince: typeof obsRes.data.signalTriggeredSince === 'number'
+              ? obsRes.data.signalTriggeredSince
+              : undefined,
+          });
+        } else if ((obsRes.ok && obsRes.data?.stale !== true) || allowOfflineMutation) {
+          tripwiresByInvestigationId.set(inv.investigationId, {
+            ...existingTripwire,
+            lastCheckedAt: nowMs,
+            updatedAt: nowMs,
+            signalTriggeredSince: nextSince,
+          });
+        }
+      }
+      continue;
+    }
+
+    let resolvedAtomicSuccess = false;
+    for (const stepStatus of resolution.steps) {
+      const isTerminalOutcome = stepStatus === 'resolved_true' || stepStatus === 'resolved_false';
+      const transitioned = await postConvexRelay('/relay/investigations/transition', {
+        investigationId: inv.investigationId,
+        nextStatus: stepStatus,
+        updatedAt: nowMs,
+        ...(isTerminalOutcome ? { recordBrier: true } : {}),
+        ...(existingTripwire ? { expectedConditionRevision: evaluatedConditionRevision } : {}),
+      }, env);
+      if (!transitioned) break;
+      const preservedShadow = stepStatus === 'active'
+        ? false
+        : Boolean(investigations[i].shadowOnly ?? investigations[i].status === 'shadow_only');
+      const confirmedTrigger = Boolean(
+        stepStatus === 'tripwire_triggered'
+        || investigations[i].triggeredConfirmed === true
+        || tripwiresByInvestigationId.get(inv.investigationId)?.triggeredConfirmed === true,
+      );
+      investigations[i] = {
+        ...investigations[i],
+        status: stepStatus,
+        shadowOnly: preservedShadow,
+        ...(confirmedTrigger ? { triggeredConfirmed: true } : {}),
+        updatedAt: nowMs,
+        ...(isTerminalOutcome ? { resolvedAt: nowMs } : {}),
+      };
+      const prevTripwire = tripwiresByInvestigationId.get(inv.investigationId);
+      const nextTripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[stepStatus] ?? prevTripwire?.status ?? 'armed';
+      tripwiresByInvestigationId.set(inv.investigationId, {
+        ...(prevTripwire ?? {}),
+        investigationId: inv.investigationId,
+        deadlineAt: prevTripwire?.deadlineAt ?? inv.tripwireDeadline,
+        condition: prevTripwire?.condition ?? inv.tripwireCondition,
+        conditionRevision: prevTripwire?.conditionRevision ?? 1,
+        status: nextTripwireStatus,
+        coalesceKey: prevTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
+        deferralCount: (prevTripwire?.deferralCount ?? 0) + (nextTripwireStatus === 'resolution_deferred' && prevTripwire?.status !== 'resolution_deferred' ? 1 : 0),
+        ...(confirmedTrigger ? { triggeredConfirmed: true } : {}),
+        lastCheckedAt: nowMs,
+        updatedAt: nowMs,
+      });
+      if (isTerminalOutcome) {
+        resolvedAtomicSuccess = true;
+      }
+    }
+    if (resolution.brierRecord && resolvedAtomicSuccess && !scoredInvestigationIds.has(inv.investigationId)) {
+      brierRecords.push(resolution.brierRecord);
+      scoredInvestigationIds.add(inv.investigationId);
+    }
+  }
+
+  const blindSpots = findBlindSpots(correlationCards, newsInsights, investigations, 3);
+  const verifiedSensorIds = new Set(
+    updatedSensors
+      .filter((s) => s && s.status === 'active')
+      .map((s) => s.sensorId ?? s.spec?.sensorId)
+      .filter(Boolean),
+  );
+
+  let addedInvestigations = [];
+  let noScoredOverride;
+  if (typeof deps.evaluateCandidates === 'function') {
+    const custom = await deps.evaluateCandidates({
+      blindSpots,
+      investigations,
+      sensors: updatedSensors,
+      shadowMode,
+      nowMs,
+    });
+    addedInvestigations = custom.addedInvestigations ?? [];
+    noScoredOverride = custom.noScoredWithinSla;
+  } else {
+    const proposals = Array.isArray(deps.candidateProposals) ? [...deps.candidateProposals] : [];
+    const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
+      ? deps.enableLiveDiscovery === true
+      : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
+    const knownSensorsById = new Map();
+    for (const sensor of [...rawSensors, ...updatedSensors]) {
+      const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
+      if (id) knownSensorsById.set(id, sensor);
+    }
+    const claimedDiscoveryIds = new Set();
+    if (proposals.length === 0 && enableLiveDiscovery && blindSpots.length > 0) {
+      const discoveryOutcomes = await allSettledWithConcurrency(
+        blindSpots,
+        WORKER_CONCURRENCY,
+        async (spot) => {
+          const disc = await proposeAndDryRunSensor(spot, {
+            nowMs,
+            llmCall: deps.sensorLlmCall,
+            ...(deps.sensorSandboxOptions ?? {}),
+            resolveExistingSensor: (spec) => {
+              const id = spec.sensorId;
+              const existing = knownSensorsById.get(id);
+              if (existing) {
+                if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
+                  return {
+                    action: 'reuse',
+                    sensor: existing,
+                    pollResult: sensorOutcomeMap.get(id),
+                  };
+                }
+                console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
+                return { action: 'skip' };
+              }
+              if (claimedDiscoveryIds.has(id)) {
+                return { action: 'skip' };
+              }
+              claimedDiscoveryIds.add(id);
+              return { action: 'create' };
+            },
+          });
+          if (!disc.ok || !disc.spec) return null;
+          if (!disc.reusedExisting) {
+            const newSensor = {
+              spec: disc.spec,
+              ...disc.lifecycle,
+              sensorId: disc.spec.sensorId,
+            };
+            const synced = await postConvexRelay('/relay/investigations/sensor', projectSensorMutationArgs(newSensor), env);
+            if (!synced && !allowOfflineMutation) {
+              return null;
+            }
+            updatedSensors.push(newSensor);
+            if (newSensor.status === 'active') {
+              verifiedSensorIds.add(disc.spec.sensorId);
+            }
+          } else {
+            const existingSensor = disc.lifecycle;
+            if (existingSensor?.status === 'active') {
+              verifiedSensorIds.add(disc.spec.sensorId);
+            }
+          }
+          if (disc.pollResult?.signalTriggered !== true) {
+            return null;
+          }
+          const { baseRate } = computeDomainBaseRate(spot.domain, brierRecords, nowMs);
+          return synthesizeCandidateFromBlindSpot(spot, disc, nowMs, baseRate);
+        },
+      );
+      for (const out of discoveryOutcomes) {
+        if (out.status === 'fulfilled' && out.value) proposals.push(out.value);
+      }
+    }
+
+    const noveltyIndex = buildNoveltyIndex(investigations);
+    const seenCandidateIds = new Set();
+    for (const candidate of proposals) {
+      const candidateId = candidate?.investigationId;
+      if (candidateId && seenCandidateIds.has(candidateId)) {
+        continue;
+      }
+      if (candidateId) {
+        seenCandidateIds.add(candidateId);
+      }
+      const normalizedCandidate = candidate && candidate.baseRateBaseline === undefined
+        ? {
+            ...candidate,
+            baseRateBaseline: computeDomainBaseRate(candidate.domain, brierRecords, nowMs).baseRate,
+          }
+        : candidate;
+      const verdict = await evaluateFourGateGauntlet(normalizedCandidate, {
+        shadowMode,
+        nowMs,
+        noveltyIndex,
+        verifiedSensorIds,
+        criticLlm: deps.criticLlm,
+      });
+      if (verdict.accepted && verdict.investigation) {
+        addedInvestigations.push(verdict.investigation);
+        noveltyIndex.push(buildNoveltyEntry(verdict.investigation));
+      }
+    }
+  }
+
+  await allSettledWithConcurrency(addedInvestigations, WORKER_CONCURRENCY, async (inv) => {
+    const upsertRes = await postConvexRelayResult('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
+    if (!upsertRes.ok && !allowOfflineMutation) {
+      return;
+    }
+    const existingIdx = investigations.findIndex((item) => item?.investigationId === inv.investigationId);
+    if (existingIdx >= 0) {
+      investigations[existingIdx] = inv;
+    } else {
+      investigations.push(inv);
+    }
+    const committedTripwire = upsertRes.data?.tripwire && typeof upsertRes.data.tripwire === 'object'
+      ? upsertRes.data.tripwire
+      : buildStoredTripwireSummary(inv, tripwiresByInvestigationId.get(inv.investigationId), nowMs);
+    tripwiresByInvestigationId.set(inv.investigationId, committedTripwire);
+  });
+
+  const publicInvestigations = investigations
+    .filter((inv) => isPublicInvestigationRecord(inv))
+    .map(buildPublicIndexInvestigation);
+
+  const recent72hBrier = brierRecords.filter(
+    (rec) => rec && Number.isFinite(rec.resolvedAt) && rec.resolvedAt >= nowMs - SLA_WINDOW_MS,
+  );
+  const slaHealth = assessOutcomeSlaHealth(investigations, recent72hBrier, nowMs);
+
+  const snapshot = {
+    investigations: publicInvestigations,
+    sensors: updatedSensors.map((s) => projectSensorSummary(s)).filter(Boolean),
+    blindSpotCount: blindSpots.length,
+    shadowMode,
+    noScoredWithinSla: typeof noScoredOverride === 'boolean' ? noScoredOverride : slaHealth.noScoredWithinSla,
+    fetchedAt: nowMs,
+    dataAvailable: true,
+  };
+  cachedTripwiresBySnapshot.set(snapshot, tripwiresByInvestigationId);
+  return snapshot;
+}
+
+export const seedOptions = {
+  validateFn: (data) => Boolean(
+    data && Array.isArray(data.investigations) && Number.isFinite(data.fetchedAt) && data.fetchedAt > 0,
+  ),
+  declareRecords: (data) => data.investigations.length,
+  ttlSeconds: CACHE_TTL,
+  maxStaleMin: 90,
+  schemaVersion: 1,
+  zeroIsValid: true,
+  sourceVersion: 'living-investigations-v1',
+  extraKeys: [
+    {
+      key: SENSORS_LIST_KEY,
+      ttl: CACHE_TTL,
+      declareRecords: (d) => d.sensors.length,
+      transform: (data) => ({
+        sensors: data.sensors ?? [],
+        fetchedAt: data.fetchedAt,
+      }),
+    },
+  ],
+  afterPublish: async (data, deps = {}) => {
+    const creds = deps.creds !== undefined ? deps.creds : getOptionalUpstashCreds();
+    const pipeline = deps.redisPipeline ?? defaultRedisPipeline;
+    if (creds) {
+      const sensorsById = new Map(
+        (data.sensors ?? []).map((s) => [s.sensorId, s]),
+      );
+      const tripwiresById = cachedTripwiresBySnapshot.get(data) ?? new Map();
+      const commands = [['SET', ACTIVATION_KEY, '1']];
+      for (const sensor of data.sensors ?? []) {
+        commands.push(['SET', `${SENSOR_KEY_PREFIX}${sensor.sensorId}`, JSON.stringify(sensor), 'EX', CACHE_TTL]);
+      }
+      const allInvestigations = Array.isArray(data.investigations) ? data.investigations : [];
+      const topActiveAndResolved = allInvestigations
+        .filter((inv) => inv && inv.status !== 'retracted')
+        .slice(0, 50);
+      const retractedInvestigations = allInvestigations.filter((inv) => inv?.status === 'retracted');
+      const detailTargets = new Map();
+      for (const inv of [...topActiveAndResolved, ...retractedInvestigations]) {
+        if (inv?.investigationId) detailTargets.set(inv.investigationId, inv);
+      }
+      for (const investigation of detailTargets.values()) {
+        if (investigation.status === 'retracted') {
+          commands.push(['DEL', `${DETAIL_KEY_PREFIX}${investigation.investigationId}`]);
+          continue;
+        }
+        const storedTripwire = tripwiresById.get(investigation.investigationId);
+        const detail = {
+          investigation,
+          tripwire: buildStoredTripwireSummary(investigation, storedTripwire, data.fetchedAt),
+          sensor: sensorsById.get(investigation.sensorId),
+        };
+        commands.push([
+          'SET',
+          `${DETAIL_KEY_PREFIX}${investigation.investigationId}`,
+          JSON.stringify(detail),
+          'EX',
+          CACHE_TTL,
+        ]);
+      }
+
+      let pending = commands;
+      for (let attempt = 0; attempt < 2 && pending.length > 0; attempt += 1) {
+        const results = await pipeline(pending);
+        if (!Array.isArray(results) || results.length !== pending.length) {
+          if (attempt === 1) {
+            throw new Error('[investigations] afterPublish Redis pipeline returned incomplete/null response');
+          }
+          continue;
+        }
+        const retryCommands = [];
+        for (let idx = 0; idx < pending.length; idx += 1) {
+          const entry = results[idx];
+          const confirmed = entry && !entry.error && entry.result !== undefined && entry.result !== null;
+          if (!confirmed) {
+            retryCommands.push(pending[idx]);
+          }
+        }
+        pending = retryCommands;
+      }
+      if (pending.length > 0) {
+        throw new Error(`[investigations] afterPublish failed to confirm ${pending.length} Redis write(s)`);
+      }
+    }
+    return {
+      freshnessMetaPatch: {
+        noScoredWithinSla: data.noScoredWithinSla === true,
+      },
+    };
+  },
+};
+
+if (isMainModule(import.meta.url, process.argv[1])) {
+  loadEnvFile(import.meta.url);
+  runSeed('investigations', 'index', canonicalKey, fetchInvestigationsSnapshot, seedOptions)
+    .catch((error) => {
+      console.error('Investigations seed failed:', error.message);
+      process.exitCode = 1;
+    });
+}

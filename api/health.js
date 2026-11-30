@@ -900,6 +900,7 @@ const STANDALONE_KEYS = {
   // Official Toronto Fire Services live CAD (#6682). Own key; not folded into
   // canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTfs: 'safety:toronto-tfs:v1',
+  investigationsIndex: 'investigations:index:v1',
   // Official TPS public-safety calls for service (#6682). Own key; not folded
   // into canadaAlerts / canadaRoads / torontoRoads. No map panel yet.
   torontoTps: 'safety:toronto-tps:v1',
@@ -908,6 +909,17 @@ const STANDALONE_KEYS = {
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';
 
 const SEED_META = {
+  investigationsIndex: {
+    key: 'seed-meta:investigations:index',
+    maxStaleMin: 90,
+    activationKey: 'seed-activated:investigations:index',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 11556,
+      activationKey: 'seed-activated:investigations:index',
+    },
+  },
   gridDisruptionClock: {
     key: 'seed-meta:infra:grid-disruption-clock',
     maxStaleMin: 30,
@@ -3263,6 +3275,7 @@ const ON_DEMAND_KEYS = new Set([
   'airTrafficHistoryWingbits', // empty until the relay's first ok Wingbits point after deploy
   'airTrafficDetector', // empty until the relay's first detector run after deploy
   'riskScoresHistory', // first fresh leader build atomically activates daily history
+  'investigationsIndex', // activation-gated standalone investigations snapshot
   'ciiEconomicStress', // pending until the first economic publication
   'ciiStructuralPrior', // pending until the first complete prior publication
   'countryHistory',
@@ -3502,6 +3515,7 @@ const ACTIVATION_MARKERS = {
   // successfully publishes the version-1 canonical batch. The marker makes
   // first publication one-way: a later disappearance is strict forever.
   fredRatesSeeder: 'seed-activated:economic:fred-rates:v1',
+  investigationsIndex: SEED_META.investigationsIndex.activationKey,
 };
 
 // #6182 — the terminal failure class behind a partial market's counts.
@@ -5579,6 +5593,18 @@ function composeScorecardReadModelStatus(entry, raw, readError = false) {
   };
 }
 
+function composeInvestigationsIndexHealth(entry, rawMeta) {
+  if (!entry) return entry;
+  const meta = unwrapEnvelope(parseRedisValue(rawMeta)).data;
+  if (!meta || meta.noScoredWithinSla !== true) return entry;
+  if (entry.status !== 'OK' && entry.status !== 'COVERAGE_PARTIAL') return entry;
+  return {
+    ...entry,
+    status: 'COVERAGE_DEGRADED',
+    errorCode: 'no_scored_within_sla',
+  };
+}
+
 function parseHealthVerdictSnapshot(raw, now, { requireChecks = true, maxAgeMs = HEALTH_VERDICT_SNAPSHOT_TTL_MS } = {}) {
   if (typeof raw !== 'string') return null;
   const snapshot = parseRedisValue(raw);
@@ -7074,6 +7100,10 @@ export async function handleHealth(req, ctx, options = {}) {
   checks.ciiEconomicStress = composeCiiEconomicStressHealth(
     checks.ciiEconomicStress, economicResult?.result, Boolean(economicResult?.error), evaluationNow, containmentEvidenceByName,
   );
+  checks.investigationsIndex = composeInvestigationsIndexHealth(
+    checks.investigationsIndex,
+    keyMetaValues.get(SEED_META.investigationsIndex.key),
+  );
 
   // Now that every key has a status, claim (or read back) the one durable
   // deadline per STALE_CONTENT source and publish it. Only the claim half is
@@ -7413,6 +7443,7 @@ export const __testing__ = {
   composeChinaCoverageStatus,
   composeChinaDecisionSignalsStatus,
   composeScorecardReadModelStatus,
+  composeInvestigationsIndexHealth,
   healthVerdictRedisKey,
   parseHealthVerdictSnapshot,
   // U7 (Tier 3 parity test): exposed for tests/mcp-bootstrap-parity.test.mjs

@@ -1602,6 +1602,7 @@ const cloudPreferredSeedOnlyPrefixes = [
   '/api/conflict/v1/',
   '/api/consumer-prices/v1/',
   '/api/health/v1/',
+  '/api/investigations/v1/',
   '/api/natural/v1/',
   '/api/positive-events/v1/',
   '/api/prediction/v1/',

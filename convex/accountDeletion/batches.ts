@@ -55,6 +55,8 @@ export const PERSONAL_DELETE_TABLES = [
   "emailEngagementEvents",
   "checkoutRecoveryEmails",
   "users",
+  "investigationVotes",
+  "investigationSubscriptions",
 ] as const;
 
 type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -213,6 +215,16 @@ async function takePersonalRows(
     case "users":
       return ctx.db
         .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationVotes":
+      return ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationSubscriptions":
+      return ctx.db
+        .query("investigationSubscriptions")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(limit);
     default: {

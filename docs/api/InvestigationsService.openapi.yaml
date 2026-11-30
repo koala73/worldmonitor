@@ -1,0 +1,771 @@
+openapi: 3.1.0
+info:
+    title: InvestigationsService API
+    version: 1.0.0
+security:
+    - WorldMonitorKey: []
+    - ApiKeyHeader: []
+servers:
+    - url: https://api.worldmonitor.app
+paths:
+    /api/investigations/v1/list-investigations:
+        get:
+            tags:
+                - InvestigationsService
+            summary: ListInvestigations
+            description: |-
+                ListInvestigations returns indexed public living investigations with their
+                 evidence citations, verification verdicts, and tripwire deadlines,
+                 optionally filtered by status, ISO-2 country code, and result limit.
+            operationId: ListInvestigations
+            security: []
+            parameters:
+                - name: status
+                  in: query
+                  description: |-
+                    Optional lifecycle status filter; allowed values are active,
+                     tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                     resolution_deferred, and retracted.
+                  required: false
+                  example: "active"
+                  schema:
+                    type: string
+                    pattern: '^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$'
+                - name: countryIso2
+                  in: query
+                  description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
+                  required: false
+                  example: "US"
+                  schema:
+                    type: string
+                    pattern: '^([A-Z]{2})?$'
+                - name: limit
+                  in: query
+                  description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "fetchedAt": 1717200000000
+                                "investigations":
+                                    - "baseRateBaseline": 75.25
+                                      "countryIso2": "US"
+                                      "createdAt": 1717200000000
+                                      "domain": "example"
+                                      "evidenceItems":
+                                          - "evidenceId": "example-id"
+                                            "factText": "example"
+                                            "kind": "example"
+                                            "observedAt": 1717200000000
+                                            "publisherFamily": "example"
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/ListInvestigationsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-investigation:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetInvestigation
+            description: |-
+                GetInvestigation returns the full public dossier for a single living
+                 investigation alongside its tripwire state and sanitized summary metadata
+                 for any linked zero-day declarative sensor.
+            operationId: GetInvestigation
+            security: []
+            parameters:
+                - name: investigationId
+                  in: query
+                  description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
+                  required: true
+                  example: "example-id"
+                  schema:
+                    type: string
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "investigation":
+                                    "baseRateBaseline": 75.25
+                                    "countryIso2": "US"
+                                    "createdAt": 1717200000000
+                                    "domain": "example"
+                                    "evidenceItems":
+                                        - "evidenceId": "example-id"
+                                          "factText": "example"
+                                          "kind": "example"
+                                          "observedAt": 1717200000000
+                                          "publisherFamily": "example"
+                                "sensor":
+                                    "consecutiveFailures": 1
+                                    "format": "2026-01-15T12:00:00Z"
+                                    "lastErrorCode": "example"
+                                    "lastRunAt": 1717200000000
+                                    "lastSuccessAt": 1717200000000
+                                "tripwire":
+                                    "coalesceKey": "example"
+                                    "condition": "example"
+                                    "deadlineAt": 1717200000000
+                                    "deferralCount": 1
+                                    "investigationId": "example-id"
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/GetInvestigationResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/list-zero-day-sensors:
+        get:
+            tags:
+                - InvestigationsService
+            summary: ListZeroDaySensors
+            description: |-
+                ListZeroDaySensors returns sanitized operational health summaries for
+                 tracked zero-day declarative sensors, excluding raw credentials and paths
+                 while surfacing quarantine reasons and polling cadence.
+            operationId: ListZeroDaySensors
+            security: []
+            parameters:
+                - name: status
+                  in: query
+                  description: |-
+                    Optional sensor lifecycle filter; allowed values are shadow_running,
+                     active, quarantined, retired, discovered, and dry_run_validating.
+                  required: false
+                  example: "shadow_running"
+                  schema:
+                    type: string
+                    pattern: '^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$'
+                - name: limit
+                  in: query
+                  description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
+                  required: false
+                  example: 25
+                  schema:
+                    type: integer
+                    format: int32
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "fetchedAt": 1717200000000
+                                "sensors":
+                                    - "consecutiveFailures": 1
+                                      "format": "2026-01-15T12:00:00Z"
+                                      "lastErrorCode": "example"
+                                      "lastRunAt": 1717200000000
+                                      "lastSuccessAt": 1717200000000
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/ListZeroDaySensorsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+    /api/investigations/v1/get-sensor-health:
+        get:
+            tags:
+                - InvestigationsService
+            summary: GetSensorHealth
+            description: |-
+                GetSensorHealth returns sanitized operational health telemetry for a
+                 single declarative zero-day sensor identified by sensorId, including host
+                 domain, status, poll cadence, and last closed error code.
+            operationId: GetSensorHealth
+            security: []
+            parameters:
+                - name: sensorId
+                  in: query
+                  description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
+                  required: true
+                  example: "example1"
+                  schema:
+                    type: string
+                    pattern: '^[a-z0-9][a-z0-9-]{2,47}$'
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "dataAvailable": true
+                                "sensor":
+                                    "consecutiveFailures": 1
+                                    "format": "2026-01-15T12:00:00Z"
+                                    "lastErrorCode": "example"
+                                    "lastRunAt": 1717200000000
+                                    "lastSuccessAt": 1717200000000
+                                "unavailable": false
+                            schema:
+                                $ref: '#/components/schemas/GetSensorHealthResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
+components:
+    securitySchemes:
+        WorldMonitorKey:
+            type: apiKey
+            in: header
+            name: X-WorldMonitor-Key
+            description: User-issued WorldMonitor API key.
+        ApiKeyHeader:
+            type: apiKey
+            in: header
+            name: X-Api-Key
+            description: Alias header for the WorldMonitor API key (X-WorldMonitor-Key).
+    schemas:
+        JmespathProjectionError:
+            description: Returned when a REST jmespath projection is invalid or exceeds the expression/output byte limits.
+            properties:
+                _jmespath_error:
+                    description: Projection error discriminator and details.
+                    type: string
+                original_keys:
+                    description: Top-level keys or shape of the unprojected response.
+                    items:
+                        type: string
+                    type: array
+            required:
+                - _jmespath_error
+                - original_keys
+            type: object
+        Error:
+            type: object
+            properties:
+                message:
+                    type: string
+                    description: Error message (e.g., 'user not found', 'database connection failed')
+            description: Error is returned when a handler encounters an error. It contains a simple error message that the developer can customize.
+        InvalidRequestBodyError:
+            type: object
+            description: Returned when a JSON POST request body is empty or malformed.
+            properties:
+                message:
+                    type: string
+                    description: Invalid request body
+            required:
+                - message
+        GatewayError:
+            type: object
+            description: Returned by gateway infrastructure errors before an RPC handler runs, such as origin, routing, method, authentication, or quota checks.
+            properties:
+                error:
+                    oneOf:
+                        - type: string
+                        - type: object
+                          additionalProperties: true
+                    description: Gateway error reason or structured gateway failure details.
+            required:
+                - error
+        RateLimitError:
+            type: object
+            description: Returned when a gateway or handler rate limit rejects the request.
+            properties:
+                error:
+                    type: string
+                    description: Human-readable rate-limit failure reason.
+            required:
+                - error
+        FieldViolation:
+            type: object
+            properties:
+                field:
+                    type: string
+                    description: The field path that failed validation (e.g., 'user.email' for nested fields). For header validation, this will be the header name (e.g., 'X-API-Key')
+                description:
+                    type: string
+                    description: Human-readable description of the validation violation (e.g., 'must be a valid email address', 'required field missing')
+            required:
+                - field
+                - description
+            description: FieldViolation describes a single validation error for a specific field.
+        ValidationError:
+            type: object
+            properties:
+                violations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/FieldViolation'
+                    description: List of validation violations
+            required:
+                - violations
+            description: ValidationError is returned when request validation fails. It contains a list of field violations describing what went wrong.
+        ListInvestigationsRequest:
+            type: object
+            properties:
+                status:
+                    type: string
+                    pattern: ^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$
+                    description: |-
+                        Optional lifecycle status filter; allowed values are active,
+                         tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+                         resolution_deferred, and retracted.
+                countryIso2:
+                    type: string
+                    pattern: ^([A-Z]{2})?$
+                    description: Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
+                limit:
+                    type: integer
+                    maximum: 100
+                    minimum: 0
+                    format: int32
+                    description: Maximum number of investigation records to return (1-100; defaults server-side to 50).
+            description: |-
+                ListInvestigationsRequest filters investigations by lifecycle status, country,
+                 and maximum page size.
+        ListInvestigationsResponse:
+            type: object
+            properties:
+                investigations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/InvestigationRecord'
+                fetchedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: ListInvestigationsResponse returns matching investigations and index freshness.
+        InvestigationRecord:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                domain:
+                    type: string
+                title:
+                    type: string
+                countryIso2:
+                    type: string
+                region:
+                    type: string
+                thesisSummary:
+                    type: string
+                nullHypothesisSummary:
+                    type: string
+                status:
+                    type: string
+                gateVerdicts:
+                    $ref: '#/components/schemas/InvestigationGateVerdicts'
+                evidenceItems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/InvestigationEvidenceItem'
+                sensorId:
+                    type: string
+                forecastProbability:
+                    type: number
+                    format: double
+                baseRateBaseline:
+                    type: number
+                    format: double
+                tripwireDeadline:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                tripwireCondition:
+                    type: string
+                retractionReason:
+                    type: string
+                createdAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                InvestigationRecord describes a persistent living investigation tracked
+                 against an explicit tripwire and Brier calibration forecast.
+        InvestigationGateVerdicts:
+            type: object
+            properties:
+                gate1Status:
+                    type: string
+                gate2Status:
+                    type: string
+                gate3NoveltyDistance:
+                    type: number
+                    format: double
+                gate4TripwireReady:
+                    type: boolean
+                rejectionReason:
+                    type: string
+            description: |-
+                InvestigationGateVerdicts captures the four anti-slop quality gates
+                 evaluated on a living investigation candidate before activation.
+        InvestigationEvidenceItem:
+            type: object
+            properties:
+                evidenceId:
+                    type: string
+                kind:
+                    type: string
+                publisherFamily:
+                    type: string
+                value:
+                    type: string
+                unit:
+                    type: string
+                factText:
+                    type: string
+                sourceUrl:
+                    type: string
+                observedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                verdict:
+                    type: string
+            description: |-
+                InvestigationEvidenceItem represents a single verifiable factual claim
+                 linked to its publisher family and canonical numeric value.
+        GetInvestigationRequest:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                    maxLength: 128
+                    minLength: 3
+                    description: Unique investigation identifier to fetch (3-128 lowercase alphanumeric, dash, or underscore characters).
+            required:
+                - investigationId
+            description: GetInvestigationRequest fetches one investigation by its public identifier.
+        GetInvestigationResponse:
+            type: object
+            properties:
+                investigation:
+                    $ref: '#/components/schemas/InvestigationRecord'
+                tripwire:
+                    $ref: '#/components/schemas/InvestigationTripwireSummary'
+                sensor:
+                    $ref: '#/components/schemas/ZeroDaySensorSummary'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: |-
+                GetInvestigationResponse returns an investigation with optional tripwire and
+                 sensor summaries when present.
+        InvestigationTripwireSummary:
+            type: object
+            properties:
+                investigationId:
+                    type: string
+                deadlineAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                condition:
+                    type: string
+                status:
+                    type: string
+                coalesceKey:
+                    type: string
+                deferralCount:
+                    type: integer
+                    format: int32
+                lastCheckedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                InvestigationTripwireSummary exposes the falsifiable deadline and status
+                 bound to an investigation.
+        ZeroDaySensorSummary:
+            type: object
+            properties:
+                sensorId:
+                    type: string
+                sourceDomain:
+                    type: string
+                format:
+                    type: string
+                status:
+                    type: string
+                pollIntervalMin:
+                    type: integer
+                    format: int32
+                consecutiveFailures:
+                    type: integer
+                    format: int32
+                quarantineReason:
+                    type: string
+                lastRunAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastSuccessAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                lastErrorCode:
+                    type: string
+                updatedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+            description: |-
+                ZeroDaySensorSummary reports sanitized operational telemetry for a
+                 declarative zero-day sensor without leaking raw endpoints or traces.
+        ListZeroDaySensorsRequest:
+            type: object
+            properties:
+                status:
+                    type: string
+                    pattern: ^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$
+                    description: |-
+                        Optional sensor lifecycle filter; allowed values are shadow_running,
+                         active, quarantined, retired, discovered, and dry_run_validating.
+                limit:
+                    type: integer
+                    maximum: 100
+                    minimum: 0
+                    format: int32
+                    description: Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
+            description: |-
+                ListZeroDaySensorsRequest filters declarative zero-day sensors by status and
+                 maximum count.
+        ListZeroDaySensorsResponse:
+            type: object
+            properties:
+                sensors:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ZeroDaySensorSummary'
+                fetchedAt:
+                    type: integer
+                    format: int64
+                    description: 'Warning: Values > 2^53 may lose precision in JavaScript'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: ListZeroDaySensorsResponse returns sanitized summaries of tracked sensors.
+        GetSensorHealthRequest:
+            type: object
+            properties:
+                sensorId:
+                    type: string
+                    pattern: ^[a-z0-9][a-z0-9-]{2,47}$
+                    description: Validated slug identifier of the zero-day declarative sensor (3-48 lowercase alphanumeric or hyphen characters).
+            required:
+                - sensorId
+            description: GetSensorHealthRequest queries sanitized health telemetry for one sensorId.
+        GetSensorHealthResponse:
+            type: object
+            properties:
+                sensor:
+                    $ref: '#/components/schemas/ZeroDaySensorSummary'
+                dataAvailable:
+                    type: boolean
+                unavailable:
+                    type: boolean
+            description: GetSensorHealthResponse returns the sanitized sensor telemetry summary.

@@ -1563,6 +1563,7 @@ describe("intelHistory.prune — retraction tombstones", () => {
 });
 
 describe("POST /relay/intel-history/retract", () => {
+  const RETRACT_SECRET = "test-intel-retract-secret";
   let originalRelay: string | undefined;
   let originalRetract: string | undefined;
 
@@ -1572,7 +1573,7 @@ describe("POST /relay/intel-history/retract", () => {
     originalRelay = process.env.RELAY_SHARED_SECRET;
     originalRetract = process.env.RELAY_RETRACT_SECRET;
     process.env.RELAY_SHARED_SECRET = RELAY_SECRET;
-    process.env.RELAY_RETRACT_SECRET = RELAY_SECRET;
+    process.env.RELAY_RETRACT_SECRET = RETRACT_SECRET;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -1582,7 +1583,7 @@ describe("POST /relay/intel-history/retract", () => {
     else process.env.RELAY_RETRACT_SECRET = originalRetract;
   });
 
-  function post(body: unknown, secret: string | null = RELAY_SECRET) {
+  function post(body: unknown, secret: string | null = RETRACT_SECRET) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (secret !== null) headers.Authorization = `Bearer ${secret}`;
     return { method: "POST", headers, body: JSON.stringify(body) };
@@ -2002,6 +2003,7 @@ describe("intelHistory.listRetractions — truncation signal", () => {
 });
 
 describe("relay retraction routes — validation edges", () => {
+  const RETRACT_SECRET = "test-intel-retract-secret-hardened";
   let originalRelay: string | undefined;
   let originalRetract: string | undefined;
 
@@ -2011,7 +2013,7 @@ describe("relay retraction routes — validation edges", () => {
     originalRelay = process.env.RELAY_SHARED_SECRET;
     originalRetract = process.env.RELAY_RETRACT_SECRET;
     process.env.RELAY_SHARED_SECRET = RELAY_SECRET;
-    process.env.RELAY_RETRACT_SECRET = RELAY_SECRET;
+    process.env.RELAY_RETRACT_SECRET = RETRACT_SECRET;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -2021,7 +2023,7 @@ describe("relay retraction routes — validation edges", () => {
     else process.env.RELAY_RETRACT_SECRET = originalRetract;
   });
 
-  function post(body: unknown, secret: string | null = RELAY_SECRET) {
+  function post(body: unknown, secret: string | null = RETRACT_SECRET) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (secret !== null) headers.Authorization = `Bearer ${secret}`;
     return { method: "POST", headers, body: JSON.stringify(body) };

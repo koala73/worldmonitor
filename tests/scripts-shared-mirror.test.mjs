@@ -64,6 +64,9 @@ const MIRRORED_FILES = [
   'media-framing.js',
   'media-framing.d.ts',
   'outlet-profile.json',
+  'brief-claim-rules.js',
+  'investigation-domain-core.js',
+  'investigation-domain-core.d.ts',
 ];
 
 describe('scripts/shared/ mirrors shared/', () => {

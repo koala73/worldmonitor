@@ -15,7 +15,7 @@ interface RpcNoStoreOptions {
 const SCENARIO_STATUS_PATH = '/api/scenario/v1/get-scenario-status';
 const SCENARIO_TERMINAL_STATUSES = new Set(['done', 'failed']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 

@@ -305,6 +305,12 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "intelHistory", action: "skip", notes: "Global intel corpus, not user-scoped" },
   { target: "intelHistoryRetractions", action: "skip", notes: "Global intel corpus" },
   { target: "intelHistoryAppendLocks", action: "skip", notes: "Global OCC locks" },
+  { target: "investigations", action: "skip", notes: "Global investigation records, not user-scoped" },
+  { target: "investigationSensors", action: "skip", notes: "Global declarative sensor records, not user-scoped" },
+  { target: "investigationTripwires", action: "skip", notes: "Global tripwire records, not user-scoped" },
+  { target: "brierCalibrations", action: "skip", notes: "Global domain calibration metrics, not user-scoped" },
+  { target: "investigationVotes", action: "delete", notes: "User Signal-vs-Slop votes keyed by userId" },
+  { target: "investigationSubscriptions", action: "delete", notes: "User tripwire alert subscriptions keyed by userId" },
   { target: "proBusinessUpgradeClaims", action: "skip", notes: "Ephemeral change-plan claims keyed by provider subscription id; no userId" },
   // Company Monitoring children follow their account row, which is `delegate`
   // above. markOwnerDeleted / advanceAccountPurge owns their lifecycle; this

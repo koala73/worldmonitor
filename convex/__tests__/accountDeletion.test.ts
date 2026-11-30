@@ -544,6 +544,22 @@ const PERSONAL_ROW_SEEDERS: Record<
       emailStatus: "pending",
     });
   },
+  investigationVotes: (ctx, userId, _email, now) => ctx.db.insert("investigationVotes", {
+    investigationId: "inv_deletion_test",
+    userId,
+    principalKey: `human:${userId}`,
+    voterKind: "human",
+    verdict: "signal",
+    clientRequestId: `req_del_${userId}`,
+    createdAt: now,
+    updatedAt: now,
+  }),
+  investigationSubscriptions: (ctx, userId, _email, now) => ctx.db.insert("investigationSubscriptions", {
+    investigationId: "inv_deletion_test",
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");
