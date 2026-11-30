@@ -159,7 +159,8 @@ describe('set_map_mode persists map mode', () => {
     const result = await applyVisibleMapDimension(ctx, '3d');
 
     expect(result.effective).toBe('2d');
-    expect(result.fellBack).toBe(true);
+    expect(result.rendererFailed).toBe(true);
+    expect(result.fellBack).toBe(false);
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.mapMode)!)).toBe('flat');
     expect(document.querySelector('[data-mode="flat"]')?.classList.contains('active')).toBe(true);
     expect(document.querySelector('[data-mode="globe"]')?.classList.contains('active')).toBe(false);
