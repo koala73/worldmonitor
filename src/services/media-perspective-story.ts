@@ -64,12 +64,14 @@ const GROUP_BY_SOURCE_TYPE: Record<ReturnType<typeof getSourceType>, OutletGroup
 const GROUP_BY_ID = new Map<OutletGroupId, OutletGroup>(OUTLET_GROUPS.map((group) => [group.id, group]));
 
 export function outletNameOf(item: NewsItem): string {
-  return item.originPublisher ?? item.publisher ?? item.source;
+  return item.originPublisher || item.publisher || item.source;
 }
 
 export function outletGroupFor(outlet: string): OutletGroupId {
+  const sourceType = getSourceType(outlet);
+  if (sourceType === 'gov') return 'official';
   if (isStateAffiliatedSource(outlet) || getSourcePropagandaRisk(outlet).risk === 'high') return 'state';
-  return GROUP_BY_SOURCE_TYPE[getSourceType(outlet)];
+  return GROUP_BY_SOURCE_TYPE[sourceType];
 }
 
 function headlineTerms(title: string): Set<string> {
@@ -105,8 +107,7 @@ function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsI
   const divergent: DivergentHeadline[] = [];
   for (const { outlet, item, terms } of entries) {
     const own = [...terms].filter((term) => outletsPerTerm.get(term) === 1);
-    const shared = terms.size - own.length;
-    if (own.length >= 2 && shared * 2 < terms.size) {
+    if (own.length >= 3 && own.length * 3 >= terms.size) {
       divergent.push({ outlet, title: item.title, link: item.link, terms: own.slice(0, MAX_DIVERGENT_TERMS) });
     }
   }

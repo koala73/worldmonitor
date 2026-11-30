@@ -18,6 +18,7 @@ import {
 } from '@/services/media-perspective';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { type DomChild, h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { validateUrl } from '@/utils/sanitize';
 
 type View = 'stories' | 'countries';
 
@@ -41,8 +42,9 @@ function plural(count: number, one: string, many = `${one}s`): string {
 }
 
 function headlineLink(title: string, link: string): HTMLElement {
-  return link
-    ? h('a', { className: 'media-perspective-headline', href: link, target: '_blank', rel: 'noopener noreferrer' }, title)
+  const href = validateUrl(link);
+  return href
+    ? h('a', { className: 'media-perspective-headline', href, target: '_blank', rel: 'noopener noreferrer' }, title)
     : h('span', { className: 'media-perspective-headline' }, title);
 }
 
@@ -101,7 +103,7 @@ export class MediaPerspectivePanel extends Panel {
 
   private render(): void {
     const body = this.view === 'stories' ? this.renderStories() : this.renderCountries();
-    this.setContentNodes(h('div', { className: 'media-perspective' }, this.renderTabs(), ...body));
+    this.setContentNodes(h('div', { className: 'media-perspective' }, this.renderTabs(), h('div', { className: 'media-perspective-body' }, ...body)));
   }
 
   private renderTabs(): HTMLElement {
@@ -298,7 +300,7 @@ export class MediaPerspectivePanel extends Panel {
     });
     return h('div', { className: 'panel-locked-state media-perspective-gate' },
       icon,
-      h('div', { className: 'panel-locked-desc' }, 'Country coverage is part of Pro. See how outlets in each country covered any country, and which countries ignored it.'),
+      h('div', { className: 'panel-locked-desc' }, 'Country coverage is part of Pro. See how outlets in each country covered any country, and where it had no coverage.'),
       cta,
     );
   }

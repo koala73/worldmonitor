@@ -56,6 +56,7 @@ describe('media perspective story view', () => {
     assert.equal(outletGroupFor('TASS'), 'state');
     assert.equal(outletGroupFor('Al Jazeera'), 'state');
     assert.equal(outletGroupFor('Reuters'), 'wire');
+    assert.equal(outletGroupFor('State Dept'), 'official', 'a government source is the state itself, not a state-affiliated outlet');
     assert.deepEqual(
       strike.covered.map((coverage) => [coverage.group.id, coverage.outlets]),
       [['state', ['TASS']], ['wire', ['Reuters', 'AP News']], ['mainstream', ['BBC World']]],
