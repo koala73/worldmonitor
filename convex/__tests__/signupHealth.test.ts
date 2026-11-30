@@ -525,6 +525,35 @@ describe("checkSignupCollapse", () => {
     expect(bodies[1].key).not.toBe(bodies[0].key);
   });
 
+  test("an alert that only gets through 11h late waits 12h from delivery, not from the claim", async () => {
+    const t = convexTest(schema, modules);
+    // Four sign-ups an hour for a week, then none: every run below is a collapse
+    // against a baseline of 24.
+    await t.run(async (ctx) => {
+      for (let at = windowEnd - 8 * DAY; at < windowEnd - SIGNUP_COLLAPSE.WINDOW_HOURS * HOUR; at += 15 * 60 * 1000) {
+        userSeq++;
+        await ctx.db.insert("users", { userId: `user_synthetic_${userSeq}`, firstSeenAt: at, lastSeenAt: at });
+      }
+    });
+    stubResend(500);
+    for (let h = 0; h <= 10; h++) {
+      vi.setSystemTime(NOW + h * HOUR);
+      await expect(t.action(internal.signupHealth.checkSignupCollapse, {})).rejects.toThrow("Resend failed");
+    }
+    const bodies = stubResend();
+    vi.setSystemTime(NOW + 11 * HOUR);
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ status: "collapsed", notified: "alert" });
+    const row = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+    expect(row?.lastAlertAt).toBe(NOW + 11 * HOUR);
+    for (let h = 12; h < 23; h++) {
+      vi.setSystemTime(NOW + h * HOUR);
+      expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ status: "collapsed", notified: null });
+    }
+    vi.setSystemTime(NOW + 23 * HOUR);
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ status: "collapsed", notified: "alert" });
+    expect(bodies).toHaveLength(2);
+  });
+
   test("a failed send records nothing, so the next tick retries", async () => {
     const t = convexTest(schema, modules);
     await seedUsers(t, windowEnd, 24, 1);
@@ -637,7 +666,7 @@ describe("checkSignupCollapse", () => {
     await seedUsers(t, windowEnd, 24, 1);
     await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
     const before = await rowOf(t);
-    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: "someone-else" }))
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: "someone-else", now: NOW + 5 * 60 * 1000 }))
       .toEqual({ applied: false });
     expect(await rowOf(t)).toEqual(before);
   });
@@ -647,13 +676,19 @@ describe("checkSignupCollapse", () => {
     await seedUsers(t, windowEnd, 24, 1);
     const { notice } = await t.mutation(internal.signupHealth.claimSignupCheck, { now: NOW });
     const before = await rowOf(t);
-    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey }))
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey, now: NOW + 5 * 60 * 1000 }))
       .toEqual({ applied: true });
     const after = await rowOf(t);
     expect(after?.pendingNotice).toBeUndefined();
-    expect(after).toMatchObject({ ...notice!.nextState, lastCheckedAt: before?.lastCheckedAt, lastCurrent: before?.lastCurrent });
+    // The alert is stamped with the confirm time, not the claim time.
+    expect(after).toMatchObject({
+      ...notice!.nextState,
+      lastAlertAt: NOW + 5 * 60 * 1000,
+      lastCheckedAt: before?.lastCheckedAt,
+      lastCurrent: before?.lastCurrent,
+    });
     // A repeated confirm of the same key is a no-op.
-    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey }))
+    expect(await t.mutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice!.idempotencyKey, now: NOW + 5 * 60 * 1000 }))
       .toEqual({ applied: false });
   });
 

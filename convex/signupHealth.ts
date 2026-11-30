@@ -321,14 +321,20 @@ export const claimSignupCheck = internalMutation({
   },
 });
 
-/** The send of `idempotencyKey` succeeded: apply its state and clear it. */
+/**
+ * The send of `idempotencyKey` succeeded at `now`: apply its state and clear
+ * it. The email's timestamp is the delivery time, not the claim time, so a
+ * send that kept failing for hours still waits a full REALERT_MS before the
+ * next alert.
+ */
 export const confirmSignupNotice = internalMutation({
-  args: { idempotencyKey: v.string() },
-  handler: async (ctx, { idempotencyKey }): Promise<{ applied: boolean }> => {
+  args: { idempotencyKey: v.string(), now: v.number() },
+  handler: async (ctx, { idempotencyKey, now }): Promise<{ applied: boolean }> => {
     const row = await readStateRow(ctx);
     const pending = row?.pendingNotice;
     if (!row || !pending || pending.idempotencyKey !== idempotencyKey) return { applied: false };
-    await ctx.db.patch(row._id, { ...statePatch(pending.nextState), pendingNotice: undefined });
+    const sentAt = pending.kind === "alert" ? { lastAlertAt: now } : { lastRecoveryAt: now };
+    await ctx.db.patch(row._id, { ...statePatch({ ...pending.nextState, ...sentAt }), pendingNotice: undefined });
     return { applied: true };
   },
 });
@@ -431,7 +437,7 @@ export const checkSignupCollapse = internalAction({
       console.warn(`[signupHealth] sign-up ${notice.kind} skipped: ${ADMIN_EMAIL} is suppressed`);
       return { ...summary, notified: null };
     }
-    await ctx.runMutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice.idempotencyKey });
+    await ctx.runMutation(internal.signupHealth.confirmSignupNotice, { idempotencyKey: notice.idempotencyKey, now: Date.now() });
     console.warn(`[signupHealth] sign-up ${notice.kind}: ${summary.current} in 6h vs ${formatCount(summary.baseline)} baseline`);
     return { ...summary, notified: notice.kind };
   },
