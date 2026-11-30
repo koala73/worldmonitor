@@ -681,3 +681,38 @@ test('lane 30: a UK departure collapse queues one critical alert scoped to GB, a
     assert.equal(redis.points('2026-11-13')[1].markets.GB.dep, 4);
   }, { seedHashes });
 });
+
+// OpenSky loses most US receivers: departures look ordinary, but the national
+// count falls under the coverage floor, so the US cannot be judged.
+const US_COVERAGE_LOST = [
+  ...repeat(200, () => row(35, -100)),
+  ...repeat(50, () => row(35, -100, { alt: 1000, vr: 5 })),
+  ...repeat(150, () => row(35, -100, { alt: 1000, vr: 5, callsign: 'DAL123  ' })),
+  ...repeat(300, () => row(ATL.lat, ATL.lon, { ground: true, alt: null })),
+  ...repeat(2000, () => row(50, 10)),
+  ...repeat(6500, () => row(-20, 130)),
+];
+
+test('lane 32: each run writes a detector heartbeat counting the markets that can still judge', async () => {
+  const seedHashes = historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY);
+  await lane([GLOBAL_SNAPSHOT], {}, async ({ redis, relay }) => {
+    await relay.waitFor(() => redis.get('seed-meta:aviation:traffic-detector'), 'the detector heartbeat');
+    const meta = JSON.parse(redis.get('seed-meta:aviation:traffic-detector'));
+    assert.equal(meta.recordCount, 6);
+    assert.deepEqual(meta.blind, []);
+    assert.ok(meta.fetchedAt > 0);
+    assert.equal(redis.get('seed-activated:aviation:traffic-detector'), '1');
+  }, { seedHashes });
+});
+
+test('lane 33: a market blind for an hour of busy bins drops out of the heartbeat count', async () => {
+  const seedHashes = historyHashes('2026-10-14', '2026-11-08', ORDINARY_HISTORY);
+  const blinded = { state: 'normal', run: 0, onset: null, lastT: Date.parse('2026-11-13T20:25:00Z'), prior: null, verdict: 'blocked-coverage', blindBins: 11 };
+  await lane([US_COVERAGE_LOST], {}, async ({ redis, relay }) => {
+    const meta = () => JSON.parse(redis.get('seed-meta:aviation:traffic-detector') || 'null');
+    await relay.waitFor(() => meta(), 'the detector heartbeat');
+    assert.match(relay.output(), /market=US verdict=blocked-coverage/);
+    assert.equal(meta().recordCount, 5);
+    assert.deepEqual(meta().blind.map((b) => b.market), ['US']);
+  }, { seedHashes, seedStrings: [['aviation:traffic:detector:v2', JSON.stringify({ US: blinded })]] });
+});

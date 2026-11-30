@@ -252,3 +252,25 @@ test('a European market is judged against its usual share of Wingbits over its w
   assert.deepEqual(lost.events, [], 'OpenSky at 0.58 of its usual share has lost coverage');
   assert.ok(lost.verdicts.slice(3).every((v) => v === 'blocked-coverage'), lost.verdicts.join(','));
 });
+
+test('a market blocked by its feed or coverage checks counts its blind busy bins; quiet and gap bins hold the count', () => {
+  const lost = (s) => at(s, { usSeen: 1500 });
+  const { out, state } = run([lost(1), lost(1), { status: 'gap' }, lost(1)]);
+  assert.deepEqual(out.map((o) => o.verdict), ['blocked-coverage', 'blocked-coverage', 'gap', 'blocked-coverage']);
+  assert.equal(state.blindBins, 3);
+  const quiet = evaluateCollapse(run([lost(1)]).state, { t: T0 + BIN, point: at(1), getPoint: history(), peakBaseline: 500 }).state;
+  assert.equal(quiet.verdict, 'quiet');
+  assert.equal(quiet.blindBins, 1, 'a quiet bin holds the count');
+  assert.equal(run([lost(1), lost(1), at(1)]).state.blindBins, 0, 'a judged bin clears it');
+  assert.equal(run([at(1, { euAirborne: 500 })]).state.blindBins, 1, 'a dead feed is blind too');
+  assert.equal(run([lost(1), at(1)], { getPoint: history({ weeks: 1 }) }).state.blindBins, 0, 'warm-up is not blindness');
+});
+
+test('detector health counts the markets still able to judge and names the blind ones', () => {
+  const states = Object.fromEntries(detector.MARKETS.map((m) => [m.code, { state: 'normal', verdict: 'normal', blindBins: 0 }]));
+  assert.deepEqual(detector.detectorHealth(states), { judging: 6, markets: 6, blind: [] });
+  states.ES.blindBins = detector.BLIND_ALERT_BINS;
+  states.FR.blindBins = detector.BLIND_ALERT_BINS - 1;
+  assert.deepEqual(detector.detectorHealth(states), { judging: 5, markets: 6, blind: [{ market: 'ES', bins: detector.BLIND_ALERT_BINS }] });
+  assert.equal(detector.detectorHealth({}).judging, 6, 'a market with no state yet is not blind');
+});
