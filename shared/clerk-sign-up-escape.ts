@@ -87,13 +87,20 @@ export function installSignUpSignInEscape(doc: Document, onSignIn: () => void): 
 /**
  * Watch `doc` for Clerk's sign-in code card and add the Create an account
  * action to it. An existing account also reaches this card and does get a
- * code, so the action is an offer, not a verdict. Returns a disposer.
+ * code, so the action is an offer, not a verdict. `onShown` runs each time the
+ * action is added, which Clerk re-renders can repeat for one attempt. Returns
+ * a disposer.
  */
-export function installSignInSignUpEscape(doc: Document, onSignUp: () => void): () => void {
-  return installCodeCardEscape(doc, SIGN_IN_CARD_ESCAPE, onSignUp);
+export function installSignInSignUpEscape(doc: Document, onSignUp: () => void, onShown?: () => void): () => void {
+  return installCodeCardEscape(doc, SIGN_IN_CARD_ESCAPE, onSignUp, onShown);
 }
 
-function installCodeCardEscape(doc: Document, escape: CodeCardEscape, onAction: () => void): () => void {
+function installCodeCardEscape(
+  doc: Document,
+  escape: CodeCardEscape,
+  onAction: () => void,
+  onShown?: () => void,
+): () => void {
   const cardClass = escape.cardClass;
   const cardSelector = `.${cardClass}`;
   const rowSelector = `[${escape.attr}]`;
@@ -107,7 +114,9 @@ function installCodeCardEscape(doc: Document, escape: CodeCardEscape, onAction: 
       removeOwnRow(card);
       return;
     }
-    if (!card.querySelector(rowSelector)) card.append(buildEscape(doc, escape, onAction));
+    if (card.querySelector(rowSelector)) return;
+    card.append(buildEscape(doc, escape, onAction));
+    onShown?.();
   };
   const decorateTree = (root: Element): void => {
     if (root.classList.contains(cardClass)) decorateCard(root);

@@ -492,6 +492,40 @@ describe('map viewport runtime lifecycle', () => {
     assert.equal((internals.rendererReadyWaiters as Set<unknown>).size, 0);
   });
 
+  for (const path of ['startup', 'globe fallback'] as const) {
+    it(`settles readiness callers when the SVG map fails during ${path}`, async () => {
+      const { map, internals } = harness.createMapContainerHarness();
+      Object.assign(internals, {
+        useDeckGL: false,
+        useGlobe: path === 'globe fallback',
+        showRendererShell() {},
+        startResizeObserver() {},
+        initSvgMap: async () => { throw new Error('SVG chunk unavailable'); },
+      });
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const ready = assert.rejects(map.whenRendererReady(), /SVG chunk unavailable/);
+        if (path === 'startup') {
+          await (internals.init as () => Promise<void>).call(map);
+        } else {
+          (internals.handleGlobeInitFailure as (token: number, error: unknown) => void)
+            .call(map, 0, new Error('globe unavailable'));
+        }
+        await ready;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        await assert.rejects(map.whenRendererReady(), /SVG chunk unavailable/);
+        assert.equal((internals.container as { textContent: string }).textContent, 'common.unavailable');
+        assert.equal((internals.rendererReadyWaiters as Set<unknown>).size, 0);
+        assert.equal(map.hasRendererFailed(), true);
+        assert.deepEqual(unhandled, []);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    });
+  }
+
   it('ignores an SVG rejection after a newer renderer becomes ready', async () => {
     const { map, internals } = harness.createMapContainerHarness();
     internals.deckGLMap = { getState: () => internals.initialState, getCenter: () => null, destroy() {} };

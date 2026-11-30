@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 5254612
+    "raw": 5255824
   },
   "chunks": {
     "LiveBriefCard": {
@@ -108,6 +108,10 @@
     },
     "sentry": {
       "raw": 86676,
+      "files": 1
+    },
+    "sign-up-escape-funnel": {
+      "raw": 1212,
       "files": 1
     },
     "story-dedupe": {

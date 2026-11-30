@@ -465,6 +465,11 @@ export class MapContainer {
     return Boolean(this.globeMap || this.deckGLMap || this.svgMap);
   }
 
+  /** True while the last renderer initialization ended without any loaded renderer. */
+  public hasRendererFailed(): boolean {
+    return this.rendererInitError !== null && !this.hasActiveRenderer();
+  }
+
   private isChokepointRendererReady(): boolean {
     return this.rendererReady && this.hasActiveRenderer();
   }
@@ -729,7 +734,8 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken);
+    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
   }
 
   private handleDeckGLRuntimeFailure(token: number, error: unknown): void {
@@ -748,22 +754,30 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken).catch((error: unknown) => {
-      if (!this.isCurrentRendererInit(fallbackToken)) return;
-      this.rendererInitError = error instanceof Error ? error : new Error(String(error));
-      console.warn('[MapContainer] SVG fallback initialization failed', this.rendererInitError);
-      try {
-        this.svgMap?.destroy();
-      } catch (destroyError) {
-        console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
-      }
-      this.svgMap = null;
-      this.prepareRendererDom('svg-mode');
-      this.container.textContent = t('common.unavailable');
-      const waiters = Array.from(this.rendererReadyWaiters);
-      this.rendererReadyWaiters.clear();
-      for (const waiter of waiters) waiter.reject(this.rendererInitError);
-    });
+    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
+  }
+
+  /**
+   * The SVG map is the last renderer: when it cannot load (its chunk fetch
+   * failed), show the unavailable state and settle readiness callers instead
+   * of leaving the shell up and the rejection unhandled.
+   */
+  private failSvgRendererInit(token: number, error: unknown): void {
+    if (!this.isCurrentRendererInit(token)) return;
+    this.rendererInitError = error instanceof Error ? error : new Error(String(error));
+    console.warn('[MapContainer] SVG map initialization failed', this.rendererInitError);
+    try {
+      this.svgMap?.destroy();
+    } catch (destroyError) {
+      console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
+    }
+    this.svgMap = null;
+    this.prepareRendererDom('svg-mode');
+    this.container.textContent = t('common.unavailable');
+    const waiters = Array.from(this.rendererReadyWaiters);
+    this.rendererReadyWaiters.clear();
+    for (const waiter of waiters) waiter.reject(this.rendererInitError);
   }
 
   private async createDeckGLMap(token: number): Promise<void> {
@@ -810,6 +824,14 @@ export class MapContainer {
 
   private async init(): Promise<void> {
     const token = ++this.rendererInitToken;
+    try {
+      await this.initRenderer(token);
+    } catch (error) {
+      this.failSvgRendererInit(token, error);
+    }
+  }
+
+  private async initRenderer(token: number): Promise<void> {
     this.rendererInitError = null;
     this.rendererReady = false;
     this.showRendererShell(this.getPendingRendererKind());
