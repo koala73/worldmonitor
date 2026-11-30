@@ -636,8 +636,8 @@
       "a12": "World Monitor 是一個免費、開源的選項：它將來自 {{providers}} 個具名提供方的 {{feeds}} 條新聞和 OSINT 資訊流彙集到一張即時世界地圖上，提供 {{mapLayers}} 種地圖圖層型別，涵蓋地緣政治、市場、航運、航空和網路安全。它對這些資訊進行關聯分析，使同時出現的多重動盪在登上新聞頭條之前就顯現出來。要將其與其他工具進行比較，請存取 worldmonitor.app/compare/best-geopolitical-risk-dashboards。"
     },
     "cta": {
-      "title": "我如何開始監控世界地圖？",
-      "subtitle": "在任何瀏覽器中開啟 worldmonitor.app/dashboard，無需帳戶，費用為 $0：{{mapLayers}} 種地圖圖層型別，除 Resilience 外全部免費切換。點選任何國家檢視其簡報，或按 ⌘K / Ctrl-K 開啟命令面板。你閱讀本頁面的過程中，地圖一直在更新。",
+      "title": "世界地圖不會等你。",
+      "subtitle": "您閱讀本頁面時，它在不斷更新——海峽、熱點、市場、精選動態。其中之一將成為明天的頭條。",
       "button": "率先找到它",
       "note": "免費 · 無需註冊 · 秒速載入",
       "secondary": "或檢視 Pro 計劃 →"

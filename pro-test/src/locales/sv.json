@@ -636,8 +636,8 @@
       "a12": "World Monitor är ett kostnadsfritt alternativ med öppen källkod: det strömmar {{feeds}} nyhets- och OSINT-flöden från {{providers}} namngivna leverantörer till en enda live-världskarta med {{mapLayers}} typer av kartlager, som täcker geopolitik, marknader, sjöfart, luftfart och cyber. Det korrelerar dem så att samtidiga störningar syns innan de når rubrikerna. För att jämföra det med andra verktyg, se worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Hur kommer jag igång med att övervaka världskartan?",
-      "subtitle": "Öppna worldmonitor.app/dashboard i vilken webbläsare som helst för $0, utan konto: {{mapLayers}} kartlagertyper, alla utom Resilience är kostnadsfria att aktivera. Klicka på ett land för dess briefing, eller tryck ⌘K / Ctrl-K för kommandopaletten. Kartan har fortsatt att uppdateras medan du läste den här sidan.",
+      "title": "Världskartan väntar inte på dig.",
+      "subtitle": "Medan du läste denna sida fortsatte den att röra sig — sund, hotspots, marknader, kurerade flöden. En av dem är morgondagens första sida.",
       "button": "Hitta den först",
       "note": "Gratis · Ingen registrering · Laddar på sekunder",
       "secondary": "Eller se Pro-planer →"

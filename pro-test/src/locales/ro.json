@@ -636,8 +636,8 @@
       "a12": "World Monitor este o opțiune gratuită și open source: transmite {{feeds}} fluxuri de știri și OSINT de la {{providers}} furnizori identificați pe o singură hartă live a lumii cu {{mapLayers}} tipuri de straturi de hartă, acoperind geopolitică, piețe, transport maritim, aviație și securitate cibernetică. Le corelează astfel încât perturbările care coincid să iasă la iveală înainte să ajungă în titluri. Pentru a o compara cu alte instrumente, consultați worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Cum încep să monitorizez harta lumii?",
-      "subtitle": "Deschide worldmonitor.app/dashboard în orice browser pentru $0, fără cont: {{mapLayers}} tipuri de straturi de hartă, fiecare cu excepția Resilience gratuit pentru activare. Dă clic pe orice țară pentru brieful ei, sau apasă ⌘K / Ctrl-K pentru paleta de comenzi. Harta a continuat să se actualizeze în timp ce ai citit această pagină.",
+      "title": "Harta mondială nu te așteaptă.",
+      "subtitle": "În timp ce citești această pagină, aceasta a continuat să se miște — strâmtori, zone critice, piețe, feed-uri curate. Unul din ele va fi prima pagină de mâine.",
       "button": "Găsește-l primul",
       "note": "Gratuit · Fără înregistrare · Se încarcă în secunde",
       "secondary": "Sau vezi planuri Pro →"

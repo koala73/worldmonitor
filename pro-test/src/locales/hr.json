@@ -636,8 +636,8 @@
       "a12": "World Monitor je besplatna opcija otvorenog koda: prenosi {{feeds}} izvora vijesti i OSINT-a od {{providers}} navedenih pružatelja na jednu živu kartu svijeta s {{mapLayers}} vrsta slojeva karte, pokrivajući geopolitiku, tržišta, pomorski promet, zrakoplovstvo i kibernetičku sigurnost. Povezuje ih tako da se poremećaji koji se podudaraju pokažu prije nego što dospiju u naslove. Za usporedbu s drugim alatima pogledajte worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Kako početi pratiti mapu svijeta?",
-      "subtitle": "Otvorite worldmonitor.app/dashboard u bilo kojem pregledniku za $0, bez računa: {{mapLayers}} vrsta slojeva karte, sve osim Resilience-a besplatno za uključivanje. Kliknite bilo koju zemlju za njen pregled, ili pritisnite ⌘K / Ctrl-K za palettu naredbi. Karta je nastavila ažurirati se tijekom čitanja ove stranice.",
+      "title": "Karta svijeta ne čeka na vas.",
+      "subtitle": "Dok čitate ovu stranicu, ona se nastavila kretati — tjesnaci, žarišta, tržišta, odabrani feedovi. Jedno od njih bit će sutrašnja naslovnica.",
       "button": "Pronađi ga prvi",
       "note": "Besplatno · Bez prijave · Učitava se u sekundama",
       "secondary": "Ili pogledaj Pro planove →"

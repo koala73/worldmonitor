@@ -649,8 +649,8 @@
       "a12": "World Monitor adalah pilihan gratis bersumber terbuka: ia mengalirkan {{feeds}} feed berita dan OSINT dari {{providers}} penyedia yang dicantumkan namanya ke satu peta dunia langsung dengan {{mapLayers}} jenis lapisan peta, mencakup geopolitik, pasar, pelayaran, penerbangan, dan siber. Semuanya dikorelasikan sehingga gangguan yang saling bertautan muncul ke permukaan sebelum menjadi berita utama. Untuk menimbangnya dengan alat lain, lihat worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Bagaimana cara mulai memantau peta dunia?",
-      "subtitle": "Buka worldmonitor.app/dashboard di browser apa pun seharga $0, tanpa akun: {{mapLayers}} jenis lapisan peta, semuanya kecuali Resilience gratis untuk diaktifkan. Klik negara mana pun untuk melihat ringkasannya, atau tekan ⌘K / Ctrl-K untuk membuka palet perintah. Peta terus diperbarui selama Anda membaca halaman ini.",
+      "title": "Peta dunia tidak menunggu Anda.",
+      "subtitle": "Selama Anda membaca halaman ini, peta terus bergerak — selat, titik panas, pasar, feed pilihan. Salah satunya akan menjadi berita utama besok.",
       "button": "Jadilah yang pertama tahu",
       "note": "Gratis · Tanpa daftar · Terbuka dalam hitungan detik",
       "secondary": "Atau lihat paket Pro →"
