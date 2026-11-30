@@ -17,12 +17,12 @@ function history({ weeks = 4 } = {}) {
   return (t) => (t < T0 - 3_600_000 && t > cutoff ? NORMAL : undefined);
 }
 
-function run(points, { getPoint = history(), wingbits = [], peakBaseline = 100, start = null } = {}) {
+function run(points, { getPoint = history(), wingbits = [], getWingbits, peakBaseline = 100, start = null } = {}) {
   let state = start;
   const out = [];
   points.forEach((point, i) => {
     const t = T0 + i * BIN;
-    const result = evaluateCollapse(state, { t, point, wingbits: wingbits[i], getPoint, peakBaseline });
+    const result = evaluateCollapse(state, { t, point, wingbits: wingbits[i], getPoint, getWingbits, peakBaseline });
     state = result.state;
     out.push({ verdict: state.verdict, event: result.event });
   });
@@ -61,12 +61,32 @@ test('a dead OpenSky feed, seen in Europe, blocks the alert and resets the run',
   assert.deepEqual(out.map((o) => o.verdict), ['blocked-feed', 'blocked-feed', 'normal', 'blocked-feed']);
 });
 
+// Wingbits saw 3100 US aircraft at every baseline bin, so OpenSky's usual share is 3000 / 3100.
+const wingbitsHistory = (usSeen = 3100) => { const ok = history(); return (t) => (ok(t) ? { status: 'ok', usSeen } : undefined); };
+
 test('OpenSky losing US coverage against Wingbits blocks the alert', () => {
   const wingbits = Array(3).fill({ status: 'ok', usSeen: 4000 });
-  const { events, out } = run([at(0.2), at(0.2), at(0.2)], { wingbits });
+  const { events, out } = run([at(0.2), at(0.2), at(0.2)], { wingbits, getWingbits: wingbitsHistory() });
   assert.equal(events.length, 0);
   assert.equal(out[0].verdict, 'blocked-coverage');
-  assert.equal(run([at(0.2), at(0.2)], { wingbits: Array(2).fill({ status: 'ok', usSeen: 3100 }) }).events.length, 1);
+  assert.equal(run([at(0.2), at(0.2)], { wingbits: Array(2).fill({ status: 'ok', usSeen: 3100 }), getWingbits: wingbitsHistory() }).events.length, 1);
+});
+
+test('coverage against Wingbits is judged against the share OpenSky usually has of the market', () => {
+  // Spain: OpenSky sees about 0.69 of the aircraft Wingbits sees on an ordinary day.
+  const spain = { getWingbits: wingbitsHistory(4350), wingbits: Array(2).fill({ status: 'ok', usSeen: 4350 }) };
+  const { events, out } = run([at(0.2), at(0.2)], spain);
+  assert.deepEqual(out.map((o) => o.verdict), ['normal', 'entered'], 'the usual share is not lost coverage');
+  assert.equal(events.length, 1);
+  const lost = run([at(0.2, { usSeen: 2000 }), at(0.2, { usSeen: 2000 })], spain);
+  assert.equal(lost.out[0].verdict, 'blocked-coverage', 'two thirds of the usual share is lost coverage');
+  assert.equal(lost.events.length, 0);
+});
+
+test('without two weeks of Wingbits history, coverage is OpenSky against its own baseline', () => {
+  const wingbits = Array(2).fill({ status: 'ok', usSeen: 4350 });
+  assert.equal(run([at(0.2), at(0.2)], { wingbits }).events.length, 1);
+  assert.equal(run([at(0.2, { usSeen: 1500 }), at(0.2, { usSeen: 1500 })], { wingbits }).out[0].verdict, 'blocked-coverage');
 });
 
 test('without a Wingbits point, coverage is OpenSky against its own baseline', () => {
@@ -187,4 +207,48 @@ test('a collapse still enters when last week was ordinary', () => {
     if (result.event) events.push(result.event);
   });
   assert.deepEqual(events.map((e) => e.kind), ['collapse']);
+});
+
+test('a European market is judged against its usual share of Wingbits over its window', () => {
+  const ES = detector.MARKETS.find((m) => m.code === 'ES');
+  const t0 = Date.parse('2026-11-23T10:00:00Z');
+  const es = (dep, seen) => ({ status: 'ok', usAirborne: 2000, markets: { ES: { seen, dep } } });
+  const wb = { status: 'ok', markets: { ES: { seen: 100 } } };
+  // OpenSky sees 69 of every 100 aircraft Wingbits sees over Spain, every week.
+  const points = new Map();
+  const wingbitsPoints = new Map();
+  for (let w = 1; w <= 4; w += 1) {
+    for (let i = -8; i < 16; i += 1) {
+      const bin = detector.sameLocalBin(t0 + i * BIN, w, ES.tz);
+      points.set(bin, es(20, 69));
+      wingbitsPoints.set(bin, wb);
+    }
+  }
+  const replay = (seen) => {
+    const now = new Map(points);
+    const nowWingbits = new Map(wingbitsPoints);
+    for (let i = -3; i < 6; i += 1) {
+      now.set(t0 + i * BIN, es(i < 0 ? 20 : 2, seen));
+      nowWingbits.set(t0 + i * BIN, wb);
+    }
+    let state = null;
+    const verdicts = [];
+    const events = [];
+    for (let i = -3; i < 6; i += 1) {
+      const t = t0 + i * BIN;
+      const result = evaluateCollapse(state, {
+        t, point: now.get(t), wingbits: nowWingbits.get(t), getPoint: (b) => now.get(b), getWingbits: (b) => nowWingbits.get(b), market: ES, peakBaseline: 80,
+      });
+      state = result.state;
+      verdicts.push(state.verdict);
+      if (result.event) events.push(result.event);
+    }
+    return { state, verdicts, events };
+  };
+  const usual = replay(69);
+  assert.deepEqual(usual.events.map((e) => e.kind), ['collapse'], usual.verdicts.join(','));
+  assert.equal(usual.state.coverageAgainst, 'wingbits');
+  const lost = replay(40);
+  assert.deepEqual(lost.events, [], 'OpenSky at 0.58 of its usual share has lost coverage');
+  assert.ok(lost.verdicts.slice(3).every((v) => v === 'blocked-coverage'), lost.verdicts.join(','));
 });

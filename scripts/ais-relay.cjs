@@ -7601,16 +7601,17 @@ async function seedAirTrafficPoint() {
 }
 
 // ── National departure-collapse detector (scripts/shared/air-traffic-detector.cjs)
-// Baseline days are past and immutable, so each UTC day hash is read once and
-// kept, trimmed to the fields the detector reads. One key holds every market's
-// state, keyed by market code.
+// Baseline days are past and immutable, so each UTC day hash of both series is
+// read once and kept, trimmed to the fields the detector reads. One key holds
+// every market's state, keyed by market code.
 const AIR_TRAFFIC_DETECTOR_STATE_KEY = 'aviation:traffic:detector:v2';
 // The US-only state before markets. Read while v2 is absent, so a collapse
 // active across the upgrade keeps its onset and still gets its recovery.
 const AIR_TRAFFIC_DETECTOR_LEGACY_STATE_KEY = 'aviation:traffic:detector:v1';
 const AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS = 7 * 86400;
 const AIR_TRAFFIC_DETECTOR_MAX_WINDOW = Math.max(...airTrafficDetector.MARKETS.map((m) => m.window));
-const airTrafficDetectorDays = new Map();
+const DETECTOR_SERIES = ['opensky', 'wingbits'];
+const airTrafficDetectorDays = Object.fromEntries(DETECTOR_SERIES.map((series) => [series, new Map()]));
 const DETECTOR_FIELDS = ['usSeen', 'usAirborne', 'euAirborne', airTrafficDetector.SIGNAL];
 
 function trimDetectorPoint(raw) {
@@ -7636,27 +7637,32 @@ function detectorBaselineDays(t) {
 
 async function loadDetectorBaseline(t) {
   const wanted = detectorBaselineDays(t);
-  for (const day of airTrafficDetectorDays.keys()) if (!wanted.includes(day)) airTrafficDetectorDays.delete(day);
-  const missing = wanted.filter((day) => !airTrafficDetectorDays.has(day));
+  const missing = [];
+  for (const series of DETECTOR_SERIES) {
+    const days = airTrafficDetectorDays[series];
+    for (const day of days.keys()) if (!wanted.includes(day)) days.delete(day);
+    for (const day of wanted) if (!days.has(day)) missing.push({ series, day });
+  }
   if (missing.length === 0) return true;
-  const prefix = AIR_TRAFFIC_SERIES.opensky.prefix;
-  const results = await upstashPipeline(missing.map((day) => ['HGETALL', `${prefix}:${day}`]));
+  const results = await upstashPipeline(missing.map(({ series, day }) => ['HGETALL', `${AIR_TRAFFIC_SERIES[series].prefix}:${day}`]));
   // A failed command must not be cached as an empty day, or the detector stays
   // at insufficient-baseline until the day leaves the window.
   if (!Array.isArray(results) || results.length !== missing.length || !results.every((r) => Array.isArray(r?.result))) return false;
-  missing.forEach((day, i) => {
+  missing.forEach(({ series, day }, i) => {
     const flat = results[i].result;
     const points = new Map();
     for (let j = 0; j + 1 < flat.length; j += 2) {
       const point = trimDetectorPoint(flat[j + 1]);
       if (point) points.set(Number(flat[j]), point);
     }
-    airTrafficDetectorDays.set(day, points);
+    airTrafficDetectorDays[series].set(day, points);
   });
   return true;
 }
 
-const detectorPoint = (bin) => airTrafficDetectorDays.get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const storedDetectorPoint = (series) => (bin) => airTrafficDetectorDays[series].get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const detectorPoint = storedDetectorPoint('opensky');
+const detectorWingbitsPoint = storedDetectorPoint('wingbits');
 
 async function runAirTrafficDetector(t) {
   try {
@@ -7668,6 +7674,7 @@ async function runAirTrafficDetector(t) {
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.opensky), String(t)],
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.wingbits), String(t)],
       ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.opensky), String(bin)]),
+      ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.wingbits), String(bin)]),
     ])) || [];
     // A failed read must not stand in for no state: during a collapse, the
     // next bin would start from normal and the recovery would never be sent.
@@ -7707,13 +7714,16 @@ async function runAirTrafficDetector(t) {
     const parse = (raw) => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
     const point = parse(pointRes.result);
     const wingbits = parse(wingbitsRes?.result);
-    const recent = new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[i]?.result)]));
+    const recentOf = (offset) => new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[offset + i]?.result)]));
+    const recent = recentOf(0);
+    const recentWingbits = recentOf(recentBins.length);
     const getPoint = (bin) => recent.get(bin) ?? detectorPoint(bin);
+    const getWingbits = (bin) => recentWingbits.get(bin) ?? detectorWingbitsPoint(bin);
     const fmt = (v) => (Number.isFinite(v) ? v.toFixed(2) : '-');
     const next = { ...states };
     for (const market of airTrafficDetector.MARKETS) {
       const result = airTrafficDetector.evaluateCollapse(states[market.code] || null, {
-        t, point, wingbits, market, getPoint,
+        t, point, wingbits, market, getPoint, getWingbits,
         peakBaseline: airTrafficDetector.peakBaselineFor(t, detectorPoint, market),
       });
       const s = result.state;

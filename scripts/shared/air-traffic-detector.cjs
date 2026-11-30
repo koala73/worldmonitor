@@ -37,9 +37,15 @@ const QUIET_SHARE = 0.25;
 // baseline, and a US stop pulls Europe down too (0.54 by the end of the
 // 2026-11-13 stop), so this stays low.
 const CONTROL_MIN = 0.3;
-// OpenSky still sees the country. Against Wingbits for the same bin, ordinary
-// bins read 0.91 to 1.02. Without a Wingbits point, against OpenSky's own
-// baseline: ordinary bins never read below 0.59 and the 2026-11-13 entry read 0.87.
+// OpenSky still sees the country. Against Wingbits, OpenSky's share of the
+// aircraft Wingbits sees over the market's window is set against its usual
+// share at that local time: the networks differ by market (from 2026-11-15 to
+// 11-29, 06:00Z to 20:00Z, OpenSky saw a median 0.69 of Wingbits' aircraft
+// over Spain and 1.08 over the UK), so one floor on the raw share blocked Spain
+// in 91% of busy bins. Against the share one week earlier, US busy bins from
+// 11-22 to 11-30 never read below 0.85. Without a Wingbits point or two weeks of
+// Wingbits history, against OpenSky's own baseline: ordinary bins never read
+// below 0.59 and the 2026-11-13 entry read 0.87.
 const COVERAGE_MIN_VS_WINGBITS = 0.8;
 const COVERAGE_MIN_VS_BASELINE = 0.6;
 const BASELINE_WEEKS = 4;
@@ -56,7 +62,7 @@ const marketCount = (code, field) => (p) => p?.markets?.[code]?.[field];
 // local time.
 const US_MARKET = Object.freeze({
   code: 'US', name: 'US', tz: US_TZ,
-  enter: ENTER_RATIO, exit: EXIT_RATIO, window: 1, minBaseline: 1, coverageMinVsBaseline: COVERAGE_MIN_VS_BASELINE,
+  enter: ENTER_RATIO, exit: EXIT_RATIO, window: 1, minBaseline: 1, coverageMinVsBaseline: COVERAGE_MIN_VS_BASELINE, coverageMinVsWingbits: COVERAGE_MIN_VS_WINGBITS,
   signal: (p) => p?.[SIGNAL],
   coverage: (p) => p?.usSeen,
   control: Object.freeze({ tz: EUROPE_TZ, read: (p) => p?.euAirborne }),
@@ -80,10 +86,14 @@ const EUROPE_MIN_WINDOW_BASELINE = 30;
 // the UK read 0.62 of its usual aircraft at entry and 0.42 at the lowest, so
 // the coverage floor against the market's own baseline is lower than the US one.
 const EUROPE_COVERAGE_MIN_VS_BASELINE = 0.4;
+// Against Wingbits' share one week earlier, busy 20-minute windows from 11-22
+// to 11-30 read under 0.7 in 0.6% of Spanish and 0.3% of UK windows, and never
+// in France, Germany or Italy; 0.8 blocked 7% of Spain's and 6% of France's.
+const EUROPE_COVERAGE_MIN_VS_WINGBITS = 0.7;
 const EUROPE_MARKET_NAMES = Object.freeze({ GB: 'UK', FR: 'France', DE: 'Germany', ES: 'Spain', IT: 'Italy' });
 const EUROPE_DETECTOR_MARKETS = Object.freeze(EUROPE_MARKETS.map(({ code, tz }) => Object.freeze({
   code, name: EUROPE_MARKET_NAMES[code], tz,
-  enter: EUROPE_ENTER_RATIO, exit: EXIT_RATIO, window: EUROPE_WINDOW_BINS, minBaseline: EUROPE_MIN_WINDOW_BASELINE, coverageMinVsBaseline: EUROPE_COVERAGE_MIN_VS_BASELINE,
+  enter: EUROPE_ENTER_RATIO, exit: EXIT_RATIO, window: EUROPE_WINDOW_BINS, minBaseline: EUROPE_MIN_WINDOW_BASELINE, coverageMinVsBaseline: EUROPE_COVERAGE_MIN_VS_BASELINE, coverageMinVsWingbits: EUROPE_COVERAGE_MIN_VS_WINGBITS,
   signal: marketCount(code, 'dep'),
   coverage: marketCount(code, 'seen'),
   control: Object.freeze({ tz: US_TZ, read: (p) => p?.usAirborne }),
@@ -156,6 +166,21 @@ function baselineAt(t, read, getPoint, timeZone, size = 1, capAtLatest = false) 
   return capAtLatest ? Math.min(median(values), values[0]) : median(values);
 }
 
+// OpenSky's share of the aircraft Wingbits sees over the `size` bins ending at
+// `end`, or null without both counts.
+function wingbitsShare(seen, end, getPoint, getWingbits, size) {
+  const opensky = windowSum(seen, end, getPoint, size);
+  const wingbits = windowSum(seen, end, getWingbits, size);
+  return opensky === null || !wingbits ? null : opensky / wingbits;
+}
+
+// Same-local-time median of that share over the prior weeks, or null when
+// fewer than MIN_BASELINE_DAYS weeks have both counts.
+function wingbitsShareBaselineAt(t, seen, getPoint, getWingbits, timeZone, size = 1) {
+  const values = baselineBins(t, timeZone).map((bin) => wingbitsShare(seen, bin, getPoint, getWingbits, size)).filter((v) => v !== null);
+  return values.length < MIN_BASELINE_DAYS ? null : median(values);
+}
+
 // The UTC instant of local midnight starting local day `day` (days since the
 // epoch in local time).
 function localMidnightUtc(day, timeZone) {
@@ -179,9 +204,10 @@ function peakBaselineFor(t, getPoint, market = US_MARKET) {
 
 // One evaluation step for one market. `getPoint(t)` returns the stored OpenSky
 // point for bin t (or undefined), `wingbits` is the Wingbits point for the same
-// bin, and `peakBaseline` is the largest signal baseline over the market's
-// local day. Returns the next state and, on a transition, the event to publish.
-function evaluateCollapse(state, { t, point, wingbits, getPoint, peakBaseline, market = US_MARKET }) {
+// bin, `getWingbits(t)` returns stored Wingbits points the same way, and
+// `peakBaseline` is the largest signal baseline over the market's local day.
+// Returns the next state and, on a transition, the event to publish.
+function evaluateCollapse(state, { t, point, wingbits, getPoint, getWingbits, peakBaseline, market = US_MARKET }) {
   // Re-evaluating the last bin (a restart, a second replica) starts from the
   // state before it, so the bin cannot raise its event twice. Only one level
   // of history is kept.
@@ -205,10 +231,13 @@ function evaluateCollapse(state, { t, point, wingbits, getPoint, peakBaseline, m
   }
   const ratio = signalNow / base;
   const controlRatio = controlBase > 0 ? control.read(point) / controlBase : 0;
-  // Against Wingbits, one bin: both networks lose a stopped country's aircraft
-  // together, so the ratio holds through the event.
-  const coverage = usable(wingbits, seen) && seen(wingbits) > 0
-    ? { ratio: seen(point) / seen(wingbits), min: COVERAGE_MIN_VS_WINGBITS, against: 'wingbits' }
+  // Against Wingbits: both networks lose a stopped country's aircraft
+  // together, so the share holds through the event.
+  const atWingbits = (bin) => (bin === t ? wingbits : getWingbits?.(bin));
+  const share = wingbitsShare(seen, t, at, atWingbits, size);
+  const shareBase = share === null || !getWingbits ? null : wingbitsShareBaselineAt(t, seen, getPoint, getWingbits, market.tz, size);
+  const coverage = shareBase > 0
+    ? { ratio: share / shareBase, min: market.coverageMinVsWingbits, against: 'wingbits' }
     : { ratio: seenBase > 0 ? seenNow / seenBase : 0, min: market.coverageMinVsBaseline, against: 'baseline' };
   const detail = { ratio, control: controlRatio, coverage: coverage.ratio, coverageAgainst: coverage.against, baseline: base };
   // The window sums bins whose checks ran on earlier ticks. Entry waits until
