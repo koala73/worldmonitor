@@ -475,8 +475,8 @@ const Hero = ({ srLead }: { srLead?: string }) => {
 
         <h1 className="text-5xl sm:text-6xl md:text-7xl font-display font-medium tracking-tight leading-[1.04]">
           {srLead && <span className="sr-only">{srLead} </span>}
-          <span className="text-wm-muted">{t('hero.noiseWord')}</span>
-          <span className="mx-3 sm:mx-4 text-wm-muted/40" aria-hidden="true">→</span>
+          <span className="text-wm-muted">{t('hero.noiseWord')}</span>{' '}
+          <span className="mx-2 sm:mx-3 text-wm-muted/40" aria-hidden="true">→</span>{' '}
           <span className="text-wm-text">{t('hero.signalWord')}</span>
         </h1>
 
