@@ -192,6 +192,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "No userId index; TTL/self-prune only",
   },
   {
+    target: "signupAlertState",
+    action: "skip",
+    notes: "One global ops row for the sign-up collapse alarm; no userId",
+  },
+  {
     target: "checkoutTimeoutEvents",
     action: "skip",
     notes: "No userId index",
