@@ -652,10 +652,15 @@ test('built homepage markdown twin states each hero line once', { skip }, () => 
 // as a stray FAQ entry, and a bare domain in its text is an address nobody can
 // click; the button below it is the way to the dashboard.
 test('closing welcome CTA is a statement with no unlinked address', () => {
+  // Any scheme, www. prefix, or host-shaped token (label.tld), in any case.
+  const ADDRESS = /https?:\/\/|\bwww\.|\b[a-z0-9-]+\.[a-z]{2,}\b/i;
+  for (const sample of ['worldmonitor.app/dashboard', 'WORLDMonitor.APP', 'see example.org', 'https://x']) {
+    assert.match(sample, ADDRESS, `address pattern misses: ${sample}`);
+  }
   const dir = new URL('../pro-test/src/locales/', import.meta.url);
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
     const cta = JSON.parse(readFileSync(new URL(file, dir), 'utf8')).welcome.cta;
     assert.doesNotMatch(cta.title, /[?？؟]\s*$/, `${file}: CTA title is a question: ${cta.title}`);
-    assert.doesNotMatch(cta.subtitle, /worldmonitor\.app/, `${file}: CTA subtitle names an address: ${cta.subtitle}`);
+    assert.doesNotMatch(cta.subtitle, ADDRESS, `${file}: CTA subtitle names an address: ${cta.subtitle}`);
   }
 });
