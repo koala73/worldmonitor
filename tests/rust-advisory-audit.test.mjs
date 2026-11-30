@@ -233,6 +233,39 @@ test('a finding in any lockfile blocks, and a decision used by one lockfile is n
   assert.throws(() => classifyRustAudits([reports[0], { lockfile: 'x', report: {} }], [], now), /Invalid or filtered/);
 });
 
+test('a decision scoped to one lockfile does not excuse the same advisory in another', () => {
+  const scoped = { ...decision, lockfile: 'src-tauri/Cargo.lock' };
+  const desktop = { lockfile: 'src-tauri/Cargo.lock', report: report([finding()]) };
+  const sdk = { lockfile: 'sdk/rust/Cargo.lock', report: report([finding()]) };
+  const clean = (lockfile) => ({ lockfile, report: report() });
+
+  const both = classifyRustAudits([desktop, sdk], [scoped], now);
+  assert.equal(both.status, 'failed');
+  assert.deepEqual(
+    both.approved.map((entry) => entry.lockfile),
+    ['src-tauri/Cargo.lock'],
+  );
+  assert.deepEqual(
+    both.blocking.map((entry) => entry.lockfile),
+    ['sdk/rust/Cargo.lock'],
+  );
+  assert.deepEqual(both.decisionErrors, []);
+
+  // The advisory moved to the other lockfile: the decision is stale and the finding blocks.
+  const moved = classifyRustAudits([clean('src-tauri/Cargo.lock'), sdk], [scoped], now);
+  assert.equal(moved.blocking.length, 1);
+  assert.match(moved.decisionErrors.join('\n'), /stale decision/);
+
+  assert.throws(() => classifyRustAudits([desktop], [{ ...decision, lockfile: '' }], now), /Invalid Rust advisory/);
+  assert.throws(() => classifyRustAudits([desktop], [{ ...decision, lockfile: 7 }], now), /Invalid Rust advisory/);
+});
+
+test('every recorded decision names the audited lockfile it was approved for', () => {
+  const recorded = JSON.parse(readFileSync('.github/rust-advisory-decisions.json', 'utf8'));
+  for (const d of recorded)
+    assert.ok(RUST_LOCKFILES.includes(d.lockfile), `${d.id} must be scoped to one of ${RUST_LOCKFILES.join(', ')}`);
+});
+
 test('runner fetches the database once and audits every lockfile against it', () => {
   const audited = [];
   let clones = 0;

@@ -21,6 +21,7 @@ function validateRustDecisions(decisions) {
       typeof d.owner !== 'string' ||
       !d.owner.trim() ||
       !Number.isFinite(Date.parse(d.expiresAt)) ||
+      (d.lockfile !== undefined && (typeof d.lockfile !== 'string' || !d.lockfile.trim())) ||
       !['proposed', 'approved'].includes(d.status) ||
       (d.status === 'approved' &&
         (typeof d.approvedBy !== 'string' || !d.approvedBy.trim() || !Number.isFinite(Date.parse(d.approvedAt))))
@@ -34,8 +35,9 @@ export function classifyRustAudit(report, decisions, now = Date.now()) {
   return classifyRustAudits([{ report }], decisions, now);
 }
 
-// One verdict over several lockfiles. Decisions are matched against the union
-// of findings, so an exception one lockfile needs is not stale for the others.
+// One verdict over several lockfiles. A decision with a `lockfile` excuses the
+// advisory only there, so an exception reviewed against one crate graph never
+// covers another. A decision that excuses nothing is stale.
 export function classifyRustAudits(reports, decisions, now = Date.now()) {
   if (!Array.isArray(reports) || reports.length === 0) throw new Error('No lockfiles were audited');
   validateRustDecisions(decisions);
@@ -48,19 +50,19 @@ export function classifyRustAudits(reports, decisions, now = Date.now()) {
     warnings: [],
     decisionErrors: [],
   };
-  const foundIds = new Set();
-  for (const { lockfile, report } of reports) collectRustFindings(report, lockfile, decisions, now, result, foundIds);
+  const used = new Set();
+  for (const { lockfile, report } of reports) collectRustFindings(report, lockfile, decisions, now, result, used);
   for (const d of decisions) {
     if (Date.parse(d.expiresAt) <= now)
       result.decisionErrors.push(`${d.id}: decision expired; ${d.owner} must re-review`);
-    if (!foundIds.has(d.id)) result.decisionErrors.push(`${d.id}: stale decision; remove it`);
+    if (!used.has(d)) result.decisionErrors.push(`${d.id}: stale decision; remove it`);
   }
   if (result.blocking.length || result.decisionErrors.length) result.status = 'failed';
   else if (result.noFix.length || result.approved.length || result.warnings.length) result.status = 'warning';
   return result;
 }
 
-function collectRustFindings(report, lockfile, decisions, now, result, foundIds) {
+function collectRustFindings(report, lockfile, decisions, now, result, used) {
   const source = lockfile ? { lockfile } : {};
   if (
     !(report?.database?.['advisory-count'] > 0) ||
@@ -102,7 +104,6 @@ function collectRustFindings(report, lockfile, decisions, now, result, foundIds)
     ) {
       throw new Error('Malformed Rust advisory');
     }
-    foundIds.add(item.advisory.id);
     const entry = {
       ...source,
       id: item.advisory.id,
@@ -110,7 +111,8 @@ function collectRustFindings(report, lockfile, decisions, now, result, foundIds)
       version: item.package.version,
       patched: item.versions.patched,
     };
-    const decision = decisions.find((d) => d.id === entry.id);
+    const decision = decisions.find((d) => d.id === entry.id && (d.lockfile === undefined || d.lockfile === lockfile));
+    if (decision) used.add(decision);
     if (decision?.status === 'proposed') result.proposed.push({ ...entry, decision });
     if (decision?.status === 'approved' && Date.parse(decision.expiresAt) > now)
       result.approved.push({ ...entry, decision });
