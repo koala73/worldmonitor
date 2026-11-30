@@ -45,7 +45,7 @@ function sub(overrides: Partial<Sub> & { planKey: string }): Sub {
 
 function facts(overrides: Partial<AccountFacts> = {}): AccountFacts {
   return {
-    normalizedEmail: "person@example.com",
+    normalizedEmail: "person@example.com.au",
     suppressed: false,
     deleting: false,
     enterpriseMemberActive: false,
@@ -140,7 +140,7 @@ describe("account eligibility", () => {
 });
 
 describe("waitlist eligibility", () => {
-  const base = { normalizedEmail: "w@example.com", suppressed: false, hasAccount: false, isCustomer: false };
+  const base = { normalizedEmail: "w@example.com.au", suppressed: false, hasAccount: false, isCustomer: false };
   test("a registration with no account, no customer record and no suppression is eligible", () => {
     expect(classifyWaitlist(base)).toEqual({ eligible: true });
   });
@@ -294,7 +294,7 @@ async function seedUser(
     enterpriseMember?: boolean;
   } = {},
 ): Promise<string> {
-  const email = opts.email ?? `${id}@example.com`;
+  const email = opts.email ?? `${id}@example.com.au`;
   await t.run(async (ctx) => {
     await ctx.db.insert("users", {
       userId: id,
@@ -380,19 +380,19 @@ async function seedAudience(t: T): Promise<void> {
   await seedUser(t, "bounced", { suppressed: true });
   await seedUser(t, "member", { enterpriseMember: true });
 
-  await seedRegistration(t, "wait-1@example.com");
-  await seedRegistration(t, "wait-2@example.com");
+  await seedRegistration(t, "wait-1@example.com.au");
+  await seedRegistration(t, "wait-2@example.com.au");
   await seedRegistration(t, "wait-zh@qq.com");
   // Already has an account: not a waitlist contact.
-  await seedRegistration(t, "free-en-1@example.com");
-  await seedRegistration(t, "wait-suppressed@example.com");
-  await seedRegistration(t, "wait-customer@example.com");
-  await seedRegistration(t, "wait-old-customer@example.com");
+  await seedRegistration(t, "free-en-1@example.com.au");
+  await seedRegistration(t, "wait-suppressed@example.com.au");
+  await seedRegistration(t, "wait-customer@example.com.au");
+  await seedRegistration(t, "wait-old-customer@example.com.au");
   await t.run(async (ctx) => {
-    await ctx.db.insert("emailSuppressions", { normalizedEmail: "wait-suppressed@example.com", reason: "unsubscribe", suppressedAt: NOW });
-    await ctx.db.insert("customers", { userId: "gone", email: "wait-customer@example.com", normalizedEmail: "wait-customer@example.com", createdAt: NOW, updatedAt: NOW });
+    await ctx.db.insert("emailSuppressions", { normalizedEmail: "wait-suppressed@example.com.au", reason: "unsubscribe", suppressedAt: NOW });
+    await ctx.db.insert("customers", { userId: "gone", email: "wait-customer@example.com.au", normalizedEmail: "wait-customer@example.com.au", createdAt: NOW, updatedAt: NOW });
     // A customer row from before normalizedEmail existed.
-    await ctx.db.insert("customers", { userId: "gone-2", email: "Wait-Old-Customer@example.com", createdAt: NOW, updatedAt: NOW });
+    await ctx.db.insert("customers", { userId: "gone-2", email: "Wait-Old-Customer@example.com.au", createdAt: NOW, updatedAt: NOW });
     // The PRO-launch ramp's row: nothing in this campaign may touch it.
     await ctx.db.insert("broadcastRampConfig", {
       key: "current", active: true, rampCurve: [500, 1500], currentTier: 0,
@@ -839,7 +839,7 @@ describe("Black Friday send against the database", () => {
     await t.action(internal.broadcast.blackFriday.releaseBlackFridayBroadcast, { runId: launch.runId, dryRun: false });
     await t.action(internal.broadcast.waveRuns.finalizeWaveAction, { runId: launch.runId });
     await t.run(async (ctx) => {
-      const reg = await ctx.db.query("registrations").withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", "wait-1@example.com")).first();
+      const reg = await ctx.db.query("registrations").withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", "wait-1@example.com.au")).first();
       await ctx.db.patch(reg!._id, { blackFridayLaunchWave: "bf-new-buyer-en-waitlist-1", blackFridayLaunchWaveAssignedAt: NOW });
       // monthly-de switched to Pro Yearly during the offer.
       const subscription = await ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", "monthly-de")).first();
@@ -885,7 +885,7 @@ describe("Black Friday send against the database", () => {
         userId: "free-en-1", dodoSubscriptionId: "sub_new", dodoProductId: "pdt_pro_annual", planKey: "pro_annual",
         status: "active", currentPeriodStart: NOW, currentPeriodEnd: NOW + 365 * DAY, rawPayload: {}, updatedAt: NOW,
       });
-      await ctx.db.insert("emailSuppressions", { normalizedEmail: "free-en-2@example.com", reason: "unsubscribe", suppressedAt: NOW });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: "free-en-2@example.com.au", reason: "unsubscribe", suppressedAt: NOW });
     });
     await driveToHold(t, started.runId);
     expect(count(calls, "/contacts")).toBe(1);
@@ -904,7 +904,7 @@ describe("Black Friday send against the database", () => {
     const calls = stubResend();
     const started = await startReal(t, { version: "lapsed", locale: "en", recipient: "account" });
     await t.run(async (ctx) => {
-      await ctx.db.insert("emailSuppressions", { normalizedEmail: "lapsed-en@example.com", reason: "complaint", suppressedAt: NOW });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: "lapsed-en@example.com.au", reason: "complaint", suppressedAt: NOW });
     });
     await driveToHold(t, started.runId);
     expect(count(calls, "/contacts")).toBe(0);

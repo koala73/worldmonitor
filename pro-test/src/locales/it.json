@@ -416,7 +416,7 @@
       "trustUsers": "2M+ utenti",
       "trustOpenSource": "Codice aperto · AGPL-3.0",
       "screenshotAlt": "Dashboard di intelligence live World Monitor — mappa globale con layer di conflitto, spedizioni e mercati",
-      "plateNote": "Catturato dalla mappa live — clicca per aprirla",
+      "plateNote": "Istantanea della dashboard — apri la mappa live",
       "trustBuild": "Costruisci su di esso:",
       "positioningLink": "World Monitor non è un Palantir open-source",
       "asOf": "A partire dal {{date}}",

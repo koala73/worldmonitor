@@ -416,7 +416,7 @@
       "trustUsers": "2M+ usuarios",
       "trustOpenSource": "Código abierto · AGPL-3.0",
       "screenshotAlt": "Panel de inteligencia en vivo de World Monitor — mapa global con capas de conflicto, envío y mercado",
-      "plateNote": "Capturado del mapa en vivo — haz clic para abrirlo",
+      "plateNote": "Captura del panel — abre el mapa en vivo",
       "trustBuild": "Construye sobre él:",
       "positioningLink": "World Monitor no es un Palantir de código abierto",
       "asOf": "A partir del {{date}}",

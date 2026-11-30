@@ -416,7 +416,7 @@
       "trustUsers": "2M+ Nutzer",
       "trustOpenSource": "Open Source · AGPL-3.0",
       "screenshotAlt": "World Monitor Live-Intelligenz-Dashboard — globale Karte mit Konflikt-, Schifffahrts- und Markt-Ebenen",
-      "plateNote": "Erfasst von der Live-Karte — klicken Sie zum Öffnen",
+      "plateNote": "Dashboard-Momentaufnahme — Live-Karte öffnen",
       "trustBuild": "Darauf aufbauen:",
       "positioningLink": "World Monitor ist kein Open-Source-Palantir",
       "asOf": "Stand: {{date}}",

@@ -416,7 +416,7 @@
       "trustUsers": "200 萬+ 使用者\t",
       "trustOpenSource": "開源 · AGPL-3.0\t",
       "screenshotAlt": "World Monitor 即時情報儀表板 — 包含衝突、海運和市場圖層的全球地圖\t",
-      "plateNote": "從即時地圖捕獲 — 點選開啟\t",
+      "plateNote": "儀表板快照 — 開啟即時地圖",
       "trustBuild": "構建應用：\t",
       "positioningLink": "World Monitor 不是開源的 Palantir\t",
       "asOf": "截至{{date}}",

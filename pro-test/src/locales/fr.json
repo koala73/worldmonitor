@@ -416,7 +416,7 @@
       "trustUsers": "2M+ utilisateurs",
       "trustOpenSource": "Source ouverte · AGPL-3.0",
       "screenshotAlt": "Tableau de bord d'intelligence en direct World Monitor — carte mondiale avec couches de conflits, de navigation et de marchés",
-      "plateNote": "Capturé depuis la carte en direct — cliquez pour l'ouvrir",
+      "plateNote": "Aperçu du tableau de bord — ouvrir la carte en direct",
       "trustBuild": "Construisez dessus :",
       "positioningLink": "World Monitor n'est pas un Palantir open-source",
       "asOf": "Au {{date}}",

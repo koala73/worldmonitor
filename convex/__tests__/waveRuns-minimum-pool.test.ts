@@ -27,7 +27,7 @@ describe("direct picker calls enforce the minimum cohort", () => {
       });
       for (let i = 0; i < available; i++) {
         await ctx.db.insert("registrations", {
-          email: `recipient-${i}@example.com`, normalizedEmail: `recipient-${i}@example.com`,
+          email: `recipient-${i}@example.com.au`, normalizedEmail: `recipient-${i}@example.com.au`,
           registeredAt: Date.now(), appVersion: "test",
         });
       }

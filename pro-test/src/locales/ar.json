@@ -416,7 +416,7 @@
       "trustUsers": "أكثر من 2 مليون مستخدم",
       "trustOpenSource": "مفتوح المصدر · AGPL-3.0",
       "screenshotAlt": "لوحة ذكاء مباشرة World Monitor — خريطة عالمية مع طبقات الصراع والشحن والأسواق",
-      "plateNote": "التقط من الخريطة المباشرة — انقر لفتحها",
+      "plateNote": "لقطة من لوحة المعلومات — افتح الخريطة المباشرة",
       "trustBuild": "البناء عليه:",
       "positioningLink": "World Monitor ليست نسخة مفتوحة المصدر من Palantir",
       "asOf": "اعتباراً من {{date}}",
