@@ -2586,7 +2586,6 @@ export class DataLoaderManager implements AppModule {
     } catch (error) {
       console.error('[App] Clustering failed, clusters unchanged:', error);
       this.callPanel('insights', 'updateInsights', []);
-      this.callPanel('media-perspective', 'updateClusters', []);
       if (isPanelInVariantDefaults('threat-timeline')) {
         this.callPanel('threat-timeline', 'refresh', []);
       }
