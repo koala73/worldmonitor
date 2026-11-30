@@ -18731,6 +18731,8 @@ button.popup-link {
   gap: 2px;
   margin-left: 4px;
   vertical-align: middle;
+  /* "Official Government Source: Saudi Arabia" is wider than a 248px column. */
+  white-space: normal;
 }
 
 .publisher-roster .propaganda-badge {
