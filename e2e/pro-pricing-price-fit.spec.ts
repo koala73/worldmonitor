@@ -65,7 +65,7 @@ async function priceWrapProblems(page: Page): Promise<string[]> {
       if (suffix.getBoundingClientRect().top >= amountBox.bottom - 2) {
         problems.push(`${card.id}: "${suffix.textContent}" drops below "${amount.textContent}"`);
       }
-      if (amountBox.right > card.getBoundingClientRect().right) problems.push(`${card.id}: price overflows the card`);
+      if (suffix.getBoundingClientRect().right > card.getBoundingClientRect().right) problems.push(`${card.id}: price overflows the card`);
       const pill = card.querySelector('[data-most-popular]');
       if (pill && textLineCount(pill) > 1) problems.push(`${card.id}: "${pill.textContent}" pill wraps`);
     }
@@ -81,8 +81,8 @@ for (const viewport of VIEWPORTS) {
       await serveBuiltPro(page);
       await page.goto(`${ORIGIN}/pro#pricing`, { waitUntil: 'load' });
       await page.waitForLoadState('networkidle');
-      await expect(page.locator('#pricing [data-price-amount]').first()).toBeVisible();
-
+      await page.locator('#pricing button', { hasText: /^annual/i }).click();
+      await expect(page.locator('#plan-apiBusiness [data-price-amount]')).toHaveText('$2699.99');
       expect(await priceWrapProblems(page), 'annual billing').toEqual([]);
 
       await page.locator('#pricing button', { hasText: /^monthly$/i }).click();
