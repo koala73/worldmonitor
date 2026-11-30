@@ -259,7 +259,7 @@ crons.daily(
 // Checkout recovery (#4815): mails a buyer who started a Dodo checkout and
 // left before paying, 45 minutes after their last session (D1) and once more
 // 24 hours after that email (D2). Every 15 minutes so D1 lands 45 to 60 minutes after the
-// session. Sending is off unless CHECKOUT_RECOVERY_EMAILS_ENABLED is "true";
+// session. Sending is on unless CHECKOUT_RECOVERY_EMAILS_DISABLED is "true";
 // with it off the scan only counts what it would send. Overlapping ticks are
 // safe: the scan claims the ledger row in the transaction that schedules the
 // send.

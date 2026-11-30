@@ -19,7 +19,7 @@ import {
   CHECKOUT_RECOVERY_FLAG,
   CHECKOUT_RECOVERY_SCAN_BATCH,
 } from "../payments/checkoutRecoveryEmails";
-import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
+import { buildCheckoutRecoveryEmail, buildCheckoutRecoveryOwnerNotice } from "../payments/checkoutRecoveryEmailCopy";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -64,7 +64,11 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "re_test");
   vi.stubEnv("EMAIL_UNSUBSCRIBE_SECRET", "unsubscribe-secret-for-tests-0123456789");
   vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
-  vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
+  // Sending is on unless the switch says otherwise.
+  vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+  // Sending is the default, so a test that forgets its Resend mock must not
+  // reach the network.
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unmocked fetch in test"));
 });
 
 afterEach(() => {
@@ -87,11 +91,16 @@ type Send = {
   text?: string;
   headers?: Record<string, string>;
   tags?: Array<{ name: string; value: string }>;
+  reply_to?: string;
+  cc?: unknown;
+  bcc?: unknown;
   idempotencyKey: string | undefined;
   rawBody: string;
 };
 
-function resendSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
+const OWNER = "elie@worldmonitor.app";
+
+function allSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
   return fetchMock.mock.calls
     .filter(([url]) => String(url).includes("api.resend.com"))
     .map(([, init]) => ({
@@ -99,6 +108,15 @@ function resendSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
       idempotencyKey: ((init as RequestInit).headers as Record<string, string>)["Idempotency-Key"],
       rawBody: String((init as RequestInit).body),
     }));
+}
+
+/** The buyer's emails. The owner's notices are counted apart, in ownerNotices. */
+function resendSends(fetchMock: ReturnType<typeof mockResend>): Send[] {
+  return allSends(fetchMock).filter((send) => !send.to.includes(OWNER));
+}
+
+function ownerNotices(fetchMock: ReturnType<typeof mockResend>): Send[] {
+  return allSends(fetchMock).filter((send) => send.to.includes(OWNER));
 }
 
 /** The one button in the email: the only link to the dashboard. */
@@ -940,6 +958,195 @@ describe("a step held for something temporary", () => {
   });
 });
 
+describe("owner notice", () => {
+  test("each confirmed send is followed by one separate notice to the owner", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const episodeAt = await sendD1ThenReachD2(t);
+
+    let notices = ownerNotices(fetchMock);
+    expect(notices).toHaveLength(1);
+    const d1 = notices[0]!;
+    expect(d1.to).toEqual([OWNER]);
+    expect(d1.from).toContain("noreply@worldmonitor.app");
+    expect(d1.subject).toContain("D1");
+    expect(d1.subject).toContain("Pro Monthly");
+    expect(d1.html).toContain("Pro Monthly");
+    expect(d1.html).toContain("$39.99 a month");
+    expect(d1.html).toContain(EMAIL);
+    expect(d1.html).toContain(new Date(episodeAt).toISOString());
+    expect(d1.html).toContain(`checkoutProduct=${PRO_MONTHLY}`);
+    // A reply would only come back to the same inbox.
+    expect(d1.reply_to).toBeUndefined();
+    // Not a marketing send, and not tagged as the buyer's.
+    expect(d1.headers).toBeUndefined();
+    expect(d1.tags).toBeUndefined();
+    expect(d1.idempotencyKey).toBe(`checkout-recovery-notice/${USER_ID}/d1/${episodeAt}`);
+
+    // The buyer's email is its own request, addressed to the buyer alone.
+    const buyer = resendSends(fetchMock)[0]!;
+    expect(buyer.to).toEqual([EMAIL]);
+    expect(buyer.cc).toBeUndefined();
+    expect(buyer.bcc).toBeUndefined();
+    expect(buyer.html).not.toContain(OWNER);
+
+    await runScan(t);
+    notices = ownerNotices(fetchMock);
+    expect(notices).toHaveLength(2);
+    expect(notices[1]!.subject).toContain("D2");
+    expect(notices[1]!.html).toContain("Pro Annual");
+    expect(notices[1]!.html).toContain("$359.99 a year");
+    expect(notices[1]!.html).toContain(`checkoutProduct=${PRO_ANNUAL}`);
+    expect(notices[1]!.idempotencyKey).toBe(`checkout-recovery-notice/${USER_ID}/d2/${episodeAt}`);
+
+    // Later ticks add nothing.
+    await runScan(t);
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    await runScan(t);
+    expect(ownerNotices(fetchMock)).toHaveLength(2);
+    expect(resendSends(fetchMock)).toHaveLength(2);
+  });
+
+  test("a failed notice changes nothing for the buyer and is not retried", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const to = (JSON.parse(String((init as RequestInit).body)) as { to: string[] }).to;
+      return to.includes(OWNER)
+        ? new Response("boom", { status: 500 })
+        : new Response(JSON.stringify({ id: "email_ok" }), { status: 200 });
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runScan(t);
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    expect(ownerNotices(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+
+    // Past the claim lease: no second buyer email, no second notice.
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    expect(ownerNotices(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+
+    // D2 still follows a day later.
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_D2_DELAY_MS);
+    expect((await runScan(t)).d2.scheduled).toBe(1);
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(2);
+  });
+
+  test("a notice that throws on the network changes nothing for the buyer either", async () => {
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const to = (JSON.parse(String((init as RequestInit).body)) as { to: string[] }).to;
+      if (to.includes(OWNER)) throw new TypeError("socket hang up");
+      return new Response(JSON.stringify({ id: "email_ok" }), { status: 200 });
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runScan(t);
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>)).toHaveLength(1);
+    expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
+  });
+
+  test("the notice action reports a failure instead of throwing", async () => {
+    const t = convexTest(schema, modules);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("boom", { status: 500 }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const result = await t.action(internal.payments.checkoutRecoveryEmails.sendCheckoutRecoveryOwnerNotice, {
+      userId: USER_ID,
+      step: "d1",
+      episodeAt: Date.now(),
+      buyerEmail: EMAIL,
+      planName: "Pro Monthly",
+      price: "$39.99 a month",
+      ctaUrl: "https://www.worldmonitor.app/dashboard",
+    });
+    expect(result).toEqual({ sent: false });
+  });
+
+  test("a send recorded on the retry is announced once", async () => {
+    const fetchMock = mockResend();
+    let failMark = true;
+    const t = convexTest(schema, withOverride("markCheckoutRecoverySent", "../payments/checkoutRecoveryEmails.ts", (real) =>
+      internalMutation({
+        args: { userId: v.string(), step: v.union(v.literal("d1"), v.literal("d2")), episodeAt: v.number() },
+        handler: async (ctx, args): Promise<boolean> => {
+          if (failMark) throw new Error("write failed");
+          return (await real(ctx, args)) as boolean;
+        },
+      })));
+    await seedAbandonedCheckout(t);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runScan(t);
+    // Resend took the email, but it is not confirmed in the ledger yet.
+    expect(ownerNotices(fetchMock)).toHaveLength(0);
+
+    failMark = false;
+    vi.setSystemTime(Date.now() + CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+    await runScan(t);
+    await runScan(t);
+    expect(ownerNotices(fetchMock)).toHaveLength(1);
+  });
+
+  test("nothing is announced for a held, skipped, abandoned or dry-run step", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    // Held: a payment still processing.
+    await seedAbandonedCheckout(t);
+    await seedPayment(t, "processing", { occurredAt: Date.now() - 40 * MINUTE_MS });
+    // Skipped: paid.
+    await seedUser(t, { userId: "user_paid", email: "paid@example.com" });
+    await seedSession(t, { userId: "user_paid", occurredAt: Date.now() - 50 * MINUTE_MS });
+    await seedPayment(t, "succeeded", { userId: "user_paid", occurredAt: Date.now() - 30 * MINUTE_MS, dodoPaymentId: "pay_paid" });
+    // Abandoned: a claim past its retry window.
+    await seedUser(t, { userId: "user_stale", email: "stale@example.com" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId: "user_stale",
+        step: "d1",
+        episodeAt: Date.now() - 9 * HOUR_MS,
+        productId: PRO_MONTHLY,
+        status: "claimed",
+        claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - MINUTE_MS,
+      });
+    });
+
+    await runScan(t);
+    expect((await ledgerRows(t)).map((row) => row.status).sort()).toEqual(["abandoned", "held"]);
+    expect(allSends(fetchMock)).toHaveLength(0);
+
+    // Dry run: a due checkout, with sending switched off.
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
+    await seedUser(t, { userId: "user_dry", email: "dry@example.com" });
+    vi.setSystemTime(Date.now() + 30 * MINUTE_MS);
+    await seedSession(t, { userId: "user_dry", occurredAt: Date.now() - 46 * MINUTE_MS });
+    expect((await runScan(t)).d1.wouldSend).toBe(1);
+    expect(allSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("the notice uses the WorldMonitor frame and escapes what it is given", () => {
+    const { subject, html } = buildCheckoutRecoveryOwnerNotice({
+      step: "d1",
+      planName: "Pro <Monthly>",
+      price: "$39.99 a month",
+      episodeAt: Date.UTC(2027, 0, 12, 9, 10, 0),
+      buyerEmail: "a&b@example.com",
+      userId: "user_1",
+      ctaUrl: "https://www.worldmonitor.app/dashboard?checkoutProduct=pdt_x&utm_source=email",
+    });
+    expect(subject).toBe("[WM] Checkout recovery D1 sent: Pro <Monthly>");
+    expect(html).toMatch(/^<!DOCTYPE html>/);
+    expect(html).toContain(">Ops alert</span>");
+    expect(html).toContain("Pro &lt;Monthly&gt;");
+    expect(html).toContain("a&amp;b@example.com");
+    expect(html).toContain("2027-01-12T09:10:00.000Z");
+    expect(html).toContain('href="https://www.worldmonitor.app/dashboard?checkoutProduct=pdt_x&amp;utm_source=email"');
+  });
+});
+
 describe("the scan cursor", () => {
   test("D1: accounts past one batch are reached on the next tick, not left to age out", async () => {
     mockResend();
@@ -1024,7 +1231,7 @@ describe("the scan cursor", () => {
   });
 
   test("a dry run does not move the cursor", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
     await runScan(t);
@@ -1131,12 +1338,12 @@ describe("D2: the follow-up", () => {
     const t = convexTest(schema, modules);
     await seedUser(t);
     // First try while sending is off, so it gets no D1.
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const firstAt = Date.now() - 50 * MINUTE_MS;
     await seedSession(t, { occurredAt: firstAt });
     await runScan(t);
     // Second try 20 hours later, with sending on: D1 goes out now.
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     vi.setSystemTime(firstAt + 20 * HOUR_MS + 50 * MINUTE_MS);
     await seedSession(t, { occurredAt: firstAt + 20 * HOUR_MS });
     await runScan(t);
@@ -1373,7 +1580,7 @@ describe("a claim its send never settled", () => {
         productId: PRO_MONTHLY,
         status: "claimed",
         claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - MINUTE_MS,
-        payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+        payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null, planName: "Pro Monthly", price: "$39.99 a month", ctaUrl: "https://www.worldmonitor.app/dashboard" },
       });
     });
 
@@ -1384,7 +1591,7 @@ describe("a claim its send never settled", () => {
   });
 
   test("its stored email is cleared past the retry window even with sending switched off", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedUser(t);
@@ -1397,7 +1604,7 @@ describe("a claim its send never settled", () => {
           productId: PRO_MONTHLY,
           status: "claimed",
           claimedAt: Date.now() - claimedAgoMs,
-          payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+          payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null, planName: "Pro Monthly", price: "$39.99 a month", ctaUrl: "https://www.worldmonitor.app/dashboard" },
         });
       });
     await insertClaim("user_expired", CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS + MINUTE_MS);
@@ -1436,7 +1643,7 @@ describe("a claim its send never settled", () => {
         productId: PRO_MONTHLY,
         status: "claimed",
         claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS - HOUR_MS,
-        payload: { to: "expired@example.com", subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+        payload: { to: "expired@example.com", subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null, planName: "Pro Monthly", price: "$39.99 a month", ctaUrl: "https://www.worldmonitor.app/dashboard" },
       });
     });
     // A live claim past its lease.
@@ -1450,7 +1657,7 @@ describe("a claim its send never settled", () => {
   });
 
   test("is not retried while sending is off", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "");
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
@@ -1500,8 +1707,18 @@ describe("episode cap", () => {
 });
 
 describe("kill switch", () => {
-  test("off by default: the scan counts what it would send and writes nothing", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+  test("on by default: with no switch set, the scan sends", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedAbandonedCheckout(t);
+    expect(process.env[CHECKOUT_RECOVERY_FLAG]).toBeUndefined();
+
+    expect(await runScan(t)).toMatchObject({ enabled: true, d1: { scheduled: 1 } });
+    expect(resendSends(fetchMock)).toHaveLength(1);
+  });
+
+  test("switched off: the scan counts what it would send and writes nothing", async () => {
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
@@ -1512,25 +1729,25 @@ describe("kill switch", () => {
     expect(await ledgerRows(t)).toHaveLength(0);
   });
 
-  test.each(["1", "TRUE", "yes", ""])("only the exact value true enables sending (%j)", async (value) => {
+  test.each(["1", "TRUE", "yes", "false", ""])("only the exact value true switches sending off (%j)", async (value) => {
     vi.stubEnv(CHECKOUT_RECOVERY_FLAG, value);
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
 
     await runScan(t);
-    expect(resendSends(fetchMock)).toHaveLength(0);
+    expect(resendSends(fetchMock)).toHaveLength(1);
   });
 
-  test("dry-run ticks do not use up the send: enabling afterwards sends D1 exactly once", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+  test("dry-run ticks do not use up the send: switching back on sends D1 exactly once", async () => {
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     await seedAbandonedCheckout(t);
     await runScan(t);
     await runScan(t);
 
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
     await runScan(t);
     await runScan(t);
     expect(resendSends(fetchMock)).toHaveLength(1);
@@ -1542,7 +1759,7 @@ describe("kill switch", () => {
     await seedAbandonedCheckout(t);
 
     await t.mutation(internal.payments.checkoutRecoveryEmails.runCheckoutRecoveryScan, {});
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(resendSends(fetchMock)).toHaveLength(0);
@@ -1550,7 +1767,7 @@ describe("kill switch", () => {
   });
 
   test("the preview query reports the dry run without sending or writing", async () => {
-    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, "true");
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     // Due for D1 now.

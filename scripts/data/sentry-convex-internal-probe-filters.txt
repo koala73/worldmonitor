@@ -311,6 +311,7 @@
 *Could not find public function for 'payments/checkoutRecoveryEmails:releaseCheckoutRecoveryClaim'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:runCheckoutRecoveryScan'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:sendCheckoutRecoveryEmail'*
+*Could not find public function for 'payments/checkoutRecoveryEmails:sendCheckoutRecoveryOwnerNotice'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:storeCheckoutRecoveryPayload'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
