@@ -542,7 +542,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
       "Open source: self-host it free with your own AI keys",
     ],

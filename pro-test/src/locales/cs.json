@@ -260,7 +260,7 @@
           "Základní panely dashboardu",
           "Globální zdroj zpráv",
           "Výstrahy zemětřesení a počasí",
-          "Základní zobrazení mapy",
+          "Všechny mapové vrstvy kromě Resilience",
           "3 karty dashboardu",
           "Open source: spusťte si zdarma s vlastními klíči AI"
         ],
@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "Pro tvůrce a AI agenty",
       "title": "Jak vytvářím na World Monitor ze svého vlastního stacku?",
-      "sub": "Všechno na mapě je také API. Propojte to s Claude přes MCP s {{mcpTools}} živými nástroji, volajte REST endpointy odkudkoliv, nebo nainstalujte nativního klienta pro Python, Ruby, Go nebo JavaScript — váš kód provádí výzkum s živými daty místo pamětí z trénovacích dat. Přístup přes MCP je součástí Pro za ${{proMonthlyPrice}}/měsíc.",
+      "sub": "Všechno na mapě je také API. Propojte to s Claude přes MCP s {{mcpTools}} živými nástroji, volajte REST endpointy odkudkoliv, nebo nainstalujte nativního klienta pro Python, Ruby, Go nebo JavaScript — váš kód provádí výzkum s živými daty místo pamětí z trénovacích dat. Bezplatný účet má 5 MCP volání z mezipaměti denně. Plný přístup přes MCP je součástí Pro za ${{proMonthlyPrice}}/měsíc.",
       "b1": "{{mcpTools}} nástrojů MCP – skóre rizika, úzká místa, konflikty, trhy, briefingy",
       "b2": "Dokumentované REST API — jedna specifikace OpenAPI 3.1, jeden klíč",
       "b3": "Oficiální SDK na npm, PyPI, RubyGems a Go — bez závislostí, MCP-first",
@@ -610,7 +610,7 @@
       "eyebrow": "Bez háčku",
       "title": "Jaké jsou běžné otázky o World Monitor?",
       "q1": "Je World Monitor opravdu zdarma?",
-      "a1": "Ano. Live mapa je zdarma bez registrace a bez zkušební doby: {{mapLayers}} typů map layers, všechny kromě Resilience, plus kurátované zdroje, briefy o zemích, breaking alerts a monitoring surfaces. Pro financuje zdroje: přidává WM Analyst, scenario engine, Route Explorer, naplánované digesty, MCP access pro AI klienty a mapu layer Resilience. Bez reklam a bez účtu znamená, že není žádná uživatelská data k prodeji.",
+      "a1": "Ano. Live mapa je zdarma bez registrace a bez zkušební doby: {{mapLayers}} typů map layers, všechny kromě Resilience, plus kurátované zdroje, briefy o zemích, breaking alerts a monitoring surfaces. Pro financuje zdroje: přidává WM Analyst, scenario engine, Route Explorer, naplánované digesty, plný přístup přes MCP pro AI klienty (bezplatný účet má 5 volání z mezipaměti denně) a mapu layer Resilience. Bez reklam a bez účtu znamená, že není žádná uživatelská data k prodeji.",
       "q2": "Co je globální inteligentní panel?",
       "a2": "Jediné živé zobrazení, které spojuje signály, které většina nástrojů drží odděleně: konfliktní události, sledování lodí a letadel, kritická místa v přepravě, satelity, podmořské kabely, potrubí, trhy a kybernetické hrozby — na jedné mapě světa v reálném čase s AI skórováním a souhrny. World Monitor je ten zdarma.",
       "q3": "Odkud data pocházejí?",

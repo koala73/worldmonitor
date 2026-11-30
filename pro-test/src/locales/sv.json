@@ -260,7 +260,7 @@
           "Huvudsakliga instrumentpaneler",
           "Global nyhetsflöde",
           "Jordbävnings- och vädervarningar",
-          "Grundläggande kartvy",
+          "Alla kartlager utom Resilience",
           "3 instrumentpanelsflikar",
           "Open source: självhost kostnadsfritt med dina egna AI-nycklar"
         ],
@@ -565,7 +565,7 @@
     "agents": {
       "eyebrow": "För utvecklare och AI-agenter",
       "title": "Hur bygger jag på World Monitor från min egen stack?",
-      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. MCP-åtkomst ingår i Pro, från ${{proMonthlyPrice}}/mån.",
+      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. Ett gratiskonto får 5 cachade MCP-anrop per dag. Full MCP-åtkomst ingår i Pro, från ${{proMonthlyPrice}}/mån.",
       "b1": "{{mcpTools}} MCP-verktyg — riskpoäng, flaskhalsar, konflikter, marknader, rapporter",
       "b2": "Dokumenterad REST API — en OpenAPI 3.1-specifikation, en nyckel",
       "b3": "Officiella SDK:er på npm, PyPI, RubyGems och Go — nollberoenden, MCP-först",
@@ -610,7 +610,7 @@
       "eyebrow": "Ingen fålla",
       "title": "Vilka är vanliga frågor om World Monitor?",
       "q1": "Är World Monitor verkligen gratis?",
-      "a1": "Ja. Livekartan är gratis utan registrering och utan försökstidsgräns: {{mapLayers}} kartlagertyper, alla utom Resilience, plus utvalda flöden, landsrapporter, breaking-varningar och övervakningsytor. Pro betalar för flödena: det lägger till WM Analyst, scenariomotorn, Route Explorer, schemalagda sammanfattningar, MCP-åtkomst för AI-klienter och kartlagret Resilience. Inga annonser, och inget konto betyder att det inte finns några användardata att sälja.",
+      "a1": "Ja. Livekartan är gratis utan registrering och utan försökstidsgräns: {{mapLayers}} kartlagertyper, alla utom Resilience, plus utvalda flöden, landsrapporter, breaking-varningar och övervakningsytor. Pro betalar för flödena: det lägger till WM Analyst, scenariomotorn, Route Explorer, schemalagda sammanfattningar, full MCP-åtkomst för AI-klienter (ett gratiskonto får 5 cachade anrop per dag) och kartlagret Resilience. Inga annonser, och inget konto betyder att det inte finns några användardata att sälja.",
       "q2": "Vad är en global intelligence-instrumentbräda?",
       "a2": "En enda live-vy som sammanfogar signaler som de flesta verktyg håller åtskilda: konflikthändelser, fartygs- och flygspårning, sjövägsflaskhalsar, satelliter, undersjökablar, pipelines, marknader och cyberhotningar — på en realtids-världskarta, med AI-poäng och sammanfattningar överst. World Monitor är en gratis sådan.",
       "q3": "Var kommer data från?",
