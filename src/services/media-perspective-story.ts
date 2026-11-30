@@ -1,5 +1,6 @@
 import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
 import type { ClusteredEvent, NewsItem } from '@/types';
+import { BROWSER_NEWS_CATALOG } from '@/config/news-catalog.browser.generated';
 
 export const OUTLET_GROUPS = [
   { id: 'state', label: 'State-affiliated outlets' },
@@ -82,6 +83,19 @@ function headlineTerms(title: string): Set<string> {
   return terms;
 }
 
+let feedLanguages: Map<string, string> | undefined;
+
+function feedLanguage(outlet: string): string | undefined {
+  if (!feedLanguages) {
+    feedLanguages = new Map();
+    const categories = Object.values(BROWSER_NEWS_CATALOG.editions).flatMap((edition) => Object.values(edition));
+    for (const feed of [...categories.flat(), ...BROWSER_NEWS_CATALOG.intel]) {
+      if (feed.lang && !feedLanguages.has(feed.name)) feedLanguages.set(feed.name, feed.lang);
+    }
+  }
+  return feedLanguages.get(outlet);
+}
+
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
   const byOutlet = new Map<string, NewsItem>();
   for (const item of items) {
@@ -92,14 +106,17 @@ function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
 }
 
 function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsItem>): DivergentHeadline[] {
-  const langOf = (item: NewsItem) => item.lang ?? cluster.lang ?? 'en';
+  const langOf = (outlet: string, item: NewsItem) => item.lang ?? feedLanguage(outlet) ?? cluster.lang ?? 'en';
   const langCounts = new Map<string, number>();
-  for (const item of byOutlet.values()) langCounts.set(langOf(item), (langCounts.get(langOf(item)) ?? 0) + 1);
+  for (const [outlet, item] of byOutlet) {
+    const lang = langOf(outlet, item);
+    langCounts.set(lang, (langCounts.get(lang) ?? 0) + 1);
+  }
   const [mainLang, mainCount] = [...langCounts].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
   if (mainCount < MIN_STORY_PUBLISHERS) return [];
 
   const entries = [...byOutlet]
-    .filter(([, item]) => langOf(item) === mainLang)
+    .filter(([outlet, item]) => langOf(outlet, item) === mainLang)
     .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(item.title) }));
   const outletsPerTerm = new Map<string, number>();
   for (const { terms } of entries) for (const term of terms) outletsPerTerm.set(term, (outletsPerTerm.get(term) ?? 0) + 1);
