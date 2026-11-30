@@ -116,7 +116,7 @@ describe('media perspective story view', () => {
     const topic = cluster('credits', [
       item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure vote - Reuters', { publisher: 'Reuters' }),
       item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure vote - BBC News', { publisher: 'BBC News' }),
-      item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure, officials - The Associated Press', { publisher: 'The Associated Press' }),
+      item('Google News Iran', 'Iran expands uranium enrichment after IAEA censure, officials - The Associated Press', { publisher: 'The Associated Press', originPublisher: 'AP News' }),
     ]);
     assert.deepEqual(buildStoryPerspectives([topic])[0]!.divergent, []);
   });
@@ -129,5 +129,16 @@ describe('media perspective story view', () => {
     ]);
     const story = buildStoryPerspectives([odd])[0]!;
     assert.deepEqual(story.covered.find((coverage) => coverage.group.id === 'other')?.outlets, ['constructor']);
+  });
+
+  it('does not report a group as missing when only a merged edition carried it', () => {
+    const story = cluster('editions', [
+      item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+      item('BBC Asia', 'Flooding closes ports along the Bangladesh coast'),
+      item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
+      item('AP News', 'Bangladesh coast ports shut by flooding'),
+    ]);
+    const [perspective] = buildStoryPerspectives([story]);
+    assert.deepEqual(perspective!.notCovered.map((group) => group.id), []);
   });
 });

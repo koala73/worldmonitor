@@ -98,8 +98,11 @@ function feedLanguage(outlet: string): string | undefined {
 }
 
 function withoutCredit(item: NewsItem): string {
-  const credit = ` - ${outletNameOf(item)}`;
-  return item.title.endsWith(credit) ? item.title.slice(0, -credit.length) : item.title;
+  for (const name of [item.originPublisher, item.publisher, item.source]) {
+    const credit = name && ` - ${name}`;
+    if (credit && item.title.endsWith(credit)) return item.title.slice(0, -credit.length);
+  }
+  return item.title;
 }
 
 function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
@@ -168,7 +171,7 @@ function storyPerspective(cluster: ClusteredEvent, presentGroups: Set<OutletGrou
 export function buildStoryPerspectives(clusters: readonly ClusteredEvent[], limit = 8): StoryPerspective[] {
   const presentGroups = new Set<OutletGroupId>();
   for (const cluster of clusters) {
-    for (const item of cluster.allItems) presentGroups.add(outletGroupFor(outletNameOf(item)));
+    for (const outlet of firstHeadlinePerOutlet(cluster.allItems).keys()) presentGroups.add(outletGroupFor(outlet));
   }
   return clusters
     .map((cluster) => storyPerspective(cluster, presentGroups))
