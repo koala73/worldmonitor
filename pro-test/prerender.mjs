@@ -79,7 +79,7 @@ const CRITICAL_CSS = [
   // that pushes <main> down, then vanishes (0.0375 CLS on /). `:not(:focus)`
   // leaves the focused state to Tailwind's layered `focus:not-sr-only`.
   'a[href="#main-content"]:not(:focus){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border-width:0}',
-  '#root,#root>div{min-height:100vh}.glass-panel{background:rgba(17,17,17,.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222}.text-glow{text-shadow:0 0 20px rgba(74,222,128,.3)}.border-glow{box-shadow:0 0 20px rgba(74,222,128,.1)}',
+  '#root,#root>div{min-height:100vh}.glass-panel{background:rgba(17,17,17,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222}',
   // Every rule here is scoped to `nav[data-wm-nav]` — the sticky header — and
   // never to the bare `nav` element. This CSS is unlayered, so a bare type
   // selector would pin EVERY nav landmark on the page to the top of the
@@ -87,7 +87,7 @@ const CRITICAL_CSS = [
   // legal footer row (#6982) shipped exactly that, painted across the header
   // and over the Launch CTA on both / and /pro. deploy-config.test.mjs proves
   // the containment against the prerendered welcome page.
-  'nav[data-wm-nav]{position:fixed;top:0;left:0;right:0;z-index:50;background:rgba(17,17,17,.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222;border-inline-width:0;border-bottom-width:0}nav[data-wm-nav]>div{max-width:80rem;margin-inline:auto;padding-inline:1rem;height:4rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem}nav[data-wm-nav] a{display:flex;align-items:center;gap:.5rem}nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]{min-width:0;background:#4ade80;color:#050505;min-height:2.25rem;padding:.5rem .75rem;border-radius:.375rem;font:500 .75rem/1rem var(--font-sans);text-align:center}',
+  'nav[data-wm-nav]{position:fixed;top:0;left:0;right:0;z-index:50;background:rgba(17,17,17,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #222;border-inline-width:0;border-bottom-width:0}nav[data-wm-nav]>div{max-width:80rem;margin-inline:auto;padding-inline:1rem;height:4rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem}nav[data-wm-nav] a{display:flex;align-items:center;gap:.5rem}nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]{min-width:0;background:#4ade80;color:#050505;min-height:2.25rem;padding:.5rem .75rem;border-radius:.375rem;font:500 .75rem/1rem var(--font-sans);text-align:center}',
   // The nav's lucide icons ship literal width="24" height="24" attributes and
   // are resized purely by `w-*`/`h-*` utilities, so without these mirrors every
   // one of them paints at 24px and snaps to 12/16/20/24/32px when the deferred
@@ -151,7 +151,7 @@ const PRO_CRITICAL_CSS = [
   '.divide-y>:not(:last-child){border-bottom:1px solid #222}.space-y-1\\.5>:not(:last-child){margin-bottom:.375rem}.space-y-2\\.5>:not(:last-child){margin-bottom:.625rem}',
   '.font-mono{font-family:var(--font-mono)}.font-medium{font-weight:500}.tabular-nums{font-variant-numeric:tabular-nums}.leading-snug{line-height:1.375}.leading-relaxed{line-height:1.625}.text-xs{font-size:.75rem;line-height:var(--tw-leading,calc(1/.75))}.text-sm{font-size:.875rem;line-height:var(--tw-leading,calc(1.25/.875))}.text-base{font-size:1rem;line-height:1.5}',
   '.text-wm-text{color:#f3f4f6}.text-wm-muted{color:#9ca3af}.text-wm-green{color:#4ade80}.text-wm-bg{color:#050505}',
-  '.text-wm-muted\\/40{color:color-mix(in oklab,#9ca3af 40%,transparent)}.text-wm-muted\\/50{color:color-mix(in oklab,#9ca3af 50%,transparent)}',
+  '.text-wm-muted\\/40{color:color-mix(in oklab,#9ca3af 40%,transparent)}',
   '.bg-wm-bg{background-color:#050505}.bg-wm-card{background-color:#111}.bg-wm-raised{background-color:#19191b}.bg-wm-green{background-color:#4ade80}.bg-wm-muted{background-color:#9ca3af}.bg-\\[\\#febc2e\\]{background-color:#febc2e}',
   '@media (min-width:640px){.sm\\:flex-row{flex-direction:row}.sm\\:items-center{align-items:center}.sm\\:gap-4{gap:1rem}.sm\\:mx-4{margin-inline:1rem}.sm\\:mt-12{margin-top:3rem}.sm\\:p-6{padding:1.5rem}.sm\\:px-4{padding-inline:1rem}.sm\\:px-6{padding-inline:1.5rem}.sm\\:max-w-none{max-width:none}.sm\\:text-sm{font-size:.875rem;line-height:1.25rem}.sm\\:text-lg{font-size:1.125rem;line-height:1.75rem}}',
   '@media (min-width:768px){.md\\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.md\\:divide-y-0>:not(:last-child){border-bottom-width:0}.md\\:divide-x>:not(:last-child){border-right:1px solid #222}}',

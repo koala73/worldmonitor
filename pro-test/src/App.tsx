@@ -392,63 +392,63 @@ const ProHeroPreview = () => (
     <div className="h-10 px-4 border-b border-wm-border bg-wm-bg flex items-center justify-between gap-3 font-mono text-xs text-wm-muted">
       <span className="inline-flex items-center gap-2 min-w-0">
         <span className="w-2 h-2 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-        <span className="truncate text-wm-text">WM Analyst · Pro workspace</span>
+        <span className="truncate text-wm-text">World Monitor · {t('nav.pro')}</span>
       </span>
       <span className="hidden sm:block shrink-0 tabular-nums">
-        {depthProofStats.providers.toLocaleString('en-US')} providers · {depthProofStats.mcpTools} MCP tools
+        {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
       </span>
     </div>
     <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-wm-border">
       <div className="p-5 sm:p-6 min-w-0">
         <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-3">
-          <span>WM Analyst</span>
-          <span>30s quotes · cited</span>
+          <span className="truncate">{t('pillars.askIt')}</span>
+          <span className="shrink-0">{t('proShowcase.oneKey')}</span>
         </div>
         <div className="rounded-lg bg-wm-raised border border-wm-border px-3.5 py-2.5 text-sm text-wm-text leading-snug">
-          What shifted across maritime chokepoints and Brent today?
+          {t('welcome.agents.termQuery')}
         </div>
         <div className="mt-4 space-y-2.5 text-xs font-mono">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-[#febc2e] shrink-0" aria-hidden="true" />
-              <span className="truncate">Hormuz · Bab el-Mandeb</span>
+              <span className="truncate tabular-nums">{depthProofStats.chokepoints} · {t('welcome.live.cardChokepoints')}</span>
             </span>
-            <span className="text-wm-muted shrink-0">AIS + UCDP</span>
+            <span className="text-wm-muted shrink-0">AISStream · UCDP</span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-              <span className="truncate">Brent · SGE–COMEX spread</span>
+              <span className="truncate">{t('welcome.live.cardMarkets')}</span>
             </span>
-            <span className="text-wm-muted shrink-0">Finnhub + FRED</span>
+            <span className="text-wm-muted shrink-0">Finnhub · FRED</span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-wm-muted shrink-0" aria-hidden="true" />
-              <span className="truncate tabular-nums">{depthProofStats.chokepoints} chokepoints · {depthProofStats.hotspots} hotspots</span>
+              <span className="truncate tabular-nums">{depthProofStats.hotspots} · {t('welcome.depth.s10l')}</span>
             </span>
-            <span className="text-wm-green shrink-0">Correlated</span>
+            <span className="text-wm-muted shrink-0">GDELT · OpenSky</span>
           </div>
         </div>
       </div>
       <div className="divide-y divide-wm-border min-w-0">
         <div className="p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span>Scheduled digest &amp; alerts</span>
-            <span>AES-256</span>
+            <span className="truncate">{t('pillars.subscribeIt')}</span>
+            <span className="shrink-0">AES-256</span>
           </div>
           <div className="text-sm text-wm-text leading-snug">
-            Up to 30 ranked items · Slack, Teams, Discord, Telegram, Email, Webhook
+            {t('deliveryDesk.channels')}
           </div>
         </div>
         <div className="p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span>Claude &amp; GPT over MCP</span>
-            <span className="tabular-nums">{depthProofStats.mcpTools} tools</span>
+            <span className="truncate">{t('pillars.buildOnIt')}</span>
+            <span className="shrink-0 tabular-nums">{depthProofStats.mcpTools} {t('welcome.depth.s12l')}</span>
           </div>
           <div className="font-mono text-xs space-y-1.5 text-wm-muted">
             <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_chokepoint_status</div>
-            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> list_cross_source_signals</div>
+            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_country_risk</div>
           </div>
         </div>
       </div>
@@ -475,7 +475,7 @@ const Hero = ({ srLead }: { srLead?: string }) => {
 
         <h1 className="text-5xl sm:text-6xl md:text-7xl font-display font-medium tracking-tight leading-[1.04]">
           {srLead && <span className="sr-only">{srLead} </span>}
-          <span className="text-wm-muted/50">{t('hero.noiseWord')}</span>
+          <span className="text-wm-muted">{t('hero.noiseWord')}</span>
           <span className="mx-3 sm:mx-4 text-wm-muted/40" aria-hidden="true">→</span>
           <span className="text-wm-text">{t('hero.signalWord')}</span>
         </h1>
@@ -500,7 +500,7 @@ const Hero = ({ srLead }: { srLead?: string }) => {
         </div>
 
         <div className="mt-4 font-mono text-xs text-wm-muted tabular-nums">
-          From ${copyStats.proMonthlyPrice}/mo · Cancel anytime · {depthProofStats.providers.toLocaleString('en-US')} providers
+          {t('welcome.hero.ctaPro', { price: `$${copyStats.proMonthlyPrice}` })} · {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
         </div>
 
         <ProHeroPreview />

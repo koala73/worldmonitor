@@ -381,7 +381,7 @@ export function PricingSection({
   }, [refCode, attributionSource, checkoutAttribution, desktopHandoff]);
 
   return (
-    <section id="pricing" className="pt-20 pb-24 px-6 border-t border-wm-border bg-wm-bg">
+    <section id="pricing" className="pt-20 pb-24 px-4 sm:px-6 border-t border-wm-border bg-wm-bg">
       <div className="max-w-7xl mx-auto">
         {/* Header. The promotion strip (md and up) sits under it with a
             tighter gap, so the checkout buttons stay in a 1440x900 first
@@ -400,12 +400,12 @@ export function PricingSection({
               vanish from the tier the user clicked. Locking the toggle
               during the flow is the simplest correct behavior: the
               user committed to a plan by clicking Checkout. */}
-          <div className="inline-flex items-center gap-1 bg-wm-card border border-wm-border rounded-lg p-1">
+          <div className="inline-flex flex-wrap items-center justify-center gap-1 max-w-full bg-wm-card border border-wm-border rounded-lg p-1">
             <button
               type="button"
               onClick={() => setBilling('monthly')}
               disabled={loadingProductId !== null}
-              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`px-3 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 billing === 'monthly'
                   ? 'bg-wm-green text-wm-bg'
                   : 'text-wm-muted hover:text-wm-text'
@@ -417,7 +417,7 @@ export function PricingSection({
               type="button"
               onClick={() => setBilling('annual')}
               disabled={loadingProductId !== null}
-              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`px-3 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5 sm:gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${
                 billing === 'annual'
                   ? 'bg-wm-green text-wm-bg'
                   : 'text-wm-muted hover:text-wm-text'
