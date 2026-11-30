@@ -2,11 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { getRedisCredentials, loadEnvFile, redisCommand, runSeed, withRetry, SEED_REDIS_RETRY_ATTEMPTS } from './_seed-utils.mjs';
+import { allSettledWithConcurrency, getRedisCredentials, loadEnvFile, redisCommand, runSeed, withRetry, SEED_REDIS_RETRY_ATTEMPTS } from './_seed-utils.mjs';
 import { extractFirstJsonObject } from './_llm-json.mjs';
 import { listRankableCountries } from './shared/rankable-universe.mjs';
 import { countryMentionTerms, localizedCountryNames, mentionsCountry, mentionsLocalizedCountry } from './shared/country-mention.js';
-import { isVerifiableArticleUrl } from './shared/article-url.js';
 import {
   FRAMING_LABELS,
   MEDIA_FRAMING_INDEX_KEY,
@@ -14,8 +13,12 @@ import {
   MEDIA_FRAMING_PROMPT_VERSION,
   framingTitleHash,
   framingUrlHash,
+  healthyFeedCacheEntry,
+  isAttributableOutletProfile,
   isFramingLabel,
+  isValidStoredFramingLabel,
   mediaFramingKey,
+  parsePerspectiveFeedRow,
 } from './shared/media-framing.js';
 
 const require = createRequire(import.meta.url);
@@ -39,6 +42,11 @@ export const MAX_CALLS_PER_RUN = 60;
 export const HEADLINES_PER_CALL = 25;
 const LLM_CONCURRENCY = 4;
 const RUN_BUDGET_MS = (CRON_MINUTES - 5) * 60_000;
+const PUBLISH_HEADROOM_MS = 60_000;
+const PUBLISH_LOCK_RENEW_INTERVAL = 50;
+// UN observer states and Kosovo are outside the rankable universe (UN members + HK/MO/TW)
+// but are valid ListMediaPerspective subjects with explicit terms in country-mention.js.
+const EXTRA_SUBJECT_COUNTRIES = ['PS', 'VA', 'XK'];
 export const MEDIA_FRAMING_ACTIVATION_KEY = 'seed-activated:news:media-framing';
 const REVOKED_URLS_KEY = 'news:digest:revoked-urls:v1';
 const FEED_KEY_PREFIX = 'rss:feed:v11';
@@ -53,6 +61,10 @@ export const FRAMING_MODELS = {
 };
 
 const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region' });
+
+export function mediaFramingSubjects() {
+  return [...new Set([...listRankableCountries(), ...EXTRA_SUBJECT_COUNTRIES])].sort();
+}
 
 /**
  * The feeds ListMediaPerspective reads, in its order: every server-placed feed
@@ -96,12 +108,6 @@ function parse(raw) {
   }
 }
 
-function healthyEntry(value) {
-  if (!value || typeof value !== 'object' || !Array.isArray(value.items)) return null;
-  if (value.attempt && typeof value.attempt === 'object' && value.attempt.failure) return null;
-  return value;
-}
-
 function rowsWithCountryItems(entry, countryEntry) {
   if (Array.isArray(entry.countryItems)) return [...entry.items, ...entry.countryItems];
   if (typeof entry.parsedAt !== 'number' || !countryEntry || typeof countryEntry !== 'object') return entry.items;
@@ -119,38 +125,17 @@ export async function readFeedRows(url, token, command = redisCommand, feeds = m
     batch.forEach((key, position) => values.set(key, parse(result[position])));
   }
   return feeds.flatMap(feed => {
-    const key = feed.keys.find(candidate => healthyEntry(values.get(candidate)));
+    const key = feed.keys.find(candidate => healthyFeedCacheEntry(values.get(candidate)));
     if (!key) return [];
     const countryEntry = key === `${FEED_KEY_PREFIX}:full:${feed.url}` && feed.countryKey ? values.get(feed.countryKey) : null;
-    return [{ source: feed.name, rows: rowsWithCountryItems(healthyEntry(values.get(key)), countryEntry) }];
+    return [{ source: feed.name, rows: rowsWithCountryItems(healthyFeedCacheEntry(values.get(key)), countryEntry) }];
   });
-}
-
-/** The handler's row filter (rowFromCache in list-media-perspective.ts). */
-function feedRow(value, source, now, revoked) {
-  if (!value || typeof value !== 'object' || value.source !== source || typeof value.title !== 'string' || typeof value.link !== 'string') return null;
-  const publisher = value.originPublisherTrusted === true
-    ? (typeof value.originPublisher === 'string' ? value.originPublisher.trim() : '')
-    : source;
-  if (!publisher || publisher.length > 200) return null;
-  const title = value.title.replace(/\s+/g, ' ').trim();
-  if (!title || title.length > 1000 || value.link.length > 2048) return null;
-  if (typeof value.publishedAt !== 'number' || !Number.isFinite(value.publishedAt)
-    || value.publishedAt < now - WINDOW_MS || value.publishedAt > now + FUTURE_TOLERANCE_MS) return null;
-  try {
-    const url = new URL(value.link);
-    if (!isVerifiableArticleUrl(url.href) || url.username || url.password || revoked.has(value.link) || revoked.has(url.href)) return null;
-    const lang = typeof value.lang === 'string' && /^[a-z]{2}$/.test(value.lang) ? value.lang : null;
-    return { publisher, title, link: url.href, publishedAt: value.publishedAt, lang };
-  } catch {
-    return null;
-  }
 }
 
 function attributableProfile(publisher, profiles) {
   if (publisher.startsWith('_') || !Object.prototype.hasOwnProperty.call(profiles, publisher)) return null;
   const profile = profiles[publisher];
-  return profile.country === 'INTL' && profile.ownershipClass === 'unreviewed' ? null : profile;
+  return isAttributableOutletProfile(profile) ? profile : null;
 }
 
 /**
@@ -158,10 +143,11 @@ function attributableProfile(publisher, profiles) {
  * `{ [subject]: [{ hash, link, title, language, publishedAt }] }`.
  */
 export function selectFramingCandidates({ feedRows, subjects, revoked = new Set(), now, profiles = OUTLET_PROFILES }) {
+  const cutoff = now - WINDOW_MS;
   const headlines = new Map();
   for (const { source, rows } of feedRows) {
     for (const value of rows) {
-      const row = feedRow(value, source, now, revoked);
+      const row = parsePerspectiveFeedRow(value, source, now, cutoff, revoked, FUTURE_TOLERANCE_MS);
       if (!row || headlines.has(row.link)) continue;
       const profile = attributableProfile(row.publisher, profiles);
       if (!profile) continue;
@@ -277,21 +263,7 @@ export async function classifyFramingBatch(subject, items, { llm = callLLM, dead
 function keptLabels(stored, now) {
   if (!stored || typeof stored !== 'object' || stored.promptVersion !== MEDIA_FRAMING_PROMPT_VERSION || !stored.labels) return {};
   return Object.fromEntries(Object.entries(stored.labels).filter(([, label]) =>
-    label && isFramingLabel(label.framing) && typeof label.model === 'string' && label.model
-    && typeof label.link === 'string' && typeof label.titleHash === 'string'
-    && typeof label.publishedAt === 'number' && now - label.publishedAt <= LABEL_RETENTION_MS));
-}
-
-async function mapLimit(items, limit, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index]);
-    }
-  }));
-  return results;
+    isValidStoredFramingLabel(label) && now - label.publishedAt <= LABEL_RETENTION_MS));
 }
 
 /**
@@ -321,15 +293,17 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
   batches.splice(maxCalls);
   let classified = 0;
   let failedCalls = 0;
-  const results = await mapLimit(batches, LLM_CONCURRENCY, async batch => {
-    try {
-      return { batch, labels: await classifyFramingBatch(batch.subject, batch.items, { llm, deadlineAt }) };
-    } catch (error) {
-      console.warn(`[media-framing] ${batch.subject} batch failed: ${error.message}`);
-      return { batch, labels: [] };
+  const settled = await allSettledWithConcurrency(batches, LLM_CONCURRENCY, batch =>
+    classifyFramingBatch(batch.subject, batch.items, { llm, deadlineAt }));
+  for (let index = 0; index < batches.length; index++) {
+    const batch = batches[index];
+    const outcome = settled[index];
+    if (outcome.status === 'rejected') {
+      console.warn(`[media-framing] ${batch.subject} batch failed: ${outcome.reason?.message ?? outcome.reason}`);
+      failedCalls++;
+      continue;
     }
-  });
-  for (const { batch, labels } of results) {
+    const labels = outcome.value;
     if (!labels.length) failedCalls++;
     for (const { item, framing, model } of labels) {
       stores[batch.subject][item.hash] = { framing, model, link: item.link, titleHash: framingTitleHash(item.title), publishedAt: item.publishedAt };
@@ -358,33 +332,118 @@ export async function readStoredFraming(url, token, subjects, command = redisCom
   return stored;
 }
 
-export async function publishFraming(url, token, stores, command = redisCommand) {
-  for (const [subject, value] of Object.entries(stores)) {
+export async function publishFraming(url, token, stores, command = redisCommand, { lockFence } = {}) {
+  const entries = Object.entries(stores);
+  for (let index = 0; index < entries.length; index++) {
+    if (lockFence && index % PUBLISH_LOCK_RENEW_INTERVAL === 0) await lockFence.renew();
+    const [subject, value] = entries[index];
     await withRetry(() => command(url, token, ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)]), SEED_REDIS_RETRY_ATTEMPTS - 1);
   }
 }
 
-export async function runFramingCycle({ url, token, command = redisCommand, llm = callLLM, now = Date.now(), subjects = listRankableCountries(), feeds = mediaFramingFeeds(), deadlineAt = now + RUN_BUDGET_MS }) {
+export function resolveRunDeadlineAt(now, fetchDeadlineAtMs) {
+  const localDeadline = now + RUN_BUDGET_MS;
+  if (!Number.isFinite(fetchDeadlineAtMs)) return localDeadline;
+  return Math.min(localDeadline, fetchDeadlineAtMs - PUBLISH_HEADROOM_MS);
+}
+
+/**
+ * Pure fetch + classification phase (no Redis writes). Caller publishes
+ * `stores` only after validation and lock-fence checks succeed.
+ */
+export async function prepareFramingCycle({
+  url,
+  token,
+  command = redisCommand,
+  llm = callLLM,
+  now = Date.now(),
+  subjects = mediaFramingSubjects(),
+  feeds = mediaFramingFeeds(),
+  deadlineAt = now + RUN_BUDGET_MS,
+}) {
   const revokedRead = await withRetry(() => command(url, token, ['SMEMBERS', REVOKED_URLS_KEY]), SEED_REDIS_RETRY_ATTEMPTS - 1);
   if (!Array.isArray(revokedRead.result)) throw new Error('revocation read failed');
   const feedRows = await readFeedRows(url, token, command, feeds);
   const candidates = selectFramingCandidates({ feedRows, subjects, revoked: new Set(revokedRead.result), now });
   const existing = await readStoredFraming(url, token, subjects, command);
   const run = await labelFraming({ candidates, existing, now, llm, deadlineAt });
-  if (run.calls > 0 && run.failedCalls === run.calls) throw new Error(`every one of ${run.calls} classification calls failed; labels kept`);
-  await publishFraming(url, token, run.stores, command);
+  if (run.calls > 0 && run.failedCalls === run.calls) {
+    // Do not let runSeed's withRetry repeat up to 4 full classification cycles when every provider failed.
+    const error = new Error(`every one of ${run.calls} classification calls failed; labels kept`);
+    error.nonRetryable = true;
+    throw error;
+  }
   const subjectsLabelled = Object.fromEntries(Object.entries(run.stores).map(([subject, value]) => [subject, Object.keys(value.labels).length]));
   return {
-    updatedAt: now,
-    promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
-    method: MEDIA_FRAMING_METHOD,
-    feedsCached: feedRows.length,
-    feedsTotal: feeds.length,
-    candidates: Object.values(candidates).reduce((sum, items) => sum + items.length, 0),
-    classifiedThisRun: run.classified,
-    pendingAfterRun: run.pendingAfterRun,
-    labels: Object.values(subjectsLabelled).reduce((sum, count) => sum + count, 0),
-    subjects: subjectsLabelled,
+    stores: run.stores,
+    index: {
+      updatedAt: now,
+      promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+      method: MEDIA_FRAMING_METHOD,
+      feedsCached: feedRows.length,
+      feedsTotal: feeds.length,
+      candidates: Object.values(candidates).reduce((sum, items) => sum + items.length, 0),
+      classifiedThisRun: run.classified,
+      pendingAfterRun: run.pendingAfterRun,
+      labels: Object.values(subjectsLabelled).reduce((sum, count) => sum + count, 0),
+      subjects: subjectsLabelled,
+    },
+  };
+}
+
+export async function runFramingCycle(opts) {
+  const { index, stores } = await prepareFramingCycle(opts);
+  await publishFraming(opts.url, opts.token, stores, opts.command ?? redisCommand);
+  return index;
+}
+
+export function buildFramingSeedOptions({
+  url,
+  token,
+  command = redisCommand,
+  llm = callLLM,
+  now = () => Date.now(),
+  subjects = mediaFramingSubjects(),
+  feeds = mediaFramingFeeds(),
+}) {
+  return {
+    fetchFn: ({ fetchDeadlineAtMs } = {}) => {
+      const currentNow = now();
+      return prepareFramingCycle({
+        url,
+        token,
+        command,
+        llm,
+        now: currentNow,
+        subjects,
+        feeds,
+        deadlineAt: resolveRunDeadlineAt(currentNow, fetchDeadlineAtMs),
+      });
+    },
+    options: {
+      // Classification may use the whole run budget; the default fetch deadline is about four minutes.
+      lockTtlMs: RUN_BUDGET_MS + 2 * PUBLISH_HEADROOM_MS,
+      fetchPhaseTimeoutMs: RUN_BUDGET_MS + PUBLISH_HEADROOM_MS,
+      ttlSeconds: FRAMING_TTL_SECONDS,
+      publishTransform: data => data.index,
+      validateFn: data => data?.feedsCached > 0,
+      declareRecords: data => data?.labels ?? 0,
+      zeroIsValid: true,
+      emptyDataIsFailure: true,
+      sourceVersion: `${MEDIA_FRAMING_METHOD}-${MEDIA_FRAMING_PROMPT_VERSION}`,
+      schemaVersion: 1,
+      maxStaleMin: 120,
+      beforePublish: async (data, { lockFence } = {}) => {
+        await publishFraming(url, token, data.stores, command, { lockFence });
+      },
+      afterPublish: async () => {
+        try {
+          await command(url, token, ['SET', MEDIA_FRAMING_ACTIVATION_KEY, '1']);
+        } catch (error) {
+          console.warn(`[media-framing] activation marker write failed: ${error.message}`);
+        }
+      },
+    },
   };
 }
 
@@ -392,26 +451,8 @@ async function main() {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
   if (!url || !token) throw new Error('Redis credentials are required');
-  await runSeed('news', 'media-framing', MEDIA_FRAMING_INDEX_KEY, () => runFramingCycle({ url, token }), {
-    // Classification may use the whole run budget; the default fetch deadline is about four minutes.
-    lockTtlMs: RUN_BUDGET_MS + 2 * 60_000,
-    fetchPhaseTimeoutMs: RUN_BUDGET_MS + 60_000,
-    ttlSeconds: FRAMING_TTL_SECONDS,
-    validateFn: data => data?.feedsCached > 0,
-    declareRecords: data => data?.labels ?? 0,
-    zeroIsValid: true,
-    emptyDataIsFailure: true,
-    sourceVersion: `${MEDIA_FRAMING_METHOD}-${MEDIA_FRAMING_PROMPT_VERSION}`,
-    schemaVersion: 1,
-    maxStaleMin: 120,
-    afterPublish: async () => {
-      try {
-        await redisCommand(url, token, ['SET', MEDIA_FRAMING_ACTIVATION_KEY, '1']);
-      } catch (error) {
-        console.warn(`[media-framing] activation marker write failed: ${error.message}`);
-      }
-    },
-  });
+  const { fetchFn, options } = buildFramingSeedOptions({ url, token });
+  await runSeed('news', 'media-framing', MEDIA_FRAMING_INDEX_KEY, fetchFn, options);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

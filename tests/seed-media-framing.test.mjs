@@ -6,9 +6,13 @@ import {
   FRAMING_TTL_SECONDS,
   MAX_CALLS_PER_RUN,
   buildFramingPrompt,
+  buildFramingSeedOptions,
   labelFraming,
   mediaFramingFeeds,
+  mediaFramingSubjects,
   parseFramingReply,
+  prepareFramingCycle,
+  resolveRunDeadlineAt,
   runFramingCycle,
   selectFramingCandidates,
 } from '../scripts/seed-media-framing.mjs';
@@ -178,14 +182,70 @@ describe('seed-media-framing', () => {
     assert.equal(index.classifiedThisRun, 1);
   });
 
-  it('keeps stored labels when every classification call fails', async () => {
+  it('keeps stored labels when every classification call fails and marks the error non-retryable', async () => {
     const source = byName('Al Arabiya');
     const prior = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: { k: { framing: 'critical', model: 'm', publishedAt: NOW } } };
     const store = new Map([[source.keys[0], { items: [row('Al Arabiya', 'Saudi Arabia hosts talks')], parsedAt: NOW }], [mediaFramingKey('SA'), prior]]);
     const { command, sets } = fakeRedis(store);
-    await assert.rejects(runFramingCycle({ url: 'u', token: 't', command, llm: async () => null, now: NOW, subjects: ['SA'], feeds: [source] }), /labels kept/);
+    await assert.rejects(
+      runFramingCycle({ url: 'u', token: 't', command, llm: async () => null, now: NOW, subjects: ['SA'], feeds: [source] }),
+      error => /labels kept/.test(error.message) && error.nonRetryable === true,
+    );
     assert.equal(sets.length, 0);
     assert.deepEqual(store.get(mediaFramingKey('SA')), prior);
+  });
+
+  it('defers per-subject Redis writes to beforePublish behind validateFn and lockFence', async () => {
+    const source = byName('Al Arabiya');
+    const saudi = row('Al Arabiya', 'Saudi Arabia intercepts missiles over Riyadh');
+    const prior = { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: { k: { framing: 'critical', model: 'm', link: 'https://x.test/k', titleHash: 't', publishedAt: NOW - 200 * 3600_000 } } };
+    const emptyFeedStore = new Map([[mediaFramingKey('SA'), prior]]);
+    const emptyRedis = fakeRedis(emptyFeedStore);
+    const { llm } = stubLlm(() => 'neutral');
+    const emptySeed = buildFramingSeedOptions({ url: 'u', token: 't', command: emptyRedis.command, llm, now: () => NOW, subjects: ['SA'], feeds: [source] });
+    const emptyData = await emptySeed.fetchFn({ fetchDeadlineAtMs: NOW + 120_000 });
+    assert.equal(emptyRedis.sets.length, 0, 'fetchFn never writes per-subject keys');
+    const emptyIndex = emptySeed.options.publishTransform(emptyData);
+    assert.equal('stores' in emptyIndex, false, 'publishTransform strips per-subject payloads from the index key');
+    assert.equal(emptySeed.options.validateFn(emptyIndex), false, 'validateFn rejects zero cached feeds before beforePublish runs');
+
+    const populatedStore = new Map([[source.keys[0], { items: [saudi], parsedAt: NOW }]]);
+    const populatedRedis = fakeRedis(populatedStore);
+    const { llm: recordingLlm, calls } = stubLlm(() => 'neutral');
+    const seed = buildFramingSeedOptions({ url: 'u', token: 't', command: populatedRedis.command, llm: recordingLlm, now: () => NOW, subjects: ['SA'], feeds: [source] });
+    const fetchDeadlineAtMs = NOW + 180_000;
+    const data = await seed.fetchFn({ fetchDeadlineAtMs });
+    assert.equal(populatedRedis.sets.length, 0, 'per-subject keys stay untouched until publish phase');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].opts.deadlineAt, fetchDeadlineAtMs - 60_000, 'classification respects runSeed wall-clock fetchDeadlineAtMs');
+    assert.equal(seed.options.validateFn(seed.options.publishTransform(data)), true);
+
+    let renews = 0;
+    await seed.options.beforePublish(data, { lockFence: { renew: async () => { renews++; } } });
+    assert.equal(renews, 1, 'beforePublish renews lockFence before writing subject keys');
+    assert.deepEqual(populatedRedis.sets.map(args => args[0]), [mediaFramingKey('SA')]);
+
+    const prepared = await prepareFramingCycle({ url: 'u', token: 't', command: populatedRedis.command, llm: async () => null, now: NOW, subjects: ['SA'], feeds: [source] });
+    assert.equal(prepared.index.labels, 1, 'already-labelled headline is reused with zero LLM calls');
+    assert.equal(resolveRunDeadlineAt(1_000, 100_000), 40_000);
+  });
+
+  it('includes non-rankable subjects PS, VA, and XK in default subjects', () => {
+    const subjects = mediaFramingSubjects();
+    for (const code of ['PS', 'VA', 'XK']) {
+      assert.ok(subjects.includes(code), `${code} is seeded by default`);
+    }
+    const feedRows = [
+      { source: 'Al Arabiya', rows: [
+        row('Al Arabiya', 'Gaza ceasefire talks resume in Cairo'),
+        row('Al Arabiya', 'Kosovo parliament debates EU accession'),
+        row('Al Arabiya', 'Vatican issues statement on peace talks'),
+      ] },
+    ];
+    const candidates = selectFramingCandidates({ feedRows, subjects, now: NOW });
+    assert.equal(candidates.PS?.length, 1);
+    assert.equal(candidates.XK?.length, 1);
+    assert.equal(candidates.VA?.length, 1);
   });
 
   it('marks headline text as untrusted in the prompt', () => {

@@ -6,10 +6,10 @@ import { assertMcpToolFetchOk, fetchMcpDownstream } from '../downstream';
 import { spokenMediaPerspective } from '../spoken-narrators';
 import { OUTLET_AUDIENCES, OWNERSHIP_CLASSES } from '../../../server/_shared/outlet-profile';
 import { UN_M49_REGION_IDS } from '../../../server/_shared/un-m49-regions';
+import { FRAMING_LABELS } from '../../../shared/media-framing.js';
 
 const TOOL = 'get_media_perspective';
 const WINDOW_HOURS = [24, 48, 72, 96];
-const FRAMING_LABELS = ['favorable', 'neutral', 'critical', 'hostile'];
 
 interface Args {
   subject: string;
