@@ -16,6 +16,7 @@ import {
   CHECKOUT_RECOVERY_EPISODE_CAP_MS,
   CHECKOUT_RECOVERY_EPISODE_SPAN_MS,
   CHECKOUT_RECOVERY_FLAG,
+  CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT,
 } from "../payments/checkoutRecoveryEmails";
 import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
 
@@ -922,6 +923,29 @@ describe("a claim its send never settled", () => {
 
     expect((await runScan(t)).retried).toBe(0);
     expect(resendSends(fetchMock)).toHaveLength(0);
+  });
+
+  test("is still reached when older open claims fill the capped read", async () => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    // Claims that stayed open after their one retry, from weeks ago.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT; i++) {
+        await ctx.db.insert("checkoutRecoveryEmails", {
+          userId: `user_dead_${i}`,
+          step: "d1",
+          episodeAt: Date.now() - 30 * DAY_MS - i,
+          productId: PRO_MONTHLY,
+          status: "claimed",
+          claimedAt: Date.now() - 30 * DAY_MS,
+          retriedAt: Date.now() - 30 * DAY_MS + HOUR_MS,
+        });
+      }
+    });
+    await seedOpenClaim(t, CHECKOUT_RECOVERY_CLAIM_LEASE_MS + MINUTE_MS);
+
+    expect((await runScan(t)).retried).toBe(1);
+    expect(resendSends(fetchMock)).toHaveLength(1);
   });
 
   test("is not retried while sending is off", async () => {

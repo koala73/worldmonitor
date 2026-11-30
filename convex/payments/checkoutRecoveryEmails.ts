@@ -90,7 +90,8 @@ export const CHECKOUT_RECOVERY_BLACK_FRIDAY_QUIET_MS = 24 * HOUR_MS;
 // payments from slightly before the episode can only skip an email.
 const PAYMENT_CLOCK_SKEW_MS = 10 * MINUTE_MS;
 const SCAN_SESSION_LIMIT = 500;
-const SCAN_ACCOUNT_LIMIT = 200;
+export const CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT = 200;
+const SCAN_ACCOUNT_LIMIT = CHECKOUT_RECOVERY_SCAN_ACCOUNT_LIMIT;
 /** A user's newest sessions read per decision; checkout admission caps the rate. */
 const USER_SESSION_LIMIT = 50;
 const PREVIEW_DEFAULT_LOOKBACK_HOURS = 7 * 24;
@@ -484,9 +485,12 @@ export const runCheckoutRecoveryScan = internalMutation({
     let retried = 0;
     if (enabled) {
       for (const step of ["d1", "d2"] as const) {
+        // Newest first: claims that stayed open after their retry are never
+        // deleted, and must not crowd recent ones out of the capped read.
         const open = await ctx.db
           .query("checkoutRecoveryEmails")
           .withIndex("by_step_sentAt", (q) => q.eq("step", step).eq("sentAt", undefined))
+          .order("desc")
           .take(SCAN_ACCOUNT_LIMIT);
         for (const claim of open) {
           const age = now - claim.claimedAt;
