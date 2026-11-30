@@ -80,7 +80,11 @@ async function rawRedisPipeline(commands: PipelineCommand[]): Promise<PipelineRe
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-edge/1.0',
+      },
       body: JSON.stringify(commands),
       signal: AbortSignal.timeout(3_000),
     });
@@ -251,7 +255,13 @@ export async function revokeHandler(req: Request, deps: RevokeHandlerDeps): Prom
   };
 
   const tryRevokeRefresh = async (): Promise<Response | null> => {
-    if (refreshRaw && typeof refreshRaw === 'object' && !Array.isArray(refreshRaw)) {
+    const isRefreshRecordObj = Boolean(
+      refreshRaw && typeof refreshRaw === 'object' && !Array.isArray(refreshRaw),
+    );
+    const isRefreshAttempt = isRefreshRecordObj
+      && (refreshRaw as RefreshRecord).kind === 'refresh_attempt';
+
+    if (isRefreshRecordObj && !isRefreshAttempt) {
       const record = refreshRaw as RefreshRecord;
       if (clientId && typeof record.client_id === 'string' && record.client_id && record.client_id !== clientId) {
         return okEmpty(baseHeaders);
@@ -282,6 +292,9 @@ export async function revokeHandler(req: Request, deps: RevokeHandlerDeps): Prom
         return okEmpty(baseHeaders);
       }
       const commands: PipelineCommand[] = [['DEL', successorKey]];
+      if (isRefreshAttempt) {
+        commands.push(['DEL', `oauth:refresh:${token}`]);
+      }
       if (successorRecord) {
         commands.push(['DEL', `oauth:refresh:${successorRecord.refresh_token}`]);
         commands.push(['DEL', `oauth:token:${successorRecord.access_token}`]);

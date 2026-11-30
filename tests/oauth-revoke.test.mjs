@@ -259,6 +259,24 @@ describe('POST /oauth/revoke (RFC 7009)', () => {
     assert.equal(store.get(refreshFamilyRevocationKey(familyId)), '1');
   });
 
+  it('revokes the family when a refresh token is mid-rotation (refresh_attempt marker)', async () => {
+    const refreshToken = '56565656-5656-4565-8565-565656565656';
+    const familyId = 'fam-mid-rotation';
+    const store = new Map([
+      [
+        `oauth:refresh:${refreshToken}`,
+        JSON.stringify({ kind: 'refresh_attempt', attempt_id: 'attempt-1' }),
+      ],
+      [refreshFamilyPointerKey(refreshToken), JSON.stringify(familyId)],
+    ]);
+    const { deps } = makeDeps(store);
+
+    const res = await revokeHandler(makePost({ token: refreshToken }), deps);
+    assert.equal(res.status, 200);
+    assert.equal(store.has(`oauth:refresh:${refreshToken}`), false);
+    assert.equal(store.get(refreshFamilyRevocationKey(familyId)), '1');
+  });
+
   it('revokes an access token without revoking its refresh family', async () => {
     const accessToken = '88888888-8888-4888-8888-888888888888';
     const familyId = 'fam-access-only';
