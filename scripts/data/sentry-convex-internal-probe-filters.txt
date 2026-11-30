@@ -344,6 +344,7 @@
 *Could not find public function for 'registerInterest:registerUserReferralCode'*
 *Could not find public function for 'signupHealth:checkSignupCollapse'*
 *Could not find public function for 'signupHealth:getSignupAlertInputs'*
+*Could not find public function for 'signupHealth:recordPendingNotice'*
 *Could not find public function for 'signupHealth:recordSignupAlertState'*
 *Could not find public function for 'telegramPairingTokens:cleanupExpired'*
 *Could not find public function for 'userPreferences:getPreferencesByUserId'*

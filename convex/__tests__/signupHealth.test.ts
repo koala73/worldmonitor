@@ -558,6 +558,59 @@ describe("checkSignupCollapse", () => {
     expect(state?.lastAlertAt).toBeUndefined();
   });
 
+  test("writes from a stale snapshot are refused once another run has committed", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    // Run A reads its snapshot (no row yet)...
+    const snapshot = await t.query(internal.signupHealth.getSignupAlertInputs, { now: NOW });
+    expect(snapshot.version).toBe(0);
+    // ...run B runs to completion and opens the episode...
+    const bodies = stubResend();
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert" });
+    const committed = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+    expect(committed?.active).toBe(true);
+    // ...then run A's pre-send and post-send writes land. Both are refused.
+    const pending = await t.mutation(internal.signupHealth.recordPendingNotice, {
+      expectedVersion: snapshot.version,
+      pendingNotice: { kind: "alert", idempotencyKey: "stale", subject: "s", html: "h", createdAt: NOW },
+    });
+    expect(pending).toEqual({ applied: false });
+    const post = await t.mutation(internal.signupHealth.recordSignupAlertState, {
+      expectedVersion: snapshot.version,
+      state: snapshot.state,
+      checkedAt: NOW,
+      current: snapshot.current,
+      baseline: 24,
+    });
+    expect(post).toEqual({ applied: false });
+    expect(await t.run((ctx) => ctx.db.query("signupAlertState").unique())).toEqual(committed);
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a run that commits while another is sending is not overwritten by it", async () => {
+    const t = convexTest(schema, modules);
+    await seedUsers(t, windowEnd, 24, 1);
+    let interleaved = false;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (!interleaved) {
+        interleaved = true;
+        // Another run commits newer state while this send is in flight.
+        const row = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+        expect(await t.mutation(internal.signupHealth.recordSignupAlertState, {
+          expectedVersion: row!.version,
+          state: { ...INITIAL_SIGNUP_ALERT_STATE, active: true, alertedThisEpisode: true, lastAlertAt: NOW - HOUR },
+          checkedAt: NOW,
+          current: 1,
+          baseline: 24,
+        })).toEqual({ applied: true });
+      }
+      return Response.json({ id: "synthetic-email" });
+    }));
+    expect(await t.action(internal.signupHealth.checkSignupCollapse, {})).toMatchObject({ notified: "alert", stale: true });
+    const row = await t.run((ctx) => ctx.db.query("signupAlertState").unique());
+    expect(row?.lastAlertAt).toBe(NOW - HOUR);
+  });
+
   test("a quiet baseline below the floor sends nothing", async () => {
     const t = convexTest(schema, modules);
     await seedUsers(t, windowEnd, 5, 0);

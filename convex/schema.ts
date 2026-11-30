@@ -1318,6 +1318,8 @@ export default defineSchema({
     lastCheckedAt: v.number(),
     lastCurrent: v.number(),
     lastBaseline: v.number(),
+    // Bumped by every write; a write naming an older version is refused.
+    version: v.number(),
   }).index("by_key", ["key"]),
 
   // Durable DSAR tombstone for a Clerk subject. Personal Convex rows are

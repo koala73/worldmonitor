@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { ResendSendError, sendResendEmail } from "./lib/resendEmail";
 import {
@@ -271,23 +271,64 @@ export const getSignupAlertInputs = internalQuery({
       baselineCounts,
       state,
       pendingNotice: row?.pendingNotice ?? null,
+      // 0 when no row exists yet. Every write checks it (see below).
+      version: row?.version ?? 0,
     };
   },
 });
 
+// Runs overlap only by accident (a manual run during the cron, a slow send),
+// but a check spans a read, a send and up to two writes, each its own
+// transaction. Every write names the row version its run read and is refused
+// when another run has committed since, so no run overwrites newer state.
+
+async function readStateRow(ctx: MutationCtx) {
+  return ctx.db
+    .query("signupAlertState")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+}
+
+/**
+ * Before a send: store the email and its Idempotency-Key, touching nothing
+ * else. Bumps the version, so a concurrent run that read the same snapshot
+ * cannot store (and send) a second email under another key.
+ */
+export const recordPendingNotice = internalMutation({
+  args: { expectedVersion: v.number(), pendingNotice: pendingNoticeValidator },
+  handler: async (ctx, { expectedVersion, pendingNotice }): Promise<{ applied: false } | { applied: true; version: number }> => {
+    const row = await readStateRow(ctx);
+    if ((row?.version ?? 0) !== expectedVersion) return { applied: false };
+    const version = expectedVersion + 1;
+    if (row) {
+      await ctx.db.patch(row._id, { pendingNotice, version });
+    } else {
+      await ctx.db.insert("signupAlertState", {
+        key: "global",
+        ...INITIAL_SIGNUP_ALERT_STATE,
+        lastCheckedAt: pendingNotice.createdAt,
+        lastCurrent: 0,
+        lastBaseline: 0,
+        pendingNotice,
+        version,
+      });
+    }
+    return { applied: true, version };
+  },
+});
+
+/** After a check (and its send): store the next state and clear any pending email. */
 export const recordSignupAlertState = internalMutation({
   args: {
+    expectedVersion: v.number(),
     state: stateValidator,
     checkedAt: v.number(),
     current: v.number(),
     baseline: v.number(),
-    pendingNotice: v.optional(pendingNoticeValidator),
   },
-  handler: async (ctx, { state, checkedAt, current, baseline, pendingNotice }) => {
-    const row = await ctx.db
-      .query("signupAlertState")
-      .withIndex("by_key", (q) => q.eq("key", "global"))
-      .unique();
+  handler: async (ctx, { expectedVersion, state, checkedAt, current, baseline }): Promise<{ applied: boolean }> => {
+    const row = await readStateRow(ctx);
+    if ((row?.version ?? 0) !== expectedVersion) return { applied: false };
     // Optional fields absent from `state` must be cleared, so replace the row.
     const doc = {
       key: "global" as const,
@@ -295,10 +336,11 @@ export const recordSignupAlertState = internalMutation({
       lastCheckedAt: checkedAt,
       lastCurrent: current,
       lastBaseline: baseline,
-      ...(pendingNotice ? { pendingNotice } : {}),
+      version: expectedVersion + 1,
     };
     if (row) await ctx.db.replace(row._id, doc);
     else await ctx.db.insert("signupAlertState", doc);
+    return { applied: true };
   },
 });
 
@@ -369,11 +411,14 @@ export const checkSignupCollapse = internalAction({
     current: number;
     baseline: number;
     notified: "alert" | "recovery" | null;
+    /** True when another run committed first and this run's write was refused. */
+    stale?: boolean;
   }> => {
     const now = Date.now();
     const inputs = await ctx.runQuery(internal.signupHealth.getSignupAlertInputs, { now });
     const { evaluation, ...step } = runSignupCheck(inputs.state, inputs.current, inputs.baselineCounts, now);
     const summary = { status: evaluation.status, current: evaluation.current, baseline: evaluation.baseline };
+    let version = inputs.version;
     if (step.notify) {
       const apiKey = process.env.RESEND_API_KEY;
       if (!apiKey) {
@@ -391,13 +436,15 @@ export const checkSignupCollapse = internalAction({
         const activeSince = step.notify === "alert" ? step.next.activeSince : inputs.state.activeSince;
         const { subject, html } = signupEmail(step.notify, inputs, evaluation, activeSince);
         notice = { kind: step.notify, idempotencyKey: `signup-collapse/${step.notify}/${now}`, subject, html, createdAt: now };
-        await ctx.runMutation(internal.signupHealth.recordSignupAlertState, {
-          state: inputs.state,
-          checkedAt: now,
-          current: evaluation.current,
-          baseline: evaluation.baseline,
+        const claimed = await ctx.runMutation(internal.signupHealth.recordPendingNotice, {
+          expectedVersion: version,
           pendingNotice: notice,
         });
+        if (!claimed.applied) {
+          console.warn("[signupHealth] another run committed first; this run sends nothing");
+          return { ...summary, notified: null, stale: true };
+        }
+        version = claimed.version;
       }
       let sent: boolean;
       try {
@@ -422,12 +469,17 @@ export const checkSignupCollapse = internalAction({
       }
       console.warn(`[signupHealth] sign-up ${step.notify}: ${evaluation.current} in 6h vs ${formatCount(evaluation.baseline)} baseline`);
     }
-    await ctx.runMutation(internal.signupHealth.recordSignupAlertState, {
+    const recorded = await ctx.runMutation(internal.signupHealth.recordSignupAlertState, {
+      expectedVersion: version,
       state: step.next,
       checkedAt: now,
       current: evaluation.current,
       baseline: evaluation.baseline,
     });
+    if (!recorded.applied) {
+      console.warn("[signupHealth] another run committed first; its state is kept");
+      return { ...summary, notified: step.notify, stale: true };
+    }
     return { ...summary, notified: step.notify };
   },
 });
