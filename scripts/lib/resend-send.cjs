@@ -54,6 +54,35 @@ function buildResendEmailPayload(input) {
 }
 
 /**
+ * Resend's 10 requests/second limit is per account, shared with the Convex
+ * senders (convex/lib/resendEmail.ts retries there since #11472). A burst of
+ * digest sends that hit 429 used to drop the email.
+ *
+ * A 429 means Resend did not accept the request, so resending cannot
+ * duplicate the email. Only `rate_limit_exceeded` is retried: a 429 for a
+ * used-up daily or monthly quota will not clear in seconds. resend@4 drops
+ * the response headers, so Retry-After is not visible here; the fixed
+ * schedule stays well under the Convex sender's 5 s Retry-After cap.
+ */
+const RESEND_MAX_ATTEMPTS = 3;
+const RESEND_RATE_LIMIT_RETRY_DELAYS_MS = [600, 1_200];
+
+let retrySleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Test seam: replace the wait between 429 retries. Returns a restore function. */
+function setResendRetrySleepForTests(sleep) {
+  const previous = retrySleep;
+  retrySleep = sleep;
+  return () => { retrySleep = previous; };
+}
+
+function isRateLimited(error) {
+  if (!error) return false;
+  if (error.name === 'rate_limit_exceeded') return true;
+  return error.statusCode === 429 && !/quota/i.test(String(error.name ?? ''));
+}
+
+/**
  * @param {{ emails: { send: (payload: object, options?: object) => Promise<any> } } | null} client
  * @param {Parameters<typeof buildResendEmailPayload>[0]} input
  * @param {{ logPrefix?: string, idempotencyKey?: string }} [options]
@@ -66,12 +95,24 @@ async function sendResendEmail(client, input, options = {}) {
     return { ok: false, reason: 'no_client' };
   }
   try {
-    // resend@4 forwards options to fetch; keep cancellation through JSON/body
-    // reading and never automatically replay a possibly accepted email.
-    const result = await client.emails.send(buildResendEmailPayload(input), {
-      signal: AbortSignal.timeout(10_000),
-      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
-    });
+    const payload = buildResendEmailPayload(input);
+    let result;
+    for (let attempt = 1; ; attempt++) {
+      // resend@4 forwards options to fetch; keep cancellation through JSON/body
+      // reading and never automatically replay a possibly accepted email. A
+      // fresh timeout per attempt, so a retry is not born already aborted.
+      result = await client.emails.send(payload, {
+        signal: AbortSignal.timeout(10_000),
+        ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+      });
+      if (!(result && isRateLimited(result.error))) break;
+      if (attempt >= RESEND_MAX_ATTEMPTS) {
+        console.warn(`${prefix} Resend rate limit (429) persisted after ${RESEND_MAX_ATTEMPTS} attempts — giving up`);
+        return { ok: false, reason: 'rate_limited' };
+      }
+      const base = RESEND_RATE_LIMIT_RETRY_DELAYS_MS[attempt - 1];
+      await retrySleep(base + base * 0.2 * Math.random());
+    }
     if (result && result.error) {
       const name = result.error.name ? `${result.error.name}: ` : '';
       console.warn(`${prefix} Resend rejected send: ${name}${result.error.message ?? 'unknown error'}`);
@@ -85,4 +126,4 @@ async function sendResendEmail(client, input, options = {}) {
   }
 }
 
-module.exports = { DEFAULT_REPLY_TO, buildResendEmailPayload, sendResendEmail };
+module.exports = { DEFAULT_REPLY_TO, buildResendEmailPayload, sendResendEmail, setResendRetrySleepForTests };
