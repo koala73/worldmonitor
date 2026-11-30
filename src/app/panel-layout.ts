@@ -523,6 +523,7 @@ export class PanelLayoutManager implements AppModule {
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
+  private boundRevealPanelHandler: ((e: Event) => void) | null = null;
   private mobileMapCollapseBtn: HTMLButtonElement | null = null;
   private panelTabBar: PanelTabBar | null = null;
   private tabsState: TabsState | null = null;
@@ -824,6 +825,23 @@ export class PanelLayoutManager implements AppModule {
     }) as EventListener;
     this.ctx.container.addEventListener('wm:open-widget-creator', this.boundWidgetCreatorHandler);
 
+    // Mount deferred panels immediately when a surface (Cmd+K, breaking banner,
+    // mobile alerts tab) explicitly reveals them instead of waiting for smooth
+    // scrolling to trip IntersectionObserver.
+    if (typeof window !== 'undefined') {
+      this.boundRevealPanelHandler = (event: Event) => {
+        const panelId = (event as CustomEvent<{ panelId?: string }>).detail?.panelId;
+        if (!panelId) return;
+        const deferred = this.deferredPanelMounts.get(panelId);
+        if (deferred?.failed) {
+          deferred.failed = false;
+          deferred.retryAttempts = 0;
+        }
+        this.mountDeferredPanel(panelId);
+      };
+      window.addEventListener('wm:reveal-panel', this.boundRevealPanelHandler);
+    }
+
     // Pro Activation Onboarding: after the dashboard settles, evaluate whether
     // a pending-onboarding marker should open the interstitial (or surface the
     // finish-setup chip). Deferred off the boot critical path like the panel
@@ -1121,6 +1139,10 @@ export class PanelLayoutManager implements AppModule {
     if (this.boundOpenAnalystHandler) {
       window.removeEventListener('wm:open-analyst', this.boundOpenAnalystHandler);
       this.boundOpenAnalystHandler = null;
+    }
+    if (this.boundRevealPanelHandler) {
+      window.removeEventListener('wm:reveal-panel', this.boundRevealPanelHandler);
+      this.boundRevealPanelHandler = null;
     }
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
