@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { lockSvg } from './gate-icons';
 import type { ClusteredEvent } from '@/types';
-import { getCurrentLanguage, t } from '@/services/i18n';
+import { getCurrentLanguageTag, t } from '@/services/i18n';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
@@ -33,7 +33,7 @@ let regionNames: Intl.DisplayNames | null | undefined;
 function countryName(code: string): string {
   if (regionNames === undefined) {
     try {
-      regionNames = new Intl.DisplayNames([getCurrentLanguage(), 'en'], { type: 'region' });
+      regionNames = new Intl.DisplayNames([getCurrentLanguageTag(), 'en'], { type: 'region' });
     } catch {
       regionNames = null;
     }
