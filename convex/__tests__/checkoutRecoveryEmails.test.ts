@@ -835,6 +835,22 @@ describe("a step held for something temporary", () => {
     expect(await ledgerRows(t)).toHaveLength(0);
   });
 
+  test("D1: two sessions in one batch make one hold, timed from the later session", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const firstAt = Date.now() - 3 * HOUR_MS;
+    const secondAt = Date.now() - HOUR_MS;
+    await seedSession(t, { occurredAt: firstAt });
+    await seedSession(t, { occurredAt: secondAt, productId: PRO_ANNUAL });
+    await seedPayment(t, "processing", { occurredAt: secondAt + 5 * MINUTE_MS });
+
+    await runScan(t);
+    expect(await ledgerRows(t)).toMatchObject([
+      { step: "d1", status: "held", expiresAt: secondAt + CHECKOUT_RECOVERY_D1_MAX_AGE_MS, productId: PRO_ANNUAL },
+    ]);
+  });
+
   test("D2: a hold ends 48 hours after D1 was sent", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
@@ -1365,6 +1381,36 @@ describe("a claim its send never settled", () => {
     const rows = await ledgerRows(t);
     expect(rows).toMatchObject([{ status: "abandoned" }]);
     expect(rows[0]!.payload).toBeUndefined();
+  });
+
+  test("its stored email is cleared past the retry window even with sending switched off", async () => {
+    vi.stubEnv(CHECKOUT_RECOVERY_FLAG, undefined);
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    const insertClaim = (userId: string, claimedAgoMs: number) =>
+      t.run(async (ctx) => {
+        await ctx.db.insert("checkoutRecoveryEmails", {
+          userId,
+          step: "d1",
+          episodeAt: Date.now() - claimedAgoMs - HOUR_MS,
+          productId: PRO_MONTHLY,
+          status: "claimed",
+          claimedAt: Date.now() - claimedAgoMs,
+          payload: { to: EMAIL, subject: "s", html: "<p>h</p>", text: "t", unsubscribeUrl: null },
+        });
+      });
+    await insertClaim("user_expired", CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS + MINUTE_MS);
+    await insertClaim("user_recent", HOUR_MS);
+
+    expect((await runScan(t)).retried).toBe(0);
+    expect(resendSends(fetchMock)).toHaveLength(0);
+    const rows = await ledgerRows(t);
+    const expired = rows.find((row) => row.userId === "user_expired")!;
+    expect(expired.status).toBe("abandoned");
+    expect(expired.payload).toBeUndefined();
+    // Inside the window it is left as it was, unsent.
+    expect(rows.find((row) => row.userId === "user_recent")).toMatchObject({ status: "claimed", payload: { to: EMAIL } });
   });
 
   test("abandoned rows, however many, take no place in the scan's read of live claims", async () => {

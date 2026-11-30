@@ -44,8 +44,10 @@
  * from a stored cursor, so handled rows never hold a slot in its capped read.
  *
  * Kill switch: `CHECKOUT_RECOVERY_EMAILS_ENABLED`. Unless it is exactly
- * "true", and a Resend key is set, the scan claims nothing, schedules nothing
- * and writes nothing; it only counts what it would send. `previewCheckoutRecovery` is the readable
+ * "true", and a Resend key is set, the scan claims nothing and schedules
+ * nothing; it only counts what it would send. Its one write in that state is
+ * to abandon a claim left from when sending was on, once that claim is past
+ * its retry window, so the stored email is cleared. `previewCheckoutRecovery` is the readable
  * dry run.
  */
 
@@ -551,10 +553,13 @@ export const runCheckoutRecoveryScan = internalMutation({
       .query("checkoutSessionEvents")
       .withIndex("by_occurredAt", (q) => q.gte("occurredAt", d1From).lte("occurredAt", d1Until))
       .take(SCAN_BATCH);
-    const seen = new Set<string>();
+    // One decision per buyer, on their newest session in the batch: a hold's
+    // window runs from it.
+    const newest = new Map<string, Doc<"checkoutSessionEvents">>();
     for (const session of sessions) {
-      if (session.anonymous || seen.has(session.userId)) continue;
-      seen.add(session.userId);
+      if (!session.anonymous) newest.set(session.userId, session);
+    }
+    for (const session of newest.values()) {
       await settle(d1, await evaluateRecovery(ctx, { userId: session.userId, step: "d1", now, mode: "scan" }), {
         userId: session.userId,
         step: "d1",
@@ -630,22 +635,25 @@ export const runCheckoutRecoveryScan = internalMutation({
         }
       }
 
-      // Unsettled claims: send again, or give up.
-      const claims = await ctx.db
-        .query("checkoutRecoveryEmails")
-        .withIndex("by_status_claimedAt", (q) => q.eq("status", "claimed"))
-        .take(SCAN_BATCH);
-      for (const claim of claims) {
-        if (now - claim.claimedAt > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) {
-          // Too old to send. Keep the row for the cap; drop the stored email.
-          await ctx.db.patch(claim._id, { status: "abandoned", payload: undefined });
-          continue;
-        }
-        if (now - (claim.attemptAt ?? claim.claimedAt) < CHECKOUT_RECOVERY_CLAIM_LEASE_MS) continue;
-        await ctx.db.patch(claim._id, { attemptAt: now });
-        await schedule(claim);
-        retried += 1;
+    }
+
+    // Unsettled claims: send again, or give up. Giving up runs with the
+    // switch off too, so a stored email never outlives its retry window.
+    const claims = await ctx.db
+      .query("checkoutRecoveryEmails")
+      .withIndex("by_status_claimedAt", (q) => q.eq("status", "claimed"))
+      .take(SCAN_BATCH);
+    for (const claim of claims) {
+      if (now - claim.claimedAt > CHECKOUT_RECOVERY_CLAIM_RETRY_MAX_AGE_MS) {
+        // Too old to send. Keep the row for the cap; drop the stored email.
+        await ctx.db.patch(claim._id, { status: "abandoned", payload: undefined });
+        continue;
       }
+      if (!enabled) continue;
+      if (now - (claim.attemptAt ?? claim.claimedAt) < CHECKOUT_RECOVERY_CLAIM_LEASE_MS) continue;
+      await ctx.db.patch(claim._id, { attemptAt: now });
+      await schedule(claim);
+      retried += 1;
     }
 
     // `more`: a batch was full, so the next tick continues it.
