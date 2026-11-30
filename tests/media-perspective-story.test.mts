@@ -89,7 +89,7 @@ describe('media perspective story view', () => {
       item('Reuters', 'Earthquake shakes central Japan, no tsunami warning'),
       item('AP News', 'Strong earthquake shakes central Japan, no tsunami'),
       item('BBC World', 'Earthquake in central Japan, no tsunami warning issued'),
-      item('Le Monde International', 'Un séisme secoue le centre du Japon, pas d\'alerte'),
+      item('Le Monde International', 'Un séisme secoue le centre du Japon, pas d\'alerte', { publisher: 'Le Monde' }),
     ]);
     assert.deepEqual(buildStoryPerspectives([digest])[0]!.divergent, [], 'the French headline is not compared with English ones');
   });

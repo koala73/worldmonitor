@@ -107,17 +107,17 @@ function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
 }
 
 function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsItem>): DivergentHeadline[] {
-  const langOf = (outlet: string, item: NewsItem) => item.lang ?? feedLanguage(outlet) ?? cluster.lang ?? 'en';
+  const langOf = (item: NewsItem) => item.lang ?? feedLanguage(item.source) ?? cluster.lang ?? 'en';
   const langCounts = new Map<string, number>();
-  for (const [outlet, item] of byOutlet) {
-    const lang = langOf(outlet, item);
+  for (const item of byOutlet.values()) {
+    const lang = langOf(item);
     langCounts.set(lang, (langCounts.get(lang) ?? 0) + 1);
   }
   const [mainLang, mainCount] = [...langCounts].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
   if (mainCount < MIN_STORY_PUBLISHERS) return [];
 
   const entries = [...byOutlet]
-    .filter(([outlet, item]) => langOf(outlet, item) === mainLang)
+    .filter(([, item]) => langOf(item) === mainLang)
     .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(item.title) }));
   const outletsPerTerm = new Map<string, number>();
   for (const { terms } of entries) for (const term of terms) outletsPerTerm.set(term, (outletsPerTerm.get(term) ?? 0) + 1);
