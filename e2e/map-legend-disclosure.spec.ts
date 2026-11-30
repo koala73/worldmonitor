@@ -92,15 +92,15 @@ test('mobile SVG disclosure buttons remain available except during fullscreen vi
 test('open desktop layer lists sit clear of the legend', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/tests/runtime-harness.html');
-  for (const renderer of ['svg', 'deckgl'] as const) {
-    await page.evaluate(async (renderer) => {
+  for (const [renderer, height] of [['svg', 698], ['deckgl', 698], ['svg', 420], ['deckgl', 420]] as const) {
+    await page.evaluate(async ([renderer, height]) => {
       await import('/src/styles/main.css');
       const { bindMapControlDisclosure } = await import('/src/components/map-control-disclosure.ts');
       document.body.replaceChildren();
       localStorage.removeItem('worldmonitor-map-layers-expanded');
       localStorage.removeItem('worldmonitor-map-legend-expanded');
       const container = document.createElement('div');
-      container.style.cssText = 'position:relative;width:862px;height:698px';
+      container.style.cssText = `position:relative;width:862px;height:${height}px`;
       document.body.append(container);
       const layers = document.createElement('div');
       const labels = Array.from({ length: 24 }, (_, i) => `Layer name ${i}`);
@@ -119,11 +119,13 @@ test('open desktop layer lists sit clear of the legend', async ({ page }) => {
       container.append(layers, legend);
       bindMapControlDisclosure(container, layers, 'layers', 'Layers');
       bindMapControlDisclosure(container, legend, 'legend', 'Legend');
-    }, renderer);
+    }, [renderer, height] as const);
     const layers = await page.locator('.layer-toggles').boundingBox();
     const legend = await page.locator('.map-legend').boundingBox();
-    expect(layers!.y + layers!.height, renderer).toBeLessThanOrEqual(legend!.y);
+    const label = `${renderer} ${height}px`;
+    expect(layers!.y, label).toBeGreaterThanOrEqual(0);
+    expect(layers!.y + layers!.height, label).toBeLessThanOrEqual(legend!.y);
     const background = await page.locator('.layer-toggles').evaluate(el => getComputedStyle(el).backgroundColor);
-    expect(background, renderer).not.toBe('rgba(0, 0, 0, 0)');
+    expect(background, label).not.toBe('rgba(0, 0, 0, 0)');
   }
 });

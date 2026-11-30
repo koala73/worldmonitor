@@ -31920,8 +31920,11 @@ body.map-width-resizing {
 .layer-toggles:not(.deckgl-layer-toggles) > .map-control-disclosure { flex-basis: 100%; }
 .layer-toggles.map-control-collapsed { width: auto; }
 /* The legend spans the bottom strip, so an open layer list sits above it. */
-.layer-toggles.map-control-panel:not(.map-control-collapsed) { bottom: 58px; }
-.layer-toggles.map-control-panel:not(.deckgl-layer-toggles):not(.map-control-collapsed) {
+.layer-toggles.map-control-panel:not(.map-control-compact):not(.map-control-collapsed) {
+  bottom: 58px;
+  max-height: min(50vh, calc(100% - 116px));
+}
+.layer-toggles.map-control-panel:not(.deckgl-layer-toggles):not(.map-control-compact):not(.map-control-collapsed) {
   max-height: calc(100% - 116px);
   align-content: flex-start;
   overflow-x: hidden;
