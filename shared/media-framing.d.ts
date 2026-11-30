@@ -6,11 +6,13 @@ export const MEDIA_FRAMING_KEY_PREFIX: string;
 export const MEDIA_FRAMING_INDEX_KEY: string;
 export function mediaFramingKey(subject: string): string;
 export function framingUrlHash(link: string): string;
+export function framingTitleHash(title: string): string;
 export function isFramingLabel(value: unknown): value is FramingLabel;
 
 export interface StoredFramingLabel {
   framing: FramingLabel;
   model: string;
+  titleHash: string;
   publishedAt: number;
 }
 

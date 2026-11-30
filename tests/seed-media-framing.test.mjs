@@ -11,7 +11,7 @@ import {
   runFramingCycle,
   selectFramingCandidates,
 } from '../scripts/seed-media-framing.mjs';
-import { framingUrlHash, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../scripts/shared/media-framing.js';
+import { framingTitleHash, framingUrlHash, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../scripts/shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds.ts';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
 
@@ -102,7 +102,7 @@ describe('seed-media-framing', () => {
     assert.match(calls[0].user, /Subject country: France \(FR\)/);
     assert.deepEqual(calls[0].opts.allowedProviders, FRAMING_PROVIDERS);
     assert.equal(FRAMING_PROVIDERS[0], 'openrouter', 'the paid model is tried first');
-    assert.deepEqual(first.stores.FR.labels, { a: { framing: 'favorable', model: FRAMING_MODELS['openrouter-free'], publishedAt: NOW - 1000 } });
+    assert.deepEqual(first.stores.FR.labels, { a: { framing: 'favorable', model: FRAMING_MODELS['openrouter-free'], titleHash: framingTitleHash(items[0].title), publishedAt: NOW - 1000 } });
     assert.equal(first.stores.FR.promptVersion, MEDIA_FRAMING_PROMPT_VERSION);
     assert.equal(first.pendingAfterRun, 1, 'an invalid label stays unlabeled');
 
@@ -110,13 +110,18 @@ describe('seed-media-framing', () => {
     const second = await labelFraming({ candidates: { FR: items.slice(0, 1) }, existing: first.stores, now: NOW, llm: again.llm });
     assert.equal(again.calls.length, 0, 'a labelled pair is never sent again');
     assert.equal(second.stores.FR.labels.a.framing, 'favorable');
+
+    const rewritten = stubLlm(() => 'critical');
+    const third = await labelFraming({ candidates: { FR: [{ ...items[0], title: 'France blamed for climate deal collapse' }] }, existing: first.stores, now: NOW, llm: rewritten.llm });
+    assert.equal(rewritten.calls.length, 1, 'a headline rewritten at the same link is labelled again');
+    assert.equal(third.stores.FR.labels.a.framing, 'critical');
   });
 
   it('drops labels past retention or from another prompt version', async () => {
     const existing = {
       FR: { promptVersion: MEDIA_FRAMING_PROMPT_VERSION, method: 'm', labels: {
         old: { framing: 'neutral', model: 'm', publishedAt: NOW - 200 * 3600_000 },
-        kept: { framing: 'critical', model: 'm', publishedAt: NOW - 3600_000 },
+        kept: { framing: 'critical', model: 'm', titleHash: 't', publishedAt: NOW - 3600_000 },
       } },
       DE: { promptVersion: 'v0', method: 'm', labels: { x: { framing: 'neutral', model: 'm', publishedAt: NOW } } },
     };

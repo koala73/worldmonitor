@@ -12,6 +12,7 @@ import {
   MEDIA_FRAMING_INDEX_KEY,
   MEDIA_FRAMING_METHOD,
   MEDIA_FRAMING_PROMPT_VERSION,
+  framingTitleHash,
   framingUrlHash,
   isFramingLabel,
   mediaFramingKey,
@@ -276,6 +277,7 @@ function keptLabels(stored, now) {
   if (!stored || typeof stored !== 'object' || stored.promptVersion !== MEDIA_FRAMING_PROMPT_VERSION || !stored.labels) return {};
   return Object.fromEntries(Object.entries(stored.labels).filter(([, label]) =>
     label && isFramingLabel(label.framing) && typeof label.model === 'string' && label.model
+    && typeof label.titleHash === 'string'
     && typeof label.publishedAt === 'number' && now - label.publishedAt <= LABEL_RETENTION_MS));
 }
 
@@ -301,7 +303,9 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
   for (const subject of Object.keys(candidates).sort()) {
     const labels = keptLabels(existing[subject], now);
     stores[subject] = labels;
-    for (const item of candidates[subject]) if (!labels[item.hash]) pending.push({ subject, item });
+    for (const item of candidates[subject]) {
+      if (labels[item.hash]?.titleHash !== framingTitleHash(item.title)) pending.push({ subject, item });
+    }
   }
   for (const subject of Object.keys(existing)) if (!stores[subject]) stores[subject] = keptLabels(existing[subject], now);
   pending.sort((a, b) => b.item.publishedAt - a.item.publishedAt || a.subject.localeCompare(b.subject));
@@ -324,7 +328,7 @@ export async function labelFraming({ candidates, existing, now, llm = callLLM, m
   for (const { batch, labels } of results) {
     if (!labels.length) failedCalls++;
     for (const { item, framing, model } of labels) {
-      stores[batch.subject][item.hash] = { framing, model, publishedAt: item.publishedAt };
+      stores[batch.subject][item.hash] = { framing, model, titleHash: framingTitleHash(item.title), publishedAt: item.publishedAt };
       classified++;
     }
   }
@@ -384,6 +388,9 @@ async function main() {
   const { url, token } = getRedisCredentials();
   if (!url || !token) throw new Error('Redis credentials are required');
   await runSeed('news', 'media-framing', MEDIA_FRAMING_INDEX_KEY, () => runFramingCycle({ url, token }), {
+    // Classification may use the whole run budget; the default fetch deadline is about four minutes.
+    lockTtlMs: RUN_BUDGET_MS + 2 * 60_000,
+    fetchPhaseTimeoutMs: RUN_BUDGET_MS + 60_000,
     ttlSeconds: FRAMING_TTL_SECONDS,
     validateFn: data => data?.feedsCached > 0,
     declareRecords: data => data?.labels ?? 0,

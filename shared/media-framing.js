@@ -15,14 +15,24 @@ export function mediaFramingKey(subject) {
   return `${MEDIA_FRAMING_KEY_PREFIX}:${subject}`;
 }
 
-/** FNV-1a 64-bit of the article link, as 16 hex digits. Synchronous so edge and Node agree. */
-export function framingUrlHash(link) {
+/** FNV-1a 64-bit as 16 hex digits. Synchronous so edge and Node agree. */
+function fnv1a64(text) {
   let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(link)) {
+  for (const byte of new TextEncoder().encode(text)) {
     hash ^= BigInt(byte);
     hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
   }
   return hash.toString(16).padStart(16, '0');
+}
+
+/** Labels are keyed by article link. */
+export function framingUrlHash(link) {
+  return fnv1a64(link);
+}
+
+/** A label applies only to the headline text it was made for; a rewrite at the same link reads unlabeled. */
+export function framingTitleHash(title) {
+  return fnv1a64(title);
 }
 
 export function isFramingLabel(value) {

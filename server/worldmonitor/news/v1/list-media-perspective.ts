@@ -16,7 +16,7 @@ import { countryMentionTerms, localizedCountryNames, mentionsCountry, mentionsLo
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
 import { UN_M49_REGION_IDS, unM49RegionCountries } from '../../../_shared/un-m49-regions';
-import { framingUrlHash, isFramingLabel, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey, type FramingLabel, type StoredFraming, type StoredFramingLabel } from '../../../../shared/media-framing.js';
+import { framingTitleHash, framingUrlHash, isFramingLabel, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey, type FramingLabel, type StoredFraming, type StoredFramingLabel } from '../../../../shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
@@ -294,7 +294,8 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
       if (group.links.has(row.link)) continue;
       group.links.add(row.link);
       const stored = framing?.labels[framingUrlHash(row.link)];
-      const label = stored && isFramingLabel(stored.framing) && typeof stored.model === 'string' ? stored : null;
+      const label = stored && isFramingLabel(stored.framing) && typeof stored.model === 'string'
+        && stored.titleHash === framingTitleHash(row.title) ? stored : null;
       group.items.push({ headline: headlineFor(row, profile, label), model: label?.model ?? '' });
     }
   }
