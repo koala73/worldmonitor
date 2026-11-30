@@ -5221,9 +5221,6 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .alert-tag {
   background: var(--red);
   color: var(--bg);
-  padding: 1px 4px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
   animation: pulse-alert 1s infinite;
 }
 
@@ -5555,15 +5552,8 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 
 .category-tag {
   color: var(--text);
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-weight: 600;
-  border: 1px solid;
   border-color: var(--category-color);
   background: var(--category-background);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
 }
 
 .item-title {
@@ -5584,26 +5574,48 @@ a.item-title:hover {
   margin-top: 4px;
 }
 
+/*
+ * Badge primitive (panel design language). One shape for every small label
+ * badge: 9px, 600, uppercase, 0.5px tracking, 1px 5px padding, 3px corners,
+ * 16px tall. :where() keeps it at zero specificity, so each class below adds
+ * only its colour, spacing and behaviour, and context rules still win.
+ * New badges use .wm-badge; the legacy news-row classes are listed until
+ * their producers move over. Listed after .category-tag on purpose:
+ * intel-feed-category-tag-contrast.test reads the first .category-tag block.
+ */
+:where(.wm-badge,
+  .alert-tag,
+  .category-tag,
+  .source-count,
+  .corroboration-flag,
+  .tier-chip,
+  .tier-badge,
+  .velocity-badge,
+  .new-tag,
+  .propaganda-badge,
+  .credibility-score-badge) {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.34;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 /* Clustering */
 .source-count {
   background: var(--accent);
   color: var(--bg);
-  padding: 1px 5px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  border-radius: 8px;
 }
 
 /* Coverage disclosure (#6419), deliberately neutral: it is not a warning. */
 .corroboration-flag {
-  display: inline-block;
-  border: 1px solid var(--border);
+  border-color: var(--border);
   color: var(--text-dim);
-  padding: 0 5px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  line-height: 1.5;
-  border-radius: 8px;
-  white-space: nowrap;
   cursor: help;
 }
 
@@ -5671,10 +5683,7 @@ a.item-title:hover {
 }
 
 .tier-chip {
-  padding: 0 4px;
-  border-radius: 2px;
-  border: 1px solid var(--border);
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
+  border-color: var(--border);
   cursor: help;
 }
 
@@ -5713,12 +5722,7 @@ a.item-title:hover {
 
 /* Source credibility tier badge */
 .tier-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 3px;
   margin-right: 4px;
-  letter-spacing: 0.3px;
 }
 
 .tier-badge.tier-1 {
@@ -5814,13 +5818,6 @@ a.item-title:hover {
 }
 
 /* Velocity */
-.velocity-badge {
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  padding: 1px 5px;
-  border-radius: 8px;
-  font-weight: bold;
-}
-
 .velocity-badge.elevated {
   background: rgba(255, 170, 0, 0.2);
   color: var(--yellow-text, var(--yellow));
@@ -15586,15 +15583,9 @@ button.popup-link {
 
 /* "NEW" tag on individual news items */
 .new-tag {
-  display: inline-block;
   background: var(--green);
   color: #0a0a0a;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  padding: 1px 4px;
-  border-radius: 3px;
   margin-right: 4px;
-  letter-spacing: 0.5px;
   animation: new-tag-fade 2s ease-out forwards;
 }
 
@@ -18725,10 +18716,6 @@ button.popup-link {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
   margin-left: 4px;
   vertical-align: middle;
 }
@@ -18752,8 +18739,6 @@ button.popup-link {
 }
 
 .publisher-roster .propaganda-badge {
-  font-size: calc(7px * var(--wm-panel-effective-scale, 1));
-  padding: 0 3px;
   margin-left: 2px;
 }
 
@@ -27750,13 +27735,6 @@ body.map-width-resizing {
 }
 
 .credibility-score-badge {
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-family: var(--font-mono);
-  font-weight: 700;
-  padding: 1px 5px;
-  border: 1px solid;
-  border-radius: 2px;
-  letter-spacing: 0.04em;
   flex-shrink: 0;
 }
 .credibility-score-badge.band-high {
