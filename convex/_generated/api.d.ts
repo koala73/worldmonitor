@@ -50,6 +50,7 @@ import type * as config_productCatalog from "../config/productCatalog.js";
 import type * as constants from "../constants.js";
 import type * as contactMessages from "../contactMessages.js";
 import type * as crons from "../crons.js";
+import type * as emailEngagement from "../emailEngagement.js";
 import type * as emailSuppressions from "../emailSuppressions.js";
 import type * as emailUnsubscribe from "../emailUnsubscribe.js";
 import type * as embedKeys from "../embedKeys.js";
@@ -149,6 +150,7 @@ declare const fullApi: ApiFromModules<{
   constants: typeof constants;
   contactMessages: typeof contactMessages;
   crons: typeof crons;
+  emailEngagement: typeof emailEngagement;
   emailSuppressions: typeof emailSuppressions;
   emailUnsubscribe: typeof emailUnsubscribe;
   embedKeys: typeof embedKeys;

@@ -950,12 +950,119 @@ async function captureHorizonGrades({ serviceKey, capturedAt, scorecardGenerated
   }
 }
 
+const MILITARY_AIR_ATTEMPTS = 3;
+// scripts/seed-military-flights.mjs writes a snapshot every 5 minutes, and a
+// tick whose adsb.lol read failed writes a regional one. A gap longer than one
+// tick puts each retry on a different snapshot.
+const MILITARY_AIR_RETRY_GAP_MS = 330_000;
+const MILITARY_AIR_MAX_READING_AGE_MS = 30 * 60_000;
+// The answer page drops a reading older than this (scripts/answer-facts.mjs),
+// so the freeze never carries one further.
+const MILITARY_AIR_MAX_RETAINED_AGE_MS = 14 * 86_400_000;
+
+function militaryAirFailure(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function countEntries(record) {
+  return Object.entries(record && typeof record === 'object' ? record : {})
+    .filter(([type, count]) => type && Number.isInteger(count) && count > 0)
+    .sort(([leftType, left], [rightType, right]) => right - left || leftType.localeCompare(rightType, 'en-US'));
+}
+
+// The count is one instant of a figure that moves through the day, so only a
+// worldwide, current reading with its own time is worth publishing.
+function militaryAirReading(payload, attemptMs) {
+  const content = payload?.result?.isError ? null : payload?.result?.structuredContent;
+  // A cache tool answers { cached_at, stale, data }; an attribution rider
+  // wraps that once more under data.
+  const data = content?.data?.coverage !== undefined ? content.data : content?.data?.data;
+  if (!data || typeof data !== 'object') {
+    throw militaryAirFailure('malformed-response', 'the MCP air activity result carried no data object');
+  }
+  if (data.coverage !== 'global') {
+    throw militaryAirFailure('not-global', `the air activity snapshot covered ${String(data.coverage)} airspace, not the world`);
+  }
+  const cachedMs = Date.parse(String(content.cached_at ?? ''));
+  if (content.stale !== false || !Number.isFinite(cachedMs)
+    || Math.abs(attemptMs - cachedMs) > MILITARY_AIR_MAX_READING_AGE_MS) {
+    throw militaryAirFailure('stale-reading', `the air activity snapshot dated ${String(content.cached_at)} (stale=${String(content.stale)}) is not current`);
+  }
+  const total = data.total_military_aircraft;
+  if (!Number.isInteger(total) || total <= 0) {
+    throw militaryAirFailure('no-aircraft', `the air activity snapshot counted ${String(total)} aircraft`);
+  }
+  const theaters = (Array.isArray(data.theaters) ? data.theaters : [])
+    .filter((row) => row?.theater_id && row?.theater_name && Number.isInteger(row?.total_aircraft) && row.total_aircraft > 0)
+    .map((row) => ({ id: String(row.theater_id), name: String(row.theater_name), total: row.total_aircraft }))
+    .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name, 'en-US'));
+  return {
+    capturedAt: new Date(cachedMs).toISOString(),
+    coverage: 'global',
+    total,
+    byType: Object.fromEntries(countEntries(data.by_aircraft_type)),
+    theaters,
+  };
+}
+
+async function retainedMilitaryAir(rootDir, attemptMs) {
+  return findInPreviousSnapshots(rootDir, ({ militaryAir: previous } = {}) => {
+    const capturedMs = Date.parse(String(previous?.capturedAt ?? ''));
+    return previous?.coverage === 'global' && Number.isInteger(previous.total) && previous.total > 0
+      && Number.isFinite(capturedMs) && attemptMs - capturedMs <= MILITARY_AIR_MAX_RETAINED_AGE_MS
+      ? previous
+      : null;
+  });
+}
+
+// Global military air activity (#11509), read through the MCP
+// get_global_air_activity tool, which needs the service key and answers only
+// on the canonical MCP host. Each attempt is judged against the clock when it
+// runs: the freeze reaches this step long after it started.
+export async function captureMilitaryAir({
+  serviceKey, rootDir, errors, retryGapMs = MILITARY_AIR_RETRY_GAP_MS, now = Date.now,
+}) {
+  let attemptMs = now();
+  let failureCode = 'no-service-key';
+  if (!serviceKey) {
+    errors.push({ id: 'militaryAir', code: failureCode, message: 'the MCP air activity tool needs WORLDMONITOR_API_KEY' });
+  }
+  for (let attempt = 1; serviceKey && attempt <= MILITARY_AIR_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) await sleep(retryGapMs);
+    attemptMs = now();
+    try {
+      const payload = await fetchJson(MCP_CANONICAL_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': serviceKey },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_global_air_activity', arguments: {} } }),
+        apiBase: MCP_CANONICAL_ORIGIN,
+      });
+      const reading = militaryAirReading(payload, attemptMs);
+      return { attemptedAt: new Date(attemptMs).toISOString(), ...reading, failureCode: '', retained: false };
+    } catch (error) {
+      failureCode = scorecardFailureCode(error);
+      errors.push({ id: 'militaryAir', code: failureCode, attempt, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  const attemptedAt = new Date(attemptMs).toISOString();
+  const retained = await retainedMilitaryAir(rootDir, attemptMs);
+  if (retained) {
+    const { capturedAt, coverage, total, byType, theaters } = retained;
+    return { attemptedAt, capturedAt, coverage, total, byType, theaters, failureCode, retained: true };
+  }
+  return {
+    attemptedAt, capturedAt: null, coverage: null, total: null, byType: null, theaters: null, failureCode, retained: false,
+  };
+}
+
 export async function freezeCrawlableLivePulse({
   apiBase = API_BASE,
   rootDir = REPO_ROOT,
   // Injectable so the coverage gates can be exercised without a 20+ second
   // inter-request delay; production callers keep the throttled default.
   requestGapMs = REQUEST_GAP_MS,
+  // The military air retries wait for a later seeder tick; tests pass 0.
+  militaryAirRetryGapMs = MILITARY_AIR_RETRY_GAP_MS,
   // Tier-gated captures (intel brief, timeline) authenticate with this key.
   // Default reads the operator environment (WORLDMONITOR_API_KEY secret in the
   // weekly cron); tests inject a stub value. Empty means headlines-only.
@@ -1419,6 +1526,13 @@ export async function freezeCrawlableLivePulse({
     errors: horizonGradeErrors,
   });
   await sleep(requestGapMs);
+  const militaryAirErrors = [];
+  const militaryAir = await captureMilitaryAir({
+    serviceKey: keyed ? serviceKey : '',
+    rootDir,
+    errors: militaryAirErrors,
+    retryGapMs: militaryAirRetryGapMs,
+  });
 
   const geoLeaders = Object.entries(countries)
     .filter(([, row]) => Number.isFinite(row.geoConvergence) && row.geoConvergence > 0)
@@ -1451,6 +1565,7 @@ export async function freezeCrawlableLivePulse({
       ciiGeoConvergenceLeaders: geoLeaders,
     },
     forecastScorecard,
+    militaryAir,
     coverage: {
       countryCount: Object.keys(countries).length,
       countryErrorCount: countryErrors.length,
@@ -1535,6 +1650,10 @@ export async function freezeCrawlableLivePulse({
       forecastScorecardScored: forecastScorecard.scorecard?.totals?.scored ?? null,
       forecastHorizonGradesFailureCode: forecastScorecard.horizonGrades.failureCode,
       forecastHorizonGradesRetained: forecastScorecard.horizonGrades.retained,
+      militaryAirCaptured: militaryAir.failureCode === '',
+      militaryAirRetained: militaryAir.retained,
+      militaryAirFailureCode: militaryAir.failureCode,
+      militaryAirTotal: militaryAir.total,
     },
     errors: {
       countries: countryErrors,
@@ -1551,6 +1670,7 @@ export async function freezeCrawlableLivePulse({
       developments: developmentsErrors,
       forecastScorecard: scorecardErrors,
       forecastHorizonGrades: horizonGradeErrors,
+      militaryAir: militaryAirErrors,
     },
   };
 
@@ -1680,7 +1800,8 @@ if (isMain) {
         + `:${snapshot.coverage.developmentsCountryIndex.countryCount} `
         + `keyed=${snapshot.coverage.serviceKeyPresent} `
         + `forecastScorecard=${snapshot.coverage.forecastScorecardCaptured}`
-        + `:${snapshot.coverage.forecastScorecardScored ?? 'none'}`,
+        + `:${snapshot.coverage.forecastScorecardScored ?? 'none'} `
+        + `militaryAir=${snapshot.coverage.militaryAirCaptured}:${snapshot.coverage.militaryAirTotal ?? 'none'}`,
       );
       if (!snapshot.coverage.forecastScorecardCaptured) {
         // /accuracy/ reports the failed capture and, when an older measurement
@@ -1699,6 +1820,15 @@ if (isMain) {
           `[freeze-crawlable-live-pulse] WARNING: forecast horizon grades capture failed (${snapshot.coverage.forecastHorizonGradesFailureCode}); `
           + `/accuracy/ will ${snapshot.coverage.forecastHorizonGradesRetained ? 'publish the grades an earlier run read from the same scoring run' : 'publish no horizon grades'}. `
           + `Cause: ${snapshot.errors.forecastHorizonGrades[0]?.message || 'unrecorded'}`,
+        );
+      }
+      if (!snapshot.coverage.militaryAirCaptured) {
+        // Loud like the scorecard: /tools/live-military-flights/ withholds
+        // its count when no reading from the last 14 days survives.
+        console.warn(
+          `[freeze-crawlable-live-pulse] WARNING: military air capture failed (${snapshot.coverage.militaryAirFailureCode}); `
+          + `/tools/live-military-flights/ will ${snapshot.coverage.militaryAirRetained ? `state the retained reading from ${snapshot.militaryAir.capturedAt}` : 'withhold its count'}. `
+          + `Cause: ${snapshot.errors.militaryAir.at(-1)?.message || 'unrecorded'}`,
         );
       }
       if (snapshot.coverage.developmentsMissingCount > 0) {

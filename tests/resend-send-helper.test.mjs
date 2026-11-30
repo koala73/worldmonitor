@@ -59,6 +59,23 @@ describe('scripts/lib/resend-send.cjs', () => {
     assert.deepEqual(payload.headers, { 'X-Test': '1' });
   });
 
+  it('passes valid send tags through and drops the whole set when one is invalid', async () => {
+    const base = { from: 'x <x@worldmonitor.app>', to: 'a@example.com', subject: 's', text: 't' };
+    const tags = [{ name: 'wm_uid', value: 'user_2abcDEF-9' }, { name: 'wm_kind', value: 'brief' }];
+    assert.deepEqual(buildResendEmailPayload({ ...base, tags }).tags, tags);
+    assert.equal('tags' in buildResendEmailPayload(base), false);
+    assert.equal('tags' in buildResendEmailPayload({ ...base, tags: [] }), false);
+    // Resend rejects the whole email for a tag outside [A-Za-z0-9_-]{1,256};
+    // losing the record is better than losing the brief.
+    for (const bad of ['user|x', 'a b', 'a@b', '', 'x'.repeat(257)]) {
+      const payload = await quiet(() => buildResendEmailPayload({ ...base, tags: [{ name: 'wm_uid', value: bad }, tags[1]] }));
+      assert.equal('tags' in payload, false, bad);
+    }
+    const client = fakeClient({ data: { id: 'email_t' }, error: null });
+    await sendResendEmail(client, { ...base, tags });
+    assert.deepEqual(client.calls[0].tags, tags);
+  });
+
   it('reports success with the Resend id', async () => {
     const client = fakeClient({ data: { id: 'email_1' }, error: null });
     const result = await sendResendEmail(client, { from: 'x', to: 'a@example.com', subject: 's', text: 't' });

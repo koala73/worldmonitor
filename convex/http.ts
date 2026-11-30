@@ -1103,9 +1103,10 @@ http.route({
 // ---------------------------------------------------------------------------
 
 const UNSUBSCRIBE_LIST_COPY = {
-  brief: { name: "the World Monitor daily brief", done: "You will no longer get the daily brief by email." },
-  alerts: { name: "World Monitor alert emails", done: "You will no longer get real-time alerts by email." },
-  marketing: { name: "World Monitor product emails", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
+  brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
+  alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
+  marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
+  tracking: { ask: "Stop recording opens and clicks?", button: "Stop recording", doneTitle: "Recording is off", done: "We no longer record when you open World Monitor brief and alert emails or which links you click in them. You still get the emails." },
 } as const;
 
 function unsubscribePage(status: number, title: string, bodyHtml: string): Response {
@@ -1161,10 +1162,10 @@ http.route({
     const action = `${EMAIL_UNSUBSCRIBE_PATH}?t=${encodeURIComponent(token)}`;
     return unsubscribePage(
       200,
-      `Unsubscribe from ${copy.name}?`,
+      copy.ask,
       `<form method="post" action="${action}" style="margin:0;">
 <input type="hidden" name="t" value="${token.replace(/[^A-Za-z0-9._-]/g, "")}">
-<button type="submit" style="background:#4ade80;color:#0a0a0a;border:0;padding:12px 28px;font-weight:800;font-size:13px;letter-spacing:1px;text-transform:uppercase;cursor:pointer;">Unsubscribe</button>
+<button type="submit" style="background:#4ade80;color:#0a0a0a;border:0;padding:12px 28px;font-weight:800;font-size:13px;letter-spacing:1px;text-transform:uppercase;cursor:pointer;">${copy.button}</button>
 </form>`,
     );
   }),
@@ -1181,7 +1182,7 @@ http.route({
     console.log(`[email-unsubscribe] one-click unsubscribe applied (list=${verified.list})`);
     return unsubscribePage(
       200,
-      "You are unsubscribed",
+      copy.doneTitle,
       `<p style="font-size:14px;color:#aaa;line-height:1.5;margin:0;">${copy.done}</p>`,
     );
   }),
@@ -1224,10 +1225,10 @@ http.route({
     // Drop email channels whose address bounced, complained or was suppressed
     // by an operator, so those sends stop like every other Resend sender.
     // Email channels also carry pre-signed one-click unsubscribe URLs
-    // (RFC 8058) so the workers never need the signing secret; both are null
+    // (RFC 8058) so the workers never need the signing secret; all are null
     // when EMAIL_UNSUBSCRIBE_SECRET is unset.
     const deliverable = [];
-    let unsubscribeUrls: { brief: string | null; alerts: string | null } | null = null;
+    let unsubscribeUrls: { brief: string | null; alerts: string | null; tracking: string | null } | null = null;
     for (const channel of channels) {
       if (channel.channelType === "email" && typeof channel.email === "string" && channel.email
         && await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
@@ -1240,6 +1241,9 @@ http.route({
         unsubscribeUrls ??= {
           brief: await buildUnsubscribeUrl(body.userId, "brief"),
           alerts: await buildUnsubscribeUrl(body.userId, "alerts"),
+          tracking: await ctx.runQuery(internal.emailEngagement.isEngagementTrackingOff, { userId: body.userId })
+            ? null
+            : await buildUnsubscribeUrl(body.userId, "tracking"),
         };
         deliverable.push({ ...channel, unsubscribeUrls });
         continue;

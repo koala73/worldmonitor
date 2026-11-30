@@ -34,6 +34,8 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   },
   { target: "notificationChannels", action: "delete", notes: "Contact endpoints" },
   { target: "alertRules", action: "delete", notes: "Alert config" },
+  { target: "emailEngagementEvents", action: "delete", notes: "Brief/alert email opens and clicks" },
+  { target: "emailEngagementOptOuts", action: "delete", notes: "Open/click recording opt-out" },
   { target: "telegramPairingTokens", action: "delete", notes: "Telegram pairing" },
   {
     target: "followedCountries",

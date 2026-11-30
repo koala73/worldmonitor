@@ -8,8 +8,6 @@ World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates
 
 A single codebase produces specialized variants — geopolitical (World Monitor), technology (Tech Monitor), finance (Finance Monitor), commodities (Commodity Monitor), positive news (Happy Monitor), and energy (Energy Monitor) — each with distinct feeds, panels, map layers, and branding. The multi-variant architecture uses build-time selection via the VITE_VARIANT environment variable, with runtime switching available via the header bar.
 
-The project is built with TypeScript, Vite, MapLibre GL JS, deck.gl, D3.js, and Tauri. Browser-side clustering, local ML, and offline analysis run in the client; server-authoritative APIs publish CII/CRI scores, briefs, forecasts, MCP tools, and cached operational data with documented methodology and provenance.
-
 ## Current figures
 
 As of 2026-11-24 (weekly snapshot).
@@ -28,12 +26,18 @@ Cite as World Monitor (https://www.worldmonitor.app) with the page and its date.
 - [Which shipping chokepoints are disrupted?](https://www.worldmonitor.app/chokepoints/): status of every tracked chokepoint with source timestamps. Now: 2 of 13 rated Red: Strait of Hormuz and Kerch Strait (2026-11-24).
 - [What conflicts and crises are active?](https://www.worldmonitor.app/crises/): one tracker per crisis. Now: 18 trackers, each a fixed set of countries (2026-11-24).
 - [How many wars are there right now?](https://www.worldmonitor.app/crises/how-many-wars/): armed conflicts with 25+ deaths in a country in UCDP's latest month, counted by pair of warring sides. Now: 16 armed conflicts in 18 countries (2026-10).
+- [Where can I see live military flights?](https://www.worldmonitor.app/tools/live-military-flights/): the live map layer, a per-country check and an MCP tool.
+- [Is there a free OSINT tool?](https://www.worldmonitor.app/tools/free-osint-tool/): yes for world events, free and open source; it does not look up people or domains.
 - [Free alternative to Dataminr](https://www.worldmonitor.app/blog/alternatives/dataminr/) · [Free alternative to ACLED](https://www.worldmonitor.app/blog/alternatives/acled/)
 - Free alternative to Liveuamap, and the best geopolitical risk dashboards compared: see the Comparisons section below.
 - [Alerts on escalation, by email, Telegram, Slack and more](https://www.worldmonitor.app/blog/posts/alerts-notification-channels-worldmonitor/) (Pro)
 - [Free MCP server for geopolitical data](https://www.worldmonitor.app/docs/mcp-quickstart): connect Claude, ChatGPT, Codex or Cursor at [worldmonitor.app/mcp](https://worldmonitor.app/mcp); a free account works.
 
 ## Product identity and press references
+
+The canonical site is https://www.worldmonitor.app; the MCP server and OAuth run on the apex, worldmonitor.app. The maintained source is https://github.com/koala73/worldmonitor.
+
+Not affiliated with World Monitor: world-monitor.com, worldmonitorintel.com and its "World Monitor" app, worldmonitor.io, world-monitor.app, theworldmonitor.com (a news site), worldwidemonitor.com (GlobeWatch), and copies of the code under other GitHub accounts.
 
 - [Product identity and press references](https://www.worldmonitor.app/world-monitor.md): Official name, canonical domain, contact details, and the press list — WIRED, The Atlantic, El País, The Economic Times, Arabian Business, Entrepreneur Middle East, Silicon Canals and L'Orient Today — each linked to its article.
 - [Human about page](https://www.worldmonitor.app/docs/about)
@@ -87,10 +91,6 @@ World Monitor covers geopolitics, conflict, military activity, markets, commodit
 
 The Country Instability Index (CII) is World Monitor's high-frequency 0-100 stress score for 31 Tier-1 countries. CII v14 combines a 40% editorial baseline with a 60% live event score. The event score weights conflict at 30%, unrest at 25%, information signals at 25%, and security signals at 20%, then applies bounded boosts and authoritative floors. Each country has an instability band and signed movement against a valid snapshot from approximately 24 hours earlier. See the [live CII rankings](https://www.worldmonitor.app/country-instability-index/).
 
-### What makes World Monitor different?
-
-Most intelligence tools expose one slice of reality: a conflict map, a market terminal, a ship tracker, a weather alert feed, or a news dashboard. World Monitor combines those slices into one correlation surface, so users can see geopolitical pressure, physical transmission paths and market repricing together.
-
 ### How does World Monitor help market analysis?
 
 World Monitor helps market analysis by combining country risk, conflict events, sanctions, shipping chokepoints, military flight activity, macro indicators, FX, equities, crypto, energy and safe-haven assets. The core value is correlation: the map shows whether a geopolitical event has a plausible market transmission path.
@@ -140,7 +140,7 @@ A comparison hub plus 12 head-to-head and category pages. Each comparison matrix
 - [Japanese README](https://github.com/koala73/worldmonitor/blob/main/README.ja-JP.md): Japanese project overview mirroring the English README
 - [Full Documentation](https://github.com/koala73/worldmonitor/blob/main/docs/documentation.mdx): Detailed feature documentation, data layers, and panel reference
 - [Global Intelligence Glossary](https://www.worldmonitor.app/blog/glossary/): Definitions of the scoring indices (CII, CRI), detection signals (geographic convergence, focal points), maritime chokepoints, and OSINT methodology terms — one citable DefinedTerm page per concept
-- [Research Reports](https://www.worldmonitor.app/research/): Original, source-backed research built from committed data snapshots with downloadable CSV/JSON, per-figure provenance, and stable citation guidance — starting with the Strait of Hormuz transit report (July 2026)
+- [Research Reports](https://www.worldmonitor.app/research/): Original, source-backed research built from committed data snapshots with downloadable CSV/JSON, per-figure provenance, and stable citation guidance
 - [Forecast Accuracy Scorecard](https://www.worldmonitor.app/accuracy/): The standing forecast-resolution record: the forecast track record, its current status and methodology, and a machine-readable JSON distribution
 - [Chokepoint Status Open Dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md): Daily status of every tracked maritime chokepoint as [JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json) and [CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv), with a JSON Schema and a datasheet. Free to reuse under CC BY 4.0 with attribution, no key required
 - [Monitor the Situation](https://www.worldmonitor.app/monitor-the-situation/): One live board of current headlines, the 18 crisis trackers grouped by region, shipping chokepoint status and internet outages, each reading stamped with the time it was taken
@@ -170,7 +170,6 @@ A comparison hub plus 12 head-to-head and category pages. Each comparison matrix
 
 - [Agent setup](https://www.worldmonitor.app/agent/): Connect Claude, ChatGPT, Cursor, Gemini CLI, Grok Bot or any MCP client to the MCP server, and install the skills with one command
 - [agents.md](https://www.worldmonitor.app/agents.md): Agent operations guide — machine surfaces, auth, crawl policy, rate limits, and discovery endpoints
-- [llms.txt](https://www.worldmonitor.app/llms.txt): Short LLM-readable briefing
 - [llms-full.txt](https://www.worldmonitor.app/llms-full.txt): Full LLM-readable feature and data-source reference
 - [api/llms.txt](https://www.worldmonitor.app/api/llms.txt): API-section briefing — MCP server, REST API, CLI, auth, and per-task tool routing for the developer surface
 - [docs/llms.txt](https://www.worldmonitor.app/docs/llms.txt): Documentation-section briefing — scoped index of every docs page, each fetchable as markdown via `.md` content negotiation

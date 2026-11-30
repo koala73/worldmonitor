@@ -6,7 +6,7 @@ const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { Resend } = require('resend');
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, trackingNoticeFor, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
 const { buildAlertEmailHtml, buildHeldAlertsEmailHtml, buildWelcomeEmailHtml } = require('./lib/notification-email-html.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
 const { decrypt } = require('./lib/crypto.cjs');
@@ -740,9 +740,10 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
         // newly blocked link changes `text`, and reusing the key with a
         // different payload would be rejected as an idempotency conflict.
         const unsubscribeUrl = unsubscribeUrlFor(ch, 'alerts');
+        const trackingUrl = unsubscribeUrlFor(ch, 'tracking');
         const html = buildHeldAlertsEmailHtml(heldEmailItems(events));
-        const batchKey = createHash('sha256').update(JSON.stringify([userId, variant, ch.email, subject, text, html, unsubscribeUrl])).digest('hex');
-        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html);
+        const batchKey = createHash('sha256').update(JSON.stringify([userId, variant, ch.email, subject, text, html, unsubscribeUrl, trackingUrl])).digest('hex');
+        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html, { channel: ch, kind: 'digest' });
       }
       else if (ch.channelType === 'webhook' && ch.webhookEnvelope) ok = await sendWebhook(userId, ch.webhookEnvelope, {
         eventType: 'quiet_hours_batch',
@@ -1093,15 +1094,22 @@ function alertFieldsForEvent(event, impact, channel) {
  * `text` stays as the plain-text part. The footer of the HTML always gets a
  * visible unsubscribe link, or a Settings link when there is no one-click URL.
  */
-async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html) {
+const CLICK_NOTICE_TEXT = 'We record when you open this email and which links you click.';
+const CLICK_OPT_OUT_LABEL = 'Turn this off';
+
+async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html, tracking = null) {
   const payload = { from: RESEND_FROM, to: email, subject, text };
+  const notice = tracking && unsubscribeUrl !== undefined
+    ? trackingNoticeFor(tracking.channel, CLICK_NOTICE_TEXT, CLICK_OPT_OUT_LABEL)
+    : null;
   if (unsubscribeUrl !== undefined) {
-    payload.text = appendUnsubscribeText(text, unsubscribeUrl, 'Unsubscribe from alert emails');
+    payload.text = appendUnsubscribeText(text, unsubscribeUrl, 'Unsubscribe from alert emails', notice);
     payload.headers = listUnsubscribeHeaders(unsubscribeUrl);
   }
   if (typeof html === 'string' && html) {
-    payload.html = injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from alert emails');
+    payload.html = injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from alert emails', notice);
   }
+  if (notice) payload.tags = engagementTagsFor(tracking.channel, tracking.kind);
   const result = await sendResendEmail(resend, payload, { logPrefix: '[relay]', idempotencyKey });
   return result.ok;
 }
@@ -2627,7 +2635,7 @@ async function deliverToRules(event, outcome) {
         } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
           sent = await sendTeams(rule.userId, ch.webhookEnvelope, buildTeamsAlertForEvent(event, impactText), ch);
         } else if (ch.channelType === 'email' && ch.email) {
-          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText));
+          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText), { channel: ch, kind: 'alert' });
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
           sent = await sendWebhook(rule.userId, ch.webhookEnvelope, shapeEventForWebhook(event), ch.webhookSecret, ch);
         } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
