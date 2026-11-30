@@ -661,6 +661,30 @@ describe('panel-config guardrails', () => {
     );
   });
 
+  it('registers the media perspective panel lazily and feeds it the latest story clusters', () => {
+    assert.match(
+      panelsSrc,
+      /'media-perspective':\s*\{\s*name: 'Media Perspective'/,
+      'expected media-perspective in FULL_PANELS',
+    );
+    assert.match(
+      panelLayoutSrc,
+      /this\.lazyPanel\('media-perspective',\s*\(\)\s*=>\s*\n?\s*this\.importPanel\([\s\S]*?'@\/components\/MediaPerspectivePanel'[\s\S]*?new MediaPerspectivePanel\(\)/,
+      'expected MediaPerspectivePanel to be registered through the lazy panel loader',
+    );
+    const dataLoaderSrc = readFileSync(resolve(__dirname, '../src/app/data-loader.ts'), 'utf-8');
+    assert.match(
+      dataLoaderSrc,
+      /this\.callPanel\('insights', 'updateInsights', this\.ctx\.latestClusters\);\s*\n\s*this\.callPanel\('media-perspective', 'updateClusters', this\.ctx\.latestClusters\);/,
+      'media-perspective must receive the same clusters as insights on every news refresh',
+    );
+    assert.doesNotMatch(
+      panelLayoutSrc.match(/const WEB_PREMIUM_PANELS = new Set\(\[[\s\S]*?\]\);/)?.[0] ?? '',
+      /'media-perspective'/,
+      'the story view is free, so the whole panel must not sit behind the premium gate',
+    );
+  });
+
   it('reapplies panel settings after mounting the async deduction panel', () => {
     assert.match(
       panelLayoutSrc,

@@ -1,0 +1,154 @@
+import { getSourcePropagandaRisk, getSourceType, isStateAffiliatedSource } from '../../shared/source-provenance';
+import type { ClusteredEvent, NewsItem } from '@/types';
+
+export const OUTLET_GROUPS = [
+  { id: 'state', label: 'State-affiliated outlets' },
+  { id: 'wire', label: 'Wire services' },
+  { id: 'mainstream', label: 'Major news outlets' },
+  { id: 'official', label: 'Government and official sources' },
+  { id: 'specialist', label: 'Specialist and analysis outlets' },
+  { id: 'other', label: 'Other or unreviewed outlets' },
+] as const;
+
+export type OutletGroup = typeof OUTLET_GROUPS[number];
+export type OutletGroupId = OutletGroup['id'];
+
+export interface StoryHeadline {
+  outlet: string;
+  title: string;
+  link: string;
+}
+
+export interface StoryCoverage {
+  group: OutletGroup;
+  outlets: string[];
+  headlines: StoryHeadline[];
+}
+
+export interface DivergentHeadline extends StoryHeadline {
+  terms: string[];
+}
+
+export interface StoryPerspective {
+  id: string;
+  title: string;
+  link: string;
+  lastUpdated: Date;
+  publisherCount: number;
+  covered: StoryCoverage[];
+  notCovered: OutletGroup[];
+  divergent: DivergentHeadline[];
+}
+
+export const MIN_STORY_PUBLISHERS = 3;
+const MAX_DIVERGENT_TERMS = 4;
+
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'after', 'about', 'amid', 'are', 'was',
+  'were', 'has', 'have', 'had', 'its', 'his', 'her', 'their', 'they', 'will', 'says', 'said', 'say', 'not',
+  'but', 'who', 'what', 'why', 'how', 'new', 'more', 'than', 'out', 'off', 'all', 'can', 'could', 'would',
+  'should', 'been', 'being', 'also', 'just', 'now', 'live', 'updates', 'update', 'news', 'video', 'watch',
+]);
+
+const GROUP_BY_SOURCE_TYPE: Record<ReturnType<typeof getSourceType>, OutletGroupId> = {
+  wire: 'wire',
+  mainstream: 'mainstream',
+  gov: 'official',
+  intel: 'specialist',
+  market: 'specialist',
+  tech: 'specialist',
+  other: 'other',
+  unknown: 'other',
+};
+
+const GROUP_BY_ID = new Map<OutletGroupId, OutletGroup>(OUTLET_GROUPS.map((group) => [group.id, group]));
+
+export function outletNameOf(item: NewsItem): string {
+  return item.originPublisher ?? item.publisher ?? item.source;
+}
+
+export function outletGroupFor(outlet: string): OutletGroupId {
+  if (isStateAffiliatedSource(outlet) || getSourcePropagandaRisk(outlet).risk === 'high') return 'state';
+  return GROUP_BY_SOURCE_TYPE[getSourceType(outlet)];
+}
+
+function headlineTerms(title: string): Set<string> {
+  const terms = new Set<string>();
+  for (const token of title.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (token.length >= 3 && !STOPWORDS.has(token)) terms.add(token);
+  }
+  return terms;
+}
+
+function firstHeadlinePerOutlet(items: NewsItem[]): Map<string, NewsItem> {
+  const byOutlet = new Map<string, NewsItem>();
+  for (const item of items) {
+    const outlet = outletNameOf(item);
+    if (!byOutlet.has(outlet)) byOutlet.set(outlet, item);
+  }
+  return byOutlet;
+}
+
+function divergentHeadlines(cluster: ClusteredEvent, byOutlet: Map<string, NewsItem>): DivergentHeadline[] {
+  const langOf = (item: NewsItem) => item.lang ?? cluster.lang ?? 'en';
+  const langCounts = new Map<string, number>();
+  for (const item of byOutlet.values()) langCounts.set(langOf(item), (langCounts.get(langOf(item)) ?? 0) + 1);
+  const [mainLang, mainCount] = [...langCounts].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  if (mainCount < MIN_STORY_PUBLISHERS) return [];
+
+  const entries = [...byOutlet]
+    .filter(([, item]) => langOf(item) === mainLang)
+    .map(([outlet, item]) => ({ outlet, item, terms: headlineTerms(item.title) }));
+  const outletsPerTerm = new Map<string, number>();
+  for (const { terms } of entries) for (const term of terms) outletsPerTerm.set(term, (outletsPerTerm.get(term) ?? 0) + 1);
+
+  const divergent: DivergentHeadline[] = [];
+  for (const { outlet, item, terms } of entries) {
+    const own = [...terms].filter((term) => outletsPerTerm.get(term) === 1);
+    const shared = terms.size - own.length;
+    if (own.length >= 2 && shared * 2 < terms.size) {
+      divergent.push({ outlet, title: item.title, link: item.link, terms: own.slice(0, MAX_DIVERGENT_TERMS) });
+    }
+  }
+  return divergent;
+}
+
+function storyPerspective(cluster: ClusteredEvent, presentGroups: Set<OutletGroupId>): StoryPerspective {
+  const byOutlet = firstHeadlinePerOutlet(cluster.allItems);
+  const coverage = new Map<OutletGroupId, StoryCoverage>();
+  for (const [outlet, item] of byOutlet) {
+    const group = GROUP_BY_ID.get(outletGroupFor(outlet))!;
+    const entry = coverage.get(group.id) ?? { group, outlets: [], headlines: [] };
+    entry.outlets.push(outlet);
+    entry.headlines.push({ outlet, title: item.title, link: item.link });
+    coverage.set(group.id, entry);
+  }
+  return {
+    id: cluster.id,
+    title: cluster.primaryTitle,
+    link: cluster.primaryLink,
+    lastUpdated: cluster.lastUpdated,
+    publisherCount: byOutlet.size,
+    covered: OUTLET_GROUPS.flatMap((group) => coverage.get(group.id) ?? []),
+    notCovered: OUTLET_GROUPS.filter((group) => presentGroups.has(group.id) && !coverage.has(group.id)),
+    divergent: divergentHeadlines(cluster, byOutlet),
+  };
+}
+
+/**
+ * Stories covered by at least three distinct outlets, with the outlet groups
+ * that covered each one. A group counts as "no coverage" only when it covered
+ * some other story in the same set, so a group the feeds never carry is not
+ * reported as silent.
+ */
+export function buildStoryPerspectives(clusters: readonly ClusteredEvent[], limit = 8): StoryPerspective[] {
+  const presentGroups = new Set<OutletGroupId>();
+  for (const cluster of clusters) {
+    for (const item of cluster.allItems) presentGroups.add(outletGroupFor(outletNameOf(item)));
+  }
+  return clusters
+    .map((cluster) => storyPerspective(cluster, presentGroups))
+    .filter((story) => story.publisherCount >= MIN_STORY_PUBLISHERS)
+    .sort((a, b) => b.publisherCount - a.publisherCount || b.lastUpdated.getTime() - a.lastUpdated.getTime())
+    .slice(0, limit);
+}

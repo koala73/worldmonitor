@@ -1,0 +1,85 @@
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+
+import { buildStoryPerspectives, outletGroupFor } from '../src/services/media-perspective-story.ts';
+import type { ClusteredEvent, NewsItem } from '../src/types/index.ts';
+
+function item(source: string, title: string, extra: Partial<NewsItem> = {}): NewsItem {
+  return { source, title, link: `https://example.test/${encodeURIComponent(source)}`, pubDate: new Date('2026-11-29T10:00:00Z'), isAlert: false, ...extra };
+}
+
+function cluster(id: string, items: NewsItem[], lastUpdated = '2026-11-29T12:00:00Z'): ClusteredEvent {
+  return {
+    id,
+    primaryTitle: items[0]!.title,
+    primarySource: items[0]!.source,
+    primaryLink: items[0]!.link,
+    sourceCount: items.length,
+    uniquePublisherCount: new Set(items.map((i) => i.source)).size,
+    topSources: [],
+    allItems: items,
+    firstSeen: new Date('2026-11-29T09:00:00Z'),
+    lastUpdated: new Date(lastUpdated),
+    isAlert: false,
+  };
+}
+
+const strikeStory = cluster('strike', [
+  item('Reuters', 'Ukraine says drones struck Russian oil refinery near Saratov'),
+  item('AP News', 'Drones struck a Russian oil refinery near Saratov, Ukraine says'),
+  item('BBC World', 'Ukraine drone attack hits Russian oil refinery in Saratov'),
+  item('Reuters', 'Saratov refinery fire after Ukraine drone strike, Reuters reports'),
+  item('TASS', 'Kyiv regime terrorist attack thwarted, air defences destroy enemy UAVs'),
+]);
+
+const tradeStory = cluster('trade', [
+  item('Al Jazeera', 'Qatar hosts Gulf trade talks on shipping tariffs'),
+  item('Reuters', 'Gulf states open trade talks on shipping tariffs in Doha'),
+  item('White House', 'Statement on Gulf shipping tariff talks'),
+], '2026-11-29T11:00:00Z');
+
+const thinStory = cluster('thin', [
+  item('Reuters', 'Small local story'),
+  item('Reuters World', 'Small local story, second edition'),
+]);
+
+describe('media perspective story view', () => {
+  const stories = buildStoryPerspectives([thinStory, tradeStory, strikeStory]);
+  const strike = stories.find((story) => story.id === 'strike')!;
+
+  it('keeps only stories covered by three or more distinct outlets, most covered first', () => {
+    assert.deepEqual(stories.map((story) => story.id), ['strike', 'trade']);
+    assert.equal(strike.publisherCount, 4, 'two Reuters items are one outlet');
+  });
+
+  it('groups outlets by state affiliation first, then by outlet type', () => {
+    assert.equal(outletGroupFor('TASS'), 'state');
+    assert.equal(outletGroupFor('Al Jazeera'), 'state');
+    assert.equal(outletGroupFor('Reuters'), 'wire');
+    assert.deepEqual(
+      strike.covered.map((coverage) => [coverage.group.id, coverage.outlets]),
+      [['state', ['TASS']], ['wire', ['Reuters', 'AP News']], ['mainstream', ['BBC World']]],
+    );
+  });
+
+  it('lists groups that covered other current stories but not this one', () => {
+    assert.deepEqual(strike.notCovered.map((group) => group.id), ['official']);
+    const trade = stories.find((story) => story.id === 'trade')!;
+    assert.deepEqual(trade.notCovered.map((group) => group.id), ['mainstream']);
+  });
+
+  it('flags the headline whose wording no other outlet used', () => {
+    assert.deepEqual(strike.divergent.map((headline) => headline.outlet), ['TASS']);
+    assert.ok(strike.divergent[0]!.terms.includes('terrorist'));
+    assert.ok(strike.divergent[0]!.terms.length <= 4);
+  });
+
+  it('does not compare headlines across languages', () => {
+    const mixed = cluster('mixed', [
+      item('Reuters', 'Earthquake shakes central Japan, no tsunami warning'),
+      item('AP News', 'Strong earthquake shakes central Japan'),
+      item('BBC World', '日本中部で強い地震、津波の心配なし', { lang: 'ja' }),
+    ]);
+    assert.deepEqual(buildStoryPerspectives([mixed])[0]!.divergent, [], 'only two outlets share the main language');
+  });
+});
