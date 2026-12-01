@@ -54,7 +54,10 @@ function shorthand(value) {
     if (/\s/.test(ch) && depth === 0) { if (cur) tokens.push(cur); cur = ''; } else cur += ch;
   }
   if (cur) tokens.push(cur);
-  const at = tokens.findIndex((t) => /^(-?\d*\.?\d+[a-z%]+|(var|calc|clamp|min|max)\(|(xx?-)?(small|large)$|medium$|smaller$|larger$)/.test(t));
+  // A literal length (or calc of one) is the size; a var() or keyword is only when none is present,
+  // since a leading var() can also stand for the style or weight.
+  const literal = tokens.findIndex((t) => /^(-?\d*\.?\d+[a-z%]+|(calc|clamp|min|max)\()/.test(t));
+  const at = literal !== -1 ? literal : tokens.findIndex((t) => /^(var\(|(xx?-)?(small|large)$|medium$|smaller$|larger$)/.test(t));
   if (at === -1) return [];
   const weight = tokens.slice(0, at).find((t) => /^(bolder|[1-9]00)$/.test(t));
   return [['font-size', tokens[at].split(/\/(?![^(]*\))/)[0]], ...(weight ? [['font-weight', weight]] : [])];
@@ -224,6 +227,8 @@ describe('panel type scale', () => {
     assert.deepEqual(ts.map((d) => [d.selector, d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['inline', 'font-size', 8], ['inline', 'font-weight', '900'], ['inline', 'letter-spacing', '0.08em'], ['inline', 'font-size', 7], ['inline', 'font-size', 8], ['inline', 'font-weight', '800']]);
     const more = declarations("Object.assign(el.style, { font: '900 8px monospace' });\nel.style.font = '900 var(--fs-sm) monospace';\nconst cfg = { font: family, font2: 'x' };", false);
     assert.deepEqual(more.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '900'], ['font-size', null], ['font-weight', '900']]);
+    const lead = declarations('.new { font: var(--style, italic) 800 8px monospace; }', true);
+    assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
   });
 
   for (const [dim, test, label] of [['small', isSmall, 'text under 9px'], ['fraction', isFraction, 'fractional pixel size'], ['heavy', isHeavy, 'weight above 700']]) {
