@@ -122,11 +122,26 @@ const VIEW_INTENTS = [
 const MAP_VIEW_RE =
   /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
-// The destination follows the movement preposition: "Pan the Pacific map to
-// Asia", "Switch the map view from Europe to Asia", "Zoom the map to Asia from
-// Europe". Without one ("Center the U.S. map") the whole command clause is used.
-const MAP_TARGET_RE =
-  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^.?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
+// Map destination, in order of precedence:
+//   "from X to Y"             -> Y ("Zoom the map from the U.S. to Asia")
+//   movement preposition + Y  -> Y ("Pan the Pacific map to Asia")
+//   first clause of command   -> "Show Europe on the map, then summarize Asia"
+// Each candidate stops at the next clause break so a follow-up cannot win.
+const CLAUSE_BREAK_RE = /[,;]|\b(?:then|and)\b/i;
+const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
+const PREPOSITION_TARGET_RE =
+  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
+
+function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
+  const target = (FROM_TO_TARGET_RE.exec(clause) ?? PREPOSITION_TARGET_RE.exec(clause))?.[1];
+  const fromTarget = target ? firstNamedView(target.split(CLAUSE_BREAK_RE)[0] ?? target) : undefined;
+  return fromTarget ?? firstNamedView(clause.split(CLAUSE_BREAK_RE)[0] ?? clause);
+}
+
+// Sentences end at . ? ! before a capital letter, so "U.S. map" stays whole.
+function splitSentences(text: string): string[] {
+  return text.split(/(?<=[.?!])\s+(?=[A-Z])/);
+}
 
 // The region named first wins, so a follow-up that mentions another region
 // ("Zoom the map to Asia. Any news about Europe?") cannot override it.
@@ -281,10 +296,11 @@ function buildOpenPanelAction(query: string): AgentBusAction | null {
 
 function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
-  if (!MAP_VIEW_RE.test(query)) return null;
-  const clause = mapCommandClause(query);
-  const target = MAP_TARGET_RE.exec(clause)?.[1];
-  const intent = (target ? firstNamedView(target) : undefined) ?? firstNamedView(clause);
+  // The command lives in one sentence; a map verb inside a question
+  // ("Does the dashboard zoom the map to Asia?") is not a command.
+  const sentence = splitSentences(stripLeadingInterjection(query)).find((part) => MAP_VIEW_RE.test(part));
+  if (!sentence || isAnalyticalQuestion(sentence)) return null;
+  const intent = mapTargetView(mapCommandClause(sentence));
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
