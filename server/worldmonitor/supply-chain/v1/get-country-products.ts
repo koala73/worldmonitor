@@ -329,6 +329,9 @@ export async function getCountryProducts(
     cacheFailed = true;
     payload = null;
   }
+  // The mirror is the only stored answer a mirror-only economy has, so its
+  // read failure is a cache failure, not a miss.
+  if (!payload && mirrorRead.status === 'error') cacheFailed = true;
   const sibling = readSiblingProducts(siblingRead, iso2);
   let recovered: PartnersProduct | undefined;
   let recoveredFetchedAt: string | undefined;

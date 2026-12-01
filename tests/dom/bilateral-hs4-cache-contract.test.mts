@@ -753,6 +753,13 @@ it('a mirror with a malformed partner row is treated as absent rather than faili
   expect(response.evidence?.state).not.toBe('partner_mirror');
 });
 
+it('a failed mirror read for a mirror-only economy reports cache_unavailable, not missing', async () => {
+  redis.errors.add(MIRROR('BD'));
+  const response = await read({ iso2: 'BD' });
+  expect(response.evidence?.state).toBe('cache_unavailable');
+  expect(response.products).toEqual([]);
+});
+
 it('a mirror with a non-array requestedHs4s is treated as absent', async () => {
   redis.store.set(MIRROR('BD'), { ...mirrorPayload('BD'), requestedHs4s: {} });
   const response = await read({ iso2: 'BD' });
