@@ -18554,9 +18554,13 @@ button.popup-link {
 }
 
 /* Perspective and affiliation are disclosure, not caution: neutral styling. */
+/* A disclosure can be a phrase ("Israeli-Palestinian human-rights perspective"), so it
+   wraps in a narrow column where the badge primitive would keep it on one line. */
 .provenance-fact {
   display: inline-flex;
   align-items: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
   margin-left: 4px;
   vertical-align: middle;
   color: var(--text-secondary);

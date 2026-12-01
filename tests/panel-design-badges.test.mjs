@@ -151,6 +151,13 @@ describe('news-row badge primitive', () => {
     assert.deepEqual(offenders, [], 'size, weight, padding, radius, case and line height come from :where(.wm-badge, …)');
   });
 
+  it('lets a long provenance disclosure wrap', () => {
+    // The primitive sets white-space: nowrap; a disclosure such as "Israeli-Palestinian
+    // human-rights perspective" would overflow a narrow news column.
+    const own = badgeRules.filter((r) => r.selector === '.provenance-fact');
+    assert.ok(own.some((r) => r.d['white-space'] === 'normal'), '.provenance-fact sets white-space: normal');
+  });
+
   it('reads injected panel styles', () => {
     assert.ok(injected.some((s) => s.file.endsWith('EnergyDisruptionsPanel.ts') && s.rules.some((r) => r.selector.includes('.ed-asset-type'))));
   });
