@@ -548,6 +548,14 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     );
   });
 
+  it('answers API access, seat, and refund questions from the product facts', () => {
+    const help = buildProductHelpContext('billing');
+    assert.match(help, /API access: .*API Starter/);
+    assert.match(help, /Seats: .*five Pro licenses/);
+    assert.match(help, /Refunds: .*non-refundable except/);
+    assert.match(help, /https:\/\/www\.worldmonitor\.app\/docs\/terms/);
+  });
+
   it("names the signed-in user's plan so upgrade answers start from it", () => {
     const help = buildProductHelpContext('billing', undefined, 'pro_business_annual');
     assert.match(help, /current plan: Pro Business Annual/i);
