@@ -212,7 +212,7 @@ export class ThreatTimelinePanel extends Panel {
         if (barHeight <= 0) return '';
         const partialAttrs = day.partial ? ' opacity="0.45"' : '';
         const partialNote = day.partial ? ' (partial day)' : '';
-        return `<rect x="${xPos.toFixed(1)}" y="${yTop.toFixed(1)}" width="${x.bandwidth().toFixed(1)}" height="${barHeight.toFixed(1)}" rx="2" fill="${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
+        return `<rect x="${xPos.toFixed(1)}" y="${yTop.toFixed(1)}" width="${x.bandwidth().toFixed(1)}" height="${barHeight.toFixed(1)}" fill="${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
           <title>${escapeHtml(day.label)} ${THREAT_LEVEL_LABELS[level]}: ${day.counts[level]}${partialNote}</title>
         </rect>`;
       }).join('');
@@ -308,7 +308,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-labels text { fill: var(--text-secondary); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-legend { display: flex; flex-wrap: wrap; gap: 6px; }
         .threat-timeline-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
-        .threat-timeline-swatch { width: 8px; height: 8px; border-radius: 999px; }
+        .threat-timeline-swatch { width: 8px; height: 8px; border-radius: 50%; }
         .threat-timeline-groups { display: grid; gap: 8px; }
         .threat-timeline-group { border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; background: var(--overlay-subtle); }
         .threat-timeline-group-header { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px; border-bottom: 1px solid var(--border-color); }

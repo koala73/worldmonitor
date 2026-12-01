@@ -251,8 +251,8 @@ export class FearGreedPanel extends Panel {
             <span>${escapeHtml(displayName)}${deg}</span>
             <span style="color:${semanticText(barColor)};font-weight:var(--fw-strong)">${s}</span>
           </div>
-          <div style="height:4px;background:var(--overlay-medium);border-radius:2px;margin:2px 0">
-            <div style="width:${s}%;height:100%;background:${barColor};border-radius:2px;transition:width 0.3s"></div>
+          <div style="height:4px;background:var(--overlay-medium);border-radius:0;margin:2px 0">
+            <div style="width:${s}%;height:100%;background:${barColor};border-radius:0;transition:width 0.3s"></div>
           </div>
           <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${w}% weight &middot; +${contrib} pts</div>
         </div>`;

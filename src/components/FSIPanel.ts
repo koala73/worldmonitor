@@ -169,8 +169,8 @@ export class FSIPanel extends Panel {
             </div>
           </div>
           ${cissStale ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:var(--radius-sm);padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
-          <div style="background:var(--overlay-medium);border-radius:4px;height:6px;overflow:hidden">
-            <div style="height:100%;width:${(euFsi.latestValue * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-normal),var(--semantic-elevated),var(--semantic-critical));border-radius:4px"></div>
+          <div style="background:var(--overlay-medium);border-radius:0;height:6px;overflow:hidden">
+            <div style="height:100%;width:${(euFsi.latestValue * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-normal),var(--semantic-elevated),var(--semantic-critical));border-radius:0"></div>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:3px">
             <span>${escapeHtml(t('components.fsi.scale.noStress'))}</span><span>${escapeHtml(t('components.fsi.scale.extremeStress'))}</span>
@@ -189,8 +189,8 @@ export class FSIPanel extends Panel {
         <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:3px">
           <span>${escapeHtml(t('components.fsi.scale.highStress'))}</span><span>${escapeHtml(t('components.fsi.scale.lowStress'))}</span>
         </div>
-        <div style="background:var(--overlay-medium);border-radius:4px;height:8px;overflow:hidden">
-          <div style="height:100%;width:${fillPct.toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-critical),var(--semantic-elevated),var(--semantic-normal));border-radius:4px"></div>
+        <div style="background:var(--overlay-medium);border-radius:0;height:8px;overflow:hidden">
+          <div style="height:100%;width:${fillPct.toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-critical),var(--semantic-elevated),var(--semantic-normal));border-radius:0"></div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px">

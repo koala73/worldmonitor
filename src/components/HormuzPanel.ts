@@ -33,7 +33,7 @@ function barChart(series: HormuzSeries[], color: string, unit: string, width = 2
   const rects = series.map(p => {
     const h = Math.max(p.value > 0 ? 2 : 1, Math.round((p.value / max) * (height - 2)));
     const fill = p.value === 0 ? ZERO_COLOR : color;
-    const rect = `<rect x="${x}" y="${height - h}" width="${barW}" height="${h}" style="fill:${fill}" rx="1"/>`;
+    const rect = `<rect x="${x}" y="${height - h}" width="${barW}" height="${h}" style="fill:${fill}"/>`;
     x += barW + 1;
     return rect;
   });
@@ -336,7 +336,7 @@ export class HormuzPanel extends Panel {
 
     const html = `
       <div style="padding:12px 14px;position:relative">
-        <div class="hz-tip" style="position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--overlay-heavy);border-radius:4px;padding:3px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text);white-space:nowrap;z-index:9999;opacity:0;transition:opacity 0.08s;letter-spacing:0.02em"></div>
+        <div class="hz-tip" style="position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--overlay-heavy);border-radius:var(--radius-sm);padding:3px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text);white-space:nowrap;z-index:9999;opacity:0;transition:opacity 0.08s;letter-spacing:0.02em"></div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
           <span class="wm-badge" style="color:var(--semantic-${sTone}-text, var(--semantic-${sTone}));background:color-mix(in srgb, var(--semantic-${sTone}) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-${sTone}) var(--tint-line), transparent)">${escapeHtml(d.status.toUpperCase())}</span>
           ${dateStr}

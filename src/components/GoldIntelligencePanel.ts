@@ -107,7 +107,7 @@ function freshnessLabel(iso: string): { text: string; dot: string } {
 function renderRangeBar(lo: number, hi: number, current: number, positionPct: number): string {
   const clamped = Math.max(0, Math.min(100, positionPct));
   return `
-    <div style="position:relative;height:8px;background:linear-gradient(90deg,color-mix(in srgb, var(--semantic-critical) var(--tint), transparent),color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent),color-mix(in srgb, var(--semantic-positive) var(--tint), transparent));border-radius:4px;margin:6px 0">
+    <div style="position:relative;height:8px;background:linear-gradient(90deg,color-mix(in srgb, var(--semantic-critical) var(--tint), transparent),color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent),color-mix(in srgb, var(--semantic-positive) var(--tint), transparent));border-radius:0;margin:6px 0">
       <div style="position:absolute;top:-3px;bottom:-3px;left:${clamped.toFixed(1)}%;width:3px;background:var(--text);border-radius:1px;box-shadow:0 0 4px var(--overlay-heavy);transform:translateX(-50%)"></div>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
@@ -132,9 +132,9 @@ function renderPositionBar(netPct: number, label: string, wow: string): string {
         <span>${escapeHtml(label)}${wowStr}</span>
         <span style="color:${semanticText(textColor)};font-weight:var(--fw-strong)">${sign}${clamped.toFixed(1)}%</span>
       </div>
-      <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:2px">
+      <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:0">
         <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
-        <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(2)}%;width:${halfWidth.toFixed(2)}%;background:${color};border-radius:1px"></div>
+        <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(2)}%;width:${halfWidth.toFixed(2)}%;background:${color};border-radius:0"></div>
       </div>
     </div>`;
 }
