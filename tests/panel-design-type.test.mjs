@@ -13,9 +13,14 @@
  * 5. Panel weights are tokens (batch 7): --fw-regular, --fw-strong (600, which 500 maps to)
  *    and --fw-numeral (700, numerals only). A literal 500, 600, 700 or bold is counted per file.
  *
- * The map, its popups, the country page, the Happy variant, overlays outside
- * the dashboard grid and SVG chart text keep their own sizes. They are listed
- * below by selector, so a new panel rule can't hide behind them.
+ * 6. Sizes sit on the scale, 9 10 11 12 14 18 24 32 (batch 9), counted per file.
+ *
+ * SVG `font-size` attributes and d3 `.style`/`.attr('font-size')` count too. Chart viewBoxes are
+ * about as wide as the panel draws them, so a 10px label renders at 9px or more.
+ *
+ * The map, its popups, the country page, the Happy variant and overlays outside
+ * the dashboard grid keep their own sizes. They are listed below by selector,
+ * so a new panel rule can't hide behind them.
  */
 
 import { describe, it } from 'node:test';
@@ -100,6 +105,15 @@ function declarations(source, isCss) {
     if (prop === 'font') for (const [p, v] of shorthand(value)) out.push({ selector, prop: p, value: v, rule });
     else out.push({ selector, prop, value, rule });
   }
+  // SVG presentation attributes (`font-size="8"`, user units) and d3's `.style('font-size', …)` / `.attr('font-size', 8)`.
+  if (!isCss) {
+    for (const m of text.matchAll(/(?<![-\w])font-size="(\d*\.?\d+)(?:px)?"|\.(?:style|attr)\(\s*['"]font-size['"]\s*,\s*(?:(['"])(.*?)\2|(\d*\.?\d+)\s*\))/g)) {
+      // A unitless number is pixels, whether an attribute, a d3 number or a d3 string.
+      const raw = m[1] ?? m[3] ?? m[4];
+      const value = /^\d*\.?\d+$/.test(raw) ? `${raw}px` : raw;
+      out.push({ selector: 'inline', prop: 'font-size', value, rule: '' });
+    }
+  }
   return out;
 }
 
@@ -120,7 +134,6 @@ const isStrayCapsTracking = (d) =>
 
 const MAP = 'map markers, layer controls and legend: not panels';
 const POPUP = 'map popups: not panels';
-const CHART = 'SVG chart text: sized in viewBox units, not rendered pixels';
 const HAPPY = 'Happy variant: its own theme';
 const COUNTRY = 'country page and deep dive: not a dashboard panel';
 const OVERLAY = 'outside the dashboard grid (analyst HUD, search, settings, onboarding, toasts)';
@@ -129,11 +142,6 @@ const UNUSED = 'no element carries this class';
 /** Off-scale sizes and weights kept on purpose, as `file selector` (repeated once per declaration). */
 const ALLOWED = {
   small: {
-    'src/components/AAIISentimentPanel.ts inline': CHART,
-    'src/components/FaoFoodPriceIndexPanel.ts inline': [CHART, 2],
-    'src/components/MarketBreadthPanel.ts inline': [CHART, 2],
-    'src/components/OilInventoriesPanel.ts inline': [CHART, 6],
-    'src/components/YieldCurvePanel.ts inline': [CHART, 2],
     'src/components/DeckGLMap.ts inline': [MAP, 2],
     'src/styles/country-deep-dive.css .cdp-vulnerability-state': COUNTRY,
     ...Object.fromEntries([
@@ -242,6 +250,40 @@ const LITERAL_WEIGHT = {
   'src/utils/transit-chart.ts': 1,
   'src/utils/widget-sanitizer.ts': 4, // a sandboxed iframe document with its own :root
 };
+/** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
+const OFF_SCALE = {
+  'src/styles/main.css': 134, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/country-deep-dive.css': 38,
+  'src/styles/happy-theme.css': 25,
+  'src/styles/route-explorer.css': 20,
+  'src/styles/settings-window.css': 19,
+  'src/styles/orbital-watch.css': 5,
+  'src/styles/embed.css': 3,
+  'src/styles/orbital-image-viewer.css': 3,
+  'src/styles/panels.css': 3, // glyphs: the OREF status icon, the world clock gear, the Decision Support bullet
+  'src/styles/plugin-market.css': 2,
+  'src/styles/map-context-menu.css': 1,
+  'src/styles/plugin-country.css': 1,
+  'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
+  'src/components/AviationCommandBar.ts': 5, // a command overlay, not a panel
+  'src/components/SignupLifecycleOverlay.ts': 5,
+  'src/components/BusinessSeatsSection.ts': 3,
+  'src/components/EnterpriseSeatsSection.ts': 3,
+  'src/components/MapPopup.ts': 3,
+  'src/components/WatchlistEditor.ts': 2, // a modal
+  'src/components/payment-failure-banner.ts': 2,
+  'src/components/ProActivationChip.ts': 1,
+  'src/components/SpeciesComebackPanel.ts': 1, // the placeholder emoji
+  'src/components/TechReadinessPanel.ts': 1, // the loading hourglass glyph
+  'src/components/about-you-card-styles.ts': 1,
+  'src/components/checkout-failure-banner.ts': 1,
+  'src/utils/desktop-sign-in-waiting.ts': 1,
+  'src/utils/export-report.ts': 1,
+  'src/utils/widget-sanitizer.ts': 1, // a sandboxed iframe document with its own :root
+};
+const SCALE = new Set([9, 10, 11, 12, 14, 18, 24, 32]);
+const isOffScale = (d) => d.prop === 'font-size' && sizePx(d.value) !== null && sizePx(d.value) >= 9 && !SCALE.has(sizePx(d.value));
+
 const isLiteralWeight = (d) => d.prop === 'font-weight' && /^(500|600|700|bold)$/.test(d.value);
 
 function counts(list) {
@@ -271,6 +313,8 @@ describe('panel type scale', () => {
     assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
     const bold = declarations('.b { font: bold 12px monospace; }', true);
     assert.deepEqual(bold.map((d) => [d.prop, d.value]), [['font-size', '12px'], ['font-weight', 'bold']]);
+    const svg = declarations(`const t = '<text font-size="8">a</text><text font-size="13px">b</text>';\nsel.style('font-size', 'calc(7px * var(--s, 1))');\nsel.attr('font-size', 6);\nsel.attr('font-size', '13');`, false);
+    assert.deepEqual(svg.map((d) => [d.selector, sizePx(d.value)]), [['inline', 8], ['inline', 13], ['inline', 7], ['inline', 6], ['inline', 13]]);
     const lh = declarations('.lh { font: var(--fs-sm) / 12.5px monospace; }', true);
     assert.deepEqual(lh.map((d) => [d.prop, d.value]), [['font-size', 'var(--fs-sm)']]);
   });
@@ -293,6 +337,11 @@ describe('panel type scale', () => {
   it('tracks caps text with --tracking-caps, outside the listed files', () => {
     const found = counts(DECLS.filter(isStrayCapsTracking).map((d) => d.file));
     assert.deepEqual(found, STRAY_CAPS_TRACKING, 'use letter-spacing: var(--tracking-caps) on uppercase text, and lower the count when one is fixed');
+  });
+
+  it('keeps sizes on the type scale, outside the listed files', () => {
+    const found = counts(DECLS.filter(isOffScale).map((d) => d.file));
+    assert.deepEqual(found, OFF_SCALE, 'use a step of the type scale (--fs-2xs … --fs-3xl), and lower the count when one is fixed');
   });
 
   it('sets panel weights with tokens, outside the listed files', () => {

@@ -92,7 +92,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
           style: 'padding:5px;border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-sm);',
         },
         h('div', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.7;' }, category.label),
-        h('div', { style: 'font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);' }, category.current),
+        h('div', { style: 'font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);' }, category.current),
         ...category.comparisons.map((comparison) =>
           h('div', {
             style: `font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:${comparison.state === 'sufficient' ? '0.72' : '0.5'};`,

@@ -2,11 +2,13 @@ import { createTimeoutSignal } from '@/services/timeout-signal';
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { axisTicks } from '@/utils/chart-axis-ticks';
 import { toApiUrl } from '@/services/runtime';
 
-// SVG chart constants
-const SVG_W = 400;
-const CHART_H = 150;
+// SVG chart constants. The viewBox is about as wide as the panel draws it (~263px at
+// the default width), so 10px labels render at the 9px floor or larger.
+const SVG_W = 280;
+const CHART_H = 105;
 const BAR_H_MAX = 280;
 const ML = 42;
 const MR = 10;
@@ -52,16 +54,19 @@ function buildYAxis(minVal: number, maxVal: number, unit: string, steps = 4): st
     const v = minVal + (i / steps) * range;
     const y = MT + CH - (i / steps) * CH;
     return `<line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
-      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
+      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
   }).join('');
 }
 
-function buildXAxis(labels: string[], total: number): string {
-  const step = Math.max(1, Math.floor(total / 5));
+function buildXAxis(labels: string[], total: number, h = CHART_H): string {
+  // Five dates fit at 10px. The end labels anchor inward so they don't clip.
+  const last = total - 1;
+  const ticks = axisTicks(total, 5);
   return labels.map((lbl, i) => {
-    if (i % step !== 0 && i !== total - 1) return '';
-    const x = ML + (i / Math.max(1, total - 1)) * CW;
-    return `<text x="${x.toFixed(1)}" y="${CHART_H - 2}" text-anchor="middle" fill="rgba(255,255,255,0.4)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
+    if (!ticks.has(i)) return '';
+    const x = ML + (i / Math.max(1, last)) * CW;
+    const anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
+    return `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
   }).join('');
 }
 
@@ -112,7 +117,7 @@ function buildCrudeOnlyChart(weeks: MergedWeek[]): string {
   return buildLineChart(data, '#3b82f6', '');
 }
 
-function buildLineChart(data: Array<{ x: string; y: number }>, color: string, unit: string, h = CHART_H): string {
+export function buildLineChart(data: Array<{ x: string; y: number }>, color: string, unit: string, h = CHART_H): string {
   if (data.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">Insufficient data</div>';
   const ch = h - MT - MB;
   const vals = data.map(d => d.y);
@@ -129,9 +134,9 @@ function buildLineChart(data: Array<{ x: string; y: number }>, color: string, un
     const v = minV + (i / 3) * range;
     const y = MT + ch - (i / 3) * ch;
     return `<line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
-      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
+      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
   }).join('');
-  const xAxis = buildXAxis(data.map(d => d.x.slice(5)), data.length);
+  const xAxis = buildXAxis(data.map(d => d.x.slice(5)), data.length, h);
   return `<svg viewBox="0 0 ${SVG_W} ${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Inventory trend" style="width:100%;height:auto;display:block">${yAxis}${xAxis}<path d="${area}" fill="${color}" opacity="0.12"/><polyline points="${line}" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.9"/></svg>`;
 }
 
@@ -156,12 +161,12 @@ function buildIeaBarChart(members: IeaMember[]): string {
     const color = m.netExporter ? '#6b7280' : m.belowObligation ? '#ef4444' : '#22c55e';
     const label = m.netExporter ? 'Exp' : d > 0 ? `${d.toFixed(0)}d` : 'N/A';
     return `<rect x="${ML}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${(barH - 2).toFixed(1)}" fill="${color}" opacity="0.6" rx="1"/>
-      <text x="${ML - 3}" y="${(y + barH / 2).toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.5)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(m.iso2)}</text>
-      <text x="${(ML + barW + 3).toFixed(1)}" y="${(y + barH / 2).toFixed(1)}" fill="rgba(255,255,255,0.6)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(label)}</text>`;
+      <text x="${ML - 3}" y="${(y + barH / 2).toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.5)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(m.iso2)}</text>
+      <text x="${(ML + barW + 3).toFixed(1)}" y="${(y + barH / 2).toFixed(1)}" fill="rgba(255,255,255,0.6)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(label)}</text>`;
   }).join('');
   const obligX = ML + (90 / maxDays) * plotW;
   const obligLine = `<line x1="${obligX.toFixed(1)}" y1="10" x2="${obligX.toFixed(1)}" y2="${svgH - 5}" stroke="rgba(255,255,255,0.25)" stroke-width="1" stroke-dasharray="4 3"/>
-    <text x="${obligX.toFixed(1)}" y="9" text-anchor="middle" fill="rgba(255,255,255,0.4)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))">90d</text>`;
+    <text x="${obligX.toFixed(1)}" y="10" text-anchor="middle" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">90d</text>`;
   return `<svg viewBox="0 0 ${SVG_W} ${svgH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Supply obligation coverage by month" style="width:100%;height:auto;display:block">${bars}${obligLine}</svg>`;
 }
 
@@ -230,7 +235,7 @@ export class OilInventoriesPanel extends Panel {
     if (d.natGasWeeks?.length) {
       const reversed = [...d.natGasWeeks].reverse();
       const chartData = reversed.map(w => ({ x: w.period, y: w.storBcf }));
-      const chart = buildLineChart(chartData, '#22c55e', '', 120);
+      const chart = buildLineChart(chartData, '#22c55e', '', 84);
       const latest = d.natGasWeeks[0];
       const meta = latest
         ? `Storage: ${escapeHtml(fmtNum(latest.storBcf, 0))} Bcf ${changeBadge(latest.weeklyChangeBcf, 'WoW')}`
@@ -242,7 +247,7 @@ export class OilInventoriesPanel extends Panel {
     if (d.euGas && d.euGas.history?.length) {
       const reversed = [...d.euGas.history].reverse();
       const chartData = reversed.map(h => ({ x: h.date, y: h.fillPct }));
-      const chart = buildLineChart(chartData, '#14b8a6', '%', 100);
+      const chart = buildLineChart(chartData, '#14b8a6', '%', 70);
       const sign = d.euGas.fillPctChange1d >= 0 ? '+' : '';
       const meta = `Fill: ${escapeHtml(fmtNum(d.euGas.fillPct))}% | Trend: ${escapeHtml(d.euGas.trend)} | ${escapeHtml(sign + fmtNum(d.euGas.fillPctChange1d, 2))} pp/d`;
       parts.push(section('EU Gas Storage Fill', chart, meta));

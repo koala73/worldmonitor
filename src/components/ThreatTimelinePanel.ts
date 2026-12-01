@@ -173,7 +173,8 @@ export class ThreatTimelinePanel extends Panel {
   }
 
   private renderChart(days: ThreatTimelineDay[]): string {
-    const width = 360;
+    // Close to the drawn width (the chart is 150px tall), so the 9px day labels render at 9px.
+    const width = 240;
     const height = 150;
     const margin = { top: 12, right: 10, bottom: 28, left: 24 };
     const rows: StackRow[] = days.map(day => ({
@@ -299,7 +300,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-trend { border: 0; border-left: 2px solid var(--accent); }
         .threat-timeline-trend.worsening { border-left-color: #ef4444; }
         .threat-timeline-trend.easing { border-left-color: #38bdf8; }
-        .threat-timeline-trend-label { display: block; color: var(--text-primary); font-size: calc(13px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
+        .threat-timeline-trend-label { display: block; color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-chart-wrap { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--overlay-subtle); padding: 6px; }
         .threat-timeline-chart { width: 100%; height: 150px; display: block; overflow: visible; }
         .threat-timeline-grid { stroke: var(--border-color); stroke-dasharray: 3 3; opacity: 0.7; }
@@ -325,7 +326,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-low .threat-timeline-group-header { border-left: 2px solid #38bdf8; }
         .threat-info .threat-timeline-group-header { border-left: 2px solid #94a3b8; }
         .threat-timeline-empty, .threat-timeline-empty-inline { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 14px; color: var(--text-secondary); background: var(--bg-secondary); }
-        .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(13px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
+        .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-empty-copy { margin-top: 5px; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
         @media (max-width: 520px) {
           .threat-timeline-summary { grid-template-columns: 1fr 1fr; }

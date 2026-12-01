@@ -15,8 +15,9 @@ const TENOR_LABELS = ['1M', '3M', '6M', '1Y', '2Y', '5Y', '10Y', '30Y'];
 // ECB tenors that align with the US curve for overlay purposes
 const ECB_TENOR_ORDER = ['1Y', '2Y', '5Y', '10Y', '20Y', '30Y'];
 
-const SVG_W = 480;
-const SVG_H = 180;
+// The viewBox is about as wide as the panel draws it, so 10px labels render at 9px or more.
+const SVG_W = 280;
+const SVG_H = 105;
 const MARGIN_L = 40;
 const MARGIN_R = 20;
 const MARGIN_T = 16;
@@ -72,7 +73,7 @@ function buildYAxisLabels(yMin: number, yMax: number): string {
     const val = yMin + step * i;
     const y = yPos(val, yMin, yMax);
     labels.push(
-      `<text x="${(MARGIN_L - 4).toFixed(0)}" y="${y.toFixed(2)}" text-anchor="end" style="font-size:calc(8px * var(--wm-panel-effective-scale, 1));fill:var(--text-muted)" alignment-baseline="middle">${val.toFixed(1)}%</text>`
+      `<text x="${(MARGIN_L - 4).toFixed(0)}" y="${y.toFixed(2)}" text-anchor="end" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));fill:var(--text-muted)" alignment-baseline="middle">${val.toFixed(1)}%</text>`
     );
     labels.push(
       `<line x1="${MARGIN_L}" y1="${y.toFixed(2)}" x2="${SVG_W - MARGIN_R}" y2="${y.toFixed(2)}" style="stroke:var(--overlay-light)" stroke-width="1"/>`
@@ -85,7 +86,7 @@ function buildXAxisLabels(count: number): string {
   return TENOR_LABELS.slice(0, count).map((label, i) => {
     const x = xPos(i, count);
     const y = SVG_H - MARGIN_B + 12;
-    return `<text x="${x.toFixed(2)}" y="${y}" text-anchor="middle" style="font-size:calc(8px * var(--wm-panel-effective-scale, 1));fill:var(--text-dim)">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(2)}" y="${y}" text-anchor="middle" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));fill:var(--text-dim)">${escapeHtml(label)}</text>`;
   }).join('');
 }
 
@@ -219,7 +220,7 @@ function renderRatesTab(rows: RateRow[]): string {
     return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
       <div style="width:90px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(row.label)}</div>
       ${miniRateSparkline(row.obs.slice(-24), row.color)}
-      <div style="min-width:44px;text-align:right;font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);font-variant-numeric:tabular-nums">${escapeHtml(latest.value.toFixed(2))}%</div>
+      <div style="min-width:44px;text-align:right;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);font-variant-numeric:tabular-nums">${escapeHtml(latest.value.toFixed(2))}%</div>
       ${changeStr ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${semanticText(changeColor)}">${escapeHtml(changeStr)}</div>` : ''}
       <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:auto">${escapeHtml(latest.date)}</div>
     </div>`;

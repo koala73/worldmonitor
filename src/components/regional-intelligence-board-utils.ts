@@ -131,7 +131,7 @@ export function buildRegimeBlock(snapshot: RegionalSnapshot): string {
     ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">Was: ${escapeHtml(previous)}${driver ? ` · ${escapeHtml(driver)}` : ''}</div>`
     : '';
   const body = `
-    <div class="rib-regime-label" style="font-size:calc(15px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);text-transform:capitalize">${escapeHtml(label.replace(/_/g, ' '))}</div>
+    <div class="rib-regime-label" style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);text-transform:capitalize">${escapeHtml(label.replace(/_/g, ' '))}</div>
     ${previousLine}
   `;
   return section('Regime', body);

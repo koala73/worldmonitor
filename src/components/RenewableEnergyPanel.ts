@@ -44,7 +44,7 @@ export class RenewableEnergyPanel extends Panel {
         padding: '24px 16px',
         color: 'var(--text-dim)',
         textAlign: 'center',
-        fontSize: 'calc(13px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(12px * var(--wm-panel-effective-scale, 1))',
       });
       empty.textContent = 'No renewable energy data available';
       this.content.appendChild(empty);
@@ -150,7 +150,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '-0.15em')
       .attr('fill', getCSSColor('--text'))
-      .style('font-size', 'calc(22px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(24px * var(--wm-panel-effective-scale, 1))')
       .style('font-weight', 'var(--fw-numeral)')
       .text(`${percentage.toFixed(1)}%`);
 
