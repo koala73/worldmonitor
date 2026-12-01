@@ -257,6 +257,19 @@ function classifyRawLandingPath(path) {
   }
 }
 
+function hasReviewedMarkdownTwinStem(path, segments) {
+  const last = segments.at(-1) ?? '';
+  if (/^llms[\w.-]*\.txt$/i.test(last)) {
+    if (segments.length === 1) return true;
+    return classifyRawLandingPath(`/${segments.slice(0, -1).join('/')}`) !== OTHER_FAMILY;
+  }
+  if (/\.mdx?$/i.test(last)) {
+    const stem = path.replace(/\.mdx?$/i, '') || '/';
+    return classifyRawLandingPath(stem) !== OTHER_FAMILY;
+  }
+  return false;
+}
+
 /**
  * Strip query string and fragment, collapse multi-segment `/api/...` routes
  * (which can carry path-borne reader ids or capability hashes such as
@@ -274,7 +287,11 @@ export function normalizeLandingPath(rawPath) {
   const path = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
   const segments = path.split('/').filter(Boolean);
   if (segments.length > 1 && segments[0].toLowerCase() === 'api') return '/api';
-  if (classifyRawLandingPath(path) === OTHER_FAMILY) return UNMAPPED_PATH_PLACEHOLDER;
+  const family = classifyRawLandingPath(path);
+  if (family === OTHER_FAMILY) return UNMAPPED_PATH_PLACEHOLDER;
+  if (family === 'markdown_twins' && !hasReviewedMarkdownTwinStem(path, segments)) {
+    return UNMAPPED_PATH_PLACEHOLDER;
+  }
   return path;
 }
 

@@ -501,6 +501,11 @@ describe('Umami referral collector', () => {
     assert.equal(normalizeLandingPath('/api/brief/user_2abcXYZ/morning'), '/api');
     assert.equal(normalizeLandingPath('/api/brief/public/a1b2c3d4e5f6'), '/api');
     assert.equal(normalizeLandingPath('/nonexistent-404?token=secret'), '/unmapped');
+    assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999.md'), '/unmapped');
+    assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999/llms.txt'), '/unmapped');
+    assert.equal(normalizeLandingPath('/llms.txt'), '/llms.txt');
+    assert.equal(normalizeLandingPath('/pricing.md'), '/pricing.md');
+    assert.equal(normalizeLandingPath('/docs/mcp-overview.md'), '/docs/mcp-overview.md');
     assert.equal(classifyLandingPath('/'), 'homepage');
     assert.equal(classifyLandingPath('/fr/'), 'homepage');
     assert.equal(classifyLandingPath('/dashboard'), 'dashboard');
@@ -508,8 +513,10 @@ describe('Umami referral collector', () => {
     assert.equal(classifyLandingPath('/monitor-the-situation/'), 'crises');
     assert.equal(classifyLandingPath('/tools/fear-and-greed-index/'), 'tools');
     assert.equal(classifyLandingPath('/docs/mcp-overview'), 'documentation');
+    assert.equal(classifyLandingPath('/pricing.md'), 'markdown_twins');
     assert.equal(classifyLandingPath('/api/brief/public/a1b2c3d4e5f6'), 'developer_mcp');
     assert.equal(classifyLandingPath('/nonexistent-404?token=secret'), 'other');
+    assert.equal(classifyLandingPath('/unknown-share/secret-cap-999.md'), 'other');
   });
 
   it('redacts path-borne brief ids/share hashes and escapes Markdown link syntax in visitor paths and events', async () => {
@@ -522,6 +529,7 @@ describe('Umami referral collector', () => {
           { name: '/api/brief/user_2abcXYZ/morning', pageviews: '2', visitors: 2, visits: 2, bounces: 1, totaltime: '60' },
           { name: '/api/brief/public/a1b2c3d4e5f6', pageviews: '3', visitors: 3, visits: 3, bounces: 1, totaltime: '90' },
           { name: '/unknown-share/secret-cap-999', pageviews: '4', visitors: 4, visits: 4, bounces: 4, totaltime: '0' },
+          { name: '/unknown-share/secret-md-777.md', pageviews: '1', visitors: 1, visits: 1, bounces: 1, totaltime: '0' },
           { name: injectedPath, pageviews: '6', visitors: 6, visits: 6, bounces: 6, totaltime: '0' },
         ],
         [ENDPOINTS.pathPages]: [
@@ -545,12 +553,12 @@ describe('Umami referral collector', () => {
     });
     assert.equal(snapshot.entryPages.byFamily.developer_mcp.visits, 5);
     assert.deepEqual(snapshot.entryPages.byFamily.developer_mcp.top.map((r) => r.path), ['/api']);
-    assert.equal(snapshot.entryPages.byFamily.other.visits, 6);
+    assert.equal(snapshot.entryPages.byFamily.other.visits, 7);
     assert.deepEqual(snapshot.entryPages.byFamily.other.top.map((r) => r.path), ['/unmapped']);
 
     const json = JSON.stringify(snapshot);
     const md = renderUmamiMarkdown(snapshot);
-    for (const leaked of ['user_2abcXYZ', 'a1b2c3d4e5f6', 'secret-cap-999', 'nonexistent-404']) {
+    for (const leaked of ['user_2abcXYZ', 'a1b2c3d4e5f6', 'secret-cap-999', 'secret-md-777', 'nonexistent-404']) {
       assert.equal(json.includes(leaked), false, `snapshot JSON must not leak ${leaked}`);
       assert.equal(md.includes(leaked), false, `rendered markdown must not leak ${leaked}`);
     }
