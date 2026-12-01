@@ -4,6 +4,8 @@ const RESEND_API_BASE = 'https://api.resend.com';
 const RESEND_UA = 'worldmonitor-edge/1.0 (internal-mcp-resend)';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_OWNER_EMAILS = ['elie@worldmonitor.app'];
+const MAX_RESEND_LIST_PAGES = 5;
+const RESEND_PAGE_SIZE = 100;
 
 function getOwnerAllowlist(deps: ReaderDeps): Set<string> {
   const extra = (deps.env?.INTERNAL_MCP_OWNER_EMAILS ?? process.env.INTERNAL_MCP_OWNER_EMAILS ?? '')
@@ -129,32 +131,74 @@ export async function readListResendEmails(
   const recipientFilter = args.recipientFilter === 'all' ? 'all' : 'owner';
   const subjectContains =
     typeof args.subjectContains === 'string' ? args.subjectContains.trim().toLowerCase() : '';
+  const isFiltered = recipientFilter === 'owner' || subjectContains.length > 0;
+  const pageSize = isFiltered ? RESEND_PAGE_SIZE : limit;
 
-  const payload = await resendGetJson(`${RESEND_API_BASE}/emails?limit=${limit}`, apiKey, fetchImpl);
-  const rows = Array.isArray(payload.data) ? (payload.data as Record<string, unknown>[]) : [];
+  const emails: Array<{
+    id: unknown;
+    from: unknown;
+    to: string[];
+    subject: unknown;
+    created_at: unknown;
+    last_event: unknown;
+  }> = [];
 
-  const emails = rows
-    .filter((row) => {
-      if (recipientFilter === 'owner' && !hasAnyAllowedRecipient(row, allowlist)) return false;
+  let afterCursor: string | null = null;
+  let pagesScanned = 0;
+  let scannedCount = 0;
+  let hasMoreUpstream = false;
+  let truncatedPage = false;
+
+  while (pagesScanned < MAX_RESEND_LIST_PAGES && emails.length < limit) {
+    pagesScanned++;
+    const qs = new URLSearchParams({ limit: String(pageSize) });
+    if (afterCursor) qs.set('after', afterCursor);
+
+    const payload = await resendGetJson(`${RESEND_API_BASE}/emails?${qs.toString()}`, apiKey, fetchImpl);
+    const rows = Array.isArray(payload.data) ? (payload.data as Record<string, unknown>[]) : [];
+    scannedCount += rows.length;
+
+    for (const row of rows) {
+      if (recipientFilter === 'owner' && !hasAnyAllowedRecipient(row, allowlist)) continue;
       if (subjectContains) {
         const subj = typeof row.subject === 'string' ? row.subject.toLowerCase() : '';
-        if (!subj.includes(subjectContains)) return false;
+        if (!subj.includes(subjectContains)) continue;
       }
-      return true;
-    })
-    .map((row) => ({
-      id: row.id ?? null,
-      from: row.from ?? null,
-      to: toStringArray(row.to).map((a) => redactAddress(a, allowlist)),
-      subject: row.subject ?? null,
-      created_at: row.created_at ?? null,
-      last_event: row.last_event ?? null,
-    }));
+      if (emails.length >= limit) {
+        truncatedPage = true;
+        break;
+      }
+      emails.push({
+        id: row.id ?? null,
+        from: row.from ?? null,
+        to: toStringArray(row.to).map((a) => redactAddress(a, allowlist)),
+        subject: row.subject ?? null,
+        created_at: row.created_at ?? null,
+        last_event: row.last_event ?? null,
+      });
+    }
+
+    const lastRow = rows.length > 0 ? rows[rows.length - 1] : null;
+    const nextCursor = typeof lastRow?.id === 'string' && lastRow.id.length > 0 ? lastRow.id : null;
+    const pageHasMore =
+      typeof payload.has_more === 'boolean' ? payload.has_more : rows.length >= pageSize;
+    hasMoreUpstream = pageHasMore && nextCursor !== null && nextCursor !== afterCursor;
+
+    if (!hasMoreUpstream || emails.length >= limit) break;
+    afterCursor = nextCursor;
+  }
+
+  const hasMore = truncatedPage || hasMoreUpstream;
+  const truncated = hasMoreUpstream && emails.length < limit;
 
   return {
     ok: true,
     recipientFilter,
     count: emails.length,
+    scannedCount,
+    pagesScanned,
+    hasMore,
+    truncated,
     emails,
   };
 }

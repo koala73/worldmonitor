@@ -7,31 +7,57 @@
  *   and `query` with a keyed SHA-256 prefix and recording only allowlisted arg
  *   keys).
  */
+import { INTERNAL_MCP_TOOL_MAP } from './tools';
+
 export type AuditOutcome = 'ok' | 'invalid_args' | 'error' | 'rate_limited';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const SAFE_PASSTHROUGH_KEYS = new Set([
-  'status',
-  'cadence',
-  'experimentId',
-  'period',
-  'date',
-  'includeHtml',
-  'metric',
-  'startDate',
-  'endDate',
-  'snapshotDate',
-  'statsPeriod',
-  'limit',
-  'issueId',
-  'domain',
-  'includeHealthy',
-  'emailId',
-  'recipientFilter',
+export const UNKNOWN_AUDIT_TOOL = '__unknown__';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DIGITS_RE = /^[0-9]{1,20}$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const PERIOD_RE = /^\d{4}-\d{2}-\d{2}$|^\d{4}-W\d{2}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+const SAFE_STATUS_VALUES = new Set(['active', 'retired', 'all', 'unresolved', 'resolved', 'ignored']);
+const SAFE_CADENCE_VALUES = new Set(['daily', 'weekly']);
+const SAFE_RECIPIENT_FILTERS = new Set(['owner', 'all']);
+const SAFE_STATS_PERIODS = new Set(['', '24h', '14d']);
+const SAFE_METRICS = new Set([
+  'umami_daily_events',
+  'preclassifier_audit_days',
+  'seo_weekly_snapshots',
+  'lifecycle_enrollment_counts',
+  'signup_escape_daily',
 ]);
 
+const SAFE_KEY_VALIDATORS: Record<string, (val: unknown) => boolean> = {
+  status: (v) => typeof v === 'string' && SAFE_STATUS_VALUES.has(v),
+  cadence: (v) => typeof v === 'string' && SAFE_CADENCE_VALUES.has(v),
+  experimentId: (v) => typeof v === 'string' && SLUG_RE.test(v),
+  period: (v) => typeof v === 'string' && PERIOD_RE.test(v),
+  date: (v) => typeof v === 'string' && ISO_DATE_RE.test(v),
+  includeHtml: (v) => typeof v === 'boolean',
+  metric: (v) => typeof v === 'string' && SAFE_METRICS.has(v),
+  startDate: (v) => typeof v === 'string' && ISO_DATE_RE.test(v),
+  endDate: (v) => typeof v === 'string' && ISO_DATE_RE.test(v),
+  snapshotDate: (v) => typeof v === 'string' && ISO_DATE_RE.test(v),
+  statsPeriod: (v) => typeof v === 'string' && SAFE_STATS_PERIODS.has(v),
+  limit: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100,
+  issueId: (v) => typeof v === 'string' && DIGITS_RE.test(v),
+  domain: (v) => typeof v === 'string' && SLUG_RE.test(v),
+  includeHealthy: (v) => typeof v === 'boolean',
+  emailId: (v) => typeof v === 'string' && UUID_RE.test(v),
+  recipientFilter: (v) => typeof v === 'string' && SAFE_RECIPIENT_FILTERS.has(v),
+};
+
 const HASHED_PII_KEYS = new Set(['email', 'userId', 'query', 'subjectContains']);
+
+export function sanitizeAuditToolName(tool: string): string {
+  return INTERNAL_MCP_TOOL_MAP.has(tool) ? tool : UNKNOWN_AUDIT_TOOL;
+}
 
 async function keyedHashPrefix(value: string, key: string): Promise<string> {
   const data = new TextEncoder().encode(`${key}:${value}`);
@@ -47,13 +73,22 @@ async function keyedHashPrefix(value: string, key: string): Promise<string> {
 export async function sanitizeAuditArgs(
   rawArgs: unknown,
   hashKey: string,
+  options: { argsValidated?: boolean } = {},
 ): Promise<Record<string, string>> {
   if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) return {};
+  const argsValidated = options.argsValidated !== false;
   const out: Record<string, string> = {};
   for (const [key, val] of Object.entries(rawArgs as Record<string, unknown>)) {
     if (val === undefined || val === null) continue;
-    if (SAFE_PASSTHROUGH_KEYS.has(key)) {
-      out[key] = String(val).slice(0, 80);
+    const validator = SAFE_KEY_VALIDATORS[key];
+    if (validator) {
+      if (argsValidated && validator(val)) {
+        out[key] = String(val).slice(0, 80);
+      } else {
+        // Rejected or non-conforming values (e.g. an email mistakenly passed in `emailId`)
+        // are NEVER persisted verbatim in the zero-PII audit log.
+        out[`${key}Hash`] = await keyedHashPrefix(String(val).trim().toLowerCase(), hashKey);
+      }
     } else if (HASHED_PII_KEYS.has(key)) {
       const normalized = key === 'email' ? String(val).trim().toLowerCase() : String(val).trim();
       out[`${key}Hash`] = await keyedHashPrefix(normalized, hashKey);
@@ -82,6 +117,7 @@ export async function recordAuthenticatedToolAudit(opts: {
   durationMs: number;
   requestId: string;
   rawArgs: unknown;
+  argsValidated?: boolean;
   errorCode?: string;
   convexSiteUrl?: string;
   convexInternalSecret?: string;
@@ -90,7 +126,9 @@ export async function recordAuthenticatedToolAudit(opts: {
   const convexSiteUrl = (opts.convexSiteUrl ?? process.env.CONVEX_SITE_URL ?? '').replace(/\/+$/, '');
   const secret = opts.convexInternalSecret ?? process.env.CONVEX_INTERNAL_MCP_SECRET ?? '';
   const hashKey = secret || process.env.INTERNAL_MCP_OWNER_TOKEN || 'wm-internal-mcp';
-  const safeArgs = await sanitizeAuditArgs(opts.rawArgs, hashKey);
+  const safeTool = sanitizeAuditToolName(opts.tool);
+  const argsValidated = opts.argsValidated ?? opts.outcome !== 'invalid_args';
+  const safeArgs = await sanitizeAuditArgs(opts.rawArgs, hashKey, { argsValidated });
   const calledAt = Date.now();
 
   console.log(
@@ -98,7 +136,7 @@ export async function recordAuthenticatedToolAudit(opts: {
       event: 'internal_mcp_tool_call',
       calledAt,
       requestId: opts.requestId,
-      tool: opts.tool,
+      tool: safeTool,
       outcome: opts.outcome,
       durationMs: Math.round(opts.durationMs),
       safeArgs,
@@ -120,7 +158,7 @@ export async function recordAuthenticatedToolAudit(opts: {
       },
       body: JSON.stringify({
         calledAt,
-        tool: opts.tool,
+        tool: safeTool,
         outcome: opts.outcome,
         durationMs: Math.round(opts.durationMs),
         requestId: opts.requestId,

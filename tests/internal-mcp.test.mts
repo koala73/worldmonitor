@@ -385,4 +385,86 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     assert.equal(parsed.requestId, 'req_audit_500');
     assert.equal(parsed.status, 500);
   });
+
+  it('list_resend_emails paginates across customer traffic to find owner digests and flags truncated scans at page budget', async () => {
+    const requestedUrls: string[] = [];
+    const found = await callTool(
+      'list_resend_emails',
+      { recipientFilter: 'owner', subjectContains: 'Daily readout', limit: 5 },
+      {
+        env: { RESEND_READ_API_KEY: 're_read_ok' },
+        fetchImpl: async (url) => {
+          requestedUrls.push(url);
+          if (!url.includes('after=')) {
+            return new Response(
+              JSON.stringify({
+                has_more: true,
+                data: [
+                  { id: 'em_cust_1', to: ['c1@example.com'], subject: 'Customer digest' },
+                  { id: 'em_cust_2', to: ['c2@example.com'], subject: 'Customer digest' },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              has_more: false,
+              data: [
+                {
+                  id: 'em_owner_1',
+                  to: ['elie@worldmonitor.app'],
+                  subject: '[WM] Daily readout 2026-12-08',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    const foundData = found.body.result?.structuredContent as {
+      count: number;
+      pagesScanned: number;
+      hasMore: boolean;
+      truncated: boolean;
+      emails: Array<{ id: string }>;
+    };
+    assert.equal(foundData.count, 1);
+    assert.equal(foundData.pagesScanned, 2);
+    assert.equal(foundData.hasMore, false);
+    assert.equal(foundData.truncated, false);
+    assert.equal(foundData.emails[0]?.id, 'em_owner_1');
+    assert.match(requestedUrls[1] ?? '', /after=em_cust_2/);
+
+    // Exhausting page budget marks truncated: true and hasMore: true
+    let pageNum = 0;
+    const capped = await callTool(
+      'list_resend_emails',
+      { recipientFilter: 'owner', limit: 5 },
+      {
+        env: { RESEND_READ_API_KEY: 're_read_ok' },
+        fetchImpl: async () => {
+          pageNum++;
+          return new Response(
+            JSON.stringify({
+              has_more: true,
+              data: [{ id: `em_p${pageNum}`, to: ['cust@example.com'], subject: 'Other' }],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    const cappedData = capped.body.result?.structuredContent as {
+      count: number;
+      pagesScanned: number;
+      hasMore: boolean;
+      truncated: boolean;
+    };
+    assert.equal(cappedData.count, 0);
+    assert.equal(cappedData.pagesScanned, 5);
+    assert.equal(cappedData.hasMore, true);
+    assert.equal(cappedData.truncated, true);
+  });
 });

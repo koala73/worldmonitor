@@ -141,8 +141,9 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
       { name: 'list_experiments', arguments: { jmespath: 'experiments[*]' } },
       { name: 'get_digest', arguments: { summary: true } },
       { name: 'list_sentry_issues', arguments: { issueId: '../api-keys' } },
-      { name: 'list_resend_emails', arguments: { emailId: '../audiences' } },
+      { name: 'list_resend_emails', arguments: { emailId: 'leaked-person@private.org' } },
       { name: 'list_sentry_issues', arguments: { limit: 999 } },
+      { name: 'alice@private.org', arguments: { experimentId: 'alice-secret' } },
       { name: 'get_entitlements', arguments: { email: 'secret-user@example.org', extra: 1 } },
     ];
 
@@ -161,9 +162,22 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
 
     await Promise.all(pending);
     assert.equal(auditBodies.length, invalidCalls.length);
+    const allAuditsJson = JSON.stringify(auditBodies);
+    assert.equal(allAuditsJson.includes('secret-user@example.org'), false);
+    assert.equal(allAuditsJson.includes('leaked-person@private.org'), false);
+    assert.equal(allAuditsJson.includes('alice@private.org'), false);
+    assert.equal(allAuditsJson.includes('alice-secret'), false);
+    assert.equal(allAuditsJson.includes('../api-keys'), false);
+
+    const badEmailIdAudit = auditBodies[3]!;
+    assert.match(
+      String((badEmailIdAudit.safeArgs as Record<string, string>).emailIdHash),
+      /^sha256:[0-9a-f]{16}$/,
+    );
+    const unknownToolAudit = auditBodies[5]!;
+    assert.equal(unknownToolAudit.tool, '__unknown__');
     const entitlementsAudit = auditBodies[auditBodies.length - 1]!;
     assert.equal(entitlementsAudit.outcome, 'invalid_args');
-    assert.equal(JSON.stringify(entitlementsAudit).includes('secret-user@example.org'), false);
     assert.match(String((entitlementsAudit.safeArgs as Record<string, string>).emailHash), /^sha256:[0-9a-f]{16}$/);
   });
 });

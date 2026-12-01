@@ -222,13 +222,14 @@ export async function handleInternalMcpRequest(
     const toolName = typeof params.name === 'string' ? params.name : '';
     const rawArgs = params.arguments ?? {};
 
-    const scheduleAudit = (outcome: AuditOutcome, errorCode?: string) => {
+    const scheduleAudit = (outcome: AuditOutcome, errorCode?: string, argsValidated = true) => {
       const p = recordAuthenticatedToolAudit({
-        tool: toolName || '(missing)',
+        tool: toolName,
         outcome,
         durationMs: Date.now() - startedAt,
         requestId,
         rawArgs,
+        argsValidated,
         errorCode,
         convexSiteUrl: deps.env?.CONVEX_SITE_URL,
         convexInternalSecret: deps.env?.CONVEX_INTERNAL_MCP_SECRET,
@@ -240,13 +241,13 @@ export async function handleInternalMcpRequest(
 
     const tool = INTERNAL_MCP_TOOL_MAP.get(toolName);
     if (!tool) {
-      scheduleAudit('invalid_args', 'unknown_tool');
+      scheduleAudit('invalid_args', 'unknown_tool', false);
       return rpcError(id, -32602, `Unknown tool: ${toolName}`);
     }
 
     const violations = violationsFor(tool.inputSchema, rawArgs);
     if (violations.length > 0) {
-      scheduleAudit('invalid_args', 'schema_violation');
+      scheduleAudit('invalid_args', 'schema_violation', false);
       return rpcError(id, -32602, 'Invalid tool arguments', { violations });
     }
 
