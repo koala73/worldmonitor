@@ -433,6 +433,10 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Show Europe on the map, then summarize recent events in Asia', ['set_view:eu']],
     ['Zoom the map from the U.S. to Asia', ['set_view:asia']],
     ['Zoom the map from Europe to Asia. Any flights to Africa?', ['set_view:asia']],
+    ['Zoom the map to Europe, then summarize flights from Asia to Africa', ['set_view:eu']],
+    ['Show the U.S. West Coast on the map', ['set_view:america']],
+    ['Show the map. Pan the map to Europe', ['set_view:eu']],
+    ['Show the map of Europe from 2020 to 2024', ['set_view:eu']],
     ['Chart oil prices?', ['suggest-widget']],
     ['What are your pricing plans?', ['open_billing:upgrade']],
     // A map command inside a question is not a command.

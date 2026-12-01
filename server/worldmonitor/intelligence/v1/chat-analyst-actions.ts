@@ -132,15 +132,21 @@ const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
 const PREPOSITION_TARGET_RE =
   /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
 
+const MOVEMENT_VERB_RE = /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
+
 function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
-  const target = (FROM_TO_TARGET_RE.exec(clause) ?? PREPOSITION_TARGET_RE.exec(clause))?.[1];
-  const fromTarget = target ? firstNamedView(target.split(CLAUSE_BREAK_RE)[0] ?? target) : undefined;
-  return fromTarget ?? firstNamedView(clause.split(CLAUSE_BREAK_RE)[0] ?? clause);
+  // Use the clause that carries the movement verb, so a follow-up such as
+  // ", then summarize flights from Asia to Africa" cannot supply the route.
+  const parts = clause.split(CLAUSE_BREAK_RE);
+  const command = parts.find((part) => MOVEMENT_VERB_RE.test(part)) ?? parts[0] ?? clause;
+  const target = (FROM_TO_TARGET_RE.exec(command) ?? PREPOSITION_TARGET_RE.exec(command))?.[1];
+  return (target ? firstNamedView(target) : undefined) ?? firstNamedView(command);
 }
 
-// Sentences end at . ? ! before a capital letter, so "U.S. map" stays whole.
+// Sentences end at . ? ! before a capital letter, except after letter
+// abbreviations, so "Show the U.S. West Coast on the map" stays whole.
 function splitSentences(text: string): string[] {
-  return text.split(/(?<=[.?!])\s+(?=[A-Z])/);
+  return text.split(/(?<=[.?!])(?<!\b[A-Z]\.[A-Z]\.)\s+(?=[A-Z])/);
 }
 
 // The region named first wins, so a follow-up that mentions another region
@@ -298,9 +304,14 @@ function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   // The command lives in one sentence; a map verb inside a question
   // ("Does the dashboard zoom the map to Asia?") is not a command.
-  const sentence = splitSentences(stripLeadingInterjection(query)).find((part) => MAP_VIEW_RE.test(part));
-  if (!sentence || isAnalyticalQuestion(sentence)) return null;
-  const intent = mapTargetView(mapCommandClause(sentence));
+  // Take the first map sentence that names a region ("Show the map. Pan the
+  // map to Europe"), skipping sentences that are questions.
+  let intent: (typeof VIEW_INTENTS)[number] | undefined;
+  for (const sentence of splitSentences(stripLeadingInterjection(query))) {
+    if (!MAP_VIEW_RE.test(sentence) || isAnalyticalQuestion(sentence)) continue;
+    intent = mapTargetView(mapCommandClause(sentence));
+    if (intent) break;
+  }
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
