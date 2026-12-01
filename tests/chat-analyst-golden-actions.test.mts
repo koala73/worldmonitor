@@ -147,6 +147,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       ['Enable Strategic Risk panel', 'strategic-risk'],
       ['Turn on Markets panel', 'markets'],
       ['Can you add CII to my dashboard?', 'cii'],
+      ['Can you switch on the Markets panel?', 'markets'],
       ["I'd like to add the Forecasts panel", 'forecast'],
     ];
     for (const [query, expectedPanelId] of cases) {

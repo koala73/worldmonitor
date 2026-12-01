@@ -57,7 +57,7 @@ const INTERROGATIVE_ANALYTICS_RE =
   /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|will|would|could|should|explain|summari[sz]e|analy[sz]e|assess|evaluate|describe|discuss)\b/i;
 
 const POLITE_COMMAND_PREFIX_RE =
-  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save)\b/i;
+  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+(?:to|on)|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save)\b/i;
 
 const EMBEDDED_INTERROGATIVE_RE =
   /\b(?:what|why|how|when|where|who|which)\s+(?:is|are|was|were|do|does|did|can|could|would|will|should)\b/i;
