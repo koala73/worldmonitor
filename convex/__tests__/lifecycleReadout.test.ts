@@ -123,6 +123,16 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         claimedAt: ENROLL_BASE + DAY_MS,
         skippedReason: "paid",
       });
+      // 55 prior non-lifecycle alert events before the lifecycle click must not hide the click
+      for (let i = 0; i < 55; i += 1) {
+        await ctx.db.insert("emailEngagementEvents", {
+          webhookEventId: `wh_alert_noise_t1_${i}`,
+          userId: "t_1",
+          kind: "alert",
+          eventType: "email.opened",
+          occurredAt: ENROLL_BASE + 1_000 + i * 1_000,
+        });
+      }
       await ctx.db.insert("emailEngagementEvents", {
         webhookEventId: "wh_click_t1",
         userId: "t_1",

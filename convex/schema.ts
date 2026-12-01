@@ -2367,7 +2367,13 @@ export default defineSchema({
     occurredAt: v.number(),
   })
     .index("by_webhookEventId", ["webhookEventId"])
-    .index("by_userId", ["userId", "occurredAt"]),
+    .index("by_userId", ["userId", "occurredAt"])
+    .index("by_userId_kind_eventType_occurredAt", [
+      "userId",
+      "kind",
+      "eventType",
+      "occurredAt",
+    ]),
 
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.

@@ -43,7 +43,6 @@ export const MIN_ZTEST_PER_COHORT = 20;
 
 export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
-const ENGAGEMENT_EVENTS_PER_USER_LIMIT = 50;
 
 export const ADMIN_EMAIL = "elie@worldmonitor.app";
 const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
@@ -531,7 +530,7 @@ export const readLifecycleReadoutPage = internalQuery({
       else if (enrollment.d0Action === "country_followed") metrics.d0CountryFollowed += 1;
       else if (enrollment.d0Action === "dismissed") metrics.d0Dismissed += 1;
 
-      const [user, trial, followed, entitlement, subscription, emails, engagements] =
+      const [user, trial, followed, entitlement, subscription, emails, lifecycleClick] =
         await Promise.all([
           ctx.db
             .query("users")
@@ -559,13 +558,15 @@ export const readLifecycleReadoutPage = internalQuery({
             .take(10),
           ctx.db
             .query("emailEngagementEvents")
-            .withIndex("by_userId", (q) =>
+            .withIndex("by_userId_kind_eventType_occurredAt", (q) =>
               q
                 .eq("userId", enrollment.userId)
+                .eq("kind", "lifecycle")
+                .eq("eventType", "email.clicked")
                 .gte("occurredAt", enrollment.enrolledAt)
                 .lte("occurredAt", args.now),
             )
-            .take(ENGAGEMENT_EVENTS_PER_USER_LIMIT),
+            .first(),
         ]);
 
       if (followed) metrics.followedCountry += 1;
@@ -638,10 +639,7 @@ export const readLifecycleReadoutPage = internalQuery({
       }
       if (userHadSentEmail) metrics.uniqueUsersEmailed += 1;
 
-      const clickedLifecycle = engagements.some(
-        (ev) => ev.kind === "lifecycle" && ev.eventType === "email.clicked",
-      );
-      if (clickedLifecycle) metrics.uniqueUsersClicked += 1;
+      if (lifecycleClick !== null) metrics.uniqueUsersClicked += 1;
     }
 
     return {
