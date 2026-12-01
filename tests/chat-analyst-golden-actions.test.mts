@@ -526,6 +526,7 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do I subscribe to World Monitor monthly?',
     'Can I pay for World Monitor Pro annually?',
     'How do I sign up for Pro?',
+    'Can I pay for World Monitor Pro monthly and how do I cancel?',
     "How do I subscribe to World Monitor's Pro plan?",
     'How do I subscribe?',
     'What is the price of a subscription?',
