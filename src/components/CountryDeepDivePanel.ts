@@ -33,6 +33,7 @@ import { formatIntelBrief, renderBriefEvidenceFooter, type IntelBriefEvidence } 
 import { collectBriefSources, renderBriefSourcesFooter, type BriefSource } from '@/utils/brief-sources';
 import { getCSSColor, isMobileDevice, showToast } from '@/utils';
 import { toFlagEmoji } from '@/utils/country-flag';
+import { PARTNER_MIRROR_LABEL, PARTNER_MIRROR_NOTE } from '@/utils/decision-brief';
 import { PORTS } from '@/config/ports';
 import { getChokepointRoutes } from '@/config/trade-routes';
 import { STRATEGIC_WATERWAYS } from '@/config/geo';
@@ -3059,6 +3060,15 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     if (!data) {
       this.productImportsBody.append(this.makeEmpty('No data available'));
       return;
+    }
+    // Mirror rows are partner-declared exports, never the reporter's observed
+    // imports, so the basis is labelled before any row is read (#11663).
+    if (data.evidence?.state === 'partner_mirror') {
+      const mirror = this.el('div', 'cdp-card-footer');
+      const label = this.badge(PARTNER_MIRROR_LABEL, 'cdp-state-badge partner-mirror');
+      label.title = PARTNER_MIRROR_NOTE;
+      mirror.append(label, document.createTextNode(` ${PARTNER_MIRROR_NOTE}`));
+      this.productImportsBody.append(mirror);
     }
     this.productImportsBody.append(this.el('div', 'cdp-card-footer', `Cache state: ${data.evidence?.state?.trim() || 'unavailable'} · Cache source: ${data.evidence?.source?.trim() || 'unavailable'}`));
     if (data.products.length === 0) {
