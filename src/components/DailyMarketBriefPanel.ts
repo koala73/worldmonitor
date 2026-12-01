@@ -65,7 +65,7 @@ export class DailyMarketBriefPanel extends Panel {
       <div class="daily-brief-shell" style="display:grid;gap:12px">
         <div class="daily-brief-card" style="display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:4px;background:rgba(255,255,255,0.03)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-            <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(brief.title)}</div>
+            <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(brief.title)}</div>
             <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(formatGeneratedTime(brief.generatedAt, brief.timezone))}</div>
           </div>
           <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(brief.summary)}</div>
@@ -87,11 +87,11 @@ export class DailyMarketBriefPanel extends Panel {
             <div style="display:grid;gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:rgba(255,255,255,0.02)">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
                 <div>
-                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(item.name)}</div>
+                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(item.name)}</div>
                   <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(item.display)}</div>
                 </div>
                 <div style="text-align:right">
-                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(formatPrice(item.price))}</div>
+                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(formatPrice(item.price))}</div>
                   <div class="market-change ${getChangeClass(item.change ?? 0)}" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatChange(item.change))}</div>
                 </div>
               </div>

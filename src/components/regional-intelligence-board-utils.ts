@@ -131,7 +131,7 @@ export function buildRegimeBlock(snapshot: RegionalSnapshot): string {
     ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">Was: ${escapeHtml(previous)}${driver ? ` · ${escapeHtml(driver)}` : ''}</div>`
     : '';
   const body = `
-    <div class="rib-regime-label" style="font-size:calc(15px * var(--wm-panel-effective-scale, 1));font-weight:600;text-transform:capitalize">${escapeHtml(label.replace(/_/g, ' '))}</div>
+    <div class="rib-regime-label" style="font-size:calc(15px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);text-transform:capitalize">${escapeHtml(label.replace(/_/g, ' '))}</div>
     ${previousLine}
   `;
   return section('Regime', body);
@@ -182,8 +182,8 @@ export function buildBalanceBlock(balance: BalanceVector | undefined): string {
   const netColor = netPct >= 0 ? 'var(--accent)' : 'var(--semantic-critical)';
   const netBar = `
     <div style="display:grid;grid-template-columns:110px 40px 1fr;gap:8px;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,0.1)">
-      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:600">Net Balance</div>
-      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums;font-weight:600">${net.toFixed(2)}</div>
+      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:var(--fw-strong)">Net Balance</div>
+      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums;font-weight:var(--fw-strong)">${net.toFixed(2)}</div>
       <div style="position:relative;height:6px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden">
         <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,0.3)"></div>
         <div style="position:absolute;${netSide}:50%;top:0;bottom:0;width:${netFill.toFixed(1)}%;background:${netColor}"></div>
@@ -225,7 +225,7 @@ export function buildActorsBlock(actors: ActorState[]): string {
     return `
       <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,0.06)">
         <div>
-          <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:500">${escapeHtml(a.name || a.actorId)}</div>
+          <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(a.name || a.actorId)}</div>
           <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:capitalize">${escapeHtml(a.role || 'actor')}${domains ? ` · ${escapeHtml(domains)}` : ''}</div>
         </div>
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums">${(a.leverageScore ?? 0).toFixed(2)}</div>
@@ -313,7 +313,7 @@ export function buildTransmissionBlock(paths: TransmissionPath[]): string {
     return `
       <div style="padding:4px 0;border-bottom:1px dashed rgba(255,255,255,0.06);display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center">
         <div>
-          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:500">${escapeHtml(p.mechanism || 'mechanism')}${corridor}</div>
+          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(p.mechanism || 'mechanism')}${corridor}</div>
           <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(p.start || '')} → ${escapeHtml(p.end || '')}${latency}</div>
         </div>
         <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums;color:${color};text-transform:uppercase">${escapeHtml(p.severity || 'unspec')} · ${conf}%</div>
@@ -330,7 +330,7 @@ export function buildTransmissionBlock(paths: TransmissionPath[]): string {
 export function buildWatchlistBlock(activeTriggers: Trigger[], watchItems: NarrativeSection[]): string {
   const triggerRows = (activeTriggers ?? []).map((t) => `
     <div style="padding:3px 0;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
-      <span style="color:var(--semantic-critical-text, var(--semantic-critical));font-weight:600">●</span>
+      <span style="color:var(--semantic-critical-text, var(--semantic-critical));font-weight:var(--fw-strong)">●</span>
       ${escapeHtml(t.id)}${t.description ? ` — <span style="color:var(--text-dim)">${escapeHtml(t.description)}</span>` : ''}
     </div>
   `).join('');
@@ -402,7 +402,7 @@ export function buildRegimeHistoryBlock(transitions: RegimeTransition[]): string
     return `
       <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px dashed rgba(255,255,255,0.06)">
         <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-variant-numeric:tabular-nums;white-space:nowrap">${escapeHtml(date)}</div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));overflow-wrap:anywhere"><span style="color:var(--text-dim)">${from}</span> → <span style="font-weight:500;text-transform:capitalize">${to}</span>${driver}</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));overflow-wrap:anywhere"><span style="color:var(--text-dim)">${from}</span> → <span style="font-weight:var(--fw-strong);text-transform:capitalize">${to}</span>${driver}</div>
       </div>
     `;
   }).join('');

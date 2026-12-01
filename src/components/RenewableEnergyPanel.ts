@@ -151,7 +151,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dy', '-0.15em')
       .attr('fill', getCSSColor('--text'))
       .style('font-size', 'calc(22px * var(--wm-panel-effective-scale, 1))')
-      .attr('font-weight', '700')
+      .style('font-weight', 'var(--fw-numeral)')
       .text(`${percentage.toFixed(1)}%`);
 
     // Center text: "Renewable" label
@@ -303,7 +303,7 @@ export class RenewableEnergyPanel extends Panel {
       valueSpan.className = 'region-value';
       Object.assign(valueSpan.style, {
         fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
-        fontWeight: '600',
+        fontWeight: 'var(--fw-strong)',
         color: 'var(--text)',
         minWidth: '42px',
         textAlign: 'right',

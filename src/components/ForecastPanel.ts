@@ -145,20 +145,20 @@ function injectStyles(): void {
     .fc-theater-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
     .fc-theater-card.fc-theater-selected { border-color: var(--semantic-info); background: color-mix(in srgb, var(--semantic-info) var(--tint-weak), transparent); }
     .fc-theater-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
-    .fc-theater-name { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; line-height: 1.3; color: var(--text-primary); flex: 1; padding-right: 8px; }
+    .fc-theater-name { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); line-height: 1.3; color: var(--text-primary); flex: 1; padding-right: 8px; }
     .fc-gauge-wrap { position: relative; width: 38px; height: 38px; flex-shrink: 0; }
     .fc-gauge-svg { width: 38px; height: 38px; transform: rotate(-90deg); }
     .fc-gauge-bg { fill: none; stroke: var(--border-color); stroke-width: 4; }
     .fc-gauge-fill { fill: none; stroke-width: 4; stroke-linecap: round; }
-    .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; }
+    .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); }
     .fc-theater-path { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: 600; letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
+    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: var(--fw-strong); letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
     .fc-path-type-escalation    { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
     .fc-path-type-containment   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent); color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
     .fc-path-type-market_cascade { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
     .fc-cat-tag {
       font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: 3px; white-space: nowrap;
-      flex-shrink: 0; font-weight: 500; display: inline-block;
+      flex-shrink: 0; font-weight: var(--fw-strong); display: inline-block;
     }
 
     /* ── NEXUS: expanded theater detail ─────────────────────────────────── */
@@ -170,11 +170,11 @@ function injectStyles(): void {
       overflow: hidden;
     }
     .fc-theater-detail-hdr { padding: 10px 12px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; }
-    .fc-theater-detail-name { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: var(--text-primary); }
+    .fc-theater-detail-name { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); }
     .fc-theater-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; }
     @media (max-width: 480px) { .fc-theater-paths { grid-template-columns: 1fr; } }
     .fc-path-card { background: var(--overlay-subtle); border: 1px solid var(--border-color); border-radius: 4px; padding: 9px 10px; }
-    .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: var(--text-primary); margin-bottom: 2px; }
+    .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); margin-bottom: 2px; }
     .fc-path-conf { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-bottom: 5px; }
     .fc-path-bar { height: 2px; border-radius: 1px; margin: 4px 0; }
     .fc-path-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
@@ -205,7 +205,7 @@ function injectStyles(): void {
     .fc-bar-wrap { display: flex; align-items: center; gap: 8px; }
     .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color); border-radius: 2px; overflow: hidden; min-width: 40px; }
     .fc-prob-bar-fill { height: 100%; border-radius: 2px; }
-    .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; min-width: 30px; text-align: right; }
+    .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); min-width: 30px; text-align: right; }
     .fc-trend-text { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
     .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* The four-column row needs 278px of fixed width beside the label, and the card meta goes single-line at 160px (see the 159px query below). Below 440px of table width the row stacks: title block on top, data on one wrapping line beneath (#8984). */
@@ -245,7 +245,7 @@ function injectStyles(): void {
     .fc-chip { border: 1px solid var(--border-color); border-radius: 999px; padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-perspectives { margin-top: 2px; }
     .fc-perspective { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); padding: 2px 0; line-height: 1.4; }
-    .fc-perspective strong { color: var(--text-primary); font-weight: 600; }
+    .fc-perspective strong { color: var(--text-primary); font-weight: var(--fw-strong); }
     .fc-scenario { font-style: italic; }
     .fc-signals { padding: 8px 14px 4px; border-top: 1px solid var(--border-color); }
     .fc-signals-title { color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 4px; }
@@ -265,7 +265,7 @@ function injectStyles(): void {
     .fc-prob-item:hover .fc-sim-label { display: block; }
 
     /* ── Simulation verdict chip ─────────────────────────────────────────── */
-    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 3px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 600; letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
+    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 3px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
     .fc-sim-chip::before { content: ''; display: inline-block; width: 4px; height: 4px; border-radius: 50%; flex-shrink: 0; }
     .fc-sim-chip--backed   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent);  color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
     .fc-sim-chip--backed::before   { background: var(--semantic-normal); }

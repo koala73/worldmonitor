@@ -447,7 +447,7 @@ export class PipelineStatusPanel extends Panel {
         .pp-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: pp-wrap / inline-size; }
         .pp-table tr.pp-row { cursor: pointer; }
         .pp-table tr.pp-row:hover td { background: var(--overlay-subtle); }
-        .pp-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
+        .pp-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .pp-table .pp-val { white-space: nowrap; }
         .pp-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each

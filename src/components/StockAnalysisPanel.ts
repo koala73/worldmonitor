@@ -267,7 +267,7 @@ export class StockAnalysisPanel extends Panel {
             <div style="margin-top:6px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);line-height:1.5">${escapeHtml(getStockAnalysisRatingSummary(item))}</div>
           </div>
           <div style="text-align:right;min-width:110px">
-            <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:700">${escapeHtml(formatPrice(item.currentPrice, item.currency))}</div>
+            <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">${escapeHtml(formatPrice(item.currentPrice, item.currency))}</div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${item.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical-text, var(--semantic-critical))'}">${escapeHtml(formatChange(item.changePercent))}</div>
             <div style="margin-top:6px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Score ${escapeHtml(String(getStockAnalysisRatingScore(item)))} · ${escapeHtml(getStockAnalysisRatingConfidence(item))}</div>
           </div>
@@ -437,7 +437,7 @@ export class StockAnalysisPanel extends Panel {
 
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
-          <span style="font-weight:500">${escapeHtml(u.firm)}</span>
+          <span style="font-weight:var(--fw-strong)">${escapeHtml(u.firm)}</span>
           <span style="color:${actionColor};white-space:nowrap">${actionLabel}</span>
           <span style="color:var(--text-dim);white-space:nowrap">${gradeChange}</span>
         </div>
@@ -483,7 +483,7 @@ export class StockAnalysisPanel extends Panel {
       <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono)">
         <span>Buys: <span style="color:var(--semantic-normal)">${escapeHtml(buysStr)}</span></span>
         <span>Sells: <span style="color:var(--semantic-critical-text, var(--semantic-critical))">${escapeHtml(sellsStr)}</span></span>
-        <span>Net: <span style="color:${netColor};font-weight:600">${escapeHtml(netStr)}</span></span>
+        <span>Net: <span style="color:${netColor};font-weight:var(--fw-strong)">${escapeHtml(netStr)}</span></span>
       </div>`;
 
     const rows = data.transactions.slice(0, 5);
