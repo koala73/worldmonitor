@@ -4,11 +4,12 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
-import { normalizeComtradeProducts, HS4_CODES, HS4_LABELS, EXT_HS4_CODES, EXT_HS4_LABELS } from '../../../../scripts/shared/comtrade';
+import { normalizeComtradePartner, normalizeComtradeProducts, HS4_CODES, HS4_LABELS, EXT_HS4_CODES, EXT_HS4_LABELS } from '../../../../scripts/shared/comtrade';
 import { isCallerPremium } from '../../../_shared/premium-check';
 import { getCachedJson, getLargeRawJson, logCacheReadError, readCachedJson } from '../../../_shared/redis';
 import { lazyFetchBilateralHs4, lazyFetchHeading, UPSTREAM_GAP_MS } from './_bilateral-hs4-lazy';
 import REPORTER_COVERAGE from '../../../../scripts/shared/comtrade-reporter-coverage.json';
+import REPORTER_OVERRIDES from '../../../../scripts/shared/comtrade-reporter-overrides.json';
 import type { LazyFetchResult, PartnerRow, PartnersProduct } from './_bilateral-hs4-lazy';
 
 // One budget for every provider request a single call can make: the catalogue
@@ -82,7 +83,9 @@ function readMirror(read: { status: string; value?: unknown }, iso2: string): Mi
   const payload = (read.status === 'hit' ? read.value : null) as MirrorPayload | null;
   if (!payload || payload.iso2 !== iso2 || payload.basis !== 'partner_mirror' || !Array.isArray(payload.products)
     || payload.products.some(p => !p || typeof p.hs4 !== 'string' || !Array.isArray(p.partners)
-      || !p.partners.every(partner => partner && typeof partner.partnerCode === 'number'))) return null;
+      || !p.partners.every(partner => partner && typeof partner.partnerCode === 'number'))
+    || (payload.requestedHs4s != null
+      && (!Array.isArray(payload.requestedHs4s) || !payload.requestedHs4s.every(code => typeof code === 'string')))) return null;
   return payload;
 }
 
@@ -246,12 +249,22 @@ function mergeProduct(canonical: CountryProduct, sibling?: PartnersProduct): Cou
  * can be a year behind it: a share and a rank from different years are not
  * attached to each other.
  */
+// Economies whose world exports are filed under a reporter code that reads as
+// another partner (Taiwan files as 490, "Other Asia, nes"); a mirror row names
+// them by their standard code, so their scale is found by ISO2 instead.
+const SCALE_REPORTER_BY_ISO2: Record<string, number> = Object.fromEntries(
+  Object.entries(REPORTER_OVERRIDES as Record<string, string>)
+    .filter(([iso2, un]) => normalizeComtradePartner(un).iso2 !== iso2)
+    .map(([iso2, un]) => [iso2, Number(un)]),
+);
+
 function attachScale(product: CountryProduct, byCode?: Map<number, ExporterScale>): CountryProduct {
   if (!byCode?.size) return product;
   return {
     ...product,
     topExporters: product.topExporters.map(exporter => {
-      const scale = byCode.get(exporter.partnerCode);
+      const aliased = SCALE_REPORTER_BY_ISO2[exporter.partnerIso2];
+      const scale = byCode.get(exporter.partnerCode) ?? (aliased != null ? byCode.get(aliased) : undefined);
       return scale && scale.year === product.year ? { ...exporter, scale } : exporter;
     }),
   };

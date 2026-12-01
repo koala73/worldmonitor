@@ -753,6 +753,24 @@ it('a mirror with a malformed partner row is treated as absent rather than faili
   expect(response.evidence?.state).not.toBe('partner_mirror');
 });
 
+it('a mirror with a non-array requestedHs4s is treated as absent', async () => {
+  redis.store.set(MIRROR('BD'), { ...mirrorPayload('BD'), requestedHs4s: {} });
+  const response = await read({ iso2: 'BD' });
+  expect(response.evidence?.state).not.toBe('partner_mirror');
+});
+
+it('a Taiwan mirror supplier (partner 158) gets the world-export scale Taiwan files under reporter 490', async () => {
+  const payload = mirrorPayload('BD');
+  payload.products = [{ hs4: '2804', totalValue: 4000, year: 2024, denominatorBasis: 'observed_partners', omittedCount: 0, omittedShare: 0,
+    partners: [{ partnerCode: 158, partnerIso2: 'TW', value: 4000, share: 1 }] }];
+  redis.store.set(MIRROR('BD'), payload);
+  redis.store.set(WORLD_EXPORTS, { ...worldExportsHelium(),
+    headings: { '2804': { year: 2024, exporters: [{ reporterCode: 490, iso2: 'TW', valueUsd: 5_000_000, netWeightKg: null }] } } });
+  const exporter = (await read({ iso2: 'BD', hs4: '2804' })).products[0]!.topExporters[0]!;
+  expect(exporter.partnerIso2).toBe('TW');
+  expect(exporter.scale).toMatchObject({ worldExportsUsd: 5_000_000, rank: 1 });
+});
+
 it('a mirror key for an economy outside the mirror registry is never read', async () => {
   upstream(url => rows(url, []));
   redis.store.set(MIRROR('DE'), mirrorPayload('DE'));
