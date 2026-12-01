@@ -491,3 +491,67 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     });
   }
 });
+
+// #11636: plain pricing questions reached the analyst with no product facts,
+// and correct plan maths drawn from those facts was flagged as unverified.
+describe('WM Analyst product help — plain pricing questions (#11636)', () => {
+  const PLAIN_BILLING_QUERIES = [
+    'What plans does World Monitor offer and what do they cost?',
+    'How much is Pro?',
+    'Is there an annual plan?',
+    'How much does World Monitor cost?',
+    'What is the price of Pro?',
+    'How many AI calls do I get per day?',
+    'How do I get API access?',
+    'Can I get a refund?',
+    'How do I add more seats?',
+    'Can I pay annually?',
+  ];
+  for (const query of PLAIN_BILLING_QUERIES) {
+    it(`grounds "${query}" in canonical product facts`, () => {
+      assert.equal(detectProductHelpTopic(query), 'billing');
+    });
+  }
+
+  const NOT_PRODUCT_HELP = [
+    "What is China's five-year economic plan?",
+    "What does Moody's downgrade of France mean for bond pricing?",
+    'How much is pro bono work worth to law firms?',
+    'How much is pro-Russian sentiment rising in Moldova?',
+    'How many seats did the AfD win?',
+    'What does World Monitor show about Brent pricing?',
+    'How much is enterprise software spending growing?',
+    'Did Iran get a refund on its oil deposits?',
+  ];
+  for (const query of NOT_PRODUCT_HELP) {
+    it(`keeps "${query}" out of product help`, () => {
+      assert.equal(detectProductHelpTopic(query), null);
+    });
+  }
+
+  function groundFor(query: string, productHelp = buildProductHelpContext('billing')): string {
+    return buildAnalystPriceGroundText({ context: baseCtx(), domainFocus: 'all', history: [], query, productHelp });
+  }
+
+  it('grounds annual savings and price differences between plans', () => {
+    const ground = groundFor('What does Pro Annual cost compared to Pro Monthly?');
+    assert.deepEqual(
+      findUnsupportedPrices(
+        'Pro Annual costs $359.99/year, while Pro Monthly costs $39.99/month ($479.88/year if paid monthly). The annual plan saves you $119.89 per year, about $30.00/month.',
+        ground,
+      ),
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedPrices('Pro Business Monthly costs $10.00 more per month than Pro Monthly, and API Starter Annual is $450.00 more than Pro Business Annual.', ground),
+      [],
+    );
+  });
+
+  it("names the signed-in user's plan so upgrade answers start from it", () => {
+    const help = buildProductHelpContext('billing', undefined, 'pro_business_annual');
+    assert.match(help, /current plan: Pro Business Annual/i);
+    assert.doesNotMatch(buildProductHelpContext('billing'), /current plan:/i);
+    assert.doesNotMatch(buildProductHelpContext('billing', undefined, 'not_a_plan'), /current plan:/i);
+  });
+});
