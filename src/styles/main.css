@@ -5221,9 +5221,6 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .alert-tag {
   background: var(--red);
   color: var(--bg);
-  padding: 1px 4px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
   animation: pulse-alert 1s infinite;
 }
 
@@ -5555,15 +5552,8 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 
 .category-tag {
   color: var(--text);
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-weight: 600;
-  border: 1px solid;
   border-color: var(--category-color);
   background: var(--category-background);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
 }
 
 .item-title {
@@ -5584,26 +5574,95 @@ a.item-title:hover {
   margin-top: 4px;
 }
 
+/*
+ * Badge primitive (panel design language). One shape for every small label
+ * badge: 9px, 600, uppercase, 0.5px tracking, 1px 5px padding, 3px corners,
+ * 16px tall. :where() keeps it at zero specificity, so each class below adds
+ * only its colour, spacing and behaviour, and context rules still win.
+ * New badges use .wm-badge; the legacy news-row classes are listed until
+ * their producers move over. Listed after .category-tag on purpose:
+ * intel-feed-category-tag-contrast.test reads the first .category-tag block.
+ */
+:where(.wm-badge,
+  .alert-tag,
+  .category-tag,
+  .source-count,
+  .corroboration-flag,
+  .tier-chip,
+  .tier-badge,
+  .velocity-badge,
+  .new-tag,
+  .propaganda-badge,
+  .credibility-score-badge) {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.34;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/*
+ * Badge tones: tone text, --tint fill, --tint-line border. Info keeps the
+ * accent text, because --semantic-info text is under 4.5:1 on light panels.
+ */
+.wm-badge--positive,
+.tier-chip.tier-1,
+.tier-badge.tier-1,
+.credibility-score-badge.band-high {
+  color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--green) var(--tint-line), transparent);
+}
+
+.wm-badge--info,
+.tier-chip.tier-2,
+.tier-badge.tier-2 {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
+}
+
+.wm-badge--caution,
+.tier-chip.tier-3,
+.velocity-badge.elevated,
+.propaganda-badge.medium,
+.credibility-score-badge.band-medium {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
+}
+
+.wm-badge--critical,
+.velocity-badge.spike,
+.propaganda-badge.high,
+.credibility-score-badge.band-low {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
+}
+
+.wm-badge--neutral,
+.propaganda-badge.unknown,
+.credibility-score-badge.band-unknown {
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+
 /* Clustering */
 .source-count {
   background: var(--accent);
   color: var(--bg);
-  padding: 1px 5px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  border-radius: 8px;
 }
 
 /* Coverage disclosure (#6419), deliberately neutral: it is not a warning. */
 .corroboration-flag {
-  display: inline-block;
-  border: 1px solid var(--border);
+  border-color: var(--border);
   color: var(--text-dim);
-  padding: 0 5px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  line-height: 1.5;
-  border-radius: 8px;
-  white-space: nowrap;
   cursor: help;
 }
 
@@ -5671,26 +5730,8 @@ a.item-title:hover {
 }
 
 .tier-chip {
-  padding: 0 4px;
-  border-radius: 2px;
-  border: 1px solid var(--border);
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
+  border-color: var(--border);
   cursor: help;
-}
-
-.tier-chip.tier-1 {
-  background: rgba(0, 255, 136, 0.15);
-  color: var(--green-text, var(--green));
-}
-
-.tier-chip.tier-2 {
-  background: rgba(0, 170, 255, 0.15);
-  color: var(--accent);
-}
-
-.tier-chip.tier-3 {
-  background: rgba(255, 170, 0, 0.15);
-  color: var(--yellow-text, var(--yellow));
 }
 
 .tier-legend {
@@ -5713,24 +5754,7 @@ a.item-title:hover {
 
 /* Source credibility tier badge */
 .tier-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 3px;
   margin-right: 4px;
-  letter-spacing: 0.3px;
-}
-
-.tier-badge.tier-1 {
-  background: linear-gradient(135deg, rgba(0, 255, 136, 0.25), rgba(0, 200, 100, 0.15));
-  color: var(--green-text, var(--green));
-  border: 1px solid rgba(0, 255, 136, 0.4);
-}
-
-.tier-badge.tier-2 {
-  background: rgba(0, 170, 255, 0.15);
-  color: var(--accent);
-  border: 1px solid rgba(0, 170, 255, 0.3);
 }
 
 .item.clustered {
@@ -5814,21 +5838,7 @@ a.item-title:hover {
 }
 
 /* Velocity */
-.velocity-badge {
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  padding: 1px 5px;
-  border-radius: 8px;
-  font-weight: bold;
-}
-
-.velocity-badge.elevated {
-  background: rgba(255, 170, 0, 0.2);
-  color: var(--yellow-text, var(--yellow));
-}
-
 .velocity-badge.spike {
-  background: color-mix(in srgb, var(--semantic-critical) 20%, transparent);
-  color: var(--red-text, var(--red));
   animation: pulse-velocity 1.5s infinite;
 }
 
@@ -15586,15 +15596,9 @@ button.popup-link {
 
 /* "NEW" tag on individual news items */
 .new-tag {
-  display: inline-block;
   background: var(--green);
   color: #0a0a0a;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  padding: 1px 4px;
-  border-radius: 3px;
   margin-right: 4px;
-  letter-spacing: 0.5px;
   animation: new-tag-fade 2s ease-out forwards;
 }
 
@@ -18725,35 +18729,13 @@ button.popup-link {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
   margin-left: 4px;
   vertical-align: middle;
-}
-
-.propaganda-badge.high {
-  background: rgba(255, 60, 60, 0.2);
-  color: var(--semantic-critical-text, var(--semantic-critical));
-  border: 1px solid rgba(255, 60, 60, 0.3);
-}
-
-.propaganda-badge.medium {
-  background: rgba(255, 170, 0, 0.15);
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-  border: 1px solid rgba(255, 170, 0, 0.3);
-}
-
-.propaganda-badge.unknown {
-  background: rgba(160, 160, 170, 0.12);
-  color: var(--text-dim, #9aa0a6);
-  border: 1px solid rgba(160, 160, 170, 0.25);
+  /* "Official Government Source: Saudi Arabia" is wider than a 248px column. */
+  white-space: normal;
 }
 
 .publisher-roster .propaganda-badge {
-  font-size: calc(7px * var(--wm-panel-effective-scale, 1));
-  padding: 0 3px;
   margin-left: 2px;
 }
 
@@ -23387,28 +23369,12 @@ body.has-critical-banner .panels-grid {
   margin-left: 0;
 }
 
-.breaking-alert .propaganda-badge.high {
-  background: rgba(255, 60, 60, 0.12);
-}
-
 [data-theme="light"] .breaking-alert {
   --breaking-alert-accent: #9a3412;
 }
 
 [data-theme="light"] .breaking-alert.severity-critical {
   --breaking-alert-accent: #b91c1c;
-}
-
-[data-theme="light"] .breaking-alert .tier-badge.tier-1 {
-  color: #166534;
-}
-
-[data-theme="light"] .breaking-alert .propaganda-badge.medium {
-  color: #854d0e;
-}
-
-[data-theme="light"] .breaking-alert .propaganda-badge.high {
-  color: #991b1b;
 }
 
 .breaking-alert-view-panel,
@@ -27750,38 +27716,12 @@ body.map-width-resizing {
 }
 
 .credibility-score-badge {
-  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
-  font-family: var(--font-mono);
-  font-weight: 700;
-  padding: 1px 5px;
-  border: 1px solid;
-  border-radius: 2px;
-  letter-spacing: 0.04em;
   flex-shrink: 0;
-}
-.credibility-score-badge.band-high {
-  color: var(--green, #4ade80);
-  border-color: color-mix(in srgb, var(--green, #4ade80) 40%, transparent);
-  background: color-mix(in srgb, var(--green, #4ade80) 12%, transparent);
-}
-.credibility-score-badge.band-medium {
-  color: var(--yellow, #eab308);
-  border-color: color-mix(in srgb, var(--yellow, #eab308) 40%, transparent);
-  background: color-mix(in srgb, var(--yellow, #eab308) 12%, transparent);
-}
-.credibility-score-badge.band-unknown {
-  color: var(--text-dim);
-  border-color: var(--border);
 }
 .item-feed-label {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text-dim);
-}
-.credibility-score-badge.band-low {
-  color: var(--red, #f87171);
-  border-color: color-mix(in srgb, var(--red, #f87171) 40%, transparent);
-  background: color-mix(in srgb, var(--red, #f87171) 12%, transparent);
 }
 
 /* ── Structured Intel Brief Sections ─────────────────────────── */
