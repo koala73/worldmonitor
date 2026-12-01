@@ -56,7 +56,7 @@ const metrics = (n, named, web = 0, cited = 0) => ({
  * (answerrank leaves both out of scores.json), and `retried` adds an error line
  * before that many scored answers, as a resumed run leaves behind.
  */
-function writeRun({ variants, failed = {}, unjudged = {}, retried = 0, settings = RUN_SETTINGS }) {
+function writeRun({ variants, failed = {}, unjudged = {}, retried = 0, settings = RUN_SETTINGS, perQuery = null }) {
   const dir = tempDir('run-');
   cpSync(join(INPUTS, 'queries.json'), join(dir, 'queries.json'));
   cpSync(join(INPUTS, 'profile.json'), join(dir, 'profile.json'));
@@ -86,7 +86,9 @@ function writeRun({ variants, failed = {}, unjudged = {}, retried = 0, settings 
   answers.unshift(...answers.slice(0, retried).map(({ key, model }) => ({ key, model, error: 'RateLimitError' })));
   writeFileSync(join(dir, 'answers.jsonl'), answers.map((row) => JSON.stringify(row)).join('\n'));
   writeFileSync(join(dir, 'judgments.jsonl'), judgments.map((row) => JSON.stringify(row)).join('\n'));
-  writeFileSync(join(dir, 'scores.json'), JSON.stringify({ overall: metrics(...totals), by_model: byModel }));
+  const scoreDoc = { overall: metrics(...totals), by_model: byModel };
+  if (perQuery) scoreDoc.queries = perQuery;
+  writeFileSync(join(dir, 'scores.json'), JSON.stringify(scoreDoc));
   writeFileSync(join(dir, 'spend.json'), JSON.stringify({ answer: 5.1, search: 0.6, judge: 1.55 }));
   writeFileSync(join(dir, 'run.json'), JSON.stringify(settings));
   return dir;
@@ -166,6 +168,67 @@ describe('buildSnapshot', () => {
     const snapshot = snapshotOf(writeRun({ variants: VARIANTS, retried: 10 }), '2026-11-17');
     assert.deepEqual(snapshot.answers, { planned: PLANNED_TOTAL, scored: PLANNED_TOTAL, unscored: 0, unscoredByVariant: {} });
     assert.equal(snapshot.status, 'available');
+  });
+});
+
+describe('byQuestion (per-question counts)', () => {
+  const PER_QUERY = COMMITTED_QUERIES.map((question) => ({
+    qid: question.id,
+    n: 15,
+    named: question.id === 't19' ? 4 : question.id === 't01' ? 10 : 0,
+    top: 0,
+  }));
+
+  it('records each question in input order with the committed question text', () => {
+    const snapshot = snapshotOf(writeRun({ variants: VARIANTS, perQuery: [...PER_QUERY].reverse() }), '2026-11-17');
+    assert.deepEqual(snapshot.byQuestion.map((row) => row.id), COMMITTED_QUERIES.map((q) => q.id));
+    assert.deepEqual(snapshot.byQuestion.find((row) => row.id === 't19'), {
+      id: 't19',
+      query: 'How many wars are there in the world right now?',
+      answers: 15,
+      mentions: 4,
+      topPicks: 0,
+    });
+  });
+
+  it('is null when the run scored no question breakdown, never a list of zeros', () => {
+    assert.equal(snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17').byQuestion, null);
+  });
+
+  it('refuses a question the committed inputs do not have', () => {
+    const perQuery = [...PER_QUERY, { qid: 't99', n: 15, named: 0, top: 0 }];
+    assert.throws(() => snapshotOf(writeRun({ variants: VARIANTS, perQuery }), '2026-11-17'), /question t99/);
+  });
+
+  it('accepts valid byQuestion with committed wording and rejects tampered totals', async () => {
+    const dir = snapshotDir();
+    const runDir = writeRun({ variants: VARIANTS, perQuery: PER_QUERY });
+    await runCli(['--from-run', runDir, '--date', '2026-11-17', '--dir', dir], {
+      env: { ANSWERRANK_REVISION: 'abc' },
+      log: silent,
+    });
+    const raw = JSON.parse(readFileSync(join(dir, '2026-11-17.json'), 'utf8'));
+    raw.byQuestion[0].query = '[click](https://evil.example)';
+    const context = {
+      date: '2026-11-17',
+      digest: committedDigest(),
+      revision: 'abc',
+      config: CONFIG,
+      questions: COMMITTED_QUERIES.length,
+      questionList: COMMITTED_QUERIES,
+    };
+    const accepted = acceptSnapshot(structuredClone(raw), context);
+    assert.equal(accepted.byQuestion[0].query, COMMITTED_QUERIES[0].query);
+    assert.equal(accepted.byQuestion.find((row) => row.id === 't19').mentions, 4);
+
+    const tooMany = structuredClone(raw);
+    tooMany.byQuestion[0].answers = 999;
+    tooMany.byQuestion[0].mentions = 0;
+    assert.throws(() => acceptSnapshot(tooMany, context), /more than the 15 answers/);
+
+    const dropped = structuredClone(raw);
+    dropped.byQuestion = dropped.byQuestion.filter((row) => row.id !== 't19');
+    assert.throws(() => acceptSnapshot(dropped, context), /per-question answers add up to/);
   });
 });
 
@@ -262,9 +325,9 @@ describe('renderMarkdown', () => {
     const otherSeries = { ...snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-03'), inputsDigest: 'sha256:old' };
     const after = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17');
     const markdown = renderMarkdown(after, compareSnapshots(before, after), [otherSeries, before]);
-    assert.match(markdown, /named in 14 of 270 model answers \(5\.2%\)/);
-    assert.match(markdown, /cited worldmonitor\.app 14 of 162 times \(8\.6%\); 159 of those 162 actually searched/);
-    assert.match(markdown, /\| gpt \+web \| 54 \| 1 \(1\.9%\) \| 0 \| 53 of 54 \| 2 of 54 \|/);
+    assert.match(markdown, /named in 14 of 360 model answers \(3\.9%\)/);
+    assert.match(markdown, /cited worldmonitor\.app 14 of 216 times \(6\.5%\); 213 of those 216 actually searched/);
+    assert.match(markdown, /\| gpt \+web \| 72 \| 1 \(1\.4%\) \| 0 \| 71 of 72 \| 2 of 72 \|/);
     assert.match(markdown, /Compared with 2026-11-10: \*\*no measurable change\*\*/);
     assert.match(markdown, /\| 2026-11-10 \|/);
     assert.match(markdown, /\| 2026-11-17 \|/);
@@ -535,7 +598,7 @@ describe('committed inputs', () => {
   it('give Perplexity native search so no variant fails on every answer', () => {
     const config = readFileSync(join(INPUTS, 'config.yaml'), 'utf8');
     assert.match(config, /label: perplexity, web_search: true/);
-    assert.equal(COMMITTED_QUERIES.length, 18);
+    assert.equal(COMMITTED_QUERIES.length, 24);
     assert.equal(CONFIG.queries.count, COMMITTED_QUERIES.length);
   });
 });
