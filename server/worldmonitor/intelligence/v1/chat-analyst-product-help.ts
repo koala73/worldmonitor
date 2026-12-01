@@ -71,7 +71,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
     String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
-    String.raw`^(?:how\s+much\s+(?:is|does|would|will)\s+(?:a\s+|the\s+)?subscription(?:\s+cost)?|what\s+(?:does|would|will)\s+(?:a\s+|the\s+)?subscription\s+cost)\s*[?!.]*$`,
+    String.raw`^(?:how\s+much\s+(?:is|does|do|would|will)|what\s+(?:does|would|will)|what(?:'s|\s+is)\s+the\s+(?:price|cost)\s+(?:of|for))\s+(?:a\s+|the\s+)?subscription(?:\s+(?:cost|per\s+(?:month|year)|a\s+(?:month|year)|monthly|annually|yearly))*\s*[?!.]*$`,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
     String.raw`manage\s+(?:my\s+)?(?:plan|billing|subscription)\b`,

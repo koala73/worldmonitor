@@ -510,6 +510,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'What does Pro Monthly cost?',
     'Does Pro include API access?',
     'How much does a subscription cost?',
+    'How much is a subscription per month?',
+    'What is the price of a subscription?',
   ];
   for (const query of PLAIN_BILLING_QUERIES) {
     it(`grounds "${query}" in canonical product facts`, () => {
@@ -531,6 +533,7 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How much does a subscription to the Financial Times cost?',
     'How much does a subscription cost for Reuters?',
     'How much is a subscription for Bloomberg Terminal?',
+    'What is the price of a subscription to Spotify?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
