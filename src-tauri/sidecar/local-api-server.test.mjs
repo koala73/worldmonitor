@@ -28,6 +28,15 @@ test('bundles the shared LLM health provider registry with the sidecar (#7126)',
   assert.match(dockerfile, /^ENV LOCAL_API_RESOURCE_DIR=\/app$/m);
 });
 
+// api/oauth/_ema-issuer.js imports ../shared/ema-issuer.js, so the shipped
+// /oauth/authorize route cannot load without it.
+test('ships the shared EMA issuer module with the sidecar and the Docker image', () => {
+  const config = JSON.parse(readFileSync(new URL('../tauri.conf.json', import.meta.url), 'utf8'));
+  const dockerfile = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
+  assert.ok(config.bundle.resources.includes('../shared/ema-issuer.js'));
+  assert.match(dockerfile, /COPY --from=builder \/app\/shared\/ema-issuer\.js \.\/shared\/ema-issuer\.js/);
+});
+
 // api/_user-api-key.js imports ../shared/desktop-key-access.js, so every route
 // that validates a user API key needs it shipped next to api/ (#9906).
 test('ships the shared desktop key access module with the sidecar (#9906)', () => {
