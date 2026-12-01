@@ -495,9 +495,12 @@ describe('Umami referral collector', () => {
     assert.match(analytics, new RegExp(`const UMAMI_WEBSITE_ID = '${UMAMI_WEBSITE_ID}'`));
   });
 
-  it('normalizes landing paths without leaking query strings and classifies reviewed families with an other fallback', () => {
+  it('normalizes landing paths without leaking query strings or path-borne credentials and classifies reviewed families with an other fallback', () => {
     assert.equal(normalizeLandingPath('/pro?token=secret#pricing'), '/pro');
     assert.equal(normalizeLandingPath('tools//fear-and-greed-index/'), '/tools/fear-and-greed-index/');
+    assert.equal(normalizeLandingPath('/api/brief/user_2abcXYZ/morning'), '/api');
+    assert.equal(normalizeLandingPath('/api/brief/public/a1b2c3d4e5f6'), '/api');
+    assert.equal(normalizeLandingPath('/nonexistent-404?token=secret'), '/unmapped');
     assert.equal(classifyLandingPath('/'), 'homepage');
     assert.equal(classifyLandingPath('/fr/'), 'homepage');
     assert.equal(classifyLandingPath('/dashboard'), 'dashboard');
@@ -505,7 +508,58 @@ describe('Umami referral collector', () => {
     assert.equal(classifyLandingPath('/monitor-the-situation/'), 'crises');
     assert.equal(classifyLandingPath('/tools/fear-and-greed-index/'), 'tools');
     assert.equal(classifyLandingPath('/docs/mcp-overview'), 'documentation');
+    assert.equal(classifyLandingPath('/api/brief/public/a1b2c3d4e5f6'), 'developer_mcp');
     assert.equal(classifyLandingPath('/nonexistent-404?token=secret'), 'other');
+  });
+
+  it('redacts path-borne brief ids/share hashes and escapes Markdown link syntax in visitor paths and events', async () => {
+    const injectedPath = '/tools/[click](https://evil.example/)';
+    const injectedEvent = '![img](https://evil.example/p.png)';
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses({
+        [ENDPOINTS.entryPages]: [
+          ...SITEWIDE_ENTRY_PAGES,
+          { name: '/api/brief/user_2abcXYZ/morning', pageviews: '2', visitors: 2, visits: 2, bounces: 1, totaltime: '60' },
+          { name: '/api/brief/public/a1b2c3d4e5f6', pageviews: '3', visitors: 3, visits: 3, bounces: 1, totaltime: '90' },
+          { name: '/unknown-share/secret-cap-999', pageviews: '4', visitors: 4, visits: 4, bounces: 4, totaltime: '0' },
+          { name: injectedPath, pageviews: '6', visitors: 6, visits: 6, bounces: 6, totaltime: '0' },
+        ],
+        [ENDPOINTS.pathPages]: [
+          ...SITEWIDE_PATH_PAGES,
+          { name: '/api/brief/public/a1b2c3d4e5f6', pageviews: '5', visitors: 3, visits: 3, bounces: 0, totaltime: '120' },
+        ],
+        [ENDPOINTS.events]: [
+          { x: 'sign-up', y: 3 },
+          { x: injectedEvent, y: 2 },
+        ],
+        [ENDPOINTS.aiChatgptEntry]: [
+          ...CHATGPT_ENTRY_PAGES,
+          { name: injectedPath, pageviews: '4', visitors: 4, visits: 4, bounces: 4, totaltime: '0' },
+        ],
+        [ENDPOINTS.aiChatgptEvents]: [
+          ...CHATGPT_EVENTS,
+          { x: injectedEvent, y: 1 },
+        ],
+      })),
+      observedAt: OBSERVED_AT,
+    });
+    assert.equal(snapshot.entryPages.byFamily.developer_mcp.visits, 5);
+    assert.deepEqual(snapshot.entryPages.byFamily.developer_mcp.top.map((r) => r.path), ['/api']);
+    assert.equal(snapshot.entryPages.byFamily.other.visits, 6);
+    assert.deepEqual(snapshot.entryPages.byFamily.other.top.map((r) => r.path), ['/unmapped']);
+
+    const json = JSON.stringify(snapshot);
+    const md = renderUmamiMarkdown(snapshot);
+    for (const leaked of ['user_2abcXYZ', 'a1b2c3d4e5f6', 'secret-cap-999', 'nonexistent-404']) {
+      assert.equal(json.includes(leaked), false, `snapshot JSON must not leak ${leaked}`);
+      assert.equal(md.includes(leaked), false, `rendered markdown must not leak ${leaked}`);
+    }
+    assert.equal(md.includes('[click]('), false, 'rendered markdown must not contain live link syntax');
+    assert.equal(md.includes('![img]('), false, 'rendered markdown must not contain live image syntax');
+    assert.equal(md.includes('https://evil.example'), false, 'rendered markdown must not contain bare autolinkable URL');
+    // normalizeLandingPath collapses // -> /, and queryCell escapes Markdown link/autolink characters.
+    assert.ok(md.includes('/tools/\\[click\\]\\(https\\:/evil\\.example/\\)'));
+    assert.ok(md.includes('\\!\\[img\\]\\(https\\://evil\\.example/p\\.png\\)'));
   });
 
   it('collects site-wide landing pages, pricing views, and per-assistant AI attribution', async () => {

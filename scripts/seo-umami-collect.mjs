@@ -59,7 +59,7 @@ import { isMainModule } from './lib/main-module.mjs';
 import { classifyUrl } from './lib/seo-url-taxonomy.mjs';
 import { REFERRER_FAMILIES } from './seo-ai-visibility-collector.mjs';
 import { PAGE_FAMILIES, REFERRAL_METRICS } from './seo-ai-visibility-scorecard.mjs';
-import { markdownCell, percent } from './seo-gsc-collect.mjs';
+import { markdownCell, percent, queryCell } from './seo-gsc-collect.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -246,9 +246,24 @@ const expandedCount = (value) => {
   return count(value);
 };
 
+const UNMAPPED_PATH_PLACEHOLDER = '/unmapped';
+
+function classifyRawLandingPath(path) {
+  if (path === '') return OTHER_FAMILY;
+  try {
+    return classifyUrl(`https://www.worldmonitor.app${path}`).family;
+  } catch {
+    return OTHER_FAMILY;
+  }
+}
+
 /**
- * Strip query string and fragment before storing or classifying a visitor path
- * so inbound tokens or personal parameters can never leak into a snapshot.
+ * Strip query string and fragment, collapse multi-segment `/api/...` routes
+ * (which can carry path-borne reader ids or capability hashes such as
+ * `/api/brief/{userId}/{slot}` and `/api/brief/public/{hash}`), and collapse
+ * unmapped visitor paths outside reviewed `PAGE_FAMILIES` to `/unmapped` so
+ * inbound tokens, reader ids, or arbitrary 404 paths can never leak into a
+ * committed snapshot.
  */
 export function normalizeLandingPath(rawPath) {
   const trimmed = String(rawPath ?? '').trim();
@@ -256,7 +271,11 @@ export function normalizeLandingPath(rawPath) {
   const withoutQuery = trimmed.split('#')[0].split('?')[0];
   if (withoutQuery === '') return '/';
   const collapsed = withoutQuery.replace(/\/{2,}/g, '/');
-  return collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
+  const path = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length > 1 && segments[0].toLowerCase() === 'api') return '/api';
+  if (classifyRawLandingPath(path) === OTHER_FAMILY) return UNMAPPED_PATH_PLACEHOLDER;
+  return path;
 }
 
 /**
@@ -265,13 +284,7 @@ export function normalizeLandingPath(rawPath) {
  * never abort the snapshot and never leak into reviewed scorecard segments.
  */
 export function classifyLandingPath(rawPath) {
-  const path = normalizeLandingPath(rawPath);
-  if (path === '') return OTHER_FAMILY;
-  try {
-    return classifyUrl(`https://www.worldmonitor.app${path}`).family;
-  } catch {
-    return OTHER_FAMILY;
-  }
+  return classifyRawLandingPath(normalizeLandingPath(rawPath));
 }
 
 export function referrerFamily(domain) {
@@ -745,18 +758,29 @@ function buildEvents(fetched, endpoint = ENDPOINTS.events) {
 
 function pickExpandedRows(payload, endpoint) {
   invariant(Array.isArray(payload), `${endpoint} returned no row list`);
-  return payload
-    .map((row) => {
-      const path = normalizeLandingPath(row.name ?? row.x ?? '');
-      return {
+  const merged = new Map();
+  for (const row of payload) {
+    const path = normalizeLandingPath(row.name ?? row.x ?? '');
+    if (path === '') continue;
+    const visits = expandedCount(row.visits);
+    const visitorDays = expandedCount(row.visitorDays ?? row.visitors);
+    const pageviews = expandedCount(row.pageviews);
+    const current = merged.get(path);
+    if (current) {
+      current.visits += visits;
+      current.visitorDays += visitorDays;
+      current.pageviews += pageviews;
+    } else {
+      merged.set(path, {
         path,
         family: classifyLandingPath(path),
-        visits: expandedCount(row.visits),
-        visitorDays: expandedCount(row.visitorDays ?? row.visitors),
-        pageviews: expandedCount(row.pageviews),
-      };
-    })
-    .filter((row) => row.path !== '');
+        visits,
+        visitorDays,
+        pageviews,
+      });
+    }
+  }
+  return [...merged.values()];
 }
 
 function buildEntryPages(fetched, endpoint = ENDPOINTS.entryPages, topLimit = MAX_TOP_PATHS) {
@@ -1209,7 +1233,7 @@ function renderEvents(events, lines) {
     lines.push('');
     lines.push('| Event | Count |');
     lines.push('|---|---:|');
-    for (const row of events.top) lines.push(`| ${markdownCell(row.event)} | ${row.count} |`);
+    for (const row of events.top) lines.push(`| ${queryCell(row.event)} | ${row.count} |`);
     lines.push('');
   }
 }
@@ -1229,7 +1253,7 @@ function renderEntryPages(entryPages, pathPages, lines) {
       lines.push('| Page family | Visits | Visitor-days | Pageviews | Top paths |');
       lines.push('|---|---:|---:|---:|---|');
       for (const [family, row] of Object.entries(entryPages.byFamily ?? {})) {
-        const topPaths = row.top.map(({ path, visits }) => `${markdownCell(path)} (${visits})`).join(', ') || 'none';
+        const topPaths = row.top.map(({ path, visits }) => `${queryCell(path)} (${visits})`).join(', ') || 'none';
         lines.push(`| ${family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} | ${topPaths} |`);
       }
       lines.push('');
@@ -1268,7 +1292,7 @@ function renderAiAttribution(aiAttribution, lines) {
         lines.push('| Landing page family | Visits | Visitor-days | Pageviews | Top paths |');
         lines.push('|---|---:|---:|---:|---|');
         for (const [pageFamily, row] of Object.entries(entry.byFamily)) {
-          const topPaths = row.top.map(({ path, visits }) => `${markdownCell(path)} (${visits})`).join(', ') || 'none';
+          const topPaths = row.top.map(({ path, visits }) => `${queryCell(path)} (${visits})`).join(', ') || 'none';
           lines.push(`| ${pageFamily} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} | ${topPaths} |`);
         }
         lines.push('');
@@ -1279,7 +1303,7 @@ function renderAiAttribution(aiAttribution, lines) {
         lines.push('| Path | Family | Visits | Visitor-days | Pageviews |');
         lines.push('|---|---|---:|---:|---:|');
         for (const row of entry.top) {
-          lines.push(`| ${markdownCell(row.path)} | ${row.family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} |`);
+          lines.push(`| ${queryCell(row.path)} | ${row.family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} |`);
         }
         lines.push('');
       }
@@ -1309,7 +1333,7 @@ function renderAiAttribution(aiAttribution, lines) {
           lines.push('| Event | Count |');
           lines.push('|---|---:|');
           for (const row of slice.events.top.slice(0, 15)) {
-            lines.push(`| ${markdownCell(row.event)} | ${row.count} |`);
+            lines.push(`| ${queryCell(row.event)} | ${row.count} |`);
           }
           lines.push('');
         }
