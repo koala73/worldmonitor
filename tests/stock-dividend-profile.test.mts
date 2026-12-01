@@ -28,7 +28,8 @@ function makeDividendChartPayload(dividends: Record<string, { amount: number; da
       result: [
         {
           meta: { currency: 'USD' },
-          timestamp: [1_700_000_000],
+          // First monthly bar of a `range=5y` chart: five years before today.
+          timestamp: [Math.floor(Date.now() / 1000) - 5 * 365 * 24 * 3600],
           events: { dividends },
           indicators: { quote: [{ open: [100], high: [101], low: [99], close: [100], volume: [1_000_000] }] },
         },
@@ -118,6 +119,66 @@ describe('fetchDividendProfile', () => {
       profile.dividendCagr > 8 && profile.dividendCagr < 10,
       `CAGR should be roughly 9%; got ${profile.dividendCagr}`,
     );
+  });
+
+  // Yahoo's `range=5y` is a rolling window: its first monthly bar is five years
+  // before today, not January 1, so the oldest calendar year holds only the
+  // payments after that bar.
+  function flatQuarterlyPayments(fromMs: number, toMs: number): Record<string, { amount: number; date: number }> {
+    const divs: Record<string, { amount: number; date: number }> = {};
+    for (let year = new Date(fromMs).getUTCFullYear(); year <= new Date(toMs).getUTCFullYear(); year++) {
+      for (const month of [2, 5, 8, 11]) {
+        const tsMs = Date.UTC(year, month, 15, 12);
+        if (tsMs <= fromMs || tsMs > toMs) continue;
+        divs[String(tsMs / 1000)] = { amount: 0.5, date: tsMs / 1000 };
+      }
+    }
+    return divs;
+  }
+
+  it('ignores the partial first year of the rolling window (flat payer has 0% CAGR)', async () => {
+    const currentYear = new Date().getFullYear();
+    const windowStartMs = Date.UTC(currentYear - 5, 6, 1, 4);
+    const payload = makeDividendChartPayload(flatQuarterlyPayments(windowStartMs, Date.now()));
+    payload.chart.result[0].timestamp = [windowStartMs / 1000];
+    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const profile = await fetchDividendProfile('FLAT', 100);
+    // The window's first year has only the Sep and Dec payments ($1.00 vs $2.00
+    // in every full year); counting it as complete reports ~18.92% growth.
+    assert.equal(profile.dividendCagr, 0);
+  });
+
+  it('keeps the oldest year when the window starts on January 1', async () => {
+    const currentYear = new Date().getFullYear();
+    const windowStartMs = Date.UTC(currentYear - 4, 0, 1, 5); // a New York bar: 00:00 ET
+    const payload = makeDividendChartPayload(makeCalendarQuartersThroughNow(Date.now(), 4));
+    payload.chart.result[0].timestamp = [windowStartMs / 1000];
+    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const profile = await fetchDividendProfile('KO', 100);
+    // (0.65 / 0.50) ^ (1/3) - 1 = 9.14%: currentYear - 4 is complete and counted.
+    assert.equal(profile.dividendCagr, 9.14);
+  });
+
+  it('starts the window at the first bar, so a recent listing skips its partial first year', async () => {
+    // Listed in July three years ago: Yahoo's 5y chart starts at the listing.
+    const currentYear = new Date().getFullYear();
+    const listedMs = Date.UTC(currentYear - 3, 6, 1, 13);
+    const payload = makeDividendChartPayload(flatQuarterlyPayments(listedMs, Date.now()));
+    payload.chart.result[0].timestamp = [listedMs / 1000];
+    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const profile = await fetchDividendProfile('IPO', 100);
+    assert.equal(profile.dividendCagr, 0);
+  });
+
+  it('falls back to a window starting five years ago when the chart has no bars', async () => {
+    const nowMs = Date.now();
+    const fiveYearsAgo = new Date(nowMs);
+    fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
+    const payload = makeDividendChartPayload(flatQuarterlyPayments(fiveYearsAgo.getTime(), nowMs));
+    delete (payload.chart.result[0] as { timestamp?: number[] }).timestamp;
+    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const profile = await fetchDividendProfile('FLAT', 100);
+    assert.equal(profile.dividendCagr, 0);
   });
 
   it('classifies an annual payer between scheduled payments (last payment just past the 1-year mark)', async () => {
