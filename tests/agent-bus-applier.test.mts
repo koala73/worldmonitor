@@ -1025,6 +1025,15 @@ describe('agent bus applier', () => {
       assert.deepEqual(harness.setCenterCalls, [], 'the pre-action centre does not overwrite the pan');
     });
 
+    it('keeps a later programmatic move when undoing set_map_mode', async () => {
+      const harness = makeViewportCtx();
+      const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
+      harness.ctx.map!.setCenter(35, 139, 5);
+
+      assert.equal(await toGlobe.undo!(), 'undone');
+      assert.deepEqual(harness.setCenterCalls, [[35, 139, 5]], 'Tokyo survives the mode Undo');
+    });
+
     it('refuses set_time_range Undo after the range changed again', async () => {
       const harness = makeViewportCtx();
       const range = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_time_range', timeRange: '24h' });
@@ -1059,6 +1068,37 @@ describe('agent bus applier', () => {
       assert.deepEqual(dispatched, []);
     } finally {
       globalThis.window = origWindow;
+    }
+  });
+
+  it('drops an older open_investigation whose lookup finishes after a newer one', async () => {
+    const dispatched: string[] = [];
+    const origWindow = globalThis.window;
+    const origCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = class { detail: unknown; constructor(_t: string, init?: { detail?: unknown }) { this.detail = init?.detail; } } as never;
+    globalThis.window = {
+      dispatchEvent: (ev: { detail: { investigationId: string } }) => { dispatched.push(ev.detail.investigationId); return true; },
+    } as never;
+    try {
+      let releaseA!: () => void;
+      const slowA = new Promise<void>((resolve) => { releaseA = resolve; });
+      const ctx = makeCtx();
+      const lookupInvestigation = async (id: string) => {
+        if (id === 'inv_a') await slowA;
+        return 'found' as const;
+      };
+      const openA = applyAgentBusAction(ctx, { type: 'open_investigation', investigationId: 'inv_a' }, { lookupInvestigation });
+      const openB = await applyAgentBusAction(ctx, { type: 'open_investigation', investigationId: 'inv_b' }, { lookupInvestigation });
+      releaseA();
+      const resultA = await openA;
+
+      assert.equal(openB.ok, true);
+      assert.equal(resultA.ok, false);
+      assert.equal(resultA.reason, 'superseded');
+      assert.deepEqual(dispatched, ['inv_b']);
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.CustomEvent = origCustomEvent;
     }
   });
 

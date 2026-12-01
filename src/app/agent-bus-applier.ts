@@ -670,15 +670,27 @@ async function lookupInvestigationById(investigationId: string): Promise<Investi
   }
 }
 
+let latestInvestigationRequest = 0;
+
 async function applyOpenInvestigation(
   ctx: AppContext,
   action: Extract<AgentBusAction, { type: 'open_investigation' }>,
   options: AgentBusApplierOptions,
 ): Promise<AgentBusApplyResult> {
   const label = action.label ?? `Open ${action.investigationId}`;
+  const request = ++latestInvestigationRequest;
+  const overlayBefore = ctx.activeInvestigationOverlayId;
   const lookup = await (options.lookupInvestigation ?? lookupInvestigationById)(action.investigationId);
   if (ctx.isDestroyed) {
     return denied('Dashboard is no longer available.', 'app_destroyed', [], { ...action, label });
+  }
+  if (request !== latestInvestigationRequest || ctx.activeInvestigationOverlayId !== overlayBefore) {
+    return denied(
+      'A newer investigation was opened while this one was loading.',
+      'superseded',
+      [{ target: action.investigationId, status: 'denied', reason: 'superseded' }],
+      { ...action, label },
+    );
   }
   if (lookup === 'missing') {
     return denied(
@@ -701,6 +713,14 @@ async function applyOpenInvestigation(
  * callback that restores the pre-action dashboard snapshot when reversible.
  * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
  */
+function isSameCenter(
+  a: { lat: number; lon: number } | null,
+  b: { lat: number; lon: number } | null,
+): boolean {
+  if (!a || !b) return a === b;
+  return Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+}
+
 export async function applyAnalystActionWithUndo(
   ctx: AppContext,
   input: unknown,
@@ -875,6 +895,9 @@ export async function applyAnalystActionWithUndo(
     const zoom = prevMapZoom;
     const appliedGlobe = ctx.map?.isGlobeMode?.() === true;
     const authority = ctx.map?.getViewportAuthorityToken?.();
+    const appliedCenter = ctx.map?.getCenter?.() ?? null;
+    const cameraUntouched = () => ctx.map?.getViewportAuthorityToken?.() === authority
+      && isSameCenter(ctx.map?.getCenter?.() ?? null, appliedCenter);
     plan = {
       isCurrent: () => (ctx.map?.isGlobeMode?.() === true) === appliedGlobe,
       restore: async () => {
@@ -883,7 +906,7 @@ export async function applyAnalystActionWithUndo(
         if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
           await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
         }
-        if (center && ctx.map && ctx.map.getViewportAuthorityToken?.() === authority) {
+        if (center && ctx.map && cameraUntouched()) {
           ctx.map.setCenter(center.lat, center.lon, zoom, { instant: true });
           options.syncUrlStateNow?.();
         }
