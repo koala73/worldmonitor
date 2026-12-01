@@ -397,7 +397,7 @@ export class FuelShortagePanel extends Panel {
         .fs-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
         .fs-table tr.fs-row { cursor: pointer; }
         .fs-table tr.fs-row:hover td { background: var(--overlay-subtle); }
-        .fs-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
+        .fs-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .fs-table .fs-val { white-space: nowrap; }
         .fs-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each

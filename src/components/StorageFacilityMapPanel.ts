@@ -444,7 +444,7 @@ export class StorageFacilityMapPanel extends Panel {
         .sf-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: sf-wrap / inline-size; }
         .sf-table tr.sf-row { cursor: pointer; }
         .sf-table tr.sf-row:hover td { background: var(--overlay-subtle); }
-        .sf-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
+        .sf-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .sf-table .sf-val { white-space: nowrap; }
         .sf-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each

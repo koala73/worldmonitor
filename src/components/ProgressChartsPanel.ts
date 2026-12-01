@@ -148,7 +148,7 @@ export class ProgressChartsPanel extends Panel {
     const labelSpan = document.createElement('span');
     labelSpan.className = 'progress-chart-label';
     Object.assign(labelSpan.style, {
-      fontWeight: '600',
+      fontWeight: 'var(--fw-strong)',
       fontSize: 'calc(12px * var(--wm-panel-effective-scale, 1))',
       color: indicator.color,
     });

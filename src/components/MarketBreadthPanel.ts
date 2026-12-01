@@ -182,7 +182,7 @@ function readingBadge(val: number, color: string): string {
   const fg = val >= 60 ? '#22c55e' : val >= 40 ? '#f59e0b' : '#ef4444';
   return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:4px;background:${bg}">
     <span style="width:6px;height:6px;border-radius:50%;background:${color}"></span>
-    <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${fg}">${val.toFixed(1)}%</span>
+    <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${fg}">${val.toFixed(1)}%</span>
   </span>`;
 }
 

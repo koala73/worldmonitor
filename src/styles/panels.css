@@ -68,7 +68,7 @@
 .panel-tab.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .panel-tab .tab-icon {
@@ -76,11 +76,11 @@
 }
 
 .panel-tab .tab-label {
-  font-weight: 500;
+  font-weight: var(--fw-regular);
 }
 
 .panel-tab.active .tab-label {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 /* ----------------------------------------------------------
@@ -288,7 +288,7 @@ input.panel-input {
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-align: start;
   text-transform: uppercase;
@@ -876,7 +876,7 @@ input.panel-input {
 
 .fire-row.fires-high .fire-hi {
   color: var(--semantic-critical-text, var(--threat-critical));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .fire-count,
@@ -892,7 +892,7 @@ input.panel-input {
 
 .fire-totals td {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .fires-explosion-badge {
@@ -903,7 +903,7 @@ input.panel-input {
   background: var(--threat-critical);
   color: var(--bg);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   line-height: 1.4;
   vertical-align: middle;
 }
@@ -915,7 +915,7 @@ input.panel-input {
   background: color-mix(in srgb, var(--threat-critical) 12%, transparent);
   color: var(--threat-critical);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .fires-agency-table caption {
@@ -980,7 +980,7 @@ input.panel-input {
   color: var(--text-muted);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .popexp-coverage {
@@ -1285,7 +1285,7 @@ input.panel-input {
 .ucdp-total-deaths {
   color: var(--threat-critical);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1313,17 +1313,17 @@ input.panel-input {
 
 .ucdp-deaths-state {
   color: var(--semantic-critical-text, var(--semantic-critical));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .ucdp-deaths-nonstate {
   color: var(--semantic-high-text, var(--semantic-high));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .ucdp-deaths-onesided {
   color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .ucdp-deaths-zero {
@@ -1409,7 +1409,7 @@ input.panel-input {
   display: block;
   color: var(--text-secondary);
   font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1422,7 +1422,7 @@ input.panel-input {
   margin-top: 2px;
   color: var(--text-muted);
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
@@ -1468,7 +1468,7 @@ input.panel-input {
 
 .giving-platform-name,
 .giving-cat-name {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   white-space: normal;
 }
 
@@ -1476,7 +1476,7 @@ input.panel-input {
   display: block;
   color: var(--semantic-elevated-text, var(--semantic-elevated));
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .giving-inst-grid {
@@ -1494,7 +1494,7 @@ input.panel-input {
 .giving-methodology summary {
   color: var(--text-secondary);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   cursor: pointer;
 }
 
@@ -1520,7 +1520,7 @@ input.panel-input {
 
 .giving-methodology-source {
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .giving-methodology-note {
@@ -1726,7 +1726,7 @@ input.panel-input {
   padding: 10px;
   border-radius: 4px;
   margin-bottom: 8px;
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .oref-ok {
@@ -1815,7 +1815,7 @@ input.panel-input {
 
 .oref-alert-title {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
 }
 
@@ -1880,7 +1880,7 @@ input.panel-input {
 
 .oref-recent-badge {
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   color: var(--semantic-warning, #f59e0b);
   background: color-mix(in srgb, var(--semantic-warning, #f59e0b) 12%, transparent);
   padding: 1px 4px;
@@ -2012,7 +2012,7 @@ input.panel-input {
 
 .fdi-asset-name {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -2029,7 +2029,7 @@ input.panel-input {
 
 .fdi-usd {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -2054,7 +2054,7 @@ input.panel-input {
 
 .fdi-sector-badge {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   padding: 1px 5px;
   border-radius: 3px;
   letter-spacing: 0.3px;
@@ -2190,7 +2190,7 @@ input.panel-input {
 
 .wc-name {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -2213,7 +2213,7 @@ input.panel-input {
 .wc-exchange {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .wc-status {
@@ -2221,7 +2221,7 @@ input.panel-input {
   align-items: center;
   gap: 3px;
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.5px;
 }
 
@@ -2255,7 +2255,7 @@ input.panel-input {
 
 .wc-time {
   font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text);
   letter-spacing: 0.5px;
@@ -2309,7 +2309,7 @@ input.panel-input {
 
 .wc-region-header {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
@@ -2347,7 +2347,7 @@ input.panel-input {
 
 .wc-opt-name {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2387,7 +2387,7 @@ input.panel-input {
 }
 
 .ops-iata {
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   color: var(--text);
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
@@ -2402,7 +2402,7 @@ input.panel-input {
 
 .ops-severity {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
@@ -2422,7 +2422,7 @@ input.panel-input {
 
 .ops-closed {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   color: var(--semantic-critical-text, var(--semantic-critical));
   grid-column: 3 / -1;
 }
@@ -2452,7 +2452,7 @@ input.panel-input {
 }
 
 .flight-num {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
@@ -2488,7 +2488,7 @@ input.panel-input {
 
 .flight-status {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
   text-align: right;
@@ -2515,7 +2515,7 @@ input.panel-input {
 }
 
 .carrier-name {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   white-space: nowrap;
@@ -2565,7 +2565,7 @@ input.panel-input {
 }
 
 .track-cs {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
@@ -2627,7 +2627,7 @@ input.panel-input {
 .price-mode-btn.active {
   background: var(--accent);
   color: var(--bg);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .price-mode-btn:not(.active):hover {
@@ -2655,7 +2655,7 @@ input.panel-input {
 }
 
 .gf-price {
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   font-size: calc(14px * var(--wm-panel-effective-scale, 1));
@@ -2732,7 +2732,7 @@ input.panel-input {
 }
 
 .dp-price {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
   margin-left: auto;
 }
@@ -2889,7 +2889,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 5px; color: var(--accent); cursor: pointer;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; letter-spacing: var(--tracking-caps); text-transform: uppercase;
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase;
   transition: background 0.15s, border-color 0.15s;
 }
 .deduction-submit-btn:hover:not(:disabled) {
@@ -2927,7 +2927,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   color: var(--text, #fff); font-size: calc(13px * var(--wm-panel-effective-scale, 1)); line-height: 1.6;
 }
 .ds-section-label {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: 700; letter-spacing: var(--tracking-caps);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps);
   text-transform: uppercase; display: flex; align-items: center; gap: 8px;
   margin-bottom: 8px;
 }
@@ -2957,7 +2957,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .ds-prob-badge {
   background: color-mix(in srgb, var(--green) 18%, transparent);
   color: var(--green-text, var(--green)); border-radius: 20px; padding: 1px 7px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: 700; font-family: var(--font-mono);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
   letter-spacing: 0.04em; white-space: nowrap;
 }
 .ds-primary-body { font-size: calc(13px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text, #fff); }
@@ -2974,7 +2974,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .ds-alt-prob {
   background: color-mix(in srgb, var(--text-dim) 15%, transparent);
   color: var(--text-secondary); border-radius: 20px; padding: 1px 7px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: 700; font-family: var(--font-mono);
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
   white-space: nowrap; flex-shrink: 0; align-self: flex-start; margin-top: 1px;
 }
 
@@ -3009,7 +3009,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .te-stat-val {
   font-size: calc(14px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   line-height: 1;
@@ -3017,7 +3017,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .te-stat-label {
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-muted);
@@ -3063,7 +3063,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .te-region {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -3153,7 +3153,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .te-frp {
   font-size: calc(13px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   color: var(--text);
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -3167,8 +3167,8 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   font-variant-numeric: tabular-nums;
 }
 
-.te-delta.pos { color: var(--semantic-critical-text, var(--semantic-critical)); font-weight: 600; }
-.te-delta.neg { color: var(--semantic-normal); font-weight: 600; }
+.te-delta.pos { color: var(--semantic-critical-text, var(--semantic-critical)); font-weight: var(--fw-strong); }
+.te-delta.neg { color: var(--semantic-normal); font-weight: var(--fw-strong); }
 
 .te-persist {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
@@ -3176,7 +3176,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   border-radius: 10px;
   background: var(--border);
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 /* P2: lastDetectedAt age reinstated */
@@ -3259,7 +3259,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .hub-rank {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text-muted);
   min-width: 14px;
   text-align: right;
@@ -3301,7 +3301,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .hub-name {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text-primary, #e8e8e8);
   white-space: nowrap;
   overflow: hidden;
@@ -3339,7 +3339,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .hub-trend {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 .hub-trend.rising { color: var(--semantic-critical-text, var(--semantic-critical)); }
 .hub-trend.falling { color: var(--semantic-normal); }
@@ -3352,7 +3352,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .hub-score {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   color: var(--text-dim);
   min-width: 26px;
   text-align: right;
@@ -3414,7 +3414,7 @@ a.hub-top-story {
 
 .climate-news-card__source {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
   color: var(--accent-green, #22c55e);
@@ -3463,7 +3463,7 @@ a.hub-top-story {
 
 .climate-news-card__title {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
   margin-bottom: 2px;
@@ -3552,7 +3552,7 @@ a.hub-top-story {
 }
 .latest-brief-cta {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.04em;
   color: var(--accent, #4ade80);
   white-space: nowrap;
@@ -3573,7 +3573,7 @@ a.hub-top-story {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   padding: 6px 12px;
   background: transparent;
   color: var(--text-primary, #eee);
@@ -3615,7 +3615,7 @@ a.hub-top-story {
   display: block;
 }
 .latest-brief-empty-title {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   font-size: calc(13px * var(--wm-panel-effective-scale, 1));
   margin-bottom: 4px;
   color: var(--text-primary, #eee);
@@ -3748,14 +3748,14 @@ a.hub-top-story {
   padding-top: 10px;
   color: var(--text-dim);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 .ec-event { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ec-impact { text-align: center; vertical-align: middle; }
 .ec-value { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ec-actual { color: var(--text); font-weight: 600; }
+.ec-actual { color: var(--text); font-weight: var(--fw-strong); }
 .ec-countdown { color: var(--text-dim); font-style: italic; }
 .ec-empty { padding: 20px 0; text-align: center; color: var(--text-dim); }
 
@@ -3764,7 +3764,7 @@ a.hub-top-story {
 .wsb-table th[data-sort] { cursor: pointer; user-select: none; }
 .wsb-num { text-align: right; }
 .wsb-rank { min-width: 20px; color: var(--text-dim); text-align: right; }
-.wsb-ticker { color: var(--text); font-family: var(--font-mono); font-weight: 700; }
+.wsb-ticker { color: var(--text); font-family: var(--font-mono); font-weight: var(--fw-strong); }
 .wsb-velocity { min-width: 80px; vertical-align: middle; }
 .wsb-empty { padding: 16px; text-align: center; color: var(--text-dim); }
 
@@ -3803,7 +3803,7 @@ a.hub-top-story {
   z-index: 2;
 }
 .fx-ccy-code {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 .fx-ccy-country {
   margin-left: 5px;
@@ -3946,7 +3946,7 @@ td.fx-inverse {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
 }
 
@@ -4026,7 +4026,7 @@ td.fx-inverse {
 
 .toronto-safety-panel .intel-item-title {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
 }
@@ -4074,7 +4074,7 @@ td.fx-inverse {
   margin: 0;
   padding: 8px 10px 0;
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text-dim);
 }
 
@@ -4085,7 +4085,7 @@ td.fx-inverse {
 .regulation-panel h4 {
   margin: 0;
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-dim);
@@ -4094,7 +4094,7 @@ td.fx-inverse {
 .regulation-panel h5 {
   margin: 0;
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
 }
@@ -4221,7 +4221,7 @@ td.fx-inverse {
 .regulation-panel .timeline-impact {
   margin-left: auto;
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.5px;
 }
 
@@ -4262,7 +4262,7 @@ td.fx-inverse {
 
 .regulation-panel .days-until {
   font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-numeral);
   line-height: 1.1;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -4392,7 +4392,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .regulation-provisions strong {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text-muted);
 }
 
@@ -4489,7 +4489,7 @@ td.fx-inverse {
 
 .regulation-panel .stat-value {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -4512,7 +4512,7 @@ td.fx-inverse {
 
 .hz-dependencies .hz-dependencies-title {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
@@ -4532,7 +4532,7 @@ td.fx-inverse {
 
 .hz-dependencies .hz-dependencies-heading {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text-dim);
 }
 
@@ -4555,7 +4555,7 @@ td.fx-inverse {
 
 .hz-dependencies .hz-dependency-label {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--text);
 }
 
