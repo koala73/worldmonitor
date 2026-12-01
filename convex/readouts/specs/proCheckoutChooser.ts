@@ -213,7 +213,8 @@ export function evaluateProCheckoutChooser(
       nextAction = "Corroborate /pro Clerk open failures in Sentry (surface=pro-marketing) and Convex subscriptions (#11507)";
     }
   } else if (isFinal) {
-    verdict = proceedRatePct !== null && proceedRatePct >= 60 && !openFailElevated ? "PASS" : "INCONCLUSIVE";
+    const openFailWithinPassLine = openFailRatePct < CHECKOUT_OPEN_FAIL_ALERT_PCT;
+    verdict = proceedRatePct !== null && proceedRatePct >= 60 && openFailWithinPassLine ? "PASS" : "INCONCLUSIVE";
     needsAction = true;
     cause =
       proceedRatePct !== null

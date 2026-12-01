@@ -19,6 +19,7 @@ export interface InvestigationsRedisTelemetry {
   shadowMode: boolean | null;
   blindSpotCount: number | null;
   noScoredWithinSla: boolean | null;
+  indexNoScoredWithinSla: boolean | null;
   fetchedAt: number | null;
   seedMeta: {
     fetchedAt: number | null;
@@ -49,16 +50,33 @@ interface UpstashPipelineRow {
   error?: string;
 }
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
   if (typeof raw !== "string") return null;
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Unwraps the `{ _seed, data }` seed envelope written by `runSeed` (`scripts/_seed-envelope-source.mjs`),
+ * falling back to legacy unwrapped payloads when `_seed` is absent.
+ */
+function unwrapSeedEnvelope(obj: Record<string, unknown> | null): {
+  seed: Record<string, unknown> | null;
+  payload: Record<string, unknown> | null;
+} {
+  if (!obj) return { seed: null, payload: null };
+  if (isPlainObject(obj._seed) && isPlainObject(obj.data)) {
+    return { seed: obj._seed, payload: obj.data };
+  }
+  return { seed: null, payload: obj };
 }
 
 async function fetchInvestigationsRedisTelemetry(opts: {
@@ -75,6 +93,7 @@ async function fetchInvestigationsRedisTelemetry(opts: {
       shadowMode: null,
       blindSpotCount: null,
       noScoredWithinSla: null,
+      indexNoScoredWithinSla: null,
       fetchedAt: null,
       seedMeta: null,
       sensorCount: null,
@@ -109,7 +128,7 @@ async function fetchInvestigationsRedisTelemetry(opts: {
     }
 
     const [rawIndex, rawMeta] = rows[0].result as [unknown, unknown];
-    const idx = parseJsonObject(rawIndex);
+    const { seed: idxSeed, payload: idx } = unwrapSeedEnvelope(parseJsonObject(rawIndex));
     const meta = parseJsonObject(rawMeta);
 
     const noScoredFromIdx = typeof idx?.noScoredWithinSla === "boolean" ? idx.noScoredWithinSla : null;
@@ -120,6 +139,12 @@ async function fetchInvestigationsRedisTelemetry(opts: {
         : noScoredFromIdx === false || noScoredFromMeta === false
           ? false
           : null;
+    const idxFetchedAt =
+      typeof idx?.fetchedAt === "number" && Number.isFinite(idx.fetchedAt)
+        ? idx.fetchedAt
+        : typeof idxSeed?.fetchedAt === "number" && Number.isFinite(idxSeed.fetchedAt)
+          ? idxSeed.fetchedAt
+          : null;
 
     return {
       available: idx !== null || meta !== null,
@@ -128,9 +153,8 @@ async function fetchInvestigationsRedisTelemetry(opts: {
         ? idx.blindSpotCount
         : null,
       noScoredWithinSla,
-      fetchedAt: typeof idx?.fetchedAt === "number" && Number.isFinite(idx.fetchedAt)
-        ? idx.fetchedAt
-        : null,
+      indexNoScoredWithinSla: noScoredFromIdx,
+      fetchedAt: idxFetchedAt,
       seedMeta: meta
         ? {
             fetchedAt: typeof meta.fetchedAt === "number" && Number.isFinite(meta.fetchedAt) ? meta.fetchedAt : null,
@@ -148,6 +172,7 @@ async function fetchInvestigationsRedisTelemetry(opts: {
       shadowMode: null,
       blindSpotCount: null,
       noScoredWithinSla: null,
+      indexNoScoredWithinSla: null,
       fetchedAt: null,
       seedMeta: null,
       sensorCount: null,

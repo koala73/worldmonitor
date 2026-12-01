@@ -167,6 +167,10 @@ export async function fetchUmamiDailyEvents(
     const totalsByPath: Record<string, UmamiPathMetrics> = Object.fromEntries(
       exactPaths.map((p) => [p, { visits: 0, visitors: 0, pageviews: 0 }]),
     );
+    let pathPaginationTruncated = false;
+    const pathTruncationNotes: string[] = [];
+    const PATH_PAGE_LIMIT = 500;
+    const MAX_PATH_PAGES = 10;
 
     for (const slice of slices) {
       const startAt = slice.startMs;
@@ -283,38 +287,56 @@ export async function fetchUmamiDailyEvents(
         for (const p of exactPaths) {
           pathMetrics[p] = { visits: 0, visitors: 0, pageviews: 0 };
         }
-        const pathUrl =
-          `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics/expanded` +
-          `?type=path&startAt=${startAt}&endAt=${endAt}&limit=500`;
-        const pathRows = await fetchJsonWithPolicy<unknown>({
-          url: pathUrl,
-          headers: authHeaders,
-          label: `umami path (${slice.day})`,
-          fetchImpl: params.fetchImpl,
-          deadlineMs,
-          perRequestTimeoutMs: perReqTimeoutMs,
-          userAgent: UMAMI_UA,
-        });
-        if (!Array.isArray(pathRows)) {
-          throw new AdapterFetchError(
-            "unexpected_shape",
-            `umami path (${slice.day}) not an array`,
-            false,
-          );
+        const foundPaths = new Set<string>();
+        let page = 0;
+        let lastPageFull = false;
+        while (page < MAX_PATH_PAGES && foundPaths.size < wantedPathSet.size) {
+          const offset = page * PATH_PAGE_LIMIT;
+          const offsetParam = offset > 0 ? `&offset=${offset}` : "";
+          const pathUrl =
+            `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics/expanded` +
+            `?type=path&startAt=${startAt}&endAt=${endAt}&limit=${PATH_PAGE_LIMIT}${offsetParam}`;
+          const pathRows = await fetchJsonWithPolicy<unknown>({
+            url: pathUrl,
+            headers: authHeaders,
+            label: `umami path (${slice.day}${offset > 0 ? ` offset=${offset}` : ""})`,
+            fetchImpl: params.fetchImpl,
+            deadlineMs,
+            perRequestTimeoutMs: perReqTimeoutMs,
+            userAgent: UMAMI_UA,
+          });
+          if (!Array.isArray(pathRows)) {
+            throw new AdapterFetchError(
+              "unexpected_shape",
+              `umami path (${slice.day}) not an array`,
+              false,
+            );
+          }
+          for (const row of pathRows as UmamiExpandedPathItem[]) {
+            if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
+            foundPaths.add(row.name);
+            const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
+            const visitors = requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
+            const pageviews = requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
+            const dayEntry = pathMetrics[row.name]!;
+            dayEntry.visits += visits;
+            dayEntry.visitors += visitors;
+            dayEntry.pageviews += pageviews;
+            const totalEntry = totalsByPath[row.name]!;
+            totalEntry.visits += visits;
+            totalEntry.visitors += visitors;
+            totalEntry.pageviews += pageviews;
+          }
+          lastPageFull = pathRows.length >= PATH_PAGE_LIMIT;
+          if (!lastPageFull) break;
+          page++;
         }
-        for (const row of pathRows as UmamiExpandedPathItem[]) {
-          if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
-          const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
-          const visitors = requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
-          const pageviews = requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
-          const dayEntry = pathMetrics[row.name]!;
-          dayEntry.visits += visits;
-          dayEntry.visitors += visitors;
-          dayEntry.pageviews += pageviews;
-          const totalEntry = totalsByPath[row.name]!;
-          totalEntry.visits += visits;
-          totalEntry.visitors += visitors;
-          totalEntry.pageviews += pageviews;
+        if (lastPageFull && foundPaths.size < wantedPathSet.size) {
+          pathPaginationTruncated = true;
+          const missing = exactPaths.filter((p) => !foundPaths.has(p)).join(", ");
+          pathTruncationNotes.push(
+            `umami path (${slice.day}) hit ${MAX_PATH_PAGES * PATH_PAGE_LIMIT}-row cap without finding: ${missing}`,
+          );
         }
       }
 
@@ -342,11 +364,12 @@ export async function fetchUmamiDailyEvents(
         ...(exactPaths.length > 0 ? { totalsByPath } : {}),
       },
       {
-        complete: true,
-        partial: false,
-        truncated: false,
+        complete: !pathPaginationTruncated,
+        partial: pathPaginationTruncated,
+        truncated: pathPaginationTruncated,
         slicesRead: slices.length,
         slicesTotal: slices.length,
+        ...(pathTruncationNotes.length > 0 ? { notes: pathTruncationNotes } : {}),
       },
       { asOfMs: now, ageMs: 0, stale: false },
     );

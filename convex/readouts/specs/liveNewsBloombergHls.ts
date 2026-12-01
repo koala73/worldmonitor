@@ -72,12 +72,15 @@ export function evaluateLiveNewsBloombergHls(
 
   const bloombergFailed = bySlot["live-news/bloomberg"] ?? 0;
   const hlsFatalTotal = byOutcome["hls-fatal"] ?? 0;
-  // Umami /event-data/values returns single-property marginals; Fréchet bounds on the
-  // joint count (slot=live-news/bloomberg AND outcome=hls-fatal) are:
-  //   upper = min(bloombergFailed, hlsFatalTotal)
-  //   lower = max(0, bloombergFailed + hlsFatalTotal - totalFailures)
+  // Umami /event-data/values and /metrics?type=event are separate requests; if live
+  // events arrive between calls, marginals can exceed totalFailures. Detect that
+  // inconsistency so Fréchet lower bounds never fabricate a KILL from drifted snapshots.
+  const marginalsInconsistent =
+    bloombergFailed > totalFailures || hlsFatalTotal > totalFailures;
   const boundedBloombergHlsFatal = Math.min(bloombergFailed, hlsFatalTotal);
-  const lowerBoundBloombergHlsFatal = Math.max(0, bloombergFailed + hlsFatalTotal - totalFailures);
+  const lowerBoundBloombergHlsFatal = marginalsInconsistent
+    ? 0
+    : Math.max(0, bloombergFailed + hlsFatalTotal - totalFailures);
   const boundedRatePct =
     dashboardVisits > 0 ? (boundedBloombergHlsFatal / dashboardVisits) * 100 : null;
   const lowerBoundRatePct =
@@ -119,7 +122,7 @@ export function evaluateLiveNewsBloombergHls(
     needsAction = true;
     cause = `7d Bloomberg hls-fatal upper bound is ${boundedRatePct.toFixed(2)}% (< ${BLOOMBERG_HLS_PASS_MAX_PCT}% target, down from ~${BLOOMBERG_HLS_BASELINE_PCT}% baseline)`;
     nextAction = "Verify a fresh anonymous session plays within ~3s and close P0 #10455";
-  } else if (lowerBoundRatePct >= BLOOMBERG_HLS_PASS_MAX_PCT) {
+  } else if (!marginalsInconsistent && lowerBoundRatePct >= BLOOMBERG_HLS_PASS_MAX_PCT) {
     verdict = "KILL";
     phase = "running";
     needsAction = true;
@@ -129,7 +132,9 @@ export function evaluateLiveNewsBloombergHls(
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = true;
-    cause = `7d Bloomberg hls-fatal marginals span ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}, total=${totalFailures}); joint rate cannot be proven < or >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% from single-property marginals`;
+    cause = marginalsInconsistent
+      ? `Umami event total (${totalFailures}) and property splits (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}) drifted across live requests; cannot prove >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% breach`
+      : `7d Bloomberg hls-fatal marginals span ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}, total=${totalFailures}); joint rate cannot be proven < or >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% from single-property marginals`;
     nextAction = "Check joint slot=live-news/bloomberg + outcome=hls-fatal rate in Umami before closing #10455";
   }
 

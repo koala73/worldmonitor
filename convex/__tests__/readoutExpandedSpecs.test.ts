@@ -107,6 +107,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           shadowMode: true,
           blindSpotCount: 3,
           noScoredWithinSla: false,
+          indexNoScoredWithinSla: false,
           fetchedAt: now - 60_000,
           seedMeta: { fetchedAt: now - 60_000, recordCount: 0, status: "ok", noScoredWithinSla: false },
           sensorCount: 8,
@@ -198,9 +199,9 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(badBrierEv.verdict).toBe("KILL");
     expect(badBrierEv.phase).toBe("final");
 
-    // 6. Truncated Convex tables block graduation PASS/final
+    // 6. Truncated Convex tables block graduation PASS/final (even when sampled cohort looks below threshold)
     const truncEv = evaluateLivingInvestigationsShadow(
-      makeShadow({ truncated: true }),
+      makeShadow({ truncated: true, shadowDaysElapsed: 2 }),
       { period: "2026-12-16", now },
     );
     expect(truncEv.verdict).toBe("INCONCLUSIVE");
@@ -210,12 +211,31 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
 
     // 7. Missing/unavailable Redis SLA observation blocks graduation PASS/final
     const missingRedisEv = evaluateLivingInvestigationsShadow(
-      makeShadow(undefined, { available: false, noScoredWithinSla: null, fetchedAt: null, seedMeta: null }),
+      makeShadow(undefined, {
+        available: false,
+        noScoredWithinSla: null,
+        indexNoScoredWithinSla: null,
+        fetchedAt: null,
+        seedMeta: null,
+      }),
       { period: "2026-12-16", now },
     );
     expect(missingRedisEv.verdict).toBe("INCONCLUSIVE");
     expect(missingRedisEv.phase).toBe("running");
     expect(missingRedisEv.needsAction).toBe(true);
+
+    // 7b. Missing index SLA flag cannot pass graduation using a recent clean seed-meta alone
+    const missingIdxFlagEv = evaluateLivingInvestigationsShadow(
+      makeShadow(undefined, {
+        indexNoScoredWithinSla: null,
+        noScoredWithinSla: false,
+        fetchedAt: null,
+      }),
+      { period: "2026-12-16", now },
+    );
+    expect(missingIdxFlagEv.verdict).toBe("INCONCLUSIVE");
+    expect(missingIdxFlagEv.phase).toBe("running");
+    expect(missingIdxFlagEv.needsAction).toBe(true);
 
     // 8. Stale Redis SLA observation (>90m) blocks graduation PASS/final
     const staleRedisEv = evaluateLivingInvestigationsShadow(
@@ -342,7 +362,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           JSON.stringify([
             {
               result: [
-                JSON.stringify({ shadowMode: true, blindSpotCount: 3, noScoredWithinSla: false, fetchedAt: now - 60_000, sensors: [] }),
+                // Wrapped in production runSeed { _seed, data } envelope
+                JSON.stringify({
+                  _seed: { fetchedAt: now - 60_000, recordCount: 0, schemaVersion: 1, state: "OK_ZERO" },
+                  data: { shadowMode: true, blindSpotCount: 3, noScoredWithinSla: false, fetchedAt: now - 60_000, sensors: [] },
+                }),
                 JSON.stringify({ fetchedAt: now - 60_000, recordCount: 0, status: "ok", noScoredWithinSla: false }),
               ],
             },
@@ -357,6 +381,33 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(ev.primaryValue).toContain("0.122 vs 0.490");
     // shadowDaysElapsed uses shadowEnteredAt (2d ago), NOT createdAt (18d) or gauntlet_rejected (30d)
     expect(ev.snapshot?.shadowDaysElapsed).toBe(2);
+
+    // Enveloped stalled index (noScoredWithinSla: true) MUST trigger KILL even if previous-run seed-meta says false
+    const stalledEnvelopedEv = await livingInvestigationsShadowSpec.evaluate({
+      now,
+      date: "2026-12-16",
+      period: "2026-12-16",
+      budgetMs: 15_000,
+      env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
+      runQuery: (ref, args) => t.query(ref as never, args as never),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify([
+            {
+              result: [
+                JSON.stringify({
+                  _seed: { fetchedAt: now - 30_000, recordCount: 1, schemaVersion: 1, state: "OK" },
+                  data: { shadowMode: true, blindSpotCount: 3, noScoredWithinSla: true, fetchedAt: now - 30_000, sensors: [] },
+                }),
+                JSON.stringify({ fetchedAt: now - 120_000, recordCount: 1, status: "ok", noScoredWithinSla: false }),
+              ],
+            },
+          ]),
+          { status: 200 },
+        ),
+    });
+    expect(stalledEnvelopedEv.verdict).toBe("KILL");
+    expect(stalledEnvelopedEv.immediateAlerts.map((a) => a.eventKey)).toContain("outcome_sla_stall");
   });
 
   test("#11507 pro-checkout-chooser: pre-window, surface-scoped chooser base, digest guardrail without immediate email, partial-source guardrail, final Dec 19 read, and Convex subscriptions query", async () => {
@@ -443,6 +494,24 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     );
     expect(finalElevatedEv.phase).toBe("final");
     expect(finalElevatedEv.verdict).toBe("INCONCLUSIVE");
+
+    // Final read on Dec 19 with <10 proceeded choices and 11.1% open-failure rate MUST NOT pass
+    const smallSampleFailFinal = evaluateProCheckoutChooser(
+      makeUmamiResult(
+        { "checkout-chooser-shown": 9, "checkout-auth-choice": 9, "checkout-auth-open-failed": 1 },
+        { "checkout-auth-choice": { choice: { "sign-up": 9 } } },
+        {},
+        {
+          "checkout-chooser-shown": { dashboard: 0, proPage: 9 },
+          "checkout-auth-choice": { dashboard: 0, proPage: 9 },
+          "checkout-auth-open-failed": { dashboard: 0, proPage: 1 },
+        },
+      ),
+      subsResult,
+      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+    );
+    expect(smallSampleFailFinal.verdict).toBe("INCONCLUSIVE");
+    expect(smallSampleFailFinal.phase).toBe("final");
 
     // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate
     const finalEv = evaluateProCheckoutChooser(
@@ -534,6 +603,19 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystPass.verdict).toBe("PASS");
     expect(analystPass.phase).toBe("final");
     expect(analystPass.primaryNumeric).toBeCloseTo(10.4, 1);
+
+    // Exposure >= 10% with 0 questions reports missing question telemetry (not "below pass line")
+    const analystZeroQ = evaluateWmAnalystAdoption(
+      makeUmamiResult(
+        { "analyst-question-sent": 0, "analyst-entry-click": 100, "gate-hit": 500 },
+        { "gate-hit": { feature: { "panel:chat-analyst": 500 } } },
+        { "/dashboard": { visits: 2500, visitors: 1900, pageviews: 4000 } },
+      ),
+      subsRes,
+      { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
+    );
+    expect(analystZeroQ.verdict).toBe("INCONCLUSIVE");
+    expect(analystZeroQ.cause).toContain("0 analyst-question-sent");
 
     // Repeat dock opens (e.g. 50 sessions * 4 opens = 200 entry clicks) MUST NOT inflate
     // session share to PASS when once-per-session locked gate-hits are only 50/2000 (2.5%)
@@ -655,6 +737,23 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(bbgAmbiguous.verdict).toBe("INCONCLUSIVE");
     expect(bbgAmbiguous.phase).toBe("running");
     expect(bbgAmbiguous.needsAction).toBe(true);
+
+    // Drifted live-window marginals (A=20, B=20, total=10) MUST return INCONCLUSIVE, never KILL
+    const bbgDrifted = evaluateLiveNewsBloombergHls(
+      makeUmamiResult(
+        { "live-video-attempt-failed": 10 },
+        {
+          "live-video-attempt-failed": {
+            slot: { "live-news/bloomberg": 20 },
+            outcome: { "hls-fatal": 20 },
+          },
+        },
+        { "/dashboard": { visits: 1500, visitors: 1200, pageviews: 2000 } },
+      ),
+      { period: "2026-W49", now },
+    );
+    expect(bbgDrifted.verdict).toBe("INCONCLUSIVE");
+    expect(bbgDrifted.phase).toBe("running");
 
     // Proven breach: 150 bloomberg + 120 hls-fatal out of 180 total -> lower bound 90/2000 = 4.5% >= 1% -> KILL
     const bbgKill = evaluateLiveNewsBloombergHls(

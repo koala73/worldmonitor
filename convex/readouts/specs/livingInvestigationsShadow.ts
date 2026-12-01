@@ -85,13 +85,17 @@ export function evaluateLivingInvestigationsShadow(
 
   const sc1Violations = inv.sc1ViolationCount;
   const slaStalled = redis.noScoredWithinSla === true;
-  const redisObservedAt = redis.seedMeta?.fetchedAt ?? redis.fetchedAt;
+  // Require both the SLA flag AND timestamp from the decoded `investigations:index:v1`
+  // observation itself so a stale/previous-run clean `seed-meta` record can never pass
+  // graduation when the index publish stalled or `afterPublish` failed.
+  const redisObservedAt = redis.fetchedAt;
   const redisFresh =
     redisObservedAt !== null &&
     opts.now - redisObservedAt <= SHADOW_REDIS_MAX_STALE_MS;
   const slaVerifiedClean =
     redis.error === null &&
     redis.available &&
+    redis.indexNoScoredWithinSla === false &&
     redis.noScoredWithinSla === false &&
     redisFresh;
   const quarantineRate = sensors.total > 0 ? sensors.quarantinedCount / sensors.total : 0;
@@ -200,20 +204,26 @@ export function evaluateLivingInvestigationsShadow(
     if (slaStalled) reasons.push("72h outcome SLA stalled (noScoredWithinSla=true)");
     cause = reasons.join("; ");
     nextAction = "Keep SHADOW_ENABLED=true and fix gauntlet/SLA defect in seed-investigations (#11556)";
-  } else if (cohortReady && (!cohortComplete || !slaVerifiedClean)) {
+  } else if (!cohortComplete) {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    cause = "Graduation and cohort completeness blocked: Convex shadow tables hit bounded read cap (truncated)";
+    nextAction =
+      "Verify full Convex shadow tables (bounded read cap reached) before graduating #11556";
+  } else if (cohortReady && !slaVerifiedClean) {
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = true;
     const blockers: string[] = [];
-    if (!cohortComplete) blockers.push("Convex shadow tables hit bounded read cap (truncated)");
-    if (!redis.available || redis.noScoredWithinSla === null) {
-      blockers.push("Redis SLA status (noScoredWithinSla) is unavailable");
+    if (!redis.available || redis.indexNoScoredWithinSla === null) {
+      blockers.push("Redis investigations:index:v1 SLA status (noScoredWithinSla) is unavailable");
     } else if (!redisFresh) {
-      blockers.push("Redis SLA telemetry is stale (>90m old)");
+      blockers.push("Redis investigations:index:v1 SLA telemetry is stale (>90m old)");
     }
     cause = `Graduation blocked by incomplete evidence: ${blockers.join("; ")}`;
     nextAction =
-      "Verify full Convex shadow tables and fresh Redis seed-meta:investigations:index before graduating #11556";
+      "Verify fresh Redis investigations:index:v1 and seed-meta:investigations:index before graduating #11556";
   } else if (cohortReady && brierBeatsBaseline && !quarantineElevated && !retractionDeferralElevated) {
     verdict = "PASS";
     phase = "final";

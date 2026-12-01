@@ -106,8 +106,12 @@ export const upsertCandidate = internalMutation({
     const forecastProbability = clampForecastProbability(args.forecastProbability);
     const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
     const shadowOnly = nextShadowOnlyFlag(existing?.shadowOnly, args.status, args.shadowOnly);
+    const wasAlreadyInShadow =
+      existing !== null && (existing.shadowOnly === true || existing.status === "shadow_only");
     const shadowEnteredAt = shadowOnly
-      ? (existing?.shadowEnteredAt ?? args.updatedAt)
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
       : existing?.shadowEnteredAt;
     const isPublic = isPublicInvestigationRecord({ status: args.status, shadowOnly });
     const tripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? "armed";
@@ -259,8 +263,11 @@ export const transitionInvestigationStatus = internalMutation({
       args.nextStatus,
       existing.status === "shadow_only" ? true : undefined,
     );
+    const wasAlreadyInShadow = existing.shadowOnly === true || existing.status === "shadow_only";
     const nextShadowEnteredAt = nextShadowOnly
-      ? (existing.shadowEnteredAt ?? args.updatedAt)
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
       : existing.shadowEnteredAt;
     const nextIsPublic = isPublicInvestigationRecord({
       status: args.nextStatus,

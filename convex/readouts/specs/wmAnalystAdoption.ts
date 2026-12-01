@@ -164,6 +164,11 @@ export function evaluateWmAnalystAdoption(
     needsAction = isFinal;
     cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% did not beat ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline`;
     if (isFinal) nextAction = "Review #11508 dock visibility — no lift over 5.6% baseline";
+  } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT) {
+    verdict = "INCONCLUSIVE";
+    needsAction = isFinal;
+    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% met the ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line, but 0 analyst-question-sent events prevented PASS`;
+    if (isFinal) nextAction = "Verify analyst-question-sent telemetry and review #11508 adoption before closing";
   } else {
     verdict = "INCONCLUSIVE";
     needsAction = isFinal;
