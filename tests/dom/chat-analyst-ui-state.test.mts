@@ -231,4 +231,50 @@ describe('ChatAnalystPanel simplified UI', () => {
 
     panel.destroy();
   });
+
+  it('keeps an earlier reply confirm chip in view without jumping to the newest reply', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const messagesEl = root.querySelector<HTMLElement>('.chat-analyst-messages')!;
+    Object.defineProperty(messagesEl, 'scrollHeight', { value: 1200, configurable: true });
+
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'enable_panel',
+      label: 'Enable Forecasts',
+      message: 'Enabled Forecasts.',
+      targets: [{ target: 'forecast', status: 'applied' as const }],
+      undo: async () => 'undone' as const,
+    }));
+
+    vi.mocked(premiumFetch).mockResolvedValueOnce(streamResponse('First reply with confirm action.', [
+      { type: 'enable_panel', label: 'Enable Forecasts', panelId: 'forecast', openAfter: true },
+    ]));
+    await panel.send('Add Forecasts panel');
+
+    vi.mocked(premiumFetch).mockResolvedValueOnce(streamResponse('Second newer reply.'));
+    await panel.send('Summarize Europe');
+    // Let the second reply's deferred markdown finalize finish before the user scrolls up.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Simulate user scrolling up to the earlier confirm chip.
+    messagesEl.scrollTop = 180;
+    const confirmBtn = root.querySelector<HTMLButtonElement>('.chat-action-chip--confirm')!;
+    const earlierRow = confirmBtn.closest<HTMLElement>('.chat-action-chip-row')!;
+    const rowScrollSpy = vi.fn();
+    earlierRow.scrollIntoView = rowScrollSpy;
+
+    confirmBtn.click();
+    await vi.waitFor(() => {
+      expect(earlierRow.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    expect(messagesEl.scrollTop).toBe(180);
+    expect(rowScrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+
+    panel.destroy();
+  });
 });

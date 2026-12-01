@@ -756,6 +756,16 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       expect(winEl.classList.contains('is-action-peek')).toBe(false);
       expect(winEl.querySelector<HTMLButtonElement>('.analyst-floating-expand')?.hidden).toBe(true);
 
+      // A restore callback from a closed session must not overwrite a reopened session's placement.
+      const firstReveal = hud.revealActionTarget(widePanel, 'panel');
+      expect(winEl.classList.contains('is-action-peek')).toBe(true);
+      hud.close('control');
+      await hud.open({ surface: 'floating-hud', angle: 'open' });
+      hud.revealActionTarget(widePanel, 'panel');
+      expect(winEl.classList.contains('is-action-peek')).toBe(true);
+      firstReveal?.restore();
+      expect(winEl.classList.contains('is-action-peek')).toBe(true);
+
       hud.destroy();
     } finally {
       Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });

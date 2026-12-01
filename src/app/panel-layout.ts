@@ -4402,7 +4402,15 @@ export class PanelLayoutManager implements AppModule {
               const mapSection = typeof document !== 'undefined' ? document.getElementById('mapSection') : null;
               const revealed = this.analystFloatingHud?.revealActionTarget(mapSection, 'map');
               let prevMainScrollTop: number | null = null;
-              if (revealed?.peeked && typeof document !== 'undefined') {
+              let expandedCollapsedMap = false;
+              if (revealed?.peeked && typeof document !== 'undefined' && mapSection && !mapSection.classList.contains('hidden')) {
+                if (mapSection.classList.contains('collapsed')) {
+                  expandedCollapsedMap = true;
+                  mapSection.classList.remove('collapsed');
+                  saveToStorage('mobile-map-collapsed', false);
+                  this.updateMobileMapCollapseBtn(false);
+                  window.dispatchEvent(new Event('resize'));
+                }
                 const main = document.getElementById('main');
                 if (main) {
                   prevMainScrollTop = main.scrollTop;
@@ -4413,9 +4421,18 @@ export class PanelLayoutManager implements AppModule {
                   }
                 }
               }
-              if (!revealed?.restore && prevMainScrollTop === null) return undefined;
+              if (!revealed?.restore && prevMainScrollTop === null && !expandedCollapsedMap) return undefined;
               return () => {
                 revealed?.restore();
+                if (expandedCollapsedMap && typeof document !== 'undefined') {
+                  const currentMapSection = document.getElementById('mapSection');
+                  if (currentMapSection && !currentMapSection.classList.contains('collapsed')) {
+                    currentMapSection.classList.add('collapsed');
+                    saveToStorage('mobile-map-collapsed', true);
+                    this.updateMobileMapCollapseBtn(true);
+                    window.dispatchEvent(new Event('resize'));
+                  }
+                }
                 if (prevMainScrollTop !== null && typeof document !== 'undefined') {
                   const main = document.getElementById('main');
                   if (main) {

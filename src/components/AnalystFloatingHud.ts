@@ -132,6 +132,7 @@ export class AnalystFloatingHud {
   private actionPeek = false;
   private destroyed = false;
   private openGeneration = 0;
+  private sessionToken = 0;
   private docked: DockedPanelHome | null = null;
   private lastTriggerEl: HTMLElement | null = null;
   private lastSelectedLabel: string | null = null;
@@ -385,8 +386,9 @@ export class AnalystFloatingHud {
 
     const prevSide = this.parkedSide;
     const prevPeek = this.actionPeek;
+    const token = this.sessionToken;
     const restore = (): void => {
-      if (!this.destroyed && this.isOpen) {
+      if (!this.destroyed && this.isOpen && this.sessionToken === token) {
         this.applyActionPlacement(prevSide, prevPeek);
       }
     };
@@ -584,6 +586,7 @@ export class AnalystFloatingHud {
   public close(origin: OverlayCloseOrigin = 'control', restoreFocus = true): void {
     if (!this.isOpen && !this.docked) return;
     this.openGeneration += 1;
+    this.sessionToken += 1;
     this.isOpen = false;
     this.lastSelectedLabel = null;
     this.applyActionPlacement(null, false);
@@ -617,6 +620,7 @@ export class AnalystFloatingHud {
     if (this.destroyed) return;
     this.destroyed = true;
     this.openGeneration += 1;
+    this.sessionToken += 1;
     document.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('focusin', this.onDocumentFocusIn);
     this.unsubscribeOverlayHistory?.();

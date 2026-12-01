@@ -193,6 +193,7 @@ export class ChatAnalystPanel extends Panel {
   private clearBtnEl: HTMLButtonElement | null = null;
   private exportBtnEl: HTMLButtonElement | null = null;
   private contentDelegationAttached = false;
+  private scrollToBottomRaf: number | null = null;
   private readonly actionFooters = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
@@ -539,7 +540,18 @@ export class ChatAnalystPanel extends Panel {
       this.actionFooters.set(bubble, footer);
     }
     footer.appendChild(node);
-    this.scrollToBottom();
+    this.keepActionNodeInView(node);
+  }
+
+  private keepActionNodeInView(node: HTMLElement): void {
+    if (this.messagesEl.lastElementChild?.contains(node)) {
+      this.scrollToBottom();
+    } else {
+      this.cancelPendingScrollToBottom();
+      if (typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'nearest' });
+      }
+    }
   }
 
   private renderActionChip(bubble: HTMLElement, action: unknown): void {
@@ -842,7 +854,9 @@ export class ChatAnalystPanel extends Panel {
     }
 
     replaceChildren(row, ...nodes);
-    this.scrollToBottom();
+    if (row.parentNode) {
+      this.keepActionNodeInView(row);
+    }
   }
 
   private renderDashboardControlStatus(
@@ -856,9 +870,18 @@ export class ChatAnalystPanel extends Panel {
     this.insertActionNode(bubble, row);
   }
 
+  private cancelPendingScrollToBottom(): void {
+    if (this.scrollToBottomRaf !== null) {
+      cancelAnimationFrame(this.scrollToBottomRaf);
+      this.scrollToBottomRaf = null;
+    }
+  }
+
   private scrollToBottom(): void {
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
-    requestAnimationFrame(() => {
+    this.cancelPendingScrollToBottom();
+    this.scrollToBottomRaf = requestAnimationFrame(() => {
+      this.scrollToBottomRaf = null;
       this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
     });
   }
@@ -1144,6 +1167,7 @@ export class ChatAnalystPanel extends Panel {
   }
 
   override destroy(): void {
+    this.cancelPendingScrollToBottom();
     this.streamGuard.begin();
     this.streamAbort?.abort();
     this.streamAbort = null;
