@@ -59,7 +59,7 @@ export interface PublicProductFactsShape {
 // lookahead ends the name at the clause, so "pro bono" and "pro-Russian" are
 // not the Pro plan and bare "enterprise" is never a plan.
 const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
-const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead)\b)`;
+const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead|features?|seats?|limits?|quotas?|a\s+(?:month|year))\b)`;
 
 // "How much is a subscription?" and "How do I subscribe?" name no product, so
 // they are World Monitor billing unless the previous turn set up another one.
@@ -74,17 +74,20 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b`,
     String.raw`(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b`,
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
-    String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`(?:billing|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`(?:pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan)(?:\s+(?:monthly|annual))?(?:\s+(?:plan|tier|subscription))?${CLAUSE_END}`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
     String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+(?:(?:a\s+|the\s+)?${WM_PLAN}(?:\s+(?:monthly|annually|yearly))?\s*[?!.]*$|world\s*monitor(?:'s)?(?:\s+${WM_PLAN})?(?:\s+(?:monthly|annually|yearly))?${CLAUSE_END})`,
     BARE_SUBSCRIPTION_PRICE,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
     String.raw`manage\s+(?:my\s+)?(?:plan|billing|subscription)\b`,
-    String.raw`pricing\s+(?:tiers?|plans?|page)\b`,
+    String.raw`(?:your|world\s*monitor(?:'s)?)\s+pricing\s+(?:tiers?|plans?|page)\b`,
+    String.raw`^(?:(?:what\s+are|show\s+me|where\s+is|open)\s+)?(?:the\s+)?pricing\s+(?:tiers?|plans?|page)\s*[?!.]*$`,
     String.raw`world\s*monitor(?:'s)?\s+(?:costs?|charges?|offers?|pricing|prices?|plans?|tiers?|subscriptions?)\b`,
     String.raw`(?:plans?|pricing|prices?|tiers?|subscriptions?|cost)\s+(?:(?:of|for|does|do|on|in)\s+)?world\s*monitor\b`,
     String.raw`how\s+much\s+(?:is|are|does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`how\s+much\s+(?:is|does|do|would|will)\s+world\s*monitor${CLAUSE_END}`,
     String.raw`(?:price|pricing|cost)\s+(?:of|for)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
     String.raw`what\s+(?:does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+cost\b`,
     String.raw`(?:does|do|is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+(?:include|come\s+with|have|give|get)\s+(?:an?\s+)?(?:rest\s+)?api\b`,
@@ -92,7 +95,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:can|could|do)\s+(?:i|we)\s+pay\s+(?:annually|yearly|monthly)\b`,
     String.raw`how\s+many\s+(?:dashboard\s+)?(?:ai|analyst|mcp|api)\s+(?:calls?|requests?|queries|questions)\s+(?:do|can|will|would)\s+(?:i|we)\s+(?:get|have|make)\b`,
     String.raw`(?:my|daily)\s+(?:ai|analyst|mcp|api)\s+(?:call\s+)?(?:quota|limit|allowance)\b`,
-    String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b`,
+    String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b(?!\s+(?:to|for|from|on)\s+(?!world\s*monitor\b))`,
     String.raw`(?:can|could|how\s+(?:can|do))\s+(?:i|we)\s+(?:get|request|ask\s+for|claim)\s+(?:a\s+)?refund\b`,
     String.raw`refund\s+(?:policy|my\s+(?:plan|subscription|payment))\b`,
     String.raw`(?:i|we)\s+(?:add|buy|get|purchase)\s+(?:more\s+|extra\s+|additional\s+)?seats?\b`,
@@ -142,6 +145,7 @@ export function resolveProductHelpTopic(
     && prevUserTurn
     && BARE_SUBSCRIPTION_PRICE_RE.test(query.trim())
     && /\bsubscri/i.test(prevUserTurn)
+    && !/world\s*monitor/i.test(prevUserTurn)
     && detectProductHelpTopic(prevUserTurn) !== 'billing'
   ) {
     return null;

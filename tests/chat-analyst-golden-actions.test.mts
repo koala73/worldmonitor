@@ -338,6 +338,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'How do I subscribe to World Monitor?'), 'billing');
     assert.equal(resolveProductHelpTopic('How do I subscribe?', 'Is the Financial Times subscription worth it?'), null);
+    assert.equal(resolveProductHelpTopic('How much is a subscription per month?', "How do I subscribe to World Monitor's daily digest in Settings?"), 'billing');
     assert.equal(detectProductHelpTopic("How do I subscribe to World Monitor's daily digest in Settings?"), 'settings');
   });
 });
@@ -526,6 +527,10 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do I subscribe to World Monitor monthly?',
     'Can I pay for World Monitor Pro annually?',
     'How do I sign up for Pro?',
+    'How much is Pro a month?',
+    'How much is World Monitor?',
+    'What does Pro Business cost?',
+    'What are the pricing tiers?',
     'Can I pay for World Monitor Pro monthly and how do I cancel?',
     "How do I subscribe to World Monitor's Pro plan?",
     'How do I subscribe?',
@@ -554,6 +559,10 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'What is the price of a subscription to Spotify?',
     'Can I pay for Pro or Plus on ChatGPT?',
     'How do I sign up for Pro sports streaming?',
+    "How do pro business policies affect India's economy?",
+    'How do airline pricing tiers affect demand?',
+    'What does World Monitor show about Brent pricing?',
+    'How do I get API access to World Bank data?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
