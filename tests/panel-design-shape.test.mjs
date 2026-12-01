@@ -35,7 +35,8 @@ function walk(dir, out = []) {
 }
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
-const FILES = DIRS.flatMap((d) => walk(join(ROOT, d))).map((p) => ({ path: relative(ROOT, p), source: stripComments(readFileSync(p, 'utf8')) }));
+// Paths use forward slashes on every platform, to match the keys below.
+const FILES = DIRS.flatMap((d) => walk(join(ROOT, d))).map((p) => ({ path: relative(ROOT, p).replaceAll('\\', '/'), source: stripComments(readFileSync(p, 'utf8')) }));
 
 /** Values of a property in CSS (`border-radius: 4px`) and script (`borderRadius = '4px'`) form. */
 function values(source, cssName, scriptName) {
@@ -103,7 +104,6 @@ const WIDE_BAR = {
   'src/components/GlobeMap.ts': 2,
   'src/styles/main.css': 8,
   'src/styles/route-explorer.css': 1,
-  'src/styles/rtl-overrides.css': 3,
   'src/styles/settings-window.css': 4,
 };
 

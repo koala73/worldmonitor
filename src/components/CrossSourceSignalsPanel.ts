@@ -35,7 +35,7 @@ const SEVERITY_LABEL: Record<string, string> = {
 
 // Badge styles: tone text, tint fill, tint-line border per severity
 const SEVERITY_BADGE_STYLE: Record<string, string> = {
-  CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: 'background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, var(--semantic-critical));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)',
+  CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: 'background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_HIGH: 'background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));border:1px solid color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_MEDIUM: 'background:color-mix(in srgb, var(--semantic-elevated) var(--tint-weak), transparent);color:var(--semantic-elevated-text, var(--semantic-elevated));border:1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_LOW: 'background:transparent;color:var(--text-dim);border:1px solid var(--border)',

@@ -14,10 +14,12 @@ import { PanelScopeFilter, focusedEmptyNode, scopeTagNode, type ScopeRow } from 
 
 // Score-badge tones, as the badge primitive draws them: tone text (the light
 // theme's -text variant, which clears 4.5:1), a --tint fill and a --tint-line border.
-const scoreBadgeTone = (tone: string): string =>
-  `color:var(--${tone}-text, var(--${tone}));background:color-mix(in srgb, var(--${tone}) var(--tint), transparent);border:1px solid color-mix(in srgb, var(--${tone}) var(--tint-line), transparent);`;
+// Dark critical text is lifted toward white: plain #ff4444 is 4.45:1 on the tinted
+// badge over the card's --overlay-subtle fill.
+const scoreBadgeTone = (tone: string, darkText = `var(--${tone})`): string =>
+  `color:var(--${tone}-text, ${darkText});background:color-mix(in srgb, var(--${tone}) var(--tint), transparent);border:1px solid color-mix(in srgb, var(--${tone}) var(--tint-line), transparent);`;
 const SCORE_STYLES = {
-  critical: scoreBadgeTone('semantic-critical'),
+  critical: scoreBadgeTone('semantic-critical', 'color-mix(in srgb, var(--semantic-critical) 80%, white)'),
   high: scoreBadgeTone('semantic-high'),
   medium: scoreBadgeTone('semantic-elevated'),
   low: 'color:var(--text-dim);background:transparent;border:1px solid var(--border);',

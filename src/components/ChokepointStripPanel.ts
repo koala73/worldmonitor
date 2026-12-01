@@ -151,7 +151,7 @@ export class ChokepointStripPanel extends Panel {
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
         .cp-chip-name { font-weight: var(--fw-strong); color: var(--text); display: flex; align-items: center; gap: 4px; }
-        .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, var(--semantic-critical));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
+        .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
         .cp-chip-flow { color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
       </style>
     `);
