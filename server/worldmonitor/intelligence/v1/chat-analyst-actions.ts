@@ -233,7 +233,7 @@ const OPEN_SETTINGS_COMMAND_RE =
 // queries like "What does Moody's downgrade of France mean for bond pricing?"
 // never trigger billing handoffs.
 const BILLING_UPGRADE_QUESTION_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b|how\s+much\s+(?:is|are|does|do)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:price|pricing|cost)\s+(?:of|for)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:pro\s+business|api\s+starter|api\s+business)\s+(?:plan|tier|pricing|price|costs?|includes?)\b)/i;
+  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|(?:^\s*|\b(?:your|our|the|world\s*monitor)\s+)pricing\s+(?:plans?|tiers?)\b|how\s+much\s+(?:is|are|does|do)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:price|pricing|cost)\s+(?:of|for)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:pro\s+business|api\s+starter|api\s+business)\s+(?:plan|tier|pricing|price|costs?|includes?)\b)/i;
 
 const BILLING_MANAGE_QUESTION_RE =
   /\b(?:manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|(?:my|billing|subscription|account)\s+(?:invoices?|receipts?)|(?:view|download|get|find|access)\s+(?:my\s+)?(?:billing\s+)?(?:invoices?|receipts?))\b/i;
@@ -358,9 +358,14 @@ const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/
 const EXPLICIT_CHART_REQUEST_RE =
   /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
 
+// "Chart oil prices?" — a chart verb opening the message is a command.
+const CHART_VERB_COMMAND_RE = /^\s*(?:please\s+)?(?:chart|graph|plot|visuali[sz]e)\b/i;
+
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
+  const stripped = stripLeadingInterjection(query);
   const wantsChart =
-    (EXPLICIT_CHART_REQUEST_RE.test(stripLeadingInterjection(query)) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
+    (EXPLICIT_CHART_REQUEST_RE.test(stripped) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
+    || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(query))
     || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });

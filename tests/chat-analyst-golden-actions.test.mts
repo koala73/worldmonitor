@@ -432,6 +432,9 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Switch to the map view from Europe to Asia', ['set_view:asia']],
     ['Show Europe on the map, then summarize recent events in Asia', ['set_view:eu']],
     ['Zoom the map from the U.S. to Asia', ['set_view:asia']],
+    ['Zoom the map from Europe to Asia. Any flights to Africa?', ['set_view:asia']],
+    ['Chart oil prices?', ['suggest-widget']],
+    ['What are your pricing plans?', ['open_billing:upgrade']],
     // A map command inside a question is not a command.
     ['Open the Forecasts panel. Does the dashboard zoom the map to Asia automatically?', ['open_panel:forecast']],
     // Plan-specific pricing questions get the Account & Plans chip.
@@ -462,6 +465,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'Why does the Fed give us a chart instead of a table?',
     'Can you show me how the dashboard works?',
     'Show me what this chart means',
+    "What does China's pricing plan for rare earths signal?",
+    'What does the oil price chart indicate?',
   ];
   for (const query of STILL_NO_ACTION) {
     it(`emits no action for "${query}"`, () => {
