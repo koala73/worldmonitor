@@ -58,7 +58,7 @@ export interface PublicProductFactsShape {
 // A World Monitor plan named as the subject of a price question. The trailing
 // lookahead ends the name at the clause, so "pro bono" and "pro-Russian" are
 // not the Pro plan and bare "enterprise" is never a plan.
-const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan|subscription)(?:\s+(?:plan|tier|subscription))?`;
+const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
 const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead)\b)`;
 
 // Billing help needs a World Monitor plan, account, or first-person purchase
@@ -71,6 +71,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
     String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
+    String.raw`^(?:how\s+much\s+(?:is|does|would|will)\s+(?:a\s+|the\s+)?subscription(?:\s+cost)?|what\s+(?:does|would|will)\s+(?:a\s+|the\s+)?subscription\s+cost)\s*[?!.]*$`,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
     String.raw`manage\s+(?:my\s+)?(?:plan|billing|subscription)\b`,

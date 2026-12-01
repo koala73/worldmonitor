@@ -529,6 +529,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     "What does subscription revenue tell us about Netflix's growth?",
     'How much does a Netflix subscription cost in India?',
     'How much does a subscription to the Financial Times cost?',
+    'How much does a subscription cost for Reuters?',
+    'How much is a subscription for Bloomberg Terminal?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
