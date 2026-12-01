@@ -117,8 +117,8 @@ function renderGauge(score: number, label: string, delta: number | null, color: 
       <circle cx="${cx}" cy="${cy}" r="6" style="fill:${color}"/>
       <circle cx="${cx}" cy="${cy}" r="3" style="fill:var(--panel-bg)"/>
     </svg>
-    <div data-gauge-role="score" style="font-size:calc(26px * var(--wm-panel-effective-scale, 1));font-weight:700;line-height:1;color:${semanticText(color)}">${Math.round(score)}</div>
-    <div data-gauge-role="label" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:600;line-height:1.25;color:${semanticText(color)};letter-spacing:0.07em">${label}</div>
+    <div data-gauge-role="score" style="font-size:calc(26px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);line-height:1;color:${semanticText(color)}">${Math.round(score)}</div>
+    <div data-gauge-role="label" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);line-height:1.25;color:${semanticText(color)};letter-spacing:0.07em">${label}</div>
     ${deltaLine}
   </div>`;
 }
@@ -249,7 +249,7 @@ export class FearGreedPanel extends Panel {
         <div style="margin:4px 0">
           <div style="display:flex;justify-content:space-between;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
             <span>${escapeHtml(displayName)}${deg}</span>
-            <span style="color:${semanticText(barColor)};font-weight:600">${s}</span>
+            <span style="color:${semanticText(barColor)};font-weight:var(--fw-strong)">${s}</span>
           </div>
           <div style="height:4px;background:var(--overlay-medium);border-radius:2px;margin:2px 0">
             <div style="width:${s}%;height:100%;background:${barColor};border-radius:2px;transition:width 0.3s"></div>
@@ -260,7 +260,7 @@ export class FearGreedPanel extends Panel {
 
     const hdrMetric = (lbl: string, val: string) =>
       `<div style="text-align:center;padding:6px 4px">
-        <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(val)}</div>
+        <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text)">${escapeHtml(val)}</div>
         <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(lbl)}</div>
       </div>`;
 
@@ -285,7 +285,7 @@ export class FearGreedPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:12px">
-          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(regime.color)};letter-spacing:var(--tracking-caps);text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
+          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(regime.color)};letter-spacing:var(--tracking-caps);text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
           ${renderGauge(score, label, delta, color)}
           <div style="text-align:center;margin-top:6px;margin-bottom:8px">
             <span class="wm-badge" style="color:${semanticText(regime.color)};background:color-mix(in srgb, ${regime.color} var(--tint), transparent);border-color:color-mix(in srgb, ${regime.color} var(--tint-line), transparent)">${escapeHtml(regime.stance)}</span>

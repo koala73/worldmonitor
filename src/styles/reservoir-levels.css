@@ -69,7 +69,7 @@
   line-height: 1.35;
 }
 .wl-card-id { grid-area: id; display: flex; flex-direction: column; min-width: 0; }
-.wl-card-name { font-weight: 600; overflow-wrap: anywhere; }
+.wl-card-name { font-weight: var(--fw-strong); overflow-wrap: anywhere; }
 .wl-card-river { color: var(--text-muted); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
 .wl-card-delta {
   grid-area: delta;
@@ -190,7 +190,7 @@
 }
 
 .wl-panel .wl-name {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .wl-panel .wl-place {
@@ -208,14 +208,14 @@
   background: color-mix(in srgb, var(--wl-tone) 14%, transparent);
   color: var(--wl-tone-text);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   white-space: nowrap;
 }
 
 .wl-tone-normal .wl-chip,
 .wl-tone-muted .wl-chip {
   background: transparent;
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .wl-tone-muted .wl-chip {
@@ -227,13 +227,13 @@
   min-width: 0;
   color: var(--wl-tone-text);
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
 }
 
 .wl-panel :is(.wl-tone-normal, .wl-tone-ok, .wl-tone-muted) .wl-headline {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .wl-panel .wl-spark {
@@ -419,7 +419,7 @@
 
 .wl-water-title {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   margin-bottom: 6px;
 }
 

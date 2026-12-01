@@ -10,6 +10,8 @@
  * 2. No fractional pixel size: px and rem sizes land on whole pixels.
  * 3. No weight above 700 (--fw-numeral).
  * 4. Caps text is tracked with --tracking-caps (0.5px); the panel title keeps 1px.
+ * 5. Panel weights are tokens (batch 7): --fw-regular, --fw-strong (600, which 500 maps to)
+ *    and --fw-numeral (700, numerals only). A literal 500, 600, 700 or bold is counted per file.
  *
  * The map, its popups, the country page, the Happy variant, overlays outside
  * the dashboard grid and SVG chart text keep their own sizes. They are listed
@@ -206,6 +208,42 @@ const STRAY_CAPS_TRACKING = {
   'src/utils/export-report.ts': 1,
 };
 
+/** Literal 500, 600, 700 or bold weights, per file. Every remaining one is outside the panels. */
+const LITERAL_WEIGHT = {
+  'src/styles/main.css': 249, // header, map labels and controls, popups, search, settings, modals, toasts, onboarding
+  'src/styles/country-deep-dive.css': 59,
+  'src/styles/settings-window.css': 23,
+  'src/styles/happy-theme.css': 17,
+  'src/styles/route-explorer.css': 14,
+  'src/styles/embed.css': 7,
+  'src/styles/investigation-war-room.css': 7,
+  'src/styles/orbital-watch.css': 7,
+  'src/styles/orbital-image-viewer.css': 5,
+  'src/styles/plugin-market.css': 2,
+  'src/styles/orbital-satellite-sites.css': 1,
+  'src/styles/panels.css': 1, // .map-bottom-grid::after, the map's overlay caption
+  'src/styles/reservoir-levels.css': 1, // the reservoir map popup
+  'src/components/GlobeMap.ts': 50,
+  'src/components/DeckGLMap.ts': 8,
+  'src/components/MapPopup.ts': 7,
+  'src/components/SignupLifecycleOverlay.ts': 6,
+  'src/components/CountryDeepDivePanel.ts': 3,
+  'src/components/about-you-card-styles.ts': 3,
+  'src/components/Map.ts': 2,
+  'src/components/WatchlistEditor.ts': 2,
+  'src/components/payment-failure-banner.ts': 2,
+  'src/components/BusinessSeatsSection.ts': 1,
+  'src/components/EnterpriseSeatsSection.ts': 1,
+  'src/components/ProActivationChip.ts': 1,
+  'src/components/checkout-failure-banner.ts': 1,
+  'src/components/cross-border-marker.ts': 1,
+  'src/components/deckgl-tooltip-renderers.ts': 1,
+  'src/components/map/no2-activity-style.ts': 1,
+  'src/utils/transit-chart.ts': 1,
+  'src/utils/widget-sanitizer.ts': 4, // a sandboxed iframe document with its own :root
+};
+const isLiteralWeight = (d) => d.prop === 'font-weight' && /^(500|600|700|bold)$/.test(d.value);
+
 function counts(list) {
   const out = {};
   for (const k of list) out[k] = (out[k] ?? 0) + 1;
@@ -253,5 +291,10 @@ describe('panel type scale', () => {
   it('tracks caps text with --tracking-caps, outside the listed files', () => {
     const found = counts(DECLS.filter(isStrayCapsTracking).map((d) => d.file));
     assert.deepEqual(found, STRAY_CAPS_TRACKING, 'use letter-spacing: var(--tracking-caps) on uppercase text, and lower the count when one is fixed');
+  });
+
+  it('sets panel weights with tokens, outside the listed files', () => {
+    const found = counts(DECLS.filter(isLiteralWeight).map((d) => d.file));
+    assert.deepEqual(found, LITERAL_WEIGHT, 'use var(--fw-strong) for 500 and 600, var(--fw-numeral) for a bold numeral, and lower the count when one is fixed');
   });
 });

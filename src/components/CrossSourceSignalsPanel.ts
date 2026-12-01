@@ -153,11 +153,11 @@ export class CrossSourceSignalsPanel extends Panel {
       <div style="display:flex;align-items:stretch;${cardStyle};background:var(--overlay-subtle);overflow:hidden">
         <div style="width:4px;flex-shrink:0;background:${sevColor}"></div>
         <div style="display:flex;gap:10px;align-items:flex-start;padding:10px;flex:1;min-width:0">
-          <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:700;color:var(--text-dim);min-width:18px;text-align:right;flex-shrink:0;font-family:var(--font-mono);padding-top:1px">${index + 1}</div>
+          <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--text-dim);min-width:18px;text-align:right;flex-shrink:0;font-family:var(--font-mono);padding-top:1px">${index + 1}</div>
           <div style="flex:1;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
               <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border:1px solid var(--border);color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);display:inline-flex;align-items:center;gap:4px"><span>${typeIcon}</span>${escapeHtml(typeLabel)}</span>
-              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);font-weight:700;${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
+              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);font-weight:var(--fw-strong);${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
               <span style="display:inline-flex;align-items:center;gap:5px;background:var(--overlay-light);border-radius:3px;padding:2px 7px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);letter-spacing:0.04em;white-space:nowrap">${escapeHtml(sig.theater)}<span style="opacity:0.4"> · </span>${escapeHtml(age)}</span>
             </div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(sig.summary)}</div>

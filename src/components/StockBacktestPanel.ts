@@ -129,7 +129,7 @@ export class StockBacktestPanel extends Panel {
             <div style="margin-top:6px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);line-height:1.5">${escapeHtml(item.summary)}</div>
           </div>
           <div style="text-align:right;min-width:110px">
-            <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${tone(item.avgSimulatedReturnPct)}">${escapeHtml(fmtPct(item.avgSimulatedReturnPct))}</div>
+            <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${tone(item.avgSimulatedReturnPct)}">${escapeHtml(fmtPct(item.avgSimulatedReturnPct))}</div>
             <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Avg simulated return</div>
           </div>
         </div>

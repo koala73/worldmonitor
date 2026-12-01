@@ -69,7 +69,7 @@ function stressComponentCard(c: EconomicStressComponent): string {
       <div style="flex:1;background:var(--overlay-medium);border-radius:3px;height:5px;overflow:hidden">
         <div style="height:100%;width:${barWidth}%;background:${color};border-radius:3px;transition:width 0.3s"></div>
       </div>
-      <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)};min-width:28px;text-align:right">${c.score.toFixed(0)}</span>
+      <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)};min-width:28px;text-align:right">${c.score.toFixed(0)}</span>
     </div>
   </div>`;
 }
@@ -536,8 +536,8 @@ export class EconomicPanel extends Panel {
     return `<div style="padding:12px 0">
       <div style="text-align:center;margin-bottom:12px">
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">Composite Score</div>
-        <div style="font-size:calc(38px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(color)};line-height:1">${d.compositeScore.toFixed(1)}</div>
-        <div style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:12px;background:color-mix(in srgb, ${color} var(--tint), transparent);border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent);font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)}">${escapeHtml(d.label)}</div>
+        <div style="font-size:calc(38px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(color)};line-height:1">${d.compositeScore.toFixed(1)}</div>
+        <div style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:12px;background:color-mix(in srgb, ${color} var(--tint), transparent);border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent);font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${escapeHtml(d.label)}</div>
       </div>
       <div style="margin-bottom:16px">
         <div style="position:relative;height:12px;border-radius:6px;overflow:visible;background:linear-gradient(to right,var(--semantic-normal) 0%,var(--semantic-elevated) 20%,var(--semantic-high) 40%,var(--semantic-critical) 60%,#8e44ad 80%,#8e44ad 100%);margin-bottom:4px">

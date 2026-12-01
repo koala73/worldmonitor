@@ -112,7 +112,7 @@ function renderRangeBar(lo: number, hi: number, current: number, positionPct: nu
     </div>
     <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
       <span>Low $${escapeHtml(fmtPrice(lo))}</span>
-      <span style="color:var(--text);font-weight:600">$${escapeHtml(fmtPrice(current))} • ${clamped.toFixed(0)}% of range</span>
+      <span style="color:var(--text);font-weight:var(--fw-strong)">$${escapeHtml(fmtPrice(current))} • ${clamped.toFixed(0)}% of range</span>
       <span>High $${escapeHtml(fmtPrice(hi))}</span>
     </div>`;
 }
@@ -125,12 +125,12 @@ function renderPositionBar(netPct: number, label: string, wow: string): string {
   const leftPct = clamped >= 0 ? 50 : 50 - halfWidth;
   const sign = clamped >= 0 ? '+' : '';
   const wowN = parseInt(wow, 10);
-  const wowStr = Number.isFinite(wowN) && wowN !== 0 ? ` <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(wowN >= 0 ? 'var(--semantic-positive)' : 'var(--semantic-critical)')};font-weight:500">Δ ${fmtSignedInt(wow)}</span>` : '';
+  const wowStr = Number.isFinite(wowN) && wowN !== 0 ? ` <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(wowN >= 0 ? 'var(--semantic-positive)' : 'var(--semantic-critical)')};font-weight:var(--fw-strong)">Δ ${fmtSignedInt(wow)}</span>` : '';
   return `
     <div style="margin:4px 0">
       <div style="display:flex;justify-content:space-between;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:2px">
         <span>${escapeHtml(label)}${wowStr}</span>
-        <span style="color:${semanticText(textColor)};font-weight:600">${sign}${clamped.toFixed(1)}%</span>
+        <span style="color:${semanticText(textColor)};font-weight:var(--fw-strong)">${sign}${clamped.toFixed(1)}%</span>
       </div>
       <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:2px">
         <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
@@ -149,7 +149,7 @@ function returnChip(label: string, pct: number): string {
   const color = pct >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))';
   return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
     <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>
-    <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)}">${escapeHtml(fmtPct(pct, 1))}</div>
+    <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${escapeHtml(fmtPct(pct, 1))}</div>
   </div>`;
 }
 
@@ -215,8 +215,8 @@ export class GoldIntelligencePanel extends Panel {
       <div class="energy-tape-section">
         <div class="energy-section-title">Price &amp; Performance</div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-          <span style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:700">$${escapeHtml(fmtPrice(d.goldPrice))}</span>
-          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(changeColor)};padding:1px 6px;border-radius:3px;background:color-mix(in srgb, ${changeFill} var(--tint), transparent)">${fmtPct(changePct)}</span>
+          <span style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">$${escapeHtml(fmtPrice(d.goldPrice))}</span>
+          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(changeColor)};padding:1px 6px;border-radius:3px;background:color-mix(in srgb, ${changeFill} var(--tint), transparent)">${fmtPct(changePct)}</span>
           ${spark}
         </div>
         <div style="display:flex;align-items:center;gap:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
@@ -256,7 +256,7 @@ export class GoldIntelligencePanel extends Panel {
         const rl = ratioLabel(d.goldSilverRatio!);
         return `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Gold/Silver Ratio</span>
-          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(d.goldSilverRatio!.toFixed(1))} <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(rl.color)};font-weight:400">${escapeHtml(rl.text)}</span></span>
+          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(d.goldSilverRatio!.toFixed(1))} <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(rl.color)};font-weight:400">${escapeHtml(rl.text)}</span></span>
         </div>`;
       })()
       : '';
@@ -264,7 +264,7 @@ export class GoldIntelligencePanel extends Panel {
     const premiumHtml = d.goldPlatinumPremiumPct != null && Number.isFinite(d.goldPlatinumPremiumPct)
       ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Gold vs Platinum</span>
-          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(fmtPct(d.goldPlatinumPremiumPct, 1))} premium</span>
+          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(fmtPct(d.goldPlatinumPremiumPct, 1))} premium</span>
         </div>`
       : '';
 
@@ -275,7 +275,7 @@ export class GoldIntelligencePanel extends Panel {
     ].map(m =>
       `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(m.label)}</div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600">$${escapeHtml(fmtPrice(m.price))}</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">$${escapeHtml(fmtPrice(m.price))}</div>
       </div>`).join('');
 
     return `<div class="energy-tape-section" style="margin-top:10px">
@@ -291,7 +291,7 @@ export class GoldIntelligencePanel extends Panel {
     const rows = d.crossCurrencyPrices.map(c =>
       `<div style="text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(c.flag)} XAU/${escapeHtml(c.currency)}</div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600">${escapeHtml(fmtPrice(c.price, 0))}</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(fmtPrice(c.price, 0))}</div>
       </div>`).join('');
     return `<div class="energy-tape-section" style="margin-top:10px">
       <div class="energy-section-title">Gold in Major Currencies</div>
@@ -338,14 +338,14 @@ export class GoldIntelligencePanel extends Panel {
     const inTonnes = cb.valueIsOunces === true;
     const holderRow = (h: CbHolder, rank: number) => `<div style="display:flex;justify-content:space-between;font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:1px 0">
       <span style="color:var(--text-dim)">${rank}. ${escapeHtml(h.name)}</span>
-      ${inTonnes ? `<span style="font-weight:600">${Number.isFinite(h.tonnes) && h.tonnes >= 0 ? `${h.tonnes.toFixed(1)}t` : '—'}</span>` : ''}
+      ${inTonnes ? `<span style="font-weight:var(--fw-strong)">${Number.isFinite(h.tonnes) && h.tonnes >= 0 ? `${h.tonnes.toFixed(1)}t` : '—'}</span>` : ''}
     </div>`;
     const moverRow = (m: CbMover) => {
       const color = m.deltaTonnes12m >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))';
       const sign = m.deltaTonnes12m >= 0 ? '+' : '';
       return `<div style="display:flex;justify-content:space-between;font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:1px 0">
         <span style="color:var(--text-dim)">${escapeHtml(m.name)}</span>
-        <span style="color:${semanticText(color)};font-weight:600">${sign}${m.deltaTonnes12m.toFixed(1)}t</span>
+        <span style="color:${semanticText(color)};font-weight:var(--fw-strong)">${sign}${m.deltaTonnes12m.toFixed(1)}t</span>
       </div>`;
     };
 
@@ -385,7 +385,7 @@ export class GoldIntelligencePanel extends Panel {
       const pSign = deltaPct >= 0 ? '+' : '';
       return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)}">${tSign}${deltaT.toFixed(1)}t</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${tSign}${deltaT.toFixed(1)}t</div>
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(color)}">${pSign}${deltaPct.toFixed(2)}%</div>
       </div>`;
     };
@@ -397,7 +397,7 @@ export class GoldIntelligencePanel extends Panel {
       <div class="energy-section-title">Physical Flows (GLD)</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
         <div>
-          <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:700">${escapeHtml(f.tonnes.toFixed(1))} <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:500">tonnes</span></span>
+          <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">${escapeHtml(f.tonnes.toFixed(1))} <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:var(--fw-strong)">tonnes</span></span>
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:6px">AUM ${escapeHtml(aumStr)}${f.nav > 0 ? ` • NAV $${f.nav.toFixed(2)}` : ''}</span>
         </div>
         ${spark}
@@ -419,7 +419,7 @@ export class GoldIntelligencePanel extends Panel {
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">
         <span style="color:var(--text-dim)">${escapeHtml(dr.label)}</span>
         <span>
-          <span style="font-weight:600">${escapeHtml(dr.value.toFixed(2))}</span>
+          <span style="font-weight:var(--fw-strong)">${escapeHtml(dr.value.toFixed(2))}</span>
           <span style="color:${semanticText(color)};margin-left:4px">${escapeHtml(fmtPct(dr.changePct, 2))}</span>
           <span style="color:${semanticText(corrColor)};margin-left:8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1))">corr 30d ${dr.correlation30d >= 0 ? '+' : ''}${dr.correlation30d.toFixed(2)}</span>
         </span>

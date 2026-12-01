@@ -162,9 +162,9 @@ export class FSIPanel extends Panel {
       ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--overlay-medium)">
           <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:8px">${escapeHtml(t('components.fsi.cissTitle'))}</div>
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
-            <div style="font-size:calc(28px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
+            <div style="font-size:calc(28px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
             <div>
-              <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(cissLabelColor(euFsi.label))}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
+              <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(cissLabelColor(euFsi.label))}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
               <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
             </div>
           </div>
@@ -181,8 +181,8 @@ export class FSIPanel extends Panel {
     const html = `<div style="padding:12px 0">
       <div style="text-align:center;margin-bottom:16px">
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:4px">${escapeHtml(t('components.fsi.usFsiValue'))}</div>
-        <div style="font-size:calc(36px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(labelColor)};line-height:1">${fsiValue.toFixed(4)}</div>
-        <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(labelColor)};margin-top:4px">${escapeHtml(fsiLabelDisplay(fsiLabel))}</div>
+        <div style="font-size:calc(36px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(labelColor)};line-height:1">${fsiValue.toFixed(4)}</div>
+        <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(labelColor)};margin-top:4px">${escapeHtml(fsiLabelDisplay(fsiLabel))}</div>
         ${fsiAsOf ? `<div class="fsi-us-as-of" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(t('components.fsi.asOf', { date: new Date(fsiAsOf).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) }))}</div>` : ''}
       </div>
       <div style="margin:0 0 12px">
