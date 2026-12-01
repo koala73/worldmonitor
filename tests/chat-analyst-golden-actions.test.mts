@@ -336,6 +336,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     );
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'What is happening in Iran?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
+    assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'How do I subscribe to World Monitor?'), 'billing');
   });
 });
 
@@ -519,6 +520,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'Does Pro include API access?',
     'How much does a subscription cost?',
     'How much is a subscription per month?',
+    'How do I subscribe to World Monitor?',
+    'How do I subscribe?',
     'What is the price of a subscription?',
   ];
   for (const query of PLAIN_BILLING_QUERIES) {
