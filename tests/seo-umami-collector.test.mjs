@@ -502,7 +502,10 @@ describe('Umami referral collector', () => {
     assert.equal(normalizeLandingPath('/api/brief/public/a1b2c3d4e5f6'), '/api');
     assert.equal(normalizeLandingPath('/nonexistent-404?token=secret'), '/unmapped');
     assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999.md'), '/unmapped');
+    assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999.md.md'), '/unmapped');
     assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999/llms.txt'), '/unmapped');
+    assert.equal(normalizeLandingPath('/unknown-share/secret-cap-999.md/llms.txt'), '/unmapped');
+    assert.equal(normalizeLandingPath('/unknown-share/llms.txt/llms.txt'), '/unmapped');
     assert.equal(normalizeLandingPath('/llms.txt'), '/llms.txt');
     assert.equal(normalizeLandingPath('/pricing.md'), '/pricing.md');
     assert.equal(normalizeLandingPath('/docs/mcp-overview.md'), '/docs/mcp-overview.md');

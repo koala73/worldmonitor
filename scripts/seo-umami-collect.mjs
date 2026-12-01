@@ -257,15 +257,20 @@ function classifyRawLandingPath(path) {
   }
 }
 
+function isReviewedNonMarkdownPath(candidate) {
+  const family = classifyRawLandingPath(candidate);
+  return family !== OTHER_FAMILY && family !== 'markdown_twins';
+}
+
 function hasReviewedMarkdownTwinStem(path, segments) {
   const last = segments.at(-1) ?? '';
   if (/^llms[\w.-]*\.txt$/i.test(last)) {
     if (segments.length === 1) return true;
-    return classifyRawLandingPath(`/${segments.slice(0, -1).join('/')}`) !== OTHER_FAMILY;
+    return isReviewedNonMarkdownPath(`/${segments.slice(0, -1).join('/')}`);
   }
   if (/\.mdx?$/i.test(last)) {
     const stem = path.replace(/\.mdx?$/i, '') || '/';
-    return classifyRawLandingPath(stem) !== OTHER_FAMILY;
+    return isReviewedNonMarkdownPath(stem);
   }
   return false;
 }
