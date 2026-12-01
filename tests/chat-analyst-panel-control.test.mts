@@ -429,14 +429,14 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     }
   });
 
-  it('keeps the widget chip retryable when the widget creator fails to open', async () => {
+  it('keeps the widget chip retryable when the widget creator fails to open or is gated', async () => {
     const globals = globalThis as typeof globalThis & {
       __wmAnalystControlTelemetry?: Array<{ actionType: string; status: string; reason?: string; tier?: string }>;
     };
     globals.__wmAnalystControlTelemetry = [];
 
     const panel = harness.createPanel();
-    const outcomes = ['failed', 'opened'];
+    const outcomes = ['failed', 'gated', 'opened'];
     let launches = 0;
     panel.getElement().addEventListener('wm:open-widget-creator', (e: Event) => {
       launches += 1;
@@ -458,10 +458,16 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     handoffBtn.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    assert.equal(launches, 2);
+    assert.equal(handoffBtn.disabled, false);
+    assert.equal(bubble.querySelector('.chat-action-chip--applied'), null);
+    handoffBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(launches, 3);
     assert.deepEqual(globals.__wmAnalystControlTelemetry, [
       { actionType: 'suggest-widget', status: 'proposed', tier: 'handoff' },
       { actionType: 'suggest-widget', status: 'denied', reason: 'action_error', tier: 'handoff' },
+      { actionType: 'suggest-widget', status: 'skipped', reason: 'gated', tier: 'handoff' },
       { actionType: 'suggest-widget', status: 'applied', tier: 'handoff' },
     ]);
     assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened: Create chart widget');
