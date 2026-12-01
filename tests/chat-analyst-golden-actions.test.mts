@@ -420,6 +420,9 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Open the map and fly over Europe', ['set_view:eu']],
     // A follow-up question does not override the command's destination.
     ['Zoom the map to Asia — what changed in Europe?', ['set_view:asia']],
+    ['Hey! Zoom the map to Europe', ['set_view:eu']],
+    ['Zoom the map to: Asia', ['set_view:asia']],
+    ['Zoom the map to Asia. What changed in Europe?', ['set_view:asia']],
     // Plan-specific pricing questions get the Account & Plans chip.
     ['How much is Pro Business?', ['open_billing:upgrade']],
     ['What does API Starter include?', ['open_billing:upgrade']],
@@ -446,6 +449,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'Using the map, explain why airlines fly over Europe',
     'Focus on markets: how do panelists assess the outlook?',
     'Why does the Fed give us a chart instead of a table?',
+    'Can you show me how the dashboard works?',
+    'Show me what this chart means',
   ];
   for (const query of STILL_NO_ACTION) {
     it(`emits no action for "${query}"`, () => {

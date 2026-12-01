@@ -129,8 +129,13 @@ function mapDestination(query: string): string | undefined {
 
 // The map command ends where a follow-up begins, so the region in
 // "Zoom the map to Asia — what changed in Europe?" comes from the command.
+// Cut only where a follow-up question starts, so "Hey! Zoom the map to Europe"
+// and "Zoom the map to: Asia" keep their destination.
+const FOLLOW_UP_BOUNDARY_RE =
+  /\s*(?:[—–;:?!.]|\s-)\s+(?=(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|could|would|will|should)\b)/i;
+
 function mapCommandClause(query: string): string {
-  return query.split(/\s*(?:[—–;?!]|:\s|\s-\s|\.\s+(?=[A-Z][a-z]))/)[0] ?? query;
+  return stripLeadingInterjection(query).split(FOLLOW_UP_BOUNDARY_RE)[0] ?? query;
 }
 
 interface SettingsSectionIntent {
@@ -325,11 +330,11 @@ const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/
 // us a chart?" is analysis. Other visual phrases only count outside questions,
 // so "What does the oil price chart indicate about demand?" stays analysis.
 const EXPLICIT_CHART_REQUEST_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
 
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   const wantsChart =
-    EXPLICIT_CHART_REQUEST_RE.test(stripLeadingInterjection(query))
+    (EXPLICIT_CHART_REQUEST_RE.test(stripLeadingInterjection(query)) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
     || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
