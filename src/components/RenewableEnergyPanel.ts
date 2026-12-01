@@ -118,7 +118,7 @@ export class RenewableEnergyPanel extends Panel {
     const arc = d3.arc()
       .innerRadius(innerRadius)
       .outerRadius(outerRadius)
-      .cornerRadius(4)
+      .cornerRadius(0)
       .startAngle(0);
 
     // Background arc (full circle) -- theme-aware track color

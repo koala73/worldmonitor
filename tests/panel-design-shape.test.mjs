@@ -70,7 +70,7 @@ const LITERAL_CORNER = {
   'src/components/SignupLifecycleOverlay.ts': 8,
   'src/components/StockAnalysisPanel.ts': 1,
   'src/components/WatchlistEditor.ts': 4,
-  'src/components/about-you-card-styles.ts': 6,
+  'src/components/about-you-card-styles.ts': 5,
   'src/components/checkout-failure-banner.ts': 1,
   'src/components/payment-failure-banner.ts': 3,
   'src/styles/aircraft-emergencies.css': 3,
@@ -111,16 +111,19 @@ const THIN_ROUNDED = {
   'src/styles/plugin-market.css': 1, // a standalone plugin page with its own :root
   'src/components/DeckGLMap.ts': 1, // the map legend's colour ramp
 };
-const thinHeight = (body) => { const h = /(?:^|[;\s{"'])height\s*:\s*(\d+(?:\.\d+)?)px/.exec(body); return !!h && Number(h[1]) <= 10; };
-const roundedCorner = (body) => { const r = /border-radius\s*:\s*([^;"'}]+)/.exec(body); return !!r && !/^(0|0px|50%)$/.test(r[1].trim()); };
-const notDot = (body) => { const w = /(?:^|[;\s{"'])width\s*:\s*([^;"'}]+)/.exec(body); const px = w && /^(\d+(?:\.\d+)?)px$/.exec(w[1].trim()); return !px || Number(px[1]) > 10; };
+const thinHeight = (body) => { const h = /(?:^|[;,\s{"'])height\s*:\s*['"]?(\d+(?:\.\d+)?)px/.exec(body); return !!h && Number(h[1]) <= 10; };
+const roundedCorner = (body) => { const r = /(?:border-radius|borderRadius)\s*:\s*['"]?([^;"'},]+)/.exec(body); return !!r && !/^(0|0px|50%)$/.test(r[1].trim()); };
+const notDot = (body) => { const w = /(?:^|[;,\s{"'])width\s*:\s*['"]?([^;"'},]+)/.exec(body); const px = w && /^(\d+(?:\.\d+)?)px$/.exec(w[1].trim()); return !px || Number(px[1]) > 10; };
 const isThinRounded = (body) => thinHeight(body) && roundedCorner(body) && notDot(body);
+/** CSS rules (also those embedded in TS template strings), style objects, and inline style attributes. */
 function thinRounded(path, source) {
-  const bodies = path.endsWith('.css')
-    ? [...source.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1])
-    : [...source.matchAll(/style="([^"]*)"|style='([^']*)'/g)].map((m) => m[1] ?? m[2]);
-  return bodies.filter(isThinRounded).length;
+  const blocks = [...source.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]);
+  const attrs = path.endsWith('.css') ? [] : [...source.matchAll(/style="([^"]*)"|style='([^']*)'/g)].map((m) => m[1] ?? m[2]);
+  return [...blocks, ...attrs].filter(isThinRounded).length;
 }
+
+/** Bars taller than 10px, which the thin check does not reach. */
+const SQUARE_BARS = ['.prediction-bar'];
 
 /** Content cards whose fill is --overlay-subtle or none, with the tone on the accent or text. */
 const CARDS = {
@@ -147,6 +150,21 @@ describe('panel shapes', () => {
   it('reads thin rounded elements from CSS rules and inline styles', () => {
     assert.equal(thinRounded('a.css', '.bar { height: 4px; border-radius: 2px; }\n.dot { width: 6px; height: 6px; border-radius: 2px; }\n.sq { height: 4px; border-radius: 0; }\n.c { height: 8px; border-radius: 50%; }'), 1);
     assert.equal(thinRounded('a.ts', `<div style="height:6px;border-radius:var(--radius-sm)"><div style="height:100%;border-radius:0"></div></div><i style="width:8px;height:3px;border-radius:1px"></i>`), 1);
+  });
+
+  it('reads thin rounded elements from CSS embedded in TS and from style objects', () => {
+    assert.equal(thinRounded('a.ts', 'const css = `\n  .fc-bar { height: 4px; border-radius: var(--radius-sm); }\n  .fc-ok { height: 4px; border-radius: 0; }\n`;'), 1);
+    assert.equal(thinRounded('a.ts', `Object.assign(el.style, { height: '6px', borderRadius: '3px' }); Object.assign(ok.style, { height: '6px', borderRadius: '0' });`), 1);
+  });
+
+  it('gives arc gauges and tall split bars square ends', () => {
+    const arcs = FILES.filter(({ source }) => /\.cornerRadius\(\s*[1-9]/.test(source)).map(({ path }) => path);
+    assert.deepEqual(arcs, [], 'use .cornerRadius(0) on a gauge arc');
+    const main = FILES.find((f) => f.path === 'src/styles/main.css').source;
+    for (const selector of SQUARE_BARS) {
+      const body = rules(main, selector).join(';');
+      assert.match(body, /border-radius\s*:\s*0\s*[;}]?/, `${selector} is a bar: border-radius: 0`);
+    }
   });
 
   it('gives bars, tracks and fills square ends, outside the listed files', () => {

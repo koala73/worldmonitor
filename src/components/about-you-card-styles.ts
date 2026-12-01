@@ -93,7 +93,7 @@ export const ABOUT_YOU_CARD_CSS = `
 .about-you-card__segment {
   flex: 1;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 0;
   background: var(--overlay-medium);
   transition: background-color 200ms ease;
 }

@@ -9184,7 +9184,7 @@ a.prediction-link:hover {
 
 .prediction-bar {
   height: 28px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   overflow: hidden;
   display: flex;
 }
