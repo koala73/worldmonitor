@@ -338,7 +338,7 @@ export class HormuzPanel extends Panel {
       <div style="padding:12px 14px;position:relative">
         <div class="hz-tip" style="position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--overlay-heavy);border-radius:4px;padding:3px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text);white-space:nowrap;z-index:9999;opacity:0;transition:opacity 0.08s;letter-spacing:0.02em"></div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-          <span class="wm-badge" style="color:var(--semantic-${sTone}-text, var(--semantic-${sTone}));background:color-mix(in srgb, var(--semantic-${sTone}) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-${sTone}) var(--tint-line), transparent)">${d.status.toUpperCase()}</span>
+          <span class="wm-badge" style="color:var(--semantic-${sTone}-text, var(--semantic-${sTone}));background:color-mix(in srgb, var(--semantic-${sTone}) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-${sTone}) var(--tint-line), transparent)">${escapeHtml(d.status.toUpperCase())}</span>
           ${dateStr}
         </div>
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:6px">${escapeHtml(t('components.hormuzTracker.indexNote'))}</div>
