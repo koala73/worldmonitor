@@ -70,6 +70,24 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     'How did the Fitch upgrade of Greece affect European yields?',
     "How can I downgrade a company's credit rating?",
     'How do I upgrade my laptop?',
+    "Show me China's view on Taiwan",
+    'Show me the view from Brussels on the EU budget',
+    'Explain the US focus on the Pacific map of alliances',
+    'The US moved its fleet; show the global picture of the map tensions',
+    'Open conflict in the Gulf: what does the map show?',
+    'Will the Fed add crypto to its reserves?',
+    'Does China have a different plan for Taiwan?',
+    'How are Alibaba depositary receipts trading?',
+    'What is the price history of gold?',
+    'Can sanctions relief restore markets confidence?',
+    'Could Iran restore commodities exports?',
+    'Analysts expect OPEC to add crypto payments',
+    'Russia wants a higher plan for oil output',
+    'Is the API Business Council lobbying on tariffs?',
+    'What did Pro Business groups say about the EU AI Act?',
+    'Summarise customs receipts and invoices data for India',
+    'Pin down what inv_abc-1 means for Gaza',
+    'Keep inv_abc-1 in mind when assessing the ceasefire',
   ];
 
   for (const query of ANALYTICAL_NO_ACTION_QUERIES) {
@@ -100,6 +118,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo open_panel for explicit panel focus commands', () => {
     const cases: Array<[string, string]> = [
       ['Open the Strategic Risk panel', 'strategic-risk'],
+      ['Open the Forecasts panel', 'forecast'],
       ['Pull up Forecasts', 'forecast'],
       ['Go to the Markets panel', 'markets'],
       ['Can you open the CII panel?', 'cii'],
@@ -121,6 +140,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 2 confirm enable_panel (and NOT suggest-widget) for add/enable panel requests', () => {
     const cases: Array<[string, string]> = [
       ['Add the Forecasts panel', 'forecast'],
+      ['Add the Deduction panel', 'deduction'],
       ['Add the Forecasts panel to my dashboard', 'forecast'],
       ['Add the commodities panel', 'commodities'],
       ['Enable Strategic Risk panel', 'strategic-risk'],
@@ -143,6 +163,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo set_view for explicit map navigation commands', () => {
     const cases: Array<[string, string]> = [
       ['Zoom the map to Europe', 'eu'],
+      ['Zoom the map to the Gulf of Mexico', 'america'],
       ['Pan the map to the Middle East', 'mena'],
       ['Center the U.S. map', 'america'],
       ['Can you fly the globe to Asia?', 'asia'],
@@ -201,13 +222,19 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       assert.equal(detectProductHelpTopic(query), 'billing', query);
     }
 
-    const manageActions = buildActionEvents('How do I cancel my subscription or view invoices?');
-    assert.equal(manageActions.length, 1);
-    assert.equal(manageActions[0]?.type, 'open_billing');
-    if (manageActions[0]?.type === 'open_billing') {
-      assert.equal(manageActions[0].intent, 'manage');
+    const manageQueries = [
+      'How do I cancel my subscription or view invoices?',
+      'manage my subscription',
+    ];
+    for (const query of manageQueries) {
+      const manageActions = buildActionEvents(query);
+      assert.equal(manageActions.length, 1, `expected 1 action for "${query}", got ${JSON.stringify(manageActions)}`);
+      assert.equal(manageActions[0]?.type, 'open_billing', query);
+      if (manageActions[0]?.type === 'open_billing') {
+        assert.equal(manageActions[0].intent, 'manage', query);
+      }
+      assert.equal(detectProductHelpTopic(query), 'billing', query);
     }
-    assert.equal(detectProductHelpTopic('How do I cancel my subscription or view invoices?'), 'billing');
   });
 
   it('grounds canonical plan prices in both system prompt and price-grounding text', () => {

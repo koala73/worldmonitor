@@ -388,8 +388,12 @@ describe('buildActionEvents — visual intent detection', () => {
     assert.equal(events[0]?.type, 'suggest-widget');
   });
 
-  it('returns suggest-widget action for price history query', () => {
-    const events = buildActionEvents('What is the price history of crude oil?');
+  it('does not suggest a chart widget for plain price history questions', () => {
+    assert.deepEqual(buildActionEvents('What is the price history of crude oil?'), []);
+  });
+
+  it('returns suggest-widget action for explicit price chart requests', () => {
+    const events = buildActionEvents('show me a chart of crude oil price history');
     assert.equal(events.length, 1);
     assert.equal(events[0]?.type, 'suggest-widget');
   });
