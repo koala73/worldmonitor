@@ -124,6 +124,11 @@ function thinRounded(path, source) {
 
 /** Bars taller than 10px, which the thin check does not reach. */
 const SQUARE_BARS = ['.prediction-bar'];
+/** Every border-radius declaration in the rule is a plain zero, and there is at least one. */
+const isSquare = (body) => {
+  const radii = [...body.matchAll(/border-radius\s*:\s*([^;}]+)/g)].map((m) => m[1].trim());
+  return radii.length > 0 && radii.every((v) => /^0(px)?$/.test(v));
+};
 
 /** Content cards whose fill is --overlay-subtle or none, with the tone on the accent or text. */
 const CARDS = {
@@ -157,13 +162,20 @@ describe('panel shapes', () => {
     assert.equal(thinRounded('a.ts', `Object.assign(el.style, { height: '6px', borderRadius: '3px' }); Object.assign(ok.style, { height: '6px', borderRadius: '0' });`), 1);
   });
 
+  it('reads a square rule only when every corner declaration is zero', () => {
+    assert.equal(isSquare('height: 28px; border-radius: 0;'), true);
+    assert.equal(isSquare('border-radius: 0px'), true);
+    assert.equal(isSquare('height: 28px;'), false);
+    assert.equal(isSquare('border-radius: 0; border-radius: var(--radius-sm);'), false);
+    assert.equal(isSquare('border-radius: 0 3px;'), false);
+  });
+
   it('gives arc gauges and tall split bars square ends', () => {
     const arcs = FILES.filter(({ source }) => /\.cornerRadius\(\s*[1-9]/.test(source)).map(({ path }) => path);
     assert.deepEqual(arcs, [], 'use .cornerRadius(0) on a gauge arc');
     const main = FILES.find((f) => f.path === 'src/styles/main.css').source;
     for (const selector of SQUARE_BARS) {
-      const body = rules(main, selector).join(';');
-      assert.match(body, /border-radius\s*:\s*0\s*[;}]?/, `${selector} is a bar: border-radius: 0`);
+      assert.ok(isSquare(rules(main, selector).join(';')), `${selector} is a bar: border-radius: 0`);
     }
   });
 
