@@ -30,7 +30,17 @@ import COUNTRY_PORT_CLUSTERS from '../../../../scripts/shared/country-port-clust
 
 const CACHE_TTL_SECONDS = 86400; // 24h
 const TRANSIENT_CACHE_TTL_SECONDS = 120; // 2m negative cache for upstream unavailability
+const LOCAL_FALLBACK_MAX_ENTRIES = 200;
 const inFlightImpacts = new Map<string, Promise<GetRouteImpactResponse>>();
+const localFallbackImpacts = new Map<string, { value: GetRouteImpactResponse; expiresAt: number }>();
+
+function setLocalFallback(key: string, value: GetRouteImpactResponse, ttlSeconds: number): void {
+  if (localFallbackImpacts.size >= LOCAL_FALLBACK_MAX_ENTRIES) {
+    const oldestKey = localFallbackImpacts.keys().next().value;
+    if (oldestKey !== undefined) localFallbackImpacts.delete(oldestKey);
+  }
+  localFallbackImpacts.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+}
 
 interface PortClusterEntry { nearestRouteIds: string[]; coastSide: string; }
 
@@ -244,14 +254,20 @@ export async function getRouteImpact(
       return cached as GetRouteImpactResponse;
     }
 
+    const localHit = localFallbackImpacts.get(cacheKey);
+    if (localHit) {
+      if (localHit.expiresAt > Date.now()) return localHit.value;
+      localFallbackImpacts.delete(cacheKey);
+    }
+
     let pending = inFlightImpacts.get(cacheKey);
     if (!pending) {
       pending = (async () => {
         const computed = await computeImpact({ fromIso2, toIso2, hs2 });
-        if (computed.comtradeSource === 'unavailable') {
-          await setCachedJson(cacheKey, computed, TRANSIENT_CACHE_TTL_SECONDS).catch(() => {});
-        } else if (computed.comtradeSource !== 'lazy') {
-          await setCachedJson(cacheKey, computed, CACHE_TTL_SECONDS).catch(() => {});
+        if (computed.comtradeSource !== 'lazy') {
+          const ttl = computed.comtradeSource === 'unavailable' ? TRANSIENT_CACHE_TTL_SECONDS : CACHE_TTL_SECONDS;
+          const written = await setCachedJson(cacheKey, computed, ttl).catch(() => false);
+          if (!written) setLocalFallback(cacheKey, computed, TRANSIENT_CACHE_TTL_SECONDS);
         }
         return computed;
       })().finally(() => {
