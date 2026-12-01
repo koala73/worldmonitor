@@ -579,13 +579,14 @@ describe('protected leased mutation orchestration', () => {
       if (file in links) return links[file];
       throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
     };
-    const removed = [];
-    const removeFile = (file) => removed.push(file);
-    return { calls, spawn, readLink, removed, removeFile, commands: () => calls.map(({ command, args }) => [command, args]) };
+    // Deletions join the same ordered log as subprocesses, so a test can pin
+    // that the stale link goes before the retry's install.
+    const removeFile = (file) => calls.push({ command: 'rm', args: [file] });
+    return { calls, spawn, readLink, removeFile, commands: () => calls.map(({ command, args }) => [command, args]) };
   };
   const INSTALL = ['npm', ['install', '--global', '@railway/cli@5.30.1']];
   const RUNNER_PATH = '/opt/hostedtoolcache/node/24.22.3/x64/bin:/usr/local/bin:/usr/bin';
-  const STALE_LINK = '/opt/hostedtoolcache/node/24.22.3/x64/bin/railway';
+  const REMOVE_STALE_LINK = ['rm', ['/opt/hostedtoolcache/node/24.22.3/x64/bin/railway']];
   const VERSION = ['railway', ['--version']];
   const downloadFailure = {
     status: 1, signal: null, error: null, stdout: '',
@@ -604,8 +605,7 @@ describe('protected leased mutation orchestration', () => {
     const fake = fakeInstallSpawn();
     installPinnedRailwayCli({ env, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile });
     assert.equal(PINNED_RAILWAY_CLI, '@railway/cli@5.30.1');
-    assert.deepEqual(fake.commands(), [INSTALL, VERSION]);
-    assert.deepEqual(fake.removed, [], 'a first install has nothing stale to remove');
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION], 'a first install has nothing stale to remove');
     assert.equal(fake.calls[0].options.timeout, 50 * 1_000);
     assert.equal(fake.calls[1].options.timeout, 10 * 1_000);
     for (const { options } of fake.calls) {
@@ -637,8 +637,7 @@ describe('protected leased mutation orchestration', () => {
   it('deletes the stale bin link before retrying, so the retry links an executable CLI', () => {
     const fake = fakeInstallSpawn({ installs: [downloadFailure] });
     installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: () => {} });
-    assert.deepEqual(fake.commands(), [INSTALL, INSTALL, VERSION]);
-    assert.deepEqual(fake.removed, [STALE_LINK]);
+    assert.deepEqual(fake.commands(), [INSTALL, REMOVE_STALE_LINK, INSTALL, VERSION]);
   });
 
   it('does not report success when npm exits 0 but the installed CLI cannot run', () => {
@@ -648,8 +647,7 @@ describe('protected leased mutation orchestration', () => {
       versions: [{ status: null, signal: null, error: eacces, stdout: '', stderr: '' }],
     });
     installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: (m) => logs.push(m) });
-    assert.deepEqual(fake.commands(), [INSTALL, VERSION, INSTALL, VERSION]);
-    assert.deepEqual(fake.removed, [STALE_LINK]);
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION, REMOVE_STALE_LINK, INSTALL, VERSION]);
     assert.match(logs[0], /attempt 1\/3 failed: installed Railway CLI did not run: spawnSync railway EACCES/);
   });
 
