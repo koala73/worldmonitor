@@ -1086,11 +1086,12 @@ describe('policy wiring', () => {
     // only once that entry carries its own licence scan and suppression tests
     // (WORLDMONITOR-127 took it from 19 to 20, WORLDMONITOR-11B from 20 to 21,
     // WORLDMONITOR-185 from 21 to 22, WORLDMONITOR-10B from 22 to 23,
-    // WORLDMONITOR-1G0 from 26 to 27).
+    // WORLDMONITOR-1G0 from 26 to 27, the #11671 Clerk UMD load failure from
+    // 27 to 28).
     // Raising it by more than one per entry, or ahead of an entry, defeats
     // the deliberation this red is here to force.
     assert.ok(
-      MARKETING_IGNORE_ERRORS.length < 27,
+      MARKETING_IGNORE_ERRORS.length < 28,
       `marketing array must stay a vetted subset, got ${MARKETING_IGNORE_ERRORS.length}`,
     );
   });
@@ -1793,8 +1794,9 @@ describe('MARKETING_IGNORE_ERRORS — Clerk SDK network failure (WORLDMONITOR-12
   });
 
   it('is not reachable through marketingBeforeSend, which is why it needs an entry', () => {
-    // Clerk's chunk lives under /pro/assets/, so the frame counts as
-    // first-party and the value is an `Error`, not a `TypeError`.
+    // The 12W event's frame was the bundled Clerk chunk under /pro/assets/
+    // (before #11671), so it counted as first-party, and the value is an
+    // `Error`, not a `TypeError`.
     const kept = event(VALUE, ['https://www.worldmonitor.app/pro/assets/clerk-Dl1fSlM7.js']);
     assert.equal(marketingBeforeSend(kept), kept);
   });
@@ -1813,6 +1815,39 @@ describe('MARKETING_IGNORE_ERRORS — Clerk SDK network failure (WORLDMONITOR-12
       .filter((f) => /ClerkJS/.test(f.code))
       .map((f) => f.rel);
     assert.deepEqual(offenders, [], 'the marketing surface now mints a ClerkJS-prefixed message — re-derive the WORLDMONITOR-12W rule');
+  });
+});
+
+describe('MARKETING_IGNORE_ERRORS — Clerk UMD script blocked (#11671)', () => {
+  const UI = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js';
+  const JS = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js';
+
+  it('drops a blocked Clerk UMD script, as the dashboard does', () => {
+    for (const value of [UI, JS, `Error: ${UI}`]) assert.equal(isIgnored('Error', value), true, value);
+  });
+
+  it('is not reachable through marketingBeforeSend, which is why it needs an entry', () => {
+    // injectScript rejects from the first-party /pro bundle, so the frame
+    // counts as first-party and the module-load rule does not apply.
+    const kept = event(UI, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
+    assert.equal(marketingBeforeSend(kept), kept);
+  });
+
+  it('keeps the loader misconfiguration errors so a bad key or SDK pairing still reports', () => {
+    for (const value of [
+      '[clerk] cannot derive Frontend API host from publishable key',
+      '[clerk] clerk.browser.js loaded but window.Clerk instance missing',
+      '[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing',
+      '[clerk] failed to load https://example.com/not-clerk.js',
+    ]) assert.equal(isIgnored('Error', value), false, value);
+  });
+
+  it('pins the message to the one loader that mints it', () => {
+    const producers = marketingFirstPartySources()
+      .filter((f) => !f.rel.includes('sentry-filter-policy'))
+      .filter((f) => /\[clerk\] failed to load/.test(f.code))
+      .map((f) => f.rel);
+    assert.deepEqual(producers, ['pro-test/src/services/clerk.ts'], 'a new producer of "[clerk] failed to load" — re-derive the #11671 rule');
   });
 });
 

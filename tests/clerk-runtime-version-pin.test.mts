@@ -94,6 +94,7 @@ describe('Clerk runtime version pin (#7352)', () => {
 
     assert.equal(proDeclared, declared, 'pro-test @clerk/clerk-js must match root exact pin');
     assert.equal(proInstalled, declared, 'pro-test lockfile @clerk/clerk-js must match declared exact pin');
+    assert.ok(rootUiMatch, 'CLERK_UI_VERSION must remain a plain literal in src/services/clerk.ts');
     assert.ok(proUiMatch, 'CLERK_UI_VERSION must remain a plain literal in pro-test/src/services/clerk.ts');
     assert.equal(proUiMatch![1], rootUiMatch![1], 'pro-test CLERK_UI_VERSION must match root');
   });

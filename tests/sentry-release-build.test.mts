@@ -204,3 +204,29 @@ describe('Sentry build and event release contract', () => {
     assert.equal(upload.setCommits, false);
   });
 });
+
+describe('dashboard @sentry/browser tree-shaking (#11671)', () => {
+  // A namespace import (`import * as`, or a value `import('@sentry/browser')`)
+  // keeps every export alive, which pulled Session Replay, Feedback and
+  // Profiling into the deferred sentry chunk (~432 KB raw instead of ~77 KB).
+  // No dashboard budget covers that chunk, so this source check is the gate.
+  it('imports @sentry/browser at runtime only through named imports in sentry-init.ts', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join('src', f));
+    const runtimeImporters: string[] = [];
+    const namespaceImports: string[] = [];
+    for (const file of files) {
+      const code = readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+      if (/import\s*\*\s*as\s+\w+\s+from\s+['"]@sentry\/browser['"]/.test(code)
+        || /(?<!typeof\s)\bimport\(\s*['"]@sentry\/browser['"]\s*\)/.test(code)) namespaceImports.push(file);
+      if (/^import\s+(?!type\b)[^;]*from\s+['"]@sentry\/browser['"]/m.test(code)) runtimeImporters.push(file);
+    }
+    assert.deepEqual(namespaceImports, [], 'namespace or dynamic @sentry/browser import defeats tree-shaking');
+    assert.deepEqual(runtimeImporters, [join('src', 'bootstrap', 'sentry-init.ts')]);
+  });
+});
