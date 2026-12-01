@@ -136,7 +136,10 @@ export async function readResilienceScore(iso2: string): Promise<number> {
   }
 }
 
-async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpactResponse | null> {
+async function computeImpact(
+  req: GetRouteImpactRequest,
+  onTransientSource?: (source: 'lazy' | 'unavailable') => void,
+): Promise<GetRouteImpactResponse | null> {
   const fromIso2 = req.fromIso2.trim().toUpperCase();
   const toIso2 = req.toIso2.trim().toUpperCase();
   const hs2 = req.hs2.trim().replace(/\D/g, '') || '27';
@@ -151,13 +154,16 @@ async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpact
   if (!rawPayload) {
     const lazyResult = await lazyFetchBilateralHs4(toIso2);
     if (!lazyResult) {
-      // null = sentinel exists (permanent negative) or concurrent fetch in-flight (transient).
+      // null = concurrent fetch in-flight (transient).
       // Return null so cachedFetchJson uses short negative-TTL (120s).
+      onTransientSource?.('lazy');
       return null;
     }
     if (lazyResult.products.length === 0) {
       if (lazyResult.comtradeSource === 'lazy' || lazyResult.rateLimited) {
-        // Transient: fetch error, timeout, or 429. Short-cache via null.
+        // Transient: fetch error, timeout, or 429. Short-cache via null,
+        // but surface 'unavailable' so the UI does not loop on "Loading...".
+        onTransientSource?.('unavailable');
         return null;
       }
       // Permanent empty: country has no bilateral data in Comtrade. Safe to cache long-term.
@@ -236,14 +242,15 @@ export async function getRouteImpact(
   }
 
   const cacheKey = ROUTE_IMPACT_KEY(fromIso2, toIso2, hs2);
+  let transientSource: 'lazy' | 'unavailable' = 'lazy';
   const [result, resilienceScore] = await Promise.all([
     cachedFetchJson<GetRouteImpactResponse>(
       cacheKey,
       CACHE_TTL_SECONDS,
-      async () => computeImpact({ fromIso2, toIso2, hs2 }),
+      async () => computeImpact({ fromIso2, toIso2, hs2 }, s => { transientSource = s; }),
     ),
     readResilienceScore(toIso2),
   ]);
-  if (!result) return emptyResponse(req, 'lazy');
+  if (!result) return emptyResponse(req, transientSource);
   return { ...result, resilienceScore };
 }

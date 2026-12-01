@@ -1626,6 +1626,7 @@
     "entry": "scripts/seed-bundle-resilience-recovery.mjs",
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-bundle-resilience-recovery",
+    "cronSchedule": "0 6 5 * *",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_env-file.mjs",

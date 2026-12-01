@@ -322,6 +322,11 @@ export function isTransientComtrade(status) {
   return status === 500 || status === 502 || status === 503 || status === 504;
 }
 
+/** @param {unknown} err */
+export function isTimeoutError(err) {
+  return err instanceof Error && err.name === 'TimeoutError';
+}
+
 // Circuit breaker for an exhausted quota. fetchBilateral waits 60s on the first
 // 429 of every call, so once the quota is gone a full pass sits through ~394 of
 // those waits — about 6.6 hours against a 30-minute LOCK_TTL_MS. The lock would
@@ -432,17 +437,30 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
   period = period ?? recentPeriod();
   let rateLimitedOnce = false;
   let transientRetries = 0;
+  let timeoutRetries = 0;
   const MAX_TRANSIENT_RETRIES = 2;
+  const MAX_TIMEOUT_RETRIES = 1;
+  const FETCH_TIMEOUT_MS = 90_000;
   // A world-exports request has no reporter to name in the logs.
   const label = reporterCode || 'world exports';
 
   let resp;
   while (true) {
-    resp = await fetchBilateralOnce(
-      buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency),
-      45_000,
-      reserveRequest,
-    );
+    try {
+      resp = await fetchBilateralOnce(
+        buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency),
+        FETCH_TIMEOUT_MS,
+        reserveRequest,
+      );
+    } catch (err) {
+      if (isTimeoutError(err) && timeoutRetries < MAX_TIMEOUT_RETRIES) {
+        console.warn(`    timeout after ${FETCH_TIMEOUT_MS / 1000}s for reporter ${label}, retrying in 5s...`);
+        await _retrySleep(5_000);
+        timeoutRetries++;
+        continue;
+      }
+      throw err;
+    }
 
     if (resp.status === 429 && !rateLimitedOnce) {
       console.warn(`  429 rate-limited for reporter ${label}, waiting 60s...`);
@@ -690,10 +708,11 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
         continue;
       }
 
-      // A complete reporter needs two batch requests. Avoid starting one when
-      // the remaining budget cannot cover both; reserveRequest is the hard
-      // backstop when retries consume the remaining slack mid-reporter.
-      if (requestCount + 2 > effectiveRequestBudget) {
+      // Public preview requires 2 split batches (500-row cap); authenticated
+      // route fits all 36 headings in 1 request (~13k max rows vs 100k cap),
+      // falling back to split batches only if a single request times out.
+      const minReporterCalls = usePublicApi ? HS4_BATCHES.length : 1;
+      if (requestCount + minReporterCalls > effectiveRequestBudget) {
         requestBudgetExhausted = true;
         console.warn(`[bilateral-hs4] Request budget reached (${requestCount}/${effectiveRequestBudget}) before ${iso2}; writing the partial result.`);
         break;
@@ -713,25 +732,45 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
         let batch2 = [];
         let usedPeriod = PERIODS[0];
 
+        const fetchSplitBatches = async (periodStr) => {
+          rowCounts = [];
+          console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 1/${HS4_BATCHES.length} (period ${periodStr})...`);
+          const b1 = await fetchBilateral(unCode, BATCH_1, periodStr, reserveRequest, recordRowCount);
+          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) return [b1, []];
+          let b2 = [];
+          if (BATCH_2.length > 0) {
+            await _paceSleep(INTER_REQUEST_DELAY_MS);
+            console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 2/${HS4_BATCHES.length} (period ${periodStr})...`);
+            b2 = await fetchBilateral(unCode, BATCH_2, periodStr, reserveRequest, recordRowCount);
+          }
+          return [b1, b2];
+        };
+
         for (let p = 0; p < PERIODS.length; p++) {
-          if (p > 0 && requestCount + 2 > effectiveRequestBudget) {
+          if (p > 0 && requestCount + minReporterCalls > effectiveRequestBudget) {
             console.warn(`    ${iso2}: skipping fallback period ${PERIODS[p]} — request budget reached (${requestCount}/${effectiveRequestBudget})`);
             break;
           }
           usedPeriod = PERIODS[p];
           rowCounts = [];
 
-          console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 1/2 (period ${usedPeriod})...`);
-          batch1 = await fetchBilateral(unCode, BATCH_1, usedPeriod, reserveRequest, recordRowCount);
-          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
-
-          if (BATCH_2.length > 0) {
-            await _paceSleep(INTER_REQUEST_DELAY_MS);
-
-            console.log(`  [${i + 1}/${countries.length}] ${iso2} batch 2/2 (period ${usedPeriod})...`);
-            batch2 = await fetchBilateral(unCode, BATCH_2, usedPeriod, reserveRequest, recordRowCount);
-            if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
+          if (usePublicApi) {
+            [batch1, batch2] = await fetchSplitBatches(usedPeriod);
+          } else {
+            try {
+              console.log(`  [${i + 1}/${countries.length}] ${iso2} 1/1 (period ${usedPeriod}, ${HS4_CODES.length} headings)...`);
+              batch1 = await fetchBilateral(unCode, HS4_CODES, usedPeriod, reserveRequest, recordRowCount);
+              batch2 = [];
+            } catch (err) {
+              if (!isTimeoutError(err) || BATCH_2.length === 0 || requestCount + HS4_BATCHES.length > effectiveRequestBudget) {
+                throw err;
+              }
+              console.warn(`    ${iso2}: single-batch timed out, falling back to ${HS4_BATCHES.length} split batches...`);
+              await _paceSleep(INTER_REQUEST_DELAY_MS);
+              [batch1, batch2] = await fetchSplitBatches(usedPeriod);
+            }
           }
+          if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES) break;
 
           if (batch1.length > 0 || batch2.length > 0) break;
           if (p < PERIODS.length - 1) {
