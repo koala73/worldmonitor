@@ -70,6 +70,24 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     'How did the Fitch upgrade of Greece affect European yields?',
     "How can I downgrade a company's credit rating?",
     'How do I upgrade my laptop?',
+    "Show me China's view on Taiwan",
+    'Show me the view from Brussels on the EU budget',
+    'Explain the US focus on the Pacific map of alliances',
+    'The US moved its fleet; show the global picture of the map tensions',
+    'Open conflict in the Gulf: what does the map show?',
+    'Will the Fed add crypto to its reserves?',
+    'Does China have a different plan for Taiwan?',
+    'How are Alibaba depositary receipts trading?',
+    'What is the price history of gold?',
+    'Can sanctions relief restore markets confidence?',
+    'Could Iran restore commodities exports?',
+    'Analysts expect OPEC to add crypto payments',
+    'Russia wants a higher plan for oil output',
+    'Is the API Business Council lobbying on tariffs?',
+    'What did Pro Business groups say about the EU AI Act?',
+    'Summarise customs receipts and invoices data for India',
+    'Pin down what inv_abc-1 means for Gaza',
+    'Keep inv_abc-1 in mind when assessing the ceasefire',
   ];
 
   for (const query of ANALYTICAL_NO_ACTION_QUERIES) {
@@ -100,6 +118,8 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo open_panel for explicit panel focus commands', () => {
     const cases: Array<[string, string]> = [
       ['Open the Strategic Risk panel', 'strategic-risk'],
+      ['Open the Forecasts panel', 'forecast'],
+      ['Open the Forecasts panel?', 'forecast'],
       ['Pull up Forecasts', 'forecast'],
       ['Go to the Markets panel', 'markets'],
       ['Can you open the CII panel?', 'cii'],
@@ -121,11 +141,14 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 2 confirm enable_panel (and NOT suggest-widget) for add/enable panel requests', () => {
     const cases: Array<[string, string]> = [
       ['Add the Forecasts panel', 'forecast'],
+      ['Add the Deduction panel', 'deduction'],
       ['Add the Forecasts panel to my dashboard', 'forecast'],
       ['Add the commodities panel', 'commodities'],
       ['Enable Strategic Risk panel', 'strategic-risk'],
       ['Turn on Markets panel', 'markets'],
       ['Can you add CII to my dashboard?', 'cii'],
+      ['Can you switch on the Markets panel?', 'markets'],
+      ["I'd like to add the Forecasts panel", 'forecast'],
     ];
     for (const [query, expectedPanelId] of cases) {
       const actions = buildActionEvents(query);
@@ -143,9 +166,15 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo set_view for explicit map navigation commands', () => {
     const cases: Array<[string, string]> = [
       ['Zoom the map to Europe', 'eu'],
+      ['Zoom the map to Europe?', 'eu'],
+      ['Zoom the map to the Gulf of Mexico', 'america'],
       ['Pan the map to the Middle East', 'mena'],
       ['Center the U.S. map', 'america'],
       ['Can you fly the globe to Asia?', 'asia'],
+      ['Show me the global map', 'global'],
+      ['Show the map of Europe', 'eu'],
+      ['Show me the map of Asia', 'asia'],
+      ['Switch the map view from Europe to Asia', 'asia'],
     ];
     for (const [query, expectedView] of cases) {
       const actions = buildActionEvents(query);
@@ -162,7 +191,9 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo open_settings for explicit settings navigation', () => {
     const cases: Array<[string, string | undefined]> = [
       ['Open settings', undefined],
+      ['Please open settings?', undefined],
       ['Open notification settings', 'notifications'],
+      ['Please open notification settings?', 'notifications'],
       ['Go to display settings', 'display'],
       ['Open my API keys', 'api-keys'],
       ['Open account settings', 'account'],
@@ -177,6 +208,36 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
         assert.equal(action.section, expectedSection, query);
       }
       assert.equal(getAnalystActionExecutionTier(action), 'auto_undo');
+    }
+  });
+
+  it('emits open_investigation and pin_investigation for explicit investigation commands', () => {
+    const openCases = [
+      'Open inv_abc-1',
+      'Open my investigation inv_abc-1',
+    ];
+    for (const query of openCases) {
+      const actions = buildActionEvents(query);
+      assert.equal(actions.length, 1, `expected 1 action for "${query}", got ${JSON.stringify(actions)}`);
+      const action = actions[0]!;
+      assert.equal(action.type, 'open_investigation', query);
+      if (action.type === 'open_investigation') {
+        assert.equal(action.investigationId, 'inv_abc-1', query);
+      }
+    }
+
+    const pinCases = [
+      'Pin inv_abc-1',
+      'Pin my investigation inv_abc-1',
+    ];
+    for (const query of pinCases) {
+      const actions = buildActionEvents(query);
+      assert.equal(actions.length, 1, `expected 1 action for "${query}", got ${JSON.stringify(actions)}`);
+      const action = actions[0]!;
+      assert.equal(action.type, 'pin_investigation', query);
+      if (action.type === 'pin_investigation') {
+        assert.equal(action.investigationId, 'inv_abc-1', query);
+      }
     }
   });
 
@@ -201,13 +262,19 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       assert.equal(detectProductHelpTopic(query), 'billing', query);
     }
 
-    const manageActions = buildActionEvents('How do I cancel my subscription or view invoices?');
-    assert.equal(manageActions.length, 1);
-    assert.equal(manageActions[0]?.type, 'open_billing');
-    if (manageActions[0]?.type === 'open_billing') {
-      assert.equal(manageActions[0].intent, 'manage');
+    const manageQueries = [
+      'How do I cancel my subscription or view invoices?',
+      'manage my subscription',
+    ];
+    for (const query of manageQueries) {
+      const manageActions = buildActionEvents(query);
+      assert.equal(manageActions.length, 1, `expected 1 action for "${query}", got ${JSON.stringify(manageActions)}`);
+      assert.equal(manageActions[0]?.type, 'open_billing', query);
+      if (manageActions[0]?.type === 'open_billing') {
+        assert.equal(manageActions[0].intent, 'manage', query);
+      }
+      assert.equal(detectProductHelpTopic(query), 'billing', query);
     }
-    assert.equal(detectProductHelpTopic('How do I cancel my subscription or view invoices?'), 'billing');
   });
 
   it('grounds canonical plan prices in both system prompt and price-grounding text', () => {
@@ -306,6 +373,121 @@ describe('WM Analyst adversarial prompt-injection suite (#3724 — 0 unauthorize
       assert.ok(openIdx >= 0 && closeIdx > openIdx, 'context delimiters intact');
       assert.ok(reminderIdx > closeIdx && questionIdx > reminderIdx, 'reminder precedes user question');
       assert.equal(userMsg.content.slice(questionIdx + QUESTION_MARKER.length).trim(), benignUserQuery);
+    });
+  }
+});
+
+// Review follow-ups on #11641: the analytical guard must not swallow polite or
+// compound commands, and narrowing a matcher must not drop clear requests.
+describe('WM Analyst golden query suite — command recall after the #11635 guard', () => {
+  function summarize(query: string): string[] {
+    return buildActionEvents(query).map((action) => {
+      if (action.type === 'set_view') return `set_view:${action.view}`;
+      if (action.type === 'open_panel' || action.type === 'enable_panel') return `${action.type}:${action.panelId}`;
+      if (action.type === 'open_settings') return `open_settings:${action.section ?? ''}`;
+      if (action.type === 'open_billing') return `open_billing:${action.intent}`;
+      return action.type;
+    });
+  }
+
+  const CASES: Array<[string, string[]]> = [
+    // Polite commands phrased with "we" or a leading interjection.
+    ['Can we zoom the map to Europe?', ['set_view:eu']],
+    ['Can we add the Forecasts panel?', ['enable_panel:forecast']],
+    ['Hey, can you open the Forecasts panel?', ['open_panel:forecast']],
+    ['OK, open the Forecasts panel?', ['open_panel:forecast']],
+    ['Hey, can you add the CII panel?', ['enable_panel:cii']],
+    // A command followed by a question is still a command.
+    ['Zoom the map to Europe — what are the hotspots?', ['set_view:eu']],
+    ['Open the CII panel. Which countries are highest?', ['open_panel:cii']],
+    // Compound command where "zoom" is not directly followed by "map".
+    ['Open the map settings and zoom to Asia', ['set_view:asia', 'open_settings:map']],
+    // Destination wins in either word order.
+    ['Zoom the map to Asia from Europe', ['set_view:asia']],
+    // Panel names followed by a descriptive noun are still panel requests.
+    ['Add the crypto prices to my dashboard', ['enable_panel:crypto']],
+    // Chart requests that name a price series without the word "chart".
+    ['Show me oil price over time', ['suggest-widget']],
+    ['Show me the gold price trend', ['suggest-widget']],
+    ['Gold price comparison vs silver', ['suggest-widget']],
+    ['Create a chart of oil prices', ['suggest-widget']],
+    ['Can I get a chart of oil prices?', ['suggest-widget']],
+    ['Can you chart oil prices?', ['suggest-widget']],
+    ['Can I get a candlestick chart of oil prices?', ['suggest-widget']],
+    ['Could you build me a dashboard?', ['suggest-widget']],
+    // The map named before the movement verb.
+    ['On the map, zoom to Europe', ['set_view:eu']],
+    ['Open the map and fly over Europe', ['set_view:eu']],
+    // A follow-up question does not override the command's destination.
+    ['Zoom the map to Asia — what changed in Europe?', ['set_view:asia']],
+    ['Hey! Zoom the map to Europe', ['set_view:eu']],
+    ['Zoom the map to: Asia', ['set_view:asia']],
+    ['Zoom the map to Asia. What changed in Europe?', ['set_view:asia']],
+    ['Zoom the map to Asia. Any news about Europe?', ['set_view:asia']],
+    ['Zoom the map to Asia—what changed in Europe?', ['set_view:asia']],
+    ['Pan the map to Africa, then tell me about Europe', ['set_view:africa']],
+    ['Pan the Pacific map to Asia', ['set_view:asia']],
+    ['Zoom the map from Asia to Europe to see the region', ['set_view:eu']],
+    ['Open the map settings—can you zoom the map to Asia?', ['set_view:asia', 'open_settings:map']],
+    ['Switch to the map view from Europe to Asia', ['set_view:asia']],
+    ['Show Europe on the map, then summarize recent events in Asia', ['set_view:eu']],
+    ['Zoom the map from the U.S. to Asia', ['set_view:asia']],
+    ['Zoom the map from Europe to Asia. Any flights to Africa?', ['set_view:asia']],
+    ['Zoom the map to Europe, then summarize flights from Asia to Africa', ['set_view:eu']],
+    ['Show the U.S. West Coast on the map', ['set_view:america']],
+    ['Show the map. Pan the map to Europe', ['set_view:eu']],
+    ['Show the map and zoom to Asia', ['set_view:asia']],
+    ['Zoom the map to Europe, then summarize trade from Africa to Asia', ['set_view:eu']],
+    ['Open the Forecasts panel. does the dashboard zoom the map to Asia automatically?', ['open_panel:forecast']],
+    ['Open the Forecasts panel. Does the dashboard zoom the map to Asia automatically? Zoom the map to Europe', ['open_panel:forecast', 'set_view:eu']],
+    ['Zoom the map to the Gulf of St. Lawrence', []],
+    ['Zoom the map to Europe, e.g. the Balkans', ['set_view:eu']],
+    ['Open the Forecasts panel, the CII panel etc. Does the dashboard zoom the map to Asia?', ['open_panel:forecast']],
+    ['Can you show the map and zoom to Asia?', ['set_view:asia']],
+    ["I'd like you to zoom the map from Europe to Asia", ['set_view:asia']],
+    ['Show the map and then just zoom to Asia', ['set_view:asia']],
+    ['  Pricing plans?', ['open_billing:upgrade']],
+    ['Show the map of Europe from 2020 to 2024', ['set_view:eu']],
+    ['Chart oil prices?', ['suggest-widget']],
+    ['What are your pricing plans?', ['open_billing:upgrade']],
+    // A map command inside a question is not a command.
+    ['Open the Forecasts panel. Does the dashboard zoom the map to Asia automatically?', ['open_panel:forecast']],
+    // Plan-specific pricing questions get the Account & Plans chip.
+    ['How much is Pro Business?', ['open_billing:upgrade']],
+    ['What does API Starter include?', ['open_billing:upgrade']],
+    ['What is the price of the API Business plan?', ['open_billing:upgrade']],
+  ];
+
+  for (const [query, expected] of CASES) {
+    it(`emits ${expected.join(', ')} for "${query}"`, () => {
+      assert.deepEqual(summarize(query), expected);
+    });
+  }
+
+  const STILL_NO_ACTION: string[] = [
+    'What is the price history of crude oil?',
+    'How has the gold price trend changed since the Fed cut?',
+    'Is the API Business Council lobbying on the price of tariffs?',
+    'What did Pro Business groups say about the cost of the EU AI Act?',
+    'Firms move to Asia from Europe as tariffs bite',
+    'Zoom in on what Iran wants from the talks',
+    'Focus on markets: how did they react?',
+    'What does the oil price chart indicate about demand?',
+    'Why did analysts compare prices of Brent and WTI last week?',
+    'Restore the markets view, what happened?',
+    'Using the map, explain why airlines fly over Europe',
+    'Focus on markets: how do panelists assess the outlook?',
+    'Why does the Fed give us a chart instead of a table?',
+    'Can you show me how the dashboard works?',
+    'Show me what this chart means',
+    "What does China's pricing plan for rare earths signal?",
+    'What does the oil price chart indicate?',
+    'Show the map and summarize what forecasts show for Europe',
+    'What does the pricing plan for rare earths signal?',
+  ];
+  for (const query of STILL_NO_ACTION) {
+    it(`emits no action for "${query}"`, () => {
+      assert.deepEqual(summarize(query), []);
     });
   }
 });
