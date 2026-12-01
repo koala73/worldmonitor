@@ -504,6 +504,7 @@ async function applyEnablePanel(
     ], action);
   }
 
+  const originatingTabId = options.getActiveTabId?.() ?? null;
   const enableResult = await options.setPanelEnabled(action.panelId, true);
   if (!enableResult.ok) {
     return denied(
@@ -523,7 +524,13 @@ async function applyEnablePanel(
         // Panel was persisted enabled; report enablement accurately without claiming it opened.
       }
     }
-    const panel = ctx.panels[action.panelId];
+    const stillOnOriginatingTab = originatingTabId === null
+      || !options.getActiveTabId
+      || options.getActiveTabId() === originatingTabId;
+    const stillEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
+    const panel = (!ctx.isDestroyed && stillOnOriginatingTab && stillEnabled)
+      ? ctx.panels[action.panelId]
+      : undefined;
     if (panel) {
       panel.show();
       const element = panel.getElement();
@@ -696,7 +703,13 @@ export async function applyAnalystActionWithUndo(
     prevMapMode = ctx.map.isGlobeMode?.() ? '3d' : '2d';
   } else if (action.type === 'set_layers' && ctx.mapLayers) {
     prevLayers = {};
-    for (const key of Object.keys(action.layers)) {
+    const snapshotKeys = new Set(Object.keys(action.layers));
+    // Exclusive choropleth normalization can disable the paired choropleth layer.
+    if (snapshotKeys.has('resilienceScore') || snapshotKeys.has('ciiChoropleth')) {
+      snapshotKeys.add('ciiChoropleth');
+      snapshotKeys.add('resilienceScore');
+    }
+    for (const key of snapshotKeys) {
       if (isMapLayerKey(key)) {
         prevLayers[key] = ctx.mapLayers[key] === true;
       }
@@ -794,11 +807,15 @@ export async function applyAnalystActionWithUndo(
       };
     }
   } else if (action.type === 'set_layers' && prevLayers && Object.keys(prevLayers).length > 0) {
-    const layersToRestore = prevLayers;
+    const entries = Object.entries(prevLayers);
     undo = async () => {
       if (ctx.isDestroyed) return false;
-      const res = await applyAgentBusAction(ctx, { type: 'set_layers', layers: layersToRestore }, options);
-      return res.ok;
+      for (let i = 0; i < entries.length; i += 10) {
+        const chunk = Object.fromEntries(entries.slice(i, i + 10));
+        const res = await applyAgentBusAction(ctx, { type: 'set_layers', layers: chunk }, options);
+        if (!res.ok) return false;
+      }
+      return true;
     };
   } else if (action.type === 'set_map_mode' && prevMapMode) {
     const modeToRestore = prevMapMode;

@@ -68,6 +68,8 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     'Show me markets reacting to rate cuts',
     "What does Moody's downgrade of France mean for bond pricing?",
     'How did the Fitch upgrade of Greece affect European yields?',
+    "How can I downgrade a company's credit rating?",
+    'How do I upgrade my laptop?',
   ];
 
   for (const query of ANALYTICAL_NO_ACTION_QUERIES) {
@@ -77,9 +79,11 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     });
   }
 
-  it('does not treat credit-rating downgrades or upgrades as billing product help', () => {
+  it('does not treat credit-rating downgrades or unrelated upgrades as billing product help', () => {
     assert.equal(detectProductHelpTopic("What does Moody's downgrade of France mean for bond pricing?"), null);
     assert.equal(detectProductHelpTopic('How did the Fitch upgrade of Greece affect European yields?'), null);
+    assert.equal(detectProductHelpTopic("How can I downgrade a company's credit rating?"), null);
+    assert.equal(detectProductHelpTopic('How do I upgrade my laptop?'), null);
   });
 
   it('keeps every panelId in ANALYST_PANEL_INTENTS valid in ALL_PANELS', () => {

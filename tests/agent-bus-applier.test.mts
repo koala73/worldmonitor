@@ -750,6 +750,28 @@ describe('agent bus applier', () => {
     assert.deepEqual(enabledCalls, [['forecast', true]]);
   });
 
+  it('restores mutually exclusive choropleth layers on set_layers Undo', async () => {
+    const ctx = makeCtx();
+    ctx.map!.isDeckGLActive = () => true;
+    (ctx.mapLayers as unknown as Record<string, boolean>).ciiChoropleth = true;
+    (ctx.mapLayers as unknown as Record<string, boolean>).resilienceScore = false;
+
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_layers', layers: { resilienceScore: true } },
+      { ...entitled, hasPremiumAccess: () => true },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).resilienceScore, true);
+    assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).ciiChoropleth, false);
+
+    const undone = await result.undo!();
+    assert.equal(undone, true);
+    assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).resilienceScore, false);
+    assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).ciiChoropleth, true);
+  });
+
   it('opens settings to a specific section and closes settings on Undo', async () => {
     const openedSections: Array<string | undefined> = [];
     let closeCalls = 0;
