@@ -338,6 +338,8 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'How do I subscribe to World Monitor?'), 'billing');
     assert.equal(resolveProductHelpTopic('How do I subscribe?', 'Is the Financial Times subscription worth it?'), null);
+    assert.equal(resolveProductHelpTopic('Can you show me the pricing plans?', 'Is a Bloomberg Terminal subscription worth it?'), null);
+    assert.equal(resolveProductHelpTopic('Can you show me the pricing plans?', 'What is happening in Iran?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', "How do I subscribe to World Monitor's daily digest in Settings?"), 'billing');
     assert.equal(detectProductHelpTopic("How do I subscribe to World Monitor's daily digest in Settings?"), 'settings');
   });
@@ -566,6 +568,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do airline pricing tiers affect demand?',
     'What does World Monitor show about Brent pricing?',
     'How do I get API access to World Bank data?',
+    'How do I get API access for my account on Coinbase?',
+    'Is the GitHub Enterprise plan worth it?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
