@@ -4371,6 +4371,7 @@ export class PanelLayoutManager implements AppModule {
               }
               return false;
             },
+            exitInvestigationOverlay: () => this.exitInvestigationOverlay(),
             syncUrlStateNow: this.callbacks.syncUrlStateNow,
           }));
         })

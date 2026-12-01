@@ -27,6 +27,7 @@ import { getCountryMapFocus, type CountryMapFocus } from './country-map-focus';
 import { applyVisibleMapDimension } from './map-dimension-control';
 import type { SettingsSectionId } from '@/config/settings-sections';
 import type { SetPanelEnabledResult } from '@/config/panel-enablement';
+import { getActiveInvestigationSnapshot } from '@/services/investigation-state';
 import type { DashboardBillingIntent } from '../../shared/agent-bus-contract';
 
 export type AgentBusApplyStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -94,6 +95,8 @@ export interface AgentBusApplierOptions {
   openSettings?: (section?: SettingsSectionId) => boolean | void | Promise<boolean | void>;
   closeSettings?: () => void;
   openBilling?: (intent?: DashboardBillingIntent) => boolean | void | Promise<boolean | void>;
+  getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
+  exitInvestigationOverlay?: () => void;
   syncUrlStateNow?: () => void;
 }
 
@@ -676,6 +679,7 @@ export async function applyAnalystActionWithUndo(
   let prevScrollY: number | null = null;
   let prevPanelHidden = false;
   let prevPanelEnabled = false;
+  let prevInvestigation: { investigationId: string; transient: boolean } | null = null;
 
   if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
     const state = ctx.map.getState?.();
@@ -700,6 +704,14 @@ export async function applyAnalystActionWithUndo(
     prevPanelHidden = Boolean(el && (el.classList?.contains('hidden') || el.style?.display === 'none'));
   } else if (action.type === 'enable_panel') {
     prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
+  } else if (action.type === 'open_investigation') {
+    const active = (options.getActiveInvestigation ?? getActiveInvestigationSnapshot)();
+    if (active) {
+      prevInvestigation = {
+        investigationId: active.investigationId,
+        transient: active.transient,
+      };
+    }
   }
 
   const result = await applyAgentBusAction(ctx, action, options);
@@ -781,6 +793,24 @@ export async function applyAnalystActionWithUndo(
       const res = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: modeToRestore }, options);
       return res.ok;
     };
+  } else if (action.type === 'open_investigation') {
+    const prior = prevInvestigation;
+    const exitOverlay = options.exitInvestigationOverlay;
+    if (prior) {
+      undo = () => {
+        if (ctx.isDestroyed) return false;
+        window.dispatchEvent(new CustomEvent('wm:open-investigation', {
+          detail: { investigationId: prior.investigationId, transient: prior.transient },
+        }));
+        return true;
+      };
+    } else if (exitOverlay) {
+      undo = () => {
+        if (ctx.isDestroyed) return false;
+        exitOverlay();
+        return true;
+      };
+    }
   }
 
   return undo ? { ...result, undo } : result;

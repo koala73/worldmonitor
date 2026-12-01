@@ -33,8 +33,8 @@ export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = [
   { panelId: 'strategic-risk', name: 'Strategic Risk', nounSource: '(?:strategic\\s+risk|risk\\s+panel)' },
   { panelId: 'forecast', name: 'Forecasts', nounSource: '(?:forecasts?|prediction\\s+markets?)(?:\\s+panel)?' },
   { panelId: 'cii', name: 'CII', nounSource: '(?:cii|country\\s+instability(?:\\s+index)?|instability\\s+index)(?:\\s+panel)?' },
-  { panelId: 'markets', name: 'Markets', nounSource: '(?:markets?(?:\\s+panel)?|commodit(?:y|ies)\\s+panel|macro\\s+panel|finance\\s+panel)' },
-  { panelId: 'commodities', name: 'Commodities', nounSource: '(?:commodit(?:y|ies)\\s+panel|commodities)' },
+  { panelId: 'markets', name: 'Markets', nounSource: '(?:markets?(?:\\s+panel)?|macro\\s+panel|finance\\s+panel)' },
+  { panelId: 'commodities', name: 'Commodities', nounSource: '(?:commodit(?:y|ies)(?:\\s+panel)?)' },
   { panelId: 'macro-signals', name: 'Macro Signals', nounSource: '(?:macro\\s+signals?(?:\\s+panel)?)' },
   { panelId: 'polymarket', name: 'Predictions', nounSource: '(?:polymarket(?:\\s+panel)?)' },
   { panelId: 'economic', name: 'Economic Indicators', nounSource: '(?:economic\\s+indicators?(?:\\s+panel)?)' },
@@ -51,7 +51,7 @@ export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = [
 // European markets reacted to rate cuts", "How does an open conflict affect
 // markets?"). Require imperative UI phrasing directly targeting the panel.
 const ANALYTICAL_SHOW_CLAUSE_RE =
-  /\bshow\s+(?:me\s+)?(?:how|why|what|whether|if|which|when|where)\b/i;
+  /\bshow\s+(?:me\s+)?(?:how|why|what|whether|if|which|when|where)\b|\b(?:how\s+to|where\s+(?:do|can)\s+i)\b/i;
 
 const INTERROGATIVE_ANALYTICS_RE =
   /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|will|would|could|should)\b/i;
@@ -60,8 +60,11 @@ const POLITE_COMMAND_PREFIX_RE =
   /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center)\b/i;
 
 function isAnalyticalQuestion(query: string): boolean {
-  if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
+  // Check explanatory/how-to clauses BEFORE polite command prefixes so
+  // "Can you show me how to open notification settings?" explains how rather
+  // than popping Settings over the conversation.
   if (ANALYTICAL_SHOW_CLAUSE_RE.test(query)) return true;
+  if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
   if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
   return false;
 }

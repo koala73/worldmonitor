@@ -8,6 +8,7 @@ import {
 import {
   buildProductHelpContext,
   detectProductHelpTopic,
+  resolveProductHelpTopic,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help.ts';
 import {
   CONTEXT_REMINDER,
@@ -59,6 +60,8 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     'Highest risk countries and instability hotspots',
     'Key market moves, macro signals, and commodity moves today',
     'How does the peace plan affect regional intelligence assessments?',
+    'Can you show me how to open notification settings?',
+    'Could you show me how to open the Forecasts panel?',
   ];
 
   for (const query of ANALYTICAL_NO_ACTION_QUERIES) {
@@ -104,6 +107,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     const cases: Array<[string, string]> = [
       ['Add the Forecasts panel', 'forecast'],
       ['Add the Forecasts panel to my dashboard', 'forecast'],
+      ['Add the commodities panel', 'commodities'],
       ['Enable Strategic Risk panel', 'strategic-risk'],
       ['Turn on Markets panel', 'markets'],
       ['Can you add CII to my dashboard?', 'cii'],
@@ -211,6 +215,29 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       groundText,
     );
     assert.deepEqual(unsupported, [], 'canonical plan prices must pass live price grounding');
+
+    // Billing follow-up turns ("How much is that per month?") keep canonical
+    // plan facts from the prior user turn without trusting assistant history.
+    const followUpTopic = resolveProductHelpTopic(
+      'How much is that per month?',
+      'How can I upgrade to Pro Business?',
+    );
+    assert.equal(followUpTopic, 'billing');
+    const followUpGroundText = buildAnalystPriceGroundText({
+      context: baseCtx(),
+      domainFocus: 'all',
+      history: [
+        { role: 'user', content: 'How can I upgrade to Pro Business?' },
+        { role: 'assistant', content: 'Pro Business is $49.99/month.' },
+      ],
+      query: 'How much is that per month?',
+      productHelp: buildProductHelpContext(followUpTopic!),
+    });
+    assert.deepEqual(
+      findUnsupportedPrices('Pro Business is $49.99/month or $449.99/year.', followUpGroundText),
+      [],
+      'follow-up billing quote passes live price grounding via canonical product facts',
+    );
   });
 });
 

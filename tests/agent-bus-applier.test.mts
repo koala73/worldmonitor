@@ -788,4 +788,62 @@ describe('agent bus applier', () => {
     await rangeResult.undo!();
     assert.deepEqual(calls.setTimeRangeCalls, ['24h', '7d']);
   });
+
+  it('attaches Undo for open_investigation to exit the overlay or restore a prior investigation', async () => {
+    const dispatched: Array<{ type: string; detail: unknown }> = [];
+    const origWindow = globalThis.window;
+    const origCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = class MockCustomEvent {
+      type: string;
+      detail: unknown;
+      constructor(type: string, init?: { detail?: unknown }) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    } as never;
+    globalThis.window = {
+      dispatchEvent: (ev: { type: string; detail: unknown }) => {
+        dispatched.push({ type: ev.type, detail: ev.detail });
+        return true;
+      },
+    } as never;
+
+    try {
+      let exitCalls = 0;
+      const ctx = makeCtx();
+
+      const freshResult = await applyAnalystActionWithUndo(
+        ctx,
+        { type: 'open_investigation', investigationId: 'inv-suez-2026' },
+        {
+          getActiveInvestigation: () => null,
+          exitInvestigationOverlay: () => { exitCalls += 1; },
+        },
+      );
+      assert.equal(freshResult.ok, true);
+      assert.equal(typeof freshResult.undo, 'function');
+      await freshResult.undo!();
+      assert.equal(exitCalls, 1, 'Undo exits transient overlay when no investigation was previously open');
+
+      dispatched.length = 0;
+      const replaceResult = await applyAnalystActionWithUndo(
+        ctx,
+        { type: 'open_investigation', investigationId: 'inv-new-2026' },
+        {
+          getActiveInvestigation: () => ({ investigationId: 'inv-prev-2026', transient: false }),
+          exitInvestigationOverlay: () => { exitCalls += 1; },
+        },
+      );
+      assert.equal(replaceResult.ok, true);
+      assert.equal(typeof replaceResult.undo, 'function');
+      await replaceResult.undo!();
+      assert.deepEqual(dispatched.at(-1), {
+        type: 'wm:open-investigation',
+        detail: { investigationId: 'inv-prev-2026', transient: false },
+      });
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.CustomEvent = origCustomEvent;
+    }
+  });
 });

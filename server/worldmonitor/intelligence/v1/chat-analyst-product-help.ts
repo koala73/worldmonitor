@@ -84,6 +84,20 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   return null;
 }
 
+/**
+ * Resolve product-help topic across the current user turn and (for short
+ * follow-ups like "How much is that per month?" after a billing turn) the
+ * immediately preceding user turn. Reads ONLY authenticated user turns —
+ * never untrusted feed text and never assistant responses (#3724).
+ */
+export function resolveProductHelpTopic(
+  query: string,
+  prevUserTurn?: string,
+): ProductHelpTopic | null {
+  return detectProductHelpTopic(query)
+    ?? (prevUserTurn ? detectProductHelpTopic(prevUserTurn) : null);
+}
+
 function formatPlanPrice(plan: PublicProductPlan): string {
   if (plan.price === null) return 'Custom pricing (by contract)';
   if (plan.price === 0) return '$0';

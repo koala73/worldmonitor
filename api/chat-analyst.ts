@@ -29,7 +29,7 @@ import { reportHighUsageIfCrossed } from '../server/_shared/high-usage-alarm';
 import { assembleAnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context';
 import { buildAnalystMessages, buildAnalystPriceGroundText } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
-import { buildProductHelpContext, detectProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
+import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
 import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
@@ -318,7 +318,7 @@ export default async function handler(req: Request): Promise<Response> {
     // (`resolvePremiumCallerIdentity`); serving upgrade/plan help here assists
     // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
     // without weakening the frontier-LLM gate for unauthenticated/Free callers.
-    const productHelpTopic = detectProductHelpTopic(query);
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
     const productHelp = productHelpTopic ? buildProductHelpContext(productHelpTopic) : undefined;
 
     // Instructions in the system prompt, feed-derived context in the final user
