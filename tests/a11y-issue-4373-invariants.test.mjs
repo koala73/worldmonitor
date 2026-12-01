@@ -391,3 +391,90 @@ describe('focal-point critical badge contrast (design-language batch 6)', () => 
     }
   });
 });
+
+describe('text on overlay fills (design-language batch 11)', () => {
+  // A rule that fills with an --overlay-* token and sets a text token draws that text
+  // on the overlay composited over --surface. In the dark theme the overlays lighten
+  // the surface, so a dim text token can drop under 4.5:1.
+  const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
+  // Dark tokens: the :root blocks before the first light-theme block.
+  const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
+  const rgbaOf = (v) => /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(v);
+  const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+  it('clears 4.5:1 wherever text tokens sit on an overlay fill', () => {
+    const surface = hexToRgb(token('surface'));
+    const failures = [];
+    for (const m of sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const fill = /(?:^|;)\s*background(?:-color)?:\s*var\(--(overlay-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      const text = /(?:^|;)\s*color:\s*var\(--(text-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      if (!fill || !text || /\[data-theme|:root/.test(m[1])) continue;
+      const o = rgbaOf(token(fill));
+      const bg = o.slice(1, 4).map(Number).map((c, i) => c * Number(o[4]) + surface[i] * (1 - Number(o[4])));
+      const r = ratio(hexToRgb(token(text)), bg);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: --${text} on --${fill} is ${r.toFixed(2)}:1`);
+    }
+    assert.deepEqual(failures, []);
+  });
+});
+
+describe('tone text on its own tint (design-language batch 11)', () => {
+  // A tone badge draws `var(--x-text, <dark colour>)` on a tint of a tone token. Composite the
+  // tint over what sits under it and check the dark theme, where every --*-text is `initial`
+  // and the fallback shows. Most badges sit on the panel (--surface); posture chips sit in the
+  // .posture-compact row, so they are checked on --overlay-light over --surface (the darker case).
+  const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
+  // Dark tokens: the :root blocks before the first light-theme block.
+  const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
+  const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const over = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
+  const pct = (name) => Number(/([\d.]+)%/.exec(token(name))[1]) / 100;
+  /** A text colour in the dark theme: `var(--x-text, y)` shows y; `color-mix(in srgb, var(--t) N%, white)` lightens. */
+  const darkText = (v) => {
+    v = v.trim();
+    const textVar = /^var\(--[\w-]+-text,\s*([\s\S]+)\)$/.exec(v);
+    if (textVar) return darkText(textVar[1]);
+    const plain = /^var\(--([\w-]+)\)$/.exec(v);
+    if (plain) return hexToRgb(token(plain[1]));
+    const mix = /^color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, white\)$/.exec(v);
+    if (mix) return over(hexToRgb(token(mix[1])), Number(mix[2]) / 100, [255, 255, 255]);
+    return null;
+  };
+  const FAMILY = /\.(?:posture-|cp-|ecp-|sc-|trade-|radiation-|sanctions-pill|insight-badge|conviction-|gb-|fao-|signal-chip|health-label|badge-bull|badge-bear)/;
+
+  it('clears 4.5:1 for tinted tone badges on the panel and in rows', () => {
+    const light = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(token('overlay-light'));
+    const surface = hexToRgb(token('surface'));
+    const row = over(light.slice(1, 4).map(Number), Number(light[4]), surface);
+    const ON_ROW = /\.posture-chip/;
+    const failures = [];
+    for (const m of sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      if (!FAMILY.test(m[1])) continue;
+      const fill = /(?:^|;)\s*background:\s*color-mix\(in srgb, var\(--([\w-]+)\) var\(--(tint(?:-weak)?)\), transparent\)/.exec(m[2]);
+      const colour = /(?:^|;)\s*color:\s*([^;]+)/.exec(m[2])?.[1];
+      if (!fill || !colour) continue;
+      const text = darkText(colour);
+      if (!text) continue;
+      const bg = over(hexToRgb(token(fill[1])), pct(fill[2]), ON_ROW.test(m[1]) ? row : surface);
+      const r = ratio(text, bg);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: ${r.toFixed(2)}:1`);
+    }
+    assert.deepEqual(failures, []);
+  });
+});
