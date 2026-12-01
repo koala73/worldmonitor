@@ -1,0 +1,636 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "umami-2026-12-01",
+  "observedAt": "2026-12-01T06:16:41.625Z",
+  "source": "umami-api",
+  "window": {
+    "label": "28d",
+    "startDate": "2026-11-03",
+    "endDate": "2026-11-30"
+  },
+  "totals": {
+    "endpoint": "stats",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "pageviews": 6661234,
+    "visitorDays": 333172,
+    "visits": 498356,
+    "bounceRate": 0.3306,
+    "avgVisitSeconds": 436
+  },
+  "channels": {
+    "endpoint": "metrics?type=channel",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "rows": [
+      {
+        "channel": "direct",
+        "visitorDays": 237921
+      },
+      {
+        "channel": "organicSearch",
+        "visitorDays": 81295
+      },
+      {
+        "channel": "referral",
+        "visitorDays": 22431
+      },
+      {
+        "channel": "paidAds",
+        "visitorDays": 3356
+      },
+      {
+        "channel": "organicSocial",
+        "visitorDays": 2045
+      },
+      {
+        "channel": "organicVideo",
+        "visitorDays": 307
+      },
+      {
+        "channel": "llm",
+        "visitorDays": 258
+      },
+      {
+        "channel": "email",
+        "visitorDays": 25
+      }
+    ]
+  },
+  "referrers": {
+    "endpoint": "metrics?type=referrer",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "domains": 805,
+    "byFamily": {
+      "chatgpt": {
+        "visitorDays": 1,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "chatgpt.com",
+            "visitorDays": 1
+          }
+        ]
+      },
+      "perplexity": {
+        "visitorDays": 101,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "perplexity.ai",
+            "visitorDays": 101
+          }
+        ]
+      },
+      "claude": {
+        "visitorDays": 15,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "claude.ai",
+            "visitorDays": 15
+          }
+        ]
+      },
+      "copilot_bing": {
+        "visitorDays": 0,
+        "domains": 0,
+        "top": []
+      },
+      "other_ai_search": {
+        "visitorDays": 147,
+        "domains": 5,
+        "top": [
+          {
+            "domain": "gemini.google.com",
+            "visitorDays": 122
+          },
+          {
+            "domain": "l.meta.ai",
+            "visitorDays": 22
+          },
+          {
+            "domain": "chat.deepseek.com",
+            "visitorDays": 1
+          },
+          {
+            "domain": "chat.qwen.ai",
+            "visitorDays": 1
+          },
+          {
+            "domain": "poe.com",
+            "visitorDays": 1
+          }
+        ]
+      },
+      "search": {
+        "visitorDays": 81883,
+        "domains": 110,
+        "top": [
+          {
+            "domain": "google.com",
+            "visitorDays": 68580
+          },
+          {
+            "domain": "bing.com",
+            "visitorDays": 4873
+          },
+          {
+            "domain": "duckduckgo.com",
+            "visitorDays": 2800
+          },
+          {
+            "domain": "search.brave.com",
+            "visitorDays": 2703
+          },
+          {
+            "domain": "com.google.android.googlequicksearchbox",
+            "visitorDays": 1419
+          }
+        ]
+      },
+      "social": {
+        "visitorDays": 5117,
+        "domains": 26,
+        "top": [
+          {
+            "domain": "lm.facebook.com",
+            "visitorDays": 1288
+          },
+          {
+            "domain": "t.co",
+            "visitorDays": 687
+          },
+          {
+            "domain": "facebook.com",
+            "visitorDays": 680
+          },
+          {
+            "domain": "l.facebook.com",
+            "visitorDays": 634
+          },
+          {
+            "domain": "l.threads.com",
+            "visitorDays": 342
+          }
+        ]
+      },
+      "internal": {
+        "visitorDays": 28415,
+        "domains": 18,
+        "top": [
+          {
+            "domain": "worldmonitor.app",
+            "visitorDays": 9702
+          },
+          {
+            "domain": "tech.worldmonitor.app",
+            "visitorDays": 8216
+          },
+          {
+            "domain": "finance.worldmonitor.app",
+            "visitorDays": 3310
+          },
+          {
+            "domain": "happy.worldmonitor.app",
+            "visitorDays": 2541
+          },
+          {
+            "domain": "energy.worldmonitor.app",
+            "visitorDays": 2444
+          }
+        ]
+      },
+      "other": {
+        "visitorDays": 7280,
+        "domains": 643,
+        "top": [
+          {
+            "domain": "github.com",
+            "visitorDays": 3594
+          },
+          {
+            "domain": "teams.public.onecdn.static.microsoft",
+            "visitorDays": 611
+          },
+          {
+            "domain": "ntp.msn.com",
+            "visitorDays": 240
+          },
+          {
+            "domain": "www-worldmonitor-app.translate.goog",
+            "visitorDays": 182
+          },
+          {
+            "domain": "checkout.dodopayments.com",
+            "visitorDays": 97
+          }
+        ]
+      }
+    },
+    "utmSources": {
+      "endpoint": "metrics?type=utmSource",
+      "availability": "available",
+      "reason": null,
+      "basis": "sum-of-daily-values",
+      "daysReported": 28,
+      "byFamily": {
+        "chatgpt": {
+          "visitorDays": 3632,
+          "sources": [
+            {
+              "source": "chatgpt.com",
+              "visitorDays": 3628
+            },
+            {
+              "source": "openai",
+              "visitorDays": 4
+            }
+          ]
+        },
+        "perplexity": {
+          "visitorDays": 30,
+          "sources": [
+            {
+              "source": "perplexity",
+              "visitorDays": 30
+            }
+          ]
+        },
+        "claude": {
+          "visitorDays": 0,
+          "sources": []
+        },
+        "copilot_bing": {
+          "visitorDays": 0,
+          "sources": []
+        },
+        "other_ai_search": {
+          "visitorDays": 0,
+          "sources": []
+        }
+      },
+      "top": [
+        {
+          "source": "chatgpt.com",
+          "family": "chatgpt",
+          "visitorDays": 3628
+        },
+        {
+          "source": "email",
+          "family": "other",
+          "visitorDays": 832
+        },
+        {
+          "source": "welcome",
+          "family": "other",
+          "visitorDays": 264
+        },
+        {
+          "source": "worldmonitor",
+          "family": "other",
+          "visitorDays": 100
+        },
+        {
+          "source": "sp_auto_dm",
+          "family": "other",
+          "visitorDays": 87
+        },
+        {
+          "source": "shouldseethis.com",
+          "family": "other",
+          "visitorDays": 80
+        },
+        {
+          "source": "embed",
+          "family": "other",
+          "visitorDays": 61
+        },
+        {
+          "source": "opensourcealternatives.to",
+          "family": "other",
+          "visitorDays": 61
+        },
+        {
+          "source": "seo-country",
+          "family": "other",
+          "visitorDays": 31
+        },
+        {
+          "source": "perplexity",
+          "family": "perplexity",
+          "visitorDays": 30
+        }
+      ]
+    },
+    "referrerFamilies": {
+      "chatgpt": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 3632,
+        "referrerVisitorDays": 1,
+        "utmVisitorDays": 3632,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "perplexity": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 101,
+        "referrerVisitorDays": 101,
+        "utmVisitorDays": 30,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "claude": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 15,
+        "referrerVisitorDays": 15,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "copilot_bing": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 0,
+        "referrerVisitorDays": 0,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "other_ai_search": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 147,
+        "referrerVisitorDays": 147,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "google_search_ai": {
+        "availability": "unavailable",
+        "reason": "Google AI Overviews and AI Mode send the same google.com referrer as web search, so a referrer cannot separate them.",
+        "visitorDays": null
+      },
+      "unknown_direct": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 237921,
+        "source": "channel direct"
+      }
+    },
+    "top": [
+      {
+        "domain": "google.com",
+        "family": "search",
+        "visitorDays": 68580
+      },
+      {
+        "domain": "worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 9702
+      },
+      {
+        "domain": "tech.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 8216
+      },
+      {
+        "domain": "bing.com",
+        "family": "search",
+        "visitorDays": 4873
+      },
+      {
+        "domain": "github.com",
+        "family": "other",
+        "visitorDays": 3594
+      },
+      {
+        "domain": "finance.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 3310
+      },
+      {
+        "domain": "duckduckgo.com",
+        "family": "search",
+        "visitorDays": 2800
+      },
+      {
+        "domain": "search.brave.com",
+        "family": "search",
+        "visitorDays": 2703
+      },
+      {
+        "domain": "happy.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2541
+      },
+      {
+        "domain": "energy.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2444
+      },
+      {
+        "domain": "commodity.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2072
+      },
+      {
+        "domain": "com.google.android.googlequicksearchbox",
+        "family": "search",
+        "visitorDays": 1419
+      },
+      {
+        "domain": "lm.facebook.com",
+        "family": "social",
+        "visitorDays": 1288
+      },
+      {
+        "domain": "t.co",
+        "family": "social",
+        "visitorDays": 687
+      },
+      {
+        "domain": "facebook.com",
+        "family": "social",
+        "visitorDays": 680
+      },
+      {
+        "domain": "l.facebook.com",
+        "family": "social",
+        "visitorDays": 634
+      },
+      {
+        "domain": "teams.public.onecdn.static.microsoft",
+        "family": "other",
+        "visitorDays": 611
+      },
+      {
+        "domain": "l.threads.com",
+        "family": "social",
+        "visitorDays": 342
+      },
+      {
+        "domain": "youtube.com",
+        "family": "social",
+        "visitorDays": 306
+      },
+      {
+        "domain": "instagram.com",
+        "family": "social",
+        "visitorDays": 281
+      },
+      {
+        "domain": "l.instagram.com",
+        "family": "social",
+        "visitorDays": 247
+      },
+      {
+        "domain": "ntp.msn.com",
+        "family": "other",
+        "visitorDays": 240
+      },
+      {
+        "domain": "search.yahoo.com",
+        "family": "search",
+        "visitorDays": 200
+      },
+      {
+        "domain": "m.facebook.com",
+        "family": "social",
+        "visitorDays": 185
+      },
+      {
+        "domain": "www-worldmonitor-app.translate.goog",
+        "family": "other",
+        "visitorDays": 182
+      }
+    ]
+  },
+  "events": {
+    "endpoint": "metrics?type=event",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "outcomeMetrics": {
+      "signUps": 2386,
+      "proConversions": 97,
+      "apiActions": 58,
+      "mcpActions": 2
+    },
+    "top": [
+      {
+        "event": "panel-viewed",
+        "count": 2041959
+      },
+      {
+        "event": "gate-hit",
+        "count": 1974269
+      },
+      {
+        "event": "webmcp-registered",
+        "count": 688215
+      },
+      {
+        "event": "map-layer-toggle",
+        "count": 682518
+      },
+      {
+        "event": "live-video-attempt-failed",
+        "count": 280849
+      },
+      {
+        "event": "country-brief-opened",
+        "count": 216742
+      },
+      {
+        "event": "country-selected",
+        "count": 170625
+      },
+      {
+        "event": "panel-toggle",
+        "count": 151912
+      },
+      {
+        "event": "dashboard-first-interaction",
+        "count": 135070
+      },
+      {
+        "event": "welcome-cta",
+        "count": 127443
+      },
+      {
+        "event": "mission-picker-shown",
+        "count": 109686
+      },
+      {
+        "event": "search-used",
+        "count": 47718
+      },
+      {
+        "event": "live-video-resolved-applied",
+        "count": 41309
+      },
+      {
+        "event": "webcam-region-filter",
+        "count": 41198
+      },
+      {
+        "event": "webcam-selected",
+        "count": 39688
+      },
+      {
+        "event": "variant-switch",
+        "count": 36892
+      },
+      {
+        "event": "mission-selected",
+        "count": 23065
+      },
+      {
+        "event": "github-star-prompt-shown",
+        "count": 19901
+      },
+      {
+        "event": "settings-open",
+        "count": 19083
+      },
+      {
+        "event": "layout-customize",
+        "count": 17228
+      },
+      {
+        "event": "search-open",
+        "count": 14093
+      },
+      {
+        "event": "pro-preview-viewed",
+        "count": 13603
+      },
+      {
+        "event": "live-media-idle-stopped",
+        "count": 11744
+      },
+      {
+        "event": "pwa-install-entry-shown",
+        "count": 7161
+      },
+      {
+        "event": "webmcp-registration-failed",
+        "count": 6776
+      }
+    ]
+  },
+  "guardrails": [
+    "Every count is a sum of 28 daily values. Visitors are visitor-days: a returning visitor counts once per day, and channel and referrer rows overlap.",
+    "No previous window: Umami keeps 30 days of raw events, so week-over-week change comes from comparing weekly snapshots.",
+    "AI family visitor-days are the larger of the referrer count and the utm_source count, never their sum: the two aggregates cannot be joined per visit and one visit can carry both, so the figure is a lower bound.",
+    "google_search_ai is unavailable, never zero: a referrer cannot separate AI Overviews and AI Mode from web search.",
+    "The credentials and session token stay in operator configuration and never reach this file."
+  ]
+}
