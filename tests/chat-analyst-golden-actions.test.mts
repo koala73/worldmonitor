@@ -328,6 +328,14 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       resolveProductHelpTopic('What is Brent trading at?', 'How can I upgrade to Pro Business?'),
       null,
     );
+
+    assert.equal(
+      resolveProductHelpTopic('How much is a subscription per month?', 'Is the Financial Times subscription worth it?'),
+      null,
+      'a bare subscription question keeps the third-party subscription the previous turn named',
+    );
+    assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'What is happening in Iran?'), 'billing');
+    assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
   });
 });
 
