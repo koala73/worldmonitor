@@ -1263,6 +1263,7 @@ export class PanelLayoutManager implements AppModule {
     if (shouldPromoteOverlay) {
       const snap = this.investigationOverlaySnapshot;
       this.investigationOverlaySnapshot = null;
+      this.restoreInvestigationReveal = null;
       this.pendingInvestigationDelivery = null;
       this.ctx.activeInvestigationOverlayId = null;
       if (snap) {
@@ -1301,7 +1302,9 @@ export class PanelLayoutManager implements AppModule {
     }
     if (panel.isVisibleToUser()) {
       const reveal = this.analystFloatingHud?.revealActionTarget(panel.getElement(), 'panel');
-      this.restoreInvestigationReveal = reveal?.restore ?? null;
+      if (pending.transient && !this.restoreInvestigationReveal && reveal?.restore) {
+        this.restoreInvestigationReveal = reveal.restore;
+      }
       panel.getElement().scrollIntoView({ behavior: 'smooth', block: reveal?.peeked ? 'start' : 'center' });
     }
   }
@@ -4398,15 +4401,32 @@ export class PanelLayoutManager implements AppModule {
             onRevealMap: () => {
               const mapSection = typeof document !== 'undefined' ? document.getElementById('mapSection') : null;
               const revealed = this.analystFloatingHud?.revealActionTarget(mapSection, 'map');
+              let prevMainScrollTop: number | null = null;
               if (revealed?.peeked && typeof document !== 'undefined') {
                 const main = document.getElementById('main');
-                if (main && typeof main.scrollTo === 'function') {
-                  main.scrollTo({ top: 0, behavior: 'smooth' });
-                } else if (main) {
-                  main.scrollTop = 0;
+                if (main) {
+                  prevMainScrollTop = main.scrollTop;
+                  if (typeof main.scrollTo === 'function') {
+                    main.scrollTo({ top: 0, behavior: 'smooth' });
+                  } else {
+                    main.scrollTop = 0;
+                  }
                 }
               }
-              return revealed?.restore;
+              if (!revealed?.restore && prevMainScrollTop === null) return undefined;
+              return () => {
+                revealed?.restore();
+                if (prevMainScrollTop !== null && typeof document !== 'undefined') {
+                  const main = document.getElementById('main');
+                  if (main) {
+                    if (typeof main.scrollTo === 'function') {
+                      main.scrollTo({ top: prevMainScrollTop, behavior: 'smooth' });
+                    } else {
+                      main.scrollTop = prevMainScrollTop;
+                    }
+                  }
+                }
+              };
             },
           }));
         })
