@@ -278,7 +278,7 @@ export class FearGreedPanel extends Panel {
 
     const warningsHtml = warnings.length > 0
       ? `<div style="margin-bottom:10px">
-          ${warnings.map(w => `<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:4px;border:1px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high))">&#9888; ${escapeHtml(w)}</div>`).join('')}
+          ${warnings.map(w => `<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:4px;border-radius:var(--radius-sm);border:1px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high))">&#9888; ${escapeHtml(w)}</div>`).join('')}
         </div>`
       : '';
 
@@ -292,7 +292,7 @@ export class FearGreedPanel extends Panel {
           </div>
         </div>
         ${warningsHtml}
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:var(--overlay-light);border-radius:8px;padding:4px;margin-bottom:12px">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:var(--overlay-light);border-radius:var(--radius-sm);padding:4px;margin-bottom:12px">
           ${hdr}
         </div>
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:6px">Category Breakdown</div>

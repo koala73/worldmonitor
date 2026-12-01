@@ -109,7 +109,7 @@ export class WsbTickerScannerPanel extends Panel {
       const vColor = velocityColor(tk.velocityScore);
       const barPct = Math.max(4, Math.round((tk.velocityScore / maxVelocity) * 100));
       const subs = tk.subreddits.map(s =>
-        `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:2px;background:var(--overlay-light);color:var(--text-secondary);margin-right:2px">r/${escapeHtml(s)}</span>`
+        `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-secondary);margin-right:2px">r/${escapeHtml(s)}</span>`
       ).join('');
 
       return `<tr>

@@ -675,7 +675,7 @@ export class CommoditiesPanel extends Panel {
     const arrow5d = physicalTrendArrow(reading.trend5d);
     const arrow20d = physicalTrendArrow(reading.trend20d);
     return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">
-      <span style="border:1px solid ${color};color:${color};border-radius:999px;padding:1px 6px">${escapeHtml(label)}</span>
+      <span style="border:1px solid ${color};color:${color};border-radius:var(--radius-sm);padding:1px 6px">${escapeHtml(label)}</span>
       <span title="${escapeHtml(t('components.commodities.divergence.fiveDayTrend'))}">${escapeHtml(arrow5d)} 5d</span>
       <span title="${escapeHtml(t('components.commodities.divergence.twentyDayTrend'))}">${escapeHtml(arrow20d)} 20d</span>
     </div>`;

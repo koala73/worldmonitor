@@ -60,9 +60,6 @@ const ALLOWED = {
   'src/components/YieldCurvePanel.ts': { '#9b59b6': 'EURIBOR 6M chart series' },
   'src/components/HormuzPanel.ts': { '#1abc9c': 'chart series', '#9b59b6': 'chart series' },
   'src/components/InternetDisruptionsPanel.ts': { '#b400ff': 'DDoS protocol bar series' },
-  'src/components/SupplyChainPanel.ts': { '#fff': 'text on the --red-strong projected-score fill' },
-  'src/components/CrossSourceSignalsPanel.ts': { '#fff': 'text on the --red-strong CRITICAL fill' },
-  'src/components/ChokepointStripPanel.ts': { '#fff': 'text on the --red-strong warning count' },
 };
 
 /** Drop comments and HTML entities (`&#9888;`), which look like hex. */

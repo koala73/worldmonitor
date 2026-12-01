@@ -78,7 +78,7 @@ export function buildBoardHtml(snapshot: RegionalSnapshot): string {
 
 function section(title: string, bodyHtml: string, extraStyle = ''): string {
   return `
-    <div class="rib-section" style="margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:rgba(255,255,255,0.02);${extraStyle}">
+    <div class="rib-section" style="margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:rgba(255,255,255,0.02);${extraStyle}">
       <div class="rib-section-title" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:8px">${escapeHtml(title)}</div>
       ${bodyHtml}
     </div>

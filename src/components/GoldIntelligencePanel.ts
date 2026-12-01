@@ -147,7 +147,7 @@ function ratioLabel(ratio: number): { text: string; color: string } {
 
 function returnChip(label: string, pct: number): string {
   const color = pct >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))';
-  return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
+  return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:var(--radius-sm)">
     <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>
     <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${escapeHtml(fmtPct(pct, 1))}</div>
   </div>`;
@@ -216,7 +216,7 @@ export class GoldIntelligencePanel extends Panel {
         <div class="energy-section-title">Price &amp; Performance</div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
           <span style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">$${escapeHtml(fmtPrice(d.goldPrice))}</span>
-          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(changeColor)};padding:1px 6px;border-radius:3px;background:color-mix(in srgb, ${changeFill} var(--tint), transparent)">${fmtPct(changePct)}</span>
+          <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(changeColor)};padding:1px 6px;border-radius:var(--radius-sm);background:color-mix(in srgb, ${changeFill} var(--tint), transparent)">${fmtPct(changePct)}</span>
           ${spark}
         </div>
         <div style="display:flex;align-items:center;gap:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
@@ -273,7 +273,7 @@ export class GoldIntelligencePanel extends Panel {
       { label: 'Platinum', price: d.platinumPrice },
       { label: 'Palladium', price: d.palladiumPrice },
     ].map(m =>
-      `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
+      `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:var(--radius-sm)">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(m.label)}</div>
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">$${escapeHtml(fmtPrice(m.price))}</div>
       </div>`).join('');
@@ -289,7 +289,7 @@ export class GoldIntelligencePanel extends Panel {
   private renderFx(d: GoldIntelligenceData): string {
     if (!d.crossCurrencyPrices.length) return '';
     const rows = d.crossCurrencyPrices.map(c =>
-      `<div style="text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
+      `<div style="text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:var(--radius-sm)">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(c.flag)} XAU/${escapeHtml(c.currency)}</div>
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(fmtPrice(c.price, 0))}</div>
       </div>`).join('');
@@ -383,7 +383,7 @@ export class GoldIntelligencePanel extends Panel {
       const color = deltaT >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))';
       const tSign = deltaT >= 0 ? '+' : '';
       const pSign = deltaPct >= 0 ? '+' : '';
-      return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:4px">
+      return `<div style="flex:1;text-align:center;padding:4px;background:var(--overlay-subtle);border-radius:var(--radius-sm)">
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${tSign}${deltaT.toFixed(1)}t</div>
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${semanticText(color)}">${pSign}${deltaPct.toFixed(2)}%</div>

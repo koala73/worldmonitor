@@ -37,12 +37,12 @@
 /* Border-left accent bars → border-right */
 [dir="rtl"] .panel-summary {
   border-left: none;
-  border-right: 3px solid var(--accent);
+  border-right: 2px solid var(--accent);
 }
 
 [dir="rtl"] .signal-item {
   border-left: none;
-  border-right: 3px solid var(--accent);
+  border-right: 2px solid var(--accent);
 }
 
 [dir="rtl"] .signal-item.velocity_spike {
@@ -83,7 +83,7 @@
 [dir="rtl"] .trending-topic-item,
 [dir="rtl"] .intel-item {
   border-left: none;
-  border-right-width: 3px;
+  border-right-width: 2px;
   border-right-style: solid;
 }
 

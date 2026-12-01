@@ -50,8 +50,8 @@ function renderBar(pct: number, color: string, label: string, value: string): st
       <span>${escapeHtml(label)}</span>
       <span style="color:${semanticText(color)};font-weight:var(--fw-strong)">${escapeHtml(value)}</span>
     </div>
-    <div style="height:6px;background:var(--overlay-medium);border-radius:3px">
-      <div style="width:${Math.min(pct, 100)}%;height:100%;background:${color};border-radius:3px;transition:width 0.3s"></div>
+    <div style="height:6px;background:var(--overlay-medium);border-radius:var(--radius-sm)">
+      <div style="width:${Math.min(pct, 100)}%;height:100%;background:${color};border-radius:var(--radius-sm);transition:width 0.3s"></div>
     </div>
   </div>`;
 }
@@ -70,7 +70,7 @@ function renderSpreadBar(spread: number): string {
     </div>
     <div style="position:relative;height:10px;background:var(--overlay-light);border-radius:4px">
       <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
-      <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${barWidth.toFixed(1)}%;background:${color};border-radius:3px;transition:all 0.3s"></div>
+      <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${barWidth.toFixed(1)}%;background:${color};border-radius:var(--radius-sm);transition:all 0.3s"></div>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">
       <span>Bearish</span>
@@ -182,11 +182,11 @@ export class AAIISentimentPanel extends Panel {
       : '';
 
     const contrarianSignal = latest.spread <= -20
-      ? `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;margin:8px 0;border-radius:4px;border:1px solid var(--semantic-positive);background:color-mix(in srgb, var(--semantic-positive) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-positive-text, var(--semantic-positive))">
+      ? `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;margin:8px 0;border-radius:var(--radius-sm);border:1px solid var(--semantic-positive);background:color-mix(in srgb, var(--semantic-positive) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-positive-text, var(--semantic-positive))">
           &#9432; Contrarian buy signal active: spread at ${latest.spread.toFixed(1)}% (threshold: -20%)
         </div>`
       : latest.bearish >= 50
-        ? `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;margin:8px 0;border-radius:4px;border:1px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high))">
+        ? `<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;margin:8px 0;border-radius:var(--radius-sm);border:1px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint-weak), transparent);font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high))">
             &#9888; Extreme bearish reading: ${latest.bearish.toFixed(1)}% bearish (avg: ${historicalAvg.bearish}%)
           </div>`
         : '';
@@ -207,7 +207,7 @@ export class AAIISentimentPanel extends Panel {
         </div>` : '';
 
     const fallbackBadge = d.fallback
-      ? '<span style="display:inline-block;padding:1px 5px;border-radius:3px;background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));font-size:calc(9px * var(--wm-panel-effective-scale, 1));margin-left:4px">(fallback data)</span>'
+      ? '<span style="display:inline-block;padding:1px 5px;border-radius:var(--radius-sm);background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));font-size:calc(9px * var(--wm-panel-effective-scale, 1));margin-left:4px">(fallback data)</span>'
       : '';
     const dateStr = latest.date ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;margin-top:4px">Survey: ${escapeHtml(latest.date)}${fallbackBadge}</div>` : '';
 
@@ -220,7 +220,7 @@ export class AAIISentimentPanel extends Panel {
 
         ${contrarianSignal}
 
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;padding:8px;background:var(--overlay-subtle);border-radius:6px;margin-bottom:8px">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;padding:8px;background:var(--overlay-subtle);border-radius:var(--radius-sm);margin-bottom:8px">
           <div>
             <div style="font-size:calc(22px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--semantic-positive-text, var(--semantic-positive))">${latest.bullish.toFixed(1)}%</div>
             <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Bullish</div>

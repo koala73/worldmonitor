@@ -147,7 +147,7 @@ export class CascadePanel extends Panel {
 
     const countriesHtml = countriesAffected.length > 0
       ? countriesAffected.map(c => `
-          <div class="cascade-country" style="border-left: 3px solid ${this.getImpactColor(c.impactLevel)}">
+          <div class="cascade-country" style="border-left: 2px solid ${this.getImpactColor(c.impactLevel)}">
             <span class="cascade-emoji">${this.getImpactEmoji(c.impactLevel)}</span>
             <span class="cascade-country-name">${escapeHtml(c.countryName)}</span>
             <span class="cascade-impact">${t(`components.cascade.impactLevels.${c.impactLevel}`)}</span>

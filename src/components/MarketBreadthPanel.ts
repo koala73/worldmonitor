@@ -180,7 +180,7 @@ function buildChart(points: BreadthSnapshot[]): string {
 function readingBadge(val: number, color: string): string {
   const bg = val >= 60 ? 'rgba(34,197,94,0.12)' : val >= 40 ? 'rgba(245,158,11,0.12)' : 'rgba(239,68,68,0.12)';
   const fg = val >= 60 ? '#22c55e' : val >= 40 ? '#f59e0b' : '#ef4444';
-  return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:4px;background:${bg}">
+  return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-sm);background:${bg}">
     <span style="width:6px;height:6px;border-radius:50%;background:${color}"></span>
     <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${fg}">${val.toFixed(1)}%</span>
   </span>`;
@@ -258,7 +258,7 @@ export class MarketBreadthPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="margin-bottom:8px">${legend}</div>
-        <div style="border-radius:6px;background:rgba(255,255,255,0.02);padding:4px 0">${chart}</div>
+        <div style="border-radius:var(--radius-sm);background:rgba(255,255,255,0.02);padding:4px 0">${chart}</div>
         ${d.updatedAt ? `<div style="text-align:right;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString())}</div>` : ''}
       </div>`;
 

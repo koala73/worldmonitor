@@ -306,8 +306,9 @@ describe('settings traffic-log headers are scoped (#7023)', () => {
 
 describe('focal-point critical badge contrast (design-language batch 6)', () => {
   // The critical badge is tone text on a --tint fill, and in Focal Points it sits
-  // inside .focal-point.critical, whose own red fill darkens that background further.
-  // Composite both over --surface and check the dark-theme text the badge draws there.
+  // inside a .focal-point.critical card, whose own fill (a red tint until batch 8, the
+  // neutral --overlay-subtle since) changes that background. Composite both over
+  // --surface and check the dark-theme text the badge draws there.
   const rgb = (hex) => hexToRgb(hex);
   const over = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
   const lum = (c) => {
@@ -337,13 +338,56 @@ describe('focal-point critical badge contrast (design-language batch 6)', () => 
   it('clears 4.5:1 inside a critical focal point', () => {
     const critical = rgb(cssToken('semantic-critical'));
     const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
-    const card = /background:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(rule('.focal-point.critical'));
-    assert.ok(card, '.focal-point.critical sets an rgba background');
+    // The critical card's own fill, else the base card's; a var() is read from the dark :root.
+    const fill = [rule('.focal-point.critical'), rule('.focal-point')]
+      .map((body) => body && /(?:^|;)\s*background:\s*([^;]+);/.exec(body)?.[1].trim())
+      .find(Boolean);
+    assert.ok(fill, '.focal-point sets a background');
+    const token = /^var\(--([\w-]+)\)$/.exec(fill);
+    const value = token ? new RegExp(`--${token[1]}:\\s*([^;]+);`).exec(css)?.[1] : fill;
+    const card = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(value?.trim() ?? '');
+    assert.ok(card, `focal-point fill resolves to rgba (got ${fill})`);
     const behind = over(card.slice(1, 4).map(Number), Number(card[4]), rgb(cssToken('surface')));
     const bg = over(critical, tint, behind);
     const own = rule('.focal-point.critical .focal-point-urgency.critical') ?? rule('.focal-point-urgency.critical');
     const text = resolve(/(?:^|;)\s*color:\s*([^;]+);/.exec(own)[1], critical);
     const r = ratio(text, bg);
     assert.ok(r >= 4.5, `critical badge text is ${r.toFixed(2)}:1 on its focal-point background`);
+  });
+
+  it('clears 4.5:1 for the supply-chain projected score on an expanded card', () => {
+    // The projected score is a critical badge tone inside .trade-restriction-card.expanded,
+    // whose --overlay-medium fill lightens the background under the badge's --tint.
+    const critical = rgb(cssToken('semantic-critical'));
+    const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
+    const expanded = /background:\s*var\(--([\w-]+)\)/.exec(rule('.trade-restriction-card.expanded'))?.[1];
+    const card = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(new RegExp(`--${expanded}:\\s*([^;]+);`).exec(css)?.[1] ?? '');
+    assert.ok(card, `.trade-restriction-card.expanded fill resolves to rgba (got ${expanded})`);
+    const bg = over(critical, tint, over(card.slice(1, 4).map(Number), Number(card[4]), rgb(cssToken('surface'))));
+    const style = /class="trade-badge trade-badge--projected" style="([^"]*)"/.exec(read('src', 'components', 'SupplyChainPanel.ts'))?.[1];
+    assert.ok(style, 'SupplyChainPanel renders the projected score badge');
+    const text = resolve(/(?:^|;)\s*color:\s*([^;]+);/.exec(style)[1], critical);
+    const r = ratio(text, bg);
+    assert.ok(r >= 4.5, `projected score text is ${r.toFixed(2)}:1 on an expanded restriction card`);
+  });
+
+  it('clears 4.5:1 for critical badges on --overlay-subtle rows', () => {
+    // Cross-source signals, correlation cards and chokepoint chips fill with --overlay-subtle
+    // (batch 8); a critical badge's --tint sits on top of that.
+    const critical = rgb(cssToken('semantic-critical'));
+    const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
+    const subtle = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(/--overlay-subtle:\s*([^;]+);/.exec(css)[1]);
+    const bg = over(critical, tint, over(subtle.slice(1, 4).map(Number), Number(subtle[4]), rgb(cssToken('surface'))));
+    const badges = [
+      ['CrossSourceSignalsPanel.ts', /CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: '[^']*?color:([^;']+);/],
+      ['ChokepointStripPanel.ts', /\.cp-chip-warn \{[^}]*?color:([^;]+);/],
+      ['CorrelationPanel.ts', /critical: scoreBadgeTone\('semantic-critical', '([^']+)'\)/],
+    ];
+    for (const [file, re] of badges) {
+      const value = re.exec(read('src', 'components', file))?.[1];
+      assert.ok(value, `${file} sets a critical badge colour`);
+      const r = ratio(resolve(value.startsWith('var(') ? value : `var(--semantic-critical-text, ${value})`, critical), bg);
+      assert.ok(r >= 4.5, `${file} critical badge text is ${r.toFixed(2)}:1 on a subtle row`);
+    }
   });
 });

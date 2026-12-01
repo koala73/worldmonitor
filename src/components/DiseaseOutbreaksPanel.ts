@@ -222,7 +222,7 @@ export class DiseaseOutbreaksPanel extends Panel {
 
       return `<div style="border-bottom:1px solid var(--border);padding:8px 0">
         <div style="display:flex;align-items:flex-start;gap:6px">
-          <span style="flex-shrink:0;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:3px;background:color-mix(in srgb, var(--semantic-${tone}) var(--tint), transparent);color:var(--semantic-${tone}-text, var(--semantic-${tone}));margin-top:1px">${label}</span>
+          <span style="flex-shrink:0;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);background:color-mix(in srgb, var(--semantic-${tone}) var(--tint), transparent);color:var(--semantic-${tone}-text, var(--semantic-${tone}));margin-top:1px">${label}</span>
           <div style="flex:1;min-width:0">
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);line-height:1.3">${escapeHtml(o.disease)}</div>
             <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(o.location)} ${scopeTagHtml(rowFor.get(o))}</div>

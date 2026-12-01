@@ -89,7 +89,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
         style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:8px;',
       }, ...model.mnd.categories.map((category) =>
         h('div', {
-          style: 'padding:5px;border:1px solid rgba(255,255,255,0.08);border-radius:4px;',
+          style: 'padding:5px;border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-sm);',
         },
         h('div', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.7;' }, category.label),
         h('div', { style: 'font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);' }, category.current),
@@ -122,7 +122,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     const mapButton = h('button', {
       type: 'button',
-      style: 'margin-top:5px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:3px;background:transparent;color:inherit;cursor:pointer;',
+      style: 'margin-top:5px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
     }, 'View Taiwan Strait');
     mapButton.addEventListener('click', () => {
       const hub = getGeoHubById('taiwan-strait');
@@ -132,7 +132,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     return h('section', {
       className: 'cross-strait-official-activity',
-      style: 'padding:8px;margin-bottom:8px;border:1px solid rgba(100,150,255,0.2);border-radius:6px;background:rgba(100,150,255,0.05);',
+      style: 'padding:8px;margin-bottom:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle);',
     }, ...children);
   }
 
