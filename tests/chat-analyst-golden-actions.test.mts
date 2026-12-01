@@ -338,6 +338,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'How do I subscribe to World Monitor?'), 'billing');
     assert.equal(resolveProductHelpTopic('How do I subscribe?', 'Is the Financial Times subscription worth it?'), null);
+    assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Do I need a subscription to use World Monitor?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Is the Financial Times subscription worth it? I saw it mentioned on World Monitor.'), null);
     assert.equal(resolveProductHelpTopic('How do I revoke my World Monitor API Business key in Settings?'), 'settings');
     assert.equal(resolveProductHelpTopic('Can you show me the pricing plans?', 'Is a Bloomberg Terminal subscription worth it?'), null);
@@ -541,6 +542,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How much does a World Monitor API Business key cost?',
     'How do I get API access for my team on World Monitor?',
     'Where is my billing history?',
+    'How does billing work for World Monitor?',
+    'Billing?',
     'Can you show me the pricing plans?',
     'How do I get API access for my World Monitor account?',
     'Can I pay for World Monitor Pro monthly and how do I cancel?',
@@ -578,6 +581,7 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do I get API access for my account on Coinbase?',
     'Is the GitHub Enterprise plan worth it?',
     'How do hospital billing practices affect inflation?',
+    'How do I get API access for my app from the World Bank?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {

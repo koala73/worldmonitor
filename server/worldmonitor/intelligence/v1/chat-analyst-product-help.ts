@@ -67,7 +67,7 @@ const BARE_SUBSCRIPTION_PRICE = String.raw`^(?:how\s+(?:do|can)\s+(?:i|we)\s+sub
 const BARE_SUBSCRIPTION_PRICE_RE = new RegExp(BARE_SUBSCRIPTION_PRICE, 'i');
 const STANDALONE_PRICING = String.raw`^(?:(?:(?:(?:can|could)\s+you\s+)?(?:show|give|send|tell)\s+me|what\s+are|where\s+is|open)\s+)?(?:the\s+|your\s+)?pricing\s+(?:tiers?|plans?|page)\s*[?!.]*$`;
 const STANDALONE_PRICING_RE = new RegExp(STANDALONE_PRICING, 'i');
-const WM_SUBSCRIPTION_CONTEXT_RE = /world\s*monitor(?:'s)?(?:\s+\w+){0,3}\s+(?:subscri|pric)|(?:subscri|pric)\w*\s+(?:to|for|of|on)\s+world\s*monitor/i;
+const WM_SUBSCRIPTION_CONTEXT_RE = /world\s*monitor(?:'s)?(?:\s+\w+){0,3}\s+(?:subscri|pric)|(?:subscri|pric)\w*(?:\s+\w+){0,3}\s+world\s*monitor/i;
 
 // Billing help needs a World Monitor plan, account, or first-person purchase
 // signal, so geopolitics and macro queries ("China's five-year economic plan",
@@ -77,7 +77,8 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b`,
     String.raw`(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b`,
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
-    String.raw`(?:(?:my|our|world\s*monitor(?:'s)?)\s+billing|billing\s+(?:portal|settings|page|cycle|history|date|issue|problem|question|help|support|address|details)|^billing\s*[?!.]*$|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`^billing\s*[?!.]*$`,
+    String.raw`(?:(?:my|our|world\s*monitor(?:'s)?)\s+billing|billing\s+(?:portal|settings|page|cycle|history|date|issue|problem|question|help|support|address|details)|billing(?:\s+\w+){0,2}\s+(?:for|on|with|in)\s+world\s*monitor|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
     String.raw`world\s*monitor(?:'s)?\s+(?:enterprise|pro\s+business|api\s+(?:starter|business))\b(?!\s+(?:api\s+)?keys?\b(?!\s+(?:cost|costs|price|pricing)\b))`,
     String.raw`(?:pro\s+business|pro\s+annual|api\s+starter|api\s+business)(?:\s+(?:monthly|annual))?(?:\s+(?:plan|tier|subscription))?${CLAUSE_END}`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
@@ -99,7 +100,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:can|could|do)\s+(?:i|we)\s+pay\s+(?:annually|yearly|monthly)\b`,
     String.raw`how\s+many\s+(?:dashboard\s+)?(?:ai|analyst|mcp|api)\s+(?:calls?|requests?|queries|questions)\s+(?:do|can|will|would)\s+(?:i|we)\s+(?:get|have|make)\b`,
     String.raw`(?:my|daily)\s+(?:ai|analyst|mcp|api)\s+(?:call\s+)?(?:quota|limit|allowance)\b`,
-    String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b(?!\s+(?:to|for|from|on)\s+(?!(?:my\s+|our\s+|the\s+)?(?:world\s*monitor|(?:account|team|company|organi[sz]ation|app|project|startup|business)(?!\s+(?:on|at|with)\s+(?!world\s*monitor)))\b))`,
+    String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b(?!\s+(?:to|for|from|on)\s+(?!(?:my\s+|our\s+|the\s+)?(?:world\s*monitor|(?:account|team|company|organi[sz]ation|app|project|startup|business)(?!\s+(?:on|at|with|from)\s+(?!world\s*monitor)))\b))`,
     String.raw`(?:can|could|how\s+(?:can|do))\s+(?:i|we)\s+(?:get|request|ask\s+for|claim)\s+(?:a\s+)?refund\b`,
     String.raw`refund\s+(?:policy|my\s+(?:plan|subscription|payment))\b`,
     String.raw`(?:i|we)\s+(?:add|buy|get|purchase)\s+(?:more\s+|extra\s+|additional\s+)?seats?\b`,
