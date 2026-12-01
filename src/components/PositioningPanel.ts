@@ -77,20 +77,17 @@ function mapResponse(assets: Array<HyperliquidAssetFlow | Record<string, unknown
   return { warmup: false, commodityAssets, cryptoAssets, fxAssets, unavailable: false };
 }
 
-function gaugeColor(score: number, funding: number | null): string {
+/** The gauge's tone: severity by direction of funding, neutral when quiet. */
+export function gaugeTone(score: number, funding: number | null): string {
   if (score < 15) return 'var(--text-dim)';
   const bearish = funding != null && funding < 0;
-  if (bearish) {
-    if (score >= 60) return 'var(--semantic-critical)';
-    if (score >= 40) return 'var(--semantic-high)';
-    return 'color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)';
-  }
-  if (score >= 60) return 'var(--semantic-positive)';
-  if (score >= 40) return 'var(--semantic-normal)';
-  return 'color-mix(in srgb, var(--semantic-positive) var(--tint-line), transparent)';
+  if (bearish) return score >= 40 && score < 60 ? 'var(--semantic-high)' : 'var(--semantic-critical)';
+  return score >= 40 && score < 60 ? 'var(--semantic-normal)' : 'var(--semantic-positive)';
 }
 
-function renderArcGauge(score: number, color: string, size = 56): string {
+/** The 15-39 band fades the arc to the tint; the score text keeps the opaque tone. */
+export function renderArcGauge(score: number, tone: string, size = 56): string {
+  const arc = score >= 15 && score < 40 ? `color-mix(in srgb, ${tone} var(--tint-line), transparent)` : tone;
   const r = (size - 6) / 2;
   const cx = size / 2;
   const cy = size / 2 + 2;
@@ -112,8 +109,8 @@ function renderArcGauge(score: number, color: string, size = 56): string {
 
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="pos-gauge">
     <path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 1 1 ${bgX2} ${bgY2}" fill="none" style="stroke:var(--border-color)" stroke-width="3" stroke-linecap="round"/>
-    ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" style="stroke:${color}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
-    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));fill:${semanticText(color)}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
+    ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" style="stroke:${arc}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
+    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));fill:${semanticText(tone)}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
   </svg>`;
 }
 
@@ -125,7 +122,7 @@ function displayedPercent(fraction: number, digits: number): number {
 
 function renderAssetCard(asset: AssetView, clickTarget: string | null): string {
   const score = Math.round(asset.composite);
-  const color = gaugeColor(score, asset.funding);
+  const color = gaugeTone(score, asset.funding);
   const elevated = score >= ELEVATED_THRESHOLD;
   const fundingPct = asset.funding != null ? displayedPercent(asset.funding, 3) : null;
   const fundingStr = fundingPct != null ? `${fundingPct.toFixed(3)}%` : '--';

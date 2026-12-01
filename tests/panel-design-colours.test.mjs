@@ -73,11 +73,14 @@ function code(source) {
     .replace(/&#x?[0-9a-fA-F]+;/g, '');
 }
 
-// #rgba needs a letter: an all-digit #1234 is an issue reference such as (#5300).
-const LITERAL = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|(?=[0-9]*[a-fA-F])[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?)\([^)]*\)/g;
+const LITERAL = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?)\([^)]*\)/g;
 
 function literals(source) {
-  return [...code(source).matchAll(LITERAL)].map((m) => m[0]);
+  const text = code(source);
+  return [...text.matchAll(LITERAL)]
+    // An all-digit #1234 right after "(" is an issue reference such as (#5300), not a colour.
+    .filter((m) => !(/^#\d{4}$/.test(m[0]) && text[m.index - 1] === '('))
+    .map((m) => m[0]);
 }
 
 function definedProperties() {
@@ -91,8 +94,8 @@ function definedProperties() {
 
 describe('panel colours are theme tokens', () => {
   it('recognises every hex length and leaves issue references alone', () => {
-    const src = "a{color:#fff;background:#fff8;border-color:#ffffff;outline-color:#ffffff80} t('x (#5300)')";
-    assert.deepEqual(literals(src), ['#fff', '#fff8', '#ffffff', '#ffffff80']);
+    const src = "a{color:#fff;background:#fff8;fill:#0f08;stroke:#0008;border-color:#ffffff;outline-color:#ffffff80} t('x (#5300)')";
+    assert.deepEqual(literals(src), ['#fff', '#fff8', '#0f08', '#0008', '#ffffff', '#ffffff80']);
   });
 
   it('has no colour literal outside the listed exceptions', () => {
