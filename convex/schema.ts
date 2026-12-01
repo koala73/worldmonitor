@@ -1403,6 +1403,26 @@ export default defineSchema({
     .index("by_status_claimedAt", ["status", "claimedAt"])
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
 
+  // One row per ISO week (e.g. `2026-W50`) for weekly signup-lifecycle
+  // experiment readout emails (#11549). Stores the exact first rendered payload
+  // so retries within Resend's 24h idempotency window replay byte-identical
+  // requests, and once sent skips duplicates for the rest of the ISO week.
+  lifecycleReadoutRuns: defineTable({
+    weekKey: v.string(),
+    status: v.union(v.literal("pending"), v.literal("sent"), v.literal("abandoned")),
+    claimedAt: v.number(),
+    sentAt: v.optional(v.number()),
+    resendId: v.optional(v.string()),
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+      }),
+    ),
+  }).index("by_weekKey", ["weekKey"]),
+
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({
@@ -2367,7 +2387,13 @@ export default defineSchema({
     occurredAt: v.number(),
   })
     .index("by_webhookEventId", ["webhookEventId"])
-    .index("by_userId", ["userId", "occurredAt"]),
+    .index("by_userId", ["userId", "occurredAt"])
+    .index("by_userId_kind_eventType_occurredAt", [
+      "userId",
+      "kind",
+      "eventType",
+      "occurredAt",
+    ]),
 
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.

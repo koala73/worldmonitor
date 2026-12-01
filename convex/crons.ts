@@ -282,6 +282,16 @@ crons.interval(
   {},
 );
 
+// Weekly signup lifecycle experiment readout (#11549): emails the owner a
+// treatment-vs-holdout scorecard (D0 funnel, S0-S4 ledger/clicks, Day 2+ and
+// Day 8+ return lift) every Monday at 14:00 UTC once live enrollments exist.
+crons.weekly(
+  "lifecycle-experiment-readout",
+  { dayOfWeek: "monday", hourUTC: 14, minuteUTC: 0 },
+  internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+  {},
+);
+
 // Missed-renewal reconciliation (#4765): a renewal that succeeded at Dodo
 // but whose webhook was lost leaves the local sub with a lapsed period —
 // wrongly cutting off a paying customer. Daily sweep refreshes those from

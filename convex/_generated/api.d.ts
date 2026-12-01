@@ -89,6 +89,7 @@ import type * as lib_svixVerify from "../lib/svixVerify.js";
 import type * as lib_teamDashboardLayout from "../lib/teamDashboardLayout.js";
 import type * as lifecycle_copy from "../lifecycle/copy.js";
 import type * as lifecycle_enrollment from "../lifecycle/enrollment.js";
+import type * as lifecycle_readout from "../lifecycle/readout.js";
 import type * as lifecycle_scan from "../lifecycle/scan.js";
 import type * as lifecycle_send from "../lifecycle/send.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
@@ -209,6 +210,7 @@ declare const fullApi: ApiFromModules<{
   "lib/teamDashboardLayout": typeof lib_teamDashboardLayout;
   "lifecycle/copy": typeof lifecycle_copy;
   "lifecycle/enrollment": typeof lifecycle_enrollment;
+  "lifecycle/readout": typeof lifecycle_readout;
   "lifecycle/scan": typeof lifecycle_scan;
   "lifecycle/send": typeof lifecycle_send;
   mcpProTokens: typeof mcpProTokens;
