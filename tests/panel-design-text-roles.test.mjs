@@ -156,6 +156,19 @@ function bodyDefinitions(sources = SOURCES) {
   return out;
 }
 
+/**
+ * Note-role rules that set no size and are not covered by a sized rule that applies
+ * to them: the same selector, or the bare class (which applies in every scope).
+ */
+function unsizedNotes(sources = STYLE_SOURCES) {
+  const all = roleRules(NOTE, { sized: false, sources });
+  const sized = new Set(all.filter((r) => r.size).map((r) => r.selector));
+  const out = all.filter((r) => !r.size && !NOTE_EXEMPT[r.selector] && !sized.has(r.selector)
+    && !sized.has(`.${r.selector.split(/[\s>+~]+/).pop().split('.').filter(Boolean).pop()}`))
+    .map((r) => `${r.file} ${r.selector}`);
+  return [...new Set(out)];
+}
+
 describe('panel reading text has one size', () => {
   it('defines --fs-body once, as 12px', () => {
     assert.match(CSS, /:root[^{]*\{[^}]*--fs-body:\s*12px;/);
@@ -196,11 +209,15 @@ describe('panel reading text has one size', () => {
   it('gives every note-role class a size of its own', () => {
     // A note that sets no size inherits its container's (12px reading text, or the
     // 14px phone base), so the guard above would never see it.
-    const sizedClasses = new Set(NOTE_RULES.map((r) => r.selector.split(/[\s>+~]+/).pop()));
-    const unsized = roleRules(NOTE, { sized: false })
-      .filter((r) => !r.size && !NOTE_EXEMPT[r.selector] && !sizedClasses.has(r.selector.split(/[\s>+~]+/).pop()))
-      .map((r) => `${r.file} ${r.selector}`);
-    assert.deepEqual([...new Set(unsized)], [], 'Give each note a font-size of calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))');
+    assert.deepEqual(unsizedNotes(), [], 'Give each note a font-size of calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))');
+  });
+
+  it('does not let a size in one scope excuse a note in another', () => {
+    const fixture = (text) => unsizedNotes([{ file: 'src/styles/x.css', text }]);
+    assert.deepEqual(fixture('.alpha .x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), ['src/styles/x.css .beta .x-note']);
+    // The bare class or the same selector does cover it.
+    assert.deepEqual(fixture('.x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), []);
+    assert.deepEqual(fixture('.beta .x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), []);
   });
 
   it('lists only note exemptions that still apply', () => {
