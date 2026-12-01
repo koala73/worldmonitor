@@ -188,6 +188,17 @@ describe('Treasury par yield XML', () => {
   });
 });
 
+describe('Treasury curve dates', () => {
+  it('drops a stored curve dated on a day that does not exist', () => {
+    const curves = treasuryCurvesFromShards([{ curves: [
+      { date: '2024-02-29', tenYear: 4.25 },
+      { date: '2026-02-30', tenYear: 9.9 },
+      { date: '2026-04-31', tenYear: 9.9 },
+    ] }]);
+    assert.deepEqual(curves.map((c) => new Date(c.date).toISOString().slice(0, 10)), ['2024-02-29']);
+  });
+});
+
 describe('seed and handler keys', () => {
   it('uses one Redis key for each CPI and Treasury document', () => {
     assert.equal(SEEDED_CPI_KEY, CPI_CANONICAL_KEY);

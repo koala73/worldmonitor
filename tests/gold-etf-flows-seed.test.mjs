@@ -80,6 +80,14 @@ describe('seed-gold-etf-flows: parseGldArchiveXlsx', () => {
     assert.ok(rows[0].date.startsWith('2004-11-'), `got ${rows[0].date}`);
   });
 
+  it('skips rows dated on a day that does not exist', async () => {
+    const good = Array.from({ length: 11 }, (_, i) => ({ date: spdrDate(daysAgoIso(i + 3)), tonnes: 900 + i }));
+    const bad = [{ date: '30-Feb-2026', tonnes: 950 }, { date: 'April 31, 2026', tonnes: 950 }, { date: '2025-02-29', tonnes: 950 }];
+    const rows = await parseGldArchiveXlsx(await buildSyntheticXlsx([...good, ...bad]));
+    assert.equal(rows.length, 11);
+    assert.ok(rows.every((row) => !['2026-02-30', '2026-04-31', '2025-02-29'].includes(row.date)));
+  });
+
   it('skips rows with zero or negative tonnage', async () => {
     const good = Array.from({ length: 11 }, (_, i) => ({ date: spdrDate(daysAgoIso(i + 3)), tonnes: 900 + i }));
     const bad = [

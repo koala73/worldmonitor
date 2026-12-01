@@ -96,6 +96,13 @@ describe('CSL parsing', () => {
     assert.equal(parseRows({ start_date: '13/45/2015' })[0].effectiveAt, '0');
   });
 
+  it('leaves the start date unset when it is not a real calendar day', () => {
+    assert.equal(parseRows({ start_date: '2/29/2024' })[0].effectiveAt, String(Date.UTC(2024, 1, 29)));
+    for (const start_date of ['2/30/2026', '2026-02-30', '4/31/2026', '2025-02-29']) {
+      assert.equal(parseRows({ start_date })[0].effectiveAt, '0', start_date);
+    }
+  });
+
   it('replaces the stray U+0092 apostrophe in names and programs', () => {
     const [record] = parseRows({ name: 'Foo\u0092s Bar', programs: ['Countering America\u0092s Adversaries'] });
     assert.equal(record.name, 'Foo’s Bar');
@@ -109,6 +116,13 @@ describe('CSL parsing', () => {
     const spelled = parseRows({ name: 'US Spelling Future', end_date: '10/20/2026' }, { name: 'Padded Past', end_date: ' 2026-10-17' })
       .map(r => r.name);
     assert.deepEqual(spelled, ['US Spelling Future'], 'end dates parse like start dates, not as raw text');
+  });
+
+  it('keeps a row whose end date is not a real calendar day, like any unreadable end date', () => {
+    // 2026-09-31 used to roll to 2026-10-01 and expire the listing before today.
+    const names = parseRows({ name: 'Impossible End', end_date: '2026-09-31' }, { name: 'US Impossible End', end_date: '9/31/2026' }, { name: 'Garbage End', end_date: '13/45/2015' })
+      .map(r => r.name);
+    assert.deepEqual(names, ['Impossible End', 'US Impossible End', 'Garbage End']);
   });
 
   it('drops aliases equal to the name or to each other after normalization', () => {

@@ -44,6 +44,14 @@ describe('seed Redis key strings', () => {
     assert.equal(typeof result.barrels, 'number', 'barrels must be converted from thousand to million barrels');
   });
 
+  it('blanks an EIA period that is not a real calendar day', () => {
+    assert.equal(parseEiaSprRow({ value: '370200.0', period: '2024-02-29' }).period, '2024-02-29');
+    for (const period of ['2026-02-30', '2026-04-31']) {
+      assert.equal(parseEiaSprRow({ value: '370200.0', period }).period, '', period);
+      assert.equal(parseEiaRefineryRow({ value: '15973', period }).period, '', period);
+    }
+  });
+
   it('refinery key follows economic:refinery-inputs:v1 convention', () => {
     // Verify the shape of a minimal seeded refinery payload (what consumers will read)
     const result = parseEiaRefineryRow({ value: '15973', period: '2026-03-28' });

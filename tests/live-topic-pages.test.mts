@@ -268,6 +268,14 @@ describe('live topic readings never publish a missing value as a fact', () => {
     assert.equal(gap.sprChangeMb, null, 'a skipped SPR week makes the prior reading two weeks old, not "on the week"');
   });
 
+  it('skips an EIA week dated on a day that does not exist', () => {
+    const topic = page('crude-oil-inventories');
+    const payload = oilPayload();
+    payload.crudeWeeks.push({ ...payload.crudeWeeks[0], period: '2026-09-31' });
+    const record = liveTopicReading(topic, payload, NOW);
+    assert.deepEqual(record.weeks.map((week: { period: string }) => week.period), ['2026-10-09', '2026-10-02', '2026-09-25']);
+  });
+
   it('drops an inventory section from another report week or with a zero placeholder', () => {
     const topic = page('crude-oil-inventories');
     const payload = oilPayload();
