@@ -313,9 +313,16 @@ function buildOpenBillingAction(query: string): AgentBusAction | null {
 // gold price trend"), but not when asked about ("What is the price history of gold?").
 const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/i;
 
+// Asking for a chart outright ("Can I get a chart of oil prices?") is a request
+// even in question form. Other visual phrases only count outside questions, so
+// "What does the oil price chart indicate about demand?" stays analysis.
+const EXPLICIT_CHART_REQUEST_RE =
+  /\b(?:show|give|get|make|build|create)\s+(?:me\s+|us\s+)?(?:a\s+|an\s+)?(?:custom\s+)?(?:chart|graph|plot|visualization)\b/i;
+
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   const wantsChart =
-    VISUAL_INTENT_RE.test(query) || (PRICE_SERIES_RE.test(query) && !isAnalyticalQuestion(query));
+    EXPLICIT_CHART_REQUEST_RE.test(query)
+    || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
 }

@@ -410,6 +410,9 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Show me oil price over time', ['suggest-widget']],
     ['Show me the gold price trend', ['suggest-widget']],
     ['Gold price comparison vs silver', ['suggest-widget']],
+    ['Create a chart of oil prices', ['suggest-widget']],
+    ['Can I get a chart of oil prices?', ['suggest-widget']],
+    ['Can you chart oil prices?', ['suggest-widget']],
     // Plan-specific pricing questions get the Account & Plans chip.
     ['How much is Pro Business?', ['open_billing:upgrade']],
     ['What does API Starter include?', ['open_billing:upgrade']],
@@ -430,6 +433,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'Firms move to Asia from Europe as tariffs bite',
     'Zoom in on what Iran wants from the talks',
     'Focus on markets: how did they react?',
+    'What does the oil price chart indicate about demand?',
+    'Why did analysts compare prices of Brent and WTI last week?',
     'Restore the markets view, what happened?',
   ];
   for (const query of STILL_NO_ACTION) {
