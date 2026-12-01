@@ -43,7 +43,7 @@
     "typescript": "~5.8.2"
   },
   "overrides": {
-    "glob@13": "14.0.2",
+    "glob@13": "14.0.7",
     "uuid@8": "11.1.1",
     "uuid@11": "11.1.1",
     "braces": "$braces",

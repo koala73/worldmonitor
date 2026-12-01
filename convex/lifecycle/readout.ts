@@ -47,6 +47,22 @@ export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
 /** Bound retries inside Resend's 24h idempotency-key retention window. */
 export const WEEKLY_READOUT_RETRY_MAX_AGE_MS = 20 * HOUR_MS;
+/**
+ * Scheduled retry backoff for transient Resend failures (total 10h15m,
+ * comfortably inside `WEEKLY_READOUT_RETRY_MAX_AGE_MS`).
+ */
+export const WEEKLY_READOUT_RETRY_DELAYS_MS: readonly number[] = [
+  15 * 60_000,
+  1 * HOUR_MS,
+  3 * HOUR_MS,
+  6 * HOUR_MS,
+];
+/**
+ * After lifecycle sending is switched off to wind down the experiment, keep
+ * sending weekly readouts until the last enrolled account finishes a full
+ * 30-day evaluation window plus one 7-day weekly cron cadence.
+ */
+export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 
 export const ADMIN_EMAIL = "elie@worldmonitor.app";
 const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
@@ -354,24 +370,29 @@ export function buildLifecycleReadoutEmail(readout: LifecycleExperimentReadout):
     d8.relativeLiftPct !== null
       ? ` (${d8.relativeLiftPct >= 0 ? "+" : ""}${d8.relativeLiftPct.toFixed(0)}% rel)`
       : "";
+  const hasMatureComparison =
+    d8.treatmentMature >= MIN_ZTEST_PER_COHORT && d8.holdoutMature >= MIN_ZTEST_PER_COHORT;
+  const d8Significance = d8.pValue !== null ? formatPValue(d8) : "p = n/a";
 
   const subject = hasLeak
     ? `[WM] [ALERT] Lifecycle readout: HOLDOUT LEAK (${h.holdoutLeakSent}) — ${total}${readout.truncated ? "+" : ""} enrolled`
     : readout.truncated
       ? `[WM] Lifecycle readout (partial sample): ${total}+ enrolled`
-      : d8.treatmentMature > 0 && d8.holdoutMature > 0
-        ? `[WM] Lifecycle readout: Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift}, n=${total})`
-        : `[WM] Lifecycle readout: ${total} enrolled (${formatPct(t.trialStarted, t.enrolled)} trial, ${formatPct(t.followedCountry, t.enrolled)} follow)`;
+      : hasMatureComparison
+        ? `[WM] Lifecycle readout: Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift}, ${d8Significance}, n=${total})`
+        : `[WM] Lifecycle readout (early, n=${total}): ${formatPct(t.trialStarted, t.enrolled)} trial, ${formatPct(t.followedCountry, t.enrolled)} follow`;
 
   const preheader = hasLeak
     ? `ALERT: ${h.holdoutLeakSent} email(s) sent to holdout accounts (${total}${readout.truncated ? "+" : ""} enrolled)`
     : readout.truncated
       ? `Partial sample (pagination cap reached) · ${total}+ enrolled · open for cohort breakdown`
-      : `${total} enrolled · Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift})`;
+      : hasMatureComparison
+        ? `${total} enrolled · Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift}, ${d8Significance})`
+        : `Early phase (${d8.treatmentMature} treatment / ${d8.holdoutMature} holdout Day 8+ mature; need >=${MIN_ZTEST_PER_COHORT}/arm) · ${total} enrolled`;
 
   const accent = hasLeak
     ? EMAIL_RED
-    : readout.truncated || d8.treatmentMature === 0
+    : readout.truncated || !hasMatureComparison
       ? EMAIL_AMBER
       : EMAIL_ACCENT;
 
@@ -381,7 +402,12 @@ export function buildLifecycleReadoutEmail(readout: LifecycleExperimentReadout):
       ? `Signup lifecycle experiment readout (partial sample: ${total}+ enrolled)`
       : `Signup lifecycle experiment readout (${total} enrolled)`;
 
-  const intro = `Live scan at ${formatUtcTimestamp(readout.generatedAt)} · Cutoff ${formatUtcTimestamp(readout.cutoffMs)} · Sending ${readout.enabled ? "ON" : "OFF"} · Split ${formatPct(t.enrolled, total)} / ${formatPct(h.enrolled, total)}`;
+  const sendingLabel = readout.enabled
+    ? "ON"
+    : total > 0
+      ? "OFF (wind-down readout)"
+      : "OFF";
+  const intro = `Live scan at ${formatUtcTimestamp(readout.generatedAt)} · Cutoff ${formatUtcTimestamp(readout.cutoffMs)} · Sending ${sendingLabel} · Split ${formatPct(t.enrolled, total)} / ${formatPct(h.enrolled, total)}`;
 
   const warnings: string[] = [];
   if (hasLeak) {
@@ -708,6 +734,41 @@ const readoutPayloadValidator = v.object({
   text: v.string(),
 });
 
+export const getLifecycleEnrollmentBounds = internalQuery({
+  args: { now: v.number() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ hasEnrollments: boolean; latestEnrolledAt: number | null }> => {
+    const [latestTreatment, latestHoldout] = await Promise.all([
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_cohort_enrolledAt", (q) =>
+          q.eq("cohort", "treatment").lte("enrolledAt", args.now),
+        )
+        .order("desc")
+        .first(),
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_cohort_enrolledAt", (q) =>
+          q.eq("cohort", "holdout").lte("enrolledAt", args.now),
+        )
+        .order("desc")
+        .first(),
+    ]);
+    const timestamps = [latestTreatment?.enrolledAt, latestHoldout?.enrolledAt].filter(
+      (t): t is number => t !== undefined,
+    );
+    if (timestamps.length === 0) {
+      return { hasEnrollments: false, latestEnrolledAt: null };
+    }
+    return {
+      hasEnrollments: true,
+      latestEnrolledAt: Math.max(...timestamps),
+    };
+  },
+});
+
 export const getWeeklyReadoutState = internalQuery({
   args: { weekKey: v.string() },
   handler: async (ctx, args) => {
@@ -721,6 +782,8 @@ export const getWeeklyReadoutState = internalQuery({
       claimedAt: row.claimedAt,
       sentAt: row.sentAt,
       resendId: row.resendId,
+      retryCount: row.retryCount,
+      nextRetryAt: row.nextRetryAt,
       payload: row.payload,
     };
   },
@@ -749,7 +812,11 @@ export const claimWeeklyReadoutPayload = internalMutation({
       if (existing.status === "sent") return { outcome: "already_sent" };
       if (existing.status === "abandoned") return { outcome: "retry_window_expired" };
       if (args.now - existing.claimedAt > WEEKLY_READOUT_RETRY_MAX_AGE_MS || !existing.payload) {
-        await ctx.db.patch(existing._id, { status: "abandoned", payload: undefined });
+        await ctx.db.patch(existing._id, {
+          status: "abandoned",
+          payload: undefined,
+          nextRetryAt: undefined,
+        });
         return { outcome: "retry_window_expired" };
       }
       return { outcome: "send", payload: existing.payload };
@@ -766,18 +833,98 @@ export const claimWeeklyReadoutPayload = internalMutation({
 });
 
 export const abandonExpiredWeeklyReadout = internalMutation({
-  args: { weekKey: v.string(), now: v.number() },
+  args: {
+    weekKey: v.string(),
+    now: v.number(),
+    force: v.optional(v.boolean()),
+  },
   handler: async (ctx, args): Promise<boolean> => {
     const existing = await ctx.db
       .query("lifecycleReadoutRuns")
       .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
       .first();
     if (!existing || existing.status !== "pending") return false;
-    if (args.now - existing.claimedAt <= WEEKLY_READOUT_RETRY_MAX_AGE_MS && existing.payload) {
+    if (
+      !args.force &&
+      args.now - existing.claimedAt <= WEEKLY_READOUT_RETRY_MAX_AGE_MS &&
+      existing.payload
+    ) {
       return false;
     }
-    await ctx.db.patch(existing._id, { status: "abandoned", payload: undefined });
+    await ctx.db.patch(existing._id, {
+      status: "abandoned",
+      payload: undefined,
+      nextRetryAt: undefined,
+    });
     return true;
+  },
+});
+
+export const scheduleWeeklyReadoutRetry = internalMutation({
+  args: {
+    weekKey: v.string(),
+    now: v.number(),
+    fromAttempt: v.number(),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { outcome: "scheduled"; attempt: number; delayMs: number; nextRetryAt: number }
+    | { outcome: "already_scheduled"; nextRetryAt: number }
+    | { outcome: "already_sent" }
+    | { outcome: "exhausted" }
+  > => {
+    const existing = await ctx.db
+      .query("lifecycleReadoutRuns")
+      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
+      .first();
+    if (!existing || existing.status === "abandoned") {
+      return { outcome: "exhausted" };
+    }
+    if (existing.status === "sent") {
+      return { outcome: "already_sent" };
+    }
+
+    const currentRetryCount = existing.retryCount ?? 0;
+    if (
+      currentRetryCount > args.fromAttempt &&
+      existing.nextRetryAt !== undefined &&
+      existing.nextRetryAt > args.now
+    ) {
+      return {
+        outcome: "already_scheduled",
+        nextRetryAt: existing.nextRetryAt,
+      };
+    }
+
+    const delayMs = WEEKLY_READOUT_RETRY_DELAYS_MS[currentRetryCount];
+    const nextRetryAt = delayMs !== undefined ? args.now + delayMs : undefined;
+    if (
+      delayMs === undefined ||
+      nextRetryAt === undefined ||
+      nextRetryAt - existing.claimedAt > WEEKLY_READOUT_RETRY_MAX_AGE_MS ||
+      !existing.payload
+    ) {
+      await ctx.db.patch(existing._id, {
+        status: "abandoned",
+        payload: undefined,
+        nextRetryAt: undefined,
+      });
+      return { outcome: "exhausted" };
+    }
+
+    const nextAttempt = currentRetryCount + 1;
+    await ctx.db.patch(existing._id, {
+      retryCount: nextAttempt,
+      nextRetryAt,
+    });
+    await ctx.scheduler.runAfter(
+      delayMs,
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      { retryWeekKey: args.weekKey, retryAttempt: nextAttempt },
+    );
+    return { outcome: "scheduled", attempt: nextAttempt, delayMs, nextRetryAt };
   },
 });
 
@@ -798,6 +945,7 @@ export const markWeeklyReadoutSent = internalMutation({
       sentAt: args.now,
       ...(args.resendId ? { resendId: args.resendId } : {}),
       payload: undefined,
+      nextRetryAt: undefined,
     });
     return true;
   },
@@ -896,17 +1044,32 @@ export const getLifecycleExperimentReadout = internalAction({
   },
 });
 
+function isRetryableResendError(err: unknown): boolean {
+  if (!(err instanceof ResendSendError)) return true;
+  if (err.status === 409) {
+    return err.body.toLowerCase().includes("concurrent_idempotent_requests");
+  }
+  return err.status === 408 || err.status === 429 || err.status >= 500;
+}
+
 /**
  * Weekly cron (Mondays 14:00 UTC) and on-demand owner readout email.
- * Skips before scanning when disabled, already sent for the ISO week, or
- * expired past Resend's idempotency window; persists the exact first payload
- * per ISO week so retries replay byte-identical requests. Pass `force: true`
- * to bypass gating and weekly idempotency for ad-hoc sends.
+ *
+ * - Skips before scanning when already sent/expired for the ISO week, when no
+ *   enrollments exist, or when sending is off and the 37-day post-enrollment
+ *   wind-down window has elapsed.
+ * - Keeps running during post-shutdown wind-down so the owner still receives
+ *   final maturation readouts after turning `LIFECYCLE_EMAILS_ENABLED` off.
+ * - Persists the exact first payload per ISO week and schedules bounded
+ *   retries inside Resend's 24h idempotency window on transient Resend errors.
+ * - Pass `force: true` to bypass gating and weekly idempotency for ad-hoc sends.
  */
 export const sendWeeklyLifecycleReadout = internalAction({
   args: {
     to: v.optional(v.string()),
     force: v.optional(v.boolean()),
+    retryWeekKey: v.optional(v.string()),
+    retryAttempt: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -914,29 +1077,22 @@ export const sendWeeklyLifecycleReadout = internalAction({
   ): Promise<{
     sent: boolean;
     reason?:
-      | "disabled"
       | "no_enrollments"
+      | "experiment_ended"
       | "already_sent"
+      | "retry_scheduled"
       | "retry_window_expired"
       | "no_api_key"
-      | "suppressed";
+      | "suppressed"
+      | "withdrawn";
     resendId?: string | null;
     subject?: string;
     readout?: LifecycleExperimentReadout;
   }> => {
     const now = Date.now();
-    const weekKey = isoWeekKey(now);
-
-    if (!args.force && !isLifecycleSendingEnabled(now)) {
-      console.log(
-        JSON.stringify({
-          event: "lifecycle_readout_skipped",
-          reason: "disabled",
-          at: now,
-        }),
-      );
-      return { sent: false, reason: "disabled" };
-    }
+    const isScheduledRetry = !args.force && args.retryWeekKey !== undefined;
+    const weekKey = !args.force && args.retryWeekKey ? args.retryWeekKey : isoWeekKey(now);
+    const fromAttempt = Math.max(0, Math.floor(args.retryAttempt ?? 0));
 
     const to = (args.to ?? ADMIN_EMAIL).trim();
     if (!to.includes("@")) {
@@ -944,12 +1100,6 @@ export const sendWeeklyLifecycleReadout = internalAction({
     }
     if (isReservedTestEmailDomain(to)) {
       throw new Error("Refusing to send lifecycle readout to a reserved RFC 2606/6761 domain");
-    }
-
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-      console.error("[lifecycle/readout] RESEND_API_KEY not set; readout email not sent");
-      return { sent: false, reason: "no_api_key" };
     }
 
     let payloadToSend: ReadoutEmailPayload | null = null;
@@ -982,7 +1132,47 @@ export const sendWeeklyLifecycleReadout = internalAction({
           return { sent: false, reason: "retry_window_expired" };
         }
         payloadToSend = existing.payload;
+      } else if (isScheduledRetry) {
+        return { sent: false, reason: "retry_window_expired" };
       }
+
+      if (!payloadToSend && !isLifecycleSendingEnabled(now)) {
+        const bounds = await ctx.runQuery(
+          internal.lifecycle.readout.getLifecycleEnrollmentBounds,
+          { now },
+        );
+        if (!bounds.hasEnrollments) {
+          console.log(
+            JSON.stringify({
+              event: "lifecycle_readout_skipped",
+              reason: "no_enrollments",
+              sendingEnabled: false,
+              at: now,
+            }),
+          );
+          return { sent: false, reason: "no_enrollments" };
+        }
+        if (
+          bounds.latestEnrolledAt !== null &&
+          now > bounds.latestEnrolledAt + WIND_DOWN_FINAL_READOUT_GRACE_MS
+        ) {
+          console.log(
+            JSON.stringify({
+              event: "lifecycle_readout_skipped",
+              reason: "experiment_ended",
+              latestEnrolledAt: bounds.latestEnrolledAt,
+              at: now,
+            }),
+          );
+          return { sent: false, reason: "experiment_ended" };
+        }
+      }
+    }
+
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.error("[lifecycle/readout] RESEND_API_KEY not set; readout email not sent");
+      return { sent: false, reason: "no_api_key" };
     }
 
     if (!payloadToSend) {
@@ -1036,12 +1226,73 @@ export const sendWeeklyLifecycleReadout = internalAction({
       });
     } catch (err) {
       const status = err instanceof ResendSendError ? err.status : "request error";
-      throw new Error(`[lifecycle/readout] Resend failed (${status})`);
+      if (args.force) {
+        throw new Error(`[lifecycle/readout] Resend failed (${status})`);
+      }
+      if (!isRetryableResendError(err)) {
+        await ctx.runMutation(internal.lifecycle.readout.abandonExpiredWeeklyReadout, {
+          weekKey,
+          now: Date.now(),
+          force: true,
+        });
+        console.error(
+          JSON.stringify({
+            event: "lifecycle_readout_permanent_failure",
+            weekKey,
+            status,
+            at: Date.now(),
+          }),
+        );
+        throw new Error(`[lifecycle/readout] Resend failed (${status})`);
+      }
+
+      const retry = await ctx.runMutation(internal.lifecycle.readout.scheduleWeeklyReadoutRetry, {
+        weekKey,
+        now: Date.now(),
+        fromAttempt,
+      });
+      if (retry.outcome === "scheduled" || retry.outcome === "already_scheduled") {
+        console.warn(
+          JSON.stringify({
+            event: "lifecycle_readout_retry_scheduled",
+            weekKey,
+            status,
+            outcome: retry.outcome,
+            ...(retry.outcome === "scheduled"
+              ? { attempt: retry.attempt, delayMs: retry.delayMs }
+              : {}),
+            nextRetryAt: retry.nextRetryAt,
+            at: Date.now(),
+          }),
+        );
+        return { sent: false, reason: "retry_scheduled", readout };
+      }
+      if (retry.outcome === "already_sent") {
+        return { sent: false, reason: "already_sent", readout };
+      }
+      console.error(
+        JSON.stringify({
+          event: "lifecycle_readout_retry_exhausted",
+          weekKey,
+          status,
+          at: Date.now(),
+        }),
+      );
+      throw new Error(`[lifecycle/readout] Resend failed (${status}); retries exhausted`);
     }
 
     if (!result.sent) {
-      console.warn(`[lifecycle/readout] readout skipped: ${payloadToSend.to} is suppressed`);
-      return { sent: false, reason: "suppressed", readout };
+      if (!args.force) {
+        await ctx.runMutation(internal.lifecycle.readout.abandonExpiredWeeklyReadout, {
+          weekKey,
+          now: Date.now(),
+          force: true,
+        });
+      }
+      console.warn(
+        `[lifecycle/readout] readout skipped: ${payloadToSend.to} (${result.reason})`,
+      );
+      return { sent: false, reason: result.reason, readout };
     }
 
     if (!args.force) {

@@ -1413,6 +1413,8 @@ export default defineSchema({
     claimedAt: v.number(),
     sentAt: v.optional(v.number()),
     resendId: v.optional(v.string()),
+    retryCount: v.optional(v.number()),
+    nextRetryAt: v.optional(v.number()),
     payload: v.optional(
       v.object({
         to: v.string(),

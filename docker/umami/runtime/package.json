@@ -20,7 +20,9 @@
       "fast-uri": "3.1.9",
       "brace-expansion@1": "1.1.21",
       "shell-quote": "1.12.0",
-      "effect": "3.22.4"
+      "effect": "3.22.4",
+      "cross-spawn@6": "6.0.10",
+      "cross-spawn@7": "7.1.2"
     }
   }
 }

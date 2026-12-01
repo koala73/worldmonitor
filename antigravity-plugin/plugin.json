@@ -3,7 +3,7 @@
   "name": "worldmonitor",
   "displayName": "WorldMonitor",
   "version": "3.0.0",
-  "description": "Live global intelligence for your agent: source-attributed news, country risk, armed conflict, natural hazards, markets and maritime chokepoints.",
+  "description": "Live global intelligence for your agent: news, country risk, conflict, military activity, shipping, energy, trade, markets, cyber and natural hazards.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Is shipping through the Strait of Hormuz disrupted right now?",
