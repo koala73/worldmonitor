@@ -5,13 +5,13 @@ metaTitle: "Best OSINT dashboards for students (2026) | World Monitor"
 keywords: "Students, best osint dashboards for students, free OSINT dashboard, open source intelligence course, global intelligence tools"
 audience: "Students"
 pubDate: "2026-10-02"
-modifiedDate: "2026-10-16"
+modifiedDate: "2026-12-01"
 author: "World Monitor editorial team"
 authorType: "Organization"
 authorUrl: "https://www.worldmonitor.app/"
 ---
 
-This guide is published by World Monitor. We compare public product documentation and our own documented capabilities. Recommendations are editorial judgments, not a hands-on benchmark. World Monitor's capabilities were rechecked on October 16, 2026, and competitor sources on October 2, 2026. Confirm current access and contracts before buying.
+This guide is published by World Monitor. We compare public product documentation and our own documented capabilities. Recommendations are editorial judgments, not a hands-on benchmark. World Monitor's capabilities were rechecked on December 1, 2026, and competitor sources on October 2, 2026. Confirm current access and contracts before buying.
 
 ## TL;DR
 
@@ -49,7 +49,7 @@ Keep an incident timeline with publication and event times. Explain uncertainty 
 
 The core map and panels are free with no account at [worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard), so a whole class can open it without sign-ups. It shows conflict, protests, shipping, aviation, infrastructure outages, hazards, cyber and markets on one map, including live ship transit counts at 13 maritime chokepoints. For a lesson on source quality, each outlet has an editorial tier from 1 (wire or official) to 4 (aggregator or blog), a propaganda-risk band and, where it applies, a state-affiliation label: the News panel shows them as badges, the free `get_sources` MCP tool returns them for any outlet, and the [data sources page](https://www.worldmonitor.app/docs/data-sources) explains the scheme. The [trust page](https://www.worldmonitor.app/trust/) shows whether a story is corroborated or comes from a single publisher.
 
-The code is open source under AGPL-3.0 on [GitHub](https://github.com/koala73/worldmonitor), which suits a technical course. Keep the limits in the lesson: World Monitor aggregates published reports and does not verify events, and "corroborated" describes coverage, not truth. Alerts, the REST API and the other MCP tools are paid features and are not needed for an introductory exercise; `get_sources` is the one MCP data tool that needs no account or quota.
+The code is open source under AGPL-3.0 on [GitHub](https://github.com/koala73/worldmonitor), which suits a technical course. Keep the limits in the lesson: World Monitor aggregates published reports and does not verify events, and "corroborated" describes coverage, not truth. A free account includes real-time critical alerts by email or browser push for up to 3 countries and up to 5 cached-data MCP calls a day (`get_sources` needs no account or quota); Telegram/Slack alerts, digests, the REST API, and the remaining MCP tools require a paid plan and are not needed for an introductory exercise.
 
 [OSINT for everyone](/blog/posts/osint-for-everyone-open-source-intelligence-democratized/).
 

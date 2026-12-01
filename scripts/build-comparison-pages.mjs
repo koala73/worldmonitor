@@ -32,7 +32,7 @@ import { computeStats } from './docs-stats.mjs';
 import { renderRelatedReading } from './related-reading.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const COMPARISONS_CONTENT_VERSION = '2026-10-14';
+export const COMPARISONS_CONTENT_VERSION = '2026-12-01';
 
 // Editorial route choices: compare event datasets on conflict-country pages,
 // mapping tools on crisis pages, and delivery options on operational workflows.
@@ -206,7 +206,7 @@ const COMPARISON_PAGE_SEEDS = [
     whyWeWin: 'World Monitor API Starter is $99.99/month for 1,000 requests/day against Liveuamap Pro at $150/month for 200 requests/day: cheaper with five times the daily quota, and the only head-to-head here where both sides publish real numbers. World Monitor also fuses conflict with maritime AIS, aviation, markets, and cyber on one free map.',
     faqs: [
       ['Is World Monitor better than Liveuamap?', 'For multi-domain awareness, yes: World Monitor adds maritime, aviation, market, and infrastructure domains on a free map, while Liveuamap covers conflict events. On price-to-quota, World Monitor API Starter is $99.99/month for 1,000 requests/day versus Liveuamap Pro at $150/month for 200 requests/day.'],
-      ['Does Liveuamap have an API?', 'Yes. Liveuamap sells API access: Pro at $150/month for 200 requests/day and Enterprise from $1,000/month for 1,500 requests/day (liveuamap.com/promo/api). World Monitor API Starter is $99.99/month for 1,000 requests/day, and MCP access starts at $39.99/month (Pro).'],
+      ['Does Liveuamap have an API?', 'Yes. Liveuamap sells API access: Pro at $150/month for 200 requests/day and Enterprise from $1,000/month for 1,500 requests/day (liveuamap.com/promo/api). World Monitor API Starter is $99.99/month for 1,000 requests/day; a free account includes 5 cached-data MCP calls/day and Pro ($39.99/month) unlocks paid MCP tools with 50 units/day.'],
       ['Which API is cheaper per request?', 'World Monitor, on both price and quota: $99.99/month for 1,000 requests/day against Liveuamap Pro at $150/month for 200 requests/day. Both vendors publish their numbers, which is why this page can table real figures on both sides.'],
     ],
   },
@@ -369,7 +369,7 @@ const COMPARISON_PAGE_SEEDS = [
     faqs: [
       ['Which MCP server is best for geopolitical data?', 'World Monitor if you want hosted, governed access: entitlements, quotas, OAuth, a published server-card, and an agent-skills index over live multi-domain data. Self-hosted packs such as Satellite MCP (171 tools) and world-intel-mcp (120 tools) win on raw tool count and are free to fork.'],
       ['Is there a hosted geopolitical MCP server?', 'Yes. World Monitor ships a hosted MCP server with entitlements, quotas, and OAuth, plus a published server-card and agent-skills index. Off-Nadir Delta also runs a hosted server for event and satellite data. Most other alternatives are self-hosted scripts wrapping free APIs.'],
-      ['Do self-hosted MCP packs cost anything?', 'The packs themselves are free and open source, but they wrap free APIs with rate limits and require you to run the server. World Monitor MCP access starts at $39.99/month (Pro) with entitlements and quotas handled for you.'],
+      ['Do self-hosted MCP packs cost anything?', 'The packs themselves are free and open source, but they wrap free APIs with rate limits and require you to run the server. World Monitor hosts its MCP server with a free account allowance (5 cached-data calls/day; get_sources needs no account), and paid tools start at $39.99/month (Pro) with entitlements and quotas handled for you.'],
     ],
   },
   {
@@ -757,7 +757,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       { name: page.h1, path: page.path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Prices and capabilities are committed content, reviewed at publication time; live dashboard results belong on the product surfaces.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor catalog facts update with each build); confirm current competitor terms before buying.',
   });
 }
 
@@ -871,7 +871,7 @@ function renderCompareHub({ tpl, baseUrl, lastmod, snapshotDate }) {
       { name: 'Compare', path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Prices and capabilities are committed content, reviewed at publication time; live dashboard results belong on the product surfaces.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor catalog facts update with each build); confirm current competitor terms before buying.',
   });
 }
 
