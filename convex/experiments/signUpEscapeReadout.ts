@@ -493,10 +493,21 @@ export const getSignUpEscapeReadout = internalAction({
  * retry within the week replays the first payload and a second run is
  * `already_sent`. Pass `force: true` to send ad hoc outside the window.
  */
+/**
+ * Convex does not retry a failed action, and the next weekly run may be past
+ * the window, so a failed send or ledger write schedules its own retry. The
+ * retry replays the stored payload under the same Resend idempotency key.
+ * Three attempts an hour apart stay inside the 20-hour replay window.
+ */
+export const ESCAPE_SEND_MAX_ATTEMPTS = 3;
+export const ESCAPE_SEND_RETRY_DELAY_MS = HOUR_MS;
+
 export const sendSignUpEscapeReadout = internalAction({
   args: {
     to: v.optional(v.string()),
     force: v.optional(v.boolean()),
+    /** 1 for the cron run; set by the scheduled retries. */
+    attempt: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -521,6 +532,15 @@ export const sendSignUpEscapeReadout = internalAction({
     }
 
     const weekKey = `sign-up-escape/${isoWeekKey(now)}`;
+    const attempt = args.attempt ?? 1;
+    const scheduleRetry = async () => {
+      if (args.force || attempt >= ESCAPE_SEND_MAX_ATTEMPTS) return;
+      await ctx.scheduler.runAfter(ESCAPE_SEND_RETRY_DELAY_MS, internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {
+        ...(args.to ? { to: args.to } : {}),
+        attempt: attempt + 1,
+      });
+      console.warn(`[sign-up-escape-readout] send failed; retry ${attempt + 1} of ${ESCAPE_SEND_MAX_ATTEMPTS} scheduled`);
+    };
     let payload: { to: string; subject: string; html: string; text: string } | null = null;
 
     if (!args.force) {
@@ -569,12 +589,19 @@ export const sendSignUpEscapeReadout = internalAction({
       });
     } catch (err) {
       const status = err instanceof ResendSendError ? err.status : "request error";
+      await scheduleRetry();
       throw new Error(`[sign-up-escape-readout] Resend failed (${status})`);
     }
     if (!result.sent) return { sent: false, reason: "suppressed" };
 
     if (!args.force) {
-      await ctx.runMutation(internal.lifecycle.readout.markWeeklyReadoutSent, { weekKey, now: Date.now(), resendId: result.id });
+      try {
+        await ctx.runMutation(internal.lifecycle.readout.markWeeklyReadoutSent, { weekKey, now: Date.now(), resendId: result.id });
+      } catch (err) {
+        // Resend accepted it; the retry replays under the same key, so Resend dedupes it.
+        await scheduleRetry();
+        throw err;
+      }
     }
     console.log(
       JSON.stringify({

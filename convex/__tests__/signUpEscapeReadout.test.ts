@@ -35,12 +35,15 @@ interface MockOptions {
   brokenFirstMetricsBody?: boolean;
   /** Every metrics response is 200 with a body that is not JSON. */
   metricsNotJson?: boolean;
+  /** Resend answers 503 to this many sends, then accepts. */
+  resendFailures?: number;
 }
 
 /** Routes each upstream by URL so a parsing bug in any one source fails. */
 function mockUpstreams(opts: MockOptions = {}) {
   const calls: FetchCall[] = [];
   let metricsCalls = 0;
+  let resendAttempts = 0;
   let metricsDays = 0;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -76,7 +79,11 @@ function mockUpstreams(opts: MockOptions = {}) {
     if (url.startsWith("https://api.clerk.com/v1/users/count")) {
       return opts.clerkStatus ? json({}, opts.clerkStatus) : json({ object: "total_count", total_count: 100 });
     }
-    if (url.startsWith("https://api.resend.com/emails")) return json({ id: "re_escape" });
+    if (url.startsWith("https://api.resend.com/emails")) {
+      resendAttempts += 1;
+      if (resendAttempts <= (opts.resendFailures ?? 0)) return json({ message: "unavailable" }, 503);
+      return json({ id: "re_escape" });
+    }
     throw new Error(`unexpected fetch ${url}`);
   });
   const resendCalls = () => calls.filter((c) => c.url.startsWith("https://api.resend.com/emails"));
@@ -294,5 +301,34 @@ describe("sign-up escape readout (#11510)", () => {
     expect((await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).sent).toBe(true);
     expect(bad.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(1);
     expect(bad.sentBody().text).toContain("[WARNING] Umami read failed: Umami metrics returned a body that is not JSON");
+  });
+
+  test("a failed Resend send schedules a retry that replays the same payload and key", async () => {
+    vi.setSystemTime(FINAL_NOW);
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ resendFailures: 1 });
+    await expect(t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).rejects.toThrow(
+      "[sign-up-escape-readout] Resend failed (503)",
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const sends = up.resendCalls();
+    expect(sends).toHaveLength(2);
+    expect(String(sends[1].init?.body)).toBe(String(sends[0].init?.body));
+    const keys = sends.map((c) => (c.init?.headers as Record<string, string>)["Idempotency-Key"]);
+    expect(keys).toEqual([`sign-up-escape-readout/${isoWeekKey(FINAL_NOW)}`, `sign-up-escape-readout/${isoWeekKey(FINAL_NOW)}`]);
+    // The retry reused the stored payload: the data sources were read once.
+    expect(up.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(15);
+    const row = await t.run((ctx) =>
+      ctx.db.query("lifecycleReadoutRuns").withIndex("by_weekKey", (q) => q.eq("weekKey", `sign-up-escape/${isoWeekKey(FINAL_NOW)}`)).first(),
+    );
+    expect(row?.status).toBe("sent");
+  });
+
+  test("retries stop after the last attempt", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ resendFailures: 99 });
+    await expect(t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).rejects.toThrow();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(up.resendCalls()).toHaveLength(3);
   });
 });
