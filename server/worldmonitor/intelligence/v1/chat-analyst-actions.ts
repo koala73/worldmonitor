@@ -127,12 +127,23 @@ function mapDestination(query: string): string | undefined {
   return /\bfrom\b.+\bto\s+(.+)/i.exec(query)?.[1] ?? /\bto\s+(.+?)\s+from\b/i.exec(query)?.[1];
 }
 
+// The region named first wins, so a follow-up that mentions another region
+// ("Zoom the map to Asia. Any news about Europe?") cannot override it.
+function firstNamedView(text: string): (typeof VIEW_INTENTS)[number] | undefined {
+  let best: { intent: (typeof VIEW_INTENTS)[number]; index: number } | undefined;
+  for (const intent of VIEW_INTENTS) {
+    const index = text.search(intent.pattern);
+    if (index >= 0 && (!best || index < best.index)) best = { intent, index };
+  }
+  return best?.intent;
+}
+
 // The map command ends where a follow-up begins, so the region in
 // "Zoom the map to Asia — what changed in Europe?" comes from the command.
 // Cut only where a follow-up question starts, so "Hey! Zoom the map to Europe"
 // and "Zoom the map to: Asia" keep their destination.
 const FOLLOW_UP_BOUNDARY_RE =
-  /\s*(?:[—–;:?!.]|\s-)\s+(?=(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|could|would|will|should)\b)/i;
+  /\s*(?:[—–;:?!.]\s*|\s-\s+)(?=(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|could|would|will|should)\b)/i;
 
 function mapCommandClause(query: string): string {
   return stripLeadingInterjection(query).split(FOLLOW_UP_BOUNDARY_RE)[0] ?? query;
@@ -271,10 +282,7 @@ function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
   const clause = mapCommandClause(query);
-  const destinationTarget = mapDestination(clause);
-  const intent =
-    (destinationTarget ? VIEW_INTENTS.find((candidate) => candidate.pattern.test(destinationTarget)) : undefined)
-    ?? VIEW_INTENTS.find((candidate) => candidate.pattern.test(clause));
+  const intent = firstNamedView(mapDestination(clause) ?? clause);
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
