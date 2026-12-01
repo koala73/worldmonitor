@@ -74,10 +74,10 @@ export async function getLiveChokepointStatus(apiKey: string) {
 }
 ```
 
-Test the exact REST response shape in CI without an API key using the deterministic sandbox fixture:
+To inspect the unprojected REST response envelope without an API key, fetch the deterministic sandbox fixture and unwrap `.response.body`. Note that the fixture wraps a minimal OpenAPI-derived sample of `{chokepoints, fetchedAt, upstreamUnavailable}` (its sample row includes only a subset of fields and omits `id`, `name`, `status`, and `disruptionScore`), so it cannot be fed unchanged into a parser expecting the `jmespath`-projected array returned by `getLiveChokepointStatus`:
 
 ```bash
-curl -sS https://www.worldmonitor.app/sandbox/get-chokepoint-status.json
+curl -sS https://www.worldmonitor.app/sandbox/get-chokepoint-status.json | jq '.response.body'
 ```
 
 ## 3. MCP tool for Claude, ChatGPT, Codex, and Cursor
@@ -86,5 +86,5 @@ If your agent speaks MCP, connect `https://worldmonitor.app/mcp` and call `get_c
 
 ## World Monitor vs IMF PortWatch directly
 
-- **Use IMF PortWatch directly** when you need all 28 global ports/chokepoints and bulk historical transit time series from the original IMF + Oxford source (note: PortWatch daily transit counts publish with a lag of roughly 7–9 days).
+- **Use IMF PortWatch directly** when you need all 28 global chokepoints (plus PortWatch's broader catalog of thousands of ports) and bulk historical transit time series from the original IMF + Oxford source (note: PortWatch daily transit counts publish with a lag of roughly 7–9 days).
 - **Use World Monitor** when your agent needs the 13 highest-impact strategic chokepoints fused with intraday AIS crossings (`aisstream.io`), active NGA navigational warnings, war-risk tiers, and a 0–100 composite disruption score — either keyless via the daily CC BY 4.0 dataset or intraday via REST/MCP.

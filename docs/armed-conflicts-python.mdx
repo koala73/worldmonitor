@@ -30,28 +30,33 @@ for event in payload.get("events", []):
     print(f"{event['country']} | deaths={event['deathsBest']} | start_ms={event['dateStart']} | id={event['id']}")
 ```
 
-To fetch combined conflict events (UCDP, unrest, and regional feeds) through the MCP tool surface instead of a single REST route:
+To fetch combined conflict events (UCDP, unrest, and regional feeds) through the MCP tool surface instead of a single REST route, pass the **country name** (such as `"Ukraine"`) rather than an ISO alpha-2 code: unlike `/api/conflict/v1/list-ucdp-events`, `get_conflict_events` matches `country` against event country names (`"UA"` matches risk scores by region code but drops Ukraine's event rows):
 
 ```python
-result = client.conflict_events(country="UA", limit=10)
+result = client.conflict_events(country="Ukraine", limit=10)
 print(result)
 ```
 
-## 2. Try without an API key (sandbox and public discovery)
+## 2. Try without an API key (public discovery and sandbox)
 
-Before issuing a key at [worldmonitor.app/pro](https://www.worldmonitor.app/pro), verify your parser and SDK setup with zero credentials and zero quota usage:
+Before issuing a key at [worldmonitor.app/pro](https://www.worldmonitor.app/pro), you can test SDK connectivity via keyless MCP discovery and run offline HTTP smoke tests against static sandbox fixtures. Keep them separate in CI: anonymous MCP discovery does not consume a daily quota, but it is still IP rate-limited (10 calls/minute per IP), whereas static sandbox fixtures are safe for unlimited CI runs.
+
+**Keyless MCP discovery** (verify SDK setup with no API key):
+
+```python
+from worldmonitor_sdk import Client
+
+public_client = Client()
+sources = public_client.call_tool("get_sources", view="summary")
+print("Active source summary keys:", list(sources.keys()) if isinstance(sources, dict) else type(sources).__name__)
+```
+
+**Deterministic sandbox fixture** (zero credentials, safe for parallel CI; note that `sandbox/index.json` currently publishes a fixture for `get-country-risk.json` rather than `ListUcdpEvents`, so this validates the HTTP client and sandbox envelope rather than the UCDP event parser in Section 1):
 
 ```python
 import json
 import urllib.request
-from worldmonitor_sdk import Client
 
-# 1) Public, keyless MCP discovery and source catalog (no key required)
-public_client = Client()
-sources = public_client.call_tool("get_sources", view="summary")
-print("Active source summary keys:", list(sources.keys()) if isinstance(sources, dict) else type(sources).__name__)
-
-# 2) Deterministic, schema-valid REST sandbox fixture (no key, safe for CI)
 req = urllib.request.Request(
     "https://www.worldmonitor.app/sandbox/get-country-risk.json",
     headers={"User-Agent": "worldmonitor-python-guide/1.0 (+https://www.worldmonitor.app)"},
