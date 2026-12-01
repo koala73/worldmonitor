@@ -33,15 +33,18 @@ export async function launchWidgetBuilder(
     resolveGateAction(reason, { panelKey: 'widget-builder', openAuthModal })();
     return;
   }
+  const isStaleOrSignedOut = (): boolean => {
+    if (seq !== launchSeq || (hooks.shouldOpen && !hooks.shouldOpen())) return true;
+    const postAuth = getAuthState();
+    return Boolean(initialAuth.user && postAuth.user?.id !== initialAuth.user.id);
+  };
   try {
     const { openWidgetChatModal } = await readChunkModule(import('@/components/WidgetChatModal'));
-    if (seq !== launchSeq || (hooks.shouldOpen && !hooks.shouldOpen())) return;
+    if (isStaleOrSignedOut()) return;
     if (typeof openWidgetChatModal !== 'function') {
       throw new Error('WidgetChatModal missing openWidgetChatModal export');
     }
-    const postAuth = getAuthState();
-    if (initialAuth.user && postAuth.user?.id !== initialAuth.user.id) return;
-    const postReason = evaluateWidgetBuilderGate(postAuth);
+    const postReason = evaluateWidgetBuilderGate(getAuthState());
     if (postReason !== PanelGateReason.NONE) {
       trackGateHit('widget-builder');
       hooks.onBeforeOpen?.();
@@ -52,7 +55,8 @@ export async function launchWidgetBuilder(
     openWidgetChatModal(options);
   } catch (err) {
     console.error('[widget-chat] failed to lazy-load WidgetChatModal', err);
-    if (seq !== launchSeq || (hooks.shouldOpen && !hooks.shouldOpen())) return;
+    if (isStaleOrSignedOut()) return;
+    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return;
     if (!isPageUnloading()) {
       showToast(t('components.widgetBuilder.loadFailed'));
     }

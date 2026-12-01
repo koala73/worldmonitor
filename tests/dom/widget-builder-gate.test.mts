@@ -342,6 +342,23 @@ describe('launchWidgetBuilder', () => {
 
     expect(onBeforeOpen).not.toHaveBeenCalled();
     expect(openWidgetChatModal).not.toHaveBeenCalled();
+
+    // Signing out before a chunk rejection also suppresses the error toast
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    let rejectLoad!: (err: Error) => void;
+    chunkLoadOverride = () => new Promise((_res, rej) => { rejectLoad = rej; });
+    const pendingFail = launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    session = { user: null, isPending: false };
+    entitlement = null;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      rejectLoad(new TypeError('chunk failed after sign-out'));
+      await pendingFail;
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('runs the upgrade gate action when the same user plan resolves to free while the chunk is loading', async () => {
