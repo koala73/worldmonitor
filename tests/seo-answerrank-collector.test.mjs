@@ -92,12 +92,15 @@ function writeRun({ variants, failed = {}, unjudged = {}, retried = 0, settings 
   return dir;
 }
 
+const COMMITTED_QUERIES = JSON.parse(readFileSync(join(INPUTS, 'queries.json'), 'utf8'));
+const PER_VARIANT = COMMITTED_QUERIES.length * CONFIG.repetitions;
+const PLANNED_TOTAL = PER_VARIANT * 5;
 const VARIANTS = {
-  claude: [39, 0, 0, 0],
-  'claude +web': [39, 7, 39, 9],
-  gpt: [39, 2, 0, 0],
-  'gpt +web': [39, 1, 39, 2],
-  perplexity: [39, 4, 39, 3],
+  claude: [PER_VARIANT, 0, 0, 0],
+  'claude +web': [PER_VARIANT, 7, PER_VARIANT, 9],
+  gpt: [PER_VARIANT, 2, 0, 0],
+  'gpt +web': [PER_VARIANT, 1, PER_VARIANT, 2],
+  perplexity: [PER_VARIANT, 4, PER_VARIANT, 3],
 };
 
 const snapshotOf = (runDir, date, digest = 'sha256:same') => buildSnapshot({
@@ -121,10 +124,10 @@ describe('buildSnapshot', () => {
     const snapshot = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17');
     assert.equal(snapshot.status, 'available');
     assert.deepEqual(snapshot.overall, {
-      answers: 195, mentions: 14, topPicks: 0, recommendations: 14,
-      webAnswers: 117, searchedAnswers: 114, citations: 14, aeoScore: 5, shareOfVoice: 0.05,
+      answers: PLANNED_TOTAL, mentions: 14, topPicks: 0, recommendations: 14,
+      webAnswers: PER_VARIANT * 3, searchedAnswers: PER_VARIANT * 3 - 3, citations: 14, aeoScore: 5, shareOfVoice: 0.05,
     });
-    assert.equal(snapshot.byVariant['gpt +web'].searchedAnswers, 38);
+    assert.equal(snapshot.byVariant['gpt +web'].searchedAnswers, PER_VARIANT - 1);
     assert.equal(snapshot.byVariant.gpt.searchedAnswers, null, 'no web answers means no search count, not zero');
     assert.equal(snapshot.byVariant['claude +web'].citations, 9);
     assert.equal(snapshot.byVariant.claude.citations, null, 'no web answers means no citation rate, not zero');
@@ -133,24 +136,24 @@ describe('buildSnapshot', () => {
   });
 
   it('marks a run with more than 5% failed answers as partial and names the failing variant', () => {
-    const snapshot = snapshotOf(writeRun({ variants: VARIANTS, failed: { 'perplexity +web': 39 } }), '2026-11-17');
+    const snapshot = snapshotOf(writeRun({ variants: VARIANTS, failed: { 'perplexity +web': PER_VARIANT } }), '2026-11-17');
     assert.equal(snapshot.status, 'partial');
-    assert.deepEqual(snapshot.answers, { planned: 234, scored: 195, unscored: 39, unscoredByVariant: { 'perplexity +web': 39 } });
-    assert.match(snapshot.reason, /39 of 234 answers were not scored \(perplexity \+web 39\)/);
+    assert.deepEqual(snapshot.answers, { planned: PLANNED_TOTAL + PER_VARIANT, scored: PLANNED_TOTAL, unscored: PER_VARIANT, unscoredByVariant: { 'perplexity +web': PER_VARIANT } });
+    assert.match(snapshot.reason, new RegExp(`${PER_VARIANT} of ${PLANNED_TOTAL + PER_VARIANT} answers were not scored \\(perplexity \\+web ${PER_VARIANT}\\)`));
   });
 
   it('counts answers whose judgment failed as unscored, so a judge outage makes the week partial', () => {
     const snapshot = snapshotOf(writeRun({ variants: VARIANTS, unjudged: { 'claude +web': 20, gpt: 5 } }), '2026-11-17');
     assert.equal(snapshot.status, 'partial');
-    assert.deepEqual(snapshot.answers, { planned: 220, scored: 195, unscored: 25, unscoredByVariant: { 'claude +web': 20, gpt: 5 } });
+    assert.deepEqual(snapshot.answers, { planned: PLANNED_TOTAL + 25, scored: PLANNED_TOTAL, unscored: 25, unscoredByVariant: { 'claude +web': 20, gpt: 5 } });
   });
 
   it('counts searches only among scored answers, so an unjudged answer that searched is left out', () => {
     const snapshot = snapshotOf(writeRun({ variants: VARIANTS, unjudged: { 'claude +web': 2 } }), '2026-11-17');
     assert.equal(snapshot.status, 'available');
-    assert.equal(snapshot.byVariant['claude +web'].searchedAnswers, 38);
+    assert.equal(snapshot.byVariant['claude +web'].searchedAnswers, PER_VARIANT - 1);
     assert.ok(snapshot.byVariant['claude +web'].searchedAnswers <= snapshot.byVariant['claude +web'].webAnswers);
-    assert.equal(snapshot.overall.searchedAnswers, 114);
+    assert.equal(snapshot.overall.searchedAnswers, PER_VARIANT * 3 - 3);
   });
 
   it('keeps a run with a few unscored answers available', () => {
@@ -161,7 +164,7 @@ describe('buildSnapshot', () => {
 
   it('counts a retried answer once, by its last line', () => {
     const snapshot = snapshotOf(writeRun({ variants: VARIANTS, retried: 10 }), '2026-11-17');
-    assert.deepEqual(snapshot.answers, { planned: 195, scored: 195, unscored: 0, unscoredByVariant: {} });
+    assert.deepEqual(snapshot.answers, { planned: PLANNED_TOTAL, scored: PLANNED_TOTAL, unscored: 0, unscoredByVariant: {} });
     assert.equal(snapshot.status, 'available');
   });
 });
@@ -197,7 +200,7 @@ describe('compareSnapshots', () => {
   const before = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10');
 
   it('reports a decline when mentions fall significantly', () => {
-    const fewer = { ...VARIANTS, 'claude +web': [39, 0, 39, 9], perplexity: [39, 0, 39, 3], gpt: [39, 0, 0, 0] };
+    const fewer = { ...VARIANTS, 'claude +web': [PER_VARIANT, 0, PER_VARIANT, 9], perplexity: [PER_VARIANT, 0, PER_VARIANT, 3], gpt: [PER_VARIANT, 0, 0, 0] };
     const comparison = compareSnapshots(before, snapshotOf(writeRun({ variants: fewer }), '2026-11-17'));
     assert.equal(comparison.comparable, true);
     assert.equal(comparison.mentions.verdict, 'declined');
@@ -205,7 +208,7 @@ describe('compareSnapshots', () => {
   });
 
   it('reports an improvement when only citations rise significantly', () => {
-    const cited = { ...VARIANTS, 'gpt +web': [39, 1, 39, 20], perplexity: [39, 4, 39, 15] };
+    const cited = { ...VARIANTS, 'gpt +web': [PER_VARIANT, 1, PER_VARIANT, 20], perplexity: [PER_VARIANT, 4, PER_VARIANT, 15] };
     const comparison = compareSnapshots(before, snapshotOf(writeRun({ variants: cited }), '2026-11-17'));
     assert.equal(comparison.mentions.verdict, 'no measurable change');
     assert.equal(comparison.citations.verdict, 'improved');
@@ -213,7 +216,7 @@ describe('compareSnapshots', () => {
   });
 
   it('lets a decline outrank an improvement in the headline', () => {
-    const mixed = { claude: [39, 0, 0, 0], 'claude +web': [39, 0, 39, 30], gpt: [39, 0, 0, 0], 'gpt +web': [39, 0, 39, 20], perplexity: [39, 0, 39, 15] };
+    const mixed = { claude: [PER_VARIANT, 0, 0, 0], 'claude +web': [PER_VARIANT, 0, PER_VARIANT, 30], gpt: [PER_VARIANT, 0, 0, 0], 'gpt +web': [PER_VARIANT, 0, PER_VARIANT, 20], perplexity: [PER_VARIANT, 0, PER_VARIANT, 15] };
     assert.equal(compareSnapshots(before, snapshotOf(writeRun({ variants: mixed }), '2026-11-17')).verdict, 'declined');
   });
 
@@ -239,8 +242,8 @@ describe('compareSnapshots', () => {
 describe('previousComparable', () => {
   it('skips a partial week, so a drop that spans it is still measured', () => {
     const good = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10');
-    const low = { claude: [39, 0, 0, 0], 'claude +web': [39, 0, 39, 9], gpt: [39, 0, 0, 0], 'gpt +web': [39, 1, 39, 2], perplexity: [39, 0, 39, 3] };
-    const outage = snapshotOf(writeRun({ variants: low, failed: { perplexity: 39 } }), '2026-11-17');
+    const low = { claude: [PER_VARIANT, 0, 0, 0], 'claude +web': [PER_VARIANT, 0, PER_VARIANT, 9], gpt: [PER_VARIANT, 0, 0, 0], 'gpt +web': [PER_VARIANT, 1, PER_VARIANT, 2], perplexity: [PER_VARIANT, 0, PER_VARIANT, 3] };
+    const outage = snapshotOf(writeRun({ variants: low, failed: { perplexity: PER_VARIANT } }), '2026-11-17');
     const after = snapshotOf(writeRun({ variants: low }), '2026-11-24');
     assert.equal(outage.status, 'partial');
     assert.equal(previousComparable([good, outage], after), good);
@@ -259,9 +262,9 @@ describe('renderMarkdown', () => {
     const otherSeries = { ...snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-03'), inputsDigest: 'sha256:old' };
     const after = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-17');
     const markdown = renderMarkdown(after, compareSnapshots(before, after), [otherSeries, before]);
-    assert.match(markdown, /named in 14 of 195 model answers \(7\.2%\)/);
-    assert.match(markdown, /cited worldmonitor\.app 14 of 117 times \(12\.0%\); 114 of those 117 actually searched/);
-    assert.match(markdown, /\| gpt \+web \| 39 \| 1 \(2\.6%\) \| 0 \| 38 of 39 \| 2 of 39 \|/);
+    assert.match(markdown, /named in 14 of 270 model answers \(5\.2%\)/);
+    assert.match(markdown, /cited worldmonitor\.app 14 of 162 times \(8\.6%\); 159 of those 162 actually searched/);
+    assert.match(markdown, /\| gpt \+web \| 54 \| 1 \(1\.9%\) \| 0 \| 53 of 54 \| 2 of 54 \|/);
     assert.match(markdown, /Compared with 2026-11-10: \*\*no measurable change\*\*/);
     assert.match(markdown, /\| 2026-11-10 \|/);
     assert.match(markdown, /\| 2026-11-17 \|/);
@@ -275,7 +278,7 @@ describe('runCli', () => {
     const digest = committedDigest();
     const earlier = snapshotOf(writeRun({ variants: VARIANTS }), '2026-11-10', digest);
     const dir = snapshotDir([earlier]);
-    const fewer = { ...VARIANTS, 'claude +web': [39, 0, 39, 9], perplexity: [39, 0, 39, 3], gpt: [39, 0, 0, 0] };
+    const fewer = { ...VARIANTS, 'claude +web': [PER_VARIANT, 0, PER_VARIANT, 9], perplexity: [PER_VARIANT, 0, PER_VARIANT, 3], gpt: [PER_VARIANT, 0, 0, 0] };
     const { snapshot, written } = await runCli(
       ['--from-run', writeRun({ variants: fewer }), '--date', '2026-11-17', '--dir', dir],
       { env: { ANSWERRANK_REVISION: 'abc' }, log: silent },
@@ -300,7 +303,8 @@ describe('runCli', () => {
       ['--from-run', writeRun({ variants: { ...VARIANTS, perplexity: [10, 1, 10, 1] } }), '--date', '2026-11-17', '--dir', snapshotDir(), '--stdout'],
       { env: {}, log: silent },
     );
-    assert.deepEqual(snapshot.answers, { planned: 195, scored: 166, unscored: 29, unscoredByVariant: { perplexity: 29 } });
+    const missing = PER_VARIANT - 10;
+    assert.deepEqual(snapshot.answers, { planned: PLANNED_TOTAL, scored: PLANNED_TOTAL - missing, unscored: missing, unscoredByVariant: { perplexity: missing } });
     assert.equal(snapshot.status, 'partial');
   });
 
@@ -310,7 +314,7 @@ describe('runCli', () => {
     writeFileSync(join(runDir, 'answers.jsonl'), rows.filter((row) => !row.includes('"gpt +web|3')).join('\n'));
     await assert.rejects(
       runCli(['--from-run', runDir, '--date', '2026-11-17', '--dir', snapshotDir(), '--stdout'], { env: {}, log: silent }),
-      /gpt \+web has 39 scored answers but only \d+ answer rows/,
+      new RegExp(`gpt \\+web has ${PER_VARIANT} scored answers but only \\d+ answer rows`),
     );
   });
 
@@ -442,26 +446,27 @@ describe('acceptSnapshot (the collect job taking the AI-answer artifact)', () =>
     const cases = {
       'a count as text': (raw) => { raw.overall.mentions = '13 <img src=x>'; },
       'a variant count as text': (raw) => { raw.byVariant.gpt.citations = 'x'; },
-      'a citation count above its web answers': (raw) => { raw.byVariant['gpt +web'].citations = 40; },
+      'a citation count above its web answers': (raw) => { raw.byVariant['gpt +web'].citations = PER_VARIANT + 1; },
       'a variant label outside the config': (raw) => relabel(raw, 'gpt', 'gpt](https://evil.example)'),
       'another inputs digest': (raw) => { raw.inputsDigest = 'sha256:other'; },
       'another answerrank revision': (raw) => { raw.tool.revision = 'def'; },
       'another judge': (raw) => { raw.design.judgeModel = 'openrouter/openai/gpt-5.5'; },
       'markup in a spend key': (raw) => { raw.spendUsd['<b>x</b>'] = 1; },
       'a spend amount as text': (raw) => { raw.spendUsd.total = '$7'; },
-      'an unscored label outside the config': (raw) => { raw.answers = { planned: 196, scored: 195, unscored: 1, unscoredByVariant: { '@owner': 1 } }; },
-      'answer counts that do not add up': (raw) => { raw.answers.planned = 300; },
+      'an unscored label outside the config': (raw) => { raw.answers = { planned: PLANNED_TOTAL + 1, scored: PLANNED_TOTAL, unscored: 1, unscoredByVariant: { '@owner': 1 } }; },
+      'answer counts that do not add up': (raw) => { raw.answers.planned = PLANNED_TOTAL + 100; },
       'a free-text timestamp': (raw) => { raw.observedAt = 'yesterday @owner'; },
       'another date': (raw) => { raw.date = '2026-11-18'; },
       'a null mention count, which would skip the decline test': (raw) => { raw.overall.mentions = null; },
       'a null citation count on a web variant': (raw) => { raw.byVariant['gpt +web'].citations = null; },
       'overall counts that disagree with the variants': (raw) => { raw.overall.mentions = 0; },
       'fewer answers than the design, claimed complete': (raw) => {
+        const lost = PER_VARIANT - 5;
         raw.byVariant.gpt.answers = 5;
         raw.byVariant.gpt.mentions = 0;
-        raw.overall.answers -= 34;
+        raw.overall.answers -= lost;
         raw.overall.mentions -= 2;
-        raw.answers = { planned: 161, scored: 161, unscored: 0, unscoredByVariant: {} };
+        raw.answers = { planned: PLANNED_TOTAL - lost, scored: PLANNED_TOTAL - lost, unscored: 0, unscoredByVariant: {} };
       },
     };
     for (const [name, mutate] of Object.entries(cases)) {
@@ -474,7 +479,8 @@ describe('acceptSnapshot (the collect job taking the AI-answer artifact)', () =>
   it('accepts a run that lost answers only as a partial week measured against the full design', async () => {
     const produced = await produce({ ...VARIANTS, gpt: [5, 0, 0, 0] });
     const raw = JSON.parse(readFileSync(produced.json, 'utf8'));
-    assert.deepEqual(raw.answers, { planned: 195, scored: 161, unscored: 34, unscoredByVariant: { gpt: 34 } });
+    const lost = PER_VARIANT - 5;
+    assert.deepEqual(raw.answers, { planned: PLANNED_TOTAL, scored: PLANNED_TOTAL - lost, unscored: lost, unscoredByVariant: { gpt: lost } });
     assert.equal(raw.status, 'partial');
     assert.equal(acceptSnapshot(raw, acceptContext()).status, 'partial');
   });
@@ -529,6 +535,7 @@ describe('committed inputs', () => {
   it('give Perplexity native search so no variant fails on every answer', () => {
     const config = readFileSync(join(INPUTS, 'config.yaml'), 'utf8');
     assert.match(config, /label: perplexity, web_search: true/);
-    assert.equal(JSON.parse(readFileSync(join(INPUTS, 'queries.json'), 'utf8')).length, 13);
+    assert.equal(COMMITTED_QUERIES.length, 18);
+    assert.equal(CONFIG.queries.count, COMMITTED_QUERIES.length);
   });
 });

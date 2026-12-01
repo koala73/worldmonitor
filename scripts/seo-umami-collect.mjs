@@ -56,9 +56,10 @@ import { fileURLToPath } from 'node:url';
 
 import { CHROME_UA, loadEnvFile } from './_seed-utils.mjs';
 import { isMainModule } from './lib/main-module.mjs';
+import { classifyUrl } from './lib/seo-url-taxonomy.mjs';
 import { REFERRER_FAMILIES } from './seo-ai-visibility-collector.mjs';
-import { REFERRAL_METRICS } from './seo-ai-visibility-scorecard.mjs';
-import { markdownCell, percent } from './seo-gsc-collect.mjs';
+import { PAGE_FAMILIES, REFERRAL_METRICS } from './seo-ai-visibility-scorecard.mjs';
+import { markdownCell, percent, queryCell } from './seo-gsc-collect.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -75,16 +76,87 @@ export const ENDPOINTS = Object.freeze({
   // Custom product events (dashboard-first-interaction, pro-cta, sign-up,
   // checkout-success, api-action, agent-connect) feed the scorecard outcome row.
   events: 'metrics?type=event',
+  // Site-wide entry and path breakdowns supply dashboardLaunches, pricingViews,
+  // and landing-page family totals using Umami visits (sessions) and pageviews.
+  entryPages: 'metrics/expanded?type=entry',
+  pathPages: 'metrics/expanded?type=path',
+  // Per-assistant filtered slices use each assistant's dominant Umami filter to
+  // attribute exact cited landing paths, page-family sessions, and ChatGPT
+  // product outcomes without conflating visitor-days with sessions.
+  aiChatgptEntry: 'metrics/expanded?type=entry&utmSource=chatgpt.com',
+  aiChatgptPath: 'metrics/expanded?type=path&utmSource=chatgpt.com',
+  aiChatgptEvents: 'metrics?type=event&utmSource=chatgpt.com',
+  aiPerplexityEntry: 'metrics/expanded?type=entry&referrer=perplexity.ai',
+  aiClaudeEntry: 'metrics/expanded?type=entry&referrer=claude.ai',
+  aiGeminiEntry: 'metrics/expanded?type=entry&referrer=gemini.google.com',
 });
 const WINDOW_DAYS = 28;
 /** Far above the ~90 referrer domains of a day, so a full list never reaches it. */
 const REFERRER_ROW_LIMIT = 1_000;
 /** Endpoints asked for with `limit=REFERRER_ROW_LIMIT`. */
-const ROW_LIMITED_ENDPOINTS = Object.freeze([ENDPOINTS.referrers, ENDPOINTS.utmSources, ENDPOINTS.events]);
+const ROW_LIMITED_ENDPOINTS = Object.freeze([
+  ENDPOINTS.referrers,
+  ENDPOINTS.utmSources,
+  ENDPOINTS.events,
+  ENDPOINTS.entryPages,
+  ENDPOINTS.pathPages,
+  ENDPOINTS.aiChatgptEntry,
+  ENDPOINTS.aiChatgptPath,
+  ENDPOINTS.aiChatgptEvents,
+  ENDPOINTS.aiPerplexityEntry,
+  ENDPOINTS.aiClaudeEntry,
+  ENDPOINTS.aiGeminiEntry,
+]);
+/** Endpoints returning Umami `metrics/expanded` rows (`name`, `visits`, `visitors`, `pageviews`). */
+const EXPANDED_ENDPOINTS = new Set([
+  ENDPOINTS.entryPages,
+  ENDPOINTS.pathPages,
+  ENDPOINTS.aiChatgptEntry,
+  ENDPOINTS.aiChatgptPath,
+  ENDPOINTS.aiPerplexityEntry,
+  ENDPOINTS.aiClaudeEntry,
+  ENDPOINTS.aiGeminiEntry,
+]);
+const AI_ATTRIBUTION_SPECS = Object.freeze([
+  {
+    family: 'chatgpt',
+    signal: 'utmSource=chatgpt.com',
+    filterSource: 'utmSources',
+    filterKey: 'chatgpt.com',
+    entryEndpoint: ENDPOINTS.aiChatgptEntry,
+    pathEndpoint: ENDPOINTS.aiChatgptPath,
+    eventsEndpoint: ENDPOINTS.aiChatgptEvents,
+  },
+  {
+    family: 'perplexity',
+    signal: 'referrer=perplexity.ai',
+    filterSource: 'referrers',
+    filterKey: 'perplexity.ai',
+    entryEndpoint: ENDPOINTS.aiPerplexityEntry,
+  },
+  {
+    family: 'claude',
+    signal: 'referrer=claude.ai',
+    filterSource: 'referrers',
+    filterKey: 'claude.ai',
+    entryEndpoint: ENDPOINTS.aiClaudeEntry,
+  },
+  {
+    family: 'other_ai_search',
+    signal: 'referrer=gemini.google.com',
+    filterSource: 'referrers',
+    filterKey: 'gemini.google.com',
+    entryEndpoint: ENDPOINTS.aiGeminiEntry,
+  },
+]);
 const MAX_TOP_REFERRERS = 25;
+const MAX_TOP_PATHS = 25;
+const MAX_TOP_AI_PATHS = 15;
 /** Days of the window and the endpoints asked for per day. */
 const DAILY_ENDPOINTS = Object.freeze(Object.values(ENDPOINTS));
 const DAILY_CONCURRENCY = 4;
+/** `metrics/expanded?type=entry` runs a full-day entry window query on Postgres; keep concurrency lower to avoid contention. */
+const EXPANDED_ENTRY_CONCURRENCY = 2;
 const REQUEST_TIMEOUT_MS = 120_000;
 /** Delays between attempts; three attempts in total. */
 const RETRY_DELAYS_MS = Object.freeze([5_000, 20_000]);
@@ -160,6 +232,82 @@ const count = (value) => {
   invariant(Number.isInteger(value) && value >= 0, 'a row carries a count that is not a non-negative integer');
   return value;
 };
+
+/**
+ * Umami `metrics/expanded` returns `pageviews` as a numeric string (`"5002"`)
+ * and `visits` / `visitors` as integers. Accept either non-negative form.
+ */
+const expandedCount = (value) => {
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    invariant(Number.isSafeInteger(parsed) && parsed >= 0, 'a row carries a count that is not a non-negative integer');
+    return parsed;
+  }
+  return count(value);
+};
+
+const UNMAPPED_PATH_PLACEHOLDER = '/unmapped';
+
+function classifyRawLandingPath(path) {
+  if (path === '') return OTHER_FAMILY;
+  try {
+    return classifyUrl(`https://www.worldmonitor.app${path}`).family;
+  } catch {
+    return OTHER_FAMILY;
+  }
+}
+
+function isReviewedNonMarkdownPath(candidate) {
+  const family = classifyRawLandingPath(candidate);
+  return family !== OTHER_FAMILY && family !== 'markdown_twins';
+}
+
+function hasReviewedMarkdownTwinStem(path, segments) {
+  const last = segments.at(-1) ?? '';
+  if (/^llms[\w.-]*\.txt$/i.test(last)) {
+    if (segments.length === 1) return true;
+    return isReviewedNonMarkdownPath(`/${segments.slice(0, -1).join('/')}`);
+  }
+  if (/\.mdx?$/i.test(last)) {
+    const stem = path.replace(/\.mdx?$/i, '') || '/';
+    return isReviewedNonMarkdownPath(stem);
+  }
+  return false;
+}
+
+/**
+ * Strip query string and fragment, collapse multi-segment `/api/...` routes
+ * (which can carry path-borne reader ids or capability hashes such as
+ * `/api/brief/{userId}/{slot}` and `/api/brief/public/{hash}`), and collapse
+ * unmapped visitor paths outside reviewed `PAGE_FAMILIES` to `/unmapped` so
+ * inbound tokens, reader ids, or arbitrary 404 paths can never leak into a
+ * committed snapshot.
+ */
+export function normalizeLandingPath(rawPath) {
+  const trimmed = String(rawPath ?? '').trim();
+  if (trimmed === '') return '';
+  const withoutQuery = trimmed.split('#')[0].split('?')[0];
+  if (withoutQuery === '') return '/';
+  const collapsed = withoutQuery.replace(/\/{2,}/g, '/');
+  const path = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length > 1 && segments[0].toLowerCase() === 'api') return '/api';
+  const family = classifyRawLandingPath(path);
+  if (family === OTHER_FAMILY) return UNMAPPED_PATH_PLACEHOLDER;
+  if (family === 'markdown_twins' && !hasReviewedMarkdownTwinStem(path, segments)) {
+    return UNMAPPED_PATH_PLACEHOLDER;
+  }
+  return path;
+}
+
+/**
+ * Classify a site path into a reviewed `PAGE_FAMILIES` id via `classifyUrl`,
+ * falling back to `'other'` for unmapped or 404 visitor paths so unknown paths
+ * never abort the snapshot and never leak into reviewed scorecard segments.
+ */
+export function classifyLandingPath(rawPath) {
+  return classifyRawLandingPath(normalizeLandingPath(rawPath));
+}
 
 export function referrerFamily(domain) {
   const host = String(domain).toLowerCase();
@@ -311,31 +459,53 @@ async function fetchPayload(transport, endpoint, range) {
  */
 const STATS_FIELDS = Object.freeze(['pageviews', 'visitors', 'visits', 'bounces', 'totaltime']);
 
-/** A day's payload as `[key, count]` pairs to sum: stats by field, metrics by value. */
+/** A day's payload as `[key, value]` pairs to sum: stats by field, metrics by value, expanded metrics by path. */
 function dayEntries(endpoint, payload) {
   if (endpoint === ENDPOINTS.totals) {
     invariant(payload && typeof payload === 'object' && !Array.isArray(payload), 'stats returned no object');
     return STATS_FIELDS.map((field) => [field, count(payload[field])]);
   }
   invariant(Array.isArray(payload), `${endpoint} returned no row list`);
+  if (EXPANDED_ENDPOINTS.has(endpoint)) {
+    return payload.map((row) => {
+      invariant(row && typeof row === 'object', `${endpoint} returned a non-object row`);
+      return [
+        normalizeLandingPath(row.name ?? row.x ?? ''),
+        {
+          visits: expandedCount(row.visits),
+          visitorDays: expandedCount(row.visitors),
+          pageviews: expandedCount(row.pageviews),
+        },
+      ];
+    });
+  }
   return payload.map((row) => [String(row.x ?? ''), count(row.y)]);
 }
 
-async function fetchDaily(transport, endpoint, window) {
+async function fetchDaily(transport, endpoint, window, { skipDays = null, trackDailyKeys = false } = {}) {
   const days = Array.from({ length: WINDOW_DAYS }, (_, index) => window.startAt + index * DAY_MS);
   const results = new Array(days.length);
+  const concurrency = endpoint.startsWith('metrics/expanded?type=entry')
+    ? EXPANDED_ENTRY_CONCURRENCY
+    : DAILY_CONCURRENCY;
   let next = 0;
   const worker = async () => {
     while (next < days.length) {
       const index = next;
       next += 1;
+      if (skipDays?.has(index)) {
+        results[index] = { payload: [], reason: null };
+        continue;
+      }
       results[index] = await fetchPayload(transport, endpoint, { startAt: days[index], endAt: days[index] + DAY_MS });
     }
   };
-  await Promise.all(Array.from({ length: DAILY_CONCURRENCY }, worker));
+  await Promise.all(Array.from({ length: concurrency }, worker));
 
+  const expanded = EXPANDED_ENDPOINTS.has(endpoint);
   const totals = new Map();
   const missing = [];
+  const dailyKeys = trackDailyKeys ? new Map() : null;
   let capped = false;
   let lastReason = null;
   for (const [index, { payload, reason }] of results.entries()) {
@@ -352,15 +522,32 @@ async function fetchDaily(transport, endpoint, window) {
       lastReason = dayReason;
       continue;
     }
-    if (ROW_LIMITED_ENDPOINTS.includes(endpoint) && rows.length >= REFERRER_ROW_LIMIT) capped = true;
-    for (const [key, visitors] of rows) totals.set(key, (totals.get(key) ?? 0) + visitors);
+    const dayCapped = ROW_LIMITED_ENDPOINTS.includes(endpoint) && rows.length >= REFERRER_ROW_LIMIT;
+    if (dayCapped) capped = true;
+    if (dailyKeys && !dayCapped) {
+      dailyKeys.set(index, new Set(rows.map(([key]) => String(key).trim().toLowerCase()).filter(Boolean)));
+    }
+    if (expanded) {
+      for (const [key, metrics] of rows) {
+        const current = totals.get(key) ?? { visits: 0, visitorDays: 0, pageviews: 0 };
+        current.visits += metrics.visits;
+        current.visitorDays += metrics.visitorDays;
+        current.pageviews += metrics.pageviews;
+        totals.set(key, current);
+      }
+    } else {
+      for (const [key, visitors] of rows) totals.set(key, (totals.get(key) ?? 0) + visitors);
+    }
   }
-  if (missing.length === days.length) return { payload: null, reason: lastReason, daysReported: 0 };
+  if (missing.length === days.length) return { payload: null, reason: lastReason, daysReported: 0, dailyKeys };
   return {
-    payload: [...totals].map(([x, y]) => ({ x, y })),
+    payload: expanded
+      ? [...totals].map(([name, metrics]) => ({ name, ...metrics }))
+      : [...totals].map(([x, y]) => ({ x, y })),
     reason: missing.length > 0 ? `missing ${missing.length} of ${WINDOW_DAYS} days: ${missing.join('; ')}` : null,
     daysReported: days.length - missing.length,
     capped,
+    dailyKeys,
   };
 }
 
@@ -564,10 +751,10 @@ const UMAMI_EVENT_OUTCOME_MAP = Object.freeze({
   'mcp-connect-success': 'mcpActions',
 });
 
-function buildEvents(fetched) {
-  if (fetched.payload === null) return unavailable(ENDPOINTS.events, fetched.reason);
+function buildEvents(fetched, endpoint = ENDPOINTS.events) {
+  if (fetched.payload === null) return unavailable(endpoint, fetched.reason);
   const countsByEvent = new Map();
-  for (const { key, visitorDays } of pickRows(fetched.payload, ENDPOINTS.events)) {
+  for (const { key, visitorDays } of pickRows(fetched.payload, endpoint)) {
     const event = key.trim().toLowerCase();
     if (event === '') continue;
     countsByEvent.set(event, (countsByEvent.get(event) ?? 0) + visitorDays);
@@ -582,7 +769,7 @@ function buildEvents(fetched) {
     ]),
   );
   return {
-    endpoint: ENDPOINTS.events,
+    endpoint,
     ...dailyStatus(fetched, fetched.capped
       ? `Umami returned the ${REFERRER_ROW_LIMIT}-row limit on at least one day, so that day's event long tail is cut`
       : null),
@@ -591,16 +778,137 @@ function buildEvents(fetched) {
   };
 }
 
+function pickExpandedRows(payload, endpoint) {
+  invariant(Array.isArray(payload), `${endpoint} returned no row list`);
+  const merged = new Map();
+  for (const row of payload) {
+    const path = normalizeLandingPath(row.name ?? row.x ?? '');
+    if (path === '') continue;
+    const visits = expandedCount(row.visits);
+    const visitorDays = expandedCount(row.visitorDays ?? row.visitors);
+    const pageviews = expandedCount(row.pageviews);
+    const current = merged.get(path);
+    if (current) {
+      current.visits += visits;
+      current.visitorDays += visitorDays;
+      current.pageviews += pageviews;
+    } else {
+      merged.set(path, {
+        path,
+        family: classifyLandingPath(path),
+        visits,
+        visitorDays,
+        pageviews,
+      });
+    }
+  }
+  return [...merged.values()];
+}
+
+function buildEntryPages(fetched, endpoint = ENDPOINTS.entryPages, topLimit = MAX_TOP_PATHS) {
+  if (fetched.payload === null) return unavailable(endpoint, fetched.reason);
+  const rows = pickExpandedRows(fetched.payload, endpoint)
+    .sort((left, right) => right.visits - left.visits || right.pageviews - left.pageviews || left.path.localeCompare(right.path));
+  const grouped = new Map();
+  let visits = 0;
+  let visitorDays = 0;
+  let pageviews = 0;
+  for (const row of rows) {
+    visits += row.visits;
+    visitorDays += row.visitorDays;
+    pageviews += row.pageviews;
+    const entry = grouped.get(row.family) ?? { visits: 0, visitorDays: 0, pageviews: 0, paths: 0, rows: [] };
+    entry.visits += row.visits;
+    entry.visitorDays += row.visitorDays;
+    entry.pageviews += row.pageviews;
+    entry.paths += 1;
+    entry.rows.push(row);
+    grouped.set(row.family, entry);
+  }
+  const byFamily = Object.fromEntries(
+    [...grouped.entries()]
+      .sort(([, a], [, b]) => b.visits - a.visits || b.pageviews - a.pageviews)
+      .map(([family, entry]) => [family, {
+        visits: entry.visits,
+        visitorDays: entry.visitorDays,
+        pageviews: entry.pageviews,
+        paths: entry.paths,
+        top: entry.rows.slice(0, 5).map(({ path, visits: v, visitorDays: vd, pageviews: pv }) => ({
+          path,
+          visits: v,
+          visitorDays: vd,
+          pageviews: pv,
+        })),
+      }]),
+  );
+  const dashboardLaunches = (byFamily.homepage?.pageviews ?? 0) + (byFamily.dashboard?.pageviews ?? 0);
+  return {
+    endpoint,
+    ...dailyStatus(fetched, fetched.capped
+      ? `Umami returned the ${REFERRER_ROW_LIMIT}-row limit on at least one day, so that day's entry-path long tail is cut`
+      : null),
+    visits,
+    visitorDays,
+    pageviews,
+    paths: rows.length,
+    dashboardLaunches,
+    byFamily,
+    top: rows.slice(0, topLimit),
+  };
+}
+
+function buildPathPages(fetched, endpoint = ENDPOINTS.pathPages, topLimit = MAX_TOP_PATHS) {
+  if (fetched.payload === null) return unavailable(endpoint, fetched.reason);
+  const rows = pickExpandedRows(fetched.payload, endpoint)
+    .sort((left, right) => right.pageviews - left.pageviews || right.visits - left.visits || left.path.localeCompare(right.path));
+  const pricingViews = rows
+    .filter((row) => row.family === 'pricing')
+    .reduce((total, row) => total + row.pageviews, 0);
+  return {
+    endpoint,
+    ...dailyStatus(fetched, fetched.capped
+      ? `Umami returned the ${REFERRER_ROW_LIMIT}-row limit on at least one day, so that day's path long tail is cut`
+      : null),
+    paths: rows.length,
+    pricingViews,
+    top: rows.slice(0, topLimit),
+  };
+}
+
 export async function collectUmamiSnapshot({ transport, observedAt }) {
   const window = deriveWindow(observedAt);
   const raw = {
     totals: await fetchDaily(transport, ENDPOINTS.totals, window),
     channels: await fetchDaily(transport, ENDPOINTS.channels, window),
-    referrers: await fetchDaily(transport, ENDPOINTS.referrers, window),
+    referrers: await fetchDaily(transport, ENDPOINTS.referrers, window, { trackDailyKeys: true }),
   };
-  // utm_source and custom events enrich the snapshot; neither can abort it alone.
-  const utmFetched = await fetchDaily(transport, ENDPOINTS.utmSources, window);
+  // Enrichment endpoints (utm_source, events, landing pages, AI slices) never
+  // abort the snapshot alone; failures degrade only their own sections.
+  const utmFetched = await fetchDaily(transport, ENDPOINTS.utmSources, window, { trackDailyKeys: true });
   const eventsFetched = await fetchDaily(transport, ENDPOINTS.events, window);
+  const entryPagesFetched = await fetchDaily(transport, ENDPOINTS.entryPages, window);
+  const pathPagesFetched = await fetchDaily(transport, ENDPOINTS.pathPages, window);
+  const dailyKeysBySource = {
+    referrers: raw.referrers.dailyKeys,
+    utmSources: utmFetched.dailyKeys,
+  };
+  const aiFetched = {};
+  for (const spec of AI_ATTRIBUTION_SPECS) {
+    // Skip querying filtered AI slices on days where the matching unfiltered
+    // endpoint succeeded (uncapped) and reported zero rows for that filter key.
+    const sourceKeys = dailyKeysBySource[spec.filterSource];
+    const skipDays = new Set();
+    if (sourceKeys) {
+      for (const [dayIndex, keys] of sourceKeys.entries()) {
+        if (!keys.has(spec.filterKey)) skipDays.add(dayIndex);
+      }
+    }
+    aiFetched[spec.family] = {
+      entry: await fetchDaily(transport, spec.entryEndpoint, window, { skipDays }),
+      ...(spec.pathEndpoint ? { path: await fetchDaily(transport, spec.pathEndpoint, window, { skipDays }) } : {}),
+      ...(spec.eventsEndpoint ? { events: await fetchDaily(transport, spec.eventsEndpoint, window, { skipDays }) } : {}),
+    };
+  }
   const failures = Object.values(raw).filter((entry) => entry.payload === null);
   invariant(
     failures.length < Object.keys(raw).length,
@@ -617,6 +925,21 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
   const channels = guarded(ENDPOINTS.channels, () => buildChannels(raw.channels));
   const referrers = guarded(ENDPOINTS.referrers, () => buildReferrers(raw.referrers, channels, utmFetched));
   const events = guarded(ENDPOINTS.events, () => buildEvents(eventsFetched));
+  const entryPages = guarded(ENDPOINTS.entryPages, () => buildEntryPages(entryPagesFetched));
+  const pathPages = guarded(ENDPOINTS.pathPages, () => buildPathPages(pathPagesFetched));
+  const aiAttribution = Object.fromEntries(AI_ATTRIBUTION_SPECS.map((spec) => [
+    spec.family,
+    {
+      signal: spec.signal,
+      entryPages: guarded(spec.entryEndpoint, () => buildEntryPages(aiFetched[spec.family].entry, spec.entryEndpoint, MAX_TOP_AI_PATHS)),
+      ...(spec.pathEndpoint
+        ? { pathPages: guarded(spec.pathEndpoint, () => buildPathPages(aiFetched[spec.family].path, spec.pathEndpoint, MAX_TOP_AI_PATHS)) }
+        : {}),
+      ...(spec.eventsEndpoint
+        ? { events: guarded(spec.eventsEndpoint, () => buildEvents(aiFetched[spec.family].events, spec.eventsEndpoint)) }
+        : {}),
+    },
+  ]));
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     snapshotId: `umami-${observedAt.slice(0, 10)}`,
@@ -629,10 +952,15 @@ export async function collectUmamiSnapshot({ transport, observedAt }) {
       ? referrers
       : buildReferrers({ payload: null, reason: referrers.reason }, channels, utmFetched),
     events,
+    entryPages,
+    pathPages,
+    aiAttribution,
     guardrails: [
       'Every count is a sum of 28 daily values. Visitors are visitor-days: a returning visitor counts once per day, and channel and referrer rows overlap.',
       'No previous window: Umami keeps 30 days of raw events, so week-over-week change comes from comparing weekly snapshots.',
       'AI family visitor-days are the larger of the referrer count and the utm_source count, never their sum: the two aggregates cannot be joined per visit and one visit can carry both, so the figure is a lower bound.',
+      'AI landing-page and conversion slices filter each assistant by its dominant Umami signal (utmSource=chatgpt.com; referrer=perplexity.ai, claude.ai, gemini.google.com), so they are lower bounds that exclude secondary hosts or untagged visits; visits are summed daily sessions, never visitor-days.',
+      'activations remains null because Umami event totals combine completed and skipped pro-activation-exit events.',
       'google_search_ai is unavailable, never zero: a referrer cannot separate AI Overviews and AI Mode from web search.',
       'The credentials and session token stay in operator configuration and never reach this file.',
     ],
@@ -661,18 +989,26 @@ const brief = (text) => {
  * Shape a snapshot for `sources.referrals` of
  * `scripts/seo-ai-visibility-collector.mjs`.
  *
- * Only `sessions` has a source: Umami's `visits`, summed over the 28 one-day
- * queries. Visitors are visitor-days and never stand in for sessions. The
- * outcome metrics need landing-page and event breakdowns this collector does
- * not read, so they are null. There is no 90-day window: Umami keeps 30 days
- * of raw events. Referrer families are counted in visitor-days with no
- * landing-page dimension, so they cannot fill the referrer × landing-page
- * session segments; the reason lists them against the classification instead.
+ * `sessions` comes from Umami `visits` summed over 28 daily queries; visitors
+ * are visitor-days and never stand in for sessions. `dashboardLaunches` comes
+ * from site-wide entry pageviews on the homepage and dashboard families;
+ * `pricingViews` comes from site-wide pageviews on the pricing family (`/pro`);
+ * `signUps`, `proConversions`, `apiActions`, and `mcpActions` come from custom
+ * event counts; `activations` stays null because `pro-activation-exit` mixes
+ * completed and abandoned exits. When `aiAttribution` entry breakdowns are
+ * available, per-(AI referrerFamily, landingPageFamily) session segments fill
+ * the `28d` window rows using Umami `visits` (never visitor-days).
  */
 export function toScorecardReferralExport(snapshot, { classification }) {
-  const { window, totals, referrers, events } = snapshot;
+  const { window, totals, referrers, events, entryPages, pathPages, aiAttribution } = snapshot;
   const sessions = totals.availability === 'available' && Number.isInteger(totals.visits)
     ? totals.visits
+    : null;
+  const dashboardLaunches = entryPages?.availability === 'available' && Number.isInteger(entryPages.dashboardLaunches)
+    ? entryPages.dashboardLaunches
+    : null;
+  const pricingViews = pathPages?.availability === 'available' && Number.isInteger(pathPages.pricingViews)
+    ? pathPages.pricingViews
     : null;
   const eventOutcomes = events?.availability === 'available' && events.outcomeMetrics
     ? events.outcomeMetrics
@@ -681,14 +1017,56 @@ export function toScorecardReferralExport(snapshot, { classification }) {
   const currentMetrics = {
     ...nullMetrics,
     sessions,
+    dashboardLaunches,
+    pricingViews,
     ...(eventOutcomes ?? {}),
   };
   const missingMetrics = REFERRAL_METRICS.filter((metric) => currentMetrics[metric] === null);
+
+  // Only emit a segment metric when the matching site-wide aggregate metric is
+  // non-null; otherwise normalizeReferralExport would fill the missing site-wide
+  // total with the AI-only segment sum.
+  const segmentRows = [];
+  const attributedFamilies = [];
+  if (sessions !== null && aiAttribution && typeof aiAttribution === 'object') {
+    for (const spec of AI_ATTRIBUTION_SPECS) {
+      const slice = aiAttribution[spec.family];
+      if (!REFERRER_FAMILIES.has(spec.family) || slice?.entryPages?.availability !== 'available') continue;
+      let addedForFamily = false;
+      for (const [landingPageFamily, familyRow] of Object.entries(slice.entryPages.byFamily ?? {})) {
+        if (!PAGE_FAMILIES.includes(landingPageFamily) || !Number.isInteger(familyRow.visits) || familyRow.visits <= 0) {
+          continue;
+        }
+        addedForFamily = true;
+        segmentRows.push({
+          referrerFamily: spec.family,
+          landingPageFamily,
+          metrics: {
+            ...nullMetrics,
+            sessions: familyRow.visits,
+            // dashboardLaunches is defined as homepage/dashboard landing
+            // pageviews, so non-homepage/dashboard landing families genuinely
+            // contribute 0 (allowing Referrer family totals to sum cleanly).
+            ...(dashboardLaunches !== null
+              ? {
+                dashboardLaunches: (landingPageFamily === 'homepage' || landingPageFamily === 'dashboard')
+                  ? familyRow.pageviews
+                  : 0,
+              }
+              : {}),
+          },
+        });
+      }
+      if (addedForFamily) attributedFamilies.push(`${spec.family} (${spec.signal})`);
+    }
+  }
+
   const windows = Object.entries(SCORECARD_WINDOWS).map(([label, days]) => ({
     label,
     startDate: isoDate(Date.parse(window.endDate) - (days - 1) * DAY_MS),
     endDate: window.endDate,
     metrics: label === window.label ? currentMetrics : nullMetrics,
+    ...(label === window.label && segmentRows.length > 0 ? { rows: segmentRows } : {}),
   }));
   // A partial section's reason lists every failed day. It is stated once below,
   // bounded, rather than repeated per family, so the whole reason stays inside
@@ -715,22 +1093,42 @@ export function toScorecardReferralExport(snapshot, { classification }) {
   ]
     .filter(([, section]) => section && section.availability !== 'available')
     .map(([name, section]) => `${name} counts are ${section.availability}: ${brief(section.reason)}`);
+  const populatedOutcomes = [];
+  if (dashboardLaunches !== null) populatedOutcomes.push('dashboardLaunches (entry pageviews)');
+  if (pricingViews !== null) populatedOutcomes.push('pricingViews (/pro pageviews)');
+  if (eventOutcomes) populatedOutcomes.push(`${Object.keys(eventOutcomes).join(', ')} (custom events)`);
+  const chatgptSlice = aiAttribution?.chatgpt;
+  const chatgptOutcomeParts = [];
+  if (chatgptSlice?.pathPages?.availability === 'available') {
+    chatgptOutcomeParts.push(`pricingViews ${chatgptSlice.pathPages.pricingViews}`);
+  }
+  if (chatgptSlice?.events?.availability === 'available' && chatgptSlice.events.outcomeMetrics) {
+    for (const [metric, value] of Object.entries(chatgptSlice.events.outcomeMetrics)) {
+      chatgptOutcomeParts.push(`${metric} ${value}`);
+    }
+  }
   const notes = [
     sessions === null
       ? `sessions is null: Umami totals are ${totals.availability} (${brief(totals.reason ?? 'no visits count was returned')}).`
       : 'sessions is Umami `visits`, summed over 28 one-day queries, so a visit that spans midnight UTC counts on both days. Umami visitors are visitor-days and are not reported as sessions.',
-    eventOutcomes
-      ? `${Object.keys(eventOutcomes).join(', ')} come from Umami custom event totals summed over 28 daily queries.${missingMetrics.length > 0 ? ` ${missingMetrics.join(', ')} remain null.` : ''}`
+    populatedOutcomes.length > 0
+      ? `${populatedOutcomes.join('; ')} summed over 28 daily queries.${missingMetrics.length > 0 ? ` ${missingMetrics.join(', ')} remain null (pro-activation-exit does not separate completed exits).` : ''}`
       : events
         ? `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: Umami custom event counts are ${events.availability} (${brief(events.reason ?? 'no event rows were returned')}).`
         : `${REFERRAL_METRICS.filter((metric) => metric !== 'sessions').join(', ')} are null: the weekly Umami collection reads no landing-page or event breakdown.`,
     'The 90d window is null: Umami keeps 30 days of raw events.',
-    'There are no referrer by landing-page segments: Umami referrer counts are visitor-days with no landing-page dimension.',
+    attributedFamilies.length > 0
+      ? `Referrer by landing-page segments carry 28d Umami visits (lower bounds from dominant filters) for ${attributedFamilies.join(', ')}; non-AI referrer segments are not split.`
+      : 'There are no referrer by landing-page segments: Umami referrer counts are visitor-days with no landing-page dimension.',
+    ...(chatgptOutcomeParts.length > 0
+      ? [`ChatGPT (utmSource=chatgpt.com) 28d outcomes: ${chatgptOutcomeParts.join(', ')}.`]
+      : []),
     `Referrer families, ${window.label} visitor-days. Each AI family is the larger of its referrer count (the Umami collector's host rules) and its utm_source count, never their sum: the two cannot be joined per visit, so the figure is a lower bound. ${families.join('; ')}.`,
     ...sectionNotes.map((note) => (/[.!?]$/.test(note) ? note : `${note}.`)),
   ];
+  const hasAnyMetric = sessions !== null || dashboardLaunches !== null || pricingViews !== null || Boolean(eventOutcomes);
   return {
-    status: sessions === null && !eventOutcomes ? 'unavailable' : 'partial',
+    status: hasAnyMetric ? 'partial' : 'unavailable',
     reason: notes.join(' '),
     windows,
     rows: [],
@@ -834,6 +1232,138 @@ function renderReferrers(referrers, lines) {
   }
 }
 
+function renderEvents(events, lines) {
+  if (!events) return;
+  lines.push('## Custom events');
+  lines.push('');
+  if (events.availability === 'unavailable') {
+    lines.push(unavailableLine(events));
+    lines.push('');
+    return;
+  }
+  if (events.reason) lines.push(`Partial: ${events.reason}`);
+  lines.push(`Summed over ${events.daysReported} daily queries. Outcome metrics map exact event names; \`activations\` stays null because \`pro-activation-exit\` includes both completed and skipped exits.`);
+  lines.push('');
+  lines.push('| Outcome metric | Count |');
+  lines.push('|---|---:|');
+  for (const [metric, total] of Object.entries(events.outcomeMetrics ?? {})) {
+    lines.push(`| ${metric} | ${total} |`);
+  }
+  lines.push('');
+  if (events.top?.length) {
+    lines.push(`### Top ${events.top.length} events`);
+    lines.push('');
+    lines.push('| Event | Count |');
+    lines.push('|---|---:|');
+    for (const row of events.top) lines.push(`| ${queryCell(row.event)} | ${row.count} |`);
+    lines.push('');
+  }
+}
+
+function renderEntryPages(entryPages, pathPages, lines) {
+  if (!entryPages && !pathPages) return;
+  lines.push('## Landing pages and pricing views');
+  lines.push('');
+  if (entryPages) {
+    if (entryPages.availability === 'unavailable') {
+      lines.push(`Entry pages: ${unavailableLine(entryPages)}`);
+      lines.push('');
+    } else {
+      if (entryPages.reason) lines.push(`Partial: ${entryPages.reason}`);
+      lines.push(`Site-wide entry pages summed over ${entryPages.daysReported} daily queries: ${entryPages.visits} visits across ${entryPages.paths} paths (dashboardLaunches: ${entryPages.dashboardLaunches}).`);
+      lines.push('');
+      lines.push('| Page family | Visits | Visitor-days | Pageviews | Top paths |');
+      lines.push('|---|---:|---:|---:|---|');
+      for (const [family, row] of Object.entries(entryPages.byFamily ?? {})) {
+        const topPaths = row.top.map(({ path, visits }) => `${queryCell(path)} (${visits})`).join(', ') || 'none';
+        lines.push(`| ${family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} | ${topPaths} |`);
+      }
+      lines.push('');
+    }
+  }
+  if (pathPages) {
+    if (pathPages.availability === 'unavailable') {
+      lines.push(`Site-wide pricing views (\`/pro\`): ${unavailableLine(pathPages)}`);
+      lines.push('');
+    } else {
+      if (pathPages.reason) lines.push(`Partial (pricing views): ${pathPages.reason}`);
+      lines.push(`Site-wide pricing views (\`/pro\` path pageviews, ${pathPages.daysReported}d): ${pathPages.pricingViews}.`);
+      lines.push('');
+    }
+  }
+}
+
+function renderAiAttribution(aiAttribution, lines) {
+  if (!aiAttribution || typeof aiAttribution !== 'object') return;
+  lines.push('## AI landing pages and conversions');
+  lines.push('');
+  lines.push('Filtered by each assistant\'s dominant Umami signal (lower bounds; excludes secondary domains or untagged visits).');
+  lines.push('');
+  for (const [family, slice] of Object.entries(aiAttribution)) {
+    lines.push(`### ${family} (\`${slice.signal}\`)`);
+    lines.push('');
+    const entry = slice.entryPages;
+    if (!entry || entry.availability === 'unavailable') {
+      lines.push(unavailableLine(entry ?? { reason: 'not collected' }));
+      lines.push('');
+    } else {
+      if (entry.reason) lines.push(`Partial: ${entry.reason}`);
+      lines.push(`${entry.visits} visits (${entry.visitorDays} visitor-days, ${entry.pageviews} entry pageviews) across ${entry.paths} landing paths.`);
+      lines.push('');
+      if (Object.keys(entry.byFamily ?? {}).length > 0) {
+        lines.push('| Landing page family | Visits | Visitor-days | Pageviews | Top paths |');
+        lines.push('|---|---:|---:|---:|---|');
+        for (const [pageFamily, row] of Object.entries(entry.byFamily)) {
+          const topPaths = row.top.map(({ path, visits }) => `${queryCell(path)} (${visits})`).join(', ') || 'none';
+          lines.push(`| ${pageFamily} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} | ${topPaths} |`);
+        }
+        lines.push('');
+      }
+      if (entry.top?.length > 0) {
+        lines.push(`Top ${entry.top.length} landing paths:`);
+        lines.push('');
+        lines.push('| Path | Family | Visits | Visitor-days | Pageviews |');
+        lines.push('|---|---|---:|---:|---:|');
+        for (const row of entry.top) {
+          lines.push(`| ${queryCell(row.path)} | ${row.family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} |`);
+        }
+        lines.push('');
+      }
+    }
+    if (slice.pathPages) {
+      if (slice.pathPages.availability === 'unavailable') {
+        lines.push(`Pricing pageviews (\`/pro\`): ${unavailableLine(slice.pathPages)}`);
+        lines.push('');
+      } else {
+        if (slice.pathPages.reason) lines.push(`Partial (pricing views): ${slice.pathPages.reason}`);
+        lines.push(`Pricing pageviews (\`/pro\`, ${slice.pathPages.daysReported}d): ${slice.pathPages.pricingViews}.`);
+        lines.push('');
+      }
+    }
+    if (slice.events) {
+      if (slice.events.availability === 'unavailable') {
+        lines.push(`Conversion events: ${unavailableLine(slice.events)}`);
+        lines.push('');
+      } else {
+        if (slice.events.reason) lines.push(`Partial (conversion events): ${slice.events.reason}`);
+        const outcomePairs = Object.entries(slice.events.outcomeMetrics ?? {})
+          .map(([metric, total]) => `${metric}: ${total}`)
+          .join(', ');
+        lines.push(`Conversion outcomes (${slice.events.daysReported}d): ${outcomePairs}.`);
+        lines.push('');
+        if (slice.events.top?.length > 0) {
+          lines.push('| Event | Count |');
+          lines.push('|---|---:|');
+          for (const row of slice.events.top.slice(0, 15)) {
+            lines.push(`| ${queryCell(row.event)} | ${row.count} |`);
+          }
+          lines.push('');
+        }
+      }
+    }
+  }
+}
+
 export function renderUmamiMarkdown(snapshot) {
   const lines = [];
   lines.push(`# Umami referral snapshot ${snapshot.observedAt.slice(0, 10)}`);
@@ -842,13 +1372,17 @@ export function renderUmamiMarkdown(snapshot) {
   lines.push('');
   lines.push('| Section | Endpoint | Availability |');
   lines.push('|---|---|---|');
-  for (const name of ['totals', 'channels', 'referrers']) {
+  for (const name of ['totals', 'channels', 'referrers', 'events', 'entryPages', 'pathPages']) {
+    if (!snapshot[name]) continue;
     lines.push(`| ${name} | \`${snapshot[name].endpoint}\` | ${snapshot[name].availability} |`);
   }
   lines.push('');
   renderTotals(snapshot.totals, lines);
   renderChannels(snapshot.channels, lines);
   renderReferrers(snapshot.referrers, lines);
+  renderEvents(snapshot.events, lines);
+  renderEntryPages(snapshot.entryPages, snapshot.pathPages, lines);
+  renderAiAttribution(snapshot.aiAttribution, lines);
   return lines.join('\n');
 }
 
