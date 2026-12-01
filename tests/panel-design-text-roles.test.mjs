@@ -1,0 +1,176 @@
+/**
+ * Reading text has one size (panel design language, batch 13).
+ *
+ * The type ratchet (panel-design-type) checks that every size sits on the scale. It
+ * could not check that the same kind of text uses the same step. A production sweep
+ * on 2026-12-01 found these sizes for headlines, summaries and descriptions:
+ * - 9, 10 and 11px in some panels, while news headlines were 12px;
+ * - 14px (the number size) for whole sentences in the Physical premium tab.
+ *
+ * The rule:
+ * 1. Reading text uses --fs-body: every headline, item title, summary, description
+ *    and paragraph read as a sentence. That is 12px on every viewport. A phone-only
+ *    14px made descriptions larger than their 12px titles, so there is no override.
+ * 2. A panel rule whose class names a reading role (…title, …headline, …summary,
+ *    …description, …desc, …story, …text, …question, …measure) takes its size from
+ *    --fs-body. The exceptions are listed below, each with its role: caps section
+ *    labels, counts, panel chrome, and surfaces outside the dashboard grid.
+ *
+ * What this cannot see: reading text styled inline in a template string, or a reading
+ * class with another name. Those were moved to --fs-body by hand from the production
+ * sweep (Daily Market Brief, Disease Outbreaks, Market Implications, Forecast,
+ * Energy Disruptions).
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+function walk(dir, out = []) {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(css|ts)$/.test(f)) out.push(p);
+  }
+  return out;
+}
+
+const READING = /(?:^|[-_])(title|headline|summary|description|desc|story|text|question|measure)$/;
+// Not dashboard panels: their own type scale.
+const OTHER_FILES = /happy-theme|country-deep-dive|settings-window|route-explorer|investigation-war-room|orbital-/;
+const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-|mobile-|analyst-|chat-|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|webcam|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
+
+const LABEL = 'caps or section label, not a sentence';
+const COUNT = 'count or coverage line (meta)';
+const CHROME = 'panel header chrome';
+const OUTSIDE = 'outside the dashboard grid';
+const EXEMPT = {
+  '.market-disclosure-title': LABEL,
+  '.gulf-section-title': LABEL,
+  '.us-status-section-title': LABEL,
+  '.energy-section-title': LABEL,
+  '.sanctions-section-title': LABEL,
+  '.cascade-section-title': LABEL,
+  '.risk-section-title': LABEL,
+  '.id-section-title': LABEL,
+  '.insights-section-title': LABEL,
+  '.stable-section-title': LABEL,
+  '.fx-section-title': LABEL,
+  '.hz-dependencies .hz-dependencies-title': LABEL,
+  '.oref-history-title': LABEL,
+  '.fc-section-title': LABEL,
+  '.fc-signals-title': LABEL,
+  '.fc-footer-title': LABEL,
+  '.threat-timeline-groups-title': LABEL,
+  '.ed-summary': LABEL,
+  '.fs-summary': LABEL,
+  '.global-procurement-summary': COUNT,
+  '.readiness-coverage-summary': COUNT,
+  '.panel-title': CHROME,
+  '.latest-brief-cover-title': 'brief cover headline: display type',
+  '.update-toast-title': OUTSIDE,
+  '.cached-mode-banner__text': OUTSIDE,
+  '.deckgl-webcam-popup-title': OUTSIDE,
+  '.deckgl-legend .legend-label-title': OUTSIDE,
+  '.signal-modal-title': OUTSIDE,
+  '.signal-article-item .news-title': OUTSIDE,
+  '.export-locked-desc': OUTSIDE,
+  '.tab-cap-notice-desc': OUTSIDE,
+  '.pizzint-title': OUTSIDE,
+  '.pizzint-tensions-title': OUTSIDE,
+  '.findings-header .header-title': OUTSIDE,
+  '.findings-empty .empty-text': OUTSIDE,
+  '.finding-description': OUTSIDE,
+  '.findings-modal-title': OUTSIDE,
+  '.findings-modal-item-desc': OUTSIDE,
+  '.us-row-desc': OUTSIDE,
+  '.runtime-config-summary': OUTSIDE,
+  '.runtime-feature-desc': OUTSIDE,
+  '.us-notif-ladder-banner-text': OUTSIDE,
+  '.market-title': 'country page market card: not a dashboard panel',
+};
+
+/** Every rule with a font-size whose selector part ends in a reading-role class. */
+function readingRules() {
+  const out = [];
+  const files = ['src/styles', 'src/components'].flatMap((d) => walk(join(ROOT, d)));
+  for (const p of files) {
+    const file = relative(ROOT, p);
+    if (OTHER_FILES.test(file)) continue;
+    const text = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of text.matchAll(/([^{}`;]+)\{([^{}`]*)\}/g)) {
+      const selector = m[1].trim().replace(/\s+/g, ' ');
+      if (!/^[.#\w[:*&>]/.test(selector)) continue;
+      if (/[()=]/.test(selector.replace(/:(not|is|where|has)\([^)]*\)/g, ''))) continue;
+      const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim();
+      if (!size) continue;
+      for (const part of selector.split(',').map((s) => s.trim())) {
+        const last = part.split(/[\s>+~]+/).pop().replace(/::?[\w-]+(\([^)]*\))?/g, '');
+        const cls = last.split('.').filter(Boolean).pop() ?? '';
+        if (!last.includes('.') || !READING.test(cls)) continue;
+        if (OTHER_SELECTORS.test(` ${part}`)) continue;
+        out.push({ file, selector: part, size });
+      }
+    }
+  }
+  return out;
+}
+
+const RULES = readingRules();
+const CSS = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
+
+/** Every --fs-body definition in any stylesheet or component, including injected styles and other variants. */
+const SOURCES = ['src/styles', 'src/components', 'src/utils', 'src/app']
+  .flatMap((d) => walk(join(ROOT, d)))
+  .map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
+
+function bodyDefinitions(sources = SOURCES) {
+  const out = [];
+  for (const { path, text: raw } of sources) {
+    const text = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of text.matchAll(/--fs-body\s*:\s*([^;}\n]+)/g)) out.push(`${path}: ${m[1].trim()}`);
+    // A script can set it too: style.setProperty('--fs-body', …).
+    for (const m of text.matchAll(/setProperty\(\s*['"`]--fs-body['"`]/g)) out.push(`${path}: setProperty`);
+  }
+  return out;
+}
+
+describe('panel reading text has one size', () => {
+  it('defines --fs-body once, as 12px', () => {
+    assert.match(CSS, /:root[^{]*\{[^}]*--fs-body:\s*12px;/);
+    assert.deepEqual(bodyDefinitions(), ['src/styles/main.css: 12px'], 'no viewport or panel override, in any file: a description must not outgrow its title');
+  });
+
+  it('catches an --fs-body override outside main.css', () => {
+    const planted = [
+      { path: 'src/styles/panels.css', text: '@media (max-width: 768px) { .panel-content { --fs-body: 14px; } }' },
+      { path: 'src/components/X.ts', text: "el.style.setProperty('--fs-body', '14px');" },
+    ];
+    assert.deepEqual(bodyDefinitions(planted), ['src/styles/panels.css: 14px', 'src/components/X.ts: setProperty']);
+  });
+
+  it('sizes every reading-role panel class from --fs-body', () => {
+    const offenders = RULES.filter((r) => !/--fs-body/.test(r.size) && !EXEMPT[r.selector])
+      .map((r) => `${r.file} ${r.selector}: ${r.size}`);
+    assert.deepEqual(offenders, [], 'Reading text takes calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); a label, count or non-panel surface goes in EXEMPT with its role');
+  });
+
+  it('lists only exemptions that still apply', () => {
+    const live = new Set(RULES.filter((r) => !/--fs-body/.test(r.size)).map((r) => r.selector));
+    const stale = Object.keys(EXEMPT).filter((s) => !live.has(s));
+    assert.deepEqual(stale, [], 'These EXEMPT selectors no longer match a reading rule off --fs-body; remove them');
+  });
+
+  it('keeps words off the number sizes in the panels fixed by this batch', () => {
+    // 14px and up is for numbers. These rules once set sentences there.
+    for (const sel of ['.risk-no-data-title', '.posture-loading-title', '.cp-seeding-title', '.trade-revenue-headline']) {
+      const rule = RULES.find((r) => r.selector === sel);
+      assert.ok(rule, `${sel} is still a reading rule`);
+      assert.match(rule.size, /--fs-body/, `${sel} uses --fs-body`);
+    }
+  });
+});

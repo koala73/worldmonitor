@@ -299,7 +299,7 @@ export class EnergyDisruptionsPanel extends Panel {
         .ed-row:hover td { background: var(--overlay-subtle); }
         .ed-event { font-weight: var(--fw-strong); color: var(--text); }
         .ed-sub { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: break-word; }
-        .ed-desc { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
+        .ed-desc { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
         .ed-asset-id { overflow-wrap: break-word; }
         .ed-table .ed-val { white-space: nowrap; }
         /* Shape from the badge primitive (.ed-asset-type is listed in main.css). */
