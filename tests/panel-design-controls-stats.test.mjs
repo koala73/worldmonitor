@@ -191,6 +191,9 @@ describe('panel control primitive', () => {
         'font-size': 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
       },
     );
+    const select = rule('.panel-select');
+    assert.equal(select.appearance, 'none', 'selects draw one chevron, not the native arrow');
+    assert.match(select['background-image'] ?? '', /^url\("data:image\/svg\+xml/, 'selects need the shared chevron');
     // Selects ignore line-height: single-line controls share one height.
     assert.ok(rule('.panel-select, input.panel-input').height, 'single-line controls need one explicit height');
     assert.ok(rule('.panel-select:focus-visible, .panel-input:focus-visible').outline, 'the primitive owns the focus ring');

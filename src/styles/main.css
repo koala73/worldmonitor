@@ -1234,7 +1234,7 @@ canvas,
   border-color: var(--green);
 }
 
-/* The Regional Intelligence panel reuses .region-select for its own region picker. */
+/* The Regional Intelligence region picker is a .panel-select; it keeps a taller tap target. */
 .rib-controls {
   margin-bottom: 8px;
 }

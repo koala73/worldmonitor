@@ -168,7 +168,13 @@ input.panel-input {
   height: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1) * 1.4 + 10px);
 }
 
+/* One chevron for every select, not each platform's native arrow. */
 .panel-select {
+  padding-right: 24px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23888' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
   cursor: pointer;
 }
 
