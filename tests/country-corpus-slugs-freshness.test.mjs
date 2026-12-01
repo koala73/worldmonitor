@@ -76,17 +76,18 @@ test('the generator reports the committed map as fresh', () => {
 });
 
 test('every workflow that rebuilds the corpus stages and verifies the map', () => {
-  // build:crawlable-corpus regenerates the map, and both refresh crons stage an
-  // explicit file list with no `git commit -a`. Omitting the map there publishes
-  // a renamed country's page while api/story.js keeps canonicalising the old
-  // slug — a hard 404, worse than the /dashboard canonical it replaced (#8604).
+  // build:crawlable-corpus regenerates the map. A refresh cron that left it
+  // unstaged would publish a renamed country's page while api/story.js keeps
+  // canonicalising the old slug — a hard 404, worse than the /dashboard
+  // canonical it replaced (#8604). Both crons stage every tracked file the
+  // rebuild rewrote with `git add --update`, which carries the map.
   for (const name of ['resilience-snapshot-refresh.yml', 'crawlable-pulse-refresh.yml']) {
     const workflow = readFileSync(join(ROOT, '.github/workflows', name), 'utf8');
 
     assert.match(workflow, /npm run build:crawlable-corpus/, `${name} no longer rebuilds the corpus`);
     assert.match(
       workflow,
-      /git add [^\n]*\bapi\/_country-corpus-slugs\.generated\.js\b/,
+      /git add --update/,
       `${name} rebuilds the slug map and then discards it`,
     );
     const consumers = workflow.match(/SNAPSHOT_CONSUMERS: '([^']+)'/)?.[1];
