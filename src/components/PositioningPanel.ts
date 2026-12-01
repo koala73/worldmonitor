@@ -5,6 +5,7 @@ import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getHydratedData } from '@/services/bootstrap';
+import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -112,7 +113,7 @@ function renderArcGauge(score: number, color: string, size = 56): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="pos-gauge">
     <path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 1 1 ${bgX2} ${bgY2}" fill="none" style="stroke:var(--border-color)" stroke-width="3" stroke-linecap="round"/>
     ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" style="stroke:${color}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
-    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));fill:${color}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
+    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));fill:${semanticText(color)}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
   </svg>`;
 }
 

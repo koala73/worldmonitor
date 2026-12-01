@@ -8,6 +8,7 @@ import type { GetChokepointDependenciesResponse } from '@/services/supply-chain'
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
+import { semanticText } from '@/utils/theme-colors';
 
 const CHART_COLORS = ['var(--semantic-high)', '#1abc9c', '#9b59b6', 'var(--semantic-normal)'];
 const ZERO_COLOR = 'color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)';
@@ -83,7 +84,7 @@ function renderChart(chart: HormuzChart, idx: number): string {
     <div class="hz-chart" style="margin-bottom:12px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px">
         <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.04em">${escapeHtml(chart.title)}</span>
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${color}">${escapeHtml(lastVal)} <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${unit} · ${escapeHtml(lastDate)}</span></span>
+        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)}">${escapeHtml(lastVal)} <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${unit} · ${escapeHtml(lastDate)}</span></span>
       </div>
       <div style="position:relative">${noShipmentsNote(chart.series) ?? barChart(chart.series, color, unit)}</div>
     </div>`;

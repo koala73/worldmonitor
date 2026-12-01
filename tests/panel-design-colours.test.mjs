@@ -73,9 +73,11 @@ function code(source) {
     .replace(/&#x?[0-9a-fA-F]+;/g, '');
 }
 
+// #rgba needs a letter: an all-digit #1234 is an issue reference such as (#5300).
+const LITERAL = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|(?=[0-9]*[a-fA-F])[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?)\([^)]*\)/g;
+
 function literals(source) {
-  return [...code(source).matchAll(/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?)\([^)]*\)/g)]
-    .map((m) => m[0]);
+  return [...code(source).matchAll(LITERAL)].map((m) => m[0]);
 }
 
 function definedProperties() {
@@ -88,6 +90,11 @@ function definedProperties() {
 }
 
 describe('panel colours are theme tokens', () => {
+  it('recognises every hex length and leaves issue references alone', () => {
+    const src = "a{color:#fff;background:#fff8;border-color:#ffffff;outline-color:#ffffff80} t('x (#5300)')";
+    assert.deepEqual(literals(src), ['#fff', '#fff8', '#ffffff', '#ffffff80']);
+  });
+
   it('has no colour literal outside the listed exceptions', () => {
     const found = [];
     for (const file of FILES) {
@@ -135,6 +142,30 @@ describe('panel colours are theme tokens', () => {
       for (const m of code(read(file)).matchAll(/\b(?:fill|stroke|stop-color)="[^"]*(?:var\(|color-mix\(|\$\{)[^"]*"/g)) {
         found.push(`${file}: ${m[0]}`);
       }
+    }
+    assert.deepEqual(found, []);
+  });
+
+  it('maps a severity token to its darker light-theme text variant', async () => {
+    const { semanticText } = await import('../src/utils/theme-colors.ts');
+    assert.equal(semanticText('var(--semantic-critical)'), 'var(--semantic-critical-text, var(--semantic-critical))');
+    assert.equal(semanticText('var(--semantic-normal)'), 'var(--semantic-normal-text, var(--semantic-normal))');
+    // Anything else passes through: neutral tokens, text forms, series literals.
+    for (const v of ['var(--text-dim)', 'var(--semantic-critical-text, var(--semantic-critical))', '#bc8cff']) {
+      assert.equal(semanticText(v), v);
+    }
+  });
+
+  it('colours text with the -text variant, not the fill token', () => {
+    // A severity fill token (#ff4444 critical) is under 4.5:1 as text on a light panel;
+    // the -text variants are darker in light theme and fall back to the fill in dark.
+    const found = [];
+    for (const file of FILES) {
+      const source = code(read(file));
+      for (const m of source.matchAll(/(?<![\w-])color:\s*(var\(--semantic-[a-z]+\))/g)) found.push(`${file}: ${m[0]}`);
+      for (const m of source.matchAll(/(?<![\w-])color:\s*\$\{(?!(?:escapeHtml\()?semanticText\()([^}]{0,60})/g)) found.push(`${file}: color:\${${m[1]}`);
+      // SVG <text> is coloured by fill, so the same rule applies to it.
+      for (const m of source.matchAll(/<text\b[^>]*?fill:\s*(?:var\(--semantic-[a-z]+\)|\$\{(?!semanticText\()[^}]{0,60})/g)) found.push(`${file}: ${m[0].slice(-60)}`);
     }
     assert.deepEqual(found, []);
   });

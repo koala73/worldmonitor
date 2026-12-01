@@ -3,6 +3,7 @@ import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getHydratedData } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
+import { semanticText } from '@/utils/theme-colors';
 
 interface WeekData {
   date: string;
@@ -33,18 +34,6 @@ function spreadColor(spread: number): string {
   return 'var(--semantic-positive)';
 }
 
-// Text takes the light-theme `-text` variant; in dark it falls back to the fill token.
-const TEXT_TONE: Record<string, string> = {
-  'var(--semantic-critical)': 'var(--semantic-critical-text, var(--semantic-critical))',
-  'var(--semantic-high)': 'var(--semantic-high-text, var(--semantic-high))',
-  'var(--semantic-elevated)': 'var(--semantic-elevated-text, var(--semantic-elevated))',
-  'var(--semantic-normal)': 'var(--semantic-positive-text, var(--semantic-normal))',
-  'var(--semantic-positive)': 'var(--semantic-positive-text, var(--semantic-positive))',
-};
-
-function textTone(color: string): string {
-  return TEXT_TONE[color] ?? color;
-}
 
 function sentimentLabel(spread: number): string {
   if (spread <= -20) return 'Extreme Bearish';
@@ -59,7 +48,7 @@ function renderBar(pct: number, color: string, label: string, value: string): st
   return `<div style="margin:4px 0">
     <div style="display:flex;justify-content:space-between;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:2px">
       <span>${escapeHtml(label)}</span>
-      <span style="color:${textTone(color)};font-weight:600">${escapeHtml(value)}</span>
+      <span style="color:${semanticText(color)};font-weight:600">${escapeHtml(value)}</span>
     </div>
     <div style="height:6px;background:var(--overlay-medium);border-radius:3px">
       <div style="width:${Math.min(pct, 100)}%;height:100%;background:${color};border-radius:3px;transition:width 0.3s"></div>
@@ -77,7 +66,7 @@ function renderSpreadBar(spread: number): string {
   return `<div style="margin:8px 0">
     <div style="display:flex;justify-content:space-between;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:3px">
       <span>Bull-Bear Spread</span>
-      <span style="color:${textTone(color)};font-weight:700">${clamped >= 0 ? '+' : ''}${spread.toFixed(1)}%</span>
+      <span style="color:${semanticText(color)};font-weight:700">${clamped >= 0 ? '+' : ''}${spread.toFixed(1)}%</span>
     </div>
     <div style="position:relative;height:10px;background:var(--overlay-light);border-radius:4px">
       <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
@@ -189,7 +178,7 @@ export class AAIISentimentPanel extends Panel {
     const prevSpread = previous?.spread;
     const spreadDelta = prevSpread != null ? latest.spread - prevSpread : null;
     const deltaStr = spreadDelta != null
-      ? `<span style="color:${spreadDelta >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))'};font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:4px">${spreadDelta >= 0 ? '+' : ''}${spreadDelta.toFixed(1)} vs prev</span>`
+      ? `<span style="color:${semanticText(spreadDelta >= 0 ? 'var(--semantic-positive)' : 'var(--semantic-critical)')};font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:4px">${spreadDelta >= 0 ? '+' : ''}${spreadDelta.toFixed(1)} vs prev</span>`
       : '';
 
     const contrarianSignal = latest.spread <= -20
@@ -225,7 +214,7 @@ export class AAIISentimentPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:8px">
-          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${textTone(color)};letter-spacing:0.06em;text-transform:uppercase">${escapeHtml(label)}</div>
+          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)};letter-spacing:0.06em;text-transform:uppercase">${escapeHtml(label)}</div>
           ${deltaStr ? `<div style="margin-top:2px">${deltaStr}</div>` : ''}
         </div>
 

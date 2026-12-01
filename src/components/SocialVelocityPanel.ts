@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { fetchSocialVelocity, type SocialVelocityPost } from '@/services/social-velocity';
+import { semanticText } from '@/utils/theme-colors';
 
 function relativeTime(ms: number): string {
   if (!ms) return '';
@@ -78,7 +79,7 @@ export class SocialVelocityPanel extends Panel {
             </div>
           </div>
           <div style="flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:2px">
-            <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${vColor}">${Math.round(p.velocityScore)}</span>
+            <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(vColor)}">${Math.round(p.velocityScore)}</span>
             <div style="width:32px;height:3px;border-radius:2px;background:var(--overlay-medium)">
               <div style="height:100%;width:${barWidth}%;max-width:100%;border-radius:2px;background:${vColor}"></div>
             </div>

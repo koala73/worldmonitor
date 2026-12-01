@@ -4,6 +4,7 @@ import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getHydratedData } from '@/services/bootstrap';
+import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -51,18 +52,6 @@ function scoreColor(score: number): string {
   return 'var(--semantic-positive)';
 }
 
-// Text takes the light-theme `-text` variant; in dark it falls back to the fill token.
-const TEXT_TONE: Record<string, string> = {
-  'var(--semantic-critical)': 'var(--semantic-critical-text, var(--semantic-critical))',
-  'var(--semantic-high)': 'var(--semantic-high-text, var(--semantic-high))',
-  'var(--semantic-elevated)': 'var(--semantic-elevated-text, var(--semantic-elevated))',
-  'var(--semantic-normal)': 'var(--semantic-positive-text, var(--semantic-normal))',
-  'var(--semantic-positive)': 'var(--semantic-positive-text, var(--semantic-positive))',
-};
-
-function textTone(color: string): string {
-  return TEXT_TONE[color] ?? color;
-}
 
 function fmt(v: number | null | undefined, digits = 2): string {
   if (v == null) return 'N/A';
@@ -118,7 +107,7 @@ function renderGauge(score: number, label: string, delta: number | null, color: 
   const dStr = delta != null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} vs prev` : '';
   const dFill = delta != null ? (delta >= 0 ? 'var(--semantic-positive-text, var(--semantic-positive))' : 'var(--semantic-critical-text, var(--semantic-critical))') : '';
   const deltaLine = dStr
-    ? `<div data-gauge-role="delta" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.25;color:${dFill}">${dStr}</div>`
+    ? `<div data-gauge-role="delta" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.25;color:${semanticText(dFill)}">${dStr}</div>`
     : '';
 
   return `<div data-gauge-role="root" style="display:flex;flex-direction:column;align-items:center;text-align:center;font-family:system-ui,-apple-system,sans-serif">
@@ -128,8 +117,8 @@ function renderGauge(score: number, label: string, delta: number | null, color: 
       <circle cx="${cx}" cy="${cy}" r="6" style="fill:${color}"/>
       <circle cx="${cx}" cy="${cy}" r="3" style="fill:var(--panel-bg)"/>
     </svg>
-    <div data-gauge-role="score" style="font-size:calc(26px * var(--wm-panel-effective-scale, 1));font-weight:700;line-height:1;color:${textTone(color)}">${Math.round(score)}</div>
-    <div data-gauge-role="label" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:600;line-height:1.25;color:${textTone(color)};letter-spacing:0.07em">${label}</div>
+    <div data-gauge-role="score" style="font-size:calc(26px * var(--wm-panel-effective-scale, 1));font-weight:700;line-height:1;color:${semanticText(color)}">${Math.round(score)}</div>
+    <div data-gauge-role="label" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:600;line-height:1.25;color:${semanticText(color)};letter-spacing:0.07em">${label}</div>
     ${deltaLine}
   </div>`;
 }
@@ -260,7 +249,7 @@ export class FearGreedPanel extends Panel {
         <div style="margin:4px 0">
           <div style="display:flex;justify-content:space-between;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
             <span>${escapeHtml(displayName)}${deg}</span>
-            <span style="color:${textTone(barColor)};font-weight:600">${s}</span>
+            <span style="color:${semanticText(barColor)};font-weight:600">${s}</span>
           </div>
           <div style="height:4px;background:var(--overlay-medium);border-radius:2px;margin:2px 0">
             <div style="width:${s}%;height:100%;background:${barColor};border-radius:2px;transition:width 0.3s"></div>
@@ -296,10 +285,10 @@ export class FearGreedPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:12px">
-          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${textTone(regime.color)};letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
+          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(regime.color)};letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
           ${renderGauge(score, label, delta, color)}
           <div style="text-align:center;margin-top:6px;margin-bottom:8px">
-            <span class="wm-badge" style="color:${textTone(regime.color)};background:color-mix(in srgb, ${regime.color} var(--tint), transparent);border-color:color-mix(in srgb, ${regime.color} var(--tint-line), transparent)">${escapeHtml(regime.stance)}</span>
+            <span class="wm-badge" style="color:${semanticText(regime.color)};background:color-mix(in srgb, ${regime.color} var(--tint), transparent);border-color:color-mix(in srgb, ${regime.color} var(--tint-line), transparent)">${escapeHtml(regime.stance)}</span>
           </div>
         </div>
         ${warningsHtml}

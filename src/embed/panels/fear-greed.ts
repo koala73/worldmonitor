@@ -1,6 +1,7 @@
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
+import { semanticText } from '@/utils/theme-colors';
 
 function scoreColor(score: number): string {
   if (score <= 20) return 'var(--semantic-critical)';
@@ -10,18 +11,6 @@ function scoreColor(score: number): string {
   return 'var(--semantic-positive)';
 }
 
-// Text takes the light-theme `-text` variant; in dark it falls back to the fill token.
-const TEXT_TONE: Record<string, string> = {
-  'var(--semantic-critical)': 'var(--semantic-critical-text, var(--semantic-critical))',
-  'var(--semantic-high)': 'var(--semantic-high-text, var(--semantic-high))',
-  'var(--semantic-elevated)': 'var(--semantic-elevated-text, var(--semantic-elevated))',
-  'var(--semantic-normal)': 'var(--semantic-positive-text, var(--semantic-normal))',
-  'var(--semantic-positive)': 'var(--semantic-positive-text, var(--semantic-positive))',
-};
-
-function textTone(color: string): string {
-  return TEXT_TONE[color] ?? color;
-}
 
 function getReferrerHost(): string | null {
   if (!document.referrer) return null;
@@ -91,13 +80,13 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
 
   const scoreEl = document.createElement('div');
   scoreEl.className = 'wm-embed-fg-score';
-  scoreEl.style.color = textTone(color);
+  scoreEl.style.color = semanticText(color);
   scoreEl.textContent = String(Math.round(score));
   gauge.appendChild(scoreEl);
 
   const labelEl = document.createElement('div');
   labelEl.className = 'wm-embed-fg-label';
-  labelEl.style.color = textTone(color);
+  labelEl.style.color = semanticText(color);
   labelEl.textContent = label;
   gauge.appendChild(labelEl);
 

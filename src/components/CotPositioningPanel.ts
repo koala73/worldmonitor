@@ -3,6 +3,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -39,7 +40,7 @@ function renderPositionBar(netPct: number, label: string): string {
     <div style="margin:3px 0">
       <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:2px">
         <span>${escapeHtml(label)}</span>
-        <span style="color:${textColor};font-weight:600">${sign}${clamped.toFixed(1)}%</span>
+        <span style="color:${semanticText(textColor)};font-weight:600">${sign}${clamped.toFixed(1)}%</span>
       </div>
       <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:2px">
         <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>

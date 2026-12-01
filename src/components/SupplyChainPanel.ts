@@ -24,6 +24,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 import { ISO2_TO_ISO3 } from '@/utils/country-codes';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
+import { semanticText } from '@/utils/theme-colors';
 
 
 type TabId = 'chokepoints' | 'shipping' | 'indicators' | 'minerals' | 'stress';
@@ -676,7 +677,7 @@ export class SupplyChainPanel extends Panel {
                 ? `<span class="wm-badge" style="color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent)">&#9888; ${escapeHtml(fe.hazardAlertName.toUpperCase())}</span>`
                 : '';
               // The badge is its own flex item so it wraps below the flow figure.
-              return `<div class="sc-metric-row" style="color:${flowColor}">
+              return `<div class="sc-metric-row" style="color:${semanticText(flowColor)}">
                 <span>~${fe.currentMbd} mb/d <span style="opacity:0.7">(${pct}% of ${fe.baselineMbd} baseline)</span>${observedAsOf(fe.latestDate)}</span>${hazardBadge}
               </div>`;
             })() : FLOW_SUPPORTED_IDS.has(cp.id) ? `<div class="sc-metric-row" style="color:var(--text-dim);font-size:calc(11px * var(--wm-panel-effective-scale, 1));opacity:0.7">
@@ -850,7 +851,7 @@ export class SupplyChainPanel extends Panel {
     const header = `<div style="margin-bottom:12px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em">Composite Stress Score</span>
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 7px;border-radius:3px;background:${gaugeBg};color:${levelTextColor}">${escapeHtml(stressLevel.toUpperCase())}</span>
+        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 7px;border-radius:3px;background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
       </div>
       <div style="position:relative;height:6px;border-radius:3px;background:var(--overlay-medium)">
         <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:3px;background:${levelColor};transition:width 0.4s"></div>

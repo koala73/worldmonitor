@@ -511,7 +511,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "zh/eula": {"datePublished":"2026-08-20","dateModified":"2026-11-01"},
   "zh/features": {"datePublished":"2026-07-11","dateModified":"2026-10-21"},
   "zh/finance-data": {"datePublished":"2026-07-11","dateModified":"2026-10-18"},
-  "zh/gemini-antigravity": {"datePublished":"2026-11-01","dateModified":"2026-11-29"},
+  "zh/gemini-antigravity": {"datePublished":"2026-11-01","dateModified":"2026-12-01"},
   "zh/geographic-convergence": {"datePublished":"2026-07-11","dateModified":"2026-07-11"},
   "zh/getting-started": {"datePublished":"2026-07-11","dateModified":"2026-11-16"},
   "zh/global-procurement-intelligence": {"datePublished":"2026-07-13","dateModified":"2026-11-30"},

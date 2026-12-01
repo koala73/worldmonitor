@@ -9,6 +9,7 @@ import { mergeCachedCaseFiles, needsCaseFileRefetch, shouldFetchCaseFile } from 
 import { accuracyAuditOverride, type ForecastAccuracyAudit } from '../../shared/forecast-accuracy-audit';
 import { panelAccuracyAudit, projectFamilyHistory, projectForecastRecord, projectReliability, renderForecastRecord, renderReliabilityBadge, renderResolutionChips, type FamilyHistory, type ForecastRecord, type ReliabilityTable } from './forecast-record';
 import { bindActivationKeys } from '@/utils/activation';
+import { semanticText } from '@/utils/theme-colors';
 
 const DOMAINS = ['all', 'conflict', 'market', 'supply_chain', 'political', 'military', 'cyber', 'infrastructure'] as const;
 const PANEL_MIN_PROBABILITY = 0.1;
@@ -734,10 +735,10 @@ export class ForecastPanel extends Panel {
                 stroke-dasharray="${circ.toFixed(1)}"
                 stroke-dashoffset="${offset.toFixed(1)}"/>
             </svg>
-            <span class="fc-gauge-label" style="color:${confColor}">${conf > 0 ? confPct + '%' : '—'}</span>
+            <span class="fc-gauge-label" style="color:${semanticText(confColor)}">${conf > 0 ? confPct + '%' : '—'}</span>
           </div>
         </div>
-        <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${color};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
+        <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${semanticText(color)};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
         ${dominantPath ? `<div class="fc-theater-path">${dominantPath.pathId ? `<span class="fc-path-type fc-path-type-${escapeHtml(dominantPath.pathId)}">${escapeHtml(PATH_ID_LABELS[dominantPath.pathId] ?? dominantPath.pathId)}</span>` : ''}${escapeHtml(dominantPath.label)}</div>` : ''}
       </div>
     `;
@@ -779,7 +780,7 @@ export class ForecastPanel extends Panel {
       <div class="fc-theater-detail">
         <div class="fc-theater-detail-hdr">
           <span class="fc-theater-detail-name">${escapeHtml(t.theaterLabel)}</span>
-          <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${color};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
+          <span class="fc-cat-tag" style="background:color-mix(in srgb, ${color} var(--tint), transparent);color:${semanticText(color)};border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent)">${escapeHtml(catLabel)}</span>
         </div>
         <div class="fc-theater-paths">${pathsHtml}</div>
         ${reactions || stabilizers || invalidators ? `
@@ -854,11 +855,11 @@ export class ForecastPanel extends Panel {
             <div class="fc-prob-bar-track">
               <div class="fc-prob-bar-fill" style="background:${probColor};width:${pct}%"></div>
             </div>
-            <span class="fc-prob-pct" style="color:${probColor}">${pct}%</span>
+            <span class="fc-prob-pct" style="color:${semanticText(probColor)}">${pct}%</span>
           </div>
-          <span class="fc-trend-text" style="color:${trendColor}">${trendText}</span>
+          <span class="fc-trend-text" style="color:${semanticText(trendColor)}">${trendText}</span>
           <span class="fc-domain-tag"
-                style="background:color-mix(in srgb, ${catColor} var(--tint), transparent);color:${catColor};border:1px solid color-mix(in srgb, ${catColor} var(--tint-line), transparent)">
+                style="background:color-mix(in srgb, ${catColor} var(--tint), transparent);color:${semanticText(catColor)};border:1px solid color-mix(in srgb, ${catColor} var(--tint-line), transparent)">
             ${escapeHtml(catLabel)}
           </span>
         </div>
@@ -918,7 +919,7 @@ export class ForecastPanel extends Panel {
 
     return `<div class="fc-sim-bar-wrap">
       <div class="fc-sim-bar" style="width:${barWidthPct}%;background:${barColor}"></div>
-      <span class="fc-sim-label" style="color:${barColor}">${escapeHtml(labelText)}</span>
+      <span class="fc-sim-label" style="color:${semanticText(barColor)}">${escapeHtml(labelText)}</span>
     </div>`;
   }
 

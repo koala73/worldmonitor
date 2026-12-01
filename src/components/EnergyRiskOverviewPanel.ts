@@ -29,6 +29,7 @@ import { buildOverviewState, type OverviewState } from './_energy-risk-overview-
 import { oilTapeObservationLabel } from './_oil-tape-observation';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { HORMUZ_CRISIS_START_DATE } from '../../shared/hormuz-crisis.js';
+import { semanticText } from '@/utils/theme-colors';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -231,11 +232,11 @@ export class EnergyRiskOverviewPanel extends Panel {
 }
 
 function tileHtml(label: string, value: string, color: string, attrs = '', sub = '', observation = ''): string {
-  const subHtml = sub ? `<div class="ero-tile__sub" style="color:${color}">${escapeHtml(sub)}</div>` : '';
+  const subHtml = sub ? `<div class="ero-tile__sub" style="color:${semanticText(color)}">${escapeHtml(sub)}</div>` : '';
   return `
     <div class="ero-tile" ${attrs}>
       <div class="ero-tile__label">${escapeHtml(label)}</div>
-      <div class="ero-tile__value" style="color:${color}">${escapeHtml(value)}</div>
+      <div class="ero-tile__value" style="color:${semanticText(color)}">${escapeHtml(value)}</div>
       ${subHtml}
       ${observation ? `<div class="indicator-date">${escapeHtml(observation)}</div>` : ''}
     </div>

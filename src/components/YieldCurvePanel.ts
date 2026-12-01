@@ -3,6 +3,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { semanticText } from '@/utils/theme-colors';
 
 const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -219,7 +220,7 @@ function renderRatesTab(rows: RateRow[]): string {
       <div style="width:90px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(row.label)}</div>
       ${miniRateSparkline(row.obs.slice(-24), row.color)}
       <div style="min-width:44px;text-align:right;font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text);font-variant-numeric:tabular-nums">${escapeHtml(latest.value.toFixed(2))}%</div>
-      ${changeStr ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${changeColor}">${escapeHtml(changeStr)}</div>` : ''}
+      ${changeStr ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${semanticText(changeColor)}">${escapeHtml(changeStr)}</div>` : ''}
       <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:auto">${escapeHtml(latest.date)}</div>
     </div>`;
   }).join('');
@@ -318,7 +319,7 @@ export class YieldCurvePanel extends Panel {
       : `<span class="wm-badge wm-badge--positive">NORMAL</span>`;
 
     const spreadHtml = spreadBps !== null
-      ? `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:10px">2Y-10Y Spread: <span style="color:${isInverted ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--semantic-positive-text, var(--semantic-normal))'}">${escapeHtml(spreadSign + spreadBps)}bps</span></span>`
+      ? `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:10px">2Y-10Y Spread: <span style="color:${semanticText(isInverted ? 'var(--semantic-critical)' : 'var(--semantic-normal)')}">${escapeHtml(spreadSign + spreadBps)}bps</span></span>`
       : '';
 
     const legendLabel = (series: string, points: YieldPoint[]): string => {
