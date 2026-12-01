@@ -252,7 +252,11 @@
 *Could not find public function for 'investigations:upsertCandidate'*
 *Could not find public function for 'investigations:upsertSensor'*
 *Could not find public function for 'investigations:voteInvestigation'*
+*Could not find public function for 'lifecycle/readout:abandonExpiredWeeklyReadout'*
+*Could not find public function for 'lifecycle/readout:claimWeeklyReadoutPayload'*
 *Could not find public function for 'lifecycle/readout:getLifecycleExperimentReadout'*
+*Could not find public function for 'lifecycle/readout:getWeeklyReadoutState'*
+*Could not find public function for 'lifecycle/readout:markWeeklyReadoutSent'*
 *Could not find public function for 'lifecycle/readout:readLifecycleReadoutPage'*
 *Could not find public function for 'lifecycle/readout:sendWeeklyLifecycleReadout'*
 *Could not find public function for 'lifecycle/scan:claimAndScheduleS0'*

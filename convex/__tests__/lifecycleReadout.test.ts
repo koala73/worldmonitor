@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { getEntitlementFeatures } from "../config/productCatalog";
-import { DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
+import { DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
 import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import { LIFECYCLE_EMAILS_ENABLED_ENV } from "../lifecycle/enrollment";
 import {
@@ -11,11 +11,13 @@ import {
   buildLifecycleReadoutEmail,
   computeReturnLift,
   isoWeekKey,
+  WEEKLY_READOUT_RETRY_MAX_AGE_MS,
 } from "../lifecycle/readout";
 
 const modules = import.meta.glob("../**/*.ts");
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const ENROLL_BASE = Date.parse("2026-12-06T10:00:00Z");
 const READOUT_NOW = Date.parse("2026-12-21T14:00:00Z"); // Monday, 15 days after ENROLL_BASE
 
@@ -32,6 +34,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     vi.useFakeTimers();
     vi.setSystemTime(READOUT_NOW);
     vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "true");
+    vi.stubEnv("LIFECYCLE_LAUNCH_CUTOFF_MS", String(DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS));
     vi.stubEnv("RESEND_API_KEY", "re_test_key");
     setResendRetrySleepForTests(() => Promise.resolve());
   });
@@ -42,7 +45,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     vi.restoreAllMocks();
   });
 
-  test("computeReturnLift and isoWeekKey calculate lift, z-test significance, and UTC week keys", () => {
+  test("computeReturnLift clamps p-value to [0, 1] and isoWeekKey formats UTC ISO weeks", () => {
     // Under minimum sample threshold -> no p-value
     const small = computeReturnLift(
       { returned: 5, mature: 10 },
@@ -52,6 +55,16 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(small.relativeLiftPct).toBeCloseTo(400, 5);
     expect(small.pValue).toBeNull();
     expect(small.zScore).toBeNull();
+
+    // Identical rates with zScore === 0 -> pValue clamped cleanly to <= 1
+    const equal = computeReturnLift(
+      { returned: 10, mature: 20 },
+      { returned: 10, mature: 20 },
+    );
+    expect(equal.zScore).toBe(0);
+    expect(equal.pValue).not.toBeNull();
+    expect(equal.pValue!).toBeLessThanOrEqual(1);
+    expect(equal.pValue!).toBeGreaterThanOrEqual(0);
 
     // Clear lift with >= 20/arm -> statistically significant
     const large = computeReturnLift(
@@ -70,11 +83,11 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(isoWeekKey(Date.parse("2027-01-04T12:00:00Z"))).toBe("2027-W01");
   });
 
-  test("paginates enrollments across cohorts, joins return/funnel/ledger/click metrics accurately, and detects holdout leaks", async () => {
+  test("paginates enrollments, joins active paid/return/click metrics accurately, flags truncation/incomplete holdout, and detects holdout leaks", async () => {
     const t = convexTest(schema, modules);
 
     await t.run(async (ctx) => {
-      // Treatment 1 (mature >= 8d, returned on day 10, D0 trial, followed country, paid Pro, S0 sent & clicked)
+      // Treatment 1 (mature >= 8d, returned on day 10, D0 trial, followed country, active Pro entitlement, S0 sent & clicked after 55 alert opens)
       await ctx.db.insert("users", {
         userId: "t_1",
         email: "t1-private@worldmonitor-qa.io",
@@ -106,7 +119,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         userId: "t_1",
         planKey: "pro_monthly",
         features: getEntitlementFeatures("pro_monthly"),
-        validUntil: ENROLL_BASE + 30 * DAY_MS,
+        validUntil: READOUT_NOW + 15 * DAY_MS,
         updatedAt: ENROLL_BASE + 5 * DAY_MS,
       });
       await ctx.db.insert("lifecycleEmails", {
@@ -123,7 +136,6 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         claimedAt: ENROLL_BASE + DAY_MS,
         skippedReason: "paid",
       });
-      // 55 prior non-lifecycle alert events before the lifecycle click must not hide the click
       for (let i = 0; i < 55; i += 1) {
         await ctx.db.insert("emailEngagementEvents", {
           webhookEventId: `wh_alert_noise_t1_${i}`,
@@ -141,7 +153,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         occurredAt: ENROLL_BASE + 70_000,
       });
 
-      // Treatment 2 (mature >= 8d, returned only on day 3, D0 followed country, S0 trial, unsubscribed, S2 held)
+      // Treatment 2 (mature >= 8d, returned on day 3, expired subscription must NOT count as active paid, unsubscribed, S2 held)
       await ctx.db.insert("users", {
         userId: "t_2",
         email: "t2-private@worldmonitor-qa.io",
@@ -169,6 +181,17 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         country: "TW",
         addedAt: ENROLL_BASE + DAY_MS + 10_000,
       });
+      await ctx.db.insert("subscriptions", {
+        userId: "t_2",
+        dodoSubscriptionId: "sub_expired_t2",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "expired",
+        currentPeriodStart: ENROLL_BASE + DAY_MS,
+        currentPeriodEnd: READOUT_NOW - DAY_MS,
+        rawPayload: {},
+        updatedAt: READOUT_NOW - DAY_MS,
+      });
       await ctx.db.insert("emailSuppressions", {
         normalizedEmail: "t2-private@worldmonitor-qa.io",
         reason: "unsubscribe",
@@ -187,7 +210,6 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         status: "held",
         claimedAt: ENROLL_BASE + 6 * DAY_MS,
       });
-      // Non-lifecycle alert click must NOT count as a lifecycle email click
       await ctx.db.insert("emailEngagementEvents", {
         webhookEventId: "wh_alert_t2",
         userId: "t_2",
@@ -196,7 +218,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         occurredAt: ENROLL_BASE + 2 * DAY_MS,
       });
 
-      // Treatment 3 (enrolled 1 day ago -> immature for BOTH Day 2+ and Day 8+; D0 dismissed; free entitlement must NOT count as paid)
+      // Treatment 3 (immature 1d old, D0 dismissed, lifecycle click WITHOUT sent ledger row must NOT exceed emailed count)
       await ctx.db.insert("users", {
         userId: "t_3",
         email: "t3-private@worldmonitor-qa.io",
@@ -218,6 +240,13 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         validUntil: READOUT_NOW + 30 * DAY_MS,
         updatedAt: READOUT_NOW - DAY_MS,
       });
+      await ctx.db.insert("emailEngagementEvents", {
+        webhookEventId: "wh_click_before_ledger_t3",
+        userId: "t_3",
+        kind: "lifecycle",
+        eventType: "email.clicked",
+        occurredAt: READOUT_NOW - 1000,
+      });
 
       // Holdout 1 (mature >= 8d, did NOT return after day 1, bounced)
       await ctx.db.insert("users", {
@@ -225,7 +254,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         email: "h1-private@worldmonitor-qa.io",
         normalizedEmail: "h1-private@worldmonitor-qa.io",
         firstSeenAt: ENROLL_BASE,
-        lastSeenAt: ENROLL_BASE + 2 * 60 * 60 * 1000,
+        lastSeenAt: ENROLL_BASE + 2 * HOUR_MS,
       });
       await ctx.db.insert("lifecycleEnrollments", {
         userId: "h_1",
@@ -240,7 +269,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         suppressedAt: ENROLL_BASE + DAY_MS,
       });
 
-      // Holdout 2 (mature >= 8d, returned on day 9, no emails sent)
+      // Holdout 2 (mature >= 8d, returned on day 9, active subscription counts as active paid)
       await ctx.db.insert("users", {
         userId: "h_2",
         email: "h2-private@worldmonitor-qa.io",
@@ -255,15 +284,28 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
         emailVerifiedAt: ENROLL_BASE + DAY_MS,
         verifiedEmail: "h2-private@worldmonitor-qa.io",
       });
+      await ctx.db.insert("subscriptions", {
+        userId: "h_2",
+        dodoSubscriptionId: "sub_active_h2",
+        dodoProductId: "pdt_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: ENROLL_BASE + 5 * DAY_MS,
+        currentPeriodEnd: READOUT_NOW + 20 * DAY_MS,
+        rawPayload: {},
+        updatedAt: ENROLL_BASE + 5 * DAY_MS,
+      });
     });
 
-    // Use pageSize: 2 to force multi-page pagination over treatment (3 rows)
+    // Multi-page pagination over treatment (3 rows with pageSize: 2)
     const readout = await t.action(
       internal.lifecycle.readout.getLifecycleExperimentReadout,
-      { now: READOUT_NOW, pageSize: 2 },
+      { pageSize: 2 },
     );
 
     expect(readout.truncated).toBe(false);
+    expect(readout.treatmentTruncated).toBe(false);
+    expect(readout.holdoutTruncated).toBe(false);
     expect(readout.treatment).toMatchObject({
       enrolled: 3,
       verified: 2,
@@ -276,7 +318,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       trialSourceD0: 1,
       trialSourceS0: 1,
       trialSourceSettings: 0,
-      paid: 1,
+      paid: 1, // t_2 expired subscription excluded, t_3 free entitlement excluded
       unsubscribed: 1,
       bouncedOrComplained: 0,
       matureDay2: 2,
@@ -284,7 +326,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       matureDay8: 2,
       returnedDay8: 1,
       uniqueUsersEmailed: 2,
-      uniqueUsersClicked: 1,
+      uniqueUsersClicked: 1, // t_3 click without sent ledger row excluded
       holdoutLeakSent: 0,
     });
     expect(readout.holdout).toMatchObject({
@@ -293,7 +335,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       d0Shown: 0,
       followedCountry: 0,
       trialStarted: 0,
-      paid: 0,
+      paid: 1, // h_2 active subscription counted
       unsubscribed: 0,
       bouncedOrComplained: 1,
       matureDay2: 2,
@@ -315,7 +357,22 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(email.html).not.toContain("t_1");
     expect(email.text).not.toContain("h1-private@worldmonitor-qa.io");
 
-    // Simulate a holdout leak -> detected and flagged in subject & banner
+    // Truncated scan (maxPagesPerCohort: 1, pageSize: 1) marks subject/preheader partial AND holdout integrity incomplete
+    const partialReadout = await t.action(
+      internal.lifecycle.readout.getLifecycleExperimentReadout,
+      { pageSize: 1, maxPagesPerCohort: 1 },
+    );
+    expect(partialReadout.truncated).toBe(true);
+    expect(partialReadout.treatmentTruncated).toBe(true);
+    expect(partialReadout.holdoutTruncated).toBe(true);
+    const partialEmail = buildLifecycleReadoutEmail(partialReadout);
+    expect(partialEmail.subject).toContain("(partial sample)");
+    expect(partialEmail.subject).not.toContain("Day 8+ return");
+    expect(partialEmail.html).toContain("Holdout Integrity Unverified");
+    expect(partialEmail.html).toContain("0 found (scan incomplete)");
+    expect(partialEmail.text).toContain("0 found (scan incomplete)");
+
+    // Simulate a holdout leak -> detected and flagged in subject & banner even when truncated
     await t.run(async (ctx) => {
       await ctx.db.insert("lifecycleEmails", {
         userId: "h_1",
@@ -327,7 +384,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     });
     const leakyReadout = await t.action(
       internal.lifecycle.readout.getLifecycleExperimentReadout,
-      { now: READOUT_NOW },
+      {},
     );
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
     const leakyEmail = buildLifecycleReadoutEmail(leakyReadout);
@@ -337,31 +394,30 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(leakyEmail.text).toContain("HOLDOUT LEAK");
   });
 
-  test("sendWeeklyLifecycleReadout skips when disabled or empty, sends weekly idempotent email when live, and supports force override", async () => {
+  test("sendWeeklyLifecycleReadout short-circuits when disabled, persists and replays identical weekly payloads on retry, blocks duplicates for the ISO week, and supports force override", async () => {
     const t = convexTest(schema, modules);
     const fetchSpy = mockResendOk("re_weekly_1");
 
-    // 1. Disabled -> skips without sending
+    // 1. Disabled -> short-circuits BEFORE scanning cohorts (readout undefined)
     vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
     const disabledRes = await t.action(
       internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { now: READOUT_NOW },
+      {},
     );
-    expect(disabledRes.sent).toBe(false);
-    expect(disabledRes.reason).toBe("disabled");
+    expect(disabledRes).toEqual({ sent: false, reason: "disabled" });
     expect(fetchSpy).not.toHaveBeenCalled();
 
     // 2. Enabled with 0 enrolled -> skips without sending
     vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "true");
     const emptyRes = await t.action(
       internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { now: READOUT_NOW },
+      {},
     );
     expect(emptyRes.sent).toBe(false);
     expect(emptyRes.reason).toBe("no_enrollments");
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // 3. Seed one enrolled treatment user -> weekly run sends to ADMIN_EMAIL with ISO-week idempotency key
+    // 3. Seed one enrolled user -> simulate transient failure on attempt 1, then retry 10 minutes later
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {
         userId: "u_live_1",
@@ -380,47 +436,101 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       });
     });
 
-    const sentRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { now: READOUT_NOW },
-    );
-    expect(sentRes.sent).toBe(true);
-    expect(sentRes.resendId).toBe("re_weekly_1");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    fetchSpy.mockImplementationOnce(async () => new Response("timeout", { status: 503 }));
+    await expect(
+      t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {}),
+    ).rejects.toThrow(/Resend failed/);
 
-    const [, init] = fetchSpy.mock.calls[0]!;
-    const reqInit = init as RequestInit;
-    const headers = reqInit.headers as Record<string, string>;
-    expect(headers["Idempotency-Key"]).toBe("lifecycle-readout/2026-W52");
-    const payload = JSON.parse(String(reqInit.body)) as {
+    const firstBody = String((fetchSpy.mock.calls[0]![1] as RequestInit).body);
+    const firstHeaders = (fetchSpy.mock.calls[0]![1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+    expect(firstHeaders["Idempotency-Key"]).toBe("lifecycle-readout/2026-W52");
+
+    // Advance time 10 minutes AND enroll a second user -> retry MUST replay the exact same byte-identical payload under the same Idempotency-Key
+    vi.setSystemTime(READOUT_NOW + 10 * 60_000);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_live_2",
+        cohort: "treatment",
+        enrolledAt: READOUT_NOW + 5 * 60_000,
+      });
+    });
+
+    const retryRes = await t.action(
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      {},
+    );
+    expect(retryRes.sent).toBe(true);
+    expect(retryRes.resendId).toBe("re_weekly_1");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    const retryBody = String((fetchSpy.mock.calls[1]![1] as RequestInit).body);
+    const retryHeaders = (fetchSpy.mock.calls[1]![1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+    expect(retryHeaders["Idempotency-Key"]).toBe("lifecycle-readout/2026-W52");
+    expect(retryBody).toBe(firstBody);
+
+    const parsed = JSON.parse(retryBody) as {
       to: string[];
       subject: string;
       html: string;
-      text: string;
       reply_to?: string;
     };
-    expect(payload.to).toEqual([ADMIN_EMAIL]);
-    expect(payload.reply_to).toBeUndefined();
-    expect(payload.html).toContain("Signup lifecycle experiment readout (1 enrolled)");
-    expect(payload.html).not.toContain("live1@worldmonitor-qa.io");
+    expect(parsed.to).toEqual([ADMIN_EMAIL]);
+    expect(parsed.reply_to).toBeUndefined();
+    expect(parsed.html).toContain("Signup lifecycle experiment readout (1 enrolled)");
+    expect(parsed.html).not.toContain("live1@worldmonitor-qa.io");
 
-    // 4. force: true allows sending even when disabled and omits weekly idempotency key; reserved domain rejected
+    // 4. Subsequent non-forced call later in the same ISO week (even >24h later!) skips with already_sent
+    vi.setSystemTime(READOUT_NOW + 30 * HOUR_MS);
+    const dupRes = await t.action(
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      {},
+    );
+    expect(dupRes).toEqual({ sent: false, reason: "already_sent" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // 5. Pending weekly run older than WEEKLY_READOUT_RETRY_MAX_AGE_MS is abandoned (never resends past Resend's 24h window)
+    const nextWeekNow = READOUT_NOW + 7 * DAY_MS;
+    const nextWeekKey = isoWeekKey(nextWeekNow);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleReadoutRuns", {
+        weekKey: nextWeekKey,
+        status: "pending",
+        claimedAt: nextWeekNow - WEEKLY_READOUT_RETRY_MAX_AGE_MS - 1_000,
+        payload: { to: ADMIN_EMAIL, subject: "Old", html: "<p>Old</p>", text: "Old" },
+      });
+    });
+    vi.setSystemTime(nextWeekNow);
+    const expiredRes = await t.action(
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      {},
+    );
+    expect(expiredRes).toEqual({ sent: false, reason: "retry_window_expired" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // 6. force: true bypasses gating and weekly idempotency; reserved domain rejected
     vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
     await expect(
       t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {
         to: "owner@example.com",
         force: true,
-        now: READOUT_NOW,
       }),
     ).rejects.toThrow(/reserved RFC 2606\/6761 domain/i);
 
     const forcedRes = await t.action(
       internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { force: true, now: READOUT_NOW },
+      { force: true },
     );
     expect(forcedRes.sent).toBe(true);
-    const [, forcedInit] = fetchSpy.mock.calls[1]!;
-    const forcedHeaders = (forcedInit as RequestInit).headers as Record<string, string>;
+    const forcedHeaders = (fetchSpy.mock.calls[2]![1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
     expect(forcedHeaders["Idempotency-Key"]).toBeUndefined();
   });
 });
