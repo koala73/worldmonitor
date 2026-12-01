@@ -191,7 +191,7 @@ It gives Claude access to WorldMonitor's live and cache-backed intelligence tool
 
 **Is MCP free?**
 
-The public dashboard is free, but WorldMonitor MCP access requires Pro or an API tier. The MCP docs list the current auth modes, quotas, and client setup details.
+Partially. `get_sources` works with no account, and a free World Monitor account can call the cached-data MCP tools up to 5 times a day. The remaining tools and higher daily limits require Pro ($39.99/month, 50 units/day), Pro Business ($49.99/month, 250 units/day), or an API plan. The [MCP overview](https://www.worldmonitor.app/docs/mcp-overview) and [pricing page](https://www.worldmonitor.app/pricing.md) list the current auth modes, quotas, and setup details.
 
 ---
 
