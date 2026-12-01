@@ -132,7 +132,10 @@ const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
 const PREPOSITION_TARGET_RE =
   /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
 
-const MOVEMENT_VERB_RE = /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
+// A movement clause opens with the verb, optionally after a polite prefix, so
+// "summarize what forecasts show for Europe" is not a map movement.
+const MOVEMENT_VERB_RE =
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+to\s+|let(?:['’]s|s)\s+)?(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
 
 function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
   // Check clauses with a movement verb in order so "Show the map and zoom to Asia"
@@ -152,7 +155,7 @@ function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefine
 // the dashboard…?"), except after abbreviations, so "Show the U.S. West Coast
 // on the map" and "the Gulf of St. Lawrence" stay whole.
 const SENTENCE_BREAK_RE =
-  /(?<=[.?!])(?<!\b[A-Z]\.[A-Z]\.)(?<!\b(?:e\.g|i\.e|vs|etc|Mr|Mrs|Ms|Dr|St|Mt|Jr|Sr)\.)\s+/i;
+  /(?<=[.?!])(?<!\b[A-Z]\.[A-Z]\.)(?<!\b(?:e\.g|i\.e|vs|Mr|Mrs|Ms|Dr|St|Mt|Jr|Sr)\.)\s+/i;
 
 function splitSentences(text: string): string[] {
   return text.split(SENTENCE_BREAK_RE);
@@ -248,7 +251,7 @@ const OPEN_SETTINGS_COMMAND_RE =
 // queries like "What does Moody's downgrade of France mean for bond pricing?"
 // never trigger billing handoffs.
 const BILLING_UPGRADE_QUESTION_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|(?:^\s*|\b(?:your|our|the|world\s*monitor)\s+)pricing\s+(?:plans?|tiers?)\b|how\s+much\s+(?:is|are|does|do)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:price|pricing|cost)\s+(?:of|for)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:pro\s+business|api\s+starter|api\s+business)\s+(?:plan|tier|pricing|price|costs?|includes?)\b)/i;
+  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|(?:^\s*|\b(?:your|our|world\s*monitor)\s+)pricing\s+(?:plans?|tiers?)\b|how\s+much\s+(?:is|are|does|do)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:price|pricing|cost)\s+(?:of|for)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:pro\s+business|api\s+starter|api\s+business)\s+(?:plan|tier|pricing|price|costs?|includes?)\b)/i;
 
 const BILLING_MANAGE_QUESTION_RE =
   /\b(?:manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|(?:my|billing|subscription|account)\s+(?:invoices?|receipts?)|(?:view|download|get|find|access)\s+(?:my\s+)?(?:billing\s+)?(?:invoices?|receipts?))\b/i;
@@ -356,7 +359,7 @@ function buildOpenBillingAction(query: string): AgentBusAction | null {
       reason: 'Click to open Account & Billing in Settings.',
     });
   }
-  if (BILLING_UPGRADE_QUESTION_RE.test(query)) {
+  if (BILLING_UPGRADE_QUESTION_RE.test(query.trim())) {
     return validatedAction({
       type: 'open_billing',
       label: 'Open Account & Plans',

@@ -442,6 +442,9 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Open the Forecasts panel. Does the dashboard zoom the map to Asia automatically? Zoom the map to Europe', ['open_panel:forecast', 'set_view:eu']],
     ['Zoom the map to the Gulf of St. Lawrence', []],
     ['Zoom the map to Europe, e.g. the Balkans', ['set_view:eu']],
+    ['Open the Forecasts panel, the CII panel etc. Does the dashboard zoom the map to Asia?', ['open_panel:forecast']],
+    ['Can you show the map and zoom to Asia?', ['set_view:asia']],
+    ['  Pricing plans?', ['open_billing:upgrade']],
     ['Show the map of Europe from 2020 to 2024', ['set_view:eu']],
     ['Chart oil prices?', ['suggest-widget']],
     ['What are your pricing plans?', ['open_billing:upgrade']],
@@ -477,6 +480,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'Show me what this chart means',
     "What does China's pricing plan for rare earths signal?",
     'What does the oil price chart indicate?',
+    'Show the map and summarize what forecasts show for Europe',
+    'What does the pricing plan for rare earths signal?',
   ];
   for (const query of STILL_NO_ACTION) {
     it(`emits no action for "${query}"`, () => {
