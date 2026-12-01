@@ -302,7 +302,8 @@ export class EnergyDisruptionsPanel extends Panel {
         .ed-desc { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
         .ed-asset-id { overflow-wrap: break-word; }
         .ed-table .ed-val { white-space: nowrap; }
-        .ed-asset-type { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: var(--tracking-caps); background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
+        /* Shape from the badge primitive (.ed-asset-type is listed in main.css). */
+        .ed-asset-type { background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
         .ed-empty { text-align: center; color: var(--text-dim); padding: 20px; font-style: italic; }
         .ed-offline { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         /* Five columns cannot fit a narrow column without splitting values, so

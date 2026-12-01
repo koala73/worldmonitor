@@ -212,7 +212,8 @@ describe('color-contrast — live/webcam active pills', () => {
       // Live News channel and Webcams region/view buttons share this modifier.
       '.panel-filter--live.active',
       '.webcam-feed-btn.active',
-      '.focal-point-urgency.critical',
+      // .focal-point-urgency.critical left this list in design-language batch 6:
+      // it is a tinted badge now (tone text on a --tint fill), not white on red.
       // hover state: the base rule sets white text, this swaps to a red bg
       '.webcam-preview-play:hover',
     ]) {

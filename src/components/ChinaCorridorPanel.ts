@@ -31,6 +31,15 @@ const AVAILABILITY_LABELS: Record<CorridorAvailability, string> = {
   stale: 'Stale',
   unavailable: 'Unavailable',
 };
+/** Availability as a badge tone (panel design language). */
+const AVAILABILITY_TONES: Record<CorridorAvailability, string> = {
+  available: 'positive',
+  partial: 'caution',
+  stale: 'caution',
+  unavailable: 'neutral',
+};
+const statusBadge = (availability: CorridorAvailability): string =>
+  `<span class="wm-badge wm-badge--${AVAILABILITY_TONES[availability]} china-corridor-status china-corridor-status--${availability}">${escapeHtml(AVAILABILITY_LABELS[availability])}</span>`;
 type MetricField = { key: string; label: string; format: (value: number) => string };
 
 const formatCount = (value: number): string => Math.round(value).toLocaleString();
@@ -123,9 +132,7 @@ function conditionHtml(condition: ChinaCorridorCondition): string {
     <article class="china-corridor-condition" data-family="${condition.family}" data-availability="${condition.availability}">
       <header>
         <h4>${escapeHtml(FAMILY_LABELS[condition.family])}</h4>
-        <span class="china-corridor-status china-corridor-status--${condition.availability}">
-          ${escapeHtml(AVAILABILITY_LABELS[condition.availability])}
-        </span>
+        ${statusBadge(condition.availability)}
       </header>
       <div class="china-corridor-provider">Provider family: ${escapeHtml(condition.providerId)}</div>
       ${sourceBody}
@@ -278,7 +285,7 @@ export class ChinaCorridorPanel extends Panel {
               <h3>${escapeHtml(selected.name)}</h3>
               <p class="china-corridor-description">${escapeHtml(selected.description)}</p>
             </div>
-            <span class="china-corridor-status china-corridor-status--${selected.availability}">${escapeHtml(AVAILABILITY_LABELS[selected.availability])}</span>
+            ${statusBadge(selected.availability)}
           </div>
           ${this.showRendererHint
             ? `<p class="china-corridor-renderer-hint" role="status">${escapeHtml(RENDERER_HINT)}</p>`

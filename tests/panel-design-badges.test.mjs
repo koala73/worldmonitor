@@ -1,5 +1,5 @@
 /**
- * News-row badges share one primitive (panel design language, batch 1).
+ * Badges share one primitive (panel design language, batches 1 and 6).
  *
  * A news item's source row used to render 10 badge classes at 7, 8 and 9px,
  * with weights 400 to 700, four letter-spacings, radii 0/2/3/8px and literal
@@ -9,7 +9,10 @@
  * 1. The primitive rule lists `.wm-badge` and every legacy class, and sets the
  *    spec's size, weight, case, tracking, padding and radius.
  * 2. No other rule for these classes sets text under 9px, a radius other than
- *    `--radius-sm`, a bold weight or its own letter-spacing.
+ *    `--radius-sm`, a bold weight or its own letter-spacing. Panel badges
+ *    (batch 6) set no size, weight, padding, radius, case or line height at
+ *    all, in stylesheets or in a panel's injected <style>: a 2px 6px badge is
+ *    18px tall where the spec is 16.
  * 3. Tints come from tokens, so no rule for these classes carries an rgba() or
  *    a hex colour, and no light-theme rule repaints them.
  */
@@ -19,10 +22,20 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const STYLES = new URL('../src/styles/', import.meta.url);
-const BADGES = [
+const NEWS_BADGES = [
   'alert-tag', 'category-tag', 'source-count', 'corroboration-flag', 'tier-chip',
   'tier-badge', 'velocity-badge', 'new-tag', 'propaganda-badge', 'credibility-score-badge',
 ];
+/** Panel badge families moved onto the primitive in batch 6 (a 2026-12-01 render audit). */
+const PANEL_BADGES = [
+  'provenance-fact', 'focal-point-urgency', 'signal-badge', 'peg-badge', 'sa-badge', 'status-badge',
+  'regulation-type', 'stance-badge', 'te-badge', 'prediction-source', 'ecp-pill', 'ed-asset-type',
+  'telegram-intel-topic', 'disp-badge', 'climate-badge', 'id-badge', 'hub-breaking',
+];
+const BADGES = [...NEWS_BADGES, ...PANEL_BADGES];
+const PANEL_BADGE_RE = new RegExp(`\\.(${PANEL_BADGES.join('|')})(?![\\w-])`);
+/** The breaking-news toast and the country page are not panels and size their own badges. */
+const NOT_A_PANEL = /\.breaking-alert |\.cdp-/;
 const BADGE_RE = new RegExp(`\\.(${BADGES.join('|')})(?![\\w-])`);
 
 /** Every style rule in a stylesheet, with nested at-rule blocks flattened. */
@@ -62,8 +75,17 @@ function decls(body) {
 
 const sheets = readdirSync(STYLES).filter((f) => f.endsWith('.css'))
   .map((f) => ({ file: f, rules: rules(readFileSync(new URL(f, STYLES), 'utf8')) }));
+// Panels that inject a <style> block: those rules are unlayered and beat the primitive.
+const COMPONENTS = new URL('../src/components/', import.meta.url);
+const injected = readdirSync(COMPONENTS, { recursive: true }).filter((f) => f.endsWith('.ts'))
+  .map((f) => ({ file: `components/${f}`, source: readFileSync(new URL(f, COMPONENTS), 'utf8') }))
+  .map(({ file, source }) => ({
+    file,
+    rules: [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].flatMap((m) => rules(m[1])),
+  }))
+  .filter((s) => s.rules.length);
 const main = sheets.find((s) => s.file === 'main.css');
-const badgeRules = sheets.flatMap(({ file, rules: list }) => list
+const badgeRules = [...sheets, ...injected].flatMap(({ file, rules: list }) => list
   .filter((r) => BADGE_RE.test(r.selector))
   .map((r) => ({ ...r, file, d: decls(r.body) })));
 
@@ -104,7 +126,7 @@ describe('news-row badge primitive', () => {
   it('no other badge rule reintroduces sub-9px text, round corners, bold weight or its own tracking', () => {
     const offenders = [];
     for (const r of badgeRules) {
-      if (isPrimitive(r)) continue;
+      if (isPrimitive(r) || NOT_A_PANEL.test(r.selector)) continue;
       const where = `${r.file}: ${r.selector}`;
       const size = r.d['font-size']?.match(/(?:^|calc\()\s*(\d+(?:\.\d+)?)px/);
       if (size && Number(size[1]) < 9) offenders.push(`${where} font-size ${r.d['font-size']}`);
@@ -114,6 +136,23 @@ describe('news-row badge primitive', () => {
       if ('font-family' in r.d) offenders.push(`${where} font-family ${r.d['font-family']}`);
     }
     assert.deepEqual(offenders, []);
+  });
+
+  it('panel badge rules leave the whole shape to the primitive', () => {
+    const OWNED = ['font-size', 'font-weight', 'padding', 'border-radius', 'letter-spacing', 'text-transform', 'line-height', 'font'];
+    const offenders = [];
+    for (const r of badgeRules) {
+      if (isPrimitive(r) || NOT_A_PANEL.test(r.selector)) continue;
+      // Only the selectors that end on a panel badge: `.x .signal-badge`, not `.signal-badge .icon`.
+      const ends = r.selector.split(',').some((s) => PANEL_BADGE_RE.test(s.trim().split(/[\s>+~]+/).pop()));
+      if (!ends) continue;
+      for (const prop of OWNED) if (prop in r.d) offenders.push(`${r.file}: ${r.selector} ${prop}: ${r.d[prop]}`);
+    }
+    assert.deepEqual(offenders, [], 'size, weight, padding, radius, case and line height come from :where(.wm-badge, …)');
+  });
+
+  it('reads injected panel styles', () => {
+    assert.ok(injected.some((s) => s.file.endsWith('EnergyDisruptionsPanel.ts') && s.rules.some((r) => r.selector.includes('.ed-asset-type'))));
   });
 
   it('badge colours come from tokens, not literals, and no light-theme rule repaints them', () => {

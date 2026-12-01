@@ -407,26 +407,28 @@ input.panel-input {
   text-align: left;
   color: var(--text);
   font: inherit;
-  background: var(--surface);
+  background: transparent;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  transition-property: background-color, border-color, box-shadow;
+  transition-property: background-color, border-color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
 
 .china-corridor-compare button:hover {
-  background: var(--surface-hover);
+  background: var(--overlay-subtle);
   border-color: var(--border-strong);
 }
 
 .china-corridor-compare button[aria-selected="true"] {
-  padding-left: 7px;
-  border-left: 2px solid var(--accent);
-  border-color: var(--accent);
-  background: var(--overlay-subtle);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--overlay-medium);
+  border-color: var(--border-strong);
+}
+
+.china-corridor-compare button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .china-corridor-compare strong,
@@ -436,15 +438,15 @@ input.panel-input {
 }
 
 .china-corridor-compare strong {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.25;
 }
 
 .china-corridor-compare small {
   margin-top: 4px;
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.25;
 }
 
@@ -464,8 +466,8 @@ input.panel-input {
 .china-corridor-detail__heading h3 {
   margin: 0;
   color: var(--text);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.25;
 }
 
@@ -473,45 +475,30 @@ input.panel-input {
   max-width: 72ch;
   margin: 4px 0 0;
   color: var(--text-dim);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
+/* Shape and tone come from .wm-badge; this only keeps it on one line. */
 .china-corridor-status {
-  display: inline-flex;
   flex-shrink: 0;
-  align-items: center;
-  min-height: 18px;
-  padding: 2px 6px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  font: 700 calc(9px * var(--wm-panel-effective-scale, 1))/1 var(--font-mono);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.china-corridor-status--available {
-  color: var(--semantic-normal);
-}
-
-.china-corridor-status--partial,
-.china-corridor-status--stale {
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-}
-
-.china-corridor-status--unavailable {
-  color: var(--text-dim);
 }
 
 .china-corridor-renderer-hint {
   margin: 0;
   padding: 6px 8px;
   color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   background: color-mix(in srgb, var(--semantic-elevated) 8%, transparent);
   border-left: 2px solid var(--semantic-elevated);
+}
+
+.china-corridor-comtrade-scope {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
 }
 
 .china-corridor-conditions {
@@ -526,21 +513,7 @@ input.panel-input {
   padding: 8px;
   background: var(--overlay-subtle);
   border: 1px solid var(--border);
-  border-left: 2px solid var(--border);
-  border-radius: 3px;
-}
-
-.china-corridor-condition[data-availability="available"] {
-  border-left-color: var(--semantic-normal);
-}
-
-.china-corridor-condition[data-availability="partial"],
-.china-corridor-condition[data-availability="stale"] {
-  border-left-color: var(--semantic-elevated);
-}
-
-.china-corridor-condition[data-availability="unavailable"] {
-  border-left-color: var(--text-dim);
+  border-radius: var(--radius-sm);
 }
 
 .china-corridor-condition header {
@@ -553,15 +526,15 @@ input.panel-input {
 .china-corridor-condition h4 {
   margin: 0;
   color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.25;
 }
 
 .china-corridor-provider {
   margin-top: 5px;
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -581,7 +554,7 @@ input.panel-input {
 
 .china-corridor-source__summary {
   color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -593,7 +566,7 @@ input.panel-input {
   margin-top: 3px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
 }
 
@@ -622,7 +595,7 @@ input.panel-input {
   margin: 0;
   padding: 8px;
   color: var(--text-dim);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   background: var(--overlay-subtle);
   border-left: 2px solid var(--border);
@@ -630,8 +603,10 @@ input.panel-input {
 
 .china-nowcast-summary,
 .china-nowcast-official,
+.china-nowcast-contribution,
 .china-nowcast-method {
   border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   background: var(--overlay-subtle);
 }
 
@@ -641,32 +616,28 @@ input.panel-input {
   gap: 10px;
   align-items: center;
   padding: 10px 12px;
-  border-left: 3px solid var(--text-muted);
 }
 
-.china-nowcast-summary--agreement {
-  border-left-color: var(--semantic-normal);
+/* The comparison state carries its tone on the heading. */
+.china-nowcast-summary.china-nowcast-summary--agreement h3 {
+  color: var(--green-text, var(--semantic-normal));
 }
 
-.china-nowcast-summary--proxy_leading_divergence,
-.china-nowcast-summary--official_leading_divergence {
-  border-left-color: var(--semantic-elevated);
+.china-nowcast-summary.china-nowcast-summary--proxy_leading_divergence h3,
+.china-nowcast-summary.china-nowcast-summary--official_leading_divergence h3 {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
 }
 
-.china-nowcast-summary--mixed_signals {
-  border-left-color: var(--semantic-info);
-}
-
-.china-nowcast-summary--insufficient_data {
-  border-left-color: var(--text-muted);
+.china-nowcast-summary.china-nowcast-summary--mixed_signals h3 {
+  color: var(--accent);
 }
 
 .china-nowcast-eyebrow,
 .china-nowcast-family {
   display: block;
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   line-height: 1.25;
   text-transform: uppercase;
@@ -675,8 +646,8 @@ input.panel-input {
 .china-nowcast-summary h3 {
   margin: 3px 0 0;
   color: var(--text);
-  font-size: calc(15px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.2;
 }
 
@@ -686,45 +657,43 @@ input.panel-input {
 .china-nowcast-method p {
   margin: 5px 0 0;
   color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
+.china-nowcast-summary strong,
+.china-nowcast-official strong,
+.china-nowcast-method strong {
+  font-weight: var(--fw-strong);
+}
+
+/* A divider, not a second filled box inside the summary. */
 .china-nowcast-confidence {
   display: grid;
   gap: 3px;
   min-width: 0;
-  padding: 7px 9px;
-  background: var(--surface-hover);
-  border-left: 2px solid var(--border-strong);
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
 }
 
-.china-nowcast-confidence > span {
+.china-nowcast-confidence > .wm-badge {
   width: max-content;
-  padding: 2px 6px;
-  color: var(--text-secondary);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  border: 1px solid currentColor;
 }
 
 .china-nowcast-confidence strong {
   color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   line-height: 1.25;
 }
 
 .china-nowcast-confidence small {
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
 }
 
 .china-nowcast-official {
-  padding: 9px 11px;
-  border-left: 2px solid var(--accent);
+  padding: 8px;
 }
 
 .china-nowcast-official h4,
@@ -732,8 +701,8 @@ input.panel-input {
 .china-nowcast-method h4 {
   margin: 3px 0 0;
   color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   line-height: 1.3;
 }
 
@@ -765,7 +734,7 @@ input.panel-input {
 .china-nowcast-contribution dd {
   margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -779,26 +748,18 @@ input.panel-input {
 .china-nowcast-contribution {
   min-width: 0;
   padding: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 2px solid var(--border);
-  border-radius: 3px;
 }
 
-.china-nowcast-contribution--strengthening {
-  border-left-color: var(--semantic-normal);
+/* Direction carries its tone on the state line. */
+.china-nowcast-contribution--strengthening .china-nowcast-contribution__state {
+  color: var(--green-text, var(--semantic-normal));
 }
 
-.china-nowcast-contribution--weakening {
-  border-left-color: var(--semantic-critical);
-}
-
-.china-nowcast-contribution--unchanged {
-  border-left-color: var(--semantic-info);
+.china-nowcast-contribution--weakening .china-nowcast-contribution__state {
+  color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
 .china-nowcast-contribution--excluded {
-  border-left-color: var(--text-muted);
   opacity: .82;
 }
 
@@ -811,7 +772,7 @@ input.panel-input {
 
 .china-nowcast-contribution__state {
   color: var(--text-secondary);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   text-align: right;
   overflow-wrap: anywhere;
@@ -834,8 +795,8 @@ input.panel-input {
 .china-nowcast-method summary {
   padding: 8px 10px;
   color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   cursor: pointer;
 }
 
@@ -851,7 +812,7 @@ input.panel-input {
   margin: 6px 0 0;
   padding-left: 16px;
   color: var(--text-secondary);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .china-nowcast-method li {
@@ -862,7 +823,7 @@ input.panel-input {
 .china-nowcast-method li span {
   display: block;
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
 }
 
 @media (max-width: 900px) {
@@ -1099,14 +1060,6 @@ input.panel-input {
   color: var(--threat-high);
 }
 
-.climate-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 3px;
-  letter-spacing: 0.5px;
-}
-
 .severity-extreme {
   background: color-mix(in srgb, var(--semantic-critical) 8%, transparent);
   color: var(--semantic-critical-text, var(--semantic-critical));
@@ -1257,14 +1210,6 @@ input.panel-input {
 .disp-status {
   width: 70px;
   min-width: 70px;
-}
-
-.disp-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 3px;
-  letter-spacing: 0.5px;
 }
 
 .disp-crisis {
@@ -1678,15 +1623,6 @@ input.panel-input {
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
-}
-
-.sa-badge {
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 3px;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 .sa-badge.sa-level-dnt {
@@ -3153,12 +3089,6 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .te-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  padding: 1px 5px;
-  border-radius: 2px;
-  text-transform: uppercase;
   border: 1px solid transparent;
 }
 
@@ -3384,11 +3314,6 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .hub-breaking {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 1px 4px;
-  border-radius: 3px;
   flex-shrink: 0;
   background: color-mix(in srgb, var(--semantic-high) 15%, transparent);
   color: var(--semantic-high-text, var(--semantic-high));
@@ -4405,12 +4330,6 @@ td.fx-inverse {
 .regulation-panel .stance-badge,
 .regulation-panel .status-badge {
   flex-shrink: 0;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 /* Tinted fills with --text keep 4.5:1 in both themes; a solid semantic fill
