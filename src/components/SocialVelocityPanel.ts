@@ -71,7 +71,7 @@ export class SocialVelocityPanel extends Panel {
           <div style="flex:1;min-width:0">
             <a href="${escapeHtml(sanitizeUrl(p.url))}" target="_blank" rel="noopener noreferrer" style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);text-decoration:none;line-height:1.35;display:block">${escapeHtml(p.title)}</a>
             <div style="display:flex;gap:8px;margin-top:4px;align-items:center;flex-wrap:wrap">
-              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 6px;border-radius:3px;background:var(--overlay-light);color:var(--text-dim)">r/${escapeHtml(p.subreddit)}</span>
+              <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 6px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-dim)">r/${escapeHtml(p.subreddit)}</span>
               <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#9650; ${escapeHtml(formatScore(p.score))}</span>
               <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">&#128172; ${escapeHtml(formatScore(p.numComments))}</span>
               <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${ratio}% up</span>

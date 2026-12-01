@@ -33,9 +33,9 @@ const SEVERITY_LABEL: Record<string, string> = {
   CROSS_SOURCE_SIGNAL_SEVERITY_LOW: 'LOW',
 };
 
-// Filled badge styles: bg + border + text per severity
+// Badge styles: tone text, tint fill, tint-line border per severity
 const SEVERITY_BADGE_STYLE: Record<string, string> = {
-  CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: 'background:var(--red-strong);color:#fff;border:1px solid var(--red-strong)',
+  CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: 'background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, var(--semantic-critical));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_HIGH: 'background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));border:1px solid color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_MEDIUM: 'background:color-mix(in srgb, var(--semantic-elevated) var(--tint-weak), transparent);color:var(--semantic-elevated-text, var(--semantic-elevated));border:1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent)',
   CROSS_SOURCE_SIGNAL_SEVERITY_LOW: 'background:transparent;color:var(--text-dim);border:1px solid var(--border)',
@@ -144,7 +144,7 @@ export class CrossSourceSignalsPanel extends Panel {
     const contributors = isComposite && sig.contributingTypes.length > 0
       ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${
           sig.contributingTypes.slice(0, 5).map(t =>
-            `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono);padding:1px 5px;background:var(--overlay-light);border:1px solid var(--border);color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);border-radius:2px">${escapeHtml(t)}</span>`
+            `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono);padding:1px 5px;background:var(--overlay-light);border:1px solid var(--border);color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);border-radius:var(--radius-sm)">${escapeHtml(t)}</span>`
           ).join('')
         }</div>`
       : '';
@@ -158,7 +158,7 @@ export class CrossSourceSignalsPanel extends Panel {
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
               <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border:1px solid var(--border);color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);display:inline-flex;align-items:center;gap:4px"><span>${typeIcon}</span>${escapeHtml(typeLabel)}</span>
               <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);font-weight:var(--fw-strong);${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
-              <span style="display:inline-flex;align-items:center;gap:5px;background:var(--overlay-light);border-radius:3px;padding:2px 7px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);letter-spacing:0.04em;white-space:nowrap">${escapeHtml(sig.theater)}<span style="opacity:0.4"> · </span>${escapeHtml(age)}</span>
+              <span style="display:inline-flex;align-items:center;gap:5px;background:var(--overlay-light);border-radius:var(--radius-sm);padding:2px 7px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);letter-spacing:0.04em;white-space:nowrap">${escapeHtml(sig.theater)}<span style="opacity:0.4"> · </span>${escapeHtml(age)}</span>
             </div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(sig.summary)}</div>
             ${contributors}
@@ -183,7 +183,7 @@ export class CrossSourceSignalsPanel extends Panel {
       : '';
 
     const compositeNote = this.compositeCount > 0
-      ? `<div style="display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--semantic-critical-text, var(--semantic-critical));padding:7px 10px;border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);background:color-mix(in srgb, var(--semantic-critical) var(--tint-weak), transparent);margin-bottom:8px"><div style="width:7px;height:7px;border-radius:50%;background:var(--semantic-critical);flex-shrink:0;animation:cross-source-pulse-dot 2s ease-in-out infinite"></div>${this.compositeCount} composite escalation zone${this.compositeCount > 1 ? 's' : ''} detected</div>`
+      ? `<div style="display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--semantic-critical-text, var(--semantic-critical));padding:7px 10px;border:1px solid var(--border);border-left:2px solid var(--semantic-critical);background:var(--overlay-subtle);margin-bottom:8px"><div style="width:7px;height:7px;border-radius:50%;background:var(--semantic-critical);flex-shrink:0;animation:cross-source-pulse-dot 2s ease-in-out infinite"></div>${this.compositeCount} composite escalation zone${this.compositeCount > 1 ? 's' : ''} detected</div>`
       : '';
 
     const signalRows = this.signals.map((s, i) => this.renderSignal(s, i)).join('');

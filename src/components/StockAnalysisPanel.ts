@@ -211,7 +211,7 @@ export class StockAnalysisPanel extends Panel {
       ? `${item.dividendCagr > 0 ? '+' : ''}${item.dividendCagr.toFixed(1)}%`
       : 'N/A';
     const freqBadge = item.dividendFrequency
-      ? `<span class="badge-neutral" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border-radius:3px">${escapeHtml(item.dividendFrequency)}</span>`
+      ? `<span class="badge-neutral" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border-radius:var(--radius-sm)">${escapeHtml(item.dividendFrequency)}</span>`
       : '';
     const exDateStr = item.exDividendDate > 0
       ? new Date(item.exDividendDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })

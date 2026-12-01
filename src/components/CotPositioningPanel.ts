@@ -107,7 +107,7 @@ export class CotPositioningPanel extends Panel {
     const html = `
       <div style="padding:10px 0">
         ${rows}
-        <div style="margin-top:8px;padding:7px 8px;border:1px solid var(--overlay-medium);border-radius:4px;color:var(--text-dim);font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.4">${escapeHtml(smallTraderCaveat)}</div>
+        <div style="margin-top:8px;padding:7px 8px;border:1px solid var(--overlay-medium);border-radius:var(--radius-sm);color:var(--text-dim);font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.4">${escapeHtml(smallTraderCaveat)}</div>
         ${dateFooter}
       </div>`;
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));

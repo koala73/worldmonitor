@@ -2,7 +2,6 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import type { ConvergenceCard, CorrelationDomain } from '@/services/correlation-engine';
 import { h, replaceChildren } from '@/utils/dom-utils';
-import { readableTextColor } from '@/utils/contrast';
 import {
   publishLocalCorrelationCards,
   subscribeCorrelationSnapshot,
@@ -13,15 +12,15 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyNode, scopeTagNode, type ScopeRow } from './panel-scope-filter';
 
-// Score-badge BACKGROUND colors. Badge text color is chosen per-background via
-// readableTextColor() so it clears WCAG AA on each: white on the dark `low`
-// badge, dark text on the light/mid critical/high/medium hues (white was 3.41 /
-// 2.39 / 1.51 on those). `low` was also darkened #888888 → #6f6f6f. (#4418/#4421)
-const SCORE_COLORS = {
-  critical: '#ff4444',
-  high: '#ff8800',
-  medium: '#ffcc00',
-  low: '#6f6f6f',
+// Score-badge tones, as the badge primitive draws them: tone text (the light
+// theme's -text variant, which clears 4.5:1), a --tint fill and a --tint-line border.
+const scoreBadgeTone = (tone: string): string =>
+  `color:var(--${tone}-text, var(--${tone}));background:color-mix(in srgb, var(--${tone}) var(--tint), transparent);border:1px solid color-mix(in srgb, var(--${tone}) var(--tint-line), transparent);`;
+const SCORE_STYLES = {
+  critical: scoreBadgeTone('semantic-critical'),
+  high: scoreBadgeTone('semantic-high'),
+  medium: scoreBadgeTone('semantic-elevated'),
+  low: 'color:var(--text-dim);background:transparent;border:1px solid var(--border);',
 };
 
 const TREND_ICONS: Record<string, { symbol: string; color: string }> = {
@@ -233,10 +232,10 @@ export class CorrelationPanel extends Panel {
   }
 
   private buildCard(card: ConvergenceCard, row?: ScopeRow<ConvergenceCard>): HTMLElement {
-    const scoreColor = card.score >= 70 ? SCORE_COLORS.critical
-      : card.score >= 50 ? SCORE_COLORS.high
-      : card.score >= 30 ? SCORE_COLORS.medium
-      : SCORE_COLORS.low;
+    const scoreStyle = card.score >= 70 ? SCORE_STYLES.critical
+      : card.score >= 50 ? SCORE_STYLES.high
+      : card.score >= 30 ? SCORE_STYLES.medium
+      : SCORE_STYLES.low;
 
     const trend = TREND_ICONS[card.trend] ?? TREND_ICONS.stable!;
     const isExpanded = this.expandedCard === card.id;
@@ -246,7 +245,7 @@ export class CorrelationPanel extends Panel {
       style: 'display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px;',
     },
       h('span', {
-        style: `display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:10px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${readableTextColor(scoreColor)};background:${scoreColor};`,
+        style: `display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:var(--radius-sm);font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);${scoreStyle}`,
       }, String(card.score)),
       h('span', {
         style: 'flex:1;font-size:calc(11px * var(--wm-panel-effective-scale, 1));line-height:1.3;',
@@ -276,7 +275,7 @@ export class CorrelationPanel extends Panel {
 
     return h('div', {
       className: 'correlation-card',
-      style: 'border:1px solid rgba(255,255,255,0.08);border-radius:6px;margin-bottom:4px;background:rgba(255,255,255,0.02);',
+      style: 'border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:4px;background:var(--overlay-subtle);',
     }, header, detailEl);
   }
 
@@ -284,7 +283,7 @@ export class CorrelationPanel extends Panel {
     const signalList = card.signals.slice(0, 10).map(s =>
       h('div', { style: 'padding:2px 0;display:flex;gap:6px;align-items:baseline;' },
         h('span', {
-          style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:3px;background:rgba(255,255,255,0.1);white-space:nowrap;',
+          style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:var(--radius-sm);background:rgba(255,255,255,0.1);white-space:nowrap;',
         }, signalTypeLabel(s.type)),
         h('span', { style: 'opacity:0.8;' }, s.label),
       ),
@@ -296,7 +295,7 @@ export class CorrelationPanel extends Panel {
 
     if (card.assessment && hasPremiumAccess()) {
       children.push(h('div', {
-        style: 'padding:6px 8px;margin:4px 0;border-radius:4px;background:rgba(100,150,255,0.08);border-left:2px solid rgba(100,150,255,0.3);font-size:calc(10px * var(--wm-panel-effective-scale, 1));line-height:1.4;',
+        style: 'padding:6px 8px;margin:4px 0;border-radius:var(--radius-sm);background:var(--overlay-subtle);border-left:2px solid var(--semantic-info);font-size:calc(10px * var(--wm-panel-effective-scale, 1));line-height:1.4;',
       }, card.assessment));
     } else if (card.score >= 60 && this.assessmentHandler && hasPremiumAccess()) {
       children.push(h('div', {
@@ -306,7 +305,7 @@ export class CorrelationPanel extends Panel {
 
     if (card.location) {
       const mapBtn = h('button', {
-        style: 'margin-top:4px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:3px;background:transparent;color:inherit;cursor:pointer;',
+        style: 'margin-top:4px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
       }, t('components.correlation.viewOnMap'));
       mapBtn.addEventListener('click', (e) => {
         e.stopPropagation();

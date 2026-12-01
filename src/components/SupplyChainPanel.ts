@@ -640,10 +640,10 @@ export class SupplyChainPanel extends Panel {
           && projectedScore != null
           && projectedScore > cp.disruptionScore;
         const badgeHtml = showProjection
-          ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="background:var(--red-strong);color:#fff;margin-left:4px">\u2192 ${projectedScore}/100</span>`
+          ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="color:var(--semantic-critical-text, var(--semantic-critical));background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);margin-left:4px">\u2192 ${projectedScore}/100</span>`
           : `<span class="trade-badge">${cp.disruptionScore}/100</span>`;
 
-        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.name)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:3px solid var(--semantic-critical)' : ''}">
+        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.name)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:2px solid var(--semantic-critical)' : ''}">
           <div class="trade-restriction-header" role="button" tabindex="0" aria-expanded="${expanded ? 'true' : 'false'}">
             <span class="trade-country">${escapeHtml(cp.name)}</span>
             <span class="sc-status-dot ${statusDot}"></span>
@@ -651,7 +651,7 @@ export class SupplyChainPanel extends Panel {
             <span class="trade-status ${statusClass}">${escapeHtml(cp.status)}</span>
           </div>
           <div class="trade-restriction-body">
-            ${isAffectedByScenario && scenarioResult?.template ? `<div class="sc-metric-row" style="white-space:normal;background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);padding:4px 6px;border-radius:3px;margin-bottom:4px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
+            ${isAffectedByScenario && scenarioResult?.template ? `<div class="sc-metric-row" style="white-space:normal;background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);padding:4px 6px;border-radius:var(--radius-sm);margin-bottom:4px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
               <span style="color:var(--semantic-critical-text, var(--semantic-critical));font-weight:var(--fw-strong)">\u26A0 Projected under scenario: ${scenarioResult.template.disruptionPct}% closure for ${scenarioResult.template.durationDays} days${scenarioResult.template.costShockMultiplier > 1 ? ` (+${Math.round((scenarioResult.template.costShockMultiplier - 1) * 100)}% cost)` : ''}</span>
             </div>` : ''}
             <div class="sc-metric-row"${sourceMetrics || cp.directions?.length ? '' : ' hidden'}>
@@ -851,10 +851,10 @@ export class SupplyChainPanel extends Panel {
     const header = `<div style="margin-bottom:12px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Composite Stress Score</span>
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 7px;border-radius:3px;background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
+        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 7px;border-radius:var(--radius-sm);background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
       </div>
-      <div style="position:relative;height:6px;border-radius:3px;background:var(--overlay-medium)">
-        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:3px;background:${levelColor};transition:width 0.4s"></div>
+      <div style="position:relative;height:6px;border-radius:var(--radius-sm);background:var(--overlay-medium)">
+        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:var(--radius-sm);background:${levelColor};transition:width 0.4s"></div>
       </div>
       <div style="text-align:right;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${stressScore.toFixed(1)}/100</div>
     </div>`;
@@ -867,7 +867,7 @@ export class SupplyChainPanel extends Panel {
       return `<div class="trade-restriction-card">
         <div class="trade-restriction-header">
           <span class="trade-country" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(c.symbol)}</span>
-          <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 5px;border-radius:2px;background:var(--overlay-light);color:var(--text-dim)">${typeLabel}</span>
+          <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));padding:1px 5px;border-radius:var(--radius-sm);background:var(--overlay-light);color:var(--text-dim)">${typeLabel}</span>
           <span class="trade-badge">${c.price.toFixed(2)}</span>
           <span class="trade-flow-change ${changeClass}">${arrow} ${Math.abs(c.changePct).toFixed(2)}%</span>
         </div>

@@ -85,7 +85,7 @@ function renderEntry(e: EarningsEntry): string {
     const pct = surprisePct(e.epsActual, e.epsEstimate);
     epsHtml = `
       <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text)">${escapeHtml(t('components.earningsCalendar.epsActual', { value: epsActFmt }))}</span>
-      <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:1px 4px;border-radius:3px;${badgeStyle}">${escapeHtml(badgeLabel)}${pct ? ` ${escapeHtml(pct)}` : ''}</span>`;
+      <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:1px 4px;border-radius:var(--radius-sm);${badgeStyle}">${escapeHtml(badgeLabel)}${pct ? ` ${escapeHtml(pct)}` : ''}</span>`;
   } else if (epsEstFmt) {
     epsHtml = `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('components.earningsCalendar.epsEstimate', { value: epsEstFmt }))}</span>`;
   }
@@ -101,7 +101,7 @@ function renderEntry(e: EarningsEntry): string {
   return `
     <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
       <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;padding-top:1px">
-        ${hourLabel ? `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:3px;${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+        ${hourLabel ? `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
       </div>
       <div style="flex:1;min-width:0">
         <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>

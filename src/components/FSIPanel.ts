@@ -168,7 +168,7 @@ export class FSIPanel extends Panel {
               <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
             </div>
           </div>
-          ${cissStale ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:4px;padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
+          ${cissStale ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:var(--radius-sm);padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
           <div style="background:var(--overlay-medium);border-radius:4px;height:6px;overflow:hidden">
             <div style="height:100%;width:${(euFsi.latestValue * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-normal),var(--semantic-elevated),var(--semantic-critical));border-radius:4px"></div>
           </div>
@@ -199,7 +199,7 @@ export class FSIPanel extends Panel {
         ${metricCard(t('components.fsi.metrics.hygPrice'), hygPrice > 0 ? '$' + hygPrice.toFixed(2) : t('components.fsi.notAvailable'))}
         ${metricCard(t('components.fsi.metrics.tltPrice'), tltPrice > 0 ? '$' + tltPrice.toFixed(2) : t('components.fsi.notAvailable'))}
       </div>
-      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);background:var(--overlay-subtle);border-radius:6px;padding:8px 10px;border-left:3px solid ${labelColor}">
+      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);background:var(--overlay-subtle);border-radius:var(--radius-sm);padding:8px 10px;border-left:2px solid ${labelColor}">
         ${escapeHtml(interpretation)}
       </div>
       ${cissSection}

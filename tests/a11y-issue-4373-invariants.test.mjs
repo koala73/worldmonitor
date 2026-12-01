@@ -306,8 +306,9 @@ describe('settings traffic-log headers are scoped (#7023)', () => {
 
 describe('focal-point critical badge contrast (design-language batch 6)', () => {
   // The critical badge is tone text on a --tint fill, and in Focal Points it sits
-  // inside .focal-point.critical, whose own red fill darkens that background further.
-  // Composite both over --surface and check the dark-theme text the badge draws there.
+  // inside a .focal-point.critical card, whose own fill (a red tint until batch 8, the
+  // neutral --overlay-subtle since) changes that background. Composite both over
+  // --surface and check the dark-theme text the badge draws there.
   const rgb = (hex) => hexToRgb(hex);
   const over = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
   const lum = (c) => {
@@ -337,8 +338,15 @@ describe('focal-point critical badge contrast (design-language batch 6)', () => 
   it('clears 4.5:1 inside a critical focal point', () => {
     const critical = rgb(cssToken('semantic-critical'));
     const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
-    const card = /background:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(rule('.focal-point.critical'));
-    assert.ok(card, '.focal-point.critical sets an rgba background');
+    // The critical card's own fill, else the base card's; a var() is read from the dark :root.
+    const fill = [rule('.focal-point.critical'), rule('.focal-point')]
+      .map((body) => body && /(?:^|;)\s*background:\s*([^;]+);/.exec(body)?.[1].trim())
+      .find(Boolean);
+    assert.ok(fill, '.focal-point sets a background');
+    const token = /^var\(--([\w-]+)\)$/.exec(fill);
+    const value = token ? new RegExp(`--${token[1]}:\\s*([^;]+);`).exec(css)?.[1] : fill;
+    const card = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(value?.trim() ?? '');
+    assert.ok(card, `focal-point fill resolves to rgba (got ${fill})`);
     const behind = over(card.slice(1, 4).map(Number), Number(card[4]), rgb(cssToken('surface')));
     const bg = over(critical, tint, behind);
     const own = rule('.focal-point.critical .focal-point-urgency.critical') ?? rule('.focal-point-urgency.critical');

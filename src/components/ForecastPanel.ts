@@ -128,7 +128,7 @@ function injectStyles(): void {
     .fc-theater-card {
       background: var(--panel-bg);
       border: 1px solid var(--border-color);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       padding: 18px 16px;
       cursor: pointer;
       transition: all 0.2s;
@@ -152,12 +152,12 @@ function injectStyles(): void {
     .fc-gauge-fill { fill: none; stroke-width: 4; stroke-linecap: round; }
     .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); }
     .fc-theater-path { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: var(--fw-strong); letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
+    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: var(--radius-sm); font-weight: var(--fw-strong); letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
     .fc-path-type-escalation    { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
     .fc-path-type-containment   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent); color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
     .fc-path-type-market_cascade { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
     .fc-cat-tag {
-      font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: 3px; white-space: nowrap;
+      font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: var(--radius-sm); white-space: nowrap;
       flex-shrink: 0; font-weight: var(--fw-strong); display: inline-block;
     }
 
@@ -165,7 +165,7 @@ function injectStyles(): void {
     .fc-theater-detail {
       background: var(--panel-bg);
       border: 1px solid var(--border-color);
-      border-radius: 5px;
+      border-radius: var(--radius-sm);
       margin-bottom: 10px;
       overflow: hidden;
     }
@@ -173,13 +173,13 @@ function injectStyles(): void {
     .fc-theater-detail-name { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); }
     .fc-theater-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; }
     @media (max-width: 480px) { .fc-theater-paths { grid-template-columns: 1fr; } }
-    .fc-path-card { background: var(--overlay-subtle); border: 1px solid var(--border-color); border-radius: 4px; padding: 9px 10px; }
+    .fc-path-card { background: var(--overlay-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 9px 10px; }
     .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); margin-bottom: 2px; }
     .fc-path-conf { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-bottom: 5px; }
     .fc-path-bar { height: 2px; border-radius: 1px; margin: 4px 0; }
     .fc-path-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
     .fc-path-actors { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
-    .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 2px; color: var(--text-secondary); background: var(--overlay-subtle); }
+    .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-theater-footer { padding: 8px 12px; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .fc-theater-footer-section { }
     .fc-footer-title { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 5px; }
@@ -193,7 +193,7 @@ function injectStyles(): void {
     .fc-section-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--text-secondary); padding: 6px 8px 4px; }
 
     /* ── Forecast probability table ──────────────────────────────────────── */
-    .fc-prob-table { border: 1px solid var(--border-color); border-radius: 4px; overflow: hidden; margin: 0 8px 8px; }
+    .fc-prob-table { border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; margin: 0 8px 8px; }
     .fc-prob-hdr { display: grid; grid-template-columns: 1fr 80px 100px 60px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); }
     .fc-prob-hdr span { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
     .fc-prob-item { border-bottom: 1px solid var(--border-color); }
@@ -207,7 +207,7 @@ function injectStyles(): void {
     .fc-prob-bar-fill { height: 100%; border-radius: 2px; }
     .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); min-width: 30px; text-align: right; }
     .fc-trend-text { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
-    .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* The four-column row needs 278px of fixed width beside the label, and the card meta goes single-line at 160px (see the 159px query below). Below 440px of table width the row stacks: title block on top, data on one wrapping line beneath (#8984). */
     .fc-prob-table { container: fc-table / inline-size; }
     @container fc-table (max-width: 439px) {
@@ -242,7 +242,7 @@ function injectStyles(): void {
     .fc-list-item { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; }
     .fc-list-item::before { content: ''; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary); margin-right: 6px; vertical-align: middle; }
     .fc-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .fc-chip { border: 1px solid var(--border-color); border-radius: 999px; padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); background: var(--overlay-subtle); }
+    .fc-chip { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-perspectives { margin-top: 2px; }
     .fc-perspective { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); padding: 2px 0; line-height: 1.4; }
     .fc-perspective strong { color: var(--text-primary); font-weight: var(--fw-strong); }
@@ -252,7 +252,7 @@ function injectStyles(): void {
     .fc-signal { color: var(--text-secondary); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); padding: 3px 0 3px 12px; line-height: 1.45; position: relative; margin-top: 2px; }
     .fc-signal::before { content: ''; position: absolute; left: 0; top: 9px; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary); }
     .fc-empty { padding: 20px; text-align: center; color: var(--text-secondary); }
-    .fc-source-notice { margin: 6px 8px 0; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: 4px; color: var(--semantic-elevated-text, var(--semantic-elevated)); background: color-mix(in srgb, var(--semantic-elevated) var(--tint-weak), transparent); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.35; }
+    .fc-source-notice { margin: 6px 8px 0; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: var(--radius-sm); color: var(--semantic-elevated-text, var(--semantic-elevated)); background: color-mix(in srgb, var(--semantic-elevated) var(--tint-weak), transparent); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.35; }
 
     /* ── Simulation confidence sub-bar (Option D) ────────────────────────── */
     /* Thin colored underbar below the forecast title. Width encodes sim       */
@@ -265,7 +265,7 @@ function injectStyles(): void {
     .fc-prob-item:hover .fc-sim-label { display: block; }
 
     /* ── Simulation verdict chip ─────────────────────────────────────────── */
-    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 3px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
+    .fc-sim-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: var(--radius-sm); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; line-height: 1.6; }
     .fc-sim-chip::before { content: ''; display: inline-block; width: 4px; height: 4px; border-radius: 50%; flex-shrink: 0; }
     .fc-sim-chip--backed   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent);  color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
     .fc-sim-chip--backed::before   { background: var(--semantic-normal); }
@@ -277,11 +277,11 @@ function injectStyles(): void {
     .fc-forecast-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* ── Track record strip (#7074) ──────────────────────────────────────── */
-    .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 4px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
+    .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
     .fc-record-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-label[title] { cursor: help; }
     .fc-record-item { color: var(--text-primary); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-    .fc-record-stale { color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: 3px; padding: 0 5px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
+    .fc-record-stale { color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: var(--radius-sm); padding: 0 5px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-stale[title] { cursor: help; }
     .fc-reliability, .fc-reliability-placeholder { display: block; margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-decoration: underline dotted; text-underline-offset: 2px; }
     .fc-reliability { width: fit-content; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -291,7 +291,7 @@ function injectStyles(): void {
     .fc-res-slot { display: contents; }
     .fc-res-chip, .fc-res-history, .fc-res-gap { flex: 0 1 auto; min-width: 0; overflow: hidden; margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); white-space: nowrap; }
     .fc-res-gap { display: none; visibility: hidden; }
-    .fc-res-chip { box-sizing: border-box; text-overflow: ellipsis; padding: 0 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--border-color); color: var(--text-primary); }
+    .fc-res-chip { box-sizing: border-box; text-overflow: ellipsis; padding: 0 5px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-color); color: var(--text-primary); }
     .fc-res-void { flex: 0 1 auto; min-width: 0; }
     .fc-res-void > summary { display: flex; align-items: baseline; column-gap: 6px; min-width: 0; list-style: none; cursor: pointer; }
     .fc-res-void > summary::-webkit-details-marker { display: none; }

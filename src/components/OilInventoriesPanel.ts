@@ -168,7 +168,7 @@ function buildIeaBarChart(members: IeaMember[]): string {
 function section(title: string, content: string, meta = ''): string {
   return `<div class="energy-tape-section" style="margin-top:8px">
     <div class="energy-section-title">${escapeHtml(title)}</div>
-    <div style="border-radius:6px;background:rgba(255,255,255,0.02);padding:4px 0">${content}</div>
+    <div style="border-radius:var(--radius-sm);background:rgba(255,255,255,0.02);padding:4px 0">${content}</div>
     ${meta ? `<div style="margin-top:3px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${meta}</div>` : ''}
   </div>`;
 }

@@ -62,7 +62,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-inline-start: 2px solid var(--wl-tone);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--panel-bg);
   color: var(--text);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
@@ -204,7 +204,7 @@
   justify-self: end;
   padding: 1px 6px;
   border: 1px solid color-mix(in srgb, var(--wl-tone) 45%, transparent);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--wl-tone) 14%, transparent);
   color: var(--wl-tone-text);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
