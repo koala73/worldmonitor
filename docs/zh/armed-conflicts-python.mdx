@@ -39,7 +39,7 @@ print(result)
 
 ## 2. 免密钥体验（公开发现与沙盒样例）
 
-在 [worldmonitor.app/pro](https://www.worldmonitor.app/pro) 签发密钥前，你可以分别使用免密钥 MCP 发现接口验证 SDK 连通性，并使用静态沙盒样例在 CI 中做离线 HTTP 冒烟测试。建议将两者拆开：匿名 MCP 发现不计入每日配额，但仍受 IP 速率限制（每 IP 每分钟 10 次），而静态沙盒文件可安全用于并行 CI。
+在 [worldmonitor.app/pro](https://www.worldmonitor.app/pro) 签发密钥前，你可以分别使用免密钥 MCP 发现接口验证 SDK 连通性，并对静态沙盒样例执行免凭证 HTTP 冒烟测试（如需在断网 CI 中运行，可先将该 JSON 文件缓存到本地）。建议将两者拆开：匿名 MCP 发现不计入每日配额，但仍受 IP 速率限制（每 IP 每分钟 10 次），而静态沙盒文件可安全用于并行 CI。
 
 **免密钥 MCP 发现**（无需 API 密钥验证 SDK 安装）：
 
