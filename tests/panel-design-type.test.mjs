@@ -107,8 +107,10 @@ function declarations(source, isCss) {
   }
   // SVG presentation attributes (`font-size="8"`, user units) and d3's `.style('font-size', …)` / `.attr('font-size', 8)`.
   if (!isCss) {
-    for (const m of text.matchAll(/(?<![-\w])font-size="(\d*\.?\d+)"|\.(?:style|attr)\(\s*['"]font-size['"]\s*,\s*(?:(['"])(.*?)\2|(\d*\.?\d+)\s*\))/g)) {
-      const value = m[1] ? `${m[1]}px` : m[3] ?? `${m[4]}px`;
+    for (const m of text.matchAll(/(?<![-\w])font-size="(\d*\.?\d+)(?:px)?"|\.(?:style|attr)\(\s*['"]font-size['"]\s*,\s*(?:(['"])(.*?)\2|(\d*\.?\d+)\s*\))/g)) {
+      // A unitless number is pixels, whether an attribute, a d3 number or a d3 string.
+      const raw = m[1] ?? m[3] ?? m[4];
+      const value = /^\d*\.?\d+$/.test(raw) ? `${raw}px` : raw;
       out.push({ selector: 'inline', prop: 'font-size', value, rule: '' });
     }
   }
@@ -311,8 +313,8 @@ describe('panel type scale', () => {
     assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
     const bold = declarations('.b { font: bold 12px monospace; }', true);
     assert.deepEqual(bold.map((d) => [d.prop, d.value]), [['font-size', '12px'], ['font-weight', 'bold']]);
-    const svg = declarations(`const t = '<text font-size="8">a</text>';\nsel.style('font-size', 'calc(7px * var(--s, 1))');\nsel.attr('font-size', 6);`, false);
-    assert.deepEqual(svg.map((d) => [d.selector, sizePx(d.value)]), [['inline', 8], ['inline', 7], ['inline', 6]]);
+    const svg = declarations(`const t = '<text font-size="8">a</text><text font-size="13px">b</text>';\nsel.style('font-size', 'calc(7px * var(--s, 1))');\nsel.attr('font-size', 6);\nsel.attr('font-size', '13');`, false);
+    assert.deepEqual(svg.map((d) => [d.selector, sizePx(d.value)]), [['inline', 8], ['inline', 13], ['inline', 7], ['inline', 6], ['inline', 13]]);
     const lh = declarations('.lh { font: var(--fs-sm) / 12.5px monospace; }', true);
     assert.deepEqual(lh.map((d) => [d.prop, d.value]), [['font-size', 'var(--fs-sm)']]);
   });
