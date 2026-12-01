@@ -4408,6 +4408,10 @@ export class PanelLayoutManager implements AppModule {
               let prevMainScrollTop: number | null = null;
               let expandedCollapsedMap = false;
               if (revealed?.peeked && typeof document !== 'undefined' && mapSection && !mapSection.classList.contains('hidden')) {
+                const main = document.getElementById('main');
+                if (main) {
+                  prevMainScrollTop = main.scrollTop;
+                }
                 if (mapSection.classList.contains('collapsed')) {
                   expandedCollapsedMap = true;
                   mapSection.classList.remove('collapsed');
@@ -4415,9 +4419,7 @@ export class PanelLayoutManager implements AppModule {
                   this.updateMobileMapCollapseBtn(false);
                   window.dispatchEvent(new Event('resize'));
                 }
-                const main = document.getElementById('main');
                 if (main) {
-                  prevMainScrollTop = main.scrollTop;
                   if (typeof main.scrollTo === 'function') {
                     main.scrollTo({ top: 0, behavior: 'smooth' });
                   } else {
