@@ -1,0 +1,288 @@
+import { v } from "convex/values";
+import { internalAction, internalQuery } from "../_generated/server";
+import { fetchClerkDailySignups } from "./adapters/clerk";
+import { fetchSeoSnapshots, snapshotTuesdayFor } from "./adapters/gscSnapshot";
+import { fetchPreclassifierWindow, fetchScoreLogWindow } from "./adapters/redisShadow";
+import { fetchUmamiDailyEvents } from "./adapters/umami";
+import {
+  READOUT_SPECS,
+  REGISTERED_SPEC_IDS,
+  getSpecById,
+  toSpecMetadata,
+} from "./specs/registry";
+import { ESCAPE_EVENTS } from "./specs/signUpEscape";
+import { DIGEST_EXPERIMENT_ID, addUtcDays } from "./types";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const CLOSED_METRIC_IDS = [
+  "umami_daily_events",
+  "clerk_daily_signups",
+  "redis_score_log_window",
+  "preclassifier_audit_days",
+  "seo_weekly_snapshots",
+] as const;
+export type ClosedMetricId = (typeof CLOSED_METRIC_IDS)[number];
+export const INTERACTIVE_METRIC_BUDGET_MS = 18_000;
+
+export const listExperimentsWithLatest = internalQuery({
+  args: {
+    status: v.optional(v.union(v.literal("active"), v.literal("final"), v.literal("all"))),
+    cadence: v.optional(v.union(v.literal("daily"), v.literal("weekly"), v.literal("all"))),
+  },
+  handler: async (ctx, args) => {
+    const statusFilter = args.status ?? "all";
+    const cadenceFilter = args.cadence ?? "all";
+
+    const items = await Promise.all(
+      READOUT_SPECS.map(async (spec) => {
+        const recentRows = await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_evaluatedAt", (q) => q.eq("experimentId", spec.id))
+          .order("desc")
+          .take(12);
+        const latest = recentRows[0] ?? null;
+        const finalDelivered = recentRows.find((r) => typeof r.finalDeliveredDate === "string") ?? null;
+        const lifecycleStatus: "active" | "final" =
+          spec.retireOnFinal && finalDelivered ? "final" : "active";
+
+        return {
+          spec: toSpecMetadata(spec),
+          lifecycleStatus,
+          finalDeliveredDate: finalDelivered?.finalDeliveredDate ?? null,
+          latest: latest
+            ? {
+                period: latest.period,
+                evaluatedAt: latest.evaluatedAt,
+                verdict: latest.verdict ?? null,
+                phase: latest.phase ?? null,
+                needsAction: latest.needsAction ?? false,
+                nextAction: latest.nextAction ?? null,
+                cause: latest.cause ?? null,
+              }
+            : null,
+        };
+      }),
+    );
+
+    return items.filter((item) => {
+      if (statusFilter !== "all" && item.lifecycleStatus !== statusFilter) return false;
+      if (cadenceFilter !== "all" && item.spec.cadence.kind !== cadenceFilter) return false;
+      return true;
+    });
+  },
+});
+
+export const getReadoutByPeriod = internalQuery({
+  args: {
+    experimentId: v.string(),
+    period: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    if (!REGISTERED_SPEC_IDS.has(args.experimentId)) {
+      return { ok: false as const, error: "INVALID_EXPERIMENT_ID" as const };
+    }
+    const spec = getSpecById(args.experimentId)!;
+
+    const row = args.period
+      ? await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) =>
+            q.eq("experimentId", args.experimentId).eq("period", args.period!),
+          )
+          .first()
+      : await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_evaluatedAt", (q) => q.eq("experimentId", args.experimentId))
+          .order("desc")
+          .first();
+
+    return {
+      ok: true as const,
+      spec: toSpecMetadata(spec),
+      readout: row
+        ? {
+            experimentId: row.experimentId,
+            period: row.period,
+            evaluatedAt: row.evaluatedAt,
+            verdict: row.verdict ?? null,
+            phase: row.phase ?? null,
+            needsAction: row.needsAction ?? false,
+            nextAction: row.nextAction ?? null,
+            cause: row.cause ?? null,
+            finalDeliveredDate: row.finalDeliveredDate ?? null,
+            evaluation: row.evaluation ?? null,
+            snapshot: row.snapshot ?? null,
+          }
+        : null,
+    };
+  },
+});
+
+export const getDigestForMcp = internalQuery({
+  args: {
+    date: v.optional(v.string()),
+    includeHtml: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    if (args.date && !ISO_DATE_RE.test(args.date)) {
+      return { ok: false as const, error: "INVALID_DATE" as const };
+    }
+
+    const row = args.date
+      ? await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) =>
+            q.eq("experimentId", DIGEST_EXPERIMENT_ID).eq("period", args.date!),
+          )
+          .first()
+      : await (async () => {
+          const rows = await ctx.db
+            .query("readoutRuns")
+            .withIndex("by_experiment_evaluatedAt", (q) =>
+              q.eq("experimentId", DIGEST_EXPERIMENT_ID),
+            )
+            .order("desc")
+            .take(14);
+          return rows.find((r) => r.status === "sent") ?? rows[0] ?? null;
+        })();
+
+    if (!row) {
+      return { ok: true as const, digest: null };
+    }
+
+    return {
+      ok: true as const,
+      digest: {
+        date: row.period,
+        status: row.status ?? null,
+        evaluatedAt: row.evaluatedAt,
+        sentAt: row.sentAt ?? null,
+        resendId: row.resendId ?? null,
+        previousResendId: row.previousResendId ?? null,
+        sendCount: row.sendCount ?? 0,
+        subject: row.payload?.subject ?? row.renderedData?.subject ?? null,
+        text: row.payload?.text ?? null,
+        ...(args.includeHtml ? { html: row.payload?.html ?? null } : {}),
+        blobsPrunedAt: row.blobsPrunedAt ?? null,
+        renderedData: row.renderedData ?? null,
+      },
+    };
+  },
+});
+
+export function validateClosedMetricArgs(args: {
+  metric: string;
+  startDate?: string;
+  endDate?: string;
+  snapshotDate?: string;
+}): { ok: true; days: number } | { ok: false; error: string } {
+  if (!(CLOSED_METRIC_IDS as readonly string[]).includes(args.metric)) {
+    return { ok: false, error: `Unsupported metric "${args.metric}"` };
+  }
+
+  if (args.metric === "seo_weekly_snapshots") {
+    if (args.snapshotDate && !ISO_DATE_RE.test(args.snapshotDate)) {
+      return { ok: false, error: "snapshotDate must be YYYY-MM-DD" };
+    }
+    return { ok: true, days: 1 };
+  }
+
+  if (!args.startDate || !args.endDate) {
+    return { ok: false, error: "startDate and endDate (YYYY-MM-DD) are required" };
+  }
+  if (!ISO_DATE_RE.test(args.startDate) || !ISO_DATE_RE.test(args.endDate)) {
+    return { ok: false, error: "startDate and endDate must be YYYY-MM-DD" };
+  }
+  const startMs = Date.parse(`${args.startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${args.endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return { ok: false, error: "endDate must be on or after startDate" };
+  }
+  const days = Math.floor((endMs - startMs) / DAY_MS) + 1;
+  const maxDays =
+    args.metric === "umami_daily_events" || args.metric === "clerk_daily_signups" ? 7 : 31;
+  if (days > maxDays) {
+    return { ok: false, error: `Date span ${days}d exceeds ${maxDays}d cap for ${args.metric}` };
+  }
+  return { ok: true, days };
+}
+
+export const runClosedMetricQuery = internalAction({
+  args: {
+    metric: v.string(),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    snapshotDate: v.optional(v.string()),
+  },
+  handler: async (_ctx, args) => {
+    const check = validateClosedMetricArgs(args);
+    if (!check.ok) {
+      return { ok: false as const, error: check.error };
+    }
+    const now = Date.now();
+    const budgetMs = INTERACTIVE_METRIC_BUDGET_MS;
+
+    switch (args.metric as ClosedMetricId) {
+      case "umami_daily_events": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const result = await fetchUmamiDailyEvents({
+          windowStartMs: startMs,
+          windowEndMs: endMs,
+          eventNames: [ESCAPE_EVENTS.shown, ESCAPE_EVENTS.clicked, ESCAPE_EVENTS.completed],
+          includeSurfaceSplit: true,
+          budgetMs,
+          now,
+        });
+        return { ok: true as const, metric: args.metric, result };
+      }
+
+      case "clerk_daily_signups": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const result = await fetchClerkDailySignups({
+          windowStartMs: startMs,
+          windowEndMs: endMs,
+          budgetMs,
+          now,
+        });
+        return { ok: true as const, metric: args.metric, result };
+      }
+
+      case "redis_score_log_window": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const result = await fetchScoreLogWindow({
+          windowStartMs: startMs,
+          windowEndMs: endMs,
+          budgetMs,
+          now,
+        });
+        return { ok: true as const, metric: args.metric, result };
+      }
+
+      case "preclassifier_audit_days": {
+        const days: string[] = [];
+        for (let i = 0; i < check.days; i++) {
+          days.push(addUtcDays(args.startDate!, i));
+        }
+        const result = await fetchPreclassifierWindow({
+          days,
+          budgetMs,
+          now,
+        });
+        return { ok: true as const, metric: args.metric, result };
+      }
+
+      case "seo_weekly_snapshots": {
+        const result = await fetchSeoSnapshots({
+          snapshotDate: args.snapshotDate ?? snapshotTuesdayFor(now),
+          budgetMs,
+          now,
+        });
+        return { ok: true as const, metric: args.metric, result };
+      }
+    }
+  },
+});

@@ -3992,4 +3992,168 @@ http.route({
   }),
 });
 
+/**
+ * Authorizes calls to the owner-only internal MCP bridge routes using
+ * dedicated `CONVEX_INTERNAL_MCP_SECRET`, explicitly rejecting equality with
+ * `CONVEX_SERVER_SHARED_SECRET` or `RELAY_SHARED_SECRET` so a leaked general
+ * server secret can never reach admin/readout MCP routes.
+ */
+async function authorizeInternalMcp(request: Request): Promise<Response | null> {
+  const provided = /^Bearer\s+(\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const deny = () =>
+    Response.json(
+      { error: "UNAUTHORIZED" },
+      { status: 401, headers: { "Cache-Control": "no-store, no-transform" } },
+    );
+  const secret = process.env.CONVEX_INTERNAL_MCP_SECRET;
+  if (!provided || !secret) return deny();
+  const serverSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+  if (serverSecret && (await timingSafeEqualStrings(secret, serverSecret))) return deny();
+  const relaySecret = process.env.RELAY_SHARED_SECRET;
+  if (relaySecret && (await timingSafeEqualStrings(secret, relaySecret))) return deny();
+  if (!(await timingSafeEqualStrings(provided, secret))) return deny();
+  return null;
+}
+
+function internalMcpJson(payload: unknown, status = 200): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": "no-store, no-transform" },
+  });
+}
+
+http.route({
+  path: "/api/internal-mcp-readouts",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      action?: string;
+      status?: "active" | "final" | "all";
+      cadence?: "daily" | "weekly" | "all";
+      experimentId?: string;
+      period?: string;
+      date?: string;
+      includeHtml?: boolean;
+    }>(request);
+    if (!body) return internalMcpJson({ error: "INVALID_BODY" }, 400);
+
+    if (body.action === "list_experiments") {
+      const items = await ctx.runQuery(internal.readouts.mcpQueries.listExperimentsWithLatest, {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.cadence ? { cadence: body.cadence } : {}),
+      });
+      return internalMcpJson({ ok: true, experiments: items }, 200);
+    }
+
+    if (body.action === "get_readout") {
+      if (typeof body.experimentId !== "string" || !body.experimentId) {
+        return internalMcpJson({ error: "INVALID_EXPERIMENT_ID" }, 400);
+      }
+      const res = await ctx.runQuery(internal.readouts.mcpQueries.getReadoutByPeriod, {
+        experimentId: body.experimentId,
+        ...(typeof body.period === "string" ? { period: body.period } : {}),
+      });
+      if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+      return internalMcpJson(res, 200);
+    }
+
+    if (body.action === "get_digest") {
+      const res = await ctx.runQuery(internal.readouts.mcpQueries.getDigestForMcp, {
+        ...(typeof body.date === "string" ? { date: body.date } : {}),
+        ...(typeof body.includeHtml === "boolean" ? { includeHtml: body.includeHtml } : {}),
+      });
+      if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+      return internalMcpJson(res, 200);
+    }
+
+    return internalMcpJson({ error: "INVALID_ACTION" }, 400);
+  }),
+});
+
+http.route({
+  path: "/api/internal-mcp-metric",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      metric?: string;
+      startDate?: string;
+      endDate?: string;
+      snapshotDate?: string;
+    }>(request);
+    if (!body || typeof body.metric !== "string") {
+      return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    }
+    const res = await ctx.runAction(internal.readouts.mcpQueries.runClosedMetricQuery, {
+      metric: body.metric,
+      ...(typeof body.startDate === "string" ? { startDate: body.startDate } : {}),
+      ...(typeof body.endDate === "string" ? { endDate: body.endDate } : {}),
+      ...(typeof body.snapshotDate === "string" ? { snapshotDate: body.snapshotDate } : {}),
+    });
+    if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+    return internalMcpJson(res, 200);
+  }),
+});
+
+http.route({
+  path: "/api/internal-admin-entitlements",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{ userId?: string; email?: string }>(request);
+    if (!body) return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    const res = await ctx.runQuery(internal.admin.mcpReads.getAdminEntitlementsSummary, {
+      ...(typeof body.userId === "string" ? { userId: body.userId } : {}),
+      ...(typeof body.email === "string" ? { email: body.email } : {}),
+    });
+    if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+    return internalMcpJson(res, 200);
+  }),
+});
+
+http.route({
+  path: "/api/internal-mcp-audit",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      calledAt?: number;
+      tool?: string;
+      outcome?: "ok" | "invalid_args" | "error" | "rate_limited";
+      durationMs?: number;
+      requestId?: string;
+      safeArgs?: Record<string, string>;
+      errorCode?: string;
+    }>(request);
+    if (
+      !body ||
+      typeof body.calledAt !== "number" ||
+      typeof body.tool !== "string" ||
+      typeof body.requestId !== "string" ||
+      typeof body.durationMs !== "number" ||
+      (body.outcome !== "ok" &&
+        body.outcome !== "invalid_args" &&
+        body.outcome !== "error" &&
+        body.outcome !== "rate_limited")
+    ) {
+      return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    }
+    const id = await ctx.runMutation(internal.admin.mcpReads.appendMcpAuditLog, {
+      calledAt: body.calledAt,
+      tool: body.tool,
+      outcome: body.outcome,
+      durationMs: body.durationMs,
+      requestId: body.requestId,
+      ...(body.safeArgs && typeof body.safeArgs === "object" ? { safeArgs: body.safeArgs } : {}),
+      ...(typeof body.errorCode === "string" ? { errorCode: body.errorCode } : {}),
+    });
+    return internalMcpJson({ ok: true, id: String(id) }, 200);
+  }),
+});
+
 export default http;

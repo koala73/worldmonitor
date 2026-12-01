@@ -1440,6 +1440,24 @@ export default defineSchema({
       "evaluatedAt",
     ]),
 
+  // Append-only zero-PII audit log for authenticated owner-only internal MCP
+  // tool calls (`POST /api/internal/mcp`). Stores only allowlisted arg names
+  // and keyed SHA-256 prefixes for any userId/email/query; pruned after 90d.
+  internalMcpAuditLogs: defineTable({
+    calledAt: v.number(),
+    tool: v.string(),
+    outcome: v.union(
+      v.literal("ok"),
+      v.literal("invalid_args"),
+      v.literal("error"),
+      v.literal("rate_limited"),
+    ),
+    durationMs: v.number(),
+    requestId: v.string(),
+    safeArgs: v.optional(v.record(v.string(), v.string())),
+    errorCode: v.optional(v.string()),
+  }).index("by_calledAt", ["calledAt"]),
+
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
   signupAlertState: defineTable({

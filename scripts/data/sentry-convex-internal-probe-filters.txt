@@ -21,6 +21,9 @@
 *Could not find public function for 'accountDeletion/sideEffects:recordExternalFailure'*
 *Could not find public function for 'accountDeletion/sideEffects:runExternalErase'*
 *Could not find public function for 'accountDeletion/sideEffects:sweepBriefEnvelopes'*
+*Could not find public function for 'admin/mcpReads:appendMcpAuditLog'*
+*Could not find public function for 'admin/mcpReads:getAdminEntitlementsSummary'*
+*Could not find public function for 'admin/mcpReads:pruneOldMcpAuditLogs'*
 *Could not find public function for 'agentFeedback:findRetry'*
 *Could not find public function for 'agentFeedback:getFeedbackDigestText'*
 *Could not find public function for 'agentFeedback:getForTriage'*
@@ -407,6 +410,10 @@
 *Could not find public function for 'readouts/ledger:recordEvaluation'*
 *Could not find public function for 'readouts/ledger:replaceDeliveredDigestAfterForce'*
 *Could not find public function for 'readouts/ledger:scheduleReadoutRetry'*
+*Could not find public function for 'readouts/mcpQueries:getDigestForMcp'*
+*Could not find public function for 'readouts/mcpQueries:getReadoutByPeriod'*
+*Could not find public function for 'readouts/mcpQueries:listExperimentsWithLatest'*
+*Could not find public function for 'readouts/mcpQueries:runClosedMetricQuery'*
 *Could not find public function for 'readouts/watchdog:checkDailyDigestDelivery'*
 *Could not find public function for 'registerInterest:register'*
 *Could not find public function for 'registerInterest:registerUserReferralCode'*
