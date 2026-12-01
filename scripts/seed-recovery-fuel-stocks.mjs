@@ -6,7 +6,7 @@ import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 loadEnvFile(import.meta.url);
 
 const CANONICAL_KEY = 'resilience:recovery:fuel-stocks:v1';
-const CACHE_TTL = 90 * 24 * 3600;
+const CACHE_TTL = 95 * 24 * 3600;
 const IEA_SOURCE_KEY = 'energy:iea-oil-stocks:v1:index';
 
 export function computeFuelStockDays(members) {

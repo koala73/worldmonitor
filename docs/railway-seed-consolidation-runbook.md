@@ -1493,7 +1493,7 @@ entries.
 |---|---|
 | **Service name** | `seed-bundle-resilience-recovery` |
 | **Start command** | `node scripts/seed-bundle-resilience-recovery.mjs` |
-| **Cron schedule** | Monthly recovery cadence; use the active Railway schedule for the existing service |
+| **Cron schedule** | `0 6 5 * *` (monthly on the 5th at 06:00 UTC — staggered off the 1st `seed-comtrade-bilateral-hs4` and 15th `seed-comtrade-bilateral-hs4-ext` so they do not share the 500/day Comtrade quota) |
 | **Watch paths** | `scripts/**`, `shared/**` |
 | **Purpose** | Dedicated Country Resilience recovery inputs bundle |
 | **Members** | Fiscal Space, Reserve Adequacy, External Debt, Import HHI, Fuel Stocks, Re-export Share, Sovereign Wealth |

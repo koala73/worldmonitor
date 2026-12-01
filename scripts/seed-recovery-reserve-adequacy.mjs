@@ -8,7 +8,7 @@ loadEnvFile(import.meta.url);
 
 const WB_BASE = 'https://api.worldbank.org/v2';
 const CANONICAL_KEY = 'resilience:recovery:reserve-adequacy:v1';
-const CACHE_TTL = 35 * 24 * 3600;
+const CACHE_TTL = 95 * 24 * 3600;
 const INDICATOR = 'FI.RES.TOTL.MO';
 // Content-age budget — World Bank annual indicator, ~2-year reporting lag.
 // 48 months clears the lag plus a publication cycle; STALE_CONTENT fires only
