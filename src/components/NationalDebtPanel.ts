@@ -314,9 +314,9 @@ export class NationalDebtPanel extends Panel {
         </div>
         <div class="debt-controls">
           <div class="debt-sort-tabs">
-            <button class="debt-tab${this.sortMode === 'total' ? ' active' : ''}" data-sort="total">Total Debt</button>
-            <button class="debt-tab${this.sortMode === 'gdp-ratio' ? ' active' : ''}" data-sort="gdp-ratio">Debt/GDP</button>
-            <button class="debt-tab${this.sortMode === 'growth' ? ' active' : ''}" data-sort="growth">Ratio 1Y</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'total' ? ' active' : ''}" data-sort="total">Total Debt</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'gdp-ratio' ? ' active' : ''}" data-sort="gdp-ratio">Debt/GDP</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'growth' ? ' active' : ''}" data-sort="growth">Ratio 1Y</button>
           </div>
           <input class="debt-search" type="text" placeholder="Search country..." value="${escapeHtml(this.searchQuery)}">
         </div>

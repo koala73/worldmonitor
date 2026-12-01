@@ -206,10 +206,10 @@ export class DiseaseOutbreaksPanel extends Panel {
       });
     }
 
-    const filterBar = `<div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
-      ${counts.alert > 0 || this._filter === 'alert' ? `<button data-filter="alert" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 8px;border-radius:10px;border:1px solid rgba(231,76,60,0.4);background:${this._filter === 'alert' ? 'rgba(231,76,60,0.2)' : 'transparent'};color:#e74c3c;cursor:pointer">${escapeHtml(t('components.diseaseOutbreaks.filters.alert', { count: counts.alert }))}</button>` : ''}
-      ${counts.warning > 0 || this._filter === 'warning' ? `<button data-filter="warning" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 8px;border-radius:10px;border:1px solid rgba(230,126,34,0.4);background:${this._filter === 'warning' ? 'rgba(230,126,34,0.2)' : 'transparent'};color:#e67e22;cursor:pointer">${escapeHtml(t('components.diseaseOutbreaks.filters.warning', { count: counts.warning }))}</button>` : ''}
-      ${counts.watch > 0 || this._filter === 'watch' ? `<button data-filter="watch" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 8px;border-radius:10px;border:1px solid rgba(241,196,15,0.4);background:${this._filter === 'watch' ? 'rgba(241,196,15,0.2)' : 'transparent'};color:#f1c40f;cursor:pointer">${escapeHtml(t('components.diseaseOutbreaks.filters.watch', { count: counts.watch }))}</button>` : ''}
+    const filterBar = `<div class="panel-filters disease-filters">
+      ${counts.alert > 0 || this._filter === 'alert' ? `<button class="panel-filter${this._filter === 'alert' ? ' active' : ''}" data-filter="alert" aria-pressed="${this._filter === 'alert'}">${escapeHtml(t('components.diseaseOutbreaks.filters.alert', { count: counts.alert }))}</button>` : ''}
+      ${counts.warning > 0 || this._filter === 'warning' ? `<button class="panel-filter${this._filter === 'warning' ? ' active' : ''}" data-filter="warning" aria-pressed="${this._filter === 'warning'}">${escapeHtml(t('components.diseaseOutbreaks.filters.warning', { count: counts.warning }))}</button>` : ''}
+      ${counts.watch > 0 || this._filter === 'watch' ? `<button class="panel-filter${this._filter === 'watch' ? ' active' : ''}" data-filter="watch" aria-pressed="${this._filter === 'watch'}">${escapeHtml(t('components.diseaseOutbreaks.filters.watch', { count: counts.watch }))}</button>` : ''}
     </div>`;
 
     const rows = filtered.map(o => {

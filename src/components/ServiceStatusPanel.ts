@@ -155,10 +155,10 @@ export class ServiceStatusPanel extends Panel {
 
   private buildFilters(): HTMLElement {
     const categories: CategoryFilter[] = ['all', 'cloud', 'dev', 'comm', 'ai', 'saas'];
-    return h('div', { className: 'service-status-filters' },
+    return h('div', { className: 'panel-filters service-status-filters' },
       ...categories.map(key =>
         h('button', {
-          className: `status-filter-btn ${this.filter === key ? 'active' : ''}`,
+          className: `panel-filter status-filter-btn ${this.filter === key ? 'active' : ''}`,
           dataset: { filter: key },
           onClick: () => this.setFilter(key),
         }, getCategoryLabel(key)),

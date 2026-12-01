@@ -297,9 +297,9 @@ export class YieldCurvePanel extends Panel {
   }
 
   private _render(): void {
-    const tabBar = `<div style="display:flex;gap:4px;margin-bottom:6px">
-      <button class="panel-tab${this._tab === 'curve' ? ' active' : ''}" data-tab="curve" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">US Curve</button>
-      <button class="panel-tab${this._tab === 'rates' ? ' active' : ''}" data-tab="rates" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));padding:3px 10px">ECB Rates</button>
+    const tabBar = `<div class="panel-tabs" style="margin-bottom:8px">
+      <button class="panel-tab${this._tab === 'curve' ? ' active' : ''}" data-tab="curve">US Curve</button>
+      <button class="panel-tab${this._tab === 'rates' ? ' active' : ''}" data-tab="rates">ECB Rates</button>
     </div>`;
 
     if (this._tab === 'rates') {

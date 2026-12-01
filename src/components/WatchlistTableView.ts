@@ -283,7 +283,7 @@ export class WatchlistTableView<T> {
     const placeholder = this.config.searchPlaceholder || 'Search symbol or name...';
     const pills = this.config.filters.map((f) => {
       const active = f.key === this.state.filter ? ' watchlist-pill-active' : '';
-      return `<button class="watchlist-pill${active}" data-filterkey="${escapeHtml(f.key)}" type="button">${escapeHtml(f.label)}</button>`;
+      return `<button class="panel-filter watchlist-pill${active}" data-filterkey="${escapeHtml(f.key)}" type="button">${escapeHtml(f.label)}</button>`;
     }).join('');
     const sortOpts = this.config.sortOptions.map((opt) => {
       const selected = opt.key === this.state.sort ? ' selected' : '';
@@ -298,7 +298,7 @@ export class WatchlistTableView<T> {
           value="${escapeHtml(this.state.search)}"
           data-watchlist-search="1">
         <div class="watchlist-control-row">
-          <div class="watchlist-pills">${pills}</div>
+          <div class="panel-filters watchlist-pills">${pills}</div>
           <select class="watchlist-sort" data-watchlist-sort="1" aria-label="Sort watchlist">${sortOpts}</select>
         </div>
       </div>

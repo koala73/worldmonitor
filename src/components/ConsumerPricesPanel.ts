@@ -336,7 +336,7 @@ export class ConsumerPricesPanel extends Panel {
     const marketBarHtml = `
       <div class="cp-market-bar">
         ${MARKETS.map((m) => `
-          <button class="cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
+          <button class="panel-filter cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
         `).join('')}
       </div>
     `;
