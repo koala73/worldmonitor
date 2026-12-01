@@ -95,6 +95,7 @@ export interface AgentBusApplierOptions {
   openSettings?: (section?: SettingsSectionId) => boolean | void | Promise<boolean | void>;
   closeSettings?: () => void;
   openBilling?: (intent?: DashboardBillingIntent) => boolean | void | Promise<boolean | void>;
+  getActiveTabId?: () => string | null;
   getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
   exitInvestigationOverlay?: () => void;
   syncUrlStateNow?: () => void;
@@ -513,12 +514,13 @@ async function applyEnablePanel(
     );
   }
 
+  let didOpen = false;
   if (action.openAfter !== false) {
     if (options.waitForPanelLive) {
       try {
         await options.waitForPanelLive(action.panelId);
       } catch {
-        // Panel was persisted enabled; still report enablement cleanly even if mount timed out.
+        // Panel was persisted enabled; report enablement accurately without claiming it opened.
       }
     }
     const panel = ctx.panels[action.panelId];
@@ -528,6 +530,7 @@ async function applyEnablePanel(
       if (typeof element.scrollIntoView === 'function') {
         element.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
+      didOpen = true;
     }
   }
 
@@ -536,7 +539,7 @@ async function applyEnablePanel(
     || action.panelId;
   return applied(
     action,
-    action.openAfter !== false ? `Enabled and opened ${panelName}.` : `Enabled ${panelName}.`,
+    didOpen ? `Enabled and opened ${panelName}.` : `Enabled ${panelName}.`,
     [{ target: action.panelId, status: 'applied' }],
   );
 }
@@ -679,6 +682,7 @@ export async function applyAnalystActionWithUndo(
   let prevScrollY: number | null = null;
   let prevPanelHidden = false;
   let prevPanelEnabled = false;
+  let prevPanelTabId: string | null = null;
   let prevInvestigation: { investigationId: string; transient: boolean } | null = null;
 
   if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
@@ -704,6 +708,7 @@ export async function applyAnalystActionWithUndo(
     prevPanelHidden = Boolean(el && (el.classList?.contains('hidden') || el.style?.display === 'none'));
   } else if (action.type === 'enable_panel') {
     prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
+    prevPanelTabId = options.getActiveTabId?.() ?? null;
   } else if (action.type === 'open_investigation') {
     const active = (options.getActiveInvestigation ?? getActiveInvestigationSnapshot)();
     if (active) {
@@ -764,8 +769,13 @@ export async function applyAnalystActionWithUndo(
   } else if (action.type === 'enable_panel' && !prevPanelEnabled && options.setPanelEnabled) {
     const panelId = action.panelId;
     const setEnabled = options.setPanelEnabled;
+    const enabledOnTabId = prevPanelTabId;
+    const getActiveTabId = options.getActiveTabId;
     undo = async () => {
       if (ctx.isDestroyed) return false;
+      if (enabledOnTabId !== null && getActiveTabId && getActiveTabId() !== enabledOnTabId) {
+        return false;
+      }
       const res = await setEnabled(panelId, false);
       return res.ok;
     };

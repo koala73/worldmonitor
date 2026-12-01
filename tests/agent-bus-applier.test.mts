@@ -709,6 +709,47 @@ describe('agent bus applier', () => {
     assert.equal(ctx.panelSettings.forecast.enabled, false);
   });
 
+  it('does not claim an unopened panel was opened and refuses enable_panel Undo after tab switch', async () => {
+    const ctx = makeCtx({
+      panels: {},
+      panelSettings: { forecast: { name: 'Forecasts', enabled: false } },
+    });
+    let currentTab = 'tab-a';
+    const enabledCalls: Array<[string, boolean]> = [];
+
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        getActiveTabId: () => currentTab,
+        setPanelEnabled: (panelId, enabled) => {
+          enabledCalls.push([panelId, enabled]);
+          ctx.panelSettings[panelId] = { name: 'Forecasts', enabled };
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => 'timeout',
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(result.message, 'Enabled Forecasts.');
+
+    // Switching to another tab must prevent stale Undo from mutating the new tab.
+    currentTab = 'tab-b';
+    const undone = await result.undo!();
+    assert.equal(undone, false);
+    assert.deepEqual(enabledCalls, [['forecast', true]]);
+  });
+
   it('opens settings to a specific section and closes settings on Undo', async () => {
     const openedSections: Array<string | undefined> = [];
     let closeCalls = 0;

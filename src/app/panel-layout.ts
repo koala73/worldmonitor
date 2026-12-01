@@ -4359,10 +4359,18 @@ export class PanelLayoutManager implements AppModule {
             waitForPanelLive: (panelId) => waitUntilPanelLive({
               isLive: () => isCatalogPanelLive(panelId, this.ctx.panels),
             }),
-            openSettings: (section) => this.ctx.unifiedSettings?.open(section),
+            openSettings: (section) => {
+              if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
+                this.analystFloatingHud?.close('control');
+              }
+              return this.ctx.unifiedSettings?.open(section);
+            },
             closeSettings: () => this.ctx.unifiedSettings?.close(),
             openBilling: () => {
               if (this.ctx.unifiedSettings && getAuthState().user) {
+                if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
+                  this.analystFloatingHud?.close('control');
+                }
                 return this.ctx.unifiedSettings.open('account');
               }
               if (typeof window !== 'undefined') {
@@ -4371,6 +4379,7 @@ export class PanelLayoutManager implements AppModule {
               }
               return false;
             },
+            getActiveTabId: () => this.getActiveTabId(),
             exitInvestigationOverlay: () => this.exitInvestigationOverlay(),
             syncUrlStateNow: this.callbacks.syncUrlStateNow,
           }));

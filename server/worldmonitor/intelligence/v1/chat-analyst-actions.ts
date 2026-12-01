@@ -157,8 +157,11 @@ const OPEN_SETTINGS_COMMAND_RE =
   /\b(?:open|go\s+to|pull\s+up|bring\s+up|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(?:(?:account|billing|subscription|notifications?|alert|digest|display|theme|panel|panels|news\s+sources?|sources?|map|ai|analyst|api\s+keys?|mcp\s+clients?|ai\s+agents?|sync)\s+)?(?:settings?|preferences?)\b|\b(?:open|go\s+to|show(?:\s+me)?)\s+(?:my\s+)?(?:api\s+keys?|notification\s+preferences?)\b/i;
 
 // Plan / upgrade / billing help question (Tier 3 handoff — clickable chip, never auto-opens modal).
+// Require plan/account/subscription context for upgrade/downgrade so financial
+// queries like "What does Moody's downgrade of France mean for bond pricing?"
+// never trigger billing handoffs.
 const BILLING_UPGRADE_QUESTION_RE =
-  /\b(upgrade|downgrade|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)|different\s+plan|higher\s+plan|pro\s+business|api\s+starter|api\s+business|enterprise\s+plan|world\s*monitor\s+(?:plans?|pricing|tiers?)|pricing\s+(?:plans?|tiers?))\b/i;
+  /\b((?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?!\s+(?:my\s+)?(?:rating|outlook|forecast))|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)|different\s+plan|higher\s+plan|pro\s+business|api\s+starter|api\s+business|enterprise\s+plan|world\s*monitor\s+(?:plans?|pricing|tiers?)|pricing\s+(?:plans?|tiers?))\b/i;
 
 const BILLING_MANAGE_QUESTION_RE =
   /\b(manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|invoices?|receipts?)\b/i;
@@ -203,7 +206,7 @@ function buildOpenPanelAction(query: string): AgentBusAction | null {
       if (
         /\b(?:markets?|forecasts?|commodities|crypto)\b/i.test(query)
         && !/\bpanel\b/i.test(query)
-        && /\b(?:show|focus(?:\s+on)?)\s+(?:the\s+|my\s+)?(?:markets?|forecasts?|commodities|crypto)\s+(?:react|impact|mov|out|risk|trend|data|price|after|since|for|in|on|during)\b/i.test(query)
+        && /\b(?:show(?:\s+me)?|focus(?:\s+on)?)\s+(?:the\s+|my\s+)?(?:markets?|forecasts?|commodities|crypto)\s+(?:react\w*|impact\w*|mov\w*|out\w*|risk\w*|trend\w*|data|pric\w*|after|since|for|in|on|during)\b/i.test(query)
       ) {
         continue;
       }

@@ -37,6 +37,8 @@ function baseCtx(overrides: Partial<AnalystContext> = {}): AnalystContext {
     liveHeadlines: '',
     relevantArticles: '',
     energyExposure: '',
+    coalSpotPrice: '',
+    gasSpotTtf: '',
     activeSources: ['Brief'],
     degraded: false,
     ...overrides,
@@ -62,6 +64,10 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
     'How does the peace plan affect regional intelligence assessments?',
     'Can you show me how to open notification settings?',
     'Could you show me how to open the Forecasts panel?',
+    'Show markets reacting to rate cuts',
+    'Show me markets reacting to rate cuts',
+    "What does Moody's downgrade of France mean for bond pricing?",
+    'How did the Fitch upgrade of Greece affect European yields?',
   ];
 
   for (const query of ANALYTICAL_NO_ACTION_QUERIES) {
@@ -70,6 +76,11 @@ describe('WM Analyst golden query suite — false-positive precision (0% uninten
       assert.deepEqual(actions, [], `unexpected actions for analytical query "${query}": ${JSON.stringify(actions)}`);
     });
   }
+
+  it('does not treat credit-rating downgrades or upgrades as billing product help', () => {
+    assert.equal(detectProductHelpTopic("What does Moody's downgrade of France mean for bond pricing?"), null);
+    assert.equal(detectProductHelpTopic('How did the Fitch upgrade of Greece affect European yields?'), null);
+  });
 
   it('keeps every panelId in ANALYST_PANEL_INTENTS valid in ALL_PANELS', () => {
     for (const intent of ANALYST_PANEL_INTENTS) {

@@ -599,7 +599,19 @@ export class ChatAnalystPanel extends Panel {
     if (!this.dashboardActionHandler) {
       return this.skippedDashboardAction(action, 'context_unavailable', 'Dashboard context is unavailable.');
     }
-    return await this.dashboardActionHandler(action);
+    try {
+      return await this.dashboardActionHandler(action);
+    } catch {
+      return {
+        ok: false,
+        status: 'denied',
+        actionType: action.type,
+        label: action.label,
+        reason: 'action_error',
+        message: 'Dashboard action failed. Try again.',
+        targets: [],
+      };
+    }
   }
 
   private async executeAutoUndoAction(
@@ -752,8 +764,13 @@ export class ChatAnalystPanel extends Panel {
         if (undoBtn.disabled) return;
         undoBtn.disabled = true;
         void (async () => {
-          const undone = await Promise.resolve(undoFn()).catch(() => false);
-          if (undone !== false) {
+          let undone = false;
+          try {
+            undone = (await undoFn()) !== false;
+          } catch {
+            undone = false;
+          }
+          if (undone) {
             const actionType = result.actionType ?? action?.type;
             if (actionType) {
               trackAnalystControlAction(actionType, 'undone', 'user_undo', tier);

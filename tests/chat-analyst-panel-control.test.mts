@@ -314,4 +314,46 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'open_billing', status: 'proposed', reason: 'panel_not_entitled_recovery', tier: 'handoff' },
     ]);
   });
+
+  it('recovers cleanly when a confirm action rejects or an Undo callback throws synchronously', async () => {
+    const panel = harness.createPanel();
+    panel.setDashboardActionHandler((action: { type: string }) => {
+      if (action.type === 'enable_panel') {
+        return Promise.reject(new Error('enable failed'));
+      }
+      return {
+        ok: true,
+        status: 'applied',
+        actionType: action.type,
+        label: 'Show Europe',
+        message: 'Moved map.',
+        targets: [],
+        undo: () => {
+          throw new Error('sync undo failure');
+        },
+      };
+    });
+
+    const confirmBubble = await feedAction(panel, {
+      type: 'enable_panel',
+      label: 'Enable & open Forecasts',
+      panelId: 'forecast',
+    });
+    const confirmBtn = confirmBubble.querySelector('.chat-action-chip--confirm') as HTMLButtonElement | null;
+    assert.ok(confirmBtn);
+    confirmBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(confirmBubble.querySelector('.chat-action-chip--denied'), 'rejected confirm renders denied status');
+
+    const undoBubble = await feedAction(panel, {
+      type: 'set_view',
+      label: 'Show Europe',
+      view: 'eu',
+    });
+    const undoBtn = undoBubble.querySelector('.chat-action-undo-btn') as HTMLButtonElement | null;
+    assert.ok(undoBtn);
+    undoBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(undoBtn.disabled, false, 'synchronous undo throw re-enables the Undo button');
+  });
 });
