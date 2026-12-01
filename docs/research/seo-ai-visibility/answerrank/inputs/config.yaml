@@ -5,8 +5,9 @@
 # (t01-t13) were copied from HN, Reddit and Search Console on 2026-10-18; t14-t18
 # were added on 2026-12-01 from validated buyer-word discovery prompts (MCP,
 # Telegram alerts, solo-investor multi-domain map, transparent-pricing API, and
-# country-risk/sanctions). Changing this file, the questions or the profile
-# changes the inputs digest, and the next snapshot starts a new comparison series.
+# country-risk/sanctions); t19-t24 track the #11509 answer-page prompts.
+# Changing this file, the questions or the profile changes the inputs digest,
+# and the next snapshot starts a new comparison series.
 #
 # Model names use LiteLLM's provider/model format. Keys come from the
 # environment: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, EXA_API_KEY.
@@ -19,7 +20,7 @@ target:
   max_pages: 6
 
 queries:
-  count: 18
+  count: 24
   intents: [category, problem, alternatives, evaluation, how-to]
   language: English
   extra: []

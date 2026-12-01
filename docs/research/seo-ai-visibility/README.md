@@ -28,7 +28,7 @@ missing source cannot silently become a zero or a site-wide vanity score.
   credentials are configured.
 - `answerrank/<date>.json` and `answerrank/<date>.md` — weekly AI-answer
   snapshots from `scripts/seo-answerrank-collect.mjs`: how often model API
-  answers to 18 fixed buyer questions name or cite World Monitor, and whether
+  answers to 24 fixed buyer and answer-page questions name or cite World Monitor, and whether
   that changed significantly since the last comparable week. They are a proxy,
   not observations of the AI products, so they never fill `aiSurfaces`. See
   `answerrank/README.md`.

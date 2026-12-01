@@ -121,6 +121,14 @@ shorter list, because the missing rows can hold a query's top page.
 `scripts/search-links.mjs` reads this view to propose links between generated
 pages that rank for the same query.
 
+**Watched pages get a row each.** `watchedPages` holds one row per path in
+`../watched-pages.json`: the page's own coverage state, verdict, last crawl,
+live status and clicks and impressions per window. A page that is not in a
+sitemap, or was not inspected, has no state and a reason instead. A page
+missing from a complete page view had no impressions (zero); missing from a
+truncated one it is `null`. The weekly SEO readout email (`convex/seo/readout.ts`)
+reports these rows.
+
 **Reviewed queries are looked up directly.** `reviewedQueries` holds one
 `equals` lookup per query in `query-set.json` and per window, 50 small requests
 through the same retrying transport, plus the set's `querySetId` and

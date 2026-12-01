@@ -1510,6 +1510,63 @@ function repositoryRevision() {
  * we saw, the snapshot says so and refuses to treat the sampled share as the
  * population share.
  */
+const WATCHED_HOST = 'www.worldmonitor.app';
+const WATCHED_PATH_PATTERN = /^\/[a-z0-9\-/]*$/;
+
+/** Validate the committed watch list: a few site paths, each with a label. */
+export function parseWatchList(raw) {
+  invariant(raw && Array.isArray(raw.pages), 'the watch list has no pages array');
+  const seen = new Set();
+  return raw.pages.map((page) => {
+    invariant(typeof page?.path === 'string' && WATCHED_PATH_PATTERN.test(page.path), `watched path ${page?.path} is not a site path`);
+    invariant(typeof page.label === 'string' && page.label.trim() !== '', `watched path ${page.path} has no label`);
+    invariant(!seen.has(page.path), `watched path ${page.path} is listed twice`);
+    seen.add(page.path);
+    return { path: page.path, label: page.label.trim(), issue: Number.isInteger(page.issue) ? page.issue : null };
+  });
+}
+
+/**
+ * One row per watched page: Google's state for that URL and its search
+ * performance per window. A page missing from the sitemap was never
+ * inspected, which is reported as such rather than as "not indexed". A page
+ * absent from a complete page view had no impressions (zero); absent from a
+ * truncated view it is unmeasured (null).
+ */
+export function buildWatchedPages(watchList, inventory, records, performanceRaw) {
+  if (!watchList) return null;
+  const byUrl = new Map(records.map((record) => [record.url, record]));
+  const declared = new Set(inventory.urls.map((entry) => entry.url));
+  return watchList.map((page) => {
+    const url = `https://${WATCHED_HOST}${page.path}`;
+    const record = byUrl.get(url) ?? null;
+    const windows = performanceRaw.map(({ window, dimensions }) => {
+      const view = dimensions?.page;
+      const row = view?.rows?.find((candidate) => candidate.key === url) ?? null;
+      const complete = Boolean(view?.recorded) && view.truncationReason === null;
+      if (row) return { label: window.label, clicks: row.clicks, impressions: row.impressions, position: row.position ?? null };
+      return complete
+        ? { label: window.label, clicks: 0, impressions: 0, position: null }
+        : { label: window.label, clicks: null, impressions: null, position: null };
+    });
+    return {
+      ...page,
+      url,
+      inSitemap: declared.has(url),
+      inspected: record !== null,
+      verdict: record?.indexStatus?.verdict ?? null,
+      coverageState: record?.indexStatus?.coverageState ?? null,
+      lastCrawlTime: record?.indexStatus?.lastCrawlTime ?? null,
+      googleCanonical: record?.indexStatus?.googleCanonical ?? null,
+      liveStatus: record?.probe?.status ?? null,
+      reason: record === null
+        ? (declared.has(url) ? 'declared in the sitemap but not inspected this run' : 'not declared in any sitemap, so it was not inspected')
+        : record.indexStatusReason,
+      windows,
+    };
+  });
+}
+
 export async function collectGscSnapshot({
   transport,
   documents,
@@ -1520,6 +1577,7 @@ export async function collectGscSnapshot({
   propertyKind = null,
   reportedTotals = {},
   querySet = null,
+  watchList = null,
   revision = repositoryRevision(),
 }) {
   const inventory = buildInventory(documents);
@@ -1728,6 +1786,7 @@ export async function collectGscSnapshot({
     },
     performance,
     reviewedQueries,
+    watchedPages: buildWatchedPages(watchList, inventory, records, performanceRaw),
     samplingNotes,
     guardrails: [
       'Shares are measured over inspected rows. No sampled share is projected onto a reported total.',
@@ -2100,6 +2159,19 @@ export function renderGscMarkdown(snapshot) {
     lines.push('');
   }
 
+  if (snapshot.watchedPages?.length) {
+    lines.push('## Watched pages');
+    lines.push('');
+    lines.push('| Page | Google state | Last crawl | Live | 28d impressions | 28d clicks |');
+    lines.push('|---|---|---|---:|---:|---:|');
+    for (const page of snapshot.watchedPages) {
+      const window = page.windows.find((entry) => entry.label === '28d');
+      const state = page.coverageState ?? `n/a (${page.reason})`;
+      lines.push(`| ${markdownCell(page.label)} (${page.path}) | ${markdownCell(state)} | ${page.lastCrawlTime ?? 'n/a'} | ${number(page.liveStatus)} | ${number(window?.impressions ?? null)} | ${number(window?.clicks ?? null)} |`);
+    }
+    lines.push('');
+  }
+
   lines.push('## Sampling');
   lines.push('');
   if (snapshot.samplingNotes.length === 0) {
@@ -2289,6 +2361,7 @@ export function parseArgs(argv) {
 }
 
 const DEFAULT_QUERY_SET = 'docs/research/seo-ai-visibility/query-set.json';
+const WATCH_LIST = 'docs/research/seo-ai-visibility/watched-pages.json';
 
 const LIVE_SITEMAPS = Object.freeze([
   'https://www.worldmonitor.app/sitemap-main.xml',
@@ -2351,6 +2424,7 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
     propertyKind,
     reportedTotals,
     querySet,
+    watchList: parseWatchList(readJson(resolve(REPO_ROOT, WATCH_LIST))),
   });
 
   const date = options.date ?? observedAt.slice(0, 10);
