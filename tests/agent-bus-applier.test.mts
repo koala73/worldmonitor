@@ -982,6 +982,7 @@ describe('agent bus applier', () => {
         get view() { return view; },
         get timeRange() { return timeRange; },
         drag: () => { humanGestures += 1; center = { lat: 35, lon: 105 }; },
+        tapMapControl: () => { humanGestures += 1; },
         settle: () => { center = { lat: center.lat, lon: center.lon + 0.23 }; },
         setCenterCalls,
       };
@@ -1016,6 +1017,15 @@ describe('agent bus applier', () => {
       assert.equal(await europe.undo!(), 'superseded');
       assert.equal(harness.view, 'eu');
       assert.deepEqual(harness.setCenterCalls, []);
+    });
+
+    it('still undoes set_view after a click on an in-map control that left the camera alone', async () => {
+      const harness = makeViewportCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      harness.tapMapControl();
+
+      assert.equal(await europe.undo!(), 'undone');
+      assert.equal(harness.view, 'global');
     });
 
     it('keeps a manual pan when undoing set_map_mode', async () => {

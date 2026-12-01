@@ -713,6 +713,14 @@ async function applyOpenInvestigation(
  * callback that restores the pre-action dashboard snapshot when reversible.
  * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
  */
+function isSameCenter(
+  a: { lat: number; lon: number } | null,
+  b: { lat: number; lon: number } | null,
+): boolean {
+  if (!a || !b) return a === b;
+  return Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+}
+
 export async function applyAnalystActionWithUndo(
   ctx: AppContext,
   input: unknown,
@@ -799,10 +807,17 @@ export async function applyAnalystActionWithUndo(
     const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
     const token = result.viewportActionToken;
     const authority = ctx.map.getViewportAuthorityToken?.();
+    const readCamera = () => ({ center: ctx.map?.getCenter?.() ?? null, zoom: ctx.map?.getState?.()?.zoom });
+    const appliedCamera = readCamera();
+    // A click on an in-map control (time range, layer toggle) bumps authority without moving the camera.
+    const cameraUnmoved = () => {
+      const now = readCamera();
+      return isSameCenter(now.center, appliedCamera.center) && now.zoom === appliedCamera.zoom;
+    };
     if (view || center) {
       plan = {
         isCurrent: () => (token === undefined || (ctx.map?.isViewportActionCurrent?.(token) ?? true))
-          && ctx.map?.getViewportAuthorityToken?.() === authority,
+          && (ctx.map?.getViewportAuthorityToken?.() === authority || cameraUnmoved()),
         restore: () => {
           if (!ctx.map) return false;
           if (view) {
