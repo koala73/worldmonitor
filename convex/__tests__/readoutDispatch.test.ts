@@ -805,4 +805,106 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     expect(wed.immediateAlertsSent).toBe(0);
     expect(alertIdempotencyKeys).toHaveLength(1);
   });
+
+  test("weekly isActive gate failures on catch-up days advance catchupRetries and stop at the 2-attempt cap", async () => {
+    const t = convexTest(schema, modules);
+    let evalCalls = 0;
+    let shouldGateThrow = true;
+    const throwingGateSpec = makeStubSpec(
+      "weekly-gate-cap",
+      {
+        cadence: { kind: "weekly", dayOfWeek: "monday" },
+        isActive: async () => {
+          if (shouldGateThrow) throw new Error("Convex transient error");
+          return { active: true };
+        },
+      },
+      async (ctx) => {
+        evalCalls++;
+        return {
+          experimentId: "weekly-gate-cap",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Metric",
+          primaryValue: "1",
+          vsPassKill: "pass",
+          windowProgress: "wk 1",
+          guardrails: [],
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+    const sendEmail = async () => ({ sent: true, id: "re_ok" });
+
+    // Mon (due), Tue (catch-up #1), Wed (catch-up #2) all throw in isActive -> catchupRetries reaches 2
+    for (const date of ["2026-12-07", "2026-12-08", "2026-12-09"]) {
+      await runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        { now: Date.parse(`${date}T14:35:00Z`), specs: [throwingGateSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+      );
+    }
+
+    // Thu: even if isActive recovers, catchupRetries === 2 stops further catch-up retries until next Monday
+    shouldGateThrow = false;
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" },
+      { now: Date.parse("2026-12-10T14:35:00Z"), specs: [throwingGateSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+
+    expect(evalCalls).toBe(0);
+    const row = (await t.query(internal.readouts.ledger.getEvaluationByPeriod, {
+      experimentId: "weekly-gate-cap",
+      period: "2026-W50",
+    })) as { catchupRetries?: number; verdict?: string } | null;
+    expect(row?.verdict).toBe("BROKEN");
+    expect(row?.catchupRetries).toBe(2);
+  });
+
+  test("historical date dispatch does not overwrite live seed-meta:readout:digest", async () => {
+    const t = convexTest(schema, modules);
+    let redisWrites = 0;
+    const spec = makeStubSpec("hist-spec", {}, async (ctx) => ({
+      experimentId: "hist-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Metric",
+      primaryValue: "1",
+      vsPassKill: "pass",
+      windowProgress: "day 1",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-08T16:10:00Z"),
+        specs: [spec],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async () => {
+          redisWrites++;
+          return new Response(JSON.stringify([{ result: "OK" }]), { status: 200 });
+        },
+        sendEmail: async () => ({ sent: true, id: "re_hist" }),
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(redisWrites).toBe(0);
+  });
 });

@@ -97,7 +97,7 @@ describe("independent 16:00 UTC digest watchdog & api/health integration", () =>
           },
           fetchImpl: async (_url, init) => {
             cmds1.push(...(JSON.parse(String(init?.body)) as string[][]));
-            return new Response(JSON.stringify([{ result: "OK" }, { result: "OK" }, { result: "OK" }]), {
+            return new Response(JSON.stringify([{ result: 1 }]), {
               status: 200,
             });
           },
@@ -113,7 +113,10 @@ describe("independent 16:00 UTC digest watchdog & api/health integration", () =>
         healthMetaWritten: true,
         fallbackAlertSent: false,
       });
-      const meta1 = JSON.parse(cmds1.find((c) => c[1] === DIGEST_HEALTH_META_KEY)![2]!);
+      const evalCmd1 = cmds1.find((c) => c[0] === "EVAL")!;
+      expect(evalCmd1[4]).toBe(DIGEST_HEALTH_META_KEY);
+      expect(evalCmd1[9]).toBe("2026-12-08");
+      const meta1 = JSON.parse(evalCmd1[7]!);
       expect(meta1).toMatchObject({
         status: "error",
         reason: "missing",
@@ -291,5 +294,80 @@ describe("independent 16:00 UTC digest watchdog & api/health integration", () =>
     expect(res.healthy).toBe(true);
     expect(res.healthMetaWritten).toBe(false);
     expect(redisWrites).toBe(0);
+  });
+
+  test("watchdog never overwrites status:ok or fires fallback alarm when a concurrent retry succeeds", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.parse("2026-12-08T16:00:00Z");
+
+    // Case A: Redis conditional EVAL returns 0 because retry already wrote status:ok for 2026-12-08
+    let emailsSent = 0;
+    const skippedRes = await runDigestWatchdogCheck(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now,
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async () => new Response(JSON.stringify([{ result: 0 }]), { status: 200 }),
+        sendEmail: async () => {
+          emailsSent++;
+          return { sent: true, id: "re_should_not" };
+        },
+      },
+    );
+    expect(skippedRes).toEqual({
+      date: "2026-12-08",
+      healthy: true,
+      healthMetaWritten: false,
+      fallbackAlertSent: false,
+    });
+    expect(emailsSent).toBe(0);
+
+    // Case B: Retry marks the digest sent between initial ledger read and watchdog re-check -> heals Redis ok & skips alarm
+    const redisCalls: string[][][] = [];
+    let queryCount = 0;
+    const raceCtx = {
+      runQuery: async (_ref: unknown, _args: Record<string, unknown>) => {
+        queryCount++;
+        return queryCount === 1
+          ? { status: "pending", retryCount: 1 }
+          : { status: "sent", sentAt: now - 500 };
+      },
+    };
+    const healedRes = await runDigestWatchdogCheck(
+      raceCtx,
+      { date: "2026-12-08" },
+      {
+        now,
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async (_url, init) => {
+          redisCalls.push(JSON.parse(String(init?.body)) as string[][]);
+          return new Response(JSON.stringify([{ result: 1 }]), { status: 200 });
+        },
+        sendEmail: async () => {
+          emailsSent++;
+          return { sent: true, id: "re_should_not" };
+        },
+      },
+    );
+    expect(healedRes).toEqual({
+      date: "2026-12-08",
+      healthy: true,
+      healthMetaWritten: true,
+      fallbackAlertSent: false,
+    });
+    expect(emailsSent).toBe(0);
+    // Final Redis write must be status:"ok"
+    const lastWrite = redisCalls[redisCalls.length - 1]!;
+    const metaSet = lastWrite.find((c) => c[1] === DIGEST_HEALTH_META_KEY)!;
+    expect(JSON.parse(metaSet[2]!).status).toBe("ok");
   });
 });

@@ -448,8 +448,11 @@ export function evaluateSeoAnswerPages(
     needsAction = true;
     cause = `AI-answer visibility declined since ${answers.previousDate ?? "last week"}`;
     nextAction = "Inspect AnswerRank drop and answer-page indexation (#11509)";
-  } else {
+  } else if (questions.length > 0 && qualifyingPrompts >= 2) {
     verdict = "PASS";
+    needsAction = false;
+  } else {
+    verdict = "INCONCLUSIVE";
     needsAction = false;
   }
 

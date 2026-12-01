@@ -11,7 +11,7 @@ import {
   escapeEmailHtml,
 } from "../../shared/email-frame";
 import type { FetchLike } from "./adapters/index";
-import { writeDigestHealthMeta } from "./dispatch";
+import { writeDigestHealthMeta, writeDigestHealthMetaChecked } from "./dispatch";
 import { utcDateString } from "./types";
 
 const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
@@ -86,8 +86,8 @@ export async function runDigestWatchdogCheck(
       ? "abandoned"
       : "pending_overdue";
 
-  const healthMetaWritten = isToday
-    ? await writeDigestHealthMeta({
+  const healthMetaOutcome = isToday
+    ? await writeDigestHealthMetaChecked({
         status: "error",
         date: dateStr,
         now,
@@ -96,7 +96,46 @@ export async function runDigestWatchdogCheck(
         redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
         fetchImpl: deps.fetchImpl,
       })
-    : false;
+    : "failed";
+
+  // Atomic Redis guard: a concurrent delivery already recorded `status: "ok"`
+  // for this UTC date, so skip the error alarm entirely.
+  if (healthMetaOutcome === "skipped_ok") {
+    return {
+      date: dateStr,
+      healthy: true,
+      healthMetaWritten: false,
+      fallbackAlertSent: false,
+    };
+  }
+
+  // Re-check the ledger right before logging/alerting to close the window where
+  // a late retry committed `status: "sent"` after our initial read.
+  const rechecked = (await ctx.runQuery(internal.readouts.ledger.getDigestByDate, {
+    date: dateStr,
+  })) as { status?: string; sentAt?: number } | null;
+
+  if (rechecked?.status === "sent") {
+    const healed = isToday
+      ? await writeDigestHealthMeta({
+          status: "ok",
+          date: dateStr,
+          now,
+          sentAt: rechecked.sentAt ?? now,
+          redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+          redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+          fetchImpl: deps.fetchImpl,
+        })
+      : false;
+    return {
+      date: dateStr,
+      healthy: true,
+      healthMetaWritten: healed,
+      fallbackAlertSent: false,
+    };
+  }
+
+  const healthMetaWritten = healthMetaOutcome === "written";
 
   console.error(
     JSON.stringify({

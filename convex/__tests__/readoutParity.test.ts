@@ -545,7 +545,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(declined.verdict).toBe("KILL");
     expect(declined.immediateAlerts[0]?.eventKey).toBe("answers_declined_2026-12-08");
 
-    // Absent byQuestion reports unavailable (never misleading 0/5 progress)
+    // Absent byQuestion reports unavailable (never misleading 0/5 progress) and does not claim PASS
     const noByQuestion = evaluateSeoAnswerPages(
       okAdapterResult("gsc-snapshot", {
         ...healthyBundle,
@@ -556,8 +556,28 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       }),
       { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
     );
+    expect(noByQuestion.verdict).toBe("INCONCLUSIVE");
+    expect(noByQuestion.needsAction).toBe(false);
     expect(noByQuestion.vsPassKill).toContain("unavailable");
     expect(noByQuestion.vsPassKill).not.toContain("0/5");
+
+    // 0/5 qualifying prompts with healthy snapshots -> INCONCLUSIVE (does not claim PASS)
+    const zeroQualifying = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        answerrank: {
+          state: "ok",
+          data: {
+            ...g.answerrank,
+            byQuestion: g.answerrank.byQuestion.map((q) => ({ ...q, mentions: 0, topPicks: 0 })),
+          },
+        },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(zeroQualifying.verdict).toBe("INCONCLUSIVE");
+    expect(zeroQualifying.needsAction).toBe(false);
+    expect(zeroQualifying.vsPassKill).toContain("0/5 orig Qs >=2/5");
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding a 6th synthetic spec renders with zero cron/schema edits", async () => {

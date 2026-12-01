@@ -41,7 +41,29 @@ export const DIGEST_HEALTH_META_KEY = "seed-meta:readout:digest";
 export const DIGEST_HEALTH_ACTIVATED_KEY = "seed-activated:readout:digest";
 const DIGEST_HEALTH_TTL_SEC = 48 * 3600;
 
-export async function writeDigestHealthMeta(opts: {
+/**
+ * Atomic conditional error write: never overwrite an existing `status: "ok"`
+ * health record for the same UTC date (e.g. if a late retry delivered the
+ * digest concurrently with the 16:00 UTC watchdog). Returns 1 if written,
+ * 0 if skipped because `status: "ok"` for `ARGV[4]` already exists.
+ */
+const CONDITIONAL_ERROR_HEALTH_LUA = [
+  "local cur = redis.call('GET', KEYS[2])",
+  "if cur then",
+  "  local ok, parsed = pcall(cjson.decode, cur)",
+  "  if ok and type(parsed) == 'table' and parsed.date == ARGV[4] and parsed.status == 'ok' then",
+  "    return 0",
+  "  end",
+  "end",
+  "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])",
+  "redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])",
+  "redis.call('SET', KEYS[3], '1')",
+  "return 1",
+].join("\n");
+
+export type DigestHealthWriteOutcome = "written" | "skipped_ok" | "failed";
+
+export async function writeDigestHealthMetaChecked(opts: {
   status: "ok" | "error";
   date: string;
   now: number;
@@ -50,10 +72,10 @@ export async function writeDigestHealthMeta(opts: {
   redisUrl?: string;
   redisToken?: string;
   fetchImpl?: FetchLike;
-}): Promise<boolean> {
+}): Promise<DigestHealthWriteOutcome> {
   const redisUrl = opts.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = opts.redisToken ?? process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!redisUrl || !redisToken) return false;
+  if (!redisUrl || !redisToken) return "failed";
 
   const fetchImpl =
     opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
@@ -81,11 +103,27 @@ export async function writeDigestHealthMeta(opts: {
     ...(opts.reason ? { reason: opts.reason } : {}),
   };
 
-  const commands: string[][] = [
-    ["SET", DIGEST_HEALTH_DATA_KEY, JSON.stringify(dataPayload), "EX", String(DIGEST_HEALTH_TTL_SEC)],
-    ["SET", DIGEST_HEALTH_META_KEY, JSON.stringify(metaPayload), "EX", String(DIGEST_HEALTH_TTL_SEC)],
-    ["SET", DIGEST_HEALTH_ACTIVATED_KEY, "1"],
-  ];
+  const commands: string[][] =
+    opts.status === "error"
+      ? [
+          [
+            "EVAL",
+            CONDITIONAL_ERROR_HEALTH_LUA,
+            "3",
+            DIGEST_HEALTH_DATA_KEY,
+            DIGEST_HEALTH_META_KEY,
+            DIGEST_HEALTH_ACTIVATED_KEY,
+            JSON.stringify(dataPayload),
+            JSON.stringify(metaPayload),
+            String(DIGEST_HEALTH_TTL_SEC),
+            opts.date,
+          ],
+        ]
+      : [
+          ["SET", DIGEST_HEALTH_DATA_KEY, JSON.stringify(dataPayload), "EX", String(DIGEST_HEALTH_TTL_SEC)],
+          ["SET", DIGEST_HEALTH_META_KEY, JSON.stringify(metaPayload), "EX", String(DIGEST_HEALTH_TTL_SEC)],
+          ["SET", DIGEST_HEALTH_ACTIVATED_KEY, "1"],
+        ];
 
   try {
     const res = await fetchImpl(`${redisUrl.replace(/\/+$/, "")}/pipeline`, {
@@ -98,7 +136,17 @@ export async function writeDigestHealthMeta(opts: {
       body: JSON.stringify(commands),
       signal: AbortSignal.timeout(10_000),
     });
-    return res.ok;
+    if (!res.ok) return "failed";
+    if (opts.status === "error") {
+      try {
+        const body = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+        if (Array.isArray(body) && body[0]?.error) return "failed";
+        if (Array.isArray(body) && body[0]?.result === 0) return "skipped_ok";
+      } catch {
+        // Non-JSON mock response with res.ok — treat as written
+      }
+    }
+    return "written";
   } catch (err) {
     // sentry-coverage-ok best-effort Redis health heartbeat; 16:00 UTC watchdog independently writes seed-meta:readout:digest
     console.warn(
@@ -109,8 +157,14 @@ export async function writeDigestHealthMeta(opts: {
         error: err instanceof Error ? err.message : String(err),
       }),
     );
-    return false;
+    return "failed";
   }
+}
+
+export async function writeDigestHealthMeta(
+  opts: Parameters<typeof writeDigestHealthMetaChecked>[0],
+): Promise<boolean> {
+  return (await writeDigestHealthMetaChecked(opts)) === "written";
 }
 
 export function validateRecipient(to: string, allowReservedTestDomain: boolean): void {
@@ -487,12 +541,7 @@ export async function runDailyReadoutDispatch(
             };
           }
         } catch (err) {
-          if (
-            !schedule.due &&
-            existingForPeriod &&
-            existingForPeriod.verdict !== "BROKEN" &&
-            existingForPeriod.evaluation
-          ) {
+          if (!schedule.due && existingForPeriod?.evaluation) {
             return {
               spec,
               active: true,
@@ -509,7 +558,7 @@ export async function runDailyReadoutDispatch(
             active: true,
             retired: false,
             evaluatedToday: true,
-            isCatchupRetry: false,
+            isCatchupRetry: schedule.isCatchupRetry,
             evaluation: brokenEval,
             nextDueDate,
           };
@@ -943,15 +992,17 @@ export async function runDailyReadoutDispatch(
         specs: specsToMarkFinal,
       });
     }
-    await writeDigestHealthMeta({
-      status: "ok",
-      date: dateStr,
-      now: sentAt,
-      sentAt,
-      redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
-      redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
-      fetchImpl: deps.fetchImpl,
-    });
+    if (dateStr === utcDateString(sentAt)) {
+      await writeDigestHealthMeta({
+        status: "ok",
+        date: dateStr,
+        now: sentAt,
+        sentAt,
+        redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+        redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+        fetchImpl: deps.fetchImpl,
+      });
+    }
     return {
       date: dateStr,
       dryRun: false,
@@ -1125,15 +1176,17 @@ export async function runDailyReadoutDispatch(
     });
   }
 
-  await writeDigestHealthMeta({
-    status: "ok",
-    date: dateStr,
-    now: sentAt,
-    sentAt,
-    redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
-    redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
-    fetchImpl: deps.fetchImpl,
-  });
+  if (dateStr === utcDateString(sentAt)) {
+    await writeDigestHealthMeta({
+      status: "ok",
+      date: dateStr,
+      now: sentAt,
+      sentAt,
+      redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+      redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+      fetchImpl: deps.fetchImpl,
+    });
+  }
 
   return {
     date: dateStr,
@@ -1277,16 +1330,19 @@ export async function runReadoutDeliveryRetry(
   });
 
   if (isDigest) {
-    // Self-heal health key when a late retry succeeds after the 16:00 UTC watchdog fired.
-    await writeDigestHealthMeta({
-      status: "ok",
-      date: args.period,
-      now: sentAt,
-      sentAt,
-      redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
-      redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
-      fetchImpl: deps.fetchImpl,
-    });
+    // Self-heal health key when a late retry succeeds after the 16:00 UTC watchdog fired
+    // (only for today's UTC date so historical backfill retries never clear today's status).
+    if (args.period === utcDateString(sentAt)) {
+      await writeDigestHealthMeta({
+        status: "ok",
+        date: args.period,
+        now: sentAt,
+        sentAt,
+        redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+        redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+        fetchImpl: deps.fetchImpl,
+      });
+    }
 
     // Stamp any retiring final readouts included in the delayed digest.
     const finalItems = row.renderedData?.finalReadouts ?? [];
