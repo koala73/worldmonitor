@@ -104,6 +104,9 @@ export interface SignUpEscapeReadout {
   steps: StepCounts | null;
   surfaces: SurfaceCounts | null;
   newAccounts: number | null;
+  /** Whole UTC days in the window, and new accounts on them; the rate uses these. */
+  fullDays: number;
+  fullDayAccounts: number | null;
   umamiError: string | null;
   clerkError: string | null;
 }
@@ -131,23 +134,36 @@ export function escapeDaySlices(startMs: number, endMs: number): Array<{ day: st
 
 class SourceError extends Error {}
 
-async function fetchJson(url: string, init: RequestInit, source: string): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  } catch {
-    throw new SourceError(`${source} request failed (network or timeout)`);
-  }
-  // Never echo the body: Umami's login response carries a token.
-  if (!res.ok) throw new SourceError(`${source} returned HTTP ${res.status}`);
-  try {
-    return await res.json();
-  } catch {
-    throw new SourceError(`${source} returned a body that is not JSON`);
+/**
+ * Reads stop at this deadline so the action (10-minute limit) always reaches
+ * the send; a source that runs out is reported like any other failure.
+ */
+export const ESCAPE_READ_BUDGET_MS = 6 * 60 * 1000;
+
+/** One GET/POST with one retry on a network error, timeout or 5xx. */
+async function fetchJson(url: string, init: RequestInit, source: string, deadline: number): Promise<unknown> {
+  for (let attempt = 0; ; attempt += 1) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new SourceError(`${source} stopped: the ${ESCAPE_READ_BUDGET_MS / 60_000}-minute read budget ran out`);
+    let res: Response;
+    try {
+      res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.min(FETCH_TIMEOUT_MS, remaining)) });
+    } catch {
+      if (attempt === 0) continue;
+      throw new SourceError(`${source} request failed (network or timeout)`);
+    }
+    if (res.status >= 500 && attempt === 0) continue;
+    // Never echo the body: Umami's login response carries a token.
+    if (!res.ok) throw new SourceError(`${source} returned HTTP ${res.status}`);
+    try {
+      return await res.json();
+    } catch {
+      throw new SourceError(`${source} returned a body that is not JSON`);
+    }
   }
 }
 
-async function umamiLogin(username: string, password: string): Promise<string> {
+async function umamiLogin(username: string, password: string, deadline: number): Promise<string> {
   const body = await fetchJson(
     `${UMAMI_ORIGIN}/api/auth/login`,
     {
@@ -156,23 +172,31 @@ async function umamiLogin(username: string, password: string): Promise<string> {
       body: JSON.stringify({ username, password }),
     },
     "Umami login",
+    deadline,
   );
   const token = (body as { token?: unknown } | null)?.token;
   if (typeof token !== "string" || !token) throw new SourceError("Umami login returned no token");
   return token;
 }
 
-async function umamiGet(token: string, path: string): Promise<unknown> {
+async function umamiGet(token: string, path: string, deadline: number): Promise<unknown> {
   return fetchJson(
     `${UMAMI_ORIGIN}/api/websites/${UMAMI_WEBSITE_ID}/${path}`,
     { headers: { Accept: "application/json", Authorization: `Bearer ${token}`, "User-Agent": USER_AGENT } },
     `Umami ${path.split("?")[0]}`,
+    deadline,
   );
 }
 
-async function readUmamiDay(token: string, startMs: number, endMs: number): Promise<{ steps: StepCounts; surfaces: SurfaceCounts }> {
-  const range = `startAt=${startMs}&endAt=${endMs}`;
-  const metrics = await umamiGet(token, `metrics?type=event&${range}&limit=500`);
+async function readUmamiDay(
+  token: string,
+  startMs: number,
+  endMs: number,
+  deadline: number,
+): Promise<{ steps: StepCounts; surfaces: SurfaceCounts }> {
+  // Umami's range includes endAt, so stop 1 ms early: adjacent days must not share an event.
+  const range = `startAt=${startMs}&endAt=${endMs - 1}`;
+  const metrics = await umamiGet(token, `metrics?type=event&${range}&limit=500`, deadline);
   if (!Array.isArray(metrics)) throw new SourceError("Umami metrics returned an unexpected shape");
   const steps = emptySteps();
   for (const step of ESCAPE_STEPS) {
@@ -185,6 +209,7 @@ async function readUmamiDay(token: string, startMs: number, endMs: number): Prom
     const values = await umamiGet(
       token,
       `event-data/values?${range}&event=${encodeURIComponent(ESCAPE_EVENTS[step])}&propertyName=surface`,
+      deadline,
     );
     if (!Array.isArray(values)) throw new SourceError("Umami event-data returned an unexpected shape");
     for (const value of values) {
@@ -198,11 +223,13 @@ async function readUmamiDay(token: string, startMs: number, endMs: number): Prom
   return { steps, surfaces };
 }
 
-async function readClerkNewAccounts(secret: string, startMs: number, endMs: number): Promise<number> {
+async function readClerkNewAccounts(secret: string, startMs: number, endMs: number, deadline: number): Promise<number> {
+  // Clerk's created_at filters are exclusive milliseconds; this counts [startMs, endMs).
   const body = await fetchJson(
-    `${CLERK_API}/users/count?created_at_after=${startMs}&created_at_before=${endMs}`,
+    `${CLERK_API}/users/count?created_at_after=${startMs - 1}&created_at_before=${endMs}`,
     { headers: { Authorization: `Bearer ${secret}`, "User-Agent": USER_AGENT } },
     "Clerk users/count",
+    deadline,
   );
   const count = (body as { total_count?: unknown } | null)?.total_count;
   if (typeof count !== "number") throw new SourceError("Clerk users/count returned no total_count");
@@ -218,6 +245,7 @@ export async function collectSignUpEscapeReadout(now: number): Promise<SignUpEsc
   const windowEndMs = Math.max(windowStartMs, Math.min(now, ESCAPE_EXPERIMENT_END_MS));
   const slices = escapeDaySlices(windowStartMs, windowEndMs);
   const days: EscapeDayRow[] = slices.map((s) => ({ ...s, steps: null, surfaces: null, newAccounts: null }));
+  const deadline = Date.now() + ESCAPE_READ_BUDGET_MS;
 
   let umamiError: string | null = null;
   const username = process.env.UMAMI_API_USERNAME?.trim();
@@ -226,14 +254,19 @@ export async function collectSignUpEscapeReadout(now: number): Promise<SignUpEsc
     umamiError = "UMAMI_API_USERNAME and UMAMI_API_PASSWORD are not set in Convex";
   } else {
     try {
-      const token = await umamiLogin(username, password);
+      const token = await umamiLogin(username, password, deadline);
       for (const row of days) {
-        const result = await readUmamiDay(token, row.startMs, row.endMs);
+        const result = await readUmamiDay(token, row.startMs, row.endMs, deadline);
         row.steps = result.steps;
         row.surfaces = result.surfaces;
       }
     } catch (err) {
       umamiError = describeError(err, "Umami read failed");
+      // A partial read must not show numbers the warning calls n/a.
+      for (const row of days) {
+        row.steps = null;
+        row.surfaces = null;
+      }
     }
   }
 
@@ -244,10 +277,11 @@ export async function collectSignUpEscapeReadout(now: number): Promise<SignUpEsc
   } else {
     try {
       for (const row of days) {
-        row.newAccounts = await readClerkNewAccounts(clerkSecret, row.startMs, row.endMs);
+        row.newAccounts = await readClerkNewAccounts(clerkSecret, row.startMs, row.endMs, deadline);
       }
     } catch (err) {
       clerkError = describeError(err, "Clerk read failed");
+      for (const row of days) row.newAccounts = null;
     }
   }
 
@@ -266,6 +300,11 @@ export async function collectSignUpEscapeReadout(now: number): Promise<SignUpEsc
     if (newAccounts !== null && row.newAccounts !== null) newAccounts += row.newAccounts;
   }
 
+  // The baseline is whole UTC days, so the rate uses whole days only:
+  // partial edge days would over-weight the hours they cover.
+  const fullDays = days.filter((d) => d.endMs - d.startMs === DAY_MS);
+  const fullDayAccounts = clerkComplete ? fullDays.reduce((sum, d) => sum + (d.newAccounts ?? 0), 0) : null;
+
   return {
     generatedAt: now,
     windowStartMs,
@@ -275,6 +314,8 @@ export async function collectSignUpEscapeReadout(now: number): Promise<SignUpEsc
     steps,
     surfaces,
     newAccounts,
+    fullDays: fullDays.length,
+    fullDayAccounts,
     umamiError,
     clerkError,
   };
@@ -333,7 +374,7 @@ export function buildSignUpEscapeReadoutEmail(readout: SignUpEscapeReadout): { s
   const accounts = readout.newAccounts;
   const windowMs = readout.windowEndMs - readout.windowStartMs;
   const dayNumber = Math.min(ESCAPE_EXPERIMENT_DAYS, Math.ceil(windowMs / DAY_MS));
-  const rise = accounts !== null ? computeAccountRise(accounts, windowMs) : null;
+  const rise = readout.fullDayAccounts !== null ? computeAccountRise(readout.fullDayAccounts, readout.fullDays * DAY_MS) : null;
   const hasError = readout.umamiError !== null || readout.clerkError !== null;
   const share = s && accounts !== null ? pct(s.completed, accounts) : "n/a";
 
@@ -372,10 +413,10 @@ export function buildSignUpEscapeReadoutEmail(readout: SignUpEscapeReadout): { s
   );
 
   const riseText = rise
-    ? `${rise.perDay.toFixed(1)}/day vs ${rise.baselinePerDay.toFixed(1)}/day baseline: ${rise.risePct >= 0 ? "+" : ""}${rise.risePct.toFixed(1)}%, ${bandText(rise.band)}`
+    ? `${rise.perDay.toFixed(1)}/day over ${readout.fullDays} whole UTC day${readout.fullDays === 1 ? "" : "s"} vs ${rise.baselinePerDay.toFixed(1)}/day baseline: ${rise.risePct >= 0 ? "+" : ""}${rise.risePct.toFixed(1)}%, ${bandText(rise.band)}`
     : accounts === null
       ? "n/a"
-      : "needs at least one full day";
+      : "needs at least one whole UTC day";
   const primaryFacts = emailFacts(
     emailFactRow("Completed share", `<strong>${escapeEmailHtml(share)}</strong> of new accounts (${escapeEmailHtml(n(s?.completed))} of ${escapeEmailHtml(n(accounts))})`) +
       emailFactRow("New accounts", escapeEmailHtml(riseText)),

@@ -8,6 +8,7 @@ import {
   computeAccountRise,
   ESCAPE_EXPERIMENT_END_MS,
   ESCAPE_EXPERIMENT_START_MS,
+  ESCAPE_READOUT_LAST_SEND_MS,
   escapeDaySlices,
 } from "../experiments/signUpEscapeReadout";
 
@@ -26,11 +27,17 @@ interface FetchCall {
 interface MockOptions {
   umamiLoginStatus?: number;
   clerkStatus?: number;
+  /** Fail the Nth metrics call (1-based) with this status, every attempt. */
+  failMetricsCall?: { n: number; status: number };
+  /** Answer the first metrics call with 503 once, then succeed. */
+  flakyFirstMetrics?: boolean;
 }
 
 /** Routes each upstream by URL so a parsing bug in any one source fails. */
 function mockUpstreams(opts: MockOptions = {}) {
   const calls: FetchCall[] = [];
+  let metricsCalls = 0;
+  let metricsDays = 0;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     calls.push({ url, init });
@@ -39,6 +46,13 @@ function mockUpstreams(opts: MockOptions = {}) {
       return opts.umamiLoginStatus ? json({ error: UMAMI_TOKEN }, opts.umamiLoginStatus) : json({ token: UMAMI_TOKEN });
     }
     if (url.includes("/metrics?type=event")) {
+      metricsCalls += 1;
+      if (opts.flakyFirstMetrics && metricsCalls === 1) return json({}, 503);
+      metricsDays += 1;
+      if (opts.failMetricsCall && metricsDays >= opts.failMetricsCall.n) {
+        metricsDays -= 1;
+        return json({}, opts.failMetricsCall.status);
+      }
       return json([
         { x: "sign-up-escape-shown", y: 10 },
         { x: "sign-up-escape-clicked", y: 2 },
@@ -114,7 +128,15 @@ describe("sign-up escape readout (#11510)", () => {
     expect(up.calls.filter((c) => c.url.endsWith("/api/auth/login"))).toHaveLength(1);
     // The window stops at the run time, not the experiment end.
     const lastMetrics = up.calls.filter((c) => c.url.includes("/metrics?type=event")).at(-1)!.url;
-    expect(lastMetrics).toContain(`endAt=${INTERIM_NOW}`);
+    expect(lastMetrics).toContain(`endAt=${INTERIM_NOW - 1}`);
+    // Umami ranges include endAt, so each day stops 1 ms before the next starts.
+    const firstMetrics = up.calls.find((c) => c.url.includes("/metrics?type=event"))!.url;
+    expect(firstMetrics).toContain(`startAt=${ESCAPE_EXPERIMENT_START_MS}&endAt=${Date.parse("2026-12-01T00:00:00Z") - 1}`);
+    // Clerk filters are exclusive, so [start, end) is (start - 1, end).
+    const firstClerk = up.calls.find((c) => c.url.startsWith("https://api.clerk.com"))!.url;
+    expect(firstClerk).toBe(
+      `https://api.clerk.com/v1/users/count?created_at_after=${ESCAPE_EXPERIMENT_START_MS - 1}&created_at_before=${Date.parse("2026-12-01T00:00:00Z")}`,
+    );
 
     expect(up.resendCalls()).toHaveLength(1);
     const headers = up.resendCalls()[0].init?.headers as Record<string, string>;
@@ -128,8 +150,8 @@ describe("sign-up escape readout (#11510)", () => {
     expect(body.text).toContain("Sign-up completed  8 / 0 / 8");
     expect(body.text).toContain("Click rate: 20.0% · Completion: 50.0%");
     expect(body.text).toContain("2026-11-30: 10 / 2 / 1 / 100");
-    // 800 accounts over 7.41 days = 107.9/day, +5.1% against 102.7.
-    expect(body.text).toContain("between the +5% kill line and the +15% pass line");
+    // The rate uses the 6 whole UTC days (12-01..12-06): 600 accounts = 100/day, -2.6% against 102.7.
+    expect(body.text).toContain("New accounts: 100.0/day over 6 whole UTC days vs 102.7/day baseline: -2.6%, under the +5% kill line");
     expect(body.text).not.toMatch(/\bPASS\b|\bKILL\b/);
     expect(body.html).not.toContain(UMAMI_TOKEN);
     expect(body.text).not.toContain(UMAMI_TOKEN);
@@ -182,7 +204,7 @@ describe("sign-up escape readout (#11510)", () => {
     expect(res.sent).toBe(true);
     const metrics = up.calls.filter((c) => c.url.includes("/metrics?type=event"));
     expect(metrics).toHaveLength(15);
-    expect(metrics.at(-1)!.url).toContain(`endAt=${ESCAPE_EXPERIMENT_END_MS}`);
+    expect(metrics.at(-1)!.url).toContain(`endAt=${ESCAPE_EXPERIMENT_END_MS - 1}`);
     expect(up.sentBody().subject).toMatch(/^\[WM\] Sign-up escape FINAL readout: 15 completed/);
   });
 
@@ -219,5 +241,35 @@ describe("sign-up escape readout (#11510)", () => {
     expect(text).toContain("[WARNING] Clerk read failed: Clerk users/count returned HTTP 500");
     expect(text).toContain("Completed share: n/a of new accounts (n/a of n/a)");
     expect(up.calls.some((c) => c.url.includes("abacus"))).toBe(false);
+  });
+
+  test("a 503 is retried once and the read continues", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ flakyFirstMetrics: true });
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    expect(up.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(9);
+    expect(up.sentBody().subject).toBe("[WM] Sign-up escape readout, day 8 of 14: 8 completed (1.0% of new accounts)");
+  });
+
+  test("an Umami failure partway clears the days already read", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ failMetricsCall: { n: 3, status: 500 } });
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    const text = up.sentBody().text;
+    expect(text).toContain("[WARNING] Umami read failed: Umami metrics returned HTTP 500");
+    expect(text).toContain("2026-11-30: n/a / n/a / n/a / 100");
+    expect(text).toContain("2026-12-01: n/a / n/a / n/a / 100");
+  });
+
+  test("the last send boundary: just before sends, at the boundary skips", async () => {
+    vi.setSystemTime(ESCAPE_READOUT_LAST_SEND_MS - 1);
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams();
+    expect((await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).sent).toBe(true);
+    vi.setSystemTime(ESCAPE_READOUT_LAST_SEND_MS);
+    expect(await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).toEqual({ sent: false, reason: "ended" });
+    expect(up.resendCalls()).toHaveLength(1);
   });
 });

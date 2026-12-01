@@ -1404,7 +1404,8 @@ export default defineSchema({
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
 
   // One row per ISO week (e.g. `2026-W50`) for weekly signup-lifecycle
-  // experiment readout emails (#11549). Stores the exact first rendered payload
+  // experiment readout emails (#11549), and per `sign-up-escape/<week>` for
+  // the sign-up escape readout (#11510). Stores the exact first rendered payload
   // so retries within Resend's 24h idempotency window replay byte-identical
   // requests, and once sent skips duplicates for the rest of the ISO week.
   lifecycleReadoutRuns: defineTable({
