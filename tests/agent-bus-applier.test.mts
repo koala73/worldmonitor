@@ -1083,6 +1083,7 @@ describe('agent bus applier', () => {
         },
         autoRotate: () => { camera = { ...camera, lon: camera.lon + 12 }; },
         tapMapControl: () => { humanGestures += 1; },
+        tapGlobe: () => { humanGestures += 1; },
         drag: () => { humanGestures += 1; surfaceGestures += 1; camera = { ...camera, lat: camera.lat - 20 }; },
         dragSideways: () => { humanGestures += 1; surfaceGestures += 1; camera = { ...camera, lon: camera.lon - 20 }; },
       };
@@ -1108,6 +1109,16 @@ describe('agent bus applier', () => {
 
       assert.equal(await europe.undo!(), 'undone');
       assert.equal(harness.view, 'global');
+    });
+
+    it('still undoes on the auto-rotating globe after a tap on the globe itself', async () => {
+      const harness = makeAnimatedGlobeCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      await harness.land();
+      harness.autoRotate();
+      harness.tapGlobe();
+
+      assert.equal(await europe.undo!(), 'undone');
     });
 
     it('refuses globe Undo after the user dragged the globe sideways', async () => {
