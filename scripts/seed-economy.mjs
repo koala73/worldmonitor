@@ -413,7 +413,8 @@ export async function fetchCrudeInventories() {
     length: '9', // fetch 9 so the oldest of 8 has a prior week for weeklyChangeMb
   });
   const data = await eiaFetchJson(`https://api.eia.gov/v2/petroleum/stoc/wstk/data/?${params}`, 'WCESTUS1');
-  const rows = data.response?.data;
+  // A period that is not a real day must not be counted, picked as latest, or used as the prior week.
+  const rows = data.response?.data?.filter(row => calendarIsoDate(row?.period));
   if (!rows || rows.length === 0) throw new Error('EIA WCESTUS1: no data rows');
 
   // rows are sorted newest-first; compute weeklyChangeMb for each week vs. next (older)
@@ -448,7 +449,7 @@ export async function fetchCrudeInventories() {
 
 // ─── EIA Natural Gas Storage (NW2_EPG0_SWO_R48_BCF) ───
 
-async function fetchNatGasStorage() {
+export async function fetchNatGasStorage() {
   const apiKey = process.env.EIA_API_KEY;
   if (!apiKey) throw new Error('Missing EIA_API_KEY');
 
@@ -462,7 +463,8 @@ async function fetchNatGasStorage() {
     length: '9', // fetch 9 so the oldest of 8 has a prior week for weeklyChangeBcf
   });
   const data = await eiaFetchJson(`https://api.eia.gov/v2/natural-gas/stor/wkly/data/?${params}`, 'NW2_EPG0_SWO_R48_BCF');
-  const rows = data.response?.data;
+  // A period that is not a real day must not be counted, picked as latest, or used as the prior week.
+  const rows = data.response?.data?.filter(row => calendarIsoDate(row?.period));
   if (!rows || rows.length === 0) throw new Error('EIA NW2_EPG0_SWO_R48_BCF: no data rows');
 
   // rows are sorted newest-first; compute weeklyChangeBcf for each week vs. next (older)
@@ -523,7 +525,8 @@ export async function fetchSprLevels() {
     length: '9', // fetch 9 so we can compute 4-week change
   });
   const data = await eiaFetchJson(`https://api.eia.gov/v2/petroleum/stoc/wstk/data/?${params}`, 'WCSSTUS1');
-  const rows = data.response?.data;
+  // A period that is not a real day must not be counted, picked as latest, or used as the prior week.
+  const rows = data.response?.data?.filter(row => calendarIsoDate(row?.period));
   if (!rows || rows.length === 0) throw new Error('EIA WCSSTUS1: no data rows');
 
   // rows are sorted newest-first
@@ -574,7 +577,7 @@ export function parseEiaRefineryRow(row) {
   return { inputsMbblpd: +inputsMbblpd.toFixed(3), period };
 }
 
-async function fetchRefineryInputs() {
+export async function fetchRefineryInputs() {
   const apiKey = process.env.EIA_API_KEY;
   if (!apiKey) throw new Error('Missing EIA_API_KEY');
 
@@ -589,7 +592,8 @@ async function fetchRefineryInputs() {
     length: '9', // fetch 9 so the oldest of 8 has a prior week for WoW change
   });
   const data = await eiaFetchJson(`https://api.eia.gov/v2/petroleum/pnp/wiup/data/?${params}`, 'WCRRIUS2');
-  const rows = data.response?.data;
+  // A period that is not a real day must not be counted, picked as latest, or used as the prior week.
+  const rows = data.response?.data?.filter(row => calendarIsoDate(row?.period));
   if (!rows || rows.length === 0) throw new Error('EIA WCRRIUS2: no data rows');
 
   // rows are sorted newest-first
