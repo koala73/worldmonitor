@@ -116,6 +116,7 @@ const UNRECORDED_WRITERS = new Set([
   'customsRevenue',
   'ddosAttacks',
   'digestNotifications',
+  'readoutDigest',
   'ecbEstr',
   'ecbEuribor1y',
   'ecbEuribor3m',

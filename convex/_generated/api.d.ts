@@ -114,6 +114,9 @@ import type * as payments_subscriptionHelpers from "../payments/subscriptionHelp
 import type * as payments_unattributedPayments from "../payments/unattributedPayments.js";
 import type * as payments_webhookHandlers from "../payments/webhookHandlers.js";
 import type * as payments_webhookMutations from "../payments/webhookMutations.js";
+import type * as readouts_dispatch from "../readouts/dispatch.js";
+import type * as readouts_ledger from "../readouts/ledger.js";
+import type * as readouts_watchdog from "../readouts/watchdog.js";
 import type * as registerInterest from "../registerInterest.js";
 import type * as resendWebhookHandler from "../resendWebhookHandler.js";
 import type * as signupHealth from "../signupHealth.js";
@@ -235,6 +238,9 @@ declare const fullApi: ApiFromModules<{
   "payments/unattributedPayments": typeof payments_unattributedPayments;
   "payments/webhookHandlers": typeof payments_webhookHandlers;
   "payments/webhookMutations": typeof payments_webhookMutations;
+  "readouts/dispatch": typeof readouts_dispatch;
+  "readouts/ledger": typeof readouts_ledger;
+  "readouts/watchdog": typeof readouts_watchdog;
   registerInterest: typeof registerInterest;
   resendWebhookHandler: typeof resendWebhookHandler;
   signupHealth: typeof signupHealth;

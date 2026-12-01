@@ -1,33 +1,22 @@
 /**
- * Weekly signup lifecycle experiment readout (#11549).
+ * Signup lifecycle experiment readout data collector (#11549).
  *
  * Paginates `lifecycleEnrollments` by cohort (`treatment` vs `holdout`) in
- * bounded read-only pages, joins each account's live return, trial, follow,
- * active paid, email-ledger, click, and suppression state, and emails an
- * aggregate scorecard to the owner inbox every Monday at 14:00 UTC (plus
- * on-demand via `getLifecycleExperimentReadout` / `sendWeeklyLifecycleReadout`).
+ * bounded read-only pages and joins each account's live return, trial, follow,
+ * active paid, email-ledger, click, and suppression state.
+ *
+ * Scheduled delivery is owned by the generic daily readout dispatcher
+ * (`convex/readouts/dispatch.ts`, spec `lifecycle-experiment`); this module
+ * remains the read-only data collector and on-demand CLI entrypoint
+ * (`getLifecycleExperimentReadout`).
  *
  * Contains aggregate counts and rates only — never per-user PII.
  */
 
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { internalAction, internalMutation, internalQuery } from "../_generated/server";
-import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
-import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
+import { internalAction, internalQuery } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
-import {
-  EMAIL_ACCENT,
-  EMAIL_AMBER,
-  EMAIL_RED,
-  emailCard,
-  emailFactRow,
-  emailFacts,
-  emailFrame,
-  emailHeading,
-  emailNote,
-  escapeEmailHtml,
-} from "../../shared/email-frame";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
   getEffectiveLifecycleCutoffMs,
@@ -45,27 +34,14 @@ export const MIN_ZTEST_PER_COHORT = 20;
 
 export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
-/** Bound retries inside Resend's 24h idempotency-key retention window. */
-export const WEEKLY_READOUT_RETRY_MAX_AGE_MS = 20 * HOUR_MS;
-/**
- * Scheduled retry backoff for transient Resend failures (total 10h15m,
- * comfortably inside `WEEKLY_READOUT_RETRY_MAX_AGE_MS`).
- */
-export const WEEKLY_READOUT_RETRY_DELAYS_MS: readonly number[] = [
-  15 * 60_000,
-  1 * HOUR_MS,
-  3 * HOUR_MS,
-  6 * HOUR_MS,
-];
 /**
  * After lifecycle sending is switched off to wind down the experiment, keep
- * sending weekly readouts until the last enrolled account finishes a full
+ * evaluating weekly readouts until the last enrolled account finishes a full
  * 30-day evaluation window plus one 7-day weekly cron cadence.
  */
 export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 
 export const ADMIN_EMAIL = "elie@worldmonitor.app";
-const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
 
 export interface CohortMetrics {
   enrolled: number;
@@ -125,13 +101,6 @@ export interface LifecycleExperimentReadout {
   topSkipReasons: Array<{ reason: string; count: number }>;
   day8ReturnComparison: ReturnLiftStats;
   day2ReturnComparison: ReturnLiftStats;
-}
-
-export interface ReadoutEmailPayload {
-  to: string;
-  subject: string;
-  html: string;
-  text: string;
 }
 
 interface ReadoutPageResult {
@@ -292,291 +261,6 @@ export function computeReturnLift(
   };
 }
 
-/** ISO-8601 UTC week identifier (e.g., `2026-W50`) for weekly idempotency. */
-export function isoWeekKey(ms: number): string {
-  const date = new Date(ms);
-  const utc = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = utc.getUTCDay() || 7;
-  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
-  const weekNum = Math.ceil(((utc.getTime() - yearStart.getTime()) / DAY_MS + 1) / 7);
-  return `${utc.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
-}
-
-function formatPct(num: number, denom: number): string {
-  if (denom <= 0) return "n/a";
-  return `${((num / denom) * 100).toFixed(1)}%`;
-}
-
-function formatCountWithPct(num: number, denom: number): string {
-  if (denom <= 0) return String(num);
-  return `${num} (${((num / denom) * 100).toFixed(1)}%)`;
-}
-
-function formatDiffPp(diffPp: number | null): string {
-  if (diffPp === null) return "n/a";
-  const sign = diffPp >= 0 ? "+" : "";
-  return `${sign}${diffPp.toFixed(1)} pp`;
-}
-
-function formatPValue(stats: ReturnLiftStats): string {
-  if (stats.treatmentMature < MIN_ZTEST_PER_COHORT || stats.holdoutMature < MIN_ZTEST_PER_COHORT) {
-    return `early (need >=${MIN_ZTEST_PER_COHORT}/arm)`;
-  }
-  if (stats.pValue === null) return "n/a";
-  if (stats.pValue < 0.001) return "p < 0.001";
-  return `p = ${stats.pValue.toFixed(3)}`;
-}
-
-function formatUtcTimestamp(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-}
-
-function renderComparisonTableRow(label: string, treatmentCell: string, holdoutCell: string): string {
-  return `<tr>
-    <td style="padding: 6px 10px 6px 0; font-size: 12px; color: #999; border-bottom: 1px solid #1a1a1a;">${escapeEmailHtml(label)}</td>
-    <td style="padding: 6px 10px; font-size: 13px; color: #e5e5e5; text-align: right; border-bottom: 1px solid #1a1a1a; font-variant-numeric: tabular-nums;">${escapeEmailHtml(treatmentCell)}</td>
-    <td style="padding: 6px 0 6px 10px; font-size: 13px; color: #e5e5e5; text-align: right; border-bottom: 1px solid #1a1a1a; font-variant-numeric: tabular-nums;">${escapeEmailHtml(holdoutCell)}</td>
-  </tr>`;
-}
-
-function renderStageRow(stage: LifecycleStage, m: StageMetrics): string {
-  return `<tr>
-    <td style="padding: 6px 8px 6px 0; font-size: 12px; font-weight: 700; color: #e5e5e5; text-transform: uppercase; border-bottom: 1px solid #1a1a1a;">${escapeEmailHtml(stage)}</td>
-    <td style="padding: 6px 8px; font-size: 13px; color: #4ade80; text-align: right; border-bottom: 1px solid #1a1a1a;">${m.sent}</td>
-    <td style="padding: 6px 8px; font-size: 13px; color: #999; text-align: right; border-bottom: 1px solid #1a1a1a;">${m.skipped}</td>
-    <td style="padding: 6px 8px; font-size: 13px; color: #f59e0b; text-align: right; border-bottom: 1px solid #1a1a1a;">${m.held}</td>
-    <td style="padding: 6px 0 6px 8px; font-size: 13px; color: ${m.abandoned > 0 ? EMAIL_RED : "#666"}; text-align: right; border-bottom: 1px solid #1a1a1a;">${m.abandoned}</td>
-  </tr>`;
-}
-
-export function buildLifecycleReadoutEmail(readout: LifecycleExperimentReadout): {
-  subject: string;
-  html: string;
-  text: string;
-} {
-  const t = readout.treatment;
-  const h = readout.holdout;
-  const total = t.enrolled + h.enrolled;
-  const d8 = readout.day8ReturnComparison;
-  const d2 = readout.day2ReturnComparison;
-  const hasLeak = h.holdoutLeakSent > 0;
-  const holdoutUnverified = !hasLeak && readout.holdoutTruncated;
-
-  const tD8Pct = formatPct(d8.treatmentReturned, d8.treatmentMature);
-  const hD8Pct = formatPct(d8.holdoutReturned, d8.holdoutMature);
-  const d8Lift = formatDiffPp(d8.diffPp);
-  const d8Rel =
-    d8.relativeLiftPct !== null
-      ? ` (${d8.relativeLiftPct >= 0 ? "+" : ""}${d8.relativeLiftPct.toFixed(0)}% rel)`
-      : "";
-  const hasMatureComparison =
-    d8.treatmentMature >= MIN_ZTEST_PER_COHORT && d8.holdoutMature >= MIN_ZTEST_PER_COHORT;
-  const d8Significance = d8.pValue !== null ? formatPValue(d8) : "p = n/a";
-
-  const subject = hasLeak
-    ? `[WM] [ALERT] Lifecycle readout: HOLDOUT LEAK (${h.holdoutLeakSent}) — ${total}${readout.truncated ? "+" : ""} enrolled`
-    : readout.truncated
-      ? `[WM] Lifecycle readout (partial sample): ${total}+ enrolled`
-      : hasMatureComparison
-        ? `[WM] Lifecycle readout: Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift}, ${d8Significance}, n=${total})`
-        : `[WM] Lifecycle readout (early, n=${total}): ${formatPct(t.trialStarted, t.enrolled)} trial, ${formatPct(t.followedCountry, t.enrolled)} follow`;
-
-  const preheader = hasLeak
-    ? `ALERT: ${h.holdoutLeakSent} email(s) sent to holdout accounts (${total}${readout.truncated ? "+" : ""} enrolled)`
-    : readout.truncated
-      ? `Partial sample (pagination cap reached) · ${total}+ enrolled · open for cohort breakdown`
-      : hasMatureComparison
-        ? `${total} enrolled · Day 8+ return ${tD8Pct} vs ${hD8Pct} (${d8Lift}, ${d8Significance})`
-        : `Early phase (${d8.treatmentMature} treatment / ${d8.holdoutMature} holdout Day 8+ mature; need >=${MIN_ZTEST_PER_COHORT}/arm) · ${total} enrolled`;
-
-  const accent = hasLeak
-    ? EMAIL_RED
-    : readout.truncated || !hasMatureComparison
-      ? EMAIL_AMBER
-      : EMAIL_ACCENT;
-
-  const title = hasLeak
-    ? `Holdout leak detected: ${h.holdoutLeakSent} email(s) sent to holdout`
-    : readout.truncated
-      ? `Signup lifecycle experiment readout (partial sample: ${total}+ enrolled)`
-      : `Signup lifecycle experiment readout (${total} enrolled)`;
-
-  const sendingLabel = readout.enabled
-    ? "ON"
-    : total > 0
-      ? "OFF (wind-down readout)"
-      : "OFF";
-  const intro = `Live scan at ${formatUtcTimestamp(readout.generatedAt)} · Cutoff ${formatUtcTimestamp(readout.cutoffMs)} · Sending ${sendingLabel} · Split ${formatPct(t.enrolled, total)} / ${formatPct(h.enrolled, total)}`;
-
-  const warnings: string[] = [];
-  if (hasLeak) {
-    warnings.push(
-      emailCard(
-        `<div style="font-size: 13px; color: #fca5a5; line-height: 1.5;">Holdout integrity alert: <strong>${h.holdoutLeakSent}</strong> lifecycle email(s) have <code>status="sent"</code> for holdout accounts. Investigate immediately before trusting lift numbers.</div>`,
-        { label: "Guardrail Alert", color: EMAIL_RED },
-      ),
-    );
-  }
-  if (holdoutUnverified) {
-    warnings.push(
-      emailCard(
-        `<div style="font-size: 13px; color: #fde68a; line-height: 1.5;">Holdout guardrail incomplete: the holdout scan hit the pagination cap (${READOUT_MAX_PAGES_PER_COHORT * READOUT_PAGE_SIZE} accounts). Zero leaks were found in the scanned prefix, but accounts beyond the cap were not checked.</div>`,
-        { label: "Holdout Integrity Unverified", color: EMAIL_AMBER },
-      ),
-    );
-  }
-  if (readout.truncated) {
-    const arms = [
-      readout.treatmentTruncated ? "treatment" : null,
-      readout.holdoutTruncated ? "holdout" : null,
-    ]
-      .filter(Boolean)
-      .join(" and ");
-    warnings.push(
-      emailCard(
-        `<div style="font-size: 13px; color: #fde68a; line-height: 1.5;">Readout hit the per-cohort pagination cap (${READOUT_MAX_PAGES_PER_COHORT * READOUT_PAGE_SIZE} accounts/arm) on ${escapeEmailHtml(arms)}. Cross-cohort comparisons below reflect only the oldest prefix sample.</div>`,
-        { label: "Partial Sample", color: EMAIL_AMBER },
-      ),
-    );
-  }
-
-  const returnFacts = emailFacts(
-    emailFactRow(
-      "Day 8+ return",
-      `<strong>${escapeEmailHtml(formatCountWithPct(d8.treatmentReturned, d8.treatmentMature))}</strong> treatment vs <strong>${escapeEmailHtml(formatCountWithPct(d8.holdoutReturned, d8.holdoutMature))}</strong> holdout`,
-    ) +
-      emailFactRow(
-        "Day 8+ lift",
-        `${escapeEmailHtml(d8Lift + d8Rel)} · ${escapeEmailHtml(formatPValue(d8))}`,
-      ) +
-      emailFactRow(
-        "Day 2+ return",
-        `${escapeEmailHtml(formatCountWithPct(d2.treatmentReturned, d2.treatmentMature))} treatment vs ${escapeEmailHtml(formatCountWithPct(d2.holdoutReturned, d2.holdoutMature))} holdout (${escapeEmailHtml(formatDiffPp(d2.diffPp))}, ${escapeEmailHtml(formatPValue(d2))})`,
-      ),
-  );
-
-  const holdoutLeakCell = holdoutUnverified
-    ? "0 found (scan incomplete)"
-    : hasLeak && readout.holdoutTruncated
-      ? `${h.holdoutLeakSent}+ (scan incomplete)`
-      : String(h.holdoutLeakSent);
-
-  const funnelTable = `<table cellpadding="0" cellspacing="0" border="0" width="100%" role="presentation">
-    <tr>
-      <th style="padding: 0 10px 8px 0; text-align: left; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Metric</th>
-      <th style="padding: 0 10px 8px; text-align: right; font-size: 10px; color: #4ade80; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Treatment (80%)</th>
-      <th style="padding: 0 0 8px 10px; text-align: right; font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Holdout (20%)</th>
-    </tr>
-    ${renderComparisonTableRow("Enrolled", `${t.enrolled}${readout.treatmentTruncated ? "+" : ""}`, `${h.enrolled}${readout.holdoutTruncated ? "+" : ""}`)}
-    ${renderComparisonTableRow("Email verified", formatCountWithPct(t.verified, t.enrolled), formatCountWithPct(h.verified, h.enrolled))}
-    ${renderComparisonTableRow("Followed >= 1 country", formatCountWithPct(t.followedCountry, t.enrolled), formatCountWithPct(h.followedCountry, h.enrolled))}
-    ${renderComparisonTableRow("Started 7-day trial", formatCountWithPct(t.trialStarted, t.enrolled), formatCountWithPct(h.trialStarted, h.enrolled))}
-    ${renderComparisonTableRow("Active Paid / Pro", formatCountWithPct(t.paid, t.enrolled), formatCountWithPct(h.paid, h.enrolled))}
-    ${renderComparisonTableRow("Unsubscribed", formatCountWithPct(t.unsubscribed, t.enrolled), formatCountWithPct(h.unsubscribed, h.enrolled))}
-    ${renderComparisonTableRow("Bounce / complaint", formatCountWithPct(t.bouncedOrComplained, t.enrolled), formatCountWithPct(h.bouncedOrComplained, h.enrolled))}
-    ${renderComparisonTableRow("Holdout emails sent", "—", holdoutLeakCell)}
-  </table>`;
-
-  const d0Unacted = Math.max(
-    0,
-    t.d0Shown - t.d0TrialStarted - t.d0CountryFollowed - t.d0Dismissed,
-  );
-  const d0Facts = emailFacts(
-    emailFactRow("D0 shown", escapeEmailHtml(formatCountWithPct(t.d0Shown, t.enrolled))) +
-      emailFactRow("Started trial", escapeEmailHtml(formatCountWithPct(t.d0TrialStarted, t.d0Shown))) +
-      emailFactRow(
-        "Followed country",
-        escapeEmailHtml(formatCountWithPct(t.d0CountryFollowed, t.d0Shown)),
-      ) +
-      emailFactRow("Dismissed", escapeEmailHtml(formatCountWithPct(t.d0Dismissed, t.d0Shown))) +
-      emailFactRow("No action yet", escapeEmailHtml(String(d0Unacted))) +
-      emailFactRow(
-        "Trial sources",
-        escapeEmailHtml(
-          `D0: ${t.trialSourceD0} · S0 link: ${t.trialSourceS0} · Settings: ${t.trialSourceSettings}`,
-        ),
-      ),
-  );
-
-  const stageTable = `<table cellpadding="0" cellspacing="0" border="0" width="100%" role="presentation">
-    <tr>
-      <th style="padding: 0 8px 8px 0; text-align: left; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Stage</th>
-      <th style="padding: 0 8px 8px; text-align: right; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Sent</th>
-      <th style="padding: 0 8px 8px; text-align: right; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Skipped</th>
-      <th style="padding: 0 8px 8px; text-align: right; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Held</th>
-      <th style="padding: 0 0 8px 8px; text-align: right; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Abandoned</th>
-    </tr>
-    ${LIFECYCLE_STAGES.map((stage) => renderStageRow(stage, readout.stages[stage])).join("\n")}
-  </table>`;
-
-  const topSkipsText =
-    readout.topSkipReasons.length > 0
-      ? readout.topSkipReasons.map((r) => `${r.reason}: ${r.count}`).join(" · ")
-      : "none";
-
-  const clickNote = `Unique lifecycle email clickers: ${formatCountWithPct(t.uniqueUsersClicked, t.uniqueUsersEmailed)} (${t.uniqueUsersClicked} of ${t.uniqueUsersEmailed} emailed treatment users). Open tracking is off on the sending domain.`;
-  const returnBasisNote = "Return rates reflect live users.lastSeenAt as of the scan time.";
-
-  const html = emailFrame({
-    preheader,
-    kicker: "Experiment readout",
-    accent,
-    bodyHtml: `${emailHeading(title, escapeEmailHtml(intro))}
-      ${warnings.join("\n")}
-      ${emailCard(`${returnFacts}${emailNote(escapeEmailHtml(returnBasisNote))}`, { label: "Primary Metric — Return Rate (Mature Accounts)", color: accent })}
-      ${emailCard(funnelTable, { label: "Cohort Funnel (Treatment vs Holdout)", color: EMAIL_ACCENT })}
-      ${emailCard(d0Facts, { label: "D0 Post-Signup Screen (Treatment)", color: EMAIL_ACCENT })}
-      ${emailCard(
-        `${stageTable}${emailNote(escapeEmailHtml(clickNote))}${emailNote(escapeEmailHtml(`Top skip reasons: ${topSkipsText}`))}`,
-        { label: "S0–S4 Email Ledger (Treatment)", color: EMAIL_AMBER },
-      )}
-      ${emailNote("On-demand CLI: npx convex run lifecycle/readout:getLifecycleExperimentReadout '{}'")}`,
-    footerNote: "Sent weekly to the World Monitor owner inbox by the lifecycle-experiment-readout cron (#11549).",
-  });
-
-  const textLines = [
-    title,
-    intro,
-    "",
-    ...(hasLeak ? [`[ALERT] HOLDOUT LEAK: ${h.holdoutLeakSent} email(s) sent to holdout accounts`, ""] : []),
-    ...(holdoutUnverified
-      ? ["[WARNING] Holdout guardrail incomplete: holdout scan reached the pagination cap; zero leaks found in scanned prefix only.", ""]
-      : []),
-    ...(readout.truncated
-      ? [`[WARNING] Partial sample: hit ${READOUT_MAX_PAGES_PER_COHORT * READOUT_PAGE_SIZE} accounts/arm cap.`, ""]
-      : []),
-    "PRIMARY METRIC — RETURN RATE (MATURE ACCOUNTS)",
-    `  Day 8+ return: treatment ${formatCountWithPct(d8.treatmentReturned, d8.treatmentMature)} vs holdout ${formatCountWithPct(d8.holdoutReturned, d8.holdoutMature)} (${d8Lift}${d8Rel}, ${formatPValue(d8)})`,
-    `  Day 2+ return: treatment ${formatCountWithPct(d2.treatmentReturned, d2.treatmentMature)} vs holdout ${formatCountWithPct(d2.holdoutReturned, d2.holdoutMature)} (${formatDiffPp(d2.diffPp)}, ${formatPValue(d2)})`,
-    `  ${returnBasisNote}`,
-    "",
-    "COHORT FUNNEL (TREATMENT vs HOLDOUT)",
-    `  Enrolled:           ${t.enrolled}${readout.treatmentTruncated ? "+" : ""} vs ${h.enrolled}${readout.holdoutTruncated ? "+" : ""}`,
-    `  Email verified:     ${formatCountWithPct(t.verified, t.enrolled)} vs ${formatCountWithPct(h.verified, h.enrolled)}`,
-    `  Followed country:   ${formatCountWithPct(t.followedCountry, t.enrolled)} vs ${formatCountWithPct(h.followedCountry, h.enrolled)}`,
-    `  Started trial:      ${formatCountWithPct(t.trialStarted, t.enrolled)} vs ${formatCountWithPct(h.trialStarted, h.enrolled)}`,
-    `  Active Paid / Pro:  ${formatCountWithPct(t.paid, t.enrolled)} vs ${formatCountWithPct(h.paid, h.enrolled)}`,
-    `  Unsubscribed:       ${formatCountWithPct(t.unsubscribed, t.enrolled)} vs ${formatCountWithPct(h.unsubscribed, h.enrolled)}`,
-    `  Bounce / complaint: ${formatCountWithPct(t.bouncedOrComplained, t.enrolled)} vs ${formatCountWithPct(h.bouncedOrComplained, h.enrolled)}`,
-    `  Holdout leak sent:  ${holdoutLeakCell}`,
-    "",
-    "D0 POST-SIGNUP SCREEN (TREATMENT)",
-    `  Shown: ${formatCountWithPct(t.d0Shown, t.enrolled)} | Trial: ${formatCountWithPct(t.d0TrialStarted, t.d0Shown)} | Follow: ${formatCountWithPct(t.d0CountryFollowed, t.d0Shown)} | Dismissed: ${formatCountWithPct(t.d0Dismissed, t.d0Shown)}`,
-    `  Trial sources: D0=${t.trialSourceD0}, S0=${t.trialSourceS0}, Settings=${t.trialSourceSettings}`,
-    "",
-    "S0-S4 EMAIL LEDGER (TREATMENT)",
-    ...LIFECYCLE_STAGES.map((stage) => {
-      const m = readout.stages[stage];
-      return `  ${stage.toUpperCase()}: sent=${m.sent} skipped=${m.skipped} held=${m.held} abandoned=${m.abandoned}`;
-    }),
-    `  ${clickNote}`,
-    `  Top skip reasons: ${topSkipsText}`,
-  ];
-
-  return { subject, html, text: textLines.join("\n") };
-}
-
 export const readLifecycleReadoutPage = internalQuery({
   args: {
     cohort: v.union(v.literal("treatment"), v.literal("holdout")),
@@ -727,13 +411,6 @@ export const readLifecycleReadoutPage = internalQuery({
   },
 });
 
-const readoutPayloadValidator = v.object({
-  to: v.string(),
-  subject: v.string(),
-  html: v.string(),
-  text: v.string(),
-});
-
 export const getLifecycleEnrollmentBounds = internalQuery({
   args: { now: v.number() },
   handler: async (
@@ -789,167 +466,33 @@ export const getWeeklyReadoutState = internalQuery({
   },
 });
 
-export const claimWeeklyReadoutPayload = internalMutation({
-  args: {
-    weekKey: v.string(),
-    now: v.number(),
-    payload: readoutPayloadValidator,
+export async function collectLifecycleExperimentReadout(
+  ctx: {
+    runQuery: (
+      ref: typeof internal.lifecycle.readout.readLifecycleReadoutPage,
+      args: {
+        cohort: LifecycleCohort;
+        now: number;
+        cursor: string | null;
+        pageSize?: number;
+      },
+    ) => Promise<ReadoutPageResult>;
   },
-  handler: async (
+  opts: {
+    now?: number;
+    pageSize?: number;
+    maxPagesPerCohort?: number;
+    deadlineMs?: number;
+  } = {},
+): Promise<LifecycleExperimentReadout> {
+  return collectLifecycleReadout(
     ctx,
-    args,
-  ): Promise<
-    | { outcome: "send"; payload: ReadoutEmailPayload }
-    | { outcome: "already_sent" }
-    | { outcome: "retry_window_expired" }
-  > => {
-    const existing = await ctx.db
-      .query("lifecycleReadoutRuns")
-      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
-      .first();
-
-    if (existing) {
-      if (existing.status === "sent") return { outcome: "already_sent" };
-      if (existing.status === "abandoned") return { outcome: "retry_window_expired" };
-      if (args.now - existing.claimedAt > WEEKLY_READOUT_RETRY_MAX_AGE_MS || !existing.payload) {
-        await ctx.db.patch(existing._id, {
-          status: "abandoned",
-          payload: undefined,
-          nextRetryAt: undefined,
-        });
-        return { outcome: "retry_window_expired" };
-      }
-      return { outcome: "send", payload: existing.payload };
-    }
-
-    await ctx.db.insert("lifecycleReadoutRuns", {
-      weekKey: args.weekKey,
-      status: "pending",
-      claimedAt: args.now,
-      payload: args.payload,
-    });
-    return { outcome: "send", payload: args.payload };
-  },
-});
-
-export const abandonExpiredWeeklyReadout = internalMutation({
-  args: {
-    weekKey: v.string(),
-    now: v.number(),
-    force: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args): Promise<boolean> => {
-    const existing = await ctx.db
-      .query("lifecycleReadoutRuns")
-      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
-      .first();
-    if (!existing || existing.status !== "pending") return false;
-    if (
-      !args.force &&
-      args.now - existing.claimedAt <= WEEKLY_READOUT_RETRY_MAX_AGE_MS &&
-      existing.payload
-    ) {
-      return false;
-    }
-    await ctx.db.patch(existing._id, {
-      status: "abandoned",
-      payload: undefined,
-      nextRetryAt: undefined,
-    });
-    return true;
-  },
-});
-
-export const scheduleWeeklyReadoutRetry = internalMutation({
-  args: {
-    weekKey: v.string(),
-    now: v.number(),
-    fromAttempt: v.number(),
-  },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<
-    | { outcome: "scheduled"; attempt: number; delayMs: number; nextRetryAt: number }
-    | { outcome: "already_scheduled"; nextRetryAt: number }
-    | { outcome: "already_sent" }
-    | { outcome: "exhausted" }
-  > => {
-    const existing = await ctx.db
-      .query("lifecycleReadoutRuns")
-      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
-      .first();
-    if (!existing || existing.status === "abandoned") {
-      return { outcome: "exhausted" };
-    }
-    if (existing.status === "sent") {
-      return { outcome: "already_sent" };
-    }
-
-    const currentRetryCount = existing.retryCount ?? 0;
-    if (
-      currentRetryCount > args.fromAttempt &&
-      existing.nextRetryAt !== undefined &&
-      existing.nextRetryAt > args.now
-    ) {
-      return {
-        outcome: "already_scheduled",
-        nextRetryAt: existing.nextRetryAt,
-      };
-    }
-
-    const delayMs = WEEKLY_READOUT_RETRY_DELAYS_MS[currentRetryCount];
-    const nextRetryAt = delayMs !== undefined ? args.now + delayMs : undefined;
-    if (
-      delayMs === undefined ||
-      nextRetryAt === undefined ||
-      nextRetryAt - existing.claimedAt > WEEKLY_READOUT_RETRY_MAX_AGE_MS ||
-      !existing.payload
-    ) {
-      await ctx.db.patch(existing._id, {
-        status: "abandoned",
-        payload: undefined,
-        nextRetryAt: undefined,
-      });
-      return { outcome: "exhausted" };
-    }
-
-    const nextAttempt = currentRetryCount + 1;
-    await ctx.db.patch(existing._id, {
-      retryCount: nextAttempt,
-      nextRetryAt,
-    });
-    await ctx.scheduler.runAfter(
-      delayMs,
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { retryWeekKey: args.weekKey, retryAttempt: nextAttempt },
-    );
-    return { outcome: "scheduled", attempt: nextAttempt, delayMs, nextRetryAt };
-  },
-});
-
-export const markWeeklyReadoutSent = internalMutation({
-  args: {
-    weekKey: v.string(),
-    now: v.number(),
-    resendId: v.union(v.string(), v.null()),
-  },
-  handler: async (ctx, args): Promise<boolean> => {
-    const existing = await ctx.db
-      .query("lifecycleReadoutRuns")
-      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
-      .first();
-    if (!existing || existing.status === "sent") return false;
-    await ctx.db.patch(existing._id, {
-      status: "sent",
-      sentAt: args.now,
-      ...(args.resendId ? { resendId: args.resendId } : {}),
-      payload: undefined,
-      nextRetryAt: undefined,
-    });
-    return true;
-  },
-});
+    opts.now ?? Date.now(),
+    opts.pageSize ?? READOUT_PAGE_SIZE,
+    opts.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
+    opts.deadlineMs,
+  );
+}
 
 async function collectLifecycleReadout(
   ctx: {
@@ -966,6 +509,7 @@ async function collectLifecycleReadout(
   now: number,
   pageSize = READOUT_PAGE_SIZE,
   maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
+  deadlineMs?: number,
 ): Promise<LifecycleExperimentReadout> {
   const treatment = emptyCohortMetrics();
   const holdout = emptyCohortMetrics();
@@ -975,6 +519,9 @@ async function collectLifecycleReadout(
   const scanCohort = async (cohort: LifecycleCohort, target: CohortMetrics): Promise<boolean> => {
     let cursor: string | null = null;
     for (let pageIdx = 0; pageIdx < maxPagesPerCohort; pageIdx += 1) {
+      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        return true;
+      }
       const res = await ctx.runQuery(internal.lifecycle.readout.readLifecycleReadoutPage, {
         cohort,
         now,
@@ -1044,25 +591,11 @@ export const getLifecycleExperimentReadout = internalAction({
   },
 });
 
-function isRetryableResendError(err: unknown): boolean {
-  if (!(err instanceof ResendSendError)) return true;
-  if (err.status === 409) {
-    return err.body.toLowerCase().includes("concurrent_idempotent_requests");
-  }
-  return err.status === 408 || err.status === 429 || err.status >= 500;
-}
-
 /**
- * Weekly cron (Mondays 14:00 UTC) and on-demand owner readout email.
- *
- * - Skips before scanning when already sent/expired for the ISO week, when no
- *   enrollments exist, or when sending is off and the 37-day post-enrollment
- *   wind-down window has elapsed.
- * - Keeps running during post-shutdown wind-down so the owner still receives
- *   final maturation readouts after turning `LIFECYCLE_EMAILS_ENABLED` off.
- * - Persists the exact first payload per ISO week and schedules bounded
- *   retries inside Resend's 24h idempotency window on transient Resend errors.
- * - Pass `force: true` to bypass gating and weekly idempotency for ad-hoc sends.
+ * Retired standalone weekly sender — migrated to the generic daily readout
+ * dispatcher (`convex/readouts/dispatch.ts`, spec `lifecycle-experiment`).
+ * Retained as a safe no-op stub so any in-flight scheduled retry on deploy
+ * completes cleanly without sending a duplicate email.
  */
 export const sendWeeklyLifecycleReadout = internalAction({
   args: {
@@ -1071,261 +604,10 @@ export const sendWeeklyLifecycleReadout = internalAction({
     retryWeekKey: v.optional(v.string()),
     retryAttempt: v.optional(v.number()),
   },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<{
-    sent: boolean;
-    reason?:
-      | "no_enrollments"
-      | "experiment_ended"
-      | "already_sent"
-      | "retry_scheduled"
-      | "retry_window_expired"
-      | "no_api_key"
-      | "suppressed"
-      | "withdrawn";
-    resendId?: string | null;
-    subject?: string;
-    readout?: LifecycleExperimentReadout;
+  handler: async (): Promise<{
+    sent: false;
+    reason: "migrated_to_readouts";
   }> => {
-    const now = Date.now();
-    const isScheduledRetry = !args.force && args.retryWeekKey !== undefined;
-    const weekKey = !args.force && args.retryWeekKey ? args.retryWeekKey : isoWeekKey(now);
-    const fromAttempt = Math.max(0, Math.floor(args.retryAttempt ?? 0));
-
-    const to = (args.to ?? ADMIN_EMAIL).trim();
-    if (!to.includes("@")) {
-      throw new Error("A valid recipient email address is required for lifecycle readout");
-    }
-    if (isReservedTestEmailDomain(to)) {
-      throw new Error("Refusing to send lifecycle readout to a reserved RFC 2606/6761 domain");
-    }
-
-    let payloadToSend: ReadoutEmailPayload | null = null;
-    let readout: LifecycleExperimentReadout | undefined;
-
-    if (!args.force) {
-      const existing = await ctx.runQuery(internal.lifecycle.readout.getWeeklyReadoutState, {
-        weekKey,
-      });
-      if (existing) {
-        if (existing.status === "sent") {
-          console.log(
-            JSON.stringify({
-              event: "lifecycle_readout_skipped",
-              reason: "already_sent",
-              weekKey,
-              at: now,
-            }),
-          );
-          return { sent: false, reason: "already_sent" };
-        }
-        if (existing.status === "abandoned") {
-          return { sent: false, reason: "retry_window_expired" };
-        }
-        if (now - existing.claimedAt > WEEKLY_READOUT_RETRY_MAX_AGE_MS || !existing.payload) {
-          await ctx.runMutation(internal.lifecycle.readout.abandonExpiredWeeklyReadout, {
-            weekKey,
-            now,
-          });
-          return { sent: false, reason: "retry_window_expired" };
-        }
-        payloadToSend = existing.payload;
-      } else if (isScheduledRetry) {
-        return { sent: false, reason: "retry_window_expired" };
-      }
-
-      if (!payloadToSend && !isLifecycleSendingEnabled(now)) {
-        const bounds = await ctx.runQuery(
-          internal.lifecycle.readout.getLifecycleEnrollmentBounds,
-          { now },
-        );
-        if (!bounds.hasEnrollments) {
-          console.log(
-            JSON.stringify({
-              event: "lifecycle_readout_skipped",
-              reason: "no_enrollments",
-              sendingEnabled: false,
-              at: now,
-            }),
-          );
-          return { sent: false, reason: "no_enrollments" };
-        }
-        if (
-          bounds.latestEnrolledAt !== null &&
-          now > bounds.latestEnrolledAt + WIND_DOWN_FINAL_READOUT_GRACE_MS
-        ) {
-          console.log(
-            JSON.stringify({
-              event: "lifecycle_readout_skipped",
-              reason: "experiment_ended",
-              latestEnrolledAt: bounds.latestEnrolledAt,
-              at: now,
-            }),
-          );
-          return { sent: false, reason: "experiment_ended" };
-        }
-      }
-    }
-
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-      console.error("[lifecycle/readout] RESEND_API_KEY not set; readout email not sent");
-      return { sent: false, reason: "no_api_key" };
-    }
-
-    if (!payloadToSend) {
-      readout = await collectLifecycleReadout(ctx, now);
-      const totalEnrolled = readout.treatment.enrolled + readout.holdout.enrolled;
-      if (!args.force && totalEnrolled === 0) {
-        console.log(
-          JSON.stringify({
-            event: "lifecycle_readout_skipped",
-            reason: "no_enrollments",
-            at: now,
-          }),
-        );
-        return { sent: false, reason: "no_enrollments", readout };
-      }
-
-      const built = buildLifecycleReadoutEmail(readout);
-      const candidatePayload: ReadoutEmailPayload = {
-        to,
-        subject: built.subject,
-        html: built.html,
-        text: built.text,
-      };
-
-      if (!args.force) {
-        const claim = await ctx.runMutation(
-          internal.lifecycle.readout.claimWeeklyReadoutPayload,
-          { weekKey, now, payload: candidatePayload },
-        );
-        if (claim.outcome !== "send") {
-          return { sent: false, reason: claim.outcome, readout };
-        }
-        payloadToSend = claim.payload;
-      } else {
-        payloadToSend = candidatePayload;
-      }
-    }
-
-    let result: Awaited<ReturnType<typeof sendResendEmail>>;
-    try {
-      result = await sendResendEmail(ctx, {
-        apiKey,
-        from: READOUT_FROM,
-        to: payloadToSend.to,
-        subject: payloadToSend.subject,
-        html: payloadToSend.html,
-        text: payloadToSend.text,
-        replyTo: null,
-        purpose: "transactional",
-        idempotencyKey: args.force ? undefined : `lifecycle-readout/${weekKey}`,
-      });
-    } catch (err) {
-      const status = err instanceof ResendSendError ? err.status : "request error";
-      if (args.force) {
-        throw new Error(`[lifecycle/readout] Resend failed (${status})`);
-      }
-      if (!isRetryableResendError(err)) {
-        await ctx.runMutation(internal.lifecycle.readout.abandonExpiredWeeklyReadout, {
-          weekKey,
-          now: Date.now(),
-          force: true,
-        });
-        console.error(
-          JSON.stringify({
-            event: "lifecycle_readout_permanent_failure",
-            weekKey,
-            status,
-            at: Date.now(),
-          }),
-        );
-        throw new Error(`[lifecycle/readout] Resend failed (${status})`);
-      }
-
-      const retry = await ctx.runMutation(internal.lifecycle.readout.scheduleWeeklyReadoutRetry, {
-        weekKey,
-        now: Date.now(),
-        fromAttempt,
-      });
-      if (retry.outcome === "scheduled" || retry.outcome === "already_scheduled") {
-        console.warn(
-          JSON.stringify({
-            event: "lifecycle_readout_retry_scheduled",
-            weekKey,
-            status,
-            outcome: retry.outcome,
-            ...(retry.outcome === "scheduled"
-              ? { attempt: retry.attempt, delayMs: retry.delayMs }
-              : {}),
-            nextRetryAt: retry.nextRetryAt,
-            at: Date.now(),
-          }),
-        );
-        return { sent: false, reason: "retry_scheduled", readout };
-      }
-      if (retry.outcome === "already_sent") {
-        return { sent: false, reason: "already_sent", readout };
-      }
-      console.error(
-        JSON.stringify({
-          event: "lifecycle_readout_retry_exhausted",
-          weekKey,
-          status,
-          at: Date.now(),
-        }),
-      );
-      throw new Error(`[lifecycle/readout] Resend failed (${status}); retries exhausted`);
-    }
-
-    if (!result.sent) {
-      if (!args.force) {
-        await ctx.runMutation(internal.lifecycle.readout.abandonExpiredWeeklyReadout, {
-          weekKey,
-          now: Date.now(),
-          force: true,
-        });
-      }
-      console.warn(
-        `[lifecycle/readout] readout skipped: ${payloadToSend.to} (${result.reason})`,
-      );
-      return { sent: false, reason: result.reason, readout };
-    }
-
-    if (!args.force) {
-      await ctx.runMutation(internal.lifecycle.readout.markWeeklyReadoutSent, {
-        weekKey,
-        now: Date.now(),
-        resendId: result.id,
-      });
-    }
-
-    console.log(
-      JSON.stringify({
-        event: "lifecycle_readout_sent",
-        weekKey,
-        to: payloadToSend.to,
-        resendId: result.id,
-        reusedPayload: readout === undefined,
-        ...(readout
-          ? {
-              totalEnrolled: readout.treatment.enrolled + readout.holdout.enrolled,
-              treatmentEnrolled: readout.treatment.enrolled,
-              holdoutEnrolled: readout.holdout.enrolled,
-              holdoutLeakSent: readout.holdout.holdoutLeakSent,
-            }
-          : {}),
-      }),
-    );
-
-    return {
-      sent: true,
-      resendId: result.id,
-      subject: payloadToSend.subject,
-      readout,
-    };
+    return { sent: false, reason: "migrated_to_readouts" };
   },
 });

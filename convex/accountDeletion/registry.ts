@@ -206,6 +206,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "One aggregate weekly ops readout row per ISO week; no userId or per-user PII (#11549)",
   },
   {
+    target: "readoutRuns",
+    action: "skip",
+    notes: "Aggregate experiment/acceptance readout evaluations, daily digests, and red alerts; no userId or per-user PII",
+  },
+  {
     target: "checkoutTimeoutEvents",
     action: "skip",
     notes: "No userId index",

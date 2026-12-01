@@ -1,0 +1,1080 @@
+import { convexTest } from "convex-test";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { internal } from "../_generated/api";
+import { ResendSendError } from "../lib/resendEmail";
+import {
+  DIGEST_HEALTH_META_KEY,
+  runDailyReadoutDispatch,
+  runReadoutDeliveryRetry,
+} from "../readouts/dispatch";
+import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
+import { signUpEscapeSpec } from "../readouts/specs/signUpEscape";
+import {
+  DIGEST_EXPERIMENT_ID,
+  type ReadoutSpecDefinition,
+  type SpecEvaluation,
+} from "../readouts/types";
+import schema from "../schema";
+
+const modules = import.meta.glob("../**/*.ts");
+
+function makeTestCtx(t: ReturnType<typeof convexTest>) {
+  return {
+    runQuery: (ref: unknown, args: Record<string, unknown>) => t.query(ref as never, args as never),
+    runMutation: (ref: unknown, args: Record<string, unknown>) =>
+      t.mutation(ref as never, args as never),
+  };
+}
+
+function makeStubSpec(
+  id: string,
+  overrides: Partial<ReadoutSpecDefinition>,
+  evalFn: (ctx: Parameters<ReadoutSpecDefinition["evaluate"]>[0]) => Promise<SpecEvaluation>,
+): ReadoutSpecDefinition {
+  return {
+    id,
+    title: overrides.title ?? `Spec ${id}`,
+    linkedIssue: overrides.linkedIssue ?? null,
+    hypothesis: "Test hypothesis",
+    primaryMetric: { id: "m", label: "Metric", unit: "count" },
+    guardrails: [],
+    passLine: ">= 1",
+    killLine: "< 0",
+    window: { kind: "ongoing" },
+    retireOnFinal: overrides.retireOnFinal ?? true,
+    frozenBaseline: null,
+    minimumSample: "n>=1",
+    dataSources: ["convex-table"],
+    cadence: overrides.cadence ?? { kind: "daily" },
+    ...overrides,
+    evaluate: evalFn,
+  };
+}
+
+describe("daily readout dispatcher, failure isolation, alerts, retries & retirement", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("Proof #5: forced Umami HTTP 524 marks sign-up-escape BROKEN naming umami while other specs succeed and digest still sends", async () => {
+    const t = convexTest(schema, modules);
+    const sentEmails: Array<{ subject: string; html: string; text: string; idempotencyKey?: string }> = [];
+    const redisWrites: string[][][] = [];
+
+    const healthySpec = makeStubSpec("healthy-daily", { title: "Healthy daily check" }, async (ctx) => ({
+      experimentId: "healthy-daily",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Metric",
+      primaryValue: "100%",
+      vsPassKill: ">= 95%",
+      windowProgress: "day 3 of 7",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" }, // Monday so weekly sign-up-escape runs
+      {
+        now: Date.parse("2026-12-07T14:35:00Z"),
+        specs: [signUpEscapeSpec, healthySpec],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UMAMI_API_USERNAME: "viewer",
+          UMAMI_API_PASSWORD: "pw",
+          CLERK_SECRET_KEY: "sk_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async (url, init) => {
+          if (url.startsWith("https://redis.test/pipeline")) {
+            redisWrites.push(JSON.parse(String(init?.body)));
+            return new Response(JSON.stringify([{ result: "OK" }, { result: "OK" }, { result: "OK" }]), {
+              status: 200,
+            });
+          }
+          if (url.includes("/api/auth/login")) {
+            return new Response(JSON.stringify({ token: "umami-tok" }), { status: 200 });
+          }
+          if (url.includes("abacus.worldmonitor.app")) {
+            return new Response("Cloudflare 524", { status: 524 });
+          }
+          if (url.includes("api.clerk.com")) {
+            return new Response(JSON.stringify({ total_count: 130 }), { status: 200 });
+          }
+          return new Response("unexpected", { status: 500 });
+        },
+        sendEmail: async (_ctx, input) => {
+          sentEmails.push({
+            subject: input.subject,
+            html: input.html,
+            text: input.text ?? "",
+            idempotencyKey: input.idempotencyKey,
+          });
+          return { sent: true, id: "re_digest_524" };
+        },
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]?.idempotencyKey).toBe("digest/2026-12-07");
+    expect(res.renderedData.counts.broken).toBe(1);
+    expect(res.renderedData.counts.running).toBe(1);
+
+    const escapeNeed = res.renderedData.needsYou.find((n) => n.experimentId === "sign-up-escape");
+    expect(escapeNeed).toBeDefined();
+    expect(escapeNeed?.verdict).toBe("BROKEN");
+    expect(escapeNeed?.verdict).not.toBe("PASS");
+    expect(escapeNeed?.cause.toLowerCase()).toContain("umami");
+    expect(escapeNeed?.cause).toContain("524");
+    expect(res.html).toContain("umami");
+    expect(res.html).toContain("524");
+    expect(res.text).toContain("Healthy daily check [PASS]");
+
+    // Health key written to Redis
+    expect(redisWrites.length).toBe(1);
+    expect(redisWrites[0]!.some((cmd) => cmd[1] === DIGEST_HEALTH_META_KEY)).toBe(true);
+  });
+
+  test("Proof #3: red guardrail sends 1 immediate ALERT + appears in digest; reruns send zero duplicates", async () => {
+    const t = convexTest(schema, modules);
+    const sent: Array<{ key?: string; subject: string }> = [];
+
+    const alertSpec = makeStubSpec("guardrail-spec", { title: "Guardrail spec", linkedIssue: 11492 }, async (ctx) => ({
+      experimentId: "guardrail-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "KILL",
+      phase: "running",
+      needsAction: true,
+      nextAction: "Raise cap immediately",
+      cause: "1 critical story lost",
+      primaryLabel: "Lost critical",
+      primaryValue: "1 lost",
+      vsPassKill: "0 lost",
+      windowProgress: "day 2 of 7",
+      guardrails: [
+        {
+          id: "lost_critical",
+          label: "Lost critical",
+          severity: "red",
+          triggered: true,
+          immediateAlert: true,
+          summary: "1 critical story lost",
+        },
+      ],
+      detailSlots: [],
+      immediateAlerts: [
+        {
+          eventKey: "lost_critical_2026-12-01",
+          label: "Lost critical alerts",
+          subjectDetail: "Alert loss 2026-12-01: 1 critical lost",
+          summary: "1 critical story lost before classifier.",
+        },
+      ],
+    }));
+
+    const deps = {
+      now: Date.parse("2026-12-08T14:35:00Z"),
+      specs: [alertSpec],
+      env: { RESEND_API_KEY: "re_test" },
+      sendEmail: async (_ctx: unknown, input: { idempotencyKey?: string; subject: string }) => {
+        sent.push({ key: input.idempotencyKey, subject: input.subject });
+        return { sent: true as const, id: `re_${sent.length}` };
+      },
+    };
+
+    const first = await runDailyReadoutDispatch(makeTestCtx(t), { date: "2026-12-08" }, deps);
+    expect(first.sent).toBe(true);
+    expect(first.immediateAlertsSent).toBe(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.key).toBe("alert/guardrail-spec/2026-12-08/lost_critical_2026-12-01");
+    expect(sent[0]?.subject).toContain("[WM] [ALERT]");
+    expect(sent[1]?.key).toBe("digest/2026-12-08");
+    expect(first.renderedData.needsYou[0]?.experimentId).toBe("guardrail-spec");
+
+    // Second run same day -> already_sent, ZERO additional sends (neither alert nor digest)
+    const second = await runDailyReadoutDispatch(makeTestCtx(t), { date: "2026-12-08" }, deps);
+    expect(second.sent).toBe(false);
+    expect(second.reason).toBe("already_sent");
+    expect(sent).toHaveLength(2);
+  });
+
+  test("Proof #3: Resend 503 schedules retryReadoutDelivery replaying byte-identical payload and self-heals seed-meta on recovery", async () => {
+    const t = convexTest(schema, modules);
+    const bodies: Array<{ html: string; key?: string }> = [];
+    const redisWrites: string[][][] = [];
+    let attempt = 0;
+
+    const spec = makeStubSpec("retry-spec", { title: "Retry spec" }, async (ctx) => ({
+      experimentId: "retry-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Score",
+      primaryValue: `run-${attempt}`,
+      vsPassKill: "ok",
+      windowProgress: "day 1 of 7",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const first = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async (_ctx, input) => {
+          attempt++;
+          bodies.push({ html: input.html, key: input.idempotencyKey });
+          throw new ResendSendError(503, "Resend overloaded");
+        },
+      },
+    );
+    expect(first.sent).toBe(false);
+    expect(first.reason).toBe("retry_scheduled");
+
+    // Dedicated retry replays exact byte-identical HTML under digest/2026-12-08 and writes seed-meta ok
+    const retryRes = await runReadoutDeliveryRetry(
+      makeTestCtx(t),
+      { experimentId: DIGEST_EXPERIMENT_ID, period: "2026-12-08", retryAttempt: 1 },
+      {
+        now: Date.parse("2026-12-08T16:15:00Z"),
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async (_url, init) => {
+          redisWrites.push(JSON.parse(String(init?.body)));
+          return new Response(JSON.stringify([{ result: "OK" }, { result: "OK" }, { result: "OK" }]), {
+            status: 200,
+          });
+        },
+        sendEmail: async (_ctx, input) => {
+          bodies.push({ html: input.html, key: input.idempotencyKey });
+          return { sent: true, id: "re_retry_ok" };
+        },
+      },
+    );
+
+    expect(retryRes.sent).toBe(true);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.html).toBe(bodies[0]!.html);
+    expect(bodies[1]!.key).toBe("digest/2026-12-08");
+    expect(redisWrites.length).toBe(1);
+    const metaSet = redisWrites[0]!.find((cmd) => cmd[1] === DIGEST_HEALTH_META_KEY)!;
+    expect(JSON.parse(metaSet[2]!).status).toBe("ok");
+  });
+
+  test("final readout appears once then leaves tomorrow's digest, while ongoing retireOnFinal:false stays active", async () => {
+    const t = convexTest(schema, modules);
+    const retiringSpec = makeStubSpec("retiring-exp", { retireOnFinal: true }, async (ctx) => ({
+      experimentId: "retiring-exp",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "final",
+      needsAction: true,
+      nextAction: "Close #11492",
+      cause: "7/7 clean",
+      primaryLabel: "Lost",
+      primaryValue: "0",
+      vsPassKill: "0",
+      windowProgress: "final (7/7d)",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+    const ongoingSpec = makeStubSpec("ongoing-mon", { retireOnFinal: false }, async (ctx) => ({
+      experimentId: "ongoing-mon",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Freshness",
+      primaryValue: "p90 20m",
+      vsPassKill: "0 stale",
+      windowProgress: "rolling 7d",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const sendOk = async () => ({ sent: true as const, id: "re_ok" });
+
+    // Day 1: retiring spec appears in finalReadouts
+    const d1 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [retiringSpec, ongoingSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(d1.renderedData.finalReadouts.map((f) => f.experimentId)).toEqual(["retiring-exp"]);
+    expect(d1.renderedData.activeRows.map((r) => r.experimentId)).toEqual([
+      "retiring-exp",
+      "ongoing-mon",
+    ]);
+
+    // Day 2: retiring spec is GONE; ongoing spec stays active
+    const d2 = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      {
+        now: Date.parse("2026-12-09T14:35:00Z"),
+        specs: [retiringSpec, ongoingSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(d2.renderedData.finalReadouts).toHaveLength(0);
+    expect(d2.renderedData.activeRows.map((r) => r.experimentId)).toEqual(["ongoing-mon"]);
+  });
+
+  test("weekly spec: cold-start awaiting first run, stays visible Tue-Sun with nextDueDate, and Monday BROKEN catches up Tuesday (max 2 retries)", async () => {
+    const t = convexTest(schema, modules);
+    let evalCalls = 0;
+    let shouldFail = true;
+
+    const weeklyTue = makeStubSpec(
+      "weekly-tue",
+      { cadence: { kind: "weekly", dayOfWeek: "tuesday" }, retireOnFinal: false },
+      async (ctx) => {
+        evalCalls++;
+        if (shouldFail) throw new Error("upstream down");
+        return {
+          experimentId: "weekly-tue",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Mentions",
+          primaryValue: "10/30",
+          vsPassKill: ">=2 Qs",
+          windowProgress: "weekly",
+          guardrails: [],
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+
+    const sendOk = async () => ({ sent: true as const, id: "re_ok" });
+
+    // Monday (before Tuesday first run): cold-start renders AWAITING without calling evaluate
+    const mon = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-07T14:35:00Z"),
+        specs: [weeklyTue],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(evalCalls).toBe(0);
+    expect(mon.renderedData.activeRows[0]?.verdict).toBe("AWAITING");
+    expect(mon.renderedData.activeRows[0]?.nextDueDate).toBe("2026-12-08");
+
+    // Tuesday: runs and fails -> BROKEN
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [weeklyTue],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(evalCalls).toBe(1);
+    expect(tue.renderedData.activeRows[0]?.verdict).toBe("BROKEN");
+
+    // Wednesday: catch-up retry runs and recovers -> PASS!
+    shouldFail = false;
+    const wed = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      {
+        now: Date.parse("2026-12-09T14:35:00Z"),
+        specs: [weeklyTue],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(evalCalls).toBe(2);
+    expect(wed.renderedData.activeRows[0]?.verdict).toBe("PASS");
+
+    // Thursday: already PASS this week -> does NOT re-evaluate, still stays visible with nextDueDate 2026-12-15
+    const thu = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" },
+      {
+        now: Date.parse("2026-12-10T14:35:00Z"),
+        specs: [weeklyTue],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(evalCalls).toBe(2);
+    expect(thu.renderedData.activeRows[0]?.verdict).toBe("PASS");
+    expect(thu.renderedData.activeRows[0]?.nextDueDate).toBe("2026-12-15");
+  });
+
+  test("dryRun makes zero ledger/Resend writes, forceMode replay re-sends verbatim, and recompute updates ledger only after 2xx", async () => {
+    const t = convexTest(schema, modules);
+    let count = 0;
+    const spec = makeStubSpec("force-spec", {}, async (ctx) => {
+      count++;
+      return {
+        experimentId: "force-spec",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "PASS",
+        phase: "running",
+        needsAction: false,
+        primaryLabel: "Val",
+        primaryValue: `v${count}`,
+        vsPassKill: "ok",
+        windowProgress: "d1",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      };
+    });
+
+    const sent: Array<{ subject: string; html: string; key?: string }> = [];
+    const sendOk = async (_ctx: unknown, input: { subject: string; html: string; idempotencyKey?: string }) => {
+      sent.push({ subject: input.subject, html: input.html, key: input.idempotencyKey });
+      return { sent: true as const, id: `re_${sent.length}` };
+    };
+
+    // dryRun -> zero DB writes, zero Resend calls
+    const dry = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08", dryRun: true },
+      { now: Date.parse("2026-12-08T14:35:00Z"), specs: [spec], sendEmail: sendOk },
+    );
+    expect(dry.sent).toBe(false);
+    expect(sent).toHaveLength(0);
+    expect(await t.query(internal.readouts.ledger.getDigestByDate, { date: "2026-12-08" })).toBeNull();
+
+    // Normal send stores v2
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(sent).toHaveLength(1);
+    const v2Html = sent[0]!.html;
+
+    // forceMode: "replay" does NOT invoke evaluator and replays byte-identical HTML with no idempotency key
+    const countBeforeReplay = count;
+    const replayed = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08", forceMode: "replay" },
+      {
+        now: Date.parse("2026-12-08T15:00:00Z"),
+        specs: [spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: sendOk,
+      },
+    );
+    expect(replayed.sent).toBe(true);
+    expect(count).toBe(countBeforeReplay);
+    expect(sent[1]!.html).toBe(v2Html);
+    expect(sent[1]!.key).toBeUndefined();
+
+    // forceMode: "recompute" failure leaves canonical stored digest UNTOUCHED
+    await expect(
+      runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date: "2026-12-08", forceMode: "recompute" },
+        {
+          now: Date.parse("2026-12-08T15:10:00Z"),
+          specs: [spec],
+          env: { RESEND_API_KEY: "re_test" },
+          sendEmail: async () => {
+            throw new ResendSendError(503, "boom");
+          },
+        },
+      ),
+    ).rejects.toThrow();
+    const afterFailedRecompute = await t.query(internal.readouts.ledger.getDigestByDate, {
+      date: "2026-12-08",
+    });
+    expect(afterFailedRecompute?.payload?.html).toBe(v2Html);
+    expect(afterFailedRecompute?.resendId).toBe("re_1");
+  });
+
+  test("regression: real lifecycleExperimentSpec queries getLifecycleEnrollmentBounds with now, expired retry (>20h) abandons without sending, and pending digest rerun does not retire newly-final spec", async () => {
+    const t = convexTest(schema, modules);
+    const monNow = Date.parse("2026-12-07T14:35:00Z");
+
+    // 1. Real lifecycleExperimentSpec works cleanly against getLifecycleEnrollmentBounds (requires now)
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_real_1",
+        cohort: "treatment",
+        enrolledAt: monNow - 2 * 86_400_000,
+      });
+    });
+    const lcRun = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07", dryRun: true },
+      { now: monNow, specs: [lifecycleExperimentSpec] },
+    );
+    expect(lcRun.renderedData.activeRows[0]?.experimentId).toBe("lifecycle-experiment");
+    expect(lcRun.renderedData.activeRows[0]?.verdict).not.toBe("BROKEN");
+
+    // 2. Expired scheduled retry (>20h old) abandons without calling Resend
+    await t.mutation(internal.readouts.ledger.claimSendPayload, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-12-05",
+      kind: "digest",
+      now: monNow - READOUT_RETRY_MAX_AGE_MS - 60_000,
+      payload: { to: "elie@worldmonitor.app", subject: "old", html: "<p>old</p>", text: "old" },
+    });
+    let expiredCalls = 0;
+    const expiredRetry = await runReadoutDeliveryRetry(
+      makeTestCtx(t),
+      { experimentId: DIGEST_EXPERIMENT_ID, period: "2026-12-05", retryAttempt: 1 },
+      {
+        now: monNow,
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          expiredCalls++;
+          return { sent: true, id: "re_bad" };
+        },
+      },
+    );
+    expect(expiredRetry).toEqual({ sent: false, reason: "retry_window_expired" });
+    expect(expiredCalls).toBe(0);
+
+    // 3. Pending digest rerun reuses original non-final digest and MUST NOT retire a newly-final spec
+    let phase: "running" | "final" = "running";
+    const flipSpec = makeStubSpec("flip-spec", { retireOnFinal: true }, async (ctx) => ({
+      experimentId: "flip-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase,
+      needsAction: phase === "final",
+      nextAction: phase === "final" ? "Close #1" : undefined,
+      primaryLabel: "Val",
+      primaryValue: phase,
+      vsPassKill: "ok",
+      windowProgress: phase,
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+    // First attempt fails transiently while flip-spec is still running -> leaves pending digest with finalReadouts=[]
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [flipSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          throw new ResendSendError(503, "down");
+        },
+      },
+    );
+    // Second attempt runs after flip-spec became final, reuses earlier pending digest, succeeds -> MUST NOT stamp finalDeliveredDate
+    phase = "final";
+    const second = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:40:00Z"),
+        specs: [flipSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_reused_ok" }),
+      },
+    );
+    expect(second.sent).toBe(true);
+    const stamped = await t.query(internal.readouts.ledger.getFinalDeliveredRow, {
+      experimentId: "flip-spec",
+    });
+    expect(stamped).toBeNull();
+  });
+
+  test("uses injected deps.now for retry scheduling even when wall clock is in 2027 (#1)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse("2027-01-01T00:00:00Z"));
+      const t = convexTest(schema, modules);
+      const spec = makeStubSpec("clock-spec", { cadence: { kind: "daily" } }, async (ctx) => ({
+        experimentId: "clock-spec",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "PASS",
+        phase: "running",
+        needsAction: false,
+        primaryLabel: "Val",
+        primaryValue: "ok",
+        vsPassKill: "ok",
+        windowProgress: "running",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }));
+
+      const res = await runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date: "2026-12-08" },
+        {
+          now: Date.parse("2026-12-08T14:35:00Z"),
+          specs: [spec],
+          env: { RESEND_API_KEY: "re_test" },
+          sendEmail: async () => {
+            throw new ResendSendError(503, "transient");
+          },
+        },
+      );
+      expect(res.sent).toBe(false);
+      expect(res.reason).toBe("retry_scheduled");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("transient isActive throw on non-due day preserves stored weekly PASS evaluation (#7)", async () => {
+    const t = convexTest(schema, modules);
+    let failGate = false;
+    let evalCalls = 0;
+    const weeklySpec = makeStubSpec(
+      "weekly-gate-spec",
+      {
+        cadence: { kind: "weekly", dayOfWeek: "monday" },
+        isActive: async () => {
+          if (failGate) throw new Error("transient Convex read timeout");
+          return { active: true };
+        },
+      },
+      async (ctx) => {
+        evalCalls++;
+        return {
+          experimentId: "weekly-gate-spec",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Lift",
+          primaryValue: "+4.2 pp",
+          vsPassKill: ">= +3.0 pp",
+          windowProgress: "active",
+          guardrails: [],
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+
+    // Monday 2026-12-07: due -> evaluates and stores PASS for 2026-W50
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-07T14:35:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_mon" }),
+      },
+    );
+    expect(evalCalls).toBe(1);
+
+    // Tuesday 2026-12-08: not due, and isActive throws -> must preserve stored PASS (not overwrite with BROKEN)
+    failGate = true;
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_tue" }),
+      },
+    );
+    expect(evalCalls).toBe(1);
+    expect(tue.renderedData.activeRows[0]?.verdict).toBe("PASS");
+
+    const stored = await t.query(internal.readouts.ledger.getEvaluationByPeriod, {
+      experimentId: "weekly-gate-spec",
+      period: "2026-W50",
+    });
+    expect(stored?.verdict).toBe("PASS");
+  });
+
+  test("weekly BROKEN catch-up retries on Tue/Wed send zero duplicate immediate alerts (#6)", async () => {
+    const t = convexTest(schema, modules);
+    const alertIdempotencyKeys: string[] = [];
+    const leakyWeeklySpec = makeStubSpec(
+      "weekly-alert-spec",
+      { cadence: { kind: "weekly", dayOfWeek: "monday" } },
+      async (ctx) => ({
+        experimentId: "weekly-alert-spec",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "BROKEN",
+        phase: "running",
+        needsAction: true,
+        cause: "1 holdout leak",
+        nextAction: "Fix gating",
+        primaryLabel: "Holdout leak",
+        primaryValue: "1",
+        vsPassKill: "0",
+        windowProgress: "active",
+        guardrails: [
+          {
+            id: "holdout_leak",
+            label: "Holdout leak",
+            severity: "red",
+            triggered: true,
+            immediateAlert: true,
+            summary: "1 leak",
+          },
+        ],
+        detailSlots: [],
+        immediateAlerts: [
+          {
+            eventKey: "holdout_leak",
+            label: "Holdout leak",
+            subjectDetail: "Holdout leak: 1",
+            summary: "1 email sent to holdout",
+            detailSlots: [],
+          },
+        ],
+      }),
+    );
+
+    const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+      if (req.idempotencyKey?.startsWith("alert/")) {
+        alertIdempotencyKeys.push(req.idempotencyKey);
+      }
+      return { sent: true, id: `re_${req.idempotencyKey}` };
+    };
+
+    // Monday: initial evaluation fires 1 alert keyed by ISO week 2026-W50
+    const mon = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      { now: Date.parse("2026-12-07T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(mon.immediateAlertsSent).toBe(1);
+    expect(alertIdempotencyKeys).toEqual(["alert/weekly-alert-spec/2026-W50/holdout_leak"]);
+
+    // Tuesday & Wednesday catch-up retries: ZERO additional alerts sent
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      { now: Date.parse("2026-12-08T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    const wed = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      { now: Date.parse("2026-12-09T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(tue.immediateAlertsSent).toBe(0);
+    expect(wed.immediateAlertsSent).toBe(0);
+    expect(alertIdempotencyKeys).toHaveLength(1);
+  });
+
+  test("weekly isActive gate failures on catch-up days advance catchupRetries and stop at the 2-attempt cap", async () => {
+    const t = convexTest(schema, modules);
+    let evalCalls = 0;
+    let shouldGateThrow = true;
+    const throwingGateSpec = makeStubSpec(
+      "weekly-gate-cap",
+      {
+        cadence: { kind: "weekly", dayOfWeek: "monday" },
+        isActive: async () => {
+          if (shouldGateThrow) throw new Error("Convex transient error");
+          return { active: true };
+        },
+      },
+      async (ctx) => {
+        evalCalls++;
+        return {
+          experimentId: "weekly-gate-cap",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Metric",
+          primaryValue: "1",
+          vsPassKill: "pass",
+          windowProgress: "wk 1",
+          guardrails: [],
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+    const sendEmail = async () => ({ sent: true, id: "re_ok" });
+
+    // Mon (due), Tue (catch-up #1), Wed (catch-up #2) all throw in isActive -> catchupRetries reaches 2
+    for (const date of ["2026-12-07", "2026-12-08", "2026-12-09"]) {
+      await runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        { now: Date.parse(`${date}T14:35:00Z`), specs: [throwingGateSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+      );
+    }
+
+    // Thu: even if isActive recovers, catchupRetries === 2 stops further catch-up retries until next Monday
+    shouldGateThrow = false;
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" },
+      { now: Date.parse("2026-12-10T14:35:00Z"), specs: [throwingGateSpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+
+    expect(evalCalls).toBe(0);
+    const row = (await t.query(internal.readouts.ledger.getEvaluationByPeriod, {
+      experimentId: "weekly-gate-cap",
+      period: "2026-W50",
+    })) as { catchupRetries?: number; verdict?: string } | null;
+    expect(row?.verdict).toBe("BROKEN");
+    expect(row?.catchupRetries).toBe(2);
+  });
+
+  test("historical date dispatch does not overwrite live seed-meta:readout:digest", async () => {
+    const t = convexTest(schema, modules);
+    let redisWrites = 0;
+    const spec = makeStubSpec("hist-spec", {}, async (ctx) => ({
+      experimentId: "hist-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Metric",
+      primaryValue: "1",
+      vsPassKill: "pass",
+      windowProgress: "day 1",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-08T16:10:00Z"),
+        specs: [spec],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async () => {
+          redisWrites++;
+          return new Response(JSON.stringify([{ result: "OK" }]), { status: 200 });
+        },
+        sendEmail: async () => ({ sent: true, id: "re_hist" }),
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    expect(redisWrites).toBe(0);
+  });
+
+  test("red alert newly discovered on a weekly catch-up day is delivered once (not dropped)", async () => {
+    const t = convexTest(schema, modules);
+    const alertKeys: string[] = [];
+    let attempt = 0;
+
+    const spec = makeStubSpec(
+      "weekly-catchup-new-alert",
+      { cadence: { kind: "weekly", dayOfWeek: "monday" } },
+      async (ctx) => {
+        attempt++;
+        if (attempt === 1) {
+          // Monday evaluator throws -> stored as BROKEN with 0 alerts
+          throw new Error("Monday upstream outage");
+        }
+        // Tuesday catch-up succeeds and detects a red holdout leak
+        return {
+          experimentId: "weekly-catchup-new-alert",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "KILL",
+          phase: "running",
+          needsAction: true,
+          cause: "Holdout leak detected on catch-up",
+          primaryLabel: "Leak",
+          primaryValue: "1",
+          vsPassKill: "0",
+          windowProgress: "wk 1",
+          guardrails: [
+            {
+              id: "holdout_leak",
+              label: "Holdout leak",
+              severity: "red",
+              triggered: true,
+              immediateAlert: true,
+              summary: "1 leak",
+            },
+          ],
+          detailSlots: [],
+          immediateAlerts: [
+            {
+              eventKey: "holdout_leak",
+              label: "Holdout leak",
+              subjectDetail: "Holdout leak: 1",
+              summary: "1 email sent to holdout",
+              detailSlots: [],
+            },
+          ],
+        };
+      },
+    );
+
+    const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+      if (req.idempotencyKey?.startsWith("alert/")) {
+        alertKeys.push(req.idempotencyKey);
+      }
+      return { sent: true, id: `re_${req.idempotencyKey}` };
+    };
+
+    const mon = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      { now: Date.parse("2026-12-07T14:35:00Z"), specs: [spec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(mon.immediateAlertsSent).toBe(0);
+
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      { now: Date.parse("2026-12-08T14:35:00Z"), specs: [spec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(tue.immediateAlertsSent).toBe(1);
+    expect(alertKeys).toEqual(["alert/weekly-catchup-new-alert/2026-W50/holdout_leak"]);
+  });
+
+  test("post-midnight digest retry uses conditional Lua EVAL to clear yesterday's watchdog error without clobbering newer dates", async () => {
+    const t = convexTest(schema, modules);
+    const redisCmds: string[][][] = [];
+    const spec = makeStubSpec("midnight-retry", {}, async (ctx) => ({
+      experimentId: "midnight-retry",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase: "running",
+      needsAction: false,
+      primaryLabel: "Metric",
+      primaryValue: "1",
+      vsPassKill: "pass",
+      windowProgress: "day 1",
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+
+    const first = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          throw new ResendSendError(503, "Resend outage");
+        },
+      },
+    );
+    expect(first.sent).toBe(false);
+
+    // Retry succeeds at 00:50 UTC the next day (within 20h window)
+    const retryRes = await runReadoutDeliveryRetry(
+      makeTestCtx(t),
+      { experimentId: DIGEST_EXPERIMENT_ID, period: "2026-12-08", retryAttempt: 5 },
+      {
+        now: Date.parse("2026-12-09T00:50:00Z"),
+        env: {
+          RESEND_API_KEY: "re_test",
+          UPSTASH_REDIS_REST_URL: "https://redis.test",
+          UPSTASH_REDIS_REST_TOKEN: "rtok",
+        },
+        fetchImpl: async (_url, init) => {
+          redisCmds.push(JSON.parse(String(init?.body)) as string[][]);
+          return new Response(JSON.stringify([{ result: 1 }]), { status: 200 });
+        },
+        sendEmail: async () => ({ sent: true, id: "re_midnight_ok" }),
+      },
+    );
+
+    expect(retryRes.sent).toBe(true);
+    expect(redisCmds).toHaveLength(1);
+    const evalCmd = redisCmds[0]!.find((c) => c[0] === "EVAL")!;
+    expect(evalCmd).toBeTruthy();
+    expect(evalCmd[4]).toBe(DIGEST_HEALTH_META_KEY);
+    expect(evalCmd[9]).toBe("2026-12-08");
+    expect(JSON.parse(evalCmd[7]!).status).toBe("ok");
+  });
+
+  test("dispatch + real Umami adapter succeed when wall clock is in 2027 while logical deps.now is 2026-12-07", async () => {
+    const t = convexTest(schema, modules);
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-06-01T00:00:00Z"));
+
+    const res = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-07T14:35:00Z"),
+        specs: [signUpEscapeSpec],
+        env: {
+          RESEND_API_KEY: "re_test",
+          UMAMI_API_USERNAME: "viewer",
+          UMAMI_API_PASSWORD: "secret",
+          CLERK_SECRET_KEY: "sk_test",
+        },
+        fetchImpl: async (url) => {
+          if (url.endsWith("/api/auth/login")) {
+            return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+          }
+          if (url.includes("/v1/users/count")) {
+            return new Response(JSON.stringify({ total_count: 100 }), { status: 200 });
+          }
+          return new Response(JSON.stringify([]), { status: 200 });
+        },
+        sendEmail: async () => ({ sent: true, id: "re_2027_clock" }),
+      },
+    );
+
+    expect(res.sent).toBe(true);
+    const row = res.renderedData.activeRows.find((r) => r.experimentId === "sign-up-escape");
+    expect(row).toBeTruthy();
+    expect(row?.verdict).not.toBe("BROKEN");
+  });
+});

@@ -1481,6 +1481,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/preview-readout-digest.mjs"
+        },
+        {
           "path": "server/worldmonitor/leads/v1/register-interest.ts"
         },
         {

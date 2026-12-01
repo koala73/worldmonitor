@@ -859,6 +859,7 @@ const STANDALONE_KEYS = {
   telegramFeed:                  'intelligence:telegram-feed:v1',
   xFeed:                         'intelligence:x-feed:v1',
   digestNotifications:           'digest:last-run',
+  readoutDigest:                 'readout:digest:last-run',
   webcams:                       'webcam:cameras:active',
   forecastResolutions:           'forecast:resolutions:v1',
   forecastProbabilityTrail:      'forecast:probability-trail:v1',
@@ -1736,6 +1737,17 @@ const SEED_META = {
   telegramFeed:     { key: 'seed-meta:intelligence:telegram-feed:v1', maxStaleMin: 10 }, // 60s poll interval; 10min grace catches poll failures before they go stale in the panel
   xFeed:            { key: 'seed-meta:intelligence:x-feed:v1', maxStaleMin: 45 }, // Fixed 15min List slots; 45min = 3 missed slots. Freshness advances only after an accepted page is published.
   digestNotifications: { key: 'seed-meta:digest:last-run',          maxStaleMin: 90 }, // Railway digest-notifications cron runs every 30min; 90 = 3x cadence and detects a dead cron before daily digests are missed.
+  readoutDigest: {
+    key: 'seed-meta:readout:digest',
+    maxStaleMin: 26 * 60, // Daily 14:35 UTC digest + 16:00 UTC watchdog; 26h catches a missed UTC day.
+    activationKey: 'seed-activated:readout:digest',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 11625,
+      activationKey: 'seed-activated:readout:digest',
+    },
+  },
   forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 90 },
   forecastProbabilityTrail: {
     key: 'seed-meta:forecast:probability-trail', maxStaleMin: 90,
@@ -3314,6 +3326,7 @@ const ON_DEMAND_KEYS = new Set([
   'tpsCallsAttended',
   'forecastProbabilityTrail',
   'forecastArchive',
+  'readoutDigest',
 ]);
 
 // Legacy broad empty-data exemptions. classifyKey uses this set in both the
@@ -3499,6 +3512,7 @@ const ACTIVATION_MARKERS = {
   forecastCalibrationMap: SEED_META.forecastCalibrationMap.activationKey,
   forecastProbabilityTrail: SEED_META.forecastProbabilityTrail.activationKey,
   forecastArchive: SEED_META.forecastArchive.activationKey,
+  readoutDigest: SEED_META.readoutDigest.activationKey,
   marketAlertLedger: SEED_META.marketAlertLedger.activationKey,
   marketAlertScorecard: SEED_META.marketAlertScorecard.activationKey,
   supplyVulnerability: SEED_META.supplyVulnerability.activationKey,

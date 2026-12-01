@@ -6,6 +6,7 @@ import {
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
 import { signupAlertEpisodeFields, signupPendingNoticeValidator } from "./lib/signupAlertValidators";
+import { readoutRunFields } from "./readouts/types";
 import {
   evidenceItemValidator,
   gateVerdictsValidator,
@@ -1424,6 +1425,20 @@ export default defineSchema({
       }),
     ),
   }).index("by_weekKey", ["weekKey"]),
+
+  // Generic ledger for all experiment/acceptance readouts, daily digests
+  // (experimentId = "__digest__"), and immediate red-event alerts
+  // (experimentId = "__alert__/<specId>"). Adding a new spec needs no schema
+  // or cron edits.
+  readoutRuns: defineTable(readoutRunFields)
+    .index("by_experiment_period", ["experimentId", "period"])
+    .index("by_period", ["period"])
+    .index("by_experiment_evaluatedAt", ["experimentId", "evaluatedAt"])
+    .index("by_experiment_blobsPrunedAt_evaluatedAt", [
+      "experimentId",
+      "blobsPrunedAt",
+      "evaluatedAt",
+    ]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
