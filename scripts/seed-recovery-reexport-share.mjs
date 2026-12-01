@@ -48,7 +48,7 @@ const CANONICAL_KEY = 'resilience:recovery:reexport-share:v1';
 // evict (the SWF seeder's bundle-freshness guard falls back to gross
 // imports if seed-meta predates the current bundle run, independent
 // of data-key TTL).
-const CACHE_TTL_SECONDS = 35 * 24 * 3600;
+const CACHE_TTL_SECONDS = 95 * 24 * 3600;
 
 const COMTRADE_URL = 'https://comtradeapi.un.org/data/v1/get/C/A/HS';
 const MAX_RECORDS = 250_000;

@@ -238,8 +238,11 @@ export async function getRouteImpact(
 
   const cacheKey = ROUTE_IMPACT_KEY(fromIso2, toIso2, hs2);
   const loadImpact = async (): Promise<GetRouteImpactResponse> => {
-    const cached = await getCachedJson(cacheKey).catch(() => null) as GetRouteImpactResponse | null;
-    if (cached) return cached;
+    const cached = await getCachedJson(cacheKey).catch(() => null) as unknown;
+    if (cached === '__WM_NEG__') return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
+    if (cached && typeof cached === 'object' && !Array.isArray(cached) && typeof (cached as GetRouteImpactResponse).comtradeSource === 'string') {
+      return cached as GetRouteImpactResponse;
+    }
 
     let pending = inFlightImpacts.get(cacheKey);
     if (!pending) {

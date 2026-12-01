@@ -142,6 +142,17 @@ test('getRouteImpact returns comtradeSource=unavailable across repeated and conc
   }
 });
 
+test('getRouteImpact treats legacy __WM_NEG__ sentinel as unavailable instead of spreading string', async () => {
+  sidecarCacheSet(ROUTE_IMPACT_KEY('US', 'HN', '27'), '__WM_NEG__', 120);
+  const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-route-impact', {
+    headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
+  });
+  const result = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'HN', hs2: '27' });
+  assert.equal(result.comtradeSource, 'unavailable');
+  assert.equal(result.laneValueUsd, 0);
+  assert.deepEqual(result.topStrategicProducts, []);
+});
+
 test('getCountryChokepointIndex returns empty exposures when bilateral products are unavailable', async () => {
   const { getCountryChokepointIndex } = await import('../server/worldmonitor/supply-chain/v1/get-country-chokepoint-index.js');
   const origFetch = globalThis.fetch;
