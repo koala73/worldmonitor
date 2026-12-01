@@ -54,6 +54,26 @@ test('Kenya requests one active page without 429 retries and drops staff and bid
   assert.doesNotMatch(JSON.stringify(result), /private-/);
 });
 
+// The portal sorts active tenders by soonest close. Keeping its first page
+// kept only notices that closed within a day, so a single 429 left the
+// three-day last-good retention with nothing to serve (2026-12-01 incident).
+test('Kenya keeps the most recently published notices, not the soonest to close', async () => {
+  let request;
+  const notice = (id, published, close) => ({ id, title: `Tender ${id}`, status_id: 1, terminated: 0, published: 1,
+    published_at: published, close_at: close, pe: { name: 'Public agency' } });
+  const closingSoon = Array.from({ length: 150 }, (_, i) => notice(i + 1, '2026-10-01 00:00:00', '2026-11-03 10:00:00'));
+  const recent = Array.from({ length: 50 }, (_, i) => notice(1000 + i, `2026-11-0${1 + (i % 2)} 00:00:00`, '2026-11-30 10:00:00'));
+  const result = await fetchKenya({ now: NOW, fetchJsonFn: async (url) => {
+    request = new URL(url);
+    return { data: [...closingSoon, ...recent] };
+  } });
+  assert.ok(Number(request.searchParams.get('perpage')) >= 500, 'requests every active notice in one page');
+  assert.equal(result.records.length, 100);
+  const kept = new Set(result.records.map((record) => record.sourceNoticeId));
+  for (const { id } of recent) assert.ok(kept.has(String(id)), `recent notice ${id} kept`);
+  assert.equal(result.records.filter((record) => record.deadline.startsWith('2026-11-30')).length, 50);
+});
+
 test('South Africa reads OCDS and excludes expired and cancelled notices', async () => {
   const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => ({ releases: [
     release(), release({ ocid: 'cancelled', tender: { ...release().tender, status: 'cancelled' } }),

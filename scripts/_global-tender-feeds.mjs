@@ -124,11 +124,21 @@ export async function fetchColombia({ now = Date.now(), fetchJsonFn } = {}) {
   return finish(source, records, now);
 }
 
+// The portal lists active tenders soonest-to-close first and rejects sort
+// parameters, so its first page holds only notices closing within about a day.
+// Read every active notice (about 450 in December 2026) and keep the most
+// recently published, which stay open long enough for the three-day last-good
+// retention to cover a failed run.
+const KENYA_PAGE_SIZE = 1000;
+
 export async function fetchKenya({ now = Date.now(), fetchJsonFn } = {}) {
   const source = 'kenya-ppip';
   const read = reader(fetchJsonFn);
-  const payload = await read(urlWithParams('https://tenders.go.ke/api/active-tenders', { perpage: MAX_RECORDS, page: 1 }));
-  const records = rows(payload?.data, 'data').map((raw) => {
+  const payload = await read(urlWithParams('https://tenders.go.ke/api/active-tenders', { perpage: KENYA_PAGE_SIZE, page: 1 }),
+    { timeoutMs: 30_000 });
+  const newestFirst = [...rows(payload?.data, 'data')].sort((a, b) =>
+    text(b?.published_at).localeCompare(text(a?.published_at)) || (Number(b?.id) || 0) - (Number(a?.id) || 0));
+  const records = newestFirst.map((raw) => {
     requireRow(Number.isSafeInteger(raw?.id) && text(raw?.title) && text(raw?.close_at), source);
     return normalizePublicTender({ source, sourceNoticeId: String(raw.id), officialUrl: `https://tenders.go.ke/tenders/${raw.id}`,
       countryCode: 'KE', region: 'Africa', title: raw.title, buyer: raw.pe?.name,
