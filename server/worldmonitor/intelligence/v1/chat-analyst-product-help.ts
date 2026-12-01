@@ -59,7 +59,9 @@ export interface PublicProductFactsShape {
 // lookahead ends the name at the clause, so "pro bono" and "pro-Russian" are
 // not the Pro plan and bare "enterprise" is never a plan.
 const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
-const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead|cheaper|than|worth|features?|seats?|limits?|quotas?|a\s+(?:month|year))\b)`;
+// "and"/"or" end the clause only before another plan or a new question, so
+// "pro or anti EU sentiment" stays analysis.
+const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:and|or)\s+(?:the\s+)?(?:world\s*monitor\s+)?(?:pro|api|enterprise|annual|monthly|yearly|business|how|what|which|where|when|why|does|do|is|are|can|could)\b|\s+(?:cost|costs|per|vs\.?|versus|compared|include|includes|available|option|instead|cheaper|than|worth|features?|seats?|limits?|quotas?|a\s+(?:month|year))\b)`;
 
 // "How much is a subscription?" and "How do I subscribe?" name no product, so
 // they are World Monitor billing unless the previous turn set up another one.
@@ -95,14 +97,19 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`how\s+much\s+(?:is|does|do|would|will)\s+world\s*monitor${CLAUSE_END}`,
     String.raw`(?:price|pricing|cost)\s+(?:of|for)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
     String.raw`what\s+(?:does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+cost\b`,
+    String.raw`how\s+much\s+(?:is\s+it\s+|does\s+it\s+cost\s+)?(?:a|per)\s+(?:month|year)\s+for\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`(?:is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+worth\s+(?:it|the\s+(?:money|price|cost))\b`,
+    String.raw`worth\s+(?:upgrading|switching|paying)\s+(?:to|for)\s+(?:a\s+|the\s+)?(?:(?:annual|yearly)(?:\s+(?:plan|billing|subscription))?|${WM_PLAN})${CLAUSE_END}`,
     String.raw`(?:does|do|is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+(?:include|come\s+with|have|give|get)\s+(?:an?\s+)?(?:rest\s+)?api\b`,
     String.raw`(?:is\s+there|do\s+you\s+(?:have|offer)|can\s+i\s+(?:get|buy|switch\s+to))\s+(?:an?\s+)?(?:annual|yearly|monthly)\s+(?:plan|subscription|option|billing)${CLAUSE_END}`,
     String.raw`(?:can|could|do)\s+(?:i|we)\s+pay\s+(?:annually|yearly|monthly)\b`,
     String.raw`how\s+many\s+(?:dashboard\s+)?(?:ai|analyst|mcp|api)\s+(?:calls?|requests?|queries|questions)\s+(?:do|can|will|would)\s+(?:i|we)\s+(?:get|have|make)\b`,
     String.raw`(?:my|daily)\s+(?:ai|analyst|mcp|api)\s+(?:call\s+)?(?:quota|limit|allowance)\b`,
     String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b(?!\s+(?:to|for|from|on)\s+(?!(?:my\s+|our\s+|the\s+)?(?:world\s*monitor|(?:account|team|company|organi[sz]ation|app|project|startup|business)(?!\s+(?:on|at|with|from)\s+(?!(?:the\s+)?world\s*monitor)))\b))`,
-    String.raw`(?:can|could|how\s+(?:can|do))\s+(?:i|we)\s+(?:get|request|ask\s+for|claim)\s+(?:a\s+)?refund\b`,
-    String.raw`refund\s+(?:policy|my\s+(?:plan|subscription|payment))\b`,
+    // A refund is World Monitor's unless it names another payee or purchase:
+    // "a refund from Boeing" and "a refund for my cancelled flight" stay analysis.
+    String.raw`(?:can|could|how\s+(?:can|do))\s+(?:i|we)\s+(?:get|request|ask\s+for|claim)\s+(?:a\s+)?refund\b(?!\s+(?:from|for|on|of|with)\s+(?!(?:my|our)\s+(?:world\s*monitor\s+)?(?:plan|subscription|payment|purchase|pro|account|renewal)\b|(?:the\s+)?world\s*monitor\b))`,
+    String.raw`(?:your|world\s*monitor(?:'s)?)\s+refund\s+policy\b|refund\s+policy(?:\s+(?:for|of|on)\s+world\s*monitor)?\s*[?!.]*$|refund\s+my\s+(?:plan|subscription|payment)\b`,
     String.raw`(?:i|we)\s+(?:add|buy|get|purchase)\s+(?:more\s+|extra\s+|additional\s+)?seats?\b`,
   ].map((alt) => `(?:${alt})`).join('|')})`,
   'i',

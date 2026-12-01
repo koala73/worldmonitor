@@ -552,6 +552,14 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     "How do I subscribe to World Monitor's Pro plan?",
     'How do I subscribe?',
     'What is the price of a subscription?',
+    'Is Pro worth it?',
+    'Is it worth upgrading to annual?',
+    'How much is it a month for Pro?',
+    'How much per year for Pro Business?',
+    'Can I get a refund if I cancel?',
+    'Can I get a refund on my subscription?',
+    'What is your refund policy?',
+    'How much is Pro and Pro Business?',
   ];
   for (const query of PLAIN_BILLING_QUERIES) {
     it(`grounds "${query}" in canonical product facts`, () => {
@@ -586,6 +594,11 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do I get API access for my app from the World Bank?',
     'Can I track hospital billing trends in World Monitor?',
     'What does pro sports betting cost states in lost revenue?',
+    'Can we get a refund from Boeing?',
+    'What is the refund policy of airlines after the strike?',
+    'How do I request a refund for my cancelled flight?',
+    'How much is pro or anti EU sentiment shifting in Serbia?',
+    'Is pro-government media worth trusting?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
     it(`keeps "${query}" out of product help`, () => {
