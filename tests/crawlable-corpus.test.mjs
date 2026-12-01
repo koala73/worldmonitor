@@ -5795,7 +5795,7 @@ describe('crawlable corpus generator', () => {
       }
       // First data row must carry both a product cell and a real price cell.
       assert.ok(
-        compareHub.includes('<td>World Monitor</td><td>$0 dashboard; API from $99.99/mo (1,000 req/day); MCP from $39.99/mo (Pro)</td>'),
+        compareHub.includes('<td>World Monitor</td><td>$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo</td>'),
         'hub master matrix first row must carry Product and Price cells',
       );
 
