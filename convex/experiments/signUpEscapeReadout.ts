@@ -146,8 +146,11 @@ async function fetchJson(url: string, init: RequestInit, source: string, deadlin
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new SourceError(`${source} stopped: the ${ESCAPE_READ_BUDGET_MS / 60_000}-minute read budget ran out`);
     let res: Response;
+    let bodyText: string;
     try {
       res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.min(FETCH_TIMEOUT_MS, remaining)) });
+      // Reading the body is part of the request: a drop or timeout here is retried too.
+      bodyText = await res.text();
     } catch {
       if (attempt === 0) continue;
       throw new SourceError(`${source} request failed (network or timeout)`);
@@ -156,7 +159,7 @@ async function fetchJson(url: string, init: RequestInit, source: string, deadlin
     // Never echo the body: Umami's login response carries a token.
     if (!res.ok) throw new SourceError(`${source} returned HTTP ${res.status}`);
     try {
-      return await res.json();
+      return JSON.parse(bodyText);
     } catch {
       throw new SourceError(`${source} returned a body that is not JSON`);
     }

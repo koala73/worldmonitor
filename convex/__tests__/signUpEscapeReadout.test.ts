@@ -31,6 +31,10 @@ interface MockOptions {
   failMetricsCall?: { n: number; status: number };
   /** Answer the first metrics call with 503 once, then succeed. */
   flakyFirstMetrics?: boolean;
+  /** The first metrics response's body errors mid-read, then the call succeeds. */
+  brokenFirstMetricsBody?: boolean;
+  /** Every metrics response is 200 with a body that is not JSON. */
+  metricsNotJson?: boolean;
 }
 
 /** Routes each upstream by URL so a parsing bug in any one source fails. */
@@ -48,6 +52,10 @@ function mockUpstreams(opts: MockOptions = {}) {
     if (url.includes("/metrics?type=event")) {
       metricsCalls += 1;
       if (opts.flakyFirstMetrics && metricsCalls === 1) return json({}, 503);
+      if (opts.brokenFirstMetricsBody && metricsCalls === 1) {
+        return new Response(new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }), { status: 200 });
+      }
+      if (opts.metricsNotJson) return new Response("<html>not json</html>", { status: 200 });
       metricsDays += 1;
       if (opts.failMetricsCall && metricsDays >= opts.failMetricsCall.n) {
         metricsDays -= 1;
@@ -271,5 +279,20 @@ describe("sign-up escape readout (#11510)", () => {
     vi.setSystemTime(ESCAPE_READOUT_LAST_SEND_MS);
     expect(await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).toEqual({ sent: false, reason: "ended" });
     expect(up.resendCalls()).toHaveLength(1);
+  });
+
+  test("a body that fails mid-read is retried once; a non-JSON body is not", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ brokenFirstMetricsBody: true });
+    expect((await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).sent).toBe(true);
+    expect(up.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(9);
+    expect(up.sentBody().subject).toBe("[WM] Sign-up escape readout, day 8 of 14: 8 completed (1.0% of new accounts)");
+
+    vi.restoreAllMocks();
+    vi.setSystemTime(INTERIM_NOW + 7 * DAY_MS - 3_600_000); // a later week, so the ledger allows a send
+    const bad = mockUpstreams({ metricsNotJson: true });
+    expect((await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).sent).toBe(true);
+    expect(bad.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(1);
+    expect(bad.sentBody().text).toContain("[WARNING] Umami read failed: Umami metrics returned a body that is not JSON");
   });
 });
