@@ -157,7 +157,7 @@ export class CrossSourceSignalsPanel extends Panel {
               <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);font-weight:var(--fw-strong);${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
               <span style="display:inline-flex;align-items:center;gap:5px;background:var(--overlay-light);border-radius:var(--radius-sm);padding:2px 7px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);letter-spacing:0.04em;white-space:nowrap">${escapeHtml(sig.theater)}<span style="opacity:0.4"> · </span>${escapeHtml(age)}</span>
             </div>
-            <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(sig.summary)}</div>
+            <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(sig.summary)}</div>
             ${contributors}
           </div>
         </div>
