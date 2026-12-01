@@ -786,6 +786,7 @@
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_cii-risk-cache-keys.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1044,6 +1045,7 @@
     "service": "seed-bundle-health",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_china-news-coverage.mjs",
       "scripts/_content-age-helpers.mjs",
