@@ -683,11 +683,15 @@ async function applyOpenInvestigation(
   const label = action.label ?? `Open ${action.investigationId}`;
   const request = ++latestInvestigationRequest;
   const opensBefore = getInvestigationOpenRequestCount();
+  const overlayBefore = ctx.activeInvestigationOverlayId;
   const lookup = await (options.lookupInvestigation ?? lookupInvestigationById)(action.investigationId);
   if (ctx.isDestroyed) {
     return denied('Dashboard is no longer available.', 'app_destroyed', [], { ...action, label });
   }
-  if (request !== latestInvestigationRequest || getInvestigationOpenRequestCount() !== opensBefore) {
+  const overtaken = request !== latestInvestigationRequest
+    || getInvestigationOpenRequestCount() !== opensBefore
+    || ctx.activeInvestigationOverlayId !== overlayBefore;
+  if (overtaken) {
     return denied(
       'A newer investigation was opened while this one was loading.',
       'superseded',

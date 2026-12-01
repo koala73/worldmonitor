@@ -1159,6 +1159,33 @@ describe('agent bus applier', () => {
     }
   });
 
+  it('drops an analyst open_investigation when the user exited or pinned the overlay during the lookup', async () => {
+    const dispatched: string[] = [];
+    const origWindow = globalThis.window;
+    const origCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = class { detail: unknown; constructor(_t: string, init?: { detail?: unknown }) { this.detail = init?.detail; } } as never;
+    globalThis.window = {
+      dispatchEvent: (ev: { detail: { investigationId: string } }) => { dispatched.push(ev.detail.investigationId); return true; },
+    } as never;
+    try {
+      const ctx = makeCtx();
+      ctx.activeInvestigationOverlayId = 'inv_current';
+      const result = await applyAgentBusAction(ctx, { type: 'open_investigation', investigationId: 'inv_a' }, {
+        lookupInvestigation: async () => {
+          ctx.activeInvestigationOverlayId = null;
+          return 'found';
+        },
+      });
+
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'superseded');
+      assert.deepEqual(dispatched, []);
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.CustomEvent = origCustomEvent;
+    }
+  });
+
   it('waits for country geometry before denying focus_country', async () => {
     let loaded = false;
     const result = await applyAgentBusAction(makeCtx(), { type: 'focus_country', iso2: 'FR' }, {
