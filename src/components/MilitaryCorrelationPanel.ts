@@ -69,7 +69,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
     if (model.sourceHealth) {
       children.push(h('div', {
         role: 'status',
-        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid #ff9800;background:rgba(255,152,0,0.10);',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid var(--semantic-high);background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);',
       },
       h('strong', {}, crossStraitSourceHealthHeading(model.sourceHealth.state)),
       h('div', { style: 'opacity:0.82;' }, model.sourceHealth.summary),
@@ -89,7 +89,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
         style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-bottom:8px;',
       }, ...model.mnd.categories.map((category) =>
         h('div', {
-          style: 'padding:5px;border:1px solid rgba(255,255,255,0.08);border-radius:var(--radius-sm);',
+          style: 'padding:5px;border:1px solid var(--border);border-radius:var(--radius-sm);',
         },
         h('div', { style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.7;' }, category.label),
         h('div', { style: 'font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);' }, category.current),
@@ -122,7 +122,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     const mapButton = h('button', {
       type: 'button',
-      style: 'margin-top:5px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
+      style: 'margin-top:5px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
     }, 'View Taiwan Strait');
     mapButton.addEventListener('click', () => {
       const hub = getGeoHubById('taiwan-strait');

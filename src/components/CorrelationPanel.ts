@@ -11,6 +11,7 @@ import { describeFreshness } from '@/services/persistent-cache';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyNode, scopeTagNode, type ScopeRow } from './panel-scope-filter';
+import { semanticText } from '@/utils/theme-colors';
 
 // Score-badge tones, as the badge primitive draws them: tone text (the light
 // theme's -text variant, which clears 4.5:1), a --tint fill and a --tint-line border.
@@ -26,9 +27,9 @@ const SCORE_STYLES = {
 };
 
 const TREND_ICONS: Record<string, { symbol: string; color: string }> = {
-  escalating: { symbol: '\u2191', color: '#ff4444' },
-  stable: { symbol: '\u2192', color: '#888888' },
-  'de-escalating': { symbol: '\u2193', color: '#44cc44' },
+  escalating: { symbol: '\u2191', color: 'var(--semantic-critical)' },
+  stable: { symbol: '\u2192', color: 'var(--text-dim)' },
+  'de-escalating': { symbol: '\u2193', color: 'var(--semantic-normal)' },
 };
 
 const SIGNAL_TYPE_KEYS: Record<string, string> = {
@@ -257,13 +258,13 @@ export class CorrelationPanel extends Panel {
         style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.6;white-space:nowrap;',
       }, t('components.correlation.signals', { count: card.signals.length })),
       h('span', {
-        style: `font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${trend.color};`,
+        style: `font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${semanticText(trend.color)};`,
       }, trend.symbol),
     );
 
     const detailEl = h('div', {
       className: 'correlation-card-detail',
-      style: `display:${isExpanded ? 'block' : 'none'};padding:0 8px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));border-top:1px solid rgba(255,255,255,0.05);`,
+      style: `display:${isExpanded ? 'block' : 'none'};padding:0 8px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));border-top:1px solid var(--border-subtle);`,
     });
 
     if (isExpanded) {
@@ -285,7 +286,7 @@ export class CorrelationPanel extends Panel {
     const signalList = card.signals.slice(0, 10).map(s =>
       h('div', { style: 'padding:2px 0;display:flex;gap:6px;align-items:baseline;' },
         h('span', {
-          style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:var(--radius-sm);background:rgba(255,255,255,0.1);white-space:nowrap;',
+          style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));padding:1px 4px;border-radius:var(--radius-sm);background:var(--overlay-medium);white-space:nowrap;',
         }, signalTypeLabel(s.type)),
         h('span', { style: 'opacity:0.8;' }, s.label),
       ),
@@ -307,7 +308,7 @@ export class CorrelationPanel extends Panel {
 
     if (card.location) {
       const mapBtn = h('button', {
-        style: 'margin-top:4px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid rgba(255,255,255,0.15);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
+        style: 'margin-top:4px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
       }, t('components.correlation.viewOnMap'));
       mapBtn.addEventListener('click', (e) => {
         e.stopPropagation();

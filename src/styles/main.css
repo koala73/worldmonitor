@@ -8872,8 +8872,8 @@ body.playback-mode .status-dot {
   border-radius: 50%;
 }
 
-.news-market-correlation__dot--news { background: #f59e0b; }
-.news-market-correlation__dot--market { background: #60a5fa; }
+.news-market-correlation__dot--news { background: var(--semantic-elevated); }
+.news-market-correlation__dot--market { background: var(--semantic-low); }
 
 .news-market-correlation__chart {
   display: block;

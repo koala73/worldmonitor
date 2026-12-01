@@ -310,7 +310,7 @@ describe('CommoditiesPanel physical-premium tab', () => {
     const okVariants = [
       ['PHYSICAL_PREMIUM_REGIME_NORMAL', 'PHYSICAL_PREMIUM_TREND_STABLE', 'Normal', 'var(--green)', '→'],
       ['PHYSICAL_PREMIUM_REGIME_ELEVATED', 'PHYSICAL_PREMIUM_TREND_WIDENING', 'Elevated', 'var(--yellow)', '↑'],
-      ['PHYSICAL_PREMIUM_REGIME_STRESSED', 'PHYSICAL_PREMIUM_TREND_NARROWING', 'Stressed', 'var(--orange, #f97316)', '↓'],
+      ['PHYSICAL_PREMIUM_REGIME_STRESSED', 'PHYSICAL_PREMIUM_TREND_NARROWING', 'Stressed', 'var(--semantic-high)', '↓'],
       ['PHYSICAL_PREMIUM_REGIME_EXTREME', 'PHYSICAL_PREMIUM_TREND_WIDENING', 'Extreme', 'var(--red)', '↑'],
     ] as const;
     for (const [regime, trend, label, color, arrow] of okVariants) {

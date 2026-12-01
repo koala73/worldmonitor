@@ -212,7 +212,7 @@ export class ThreatTimelinePanel extends Panel {
         if (barHeight <= 0) return '';
         const partialAttrs = day.partial ? ' opacity="0.45"' : '';
         const partialNote = day.partial ? ' (partial day)' : '';
-        return `<rect x="${xPos.toFixed(1)}" y="${yTop.toFixed(1)}" width="${x.bandwidth().toFixed(1)}" height="${barHeight.toFixed(1)}" fill="${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
+        return `<rect x="${xPos.toFixed(1)}" y="${yTop.toFixed(1)}" width="${x.bandwidth().toFixed(1)}" height="${barHeight.toFixed(1)}" style="fill:${THREAT_LEVEL_COLORS[level]}"${partialAttrs}>
           <title>${escapeHtml(day.label)} ${THREAT_LEVEL_LABELS[level]}: ${day.counts[level]}${partialNote}</title>
         </rect>`;
       }).join('');
@@ -298,8 +298,8 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-top: 4px; }
         .threat-timeline-groups-title { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-secondary); }
         .threat-timeline-trend { border: 0; border-left: 2px solid var(--accent); }
-        .threat-timeline-trend.worsening { border-left-color: #ef4444; }
-        .threat-timeline-trend.easing { border-left-color: #38bdf8; }
+        .threat-timeline-trend.worsening { border-left-color: var(--threat-critical); }
+        .threat-timeline-trend.easing { border-left-color: var(--semantic-low); }
         .threat-timeline-trend-label { display: block; color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-chart-wrap { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--overlay-subtle); padding: 6px; }
         .threat-timeline-chart { width: 100%; height: 150px; display: block; overflow: visible; }
@@ -320,11 +320,11 @@ export class ThreatTimelinePanel extends Panel {
         a.threat-timeline-item-title:hover { color: var(--accent); }
         .threat-timeline-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-source, .threat-timeline-source-count { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1px 6px; color: var(--text-secondary); }
-        .threat-critical .threat-timeline-group-header { border-left: 2px solid #ef4444; }
-        .threat-high .threat-timeline-group-header { border-left: 2px solid #f97316; }
-        .threat-medium .threat-timeline-group-header { border-left: 2px solid #eab308; }
-        .threat-low .threat-timeline-group-header { border-left: 2px solid #38bdf8; }
-        .threat-info .threat-timeline-group-header { border-left: 2px solid #94a3b8; }
+        .threat-critical .threat-timeline-group-header { border-left: 2px solid var(--threat-critical); }
+        .threat-high .threat-timeline-group-header { border-left: 2px solid var(--threat-high); }
+        .threat-medium .threat-timeline-group-header { border-left: 2px solid var(--threat-medium); }
+        .threat-low .threat-timeline-group-header { border-left: 2px solid var(--semantic-low); }
+        .threat-info .threat-timeline-group-header { border-left: 2px solid var(--text-muted); }
         .threat-timeline-empty, .threat-timeline-empty-inline { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 14px; color: var(--text-secondary); background: var(--bg-secondary); }
         .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-empty-copy { margin-top: 5px; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }

@@ -112,7 +112,7 @@ export class DeductionPanel extends Panel {
             this.show();
 
             this.element.animate([
-                { backgroundColor: 'var(--overlay-heavy, rgba(255,255,255,.2))' },
+                { backgroundColor: 'var(--overlay-heavy)' },
                 { backgroundColor: 'transparent' }
             ], { duration: 800, easing: 'ease-out' });
 

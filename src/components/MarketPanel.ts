@@ -22,6 +22,7 @@ import type {
 } from '@/generated/client/worldmonitor/market/v1/service_client';
 import { PHYSICAL_DIVERGENCE_CONTRACT } from '../../shared/physical-divergence-contract.js';
 import { openMarketChartModal } from './market-chart-modal';
+import { semanticText } from '@/utils/theme-colors';
 import { navigateToStockResearch } from '@/features/stock-research/stock-research-overlay';
 import { normalizeStockResearchSymbol } from '@/features/stock-research/stock-research-route';
 import {
@@ -331,7 +332,7 @@ export class HeatmapPanel extends Panel {
       if (v === null) return 'var(--text-dim)';
       if (v < median * 0.8) return 'var(--green)';
       if (v > median * 1.2) return 'var(--red)';
-      return '#e6a817';
+      return 'var(--yellow)';
     };
 
     const barChart =
@@ -345,7 +346,7 @@ export class HeatmapPanel extends Panel {
           return `<div class="heatmap-bar-row">
   <span class="heatmap-bar-label" title="${escapeHtml(e.symbol)}">${escapeHtml(label)}</span>
   <div class="heatmap-bar-track"><div class="heatmap-bar-fill" style="width:${pct}%;background:${color}"></div></div>
-  <span class="heatmap-bar-value" style="color:${color}">${pe > 0 ? pe.toFixed(1) + 'x' : '--'}</span>
+  <span class="heatmap-bar-value" style="color:${semanticText(color)}">${pe > 0 ? pe.toFixed(1) + 'x' : '--'}</span>
 </div>`;
         })
         .join('') +
@@ -362,10 +363,10 @@ export class HeatmapPanel extends Panel {
           : '';
         return `<tr${isStale ? ' style="opacity:0.65"' : ''}>
   <td style="white-space:nowrap">${escapeHtml(name)}${staleMark}</td>
-  <td style="text-align:right;color:${peColor(e.trailingPE)}">${fmtPE(e.trailingPE)}</td>
-  <td style="text-align:right;color:${peColor(e.forwardPE)}">${fmtPE(e.forwardPE)}</td>
+  <td style="text-align:right;color:${semanticText(peColor(e.trailingPE))}">${fmtPE(e.trailingPE)}</td>
+  <td style="text-align:right;color:${semanticText(peColor(e.forwardPE))}">${fmtPE(e.forwardPE)}</td>
   <td style="text-align:right">${fmtBeta(e.beta)}</td>
-  <td style="text-align:right;color:${e.ytdReturn === null ? 'var(--text-dim)' : e.ytdReturn >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(e.ytdReturn)}</td>
+  <td style="text-align:right;color:${semanticText(e.ytdReturn === null ? 'var(--text-dim)' : e.ytdReturn >= 0 ? 'var(--green)' : 'var(--red)')}">${fmtPct(e.ytdReturn)}</td>
 </tr>`;
       })
       .join('');
@@ -471,13 +472,13 @@ function physicalRegimeColor(regime: PhysicalPremiumRegime): string {
   switch (regime) {
     case 'PHYSICAL_PREMIUM_REGIME_NORMAL': return 'var(--green)';
     case 'PHYSICAL_PREMIUM_REGIME_ELEVATED': return 'var(--yellow)';
-    case 'PHYSICAL_PREMIUM_REGIME_STRESSED': return 'var(--orange, #f97316)';
+    case 'PHYSICAL_PREMIUM_REGIME_STRESSED': return 'var(--semantic-high)';
     case 'PHYSICAL_PREMIUM_REGIME_EXTREME': return 'var(--red)';
     case 'PHYSICAL_PREMIUM_REGIME_UNSPECIFIED':
       throw new Error('Ok physical divergence reading has no regime color');
     default: {
       const exhaustive: never = regime;
-      throw new Error(`Unknown physical premium regime color: ${String(exhaustive)}`);
+      throw new Error(`Unknown physical premium regime colour ${String(exhaustive)}`);
     }
   }
 }
@@ -675,7 +676,7 @@ export class CommoditiesPanel extends Panel {
     const arrow5d = physicalTrendArrow(reading.trend5d);
     const arrow20d = physicalTrendArrow(reading.trend20d);
     return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">
-      <span style="border:1px solid ${color};color:${color};border-radius:var(--radius-sm);padding:1px 6px">${escapeHtml(label)}</span>
+      <span style="border:1px solid ${color};color:${semanticText(color)};border-radius:var(--radius-sm);padding:1px 6px">${escapeHtml(label)}</span>
       <span title="${escapeHtml(t('components.commodities.divergence.fiveDayTrend'))}">${escapeHtml(arrow5d)} 5d</span>
       <span title="${escapeHtml(t('components.commodities.divergence.twentyDayTrend'))}">${escapeHtml(arrow20d)} 20d</span>
     </div>`;
