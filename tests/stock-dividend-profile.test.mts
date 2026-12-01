@@ -171,10 +171,23 @@ describe('fetchDividendProfile', () => {
   });
 
   it('falls back to a window starting five years ago when the chart has no bars', async () => {
+    // This window follows the real clock. A monthly payer (paid on the 1st)
+    // leaves the window's first year short of 12 payments on every date
+    // except the morning of January 1, so the test catches the bug all year.
+    // (Freezing Date instead would stall yahooGate(), which spaces requests by
+    // Date.now() against the previous test's real timestamp.)
     const nowMs = Date.now();
     const fiveYearsAgo = new Date(nowMs);
     fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
-    const payload = makeDividendChartPayload(flatQuarterlyPayments(fiveYearsAgo.getTime(), nowMs));
+    const divs: Record<string, { amount: number; date: number }> = {};
+    for (let year = fiveYearsAgo.getUTCFullYear(); year <= new Date(nowMs).getUTCFullYear(); year++) {
+      for (let month = 0; month < 12; month++) {
+        const tsMs = Date.UTC(year, month, 1, 12);
+        if (tsMs <= fiveYearsAgo.getTime() || tsMs > nowMs) continue;
+        divs[String(tsMs / 1000)] = { amount: 0.5, date: tsMs / 1000 };
+      }
+    }
+    const payload = makeDividendChartPayload(divs);
     delete (payload.chart.result[0] as { timestamp?: number[] }).timestamp;
     globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
     const profile = await fetchDividendProfile('FLAT', 100);
