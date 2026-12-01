@@ -656,3 +656,280 @@ export const pruneOldReadoutBlobs = internalMutation({
     return { scanned: rows.length, pruned };
   },
 });
+
+const INVESTIGATIONS_READ_CAP = 500;
+const BRIER_READ_CAP = 1000;
+const SUBSCRIPTIONS_WINDOW_CAP = 2000;
+const ENTITLEMENTS_ACTIVE_CAP = 5000;
+
+export interface InvestigationsConvexSnapshot {
+  generatedAt: number;
+  investigations: {
+    total: number;
+    byStatus: Record<string, number>;
+    promotedShadowTotal: number;
+    sc1CompliantCount: number;
+    sc1ViolationCount: number;
+    retractedCount: number;
+    deferredCount: number;
+    earliestCreatedAt: number | null;
+    truncated: boolean;
+  };
+  sensors: {
+    total: number;
+    byStatus: Record<string, number>;
+    quarantinedCount: number;
+    shadowRunningCount: number;
+    activeCount: number;
+    truncated: boolean;
+  };
+  tripwires: {
+    total: number;
+    byStatus: Record<string, number>;
+    resolvedCount: number;
+    deferredCount: number;
+    retractedCount: number;
+    truncated: boolean;
+  };
+  brier: {
+    total: number;
+    shadowCount: number;
+    avgBrierScore: number | null;
+    avgBaselineBrierScore: number | null;
+    brierDelta: number | null;
+    earliestResolvedAt: number | null;
+    latestResolvedAt: number | null;
+    truncated: boolean;
+  };
+  shadowDaysElapsed: number;
+  truncated: boolean;
+}
+
+/**
+ * Bounded zero-PII aggregation over the four Living Investigations shadow tables
+ * (`investigations`, `investigationSensors`, `investigationTripwires`,
+ * `brierCalibrations`) for #11556 SC1/SC2 graduation monitoring.
+ */
+export const collectInvestigationsShadowSnapshot = internalQuery({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<InvestigationsConvexSnapshot> => {
+    const now = args.now ?? Date.now();
+    const [invRows, sensorRows, tripwireRows, brierRows] = await Promise.all([
+      ctx.db.query("investigations").order("desc").take(INVESTIGATIONS_READ_CAP + 1),
+      ctx.db.query("investigationSensors").order("desc").take(INVESTIGATIONS_READ_CAP + 1),
+      ctx.db.query("investigationTripwires").order("desc").take(INVESTIGATIONS_READ_CAP + 1),
+      ctx.db.query("brierCalibrations").withIndex("by_resolvedAt").order("desc").take(BRIER_READ_CAP + 1),
+    ]);
+
+    const invTruncated = invRows.length > INVESTIGATIONS_READ_CAP;
+    const sensorTruncated = sensorRows.length > INVESTIGATIONS_READ_CAP;
+    const tripwireTruncated = tripwireRows.length > INVESTIGATIONS_READ_CAP;
+    const brierTruncated = brierRows.length > BRIER_READ_CAP;
+
+    const investigations = invRows.slice(0, INVESTIGATIONS_READ_CAP);
+    const sensors = sensorRows.slice(0, INVESTIGATIONS_READ_CAP);
+    const tripwires = tripwireRows.slice(0, INVESTIGATIONS_READ_CAP);
+    const briers = brierRows.slice(0, BRIER_READ_CAP);
+
+    const invByStatus: Record<string, number> = {};
+    let promotedShadowTotal = 0;
+    let sc1CompliantCount = 0;
+    let sc1ViolationCount = 0;
+    let earliestCreatedAt: number | null = null;
+
+    for (const row of investigations) {
+      invByStatus[row.status] = (invByStatus[row.status] ?? 0) + 1;
+      if (earliestCreatedAt === null || row.createdAt < earliestCreatedAt) {
+        earliestCreatedAt = row.createdAt;
+      }
+      const isPromotedShadow = row.status === "shadow_only" || row.shadowOnly === true;
+      if (isPromotedShadow && row.status !== "gauntlet_rejected" && row.status !== "candidate" && row.status !== "gauntlet_pending") {
+        promotedShadowTotal++;
+        const hasVerifiedEvidence =
+          Array.isArray(row.evidenceItems) &&
+          row.evidenceItems.some((item) => item.verdict === "verified");
+        const hasNullHypothesis =
+          typeof row.nullHypothesisSummary === "string" &&
+          row.nullHypothesisSummary.trim().length > 0;
+        const sc1Ok =
+          row.gateVerdicts.gate1Status === "verified" &&
+          row.gateVerdicts.gate2Status === "passed" &&
+          hasVerifiedEvidence &&
+          hasNullHypothesis;
+        if (sc1Ok) sc1CompliantCount++;
+        else sc1ViolationCount++;
+      }
+    }
+
+    const sensorByStatus: Record<string, number> = {};
+    for (const s of sensors) {
+      sensorByStatus[s.status] = (sensorByStatus[s.status] ?? 0) + 1;
+    }
+
+    const tripwireByStatus: Record<string, number> = {};
+    for (const tw of tripwires) {
+      tripwireByStatus[tw.status] = (tripwireByStatus[tw.status] ?? 0) + 1;
+    }
+
+    let shadowCount = 0;
+    let brierSum = 0;
+    let baselineSum = 0;
+    let earliestResolvedAt: number | null = null;
+    let latestResolvedAt: number | null = null;
+    for (const b of briers) {
+      if (!b.isShadow) continue;
+      shadowCount++;
+      brierSum += b.brierScore;
+      baselineSum += b.baselineBrierScore;
+      if (earliestResolvedAt === null || b.resolvedAt < earliestResolvedAt) {
+        earliestResolvedAt = b.resolvedAt;
+      }
+      if (latestResolvedAt === null || b.resolvedAt > latestResolvedAt) {
+        latestResolvedAt = b.resolvedAt;
+      }
+    }
+
+    const avgBrierScore = shadowCount > 0 ? brierSum / shadowCount : null;
+    const avgBaselineBrierScore = shadowCount > 0 ? baselineSum / shadowCount : null;
+    const brierDelta =
+      avgBrierScore !== null && avgBaselineBrierScore !== null
+        ? avgBrierScore - avgBaselineBrierScore
+        : null;
+
+    const anchorMs = earliestCreatedAt ?? earliestResolvedAt;
+    const shadowDaysElapsed =
+      anchorMs !== null && now >= anchorMs ? Math.floor((now - anchorMs) / DAY_MS) : 0;
+
+    return {
+      generatedAt: now,
+      investigations: {
+        total: investigations.length,
+        byStatus: invByStatus,
+        promotedShadowTotal,
+        sc1CompliantCount,
+        sc1ViolationCount,
+        retractedCount: invByStatus.retracted ?? 0,
+        deferredCount: invByStatus.resolution_deferred ?? 0,
+        earliestCreatedAt,
+        truncated: invTruncated,
+      },
+      sensors: {
+        total: sensors.length,
+        byStatus: sensorByStatus,
+        quarantinedCount: sensorByStatus.quarantined ?? 0,
+        shadowRunningCount: sensorByStatus.shadow_running ?? 0,
+        activeCount: sensorByStatus.active ?? 0,
+        truncated: sensorTruncated,
+      },
+      tripwires: {
+        total: tripwires.length,
+        byStatus: tripwireByStatus,
+        resolvedCount: (tripwireByStatus.resolved_true ?? 0) + (tripwireByStatus.resolved_false ?? 0),
+        deferredCount: tripwireByStatus.resolution_deferred ?? 0,
+        retractedCount: tripwireByStatus.retracted ?? 0,
+        truncated: tripwireTruncated,
+      },
+      brier: {
+        total: briers.length,
+        shadowCount,
+        avgBrierScore,
+        avgBaselineBrierScore,
+        brierDelta,
+        earliestResolvedAt,
+        latestResolvedAt,
+        truncated: brierTruncated,
+      },
+      shadowDaysElapsed,
+      truncated: invTruncated || sensorTruncated || tripwireTruncated || brierTruncated,
+    };
+  },
+});
+
+export interface CheckoutSubscriptionsWindowSummary {
+  windowStartMs: number;
+  windowEndMs: number;
+  newSubscriptionsTotal: number;
+  distinctUsers: number;
+  byPlanKey: Record<string, number>;
+  byStatus: Record<string, number>;
+  truncated: boolean;
+}
+
+/**
+ * Bounded zero-PII count of subscriptions created in `[startMs, endMs)` using
+ * Convex's built-in `by_creation_time` index for #11507 checkout readouts.
+ */
+export const collectCheckoutSubscriptionsWindow = internalQuery({
+  args: {
+    startMs: v.number(),
+    endMs: v.number(),
+  },
+  handler: async (ctx, args): Promise<CheckoutSubscriptionsWindowSummary> => {
+    const rows = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_creation_time", (q) =>
+        q.gte("_creationTime", args.startMs).lt("_creationTime", args.endMs),
+      )
+      .take(SUBSCRIPTIONS_WINDOW_CAP + 1);
+    const truncated = rows.length > SUBSCRIPTIONS_WINDOW_CAP;
+    const bounded = rows.slice(0, SUBSCRIPTIONS_WINDOW_CAP);
+
+    const byPlanKey: Record<string, number> = {};
+    const byStatus: Record<string, number> = {};
+    const users = new Set<string>();
+    for (const row of bounded) {
+      byPlanKey[row.planKey] = (byPlanKey[row.planKey] ?? 0) + 1;
+      byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+      users.add(row.userId);
+    }
+
+    return {
+      windowStartMs: args.startMs,
+      windowEndMs: args.endMs,
+      newSubscriptionsTotal: bounded.length,
+      distinctUsers: users.size,
+      byPlanKey,
+      byStatus,
+      truncated,
+    };
+  },
+});
+
+export interface ActivePayingSubscribersSummary {
+  asOfMs: number;
+  activePayingCount: number;
+  byPlanKey: Record<string, number>;
+  truncated: boolean;
+}
+
+/**
+ * Bounded zero-PII count of currently active paying entitlements (`validUntil > now`
+ * and `planKey !== "free"`) for #11508 WM Analyst subscriber-adoption readouts.
+ */
+export const collectActivePayingSubscribersCount = internalQuery({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<ActivePayingSubscribersSummary> => {
+    const now = args.now ?? Date.now();
+    const rows = await ctx.db
+      .query("entitlements")
+      .withIndex("by_validUntil", (q) => q.gt("validUntil", now))
+      .take(ENTITLEMENTS_ACTIVE_CAP + 1);
+    const truncated = rows.length > ENTITLEMENTS_ACTIVE_CAP;
+    const bounded = rows.slice(0, ENTITLEMENTS_ACTIVE_CAP);
+
+    const byPlanKey: Record<string, number> = {};
+    let activePayingCount = 0;
+    for (const row of bounded) {
+      if (row.planKey === "free") continue;
+      activePayingCount++;
+      byPlanKey[row.planKey] = (byPlanKey[row.planKey] ?? 0) + 1;
+    }
+
+    return {
+      asOfMs: now,
+      activePayingCount,
+      byPlanKey,
+      truncated,
+    };
+  },
+});

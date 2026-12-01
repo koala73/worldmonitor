@@ -34,4 +34,11 @@ describe('/pro checkout auth form', () => {
   it('keeps the desktop account switch on sign-in', () => {
     assert.match(body('confirmDesktopAccount'), /c\.openSignIn\(\{\s*afterSignInUrl:\s*returnUrl/);
   });
+
+  it('records chooser-shown, auth-choice, and auth-open-failed events for #11507', () => {
+    const inner = body('startCheckoutInner');
+    assert.match(inner, /trackFunnelEvent\('checkout-chooser-shown'/);
+    assert.match(inner, /trackFunnelEvent\('checkout-auth-choice'/);
+    assert.match(inner, /trackFunnelEvent\('checkout-auth-open-failed'/);
+  });
 });
