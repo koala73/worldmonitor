@@ -9,15 +9,16 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 
-const CHART_COLORS = ['#e67e22', '#1abc9c', '#9b59b6', '#27ae60'];
-const ZERO_COLOR = 'rgba(231,76,60,0.5)';
+const CHART_COLORS = ['var(--semantic-high)', '#1abc9c', '#9b59b6', 'var(--semantic-normal)'];
+const ZERO_COLOR = 'color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)';
 
-function statusColor(status: string): string {
+/** The --semantic-* tone for a strait status. */
+function statusTone(status: string): string {
   switch (status) {
-    case 'closed':     return '#e74c3c';
-    case 'disrupted':  return '#e67e22';
-    case 'restricted': return '#f39c12';
-    default:           return '#2ecc71';
+    case 'closed':     return 'critical';
+    case 'disrupted':  return 'high';
+    case 'restricted': return 'elevated';
+    default:           return 'normal';
   }
 }
 
@@ -31,7 +32,7 @@ function barChart(series: HormuzSeries[], color: string, unit: string, width = 2
   const rects = series.map(p => {
     const h = Math.max(p.value > 0 ? 2 : 1, Math.round((p.value / max) * (height - 2)));
     const fill = p.value === 0 ? ZERO_COLOR : color;
-    const rect = `<rect x="${x}" y="${height - h}" width="${barW}" height="${h}" fill="${fill}" rx="1"/>`;
+    const rect = `<rect x="${x}" y="${height - h}" width="${barW}" height="${h}" style="fill:${fill}" rx="1"/>`;
     x += barW + 1;
     return rect;
   });
@@ -71,7 +72,7 @@ function latestSeriesDate(charts: HormuzChart[]): string {
 }
 
 function renderChart(chart: HormuzChart, idx: number): string {
-  const color = CHART_COLORS[idx % CHART_COLORS.length] ?? '#3498db';
+  const color = CHART_COLORS[idx % CHART_COLORS.length] ?? 'var(--semantic-info)';
   const last = chart.series[chart.series.length - 1];
   const lastVal = last ? Number(last.value).toFixed(0) : t('components.hormuzTracker.notAvailable');
   const lastDate = last ? last.date.slice(5) : '';
@@ -316,7 +317,7 @@ export class HormuzPanel extends Panel {
   private renderPanel(): void {
     if (!this.data) return;
     const d = this.data;
-    const sColor = statusColor(d.status);
+    const sTone = statusTone(d.status);
 
     const charts = d.charts.length
       ? d.charts.map((c, i) => renderChart(c, i)).join('')
@@ -334,9 +335,9 @@ export class HormuzPanel extends Panel {
 
     const html = `
       <div style="padding:12px 14px;position:relative">
-        <div class="hz-tip" style="position:fixed;pointer-events:none;background:rgba(15,17,26,0.95);border:1px solid rgba(255,255,255,0.15);border-radius:4px;padding:3px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#fff;white-space:nowrap;z-index:9999;opacity:0;transition:opacity 0.08s;letter-spacing:0.02em"></div>
+        <div class="hz-tip" style="position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--overlay-heavy);border-radius:4px;padding:3px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text);white-space:nowrap;z-index:9999;opacity:0;transition:opacity 0.08s;letter-spacing:0.02em"></div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-          <span style="background:${sColor};color:#fff;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 6px;border-radius:3px;letter-spacing:0.08em">${d.status.toUpperCase()}</span>
+          <span class="wm-badge" style="color:var(--semantic-${sTone}-text, var(--semantic-${sTone}));background:color-mix(in srgb, var(--semantic-${sTone}) var(--tint), transparent);border-color:color-mix(in srgb, var(--semantic-${sTone}) var(--tint-line), transparent)">${d.status.toUpperCase()}</span>
           ${dateStr}
         </div>
         <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:6px">${escapeHtml(t('components.hormuzTracker.indexNote'))}</div>

@@ -80,13 +80,13 @@ function gaugeColor(score: number, funding: number | null): string {
   if (score < 15) return 'var(--text-dim)';
   const bearish = funding != null && funding < 0;
   if (bearish) {
-    if (score >= 60) return '#e74c3c';
-    if (score >= 40) return '#e67e22';
-    return '#c0392b88';
+    if (score >= 60) return 'var(--semantic-critical)';
+    if (score >= 40) return 'var(--semantic-high)';
+    return 'color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)';
   }
-  if (score >= 60) return '#2ecc71';
-  if (score >= 40) return '#27ae60';
-  return '#2ecc7188';
+  if (score >= 60) return 'var(--semantic-positive)';
+  if (score >= 40) return 'var(--semantic-normal)';
+  return 'color-mix(in srgb, var(--semantic-positive) var(--tint-line), transparent)';
 }
 
 function renderArcGauge(score: number, color: string, size = 56): string {
@@ -110,9 +110,9 @@ function renderArcGauge(score: number, color: string, size = 56): string {
   const opacity = score < 15 ? 0.4 : score < 40 ? 0.6 : 0.9;
 
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="pos-gauge">
-    <path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 1 1 ${bgX2} ${bgY2}" fill="none" stroke="var(--border-color, #333)" stroke-width="3" stroke-linecap="round"/>
-    ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
-    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" fill="${color}" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1))" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
+    <path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 1 1 ${bgX2} ${bgY2}" fill="none" style="stroke:var(--border-color)" stroke-width="3" stroke-linecap="round"/>
+    ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" style="stroke:${color}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
+    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));fill:${color}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
   </svg>`;
 }
 

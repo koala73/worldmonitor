@@ -32,9 +32,9 @@ const response = {
   upstreamUnavailable: false,
 } as unknown as GetChokepointStatusResponse;
 
-const RED = '#e74c3c';
-const AMBER = '#f39c12';
-const GREEN = '#2ecc71';
+const RED = 'var(--semantic-critical)';
+const AMBER = 'var(--semantic-elevated)';
+const GREEN = 'var(--semantic-normal)';
 const expected = { hormuz_strait: RED, bab_el_mandeb: AMBER, suez: GREEN };
 
 beforeAll(async () => {

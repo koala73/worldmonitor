@@ -10,10 +10,10 @@ import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
 
 
-function alertColor(level: string): string {
-  if (level === 'alert') return '#e74c3c';
-  if (level === 'warning') return '#e67e22';
-  return '#f1c40f';
+function alertTone(level: string): 'critical' | 'high' | 'elevated' {
+  if (level === 'alert') return 'critical';
+  if (level === 'warning') return 'high';
+  return 'elevated';
 }
 
 function alertLabel(level: string): string {
@@ -213,7 +213,7 @@ export class DiseaseOutbreaksPanel extends Panel {
     </div>`;
 
     const rows = filtered.map(o => {
-      const color = alertColor(o.alertLevel);
+      const tone = alertTone(o.alertLevel);
       const label = alertLabel(o.alertLevel);
       const age = relativeTime(o.publishedAt);
       const sourceLink = o.sourceUrl
@@ -222,7 +222,7 @@ export class DiseaseOutbreaksPanel extends Panel {
 
       return `<div style="border-bottom:1px solid var(--border);padding:8px 0">
         <div style="display:flex;align-items:flex-start;gap:6px">
-          <span style="flex-shrink:0;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 5px;border-radius:3px;background:${color}22;color:${color};margin-top:1px">${label}</span>
+          <span style="flex-shrink:0;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 5px;border-radius:3px;background:color-mix(in srgb, var(--semantic-${tone}) var(--tint), transparent);color:var(--semantic-${tone}-text, var(--semantic-${tone}));margin-top:1px">${label}</span>
           <div style="flex:1;min-width:0">
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text);line-height:1.3">${escapeHtml(o.disease)}</div>
             <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(o.location)} ${scopeTagHtml(rowFor.get(o))}</div>
