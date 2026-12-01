@@ -3234,8 +3234,8 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .gb-local { display: block; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .gb-unit { display: block; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .gb-na { text-align: center; }
-.gb-cheapest { background: rgba(34,197,94,0.15); color: var(--green-text, #4ade80); }
-.gb-priciest { background: rgba(239,68,68,0.1); color: var(--red-text, #f87171); }
+.gb-cheapest { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, #4ade80); }
+.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent); color: var(--red-text, #f87171); }
 .gb-total-row td { border-top: 2px solid var(--border); }
 .gb-wow { display: block; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); opacity: 0.85; margin-top: 1px; }
 .gb-updated { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); opacity: 0.4; text-align: right; padding: 4px 6px; }
@@ -3366,7 +3366,7 @@ a.hub-top-story {
   padding: 4px 10px 7px 30px;
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
-  color: var(--link-color, #4a9eff);
+  color: var(--semantic-low-text, var(--semantic-low));
   text-decoration: none;
   border-bottom: 1px solid var(--border-subtle);
   opacity: 0.85;
@@ -3390,7 +3390,7 @@ a.hub-top-story {
   transition: background 0.15s;
 }
 .climate-news-card:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--overlay-subtle);
 }
 
 .climate-news-card__content {
@@ -3416,7 +3416,7 @@ a.hub-top-story {
   font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
-  color: var(--accent-green, #22c55e);
+  color: var(--green-text, var(--green));
   opacity: 0.8;
 }
 
@@ -3442,11 +3442,11 @@ a.hub-top-story {
 .climate-news-card__translate:hover,
 .climate-news-card__translate:focus-visible {
   color: var(--text);
-  background: var(--bg-hover, rgb(255 255 255 / 8%));
+  background: var(--overlay-light);
 }
 
 .climate-news-card__translate.translated {
-  color: var(--accent-green, #22c55e);
+  color: var(--green-text, var(--green));
 }
 
 .climate-news-card__translate[aria-disabled="true"] {
@@ -3565,7 +3565,7 @@ a.hub-top-story {
   gap: 12px;
   padding: 8px 16px 12px;
   background: var(--panel-bg, #161616);
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid var(--border-subtle);
 }
 .latest-brief-share {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -3576,14 +3576,14 @@ a.hub-top-story {
   padding: 6px 12px;
   background: transparent;
   color: var(--text-primary, #eee);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 .latest-brief-share:hover:not(:disabled) {
   border-color: var(--accent, #4ade80);
-  background-color: rgba(74, 222, 128, 0.08);
+  background-color: color-mix(in srgb, var(--green) var(--tint-weak), transparent);
 }
 .latest-brief-share:disabled {
   opacity: 0.5;
@@ -3811,7 +3811,7 @@ a.hub-top-story {
 }
 /* Currencies past the resilience methodology's -15% drawdown threshold. */
 .fx-table tbody tr.fx-stressed td.fx-ccy {
-  box-shadow: inset 2px 0 0 var(--negative, #f87171);
+  box-shadow: inset 2px 0 0 var(--red);
 }
 .fx-na {
   color: var(--text-dim);
@@ -3862,7 +3862,7 @@ td.fx-inverse {
 .fx-degraded {
   padding: 6px;
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  color: var(--negative, #f87171);
+  color: var(--red-text, var(--red));
   opacity: 0.85;
 }
 
