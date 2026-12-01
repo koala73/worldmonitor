@@ -269,7 +269,7 @@ function readLostColours(page: Page, root: string): Promise<string[]> {
 // to 4px.
 const WM_TABLE_PANELS = new Set(['ucdp-events', 'climate', 'radiation-watch', 'grocery-basket']);
 const WM_TABLE_STYLE = {
-  th: { fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.4px', padding: '4px' },
+  th: { fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px' },
   td: { fontSize: '11px', fontWeight: '400', textTransform: 'none', letterSpacing: 'normal', padding: '5px 4px' },
 };
 
@@ -521,7 +521,7 @@ test('harness-mounted shared-style tables keep the shared header and their cell 
     expect(tables.length, `${name}: shared-style tables`).toBeGreaterThan(0);
     for (const { th, td } of tables) {
       headerColour ||= th.color;
-      expect.soft(th, `${name}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.4px' });
+      expect.soft(th, `${name}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px' });
       expect.soft(td.fontSize, `${name}: body cell uses the shared size`).toBe('11px');
       expect.soft(th.color, `${name}: header colour matches the other shared-style tables`).toBe(headerColour);
     }
@@ -658,7 +658,7 @@ test('harness-mounted price and stock tables use the shared table style', async 
     expect(tables.length, `${name}: shared-style tables`).toBeGreaterThan(0);
     for (const { th, td, rowHeader } of tables) {
       headers.add(JSON.stringify(th));
-      expect.soft(th, `${name}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.4px', padding: '4px 8px' });
+      expect.soft(th, `${name}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 8px' });
       expect.soft(td, `${name}: body cell uses the shared table style`).toMatchObject({ fontSize: '11px', fontWeight: '400', textTransform: 'none', letterSpacing: 'normal', padding: '5px 8px' });
       if (rowHeader) expect.soft(rowHeader, `${name}: a row header reads as a body cell`).toMatchObject({ fontSize: '11px', textTransform: 'none', letterSpacing: 'normal', color: td!.color, padding: '5px 8px' });
     }
@@ -888,7 +888,7 @@ test('harness-mounted formerly inline-styled tables use the shared table style',
       expect.soft(shared, `${id}: the table uses .wm-table`).toBe(true);
       const { borderBottom: headerBorder, ...header } = th!;
       headers.add(JSON.stringify(header));
-      expect.soft(th, `${id}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.4px', padding: '4px 8px' });
+      expect.soft(th, `${id}: header cell uses the shared table style`).toMatchObject({ fontSize: '10px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '4px 8px' });
       expect.soft(headerBorder, `${id}: header row rule`).toMatch(/^1px solid /);
       expect.soft(td, `${id}: body cell uses the shared table style`).toMatchObject({ fontSize: '11px', textTransform: 'none', letterSpacing: 'normal', padding: '5px 8px' });
       expect.soft(td!.borderBottom, `${id}: body row rule`).toMatch(/^1px solid /);
@@ -987,7 +987,7 @@ test('Satellite Fires and every Displacement table fit the sidebar and phone wid
     expect.soft(r.scrollers, `${r.name}: other sideways scrollers`).toEqual([]);
     expect.soft(r.wrapped, `${r.name}: figures split across lines`).toEqual([]);
     // Panel bodies up to 480px wide narrow the shared inline padding to 4px.
-    expect.soft(r.header, `${r.name}: shared header style`).toBe('10px 600 uppercase 0.4px 4px');
+    expect.soft(r.header, `${r.name}: shared header style`).toBe('10px 600 uppercase 0.5px 4px');
     expect.soft(r.cell, `${r.name}: shared cell style`).toBe('11px 5px 4px');
   }
 });
