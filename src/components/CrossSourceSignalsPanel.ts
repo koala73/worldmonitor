@@ -137,9 +137,6 @@ export class CrossSourceSignalsPanel extends Panel {
     const typeIcon = TYPE_ICON[sig.type] ?? TYPE_ICON_DEFAULT;
     const age = this.ageSuffix(sig.detectedAt);
 
-    const cardStyle = isComposite
-      ? 'box-shadow:0 0 0 1px color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent),0 2px 8px color-mix(in srgb, var(--semantic-critical) var(--tint-weak), transparent);border-color:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)'
-      : 'border:1px solid var(--border)';
 
     const contributors = isComposite && sig.contributingTypes.length > 0
       ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${
@@ -150,8 +147,8 @@ export class CrossSourceSignalsPanel extends Panel {
       : '';
 
     return `
-      <div style="display:flex;align-items:stretch;${cardStyle};background:var(--overlay-subtle);overflow:hidden">
-        <div style="width:4px;flex-shrink:0;background:${sevColor}"></div>
+      <div style="display:flex;align-items:stretch;border:1px solid var(--border);background:var(--overlay-subtle);overflow:hidden">
+        <div style="width:2px;flex-shrink:0;background:${sevColor}"></div>
         <div style="display:flex;gap:10px;align-items:flex-start;padding:10px;flex:1;min-width:0">
           <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--text-dim);min-width:18px;text-align:right;flex-shrink:0;font-family:var(--font-mono);padding-top:1px">${index + 1}</div>
           <div style="flex:1;min-width:0">
