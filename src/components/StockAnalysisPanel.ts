@@ -21,6 +21,7 @@ import type { StockAnalysisHistory } from '@/services/stock-analysis-history';
 import { sparkline } from '@/utils/sparkline';
 import { createWatchlistButton } from './watchlist-modal';
 import { WatchlistTableView } from './WatchlistTableView';
+import { semanticText } from '@/utils/theme-colors';
 
 function formatChange(change: number): string {
   const rounded = Number.isFinite(change) ? change.toFixed(2) : '0.00';
@@ -131,7 +132,7 @@ export class StockAnalysisPanel extends Panel {
           },
           {
             key: 'change', label: '1d %', align: 'right', sortable: true, sortOptionKey: 'change-desc',
-            cell: (i) => `<span style="color:${i.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical-text, var(--semantic-critical))'}">${escapeHtml(formatChange(i.changePercent))}</span>`,
+            cell: (i) => `<span style="color:${semanticText(i.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)')}">${escapeHtml(formatChange(i.changePercent))}</span>`,
           },
         ],
         filters: [
@@ -252,7 +253,7 @@ export class StockAnalysisPanel extends Panel {
       const alignment = headline.alignedTradingDate
         ? ` · aligned ${escapeHtml(headline.alignedTradingDate)}${headline.marketSessionAtPublish ? ` (${escapeHtml(headline.marketSessionAtPublish)})` : ''}`
         : '';
-      return `<a href="${href}" target="_blank" rel="noreferrer" style="display:block;color:var(--text);text-decoration:none;padding:8px 10px;border:1px solid var(--border);background:rgba(255,255,255,0.02)"><div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.45">${title}</div><div style="margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${source}${alignment}</div></a>`;
+      return `<a href="${href}" target="_blank" rel="noreferrer" style="display:block;color:var(--text);text-decoration:none;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle)"><div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.45">${title}</div><div style="margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${source}${alignment}</div></a>`;
     }).join('');
 
     return `
@@ -268,7 +269,7 @@ export class StockAnalysisPanel extends Panel {
           </div>
           <div style="text-align:right;min-width:110px">
             <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">${escapeHtml(formatPrice(item.currentPrice, item.currency))}</div>
-            <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${item.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical-text, var(--semantic-critical))'}">${escapeHtml(formatChange(item.changePercent))}</div>
+            <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${semanticText(item.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)')}">${escapeHtml(formatChange(item.changePercent))}</div>
             <div style="margin-top:6px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Score ${escapeHtml(String(getStockAnalysisRatingScore(item)))} · ${escapeHtml(getStockAnalysisRatingConfidence(item))}</div>
           </div>
           ${history.length >= 2 ? (() => {
@@ -314,7 +315,7 @@ export class StockAnalysisPanel extends Panel {
           <div style="display:grid;gap:6px">
             <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Recent History</div>
             ${priorRuns.map((entry) => `
-              <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
+              <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
                 <span>${escapeHtml(getStockAnalysisRatingSignal(entry))} · score ${escapeHtml(String(getStockAnalysisRatingScore(entry)))}</span>
                 <span style="color:var(--text-dim)">${escapeHtml(new Date(entry.generatedAt).toLocaleString())}</span>
               </div>
@@ -331,7 +332,7 @@ export class StockAnalysisPanel extends Panel {
 
   private renderFundamentals(item: StockAnalysisResult): string {
     const cell = (label: string, value: string, color?: string): string =>
-      `<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:88px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(label)}</div><div style="margin-top:2px${color ? `;color:${color}` : ''}">${escapeHtml(value)}</div></div>`;
+      `<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:88px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(label)}</div><div style="margin-top:2px${color ? `;color:${semanticText(color)}` : ''}">${escapeHtml(value)}</div></div>`;
 
     const cells = buildFundamentalDisplayCells(item.fundamentals, item.currency)
       .map((entry) => cell(entry.label, entry.value, entry.color));
@@ -372,11 +373,11 @@ export class StockAnalysisPanel extends Panel {
     const total = c.total || 1;
     const pct = (v: number) => ((v / total) * 100).toFixed(1);
     const segments = [
-      { label: 'Strong Buy', count: c.strongBuy, color: '#16a34a', pct: pct(c.strongBuy) },
-      { label: 'Buy', count: c.buy, color: '#4ade80', pct: pct(c.buy) },
-      { label: 'Hold', count: c.hold, color: '#facc15', pct: pct(c.hold) },
-      { label: 'Sell', count: c.sell, color: '#f87171', pct: pct(c.sell) },
-      { label: 'Strong Sell', count: c.strongSell, color: '#dc2626', pct: pct(c.strongSell) },
+      { label: 'Strong Buy', count: c.strongBuy, color: 'var(--semantic-normal)', pct: pct(c.strongBuy) },
+      { label: 'Buy', count: c.buy, color: 'var(--semantic-positive)', pct: pct(c.buy) },
+      { label: 'Hold', count: c.hold, color: 'var(--semantic-elevated)', pct: pct(c.hold) },
+      { label: 'Sell', count: c.sell, color: 'var(--semantic-high)', pct: pct(c.sell) },
+      { label: 'Strong Sell', count: c.strongSell, color: 'var(--semantic-critical)', pct: pct(c.strongSell) },
     ].filter((s) => s.count > 0);
 
     const bar = segments.map((s) =>
@@ -421,9 +422,9 @@ export class StockAnalysisPanel extends Panel {
 
     if (currentPrice > 0) {
       const upsidePct = ((displayMedian - currentPrice) / currentPrice) * 100;
-      const upsideColor = upsidePct >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical-text, var(--semantic-critical))';
+      const upsideColor = upsidePct >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)';
       const upsideStr = `${upsidePct >= 0 ? '+' : ''}${upsidePct.toFixed(1)}%`;
-      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">vs Current</div><div style="margin-top:2px;color:${upsideColor}">${escapeHtml(upsideStr)}</div></div>`);
+      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">vs Current</div><div style="margin-top:2px;color:${semanticText(upsideColor)}">${escapeHtml(upsideStr)}</div></div>`);
     }
 
     return `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-bottom:8px">${cells.join('')}</div>`;
@@ -431,14 +432,14 @@ export class StockAnalysisPanel extends Panel {
 
   private renderRecentUpgrades(upgrades: UpgradeDowngrade[]): string {
     const rows = upgrades.slice(0, 3).map((u) => {
-      const actionColor = u.action === 'up' || u.action === 'init' ? 'var(--semantic-normal)' : u.action === 'down' ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--text-dim)';
+      const actionColor = u.action === 'up' || u.action === 'init' ? 'var(--semantic-normal)' : u.action === 'down' ? 'var(--semantic-critical)' : 'var(--text-dim)';
       const actionLabel = u.action === 'up' ? 'Upgrade' : u.action === 'down' ? 'Downgrade' : u.action === 'init' ? 'Initiated' : escapeHtml(u.action);
       const gradeChange = u.fromGrade ? `${escapeHtml(u.fromGrade)} → ${escapeHtml(u.toGrade)}` : escapeHtml(u.toGrade);
 
       return `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
           <span style="font-weight:var(--fw-strong)">${escapeHtml(u.firm)}</span>
-          <span style="color:${actionColor};white-space:nowrap">${actionLabel}</span>
+          <span style="color:${semanticText(actionColor)};white-space:nowrap">${actionLabel}</span>
           <span style="color:var(--text-dim);white-space:nowrap">${gradeChange}</span>
         </div>
       `;
@@ -477,13 +478,13 @@ export class StockAnalysisPanel extends Panel {
     const buysStr = formatDollarCompact(data.totalBuys);
     const sellsStr = formatDollarCompact(data.totalSells);
     const netStr = `${data.netValue >= 0 ? '+' : ''}${formatDollarCompact(data.netValue)}`;
-    const netColor = data.netValue >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical-text, var(--semantic-critical))';
+    const netColor = data.netValue >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)';
 
     const summary = `
       <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono)">
-        <span>Buys: <span style="color:var(--semantic-normal)">${escapeHtml(buysStr)}</span></span>
+        <span>Buys: <span style="color:var(--semantic-normal-text, var(--semantic-normal))">${escapeHtml(buysStr)}</span></span>
         <span>Sells: <span style="color:var(--semantic-critical-text, var(--semantic-critical))">${escapeHtml(sellsStr)}</span></span>
-        <span>Net: <span style="color:${netColor};font-weight:var(--fw-strong)">${escapeHtml(netStr)}</span></span>
+        <span>Net: <span style="color:${semanticText(netColor)};font-weight:var(--fw-strong)">${escapeHtml(netStr)}</span></span>
       </div>`;
 
     const rows = data.transactions.slice(0, 5);
@@ -502,7 +503,7 @@ export class StockAnalysisPanel extends Panel {
           ${rows.map(tx => {
             const isBuy = tx.transactionCode === 'P';
             const isSell = tx.transactionCode === 'S';
-            const typeColor = isBuy ? 'var(--semantic-normal)' : isSell ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--text-dim)';
+            const typeColor = isBuy ? 'var(--semantic-normal)' : isSell ? 'var(--semantic-critical)' : 'var(--text-dim)';
             // Non-market rows (M/A/D/F) carry value: 0 from the server because
             // their transactionPrice is not a market execution price (strike,
             // grant price, buyback redemption, or tax withholding). Render a
@@ -512,7 +513,7 @@ export class StockAnalysisPanel extends Panel {
             return `
               <tr>
                 <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(tx.name)}</td>
-                <td style="color:${typeColor}">${escapeHtml(txCodeLabel(tx.transactionCode))}</td>
+                <td style="color:${semanticText(typeColor)}">${escapeHtml(txCodeLabel(tx.transactionCode))}</td>
                 <td style="text-align:right;font-family:var(--font-mono)">${Number.isFinite(tx.shares) ? tx.shares.toLocaleString() : '0'}</td>
                 <td style="text-align:right;font-family:var(--font-mono)">${valueCell}</td>
                 <td style="color:var(--text-dim)">${escapeHtml(tx.transactionDate)}</td>

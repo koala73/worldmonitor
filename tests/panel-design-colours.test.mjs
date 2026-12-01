@@ -25,32 +25,53 @@ const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 
 const FILES = [
   'src/components/AAIISentimentPanel.ts',
+  'src/components/AirlineIntelPanel.ts',
   'src/components/ChokepointStripPanel.ts',
+  'src/components/CorrelationPanel.ts',
   'src/components/CotPositioningPanel.ts',
   'src/components/CrossSourceSignalsPanel.ts',
+  'src/components/DailyMarketBriefPanel.ts',
+  'src/components/DeductionPanel.ts',
   'src/components/DiseaseOutbreaksPanel.ts',
   'src/components/EarningsCalendarPanel.ts',
   'src/components/EconomicCalendarPanel.ts',
   'src/components/EconomicPanel.ts',
   'src/components/EnergyDisruptionsPanel.ts',
   'src/components/EnergyRiskOverviewPanel.ts',
-  'src/components/FSIPanel.ts',
+  'src/components/FaoFoodPriceIndexPanel.ts',
   'src/components/FearGreedPanel.ts',
   'src/components/ForecastPanel.ts',
+  'src/components/FSIPanel.ts',
   'src/components/FuelShortagePanel.ts',
   'src/components/GoldIntelligencePanel.ts',
   'src/components/HormuzPanel.ts',
   'src/components/InternetDisruptionsPanel.ts',
+  'src/components/InvestmentsPanel.ts',
+  'src/components/MacroSignalsPanel.ts',
+  'src/components/MarketBreadthPanel.ts',
+  'src/components/MarketPanel.ts',
   'src/components/MaterialEventsPanel.ts',
+  'src/components/MilitaryCorrelationPanel.ts',
+  'src/components/NewsMarketCorrelationPanel.ts',
+  'src/components/OilInventoriesPanel.ts',
   'src/components/PipelineStatusPanel.ts',
   'src/components/PositioningPanel.ts',
+  'src/components/regional-intelligence-board-utils.ts',
   'src/components/SocialVelocityPanel.ts',
+  'src/components/StockAnalysisPanel.ts',
+  'src/components/StockBacktestPanel.ts',
   'src/components/StorageFacilityMapPanel.ts',
   'src/components/SupplyChainPanel.ts',
+  'src/components/TechReadinessPanel.ts',
+  'src/components/threat-timeline-utils.ts',
+  'src/components/ThreatTimelinePanel.ts',
+  'src/components/TradePolicyPanel.ts',
+  'src/components/WatchlistEditor.ts',
   'src/components/WsbTickerScannerPanel.ts',
   'src/components/YieldCurvePanel.ts',
   'src/embed/panels/fear-greed.ts',
   'src/services/supply-chain/chokepoint-status-color.ts',
+  'src/utils/attribution-footer.ts',
 ];
 
 /** Literals kept on purpose: no token carries these hues, or the text sits on a solid fill. */
@@ -60,6 +81,12 @@ const ALLOWED = {
   'src/components/YieldCurvePanel.ts': { '#9b59b6': 'EURIBOR 6M chart series' },
   'src/components/HormuzPanel.ts': { '#1abc9c': 'chart series', '#9b59b6': 'chart series' },
   'src/components/InternetDisruptionsPanel.ts': { '#b400ff': 'DDoS protocol bar series' },
+  'src/components/FaoFoodPriceIndexPanel.ts': {
+    '#f5a623': 'food category chart series', '#7ed321': 'food category chart series', '#e86c6c': 'food category chart series',
+    '#74c8e8': 'food category chart series', '#b57ce8': 'food category chart series', '#f0c36a': 'food category chart series',
+  },
+  'src/components/InvestmentsPanel.ts': { '#a78bfa': 'rumoured status dot; no purple token' },
+  'src/components/MacroSignalsPanel.ts': { '#ab47bc': 'QQQ sparkline series' },
 };
 
 /** Drop comments and HTML entities (`&#9888;`), which look like hex. */
@@ -150,6 +177,10 @@ describe('panel colours are theme tokens', () => {
     const { semanticText } = await import('../src/utils/theme-colors.ts');
     assert.equal(semanticText('var(--semantic-critical)'), 'var(--semantic-critical-text, var(--semantic-critical))');
     assert.equal(semanticText('var(--semantic-normal)'), 'var(--semantic-normal-text, var(--semantic-normal))');
+    // The plain tone tokens have light-theme text variants too (--green is 3.3:1 as text on white).
+    assert.equal(semanticText('var(--green)'), 'var(--green-text, var(--green))');
+    assert.equal(semanticText('var(--red)'), 'var(--red-text, var(--red))');
+    assert.equal(semanticText('var(--yellow)'), 'var(--yellow-text, var(--yellow))');
     // Anything else passes through: neutral tokens, text forms, series literals.
     for (const v of ['var(--text-dim)', 'var(--semantic-critical-text, var(--semantic-critical))', '#bc8cff']) {
       assert.equal(semanticText(v), v);

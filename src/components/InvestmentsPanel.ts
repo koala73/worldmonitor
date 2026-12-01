@@ -40,12 +40,12 @@ function getSectorLabel(sector: GulfInvestmentSector): string {
 }
 
 const STATUS_COLORS: Record<GulfInvestmentStatus, string> = {
-  'operational':         '#22c55e',
-  'under-construction':  '#f59e0b',
-  'announced':           '#60a5fa',
+  'operational':         'var(--semantic-positive)',
+  'under-construction':  'var(--semantic-elevated)',
+  'announced':           'var(--semantic-info)',
   'rumoured':            '#a78bfa',
-  'cancelled':           '#ef4444',
-  'divested':            '#6b7280',
+  'cancelled':           'var(--semantic-critical)',
+  'divested':            'var(--text-muted)',
 };
 
 const FLAG: Record<string, string> = {
@@ -128,7 +128,7 @@ export class InvestmentsPanel extends Panel {
       || this.filters.status !== 'ALL';
 
     const rows = filtered.map(inv => {
-      const statusColor = STATUS_COLORS[inv.status] || '#6b7280';
+      const statusColor = STATUS_COLORS[inv.status] || 'var(--text-muted)';
       const flag = FLAG[inv.investingCountry] || '';
       const sectorLabel = getSectorLabel(inv.sector);
       const year = inv.yearAnnounced ?? inv.yearOperational ?? '—';

@@ -67,10 +67,7 @@ const FAMILIES = [
 ];
 
 /** Literals kept on purpose, by selector. */
-const ALLOWED = {
-  '.news-market-correlation__dot--news': 'legend swatch: the same colour as the chart series it names',
-  '.news-market-correlation__dot--market': 'legend swatch: the same colour as the chart series it names',
-};
+const ALLOWED = {};
 
 const inFamily = (selector) => FAMILIES.some((f) => new RegExp(`\\.${f.replace(/[-]/g, '\\-')}`).test(selector));
 
@@ -81,7 +78,7 @@ const PER_FILE = {
   'src/styles/embed.css': 3,
   'src/styles/happy-theme.css': 38,
   'src/styles/investigation-war-room.css': 38,
-  'src/styles/main.css': 555,
+  'src/styles/main.css': 553,
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 1,
   'src/styles/orbital-watch.css': 2,

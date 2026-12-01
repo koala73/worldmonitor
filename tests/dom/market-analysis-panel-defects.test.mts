@@ -88,7 +88,7 @@ describe('buildNewsMarketChart', () => {
 
     const host = document.createElement('div');
     host.innerHTML = buildNewsMarketChart(news, market, 168);
-    const newsTicks = [...host.querySelectorAll('text[fill="#f59e0b"]')].map((label) => label.textContent ?? '');
+    const newsTicks = [...host.querySelectorAll('text[style*="--semantic-elevated"]')].map((label) => label.textContent ?? '');
 
     expect(newsTicks).toHaveLength(5);
     expect(newsTicks[newsTicks.length - 1]).toBe('0.00');

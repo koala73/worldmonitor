@@ -5,6 +5,7 @@ import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { axisTicks } from '@/utils/chart-axis-ticks';
 import { getHydratedData } from '@/services/bootstrap';
+import { semanticText } from '@/utils/theme-colors';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -79,9 +80,9 @@ type NumericSeriesKey = 'pctAbove20d' | 'pctAbove50d' | 'pctAbove200d';
 type SeriesRun = Array<{ x: number; y: number }>;
 
 const SERIES: { key: NumericSeriesKey; color: string; label: string; fillOpacity: number }[] = [
-  { key: 'pctAbove20d',  color: '#3b82f6', label: 'Stocks above 20-day moving average (%)', fillOpacity: 0.08 },
-  { key: 'pctAbove50d',  color: '#f59e0b', label: 'Stocks above 50-day moving average (%)', fillOpacity: 0.06 },
-  { key: 'pctAbove200d', color: '#22c55e', label: 'Stocks above 200-day moving average (%)', fillOpacity: 0.04 },
+  { key: 'pctAbove20d',  color: 'var(--semantic-info)', label: 'Stocks above 20-day moving average (%)', fillOpacity: 0.08 },
+  { key: 'pctAbove50d',  color: 'var(--semantic-elevated)', label: 'Stocks above 50-day moving average (%)', fillOpacity: 0.06 },
+  { key: 'pctAbove200d', color: 'var(--semantic-positive)', label: 'Stocks above 200-day moving average (%)', fillOpacity: 0.04 },
 ];
 
 function xPos(i: number, total: number): number {
@@ -137,8 +138,8 @@ function buildChart(points: BreadthSnapshot[]): string {
   const yAxis = [0, 25, 50, 75, 100].map(v => {
     const y = yPos(v);
     return `
-      <line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
-      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
+      <line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)" stroke-width="1"/>
+      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
   }).join('');
 
   // Five dates fit at 10px. The end labels anchor inward so they don't clip.
@@ -148,7 +149,7 @@ function buildChart(points: BreadthSnapshot[]): string {
     if (!ticks.has(i)) return '';
     const x = xPos(i, points.length);
     const label = p.date.slice(5);
-    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
   }).join('');
 
   // Render each contiguous run separately so null/missing days leave visible
@@ -159,7 +160,7 @@ function buildChart(points: BreadthSnapshot[]): string {
       .map((run) => {
         const d = runToAreaPath(run);
         if (!d) return '';
-        return `<path d="${d}" fill="${s.color}" opacity="${s.fillOpacity}"/>`;
+        return `<path d="${d}" style="fill:${s.color}" opacity="${s.fillOpacity}"/>`;
       })
       .join('');
   }).join('');
@@ -170,23 +171,23 @@ function buildChart(points: BreadthSnapshot[]): string {
       .map((run) => {
         if (run.length < 2) return '';
         const coords = runToPolylinePoints(run);
-        return `<polyline points="${coords}" fill="none" stroke="${s.color}" stroke-width="1.5" opacity="0.9"/>`;
+        return `<polyline points="${coords}" fill="none" style="stroke:${s.color}" stroke-width="1.5" opacity="0.9"/>`;
       })
       .join('');
   }).join('');
 
   const midLine = yPos(50);
-  const mid = `<line x1="${ML}" y1="${midLine.toFixed(1)}" x2="${SVG_W - MR}" y2="${midLine.toFixed(1)}" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="4 3"/>`;
+  const mid = `<line x1="${ML}" y1="${midLine.toFixed(1)}" x2="${SVG_W - MR}" y2="${midLine.toFixed(1)}" style="stroke:var(--border-strong)" stroke-width="1" stroke-dasharray="4 3"/>`;
 
   return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Market breadth: advancing versus declining issues over time" style="width:100%;height:auto;display:block">${yAxis}${mid}${xAxis}${areas}${lines}</svg>`;
 }
 
 function readingBadge(val: number, color: string): string {
-  const bg = val >= 60 ? 'rgba(34,197,94,0.12)' : val >= 40 ? 'rgba(245,158,11,0.12)' : 'rgba(239,68,68,0.12)';
-  const fg = val >= 60 ? '#22c55e' : val >= 40 ? '#f59e0b' : '#ef4444';
+  const tone = val >= 60 ? 'var(--semantic-positive)' : val >= 40 ? 'var(--semantic-elevated)' : 'var(--semantic-critical)';
+  const bg = `color-mix(in srgb, ${tone} var(--tint), transparent)`;
   return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-sm);background:${bg}">
     <span style="width:6px;height:6px;border-radius:50%;background:${color}"></span>
-    <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${fg}">${val.toFixed(1)}%</span>
+    <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(tone)}">${val.toFixed(1)}%</span>
   </span>`;
 }
 
@@ -262,7 +263,7 @@ export class MarketBreadthPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="margin-bottom:8px">${legend}</div>
-        <div style="border-radius:var(--radius-sm);background:rgba(255,255,255,0.02);padding:4px 0">${chart}</div>
+        <div style="border-radius:var(--radius-sm);background:var(--overlay-subtle);padding:4px 0">${chart}</div>
         ${d.updatedAt ? `<div style="text-align:right;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString())}</div>` : ''}
       </div>`;
 

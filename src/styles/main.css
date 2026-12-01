@@ -8815,6 +8815,36 @@ body.playback-mode .status-dot {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
 }
 
+/* Physical premium: one card per metal, each label above its value. */
+.physical-premium-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.physical-premium-leg {
+  margin-bottom: 2px;
+}
+
+.physical-premium-label {
+  display: block;
+  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+}
+
+.physical-premium-value {
+  display: block;
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-numeral);
+  color: var(--text);
+}
+
+.physical-premium-value.up {
+  color: var(--green-text, var(--green));
+}
+
+.physical-premium-value.down {
+  color: var(--red-text, var(--red));
+}
+
 .commodity-change.up {
   color: var(--green-text, var(--green));
 }
@@ -8872,8 +8902,8 @@ body.playback-mode .status-dot {
   border-radius: 50%;
 }
 
-.news-market-correlation__dot--news { background: #f59e0b; }
-.news-market-correlation__dot--market { background: #60a5fa; }
+.news-market-correlation__dot--news { background: var(--semantic-elevated); }
+.news-market-correlation__dot--market { background: var(--semantic-low); }
 
 .news-market-correlation__chart {
   display: block;
