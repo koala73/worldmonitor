@@ -5260,7 +5260,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   border-radius: 8px;
   border: 1px solid var(--border);
   font-size: calc(13px * var(--wm-panel-effective-scale, 1));
-  z-index: 10002;
+  z-index: 10005;
   opacity: 0;
   transition: opacity 0.3s, transform 0.3s;
   pointer-events: none;

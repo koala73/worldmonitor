@@ -3506,6 +3506,9 @@
       "noOutletFromRegion": "Hakuna chombo kutoka {{region}} kilichoripoti {{country}} katika kipindi hiki.",
       "intlOrganisations": "Mashirika ya kimataifa",
       "checkingPlan": "Inakagua mpango wako…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Haikuweza kufungua Mjenzi wa Wijeti. Pakia upya ukurasa na jaribu tena."
     }
   },
   "popups": {

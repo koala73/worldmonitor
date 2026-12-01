@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "Không cơ quan báo chí nào từ {{region}} đưa tin về {{country}} trong khoảng thời gian này.",
       "intlOrganisations": "Tổ chức quốc tế",
       "checkingPlan": "Đang kiểm tra gói của bạn…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
     }
   },
   "popups": {

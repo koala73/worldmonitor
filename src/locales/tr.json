@@ -3437,6 +3437,9 @@
       "noOutletFromRegion": "Bu dönemde {{region}} bölgesinden hiçbir yayın organı {{country}} hakkında haber yapmadı.",
       "intlOrganisations": "Uluslararası kuruluşlar",
       "checkingPlan": "Planınız kontrol ediliyor…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
     }
   },
   "popups": {

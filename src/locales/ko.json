@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "이 기간에 {{region}} 매체 중 {{country}}을(를) 보도한 곳이 없습니다.",
       "intlOrganisations": "국제기구",
       "checkingPlan": "요금제를 확인하는 중…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "위젯 빌더를 열지 못했습니다. 페이지를 새로고침한 후 다시 시도해 주세요."
     }
   },
   "popups": {

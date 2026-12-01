@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "此期間沒有來自{{region}}的媒體報道{{country}}。",
       "intlOrganisations": "國際組織",
       "checkingPlan": "正在檢查你的套餐…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "無法開啟小工具生成器。請重新整理頁面後重試。"
     }
   },
   "popups": {

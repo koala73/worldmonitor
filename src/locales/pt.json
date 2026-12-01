@@ -3037,6 +3037,9 @@
       "noOutletFromRegion": "Nenhum veículo de {{region}} cobriu {{country}} neste período.",
       "intlOrganisations": "Organizações internacionais",
       "checkingPlan": "Verificando seu plano…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Não foi possível abrir o Construtor de Widget. Recarregue a página e tente novamente."
     }
   },
   "popups": {

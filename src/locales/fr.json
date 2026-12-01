@@ -3459,6 +3459,9 @@
       "noOutletFromRegion": "Aucun média de {{region}} n'a couvert {{country}} sur cette période.",
       "intlOrganisations": "Organisations internationales",
       "checkingPlan": "Vérification de votre offre…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Impossible d’ouvrir le Générateur de Widget. Rechargez la page et réessayez."
     }
   },
   "popups": {

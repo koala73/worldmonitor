@@ -15,6 +15,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { _resetPageUnloadSignalForTests, markPageUnloading } from '@/bootstrap/page-unload-signal';
 import { initTestI18n } from './helpers/i18n.mts';
 
 type Session = import('@/services/auth-state').AuthSession;
@@ -22,6 +23,21 @@ type Entitlement = import('@/services/entitlements').EntitlementState | null;
 
 let session: Session = { user: null, isPending: true };
 let entitlement: Entitlement = null;
+let chunkLoadOverride: (() => Promise<unknown>) | null = null;
+
+vi.mock('@/bootstrap/chunk-reload', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/bootstrap/chunk-reload')>();
+  return {
+    ...actual,
+    readChunkModule: <T,>(load: Promise<T>) =>
+      chunkLoadOverride ? actual.readChunkModule(chunkLoadOverride() as Promise<T>) : actual.readChunkModule(load),
+  };
+});
+
+const showToast = vi.fn<(msg: string, durationMs?: number) => void>();
+vi.mock('@/utils/toast', () => ({
+  showToast: (msg: string, durationMs?: number) => showToast(msg, durationMs),
+}));
 
 vi.mock('@/services/auth-state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/auth-state')>()),
@@ -100,10 +116,13 @@ beforeEach(() => {
   session = { user: null, isPending: true };
   entitlement = null;
   subscription = null;
+  chunkLoadOverride = null;
+  _resetPageUnloadSignalForTests();
   openExternalUrl.mockClear();
   openWidgetChatModal.mockClear();
   openUpgradePlans.mockClear();
   trackGateHit.mockClear();
+  showToast.mockClear();
   openAuthModal = vi.fn<() => void>();
 });
 
@@ -173,5 +192,210 @@ describe('launchWidgetBuilder', () => {
 
     expect(openWidgetChatModal).toHaveBeenCalledWith(options);
     expect(openAuthModal).not.toHaveBeenCalled();
+  });
+
+  it('runs onBeforeOpen only when the modal or gate action is ready to open', async () => {
+    const order: string[] = [];
+    const onBeforeOpen = vi.fn(() => { order.push('before-open'); });
+    openWidgetChatModal.mockImplementationOnce(() => { order.push('modal'); });
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+
+    await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+
+    expect(order).toEqual(['before-open', 'modal']);
+
+    order.length = 0;
+    session = { user: null, isPending: false };
+    entitlement = null;
+    openAuthModal.mockImplementationOnce(() => { order.push('auth'); });
+
+    await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+
+    expect(order).toEqual(['before-open', 'auth']);
+  });
+
+  it('keeps the caller open and shows a toast when WidgetChatModal fails to lazy-load', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    const failure = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/WidgetChatModal-Cj01IpjG.js',
+    );
+    chunkLoadOverride = () => Promise.reject(failure);
+    const onBeforeOpen = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(showToast.mock.calls[0]![0]).toMatch(/Widget Builder/i);
+  });
+
+  it('keeps the caller open and shows a toast when a middlebox stubs WidgetChatModal with an empty module', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    chunkLoadOverride = () => Promise.resolve({});
+    const onBeforeOpen = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(showToast.mock.calls[0]![0]).toMatch(/Widget Builder/i);
+  });
+
+  it('drops superseded launches and stale failures when another launch starts mid-flight', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+
+    let resolveFirst!: (val: unknown) => void;
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: (val: unknown) => void;
+    let call = 0;
+    chunkLoadOverride = () => {
+      call += 1;
+      if (call === 1) {
+        return new Promise((res, rej) => {
+          resolveFirst = res;
+          rejectFirst = rej;
+        });
+      }
+      return new Promise((res) => {
+        resolveSecond = res;
+      });
+    };
+
+    const firstBeforeOpen = vi.fn();
+    const secondBeforeOpen = vi.fn();
+    const firstOpts = { mode: 'create' as const, initialMessage: 'first', onComplete: () => {} };
+    const secondOpts = { mode: 'modify' as const, initialMessage: 'second', onComplete: () => {} };
+
+    const firstPromise = launchWidgetBuilder(firstOpts, openAuthModal, { onBeforeOpen: firstBeforeOpen });
+    const secondPromise = launchWidgetBuilder(secondOpts, openAuthModal, { onBeforeOpen: secondBeforeOpen });
+
+    resolveFirst({ openWidgetChatModal });
+    await firstPromise;
+    expect(firstBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+
+    resolveSecond({ openWidgetChatModal });
+    await secondPromise;
+    expect(secondBeforeOpen).toHaveBeenCalledOnce();
+    expect(openWidgetChatModal).toHaveBeenCalledWith(secondOpts);
+
+    // Also verify a superseded rejection never pops a toast over a newer launch
+    call = 0;
+    const thirdPromise = launchWidgetBuilder(firstOpts, openAuthModal, { onBeforeOpen: firstBeforeOpen });
+    const fourthPromise = launchWidgetBuilder(secondOpts, openAuthModal, { onBeforeOpen: secondBeforeOpen });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      rejectFirst(new TypeError('stale chunk failure'));
+      await thirdPromise;
+      expect(showToast).not.toHaveBeenCalled();
+      resolveSecond({ openWidgetChatModal });
+      await fourthPromise;
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('aborts opening when the user signs out or shouldOpen turns false while the chunk is loading', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+
+    let resolveLoad!: (val: unknown) => void;
+    chunkLoadOverride = () => new Promise((res) => { resolveLoad = res; });
+
+    const onBeforeOpen = vi.fn();
+    const pending = launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    session = { user: null, isPending: false };
+    entitlement = null;
+    resolveLoad({ openWidgetChatModal });
+    await pending;
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    let destroyed = false;
+    chunkLoadOverride = () => new Promise((res) => { resolveLoad = res; });
+    const pendingDestroyed = launchWidgetBuilder(options, openAuthModal, {
+      onBeforeOpen,
+      shouldOpen: () => !destroyed,
+    });
+    destroyed = true;
+    resolveLoad({ openWidgetChatModal });
+    await pendingDestroyed;
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+
+    // Signing out before a chunk rejection also suppresses the error toast
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    let rejectLoad!: (err: Error) => void;
+    chunkLoadOverride = () => new Promise((_res, rej) => { rejectLoad = rej; });
+    const pendingFail = launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    session = { user: null, isPending: false };
+    entitlement = null;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      rejectLoad(new TypeError('chunk failed after sign-out'));
+      await pendingFail;
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('runs the upgrade gate action when the same user plan resolves to free while the chunk is loading', async () => {
+    session = signedIn();
+    entitlement = null;
+
+    let resolveLoad!: (val: unknown) => void;
+    chunkLoadOverride = () => new Promise((res) => { resolveLoad = res; });
+
+    const onBeforeOpen = vi.fn();
+    const pending = launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    entitlement = FREE_SNAPSHOT;
+    resolveLoad({ openWidgetChatModal });
+    await pending;
+
+    expect(onBeforeOpen).toHaveBeenCalledOnce();
+    expect(openUpgradePlans).toHaveBeenCalledWith({ panelKey: 'widget-builder' });
+    expect(trackGateHit).toHaveBeenCalledWith('widget-builder');
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+  });
+
+  it('suppresses the failure toast when the chunk-reload guard already started unloading the page', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    chunkLoadOverride = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    markPageUnloading();
+    const onBeforeOpen = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
