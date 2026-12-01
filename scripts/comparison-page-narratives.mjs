@@ -98,7 +98,7 @@ export const COMPARE_HUB_NARRATIVE = {
     heading: 'What we concede on purpose',
     paragraphs: [
       'ACLED wins historical coded-event depth, academic citability, and downloadable structured datasets. GDELT wins raw archive volume back to 1979. Deep State Map wins Ukraine frontline granularity maintained by analysts. Dataminr wins proprietary social ingestion and real-time alerting under an enterprise SLA. Recorded Future wins enterprise threat-intelligence depth across cyber, physical, and geopolitical risk. IMF PortWatch wins chokepoint coverage (28 to our ' + CHOKEPOINT_COUNT + '), bulk download, and IMF plus Oxford authority at zero cost. International SOS wins assistance delivery: 27 centers, medical evacuation, and case response. World Monitor has no assistance centers, no medical evacuation, and no case response, and the travel page says so.',
-      'Those concessions are the credibility argument. A page that swept every column would read as marketing, and marketing is the thing this family is built not to be. If you need the cell they win, buy them. If you need a no-signup multi-domain watch with published prices, REST from $99.99/month, and MCP from Pro at $39.99/month, stay on the child page and read the rest of the matrix.',
+      'Those concessions are the credibility argument. A page that swept every column would read as marketing, and marketing is the thing this family is built not to be. If you need the cell they win, buy them. If you need a no-signup multi-domain watch with published prices, free-account MCP (5 cached calls/day; paid from $39.99/month on Pro), and REST from $99.99/month, stay on the child page and read the rest of the matrix.',
     ],
   },
   methodology: {
@@ -204,7 +204,7 @@ export const COMPARISON_NARRATIVES = {
       'Keep two tabs open when the job is mixed. A fusion dashboard does not make ACLED\'s EULA go away. A coded dataset does not draw AIS. The failure mode for this query is buying one product to do four jobs. Use the concession list as the shopping list for the jobs you are not buying from us.',
     ],
     whyWeWinBody: [
-      'The fusion claim is the one Liveuamap cannot match by adding a SKU. World Monitor puts conflict next to maritime AIS, aviation, markets, cables, and seismic signals on one free map, then sells the same picture programmatically: API Starter at $99.99/month for 1,000 requests/day, MCP from Pro at $39.99/month. That is five times Liveuamap Pro\'s daily quota at a lower list price, with domains Liveuamap does not track.',
+      'The fusion claim is the one Liveuamap cannot match by adding a SKU. World Monitor puts conflict next to maritime AIS, aviation, markets, cables, and seismic signals on one free map, then exposes the same picture programmatically: 5 cached-data MCP calls/day on a free account, paid MCP from $39.99/month (Pro), and API Starter at $99.99/month for 1,000 requests/day. That is five times Liveuamap Pro\'s daily quota at a lower list price, with domains Liveuamap does not track.',
       'We still lose cells on purpose. ACLED remains the citable archive. ISW remains the campaign narrator. UNOSAT remains the satellite damage shop. Deep State Map remains the Ukraine geometry. The win is the no-signup multi-domain watch plus a published programmatic path, not a sweep of every column.',
     ],
     extraFaqs: [
@@ -257,8 +257,8 @@ export const COMPARISON_NARRATIVES = {
     extraFaqs: [
       ['Can I keep Liveuamap and add World Monitor?', 'Yes. Many desks keep Liveuamap for conflict headlines and add World Monitor for fusion and API quota. This page is a comparison, not an ultimatum.'],
       ['Does World Monitor have region-specific map variants like Liveuamap?', 'No. That is a Liveuamap win, listed in the concession. World Monitor is a global multi-domain canvas.'],
-      ['Is the World Monitor dashboard really free?', 'Yes. No signup and no card for the public dashboard. Paid tiers are Pro (MCP from $39.99/month) and API Starter ($99.99/month for 1,000 requests/day).'],
-      ['Does Liveuamap offer MCP access?', 'Not that we can verify from public pages. The cell is Unverified. World Monitor MCP access starts at Pro.'],
+      ['Is the World Monitor dashboard really free?', 'Yes. No signup and no card for the public dashboard. A free account also includes 5 cached-data MCP calls/day. Paid tiers are Pro ($39.99/month, 50 MCP units/day) and API Starter ($99.99/month for 1,000 requests/day).'],
+      ['Does Liveuamap offer MCP access?', 'Not that we can verify from public pages. The cell is Unverified. World Monitor exposes a hosted MCP server with 5 cached-data calls/day on a free account and full paid tools starting at Pro ($39.99/month).'],
       ['Which product is better for a public website embed?', 'Depends on the story. Liveuamap is the familiar conflict embed. World Monitor is the embed when the story includes shipping, aviation, or markets next to the conflict pin.'],
       ['Are these prices monthly or annual?', 'The figures quoted here are the published monthly list prices as of 5 September 2026. Confirm the vendor page for annual discounts before you buy.'],
     ],
@@ -293,7 +293,7 @@ export const COMPARISON_NARRATIVES = {
       'ACLED access, API availability, and commercial-use rules were read from public myACLED and EULA pages. This page does not invent a complimentary access SKU or a Creative Commons non-commercial license; those are not the current public terms we can cite.',
     ),
     whyWeWinBody: [
-      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, REST from $99.99/month, MCP from Pro. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
+      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, free-account MCP (paid from Pro), and REST from $99.99/month. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
       'If you need 1997–present coded events, a downloadable dataset, and a citation that survives peer review, ACLED still wins and should. The complement framing is the product. A replacement framing would be a lie, and it would not survive the concession list.',
     ],
     extraFaqs: [
@@ -354,10 +354,10 @@ export const COMPARISON_NARRATIVES = {
     ],
     whyWeWinBody: [
       'World Monitor ships the meaning layer: scored indices, hotspots, and convergence cues across conflict, maritime, aviation, and markets, with GDELT-derived signals in the mix. You do not have to build that interpretation on top of a 15-minute firehose to get a watch you can act on.',
-      'GDELT still wins archive depth and raw volume. war-dashboard-data and world-intel-mcp still win a self-hosted GDELT surface. The win here is curation and multi-domain context, with REST from $99.99/month and MCP from $39.99/month, not a bigger news dump.',
+      'GDELT still wins archive depth and raw volume. war-dashboard-data and world-intel-mcp still win a self-hosted GDELT surface. The win here is curation and multi-domain context, with free-account MCP (5 cached calls/day; paid from $39.99/month on Pro) and REST from $99.99/month, not a bigger news dump.',
     ],
     extraFaqs: [
-      ['Is GDELT free?', 'DOC 2.0 REST is free and keyless. BigQuery for bulk needs a Google account and is billed as Google Cloud usage. World Monitor\'s dashboard is free; its API and MCP are paid catalog SKUs.'],
+      ['Is GDELT free?', 'DOC 2.0 REST is free and keyless. BigQuery for bulk needs a Google account and is billed as Google Cloud usage. World Monitor\'s dashboard is free, a free account includes 5 cached-data MCP calls/day, and the REST API and full MCP suite are paid catalog SKUs.'],
       ['Does World Monitor replace GDELT BigQuery?', 'No. If you need decades of raw events in BigQuery, stay on GDELT. World Monitor is the scored, current watch.'],
       ['How often does GDELT update?', '15-minute global batches. World Monitor cadence is source-dependent and includes live and minute-level feeds plus slower datasets.'],
       ['What is world-intel-mcp in this comparison?', 'A GDELT-based MCP project you self-host. It is packaging for the firehose, not a separate event universe.'],
@@ -594,7 +594,7 @@ export const COMPARISON_NARRATIVES = {
       'The hosted cell also includes a documented quota. Self-hosted packs inherit whatever the upstream API will tolerate today, which is not a quota you can put in a contract. Agents that retry aggressively will discover that difference in production. Pro at $39.99/month is the price of not discovering it that way, plus OAuth and the server-card. It is not the price of 171 tools, and this page will not sell it as that. If you need both, run the satellite pack locally and authenticate the multi-domain session against the hosted server.',
     ],
     extraFaqs: [
-      ['Is World Monitor MCP free?', 'No. MCP access starts at Pro, $39.99/month. The dashboard is free. Self-hosted packs are free as software and cost you operations.'],
+      ['Is World Monitor MCP free?', 'Partially. get_sources needs no account, and a free World Monitor account can call the cached-data MCP tools up to 5 times a day. The remaining tools require a paid plan starting at Pro ($39.99/month, 50 units/day). The dashboard is free; self-hosted packs are free as software and cost you operations.'],
       ['Why concede 171 tools?', 'Because it is true. Satellite MCP\'s tool-count breadth is a real win for satellite-only workflows. We do not compete on that row.'],
       ['Does World Monitor wrap GDELT only?', `No. It curates ${PROVIDER_COUNT} attributed providers across domains. GDELT-derived signals are in the mix, not the whole mix.`],
       ['Can I point Claude or another agent at World Monitor MCP?', 'Yes. That is what a published server-card and OAuth are for. Confirm current auth docs at /mcp; this page is the comparison, not the live protocol spec.'],
@@ -781,7 +781,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     extraFaqs: [
       ['Is OrreryX free?', 'No. It publishes paid tiers from $1.99/month. It is on this page because "free dashboard" queries mix cheap paid tools with actual free canvases.'],
-      ['Does World Monitor stay free if I need an API?', 'The dashboard stays free. The API is a paid SKU from $99.99/month. MCP is a paid SKU from Pro at $39.99/month.'],
+      ['Does World Monitor stay free if I need an API?', 'The dashboard stays free, and a free account includes 5 cached-data MCP calls/day. The REST API is a paid SKU from $99.99/month, and paid MCP tools start at Pro ($39.99/month).'],
       ['Which free option is best for analyst narrative?', 'ICG CrisisWatch, monthly, 70+ conflicts, archive to 2003. It is not real-time.'],
       ['Which free option is best for Ukraine?', 'Deep State Map, for frontline geometry. World Monitor for Ukraine as one theatre in a global watch.'],
       ['Is BlackRock GRD free for the public?', 'No. Client-only.'],

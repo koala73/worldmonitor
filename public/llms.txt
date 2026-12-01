@@ -4,9 +4,9 @@
 
 > Version: 2.11.9 · Last updated: 2026-11-26
 
-World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. Used by 2M+ people live in 190+ countries, with structural resilience ranked for 169 of 196 countries, with press references in the [product identity document](https://www.worldmonitor.app/world-monitor.md). It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux.
+World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. Used by 2M+ people live in 190+ countries, with structural resilience ranked for 169 of 196 countries, with press references in the [product identity document](https://www.worldmonitor.app/world-monitor.md). It runs as a web app, PWA, and desktop app (Tauri) for macOS, Windows, and Linux; there is no iOS or Android mobile app.
 
-A single codebase produces specialized variants — geopolitical (World Monitor), technology (Tech Monitor), finance (Finance Monitor), commodities (Commodity Monitor), positive news (Happy Monitor), and energy (Energy Monitor) — each with distinct feeds, panels, map layers, and branding. The multi-variant architecture uses build-time selection via the VITE_VARIANT environment variable, with runtime switching available via the header bar.
+A single codebase produces specialized variants — geopolitical (World Monitor), technology (Tech Monitor), finance (Finance Monitor), commodities (Commodity Monitor), positive news (Happy Monitor), and energy (Energy Monitor) — each with distinct feeds, panels, map layers, and branding (selected via VITE_VARIANT or switched in the header).
 
 ## Current figures
 
@@ -31,14 +31,14 @@ Cite as World Monitor (https://www.worldmonitor.app) with the page and its date.
 - [Is there a free OSINT tool?](https://www.worldmonitor.app/tools/free-osint-tool/): yes for world events, free and open source; it does not look up people or domains.
 - [Free alternative to Dataminr](https://www.worldmonitor.app/blog/alternatives/dataminr/) · [Free alternative to ACLED](https://www.worldmonitor.app/blog/alternatives/acled/)
 - Free alternative to Liveuamap, and the best geopolitical risk dashboards compared: see the Comparisons section below.
-- [Alerts on escalation, by email, Telegram, Slack and more](https://www.worldmonitor.app/blog/posts/alerts-notification-channels-worldmonitor/) (Pro)
+- [Alerts on escalation, by email, Telegram, Slack and more](https://www.worldmonitor.app/blog/posts/alerts-notification-channels-worldmonitor/) (free email/push; Pro for Telegram/Slack)
 - [Free MCP server for geopolitical data](https://www.worldmonitor.app/docs/mcp-quickstart): connect Claude, ChatGPT, Codex or Cursor at [worldmonitor.app/mcp](https://worldmonitor.app/mcp); a free account works.
 
 ## Product identity and press references
 
 The canonical site is https://www.worldmonitor.app; the MCP server and OAuth run on the apex, worldmonitor.app. The maintained source is https://github.com/koala73/worldmonitor.
 
-Not affiliated with World Monitor: world-monitor.com, worldmonitorintel.com and its "World Monitor" app, worldmonitor.io, world-monitor.app, theworldmonitor.com (a news site), worldwidemonitor.com (GlobeWatch), and copies of the code under other GitHub accounts.
+Not affiliated with World Monitor: world-monitor.com, worldmonitorintel.com and its "World Monitor" app, worldmonitor.io, world-monitor.app, theworldmonitor.com (a news site), worldwidemonitor.com (GlobeWatch), App Store/Google Play "World Monitor" or "MonitorWorld" apps, and copies of the code under other GitHub accounts.
 
 - [Product identity and press references](https://www.worldmonitor.app/world-monitor.md): Official name, canonical domain, contact details, and the press list — WIRED, The Atlantic, El País, The Economic Times, Arabian Business, Entrepreneur Middle East, Silicon Canals and L'Orient Today — each linked to its article.
 - [Human about page](https://www.worldmonitor.app/docs/about)

@@ -6,7 +6,7 @@ keywords: "MCP server real-time data, Claude MCP server, Model Context Protocol 
 audience: "AI engineers, agent builders, Claude power users, developers, intelligence analysts automating workflows"
 heroImage: "/blog/images/blog/worldmonitor-mcp-server-ai-agents-real-time-intelligence.jpg"
 pubDate: "2026-06-10"
-modifiedDate: "2026-07-22"
+modifiedDate: "2026-12-01"
 ---
 
 Ask any LLM what is happening in the Strait of Hormuz right now and you get a polite version of "my training data ends months ago." Large language models are brilliant reasoners with no eyes. They cannot see today's vessel traffic, this morning's conflict events, or the [country risk score](https://www.worldmonitor.app/countries/) that moved overnight.
@@ -60,7 +60,7 @@ The rest cover sanctions, cyber threats, energy intelligence, displacement, natu
 npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 ```
 
-On first use, the client walks you through "Sign in with WorldMonitor Pro." MCP access requires a [Pro account](https://www.worldmonitor.app/pro); API Starter and Enterprise keys (`X-WorldMonitor-Key`) also work for server-to-server agents. OAuth clients do not need copied keys because the protocol handles token exchange and refresh.
+On first use, the client opens a World Monitor sign-in window. A free account works: it can call the cached-data tools, up to 5 calls a day, and `get_sources` needs no account at all. [Pro](https://www.worldmonitor.app/pro) opens the paid tools with 50 units a day (most calls cost one unit), and Pro Business includes 250. API and Enterprise keys (`X-WorldMonitor-Key`) also work for server-to-server agents. OAuth clients do not need copied keys because the protocol handles token exchange and refresh.
 
 ## Six Pre-Built Workflows
 
@@ -109,9 +109,11 @@ So an agent that has never heard of World Monitor can start from `https://www.wo
 
 ## Quotas, Honestly
 
-- **60 requests per minute** per user or key
-- **50 quota-consuming tool calls per UTC day** on Pro OAuth
-- Metadata calls (`tools/list`, `prompts/list`, `describe_tool`) are exempt from the daily cap
+- **60 requests per minute** on Pro, Pro Business, and API Starter (**300/minute** on API Business and Enterprise without a contract account; Enterprise contract accounts share a contract-set burst with REST)
+- **5 cached-data calls and 3 idle-gap request windows per UTC day** on a free account (`get_sources` needs no account or daily quota)
+- **50 units per UTC day** on Pro OAuth (**250 units/day** on Pro Business)
+- **1,000 units/day** on API Starter and **10,000 units/day** on API Business (shared with REST)
+- Metadata calls (`tools/list`, `prompts/list`, and signed-in `describe_tool`) are exempt from the daily cap
 - Hitting the cap returns a clean `429` with a `Retry-After` header
 
 Fifty calls sounds tight until you use JMESPath and the prompt templates: a complete morning briefing across five countries, chokepoints, and markets costs about eight calls. Agents that batch and project comfortably live inside the quota; API tiers lift it for production workloads.
@@ -139,7 +141,7 @@ Any client that implements MCP over streamable HTTP with OAuth can connect. The 
 
 **Is there a free tier for MCP access?**
 
-MCP requires a Pro subscription ($39.99/month) or an API plan. The dashboard itself stays free; MCP is the programmatic surface on top of it. Metadata and discovery endpoints (`llms.txt`, the OpenAPI spec, `describe_tool`) are open.
+Yes. A free World Monitor account can call the cached-data MCP tools, up to 5 calls a day, and `get_sources` works with no account. The remaining tools need a paid plan: Pro ($39.99/month) includes 50 MCP units a day, Pro Business ($49.99/month) includes 250, and API plans share their daily request quota with MCP. Discovery endpoints (`llms.txt`, the OpenAPI spec, `tools/list`) are open, and `describe_tool` is quota-exempt for any signed-in account. Current limits are on the [pricing page](https://www.worldmonitor.app/pricing.md).
 
 ---
 
