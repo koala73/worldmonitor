@@ -33,9 +33,10 @@ const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient
   fetch: rpcFetch,
 }));
 
-const SEVERITY_COLOR: Record<string, string> = {
-  confirmed: '#c0392b',
-  watch:     '#af601a',
+// .wm-badge tone per severity.
+const SEVERITY_TONE: Record<string, string> = {
+  confirmed: 'critical',
+  watch:     'caution',
 };
 
 // Single unicode glyph per product. Used in the table row so readers can
@@ -86,10 +87,16 @@ const QUALITY_DOT: Record<EvidenceQuality, string> = {
   thin:     '●○○',
 };
 
+// .wm-badge tone per source type; press and other sources are neutral.
+const SOURCE_TYPE_TONE: Record<string, string> = {
+  regulator: 'info',
+  operator:  'positive',
+};
+
 function severityChip(severity: string): string {
-  const color = SEVERITY_COLOR[severity] ?? '#5d6d7e';
+  const tone = SEVERITY_TONE[severity] ?? 'neutral';
   const label = severity.charAt(0).toUpperCase() + severity.slice(1);
-  return `<span class="fs-badge" style="background:${color}">${escapeHtml(label)}</span>`;
+  return `<span class="wm-badge wm-badge--${tone} fs-badge">${escapeHtml(label)}</span>`;
 }
 
 function projectRawShortage(raw: unknown): FuelShortageEntry | null {
@@ -387,12 +394,12 @@ export class FuelShortagePanel extends Panel {
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
         .fs-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: fs-wrap / inline-size; }
-        .fs-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 0 6px 0; }
+        .fs-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 0 6px 0; }
         .fs-table tr.fs-row { cursor: pointer; }
-        .fs-table tr.fs-row:hover td { background: rgba(255,255,255,0.03); }
-        .fs-name { font-weight: 600; color: var(--text, #eee); overflow-wrap: break-word; }
+        .fs-table tr.fs-row:hover td { background: var(--overlay-subtle); }
+        .fs-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
         .fs-table .fs-val { white-space: nowrap; }
-        .fs-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+        .fs-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -404,27 +411,23 @@ export class FuelShortagePanel extends Panel {
           .fs-table tr.fs-row td { padding: 0; border: 0; }
           .fs-table tr.fs-row td:first-child { flex: 1 0 100%; }
           .fs-table tr.fs-row td:last-child { margin-left: auto; }
-          .fs-table tr.fs-row:hover { background: rgba(255,255,255,0.03); }
+          .fs-table tr.fs-row:hover { background: var(--overlay-subtle); }
           .fs-table tr.fs-row:hover td { background: none; }
-          .fs-table .fs-val[data-label]::before { content: attr(data-label) ' '; color: var(--text-dim, #888); }
+          .fs-table .fs-val[data-label]::before { content: attr(data-label) ' '; color: var(--text-dim); }
         }
-        .fs-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .fs-stale { color: var(--text-dim, #888); font-style: italic; white-space: normal; }
+        .fs-stale { color: var(--text-dim); font-style: italic; white-space: normal; }
         .fs-stale > span { white-space: nowrap; }
-        .fs-quality { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); }
-        .fs-drawer { position: absolute; inset: 0; background: var(--panel-bg, #0f1218); padding: 12px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
-        .fs-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim, #888); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .fs-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
+        .fs-quality { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); }
+        .fs-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: 6px; }
+        .fs-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
+        .fs-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         .fs-drawer .fs-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .fs-drawer .fs-kv-key { color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
-        .fs-source-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-        .fs-src-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); margin-bottom: 6px; }
-        .fs-src-item a { color: #4ade80; text-decoration: none; }
+        .fs-drawer .fs-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .fs-source-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
+        .fs-src-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .fs-src-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .fs-src-item a:hover { text-decoration: underline; }
-        .fs-src-type { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: calc(8px * var(--wm-panel-effective-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(255,255,255,0.08); color: var(--text-dim, #aaa); margin-right: 4px; }
-        .fs-src-type-regulator { background: #2980b9; color: #fff; }
-        .fs-src-type-operator { background: #27ae60; color: #fff; }
-        .fs-src-type-press { background: #555; color: #ccc; }
+        .fs-src-type { margin-right: 4px; }
       </style>
     `, 'legacy Panel.setContent() migration');
     if (this.detailSource) this.setSafeContentImmediate(html);
@@ -469,10 +472,10 @@ export class FuelShortagePanel extends Panel {
       const link = safeUrl
         ? `<a href="${safeUrl}" target="_blank" rel="noopener">${linkText}</a>`
         : linkText;
-      const typeClass = `fs-src-type-${escapeHtml(src.sourceType || 'other')}`;
+      const typeClass = `wm-badge--${SOURCE_TYPE_TONE[src.sourceType ?? ''] ?? 'neutral'}`;
       return `
       <div class="fs-src-item">
-        <span class="fs-src-type ${typeClass}">${escapeHtml(src.sourceType || 'other')}</span>
+        <span class="wm-badge fs-src-type ${typeClass}">${escapeHtml(src.sourceType || 'other')}</span>
         <strong>${escapeHtml(src.authority || '')}</strong> · ${link} · ${escapeHtml(src.date.slice(0, 10))}
       </div>`;
     }).join('');

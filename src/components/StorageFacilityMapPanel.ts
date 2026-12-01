@@ -26,11 +26,12 @@ const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient
   fetch: rpcFetch,
 }));
 
-const BADGE_COLOR: Record<string, string> = {
-  operational: '#1e8449',
-  reduced:     '#af601a',
-  offline:     '#c0392b',
-  disputed:    '#9b59b6',
+// .wm-badge tone per public badge.
+const BADGE_TONE: Record<string, string> = {
+  operational: 'positive',
+  reduced:     'caution',
+  offline:     'critical',
+  disputed:    'neutral',
 };
 
 // Short glyph per facility type. Used in the table and drawer header so
@@ -56,9 +57,8 @@ function badgeLabel(badge: string): string {
 }
 
 function badgeChip(badge: string | undefined): string {
-  const safe = badge && BADGE_COLOR[badge] ? badge : 'disputed';
-  const color = BADGE_COLOR[safe] ?? '#5d6d7e';
-  return `<span class="sf-badge" style="background:${color}">${escapeHtml(badgeLabel(safe))}</span>`;
+  const safe = badge && BADGE_TONE[badge] ? badge : 'disputed';
+  return `<span class="wm-badge wm-badge--${BADGE_TONE[safe]} sf-badge">${escapeHtml(badgeLabel(safe))}</span>`;
 }
 
 interface EvidenceAge { date: string; staleNote: string | null }
@@ -443,10 +443,10 @@ export class StorageFacilityMapPanel extends Panel {
       <style>
         .sf-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: sf-wrap / inline-size; }
         .sf-table tr.sf-row { cursor: pointer; }
-        .sf-table tr.sf-row:hover td { background: rgba(255,255,255,0.03); }
-        .sf-name { font-weight: 600; color: var(--text, #eee); overflow-wrap: break-word; }
+        .sf-table tr.sf-row:hover td { background: var(--overlay-subtle); }
+        .sf-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
         .sf-table .sf-val { white-space: nowrap; }
-        .sf-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+        .sf-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -458,21 +458,20 @@ export class StorageFacilityMapPanel extends Panel {
           .sf-table tr.sf-row td { padding: 0; border: 0; }
           .sf-table tr.sf-row td:first-child { flex: 1 0 100%; }
           .sf-table tr.sf-row td:last-child { margin-left: auto; }
-          .sf-table tr.sf-row:hover { background: rgba(255,255,255,0.03); }
+          .sf-table tr.sf-row:hover { background: var(--overlay-subtle); }
           .sf-table tr.sf-row:hover td { background: none; }
         }
-        .sf-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg, #0f1218); padding: 12px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
-        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim, #888); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
+        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: 6px; }
+        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
+        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .sf-drawer .sf-kv-key { color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .sf-drawer .sf-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
         .sf-ev-age { margin-top: 2px; }
         .sf-ev-age .sf-val { white-space: nowrap; }
-        .sf-ev-stale { color: var(--text-dim, #888); font-style: italic; }
-        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-        .sf-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); margin-bottom: 6px; }
-        .sf-ev-item a { color: #4ade80; text-decoration: none; }
+        .sf-ev-stale { color: var(--text-dim); font-style: italic; }
+        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
+        .sf-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .sf-ev-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .sf-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');

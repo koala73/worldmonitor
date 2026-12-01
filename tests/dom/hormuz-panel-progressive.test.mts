@@ -542,3 +542,24 @@ describe('HormuzPanel shipment index labels', () => {
     panel.destroy();
   });
 });
+
+describe('HormuzPanel status badge', () => {
+  it('renders an unexpected status as text, not markup, in the normal tone', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: '<img src=x onerror="window.__hz=1">' as unknown as 'open',
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.wm-badge')).not.toBeNull());
+    const badge = panel.getElement().querySelector<HTMLElement>('.wm-badge')!;
+    expect(panel.getElement().querySelector('img')).toBeNull();
+    expect(badge.textContent).toBe('<IMG SRC=X ONERROR="WINDOW.__HZ=1">');
+    expect(badge.getAttribute('style')).toContain('var(--semantic-normal)');
+    panel.destroy();
+  });
+});
