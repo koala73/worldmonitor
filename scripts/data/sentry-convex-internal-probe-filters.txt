@@ -37,6 +37,13 @@
 *Could not find public function for 'agentFeedback:transition'*
 *Could not find public function for 'agentSources:countBySource'*
 *Could not find public function for 'agentSources:pageSources'*
+*Could not find public function for 'alertQuality/readout:abandonExpiredWeeklyReadout'*
+*Could not find public function for 'alertQuality/readout:claimWeeklyReadoutPayload'*
+*Could not find public function for 'alertQuality/readout:getAlertQualityReadout'*
+*Could not find public function for 'alertQuality/readout:getPreviousSnapshot'*
+*Could not find public function for 'alertQuality/readout:getWeeklyReadoutState'*
+*Could not find public function for 'alertQuality/readout:markWeeklyReadoutSent'*
+*Could not find public function for 'alertQuality/readout:sendWeeklyAlertQualityReadout'*
 *Could not find public function for 'alertRules:deleteInvalidVariantRules'*
 *Could not find public function for 'alertRules:getAlertRulesByUserId'*
 *Could not find public function for 'alertRules:getByEnabled'*

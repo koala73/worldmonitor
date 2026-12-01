@@ -16,6 +16,7 @@ import type * as accountDeletion_registry from "../accountDeletion/registry.js";
 import type * as accountDeletion_sideEffects from "../accountDeletion/sideEffects.js";
 import type * as agentFeedback from "../agentFeedback.js";
 import type * as agentSources from "../agentSources.js";
+import type * as alertQuality_readout from "../alertQuality/readout.js";
 import type * as alertRules from "../alertRules.js";
 import type * as alertScopeMigration from "../alertScopeMigration.js";
 import type * as apiKeys from "../apiKeys.js";
@@ -137,6 +138,7 @@ declare const fullApi: ApiFromModules<{
   "accountDeletion/sideEffects": typeof accountDeletion_sideEffects;
   agentFeedback: typeof agentFeedback;
   agentSources: typeof agentSources;
+  "alertQuality/readout": typeof alertQuality_readout;
   alertRules: typeof alertRules;
   alertScopeMigration: typeof alertScopeMigration;
   apiKeys: typeof apiKeys;

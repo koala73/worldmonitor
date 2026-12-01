@@ -201,6 +201,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "One global ops row for the sign-up collapse alarm; no userId",
   },
   {
+    target: "alertQualityReadoutRuns",
+    action: "skip",
+    notes: "One aggregate weekly alert-quality readout row per ISO week; public headlines and counts only, no userId",
+  },
+  {
     target: "lifecycleReadoutRuns",
     action: "skip",
     notes: "One aggregate weekly ops readout row per ISO week; no userId or per-user PII (#11549)",

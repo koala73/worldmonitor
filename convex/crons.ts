@@ -292,6 +292,16 @@ crons.weekly(
   {},
 );
 
+// Weekly realtime-alert quality readout: emails the owner what the relay
+// delivered from shadow:score-log:v5 over the last 7 days (freshness, losses,
+// week-over-week), with an [ALERT] subject when a stale story went out.
+crons.weekly(
+  "alert-quality-readout",
+  { dayOfWeek: "monday", hourUTC: 14, minuteUTC: 15 },
+  internal.alertQuality.readout.sendWeeklyAlertQualityReadout,
+  {},
+);
+
 // Missed-renewal reconciliation (#4765): a renewal that succeeded at Dodo
 // but whose webhook was lost leaves the local sub with a lapsed period —
 // wrongly cutting off a paying customer. Daily sweep refreshes those from

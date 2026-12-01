@@ -1424,6 +1424,36 @@ export default defineSchema({
       }),
     ),
   }).index("by_weekKey", ["weekKey"]),
+  // Weekly realtime-alert quality readout ledger: one aggregate row per ISO
+  // week, with the numbers next week's readout compares against. No user data.
+  alertQualityReadoutRuns: defineTable({
+    weekKey: v.string(),
+    status: v.union(v.literal("pending"), v.literal("sent"), v.literal("abandoned")),
+    claimedAt: v.number(),
+    sentAt: v.optional(v.number()),
+    resendId: v.optional(v.string()),
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+      }),
+    ),
+    snapshot: v.optional(
+      v.object({
+        dequeued: v.number(),
+        critical: v.number(),
+        deliveredAlerts: v.number(),
+        deliveries: v.number(),
+        sendFailed: v.number(),
+        lostEvents: v.number(),
+        staleDelivered: v.number(),
+        ageP50Ms: v.union(v.number(), v.null()),
+        ageP90Ms: v.union(v.number(), v.null()),
+      }),
+    ),
+  }).index("by_weekKey", ["weekKey"]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
