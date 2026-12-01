@@ -399,7 +399,12 @@ describe('text on overlay fills (design-language batch 11)', () => {
   const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
   // Dark tokens: the :root blocks before the first light-theme block.
   const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
-  const token = (name) => new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
   const rgbaOf = (v) => /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(v);
   const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
   const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
@@ -415,7 +420,7 @@ describe('text on overlay fills (design-language batch 11)', () => {
       const o = rgbaOf(token(fill));
       const bg = o.slice(1, 4).map(Number).map((c, i) => c * Number(o[4]) + surface[i] * (1 - Number(o[4])));
       const r = ratio(hexToRgb(token(text)), bg);
-      if (r < 4.5) failures.push(`${m[1].trim()}: --${text} on --${fill} is ${r.toFixed(2)}:1`);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: --${text} on --${fill} is ${r.toFixed(2)}:1`);
     }
     assert.deepEqual(failures, []);
   });
@@ -429,7 +434,12 @@ describe('tone text on its own tint (design-language batch 11)', () => {
   const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
   // Dark tokens: the :root blocks before the first light-theme block.
   const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
-  const token = (name) => new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
   const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
   const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
   const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
@@ -463,7 +473,7 @@ describe('tone text on its own tint (design-language batch 11)', () => {
       if (!text) continue;
       const bg = over(hexToRgb(token(fill[1])), pct(fill[2]), ON_ROW.test(m[1]) ? row : surface);
       const r = ratio(text, bg);
-      if (r < 4.5) failures.push(`${m[1].trim()}: ${r.toFixed(2)}:1`);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: ${r.toFixed(2)}:1`);
     }
     assert.deepEqual(failures, []);
   });

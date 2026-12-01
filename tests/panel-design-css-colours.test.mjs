@@ -7,7 +7,8 @@
  * one at `--tint-weak`, `--tint` or `--tint-line`.
  *
  * A literal counts when it renders: a `var(--x, #fallback)` fallback counts
- * only when no stylesheet defines `--x`, since then the fallback is what shows.
+ * when no stylesheet defines `--x`, or when a theme resets `--x` to `initial`
+ * (the dark `--*-text` tokens), since then the fallback is what shows.
  * Token blocks (`:root`, a bare `[data-theme]`) and custom-property
  * definitions are where tokens are made, so they are skipped; a
  * theme-qualified component rule such as `[data-theme="light"] .id-row` counts.
@@ -27,27 +28,29 @@ const STYLES = readdirSync(new URL('src/styles/', ROOT)).filter((f) => f.endsWit
 const SOURCES = Object.fromEntries(STYLES.map((path) => [path, read(path)]));
 
 const DEFINED = new Set(Object.values(SOURCES).flatMap((s) => [...s.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])));
+/** Properties some theme resets to `initial` (the dark `--*-text` tokens); there the fallback renders. */
+const RESET = new Set(Object.values(SOURCES).flatMap((s) => [...s.matchAll(/(--[\w-]+)\s*:\s*initial\s*[;}]/g)].map((m) => m[1])));
 const LITERAL = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?)\([^)]*\)/g;
 /** A token block: a theme root with no class in it. Theme-qualified component rules still count. */
 const isTokenBlock = (selector) => /:root|\[data-theme|prefers-color-scheme|^html\b/.test(selector) && !/\.[\w-]/.test(selector);
 
-/** The literals a declaration renders, after resolving fallbacks of defined custom properties. */
-function renderedLiterals(decl, defined = DEFINED) {
+/** The literals a declaration renders: a fallback renders when its property is undefined or reset to `initial`. */
+function renderedLiterals(decl, defined = DEFINED, reset = RESET) {
   let d = decl;
   for (let i = 0; i < 4; i++) {
-    d = d.replace(/var\((--[\w-]+)\s*,\s*((?:[^()]|\([^()]*\))*)\)/g, (_, name, fallback) => (defined.has(name) ? `var(${name})` : fallback));
+    d = d.replace(/var\((--[\w-]+)\s*,\s*((?:[^()]|\([^()]*\))*)\)/g, (_, name, fallback) => (defined.has(name) && !reset.has(name) ? `var(${name})` : fallback));
   }
   return d.match(LITERAL) ?? [];
 }
 
 /** Each rule outside token blocks as { selector, literals }, comments dropped. */
-function ruleLiterals(source, defined = DEFINED) {
+function ruleLiterals(source, defined = DEFINED, reset = RESET) {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, '');
   const out = [];
   for (const m of text.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
     const selector = m[1].replace(/\s+/g, ' ').trim();
     if (isTokenBlock(selector)) continue;
-    const literals = m[2].split(';').filter((d) => !/^\s*--/.test(d)).flatMap((d) => renderedLiterals(d, defined));
+    const literals = m[2].split(';').filter((d) => !/^\s*--/.test(d)).flatMap((d) => renderedLiterals(d, defined, reset));
     if (literals.length) out.push({ selector, literals });
   }
   return out;
@@ -78,7 +81,7 @@ const PER_FILE = {
   'src/styles/embed.css': 3,
   'src/styles/happy-theme.css': 38,
   'src/styles/investigation-war-room.css': 38,
-  'src/styles/main.css': 554,
+  'src/styles/main.css': 555,
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 1,
   'src/styles/orbital-watch.css': 2,
@@ -92,6 +95,9 @@ describe('panel stylesheet colours', () => {
     const defined = new Set(['--green']);
     assert.deepEqual(renderedLiterals('color: var(--green, #4ade80)', defined), []);
     assert.deepEqual(renderedLiterals('color: var(--orange, #ffab40)', defined), ['#ffab40']);
+    // A token some theme resets to `initial` renders its fallback there.
+    assert.deepEqual(renderedLiterals('color: var(--red-text, #fff)', new Set(['--green', '--red-text']), new Set(['--red-text'])), ['#fff']);
+    assert.deepEqual(renderedLiterals('color: var(--red-text, var(--green, #4ade80))', new Set(['--green', '--red-text']), new Set(['--red-text'])), []);
     assert.deepEqual(renderedLiterals('background: color-mix(in srgb, var(--green) 12%, transparent)', defined), []);
     assert.deepEqual(renderedLiterals('border: 1px solid rgba(0, 255, 170, 0.2)', defined), ['rgba(0, 255, 170, 0.2)']);
     assert.deepEqual(ruleLiterals(':root { --x: #fff; }\n[data-theme="light"] { --z: #333; }\n[data-theme="light"] .a { color: #000; }\n.b { --y: #111; color: #222; }', defined), [

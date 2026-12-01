@@ -13262,7 +13262,7 @@ button.popup-link {
 }
 
 .radiation-confidence-low {
-  color: var(--semantic-low-text, #7dd3fc);
+  color: var(--semantic-low-text, color-mix(in srgb, var(--semantic-low) 70%, white));
   border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
   background: color-mix(in srgb, var(--semantic-info) var(--tint-weak), transparent);
 }
@@ -13272,7 +13272,7 @@ button.popup-link {
 }
 
 .radiation-flag-conflict {
-  color: var(--semantic-low-text, #7dd3fc);
+  color: var(--semantic-low-text, color-mix(in srgb, var(--semantic-low) 70%, white));
 }
 
 .radiation-flag-converted {
@@ -27013,8 +27013,8 @@ body.map-width-resizing {
   border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
 }
-.cp-badge--green { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, #4ade80); }
-.cp-badge--red   { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, #f87171); }
+.cp-badge--green { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, var(--green)); }
+.cp-badge--red   { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
 .cp-badge--neutral { background: var(--overlay-subtle); color: var(--text-dim); }
 
 .cp-pressure {
@@ -27024,9 +27024,9 @@ body.map-width-resizing {
   border-radius: var(--radius-sm);
 }
 .cp-pressure--steady  { background: var(--overlay-medium); color: var(--text-secondary); }
-.cp-pressure--watch   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);  color: var(--yellow-text, #fbbf24); }
-.cp-pressure--stress  { background: color-mix(in srgb, var(--red) var(--tint), transparent);   color: var(--red-text, #f87171); }
-.cp-pressure--green   { background: color-mix(in srgb, var(--green) var(--tint), transparent);   color: var(--green-text, #4ade80); }
+.cp-pressure--watch   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);  color: var(--yellow-text, var(--yellow)); }
+.cp-pressure--stress  { background: color-mix(in srgb, var(--red) var(--tint), transparent);   color: var(--red-text, var(--red)); }
+.cp-pressure--green   { background: color-mix(in srgb, var(--green) var(--tint), transparent);   color: var(--green-text, var(--green)); }
 
 .cp-col-header { cursor: pointer; }
 .cp-col-header--up::after   { content: ' ↑'; }
@@ -27068,8 +27068,8 @@ body.map-width-resizing {
 .cp-mover-meta  { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .cp-mover-cat, .cp-mover-retailer { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); }
 .cp-mover-pct   { font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
-.cp-mover-row--up   .cp-mover-pct { color: var(--red-text, #f87171); }
-.cp-mover-row--down .cp-mover-pct { color: var(--green-text, #4ade80); }
+.cp-mover-row--up   .cp-mover-pct { color: var(--red-text, var(--red)); }
+.cp-mover-row--down .cp-mover-pct { color: var(--green-text, var(--green)); }
 
 .cp-spread-list { display: flex; flex-direction: column; gap: 4px; }
 
@@ -27106,7 +27106,7 @@ body.map-width-resizing {
   font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   padding: 1px 4px;
   background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
-  color: var(--yellow-text, #fbbf24);
+  color: var(--yellow-text, var(--yellow));
   border-radius: var(--radius-sm);
 }
 
@@ -27126,9 +27126,9 @@ body.map-width-resizing {
 .cp-health-name   { flex: 1; }
 .cp-health-rate   { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .cp-health-status { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: var(--radius-sm); }
-.cp-health-status--ok      { background: color-mix(in srgb, var(--green) var(--tint), transparent);  color: var(--green-text, #4ade80); }
-.cp-health-status--stale   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--yellow-text, #fbbf24); }
-.cp-health-status--missing { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, #f87171); }
+.cp-health-status--ok      { background: color-mix(in srgb, var(--green) var(--tint), transparent);  color: var(--green-text, var(--green)); }
+.cp-health-status--stale   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--yellow-text, var(--yellow)); }
+.cp-health-status--missing { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
 
 .cp-market-bar {
   display: flex;
@@ -27209,9 +27209,9 @@ body.map-width-resizing {
   border-bottom: 1px solid var(--border);
 }
 
-.cp-fresh--ok      { color: var(--green-text, #4ade80); }
-.cp-fresh--warn    { color: var(--yellow-text, #fbbf24); }
-.cp-fresh--stale   { color: var(--red-text, #f87171); }
+.cp-fresh--ok      { color: var(--green-text, var(--green)); }
+.cp-fresh--warn    { color: var(--yellow-text, var(--yellow)); }
+.cp-fresh--stale   { color: var(--red-text, var(--red)); }
 .cp-fresh--unknown { color: var(--text-muted); }
 
 /* ── Grocery Basket Panel ──────────────────────────────────────────────── */
@@ -27263,8 +27263,8 @@ body.map-width-resizing {
 
 .gb-na { text-align: center; color: var(--text-dim); }
 
-.gb-cheapest { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, #4ade80); }
-.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, #f87171); }
+.gb-cheapest { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, var(--green)); }
+.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
 /* Muted grey drops below 4.5:1 on the green tint in dark; the local price takes the cell's colour. */
 .gb-cheapest .gb-local, .gb-priciest .gb-local { color: inherit; }
 
@@ -27292,8 +27292,8 @@ body.map-width-resizing {
   flex-shrink: 0;
 }
 
-.bm-wow-up   { color: var(--red-text, #f87171); } /* red = more expensive */
-.bm-wow-down { color: var(--green-text, #4ade80); } /* green = cheaper */
+.bm-wow-up   { color: var(--red-text, var(--red)); } /* red = more expensive */
+.bm-wow-down { color: var(--green-text, var(--green)); } /* green = cheaper */
 .bm-wow-summary {
   font-size: calc(0.75rem * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted, #888);
