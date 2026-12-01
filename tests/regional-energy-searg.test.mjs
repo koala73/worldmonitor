@@ -154,6 +154,13 @@ describe('Argentina fuel-price panel row', () => {
     assert.deepEqual(regionalFuelEntries({ searg: snapshot }, Date.parse('2024-02-20T00:00:00Z')), [], 'expires after 14 days');
   });
 
+  it('ignores a newer observation dated on a day that does not exist', () => {
+    const impossible = snapshot.observations.map((o) => ({ ...o, period: '2024-02-31', value: 999 }));
+    const [entry] = regionalFuelEntries({ searg: { ...snapshot, observations: [...snapshot.observations, ...impossible] } }, NOW);
+    assert.equal(entry.gasoline.observedAt, '2024-02-05');
+    assert.equal(entry.gasoline.localPrice, 826);
+  });
+
   it('needs a live ARS quote: the static fallback is not trusted for the peso', () => {
     const [entry] = regionalFuelEntries({ searg: snapshot }, NOW);
     assert.equal(regionalFuelHasUsableFx(entry, { ARS: 0.0006, fallbackCurrencies: [] }), true);
