@@ -341,4 +341,84 @@ describe('deferred Sentry loader claims its own chunk failures', () => {
     }
     _resetPageUnloadSignalForTests();
   });
+
+  it('default reload navigates via location.replace with a cache-busting query param so Cloudflare cache is bypassed', async () => {
+    const replaced: string[] = [];
+    let hardReloads = 0;
+    setWindow({
+      sessionStorage: fakeStorage(),
+      localStorage: fakeStorage(),
+      location: {
+        href: 'https://www.worldmonitor.app/dashboard?lat=20#panel',
+        replace: (url: string) => { replaced.push(url); },
+        reload: () => { hardReloads += 1; },
+      },
+    });
+    const { CHUNK_RELOAD_QUERY_PARAM, installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    installChunkReloadGuard('build-A', { eventTarget: target });
+
+    await assert.rejects(() => readChunkModule(Promise.reject(new TypeError('Failed to fetch dynamically imported module'))));
+
+    assert.equal(hardReloads, 0);
+    assert.equal(replaced.length, 1);
+    const nextUrl = new URL(replaced[0]!);
+    assert.equal(nextUrl.pathname, '/dashboard');
+    assert.equal(nextUrl.searchParams.get('lat'), '20');
+    assert.match(nextUrl.searchParams.get(CHUNK_RELOAD_QUERY_PARAM) ?? '', /^\d+$/);
+    assert.equal(nextUrl.hash, '#panel');
+  });
+
+  it('replaces an existing cache-busting param instead of duplicating it, and falls back to reload on non-HTTP URLs', async () => {
+    const { CHUNK_RELOAD_QUERY_PARAM, buildCacheBustedReloadUrl, reloadBypassingEdgeCache } = await freshGuardModule();
+    assert.equal(
+      buildCacheBustedReloadUrl(`https://www.worldmonitor.app/dashboard?${CHUNK_RELOAD_QUERY_PARAM}=111&view=map#top`, 222),
+      `https://www.worldmonitor.app/dashboard?${CHUNK_RELOAD_QUERY_PARAM}=222&view=map#top`,
+    );
+    assert.equal(buildCacheBustedReloadUrl('tauri://localhost/dashboard', 222), null);
+    assert.equal(buildCacheBustedReloadUrl('file:///app/index.html', 222), null);
+
+    let hardReloads = 0;
+    let replaces = 0;
+    setWindow({
+      location: {
+        href: 'tauri://localhost/dashboard',
+        replace: () => { replaces += 1; },
+        reload: () => { hardReloads += 1; },
+      },
+    });
+    reloadBypassingEdgeCache(() => 222);
+    assert.equal(replaces, 0);
+    assert.equal(hardReloads, 1);
+  });
+
+  it('strips the cache-busting reload param on boot while preserving other query params, hash, and history state', async () => {
+    const historyCalls: Array<{ state: unknown; url: string }> = [];
+    const savedState = { from: 'previous' };
+    setWindow({
+      location: { href: 'https://www.worldmonitor.app/dashboard?_wm_reload=1700000000000&lat=10#alerts' },
+      history: {
+        state: savedState,
+        replaceState: (state: unknown, _title: string, url: string) => { historyCalls.push({ state, url }); },
+      },
+    });
+    const { stripChunkReloadParamFromUrl } = await freshGuardModule();
+    stripChunkReloadParamFromUrl();
+
+    assert.deepEqual(historyCalls, [{ state: savedState, url: '/dashboard?lat=10#alerts' }]);
+  });
+
+  it('leaves history untouched on boot when no cache-busting reload param is present', async () => {
+    let calls = 0;
+    setWindow({
+      location: { href: 'https://www.worldmonitor.app/dashboard?lat=10' },
+      history: {
+        state: null,
+        replaceState: () => { calls += 1; },
+      },
+    });
+    const { stripChunkReloadParamFromUrl } = await freshGuardModule();
+    stripChunkReloadParamFromUrl();
+    assert.equal(calls, 0);
+  });
 });

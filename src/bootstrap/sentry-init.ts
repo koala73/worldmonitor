@@ -1022,7 +1022,7 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // path. The fire-and-forget variant theme import is consumed and
       // re-reported at warning level by bootstrap/variant-theme.ts.
       const preloadCssUrl = msg.match(
-        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css)$/,
+        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css(?:\?[^\s'"]*)?)$/,
       )?.[1];
       if (preloadCssUrl && isOwnedAssetUrl(preloadCssUrl)) return null;
       // Stale-chunk-after-deploy: modulepreload / dynamic import failures arrive with no

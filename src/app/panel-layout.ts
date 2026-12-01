@@ -5038,9 +5038,6 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private openProWidgetCreator(initialMessage?: string): void {
-    // Close an open analyst sheet so WidgetChatModal (.modal-overlay, z-index 9999)
-    // is never occluded beneath the mobile sheet layer (10004).
-    this.analystFloatingHud?.close('control');
     void launchWidgetBuilder({
       mode: 'create',
       tier: 'pro',
@@ -5051,7 +5048,10 @@ export class PanelLayoutManager implements AppModule {
           showToast(t('widgets.saveFailed'));
         });
       },
-    }, () => this.ctx.authModal?.open());
+    }, () => this.ctx.authModal?.open(), {
+      onBeforeOpen: () => this.analystFloatingHud?.close('control'),
+      shouldOpen: () => !this.ctx.isDestroyed,
+    });
   }
 
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {

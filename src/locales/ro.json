@@ -3459,6 +3459,9 @@
       "noOutletFromRegion": "Nicio publicație din {{region}} nu a relatat despre {{country}} în această perioadă.",
       "intlOrganisations": "Organizații internaționale",
       "checkingPlan": "Se verifică planul tău…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
     }
   },
   "popups": {

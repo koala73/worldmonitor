@@ -3506,6 +3506,9 @@
       "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
       "intlOrganisations": "Nemzetközi szervezetek",
       "checkingPlan": "Az előfizetés ellenőrzése…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
     }
   },
   "popups": {

@@ -58,6 +58,58 @@ interface ChunkReloadGuardOptions {
 /** Holds the build hash whose one reload has been spent. */
 export const CHUNK_RELOAD_STORAGE_KEY = 'wm-chunk-reload';
 
+/**
+ * Query parameter appended to deploy-recovery reloads so the navigation carries
+ * a non-empty query string. Cloudflare's `/dashboard` cache rule requires
+ * `http.request.uri.query eq ""` (scripts/cloudflare-cache-rule.mjs), so bare
+ * `window.location.reload()` on `/dashboard` can land back on the same stale
+ * edge HTML and exhaust the one-shot reload budget. Stripped at boot before
+ * analytics/UTM capture.
+ */
+export const CHUNK_RELOAD_QUERY_PARAM = '_wm_reload';
+
+export function buildCacheBustedReloadUrl(href: string, stamp: string | number = Date.now()): string | null {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    url.searchParams.set(CHUNK_RELOAD_QUERY_PARAM, String(stamp));
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function reloadBypassingEdgeCache(now: () => number = Date.now): void {
+  const nextUrl = typeof window !== 'undefined' && typeof window.location?.href === 'string'
+    ? buildCacheBustedReloadUrl(window.location.href, now())
+    : null;
+  if (nextUrl && typeof window.location?.replace === 'function') {
+    window.location.replace(nextUrl);
+    return;
+  }
+  window.location.reload();
+}
+
+export function stripChunkReloadParamFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  const href = window.location?.href;
+  if (typeof href !== 'string' || !href.includes(CHUNK_RELOAD_QUERY_PARAM)) return;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return;
+  }
+  if (!url.searchParams.has(CHUNK_RELOAD_QUERY_PARAM)) return;
+  url.searchParams.delete(CHUNK_RELOAD_QUERY_PARAM);
+  const query = url.searchParams.toString();
+  try {
+    window.history.replaceState(window.history.state, '', url.pathname + (query ? `?${query}` : '') + url.hash);
+  } catch {
+    // History API unavailable (extreme embed cases).
+  }
+}
+
 interface ChunkPreloadEvent extends Event {
   wmSentryChunkClaim?: boolean;
 }
@@ -139,7 +191,7 @@ export async function readChunkModule<T>(load: Promise<T>): Promise<T> {
 export function installChunkReloadGuard(version: string, options: ChunkReloadGuardOptions = {}): void {
   const eventName = options.eventName ?? 'vite:preloadError';
   const eventTarget = options.eventTarget ?? window;
-  const reload = options.reload ?? (() => window.location.reload());
+  const reload = options.reload ?? (() => reloadBypassingEdgeCache());
   const storages = options.storages ?? browserStorages();
   installed = { version, storages, reload };
 

@@ -3525,6 +3525,9 @@
       "noOutletFromRegion": "لم تغطِّ أي وسيلة إعلام من {{region}} {{country}} في هذه الفترة.",
       "intlOrganisations": "المنظمات الدولية",
       "checkingPlan": "جارٍ التحقق من خطتك…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "تعذر فتح منشئ الأدوات. أعد تحميل الصفحة وحاول مرة أخرى."
     }
   },
   "popups": {

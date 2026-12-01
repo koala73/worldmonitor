@@ -654,6 +654,8 @@ describe('Vite CSS preload failures (WORLDMONITOR-XT)', () => {
     for (const url of [
       'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css',
       'https://tech.worldmonitor.app/assets/debugbear-rum-9hl8Iil4.css',
+      'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
+      '/assets/debugbear-rum-9hl8Iil4.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
     ]) {
       assert.equal(beforeSend(makeEvent(`Unable to preload CSS for ${url}`, 'Error', [helperFrame()])), null, url);
     }
