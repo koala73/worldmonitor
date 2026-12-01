@@ -37,6 +37,7 @@
 // session (WORLDMONITOR-15X/15Z: first the onboarding popover, then the
 // SignalModal, neither of which is the sign-up case this guard is for).
 
+import { reloadBypassingEdgeCache } from '@/bootstrap/chunk-reload';
 import { markPageUnloading } from '@/bootstrap/page-unload-signal';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { findReloadBlockingModal, type ModalDocumentLike, type ReloadBlocker } from '@/utils/open-modal';
@@ -217,7 +218,7 @@ export function installStaleBundleCheck(options: StaleBundleCheckOptions = {}): 
   const eventTarget = options.eventTarget ?? window;
   const documentTarget = options.documentTarget ?? (typeof document !== 'undefined' ? document : undefined);
   const setIntervalImpl = options.setInterval ?? ((cb: () => void, ms: number) => globalThis.setInterval(cb, ms));
-  const reload = options.reload ?? (() => window.location.reload());
+  const reload = options.reload ?? (() => reloadBypassingEdgeCache());
   const now = options.now ?? Date.now;
   const softReloadHold = options.softReloadHold ?? (() => currentSoftReloadHold(documentTarget));
   // Only a suspected wedge reaches Sentry. A modal open when a deploy lands is

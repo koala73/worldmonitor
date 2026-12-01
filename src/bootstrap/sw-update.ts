@@ -1,5 +1,6 @@
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { findReloadBlockingModal } from '@/utils/open-modal';
+import { reloadBypassingEdgeCache } from '@/bootstrap/chunk-reload';
 import { markPageUnloading } from '@/bootstrap/page-unload-signal';
 import { SOFT_RELOAD_MIN_PAGE_AGE_MS, currentSoftReloadHold, type SoftReloadHold } from '@/bootstrap/soft-reload-policy';
 
@@ -137,7 +138,7 @@ export function installSwUpdateHandler(options: SwUpdateHandlerOptions = {}): vo
   if (!container) return;
   const swContainer: ServiceWorkerContainerLike = container;
   const doc = options.document ?? (document as unknown as DocumentLike);
-  const reload = options.reload ?? (() => window.location.reload());
+  const reload = options.reload ?? (() => reloadBypassingEdgeCache());
   const raf = options.raf ?? ((cb: () => void) => requestAnimationFrame(() => requestAnimationFrame(cb)));
   const setTimer = options.setTimer ?? ((cb: () => void, ms: number) => setTimeout(cb, ms));
   const clearTimer = options.clearTimer ?? ((id: ReturnType<typeof setTimeout> | null) => { if (id !== null) clearTimeout(id); });
