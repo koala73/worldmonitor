@@ -15,6 +15,7 @@
       "data/oref-threat-translations-he-en.json",
       "data/telegram-channels.json",
       "data/x-accounts.json",
+      "scripts/_calendar-date.mjs",
       "scripts/_climate-news-helpers.mjs",
       "scripts/_country-resolver.mjs",
       "scripts/_country-stock-index.mjs",
@@ -1102,6 +1103,7 @@
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_bundle-turn.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_capital-flow-episodes.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1258,6 +1260,7 @@
     "service": "seed-bundle-yield-curves",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
       "scripts/_proxy-utils.cjs",
@@ -1306,6 +1309,7 @@
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
@@ -2042,6 +2046,7 @@
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-economy",
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_seed-contract.mjs",
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
@@ -2538,6 +2543,7 @@
       "UPSTASH_REDIS_REST_TOKEN"
     ],
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_csl-sanctions.mjs",
       "scripts/_env-file.mjs",

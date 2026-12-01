@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { withSourceRequestDiagnostics } from './lib/source-request-diagnostics.mjs';
 import { CHROME_UA } from './_seed-utils.mjs';
 import { normalizeName, readResponseLimited } from './_sema-sanctions.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 export const URP_RELEASE_URL = 'https://github.com/Mattbusel/us-restricted-parties/releases/latest/download/';
 export const URP_MANIFEST_URL = `${URP_RELEASE_URL}manifest.json`;
@@ -54,7 +55,7 @@ export const URP_ROW_ID = /^[a-z0-9_]{1,32}-[a-z0-9-]{1,160}$/;
 const text = value => (typeof value === 'string' ? value.trim() : '');
 const dayMs = value => {
   const day = text(value);
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
+  const ms = calendarIsoDate(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
   return Number.isFinite(ms) ? ms : null;
 };
 

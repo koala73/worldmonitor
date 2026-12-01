@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { inflateRawSync } from 'node:zlib';
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { readBoundedResponseBytes } from './_china-exchange-transport.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -35,13 +36,13 @@ function parseSpdrDate(raw) {
   if (!raw) return '';
   if (raw instanceof Date) return raw.toISOString().slice(0, 10);
   const s = String(raw).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return calendarIsoDate(s.slice(0, 10));
   // "18-Nov-2004" / "10-Apr-2026"
   const m1 = s.match(/^(\d{1,2})-(\w{3})-(\d{4})$/);
   if (m1) {
     const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
     const mm = months[m1[2].toLowerCase()];
-    if (mm) return `${m1[3]}-${String(mm).padStart(2, '0')}-${m1[1].padStart(2, '0')}`;
+    if (mm) return calendarIsoDate(`${m1[3]}-${String(mm).padStart(2, '0')}-${m1[1].padStart(2, '0')}`);
   }
   // "April 13, 2026" (used by the /data endpoint; kept for forward compat if
   // we ever backfill from that source).
@@ -49,7 +50,7 @@ function parseSpdrDate(raw) {
   if (m2) {
     const months = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
     const mm = months[m2[1].toLowerCase()];
-    if (mm) return `${m2[3]}-${String(mm).padStart(2, '0')}-${m2[2].padStart(2, '0')}`;
+    if (mm) return calendarIsoDate(`${m2[3]}-${String(mm).padStart(2, '0')}-${m2[2].padStart(2, '0')}`);
   }
   return '';
 }

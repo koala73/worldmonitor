@@ -1,4 +1,6 @@
 // Mongolia NSO weekly prices from the PXWeb API on data.1212.mn (www.1212.mn does not answer our hosts).
+import { calendarIsoDate } from '../../_calendar-date.mjs';
+
 const API = 'https://data.1212.mn/api/v1/en/NSO/Economy,%20environment/Consumer%20Price%20Index/';
 export const CAPITAL_TABLE = 'DT_NSO_0600_001V4.px';
 export const AIMAG_TABLE = 'DT_NSO_0300_010V5.px';
@@ -71,7 +73,7 @@ export function parseNsoTable(table, { market } = {}) {
   const products = catalogue(PRODUCT);
   const regions = market ? [{ position: 0, text: market }] : catalogue(REGION).filter(region => !/ region$/i.test(region.text));
   const times = catalogue(TIME);
-  if (times.some(time => !/^\d{4}-\d{2}-\d{2}$/.test(time.text) || Number.isNaN(Date.parse(`${time.text}T00:00:00Z`)))) {
+  if (times.some(time => !calendarIsoDate(time.text))) {
     throw new Error('nsomn week label format changed');
   }
   const food = products.filter(product => !NOT_FOOD.test(product.text));

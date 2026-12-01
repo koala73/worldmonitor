@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { loadEnvFile, CHROME_UA, runSeed, writeExtraKeyWithMeta, sleep, resolveProxy, resolveProxyForConnect, fredFetchJson, curlFetch } from './_seed-utils.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -421,7 +422,7 @@ export async function fetchCrudeInventories() {
     const row = rows[i];
     const stocksMb = row.value != null ? parseFloat(String(row.value)) / 1000 : null;
     if (stocksMb == null || !Number.isFinite(stocksMb)) continue;
-    const period = typeof row.period === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.period) ? row.period : '';
+    const period = calendarIsoDate(row.period);
 
     const olderRow = rows[i + 1];
     let weeklyChangeMb = null;
@@ -470,7 +471,7 @@ async function fetchNatGasStorage() {
     const row = rows[i];
     const storBcf = row.value != null ? parseFloat(String(row.value)) : null;
     if (storBcf == null || !Number.isFinite(storBcf)) continue;
-    const period = typeof row.period === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.period) ? row.period : '';
+    const period = calendarIsoDate(row.period);
 
     const olderRow = rows[i + 1];
     let weeklyChangeBcf = null;
@@ -504,7 +505,7 @@ export function parseEiaSprRow(row) {
   if (!row) return null;
   const barrels = row.value != null ? parseFloat(String(row.value)) / 1000 : null;
   if (barrels == null || !Number.isFinite(barrels)) return null;
-  const period = typeof row.period === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.period) ? row.period : '';
+  const period = calendarIsoDate(row.period);
   return { barrels: +barrels.toFixed(3), period };
 }
 
@@ -569,7 +570,7 @@ export function parseEiaRefineryRow(row) {
   if (!row) return null;
   const inputsMbblpd = row.value != null ? parseFloat(String(row.value)) / 1000 : null;
   if (inputsMbblpd == null || !Number.isFinite(inputsMbblpd)) return null;
-  const period = typeof row.period === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.period) ? row.period : '';
+  const period = calendarIsoDate(row.period);
   return { inputsMbblpd: +inputsMbblpd.toFixed(3), period };
 }
 
