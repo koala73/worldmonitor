@@ -5038,10 +5038,6 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private openProWidgetCreator(initialMessage?: string): void {
-    // Close an open analyst sheet only once WidgetChatModal (or the sign-in/
-    // upgrade action) is ready to open, so .modal-overlay (z-index 9999) is
-    // never occluded beneath the mobile sheet layer (10004) and a chunk-load
-    // failure does not yank the analyst shut with nothing to show.
     void launchWidgetBuilder({
       mode: 'create',
       tier: 'pro',

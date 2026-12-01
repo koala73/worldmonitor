@@ -113,10 +113,12 @@ function decodeFirstVlq(segment: string): { value: number; nextIndex: number } {
   return { value, nextIndex: index };
 }
 
-function buildLineStarts(code: string): number[] {
+function buildLineStartsUpTo(code: string, maxOffset: number): number[] {
   const starts = [0];
-  for (let i = 0; i < code.length; i += 1) {
-    if (code.charCodeAt(i) === 10) starts.push(i + 1);
+  let pos = code.indexOf('\n');
+  while (pos !== -1 && pos < maxOffset) {
+    starts.push(pos + 1);
+    pos = code.indexOf('\n', pos + 1);
   }
   return starts;
 }
@@ -146,7 +148,11 @@ export function shiftSourceMapMappings(
   edits: readonly TextEdit[],
 ): string {
   if (edits.length === 0 || !mappings) return mappings;
-  const lineStarts = buildLineStarts(originalCode);
+  let maxEnd = 0;
+  for (const edit of edits) {
+    if (edit.end > maxEnd) maxEnd = edit.end;
+  }
+  const lineStarts = buildLineStartsUpTo(originalCode, maxEnd);
   const editsByLine = new Map<number, Array<{ origEndCol: number; delta: number }>>();
   for (const edit of edits) {
     const { line, col: origEndCol } = offsetToLineCol(lineStarts, edit.end);
@@ -163,41 +169,62 @@ export function shiftSourceMapMappings(
     const rawLine = lines[lineIndex];
     if (!rawLine) continue;
     lineEdits.sort((a, b) => a.origEndCol - b.origEndCol);
-    const segments = rawLine.split(',');
+
+    let out = '';
+    let copiedThrough = 0;
+    let segStart = 0;
     let origGenCol = 0;
     let prevShiftedGenCol = 0;
     let editCursor = 0;
     let cumulativeShift = 0;
 
-    for (let i = 0; i < segments.length; i += 1) {
-      const seg = segments[i]!;
-      if (!seg) continue;
-      const { value: origDelta, nextIndex } = decodeFirstVlq(seg);
-      origGenCol += origDelta;
-      while (editCursor < lineEdits.length && lineEdits[editCursor]!.origEndCol <= origGenCol) {
-        cumulativeShift += lineEdits[editCursor]!.delta;
-        editCursor += 1;
+    while (segStart <= rawLine.length) {
+      const comma = rawLine.indexOf(',', segStart);
+      const segEnd = comma === -1 ? rawLine.length : comma;
+      if (segEnd > segStart) {
+        const seg = rawLine.slice(segStart, segEnd);
+        const { value: origDelta, nextIndex } = decodeFirstVlq(seg);
+        origGenCol += origDelta;
+        const shiftBefore = cumulativeShift;
+        while (editCursor < lineEdits.length && lineEdits[editCursor]!.origEndCol <= origGenCol) {
+          cumulativeShift += lineEdits[editCursor]!.delta;
+          editCursor += 1;
+        }
+        const shiftedGenCol = origGenCol + cumulativeShift;
+        if (cumulativeShift !== shiftBefore) {
+          out += rawLine.slice(copiedThrough, segStart)
+            + encodeVlq(shiftedGenCol - prevShiftedGenCol)
+            + seg.slice(nextIndex);
+          copiedThrough = segEnd;
+        }
+        prevShiftedGenCol = shiftedGenCol;
+        if (editCursor >= lineEdits.length) break;
       }
-      const shiftedGenCol = origGenCol + cumulativeShift;
-      const newDelta = shiftedGenCol - prevShiftedGenCol;
-      prevShiftedGenCol = shiftedGenCol;
-      segments[i] = encodeVlq(newDelta) + seg.slice(nextIndex);
+      if (comma === -1) break;
+      segStart = comma + 1;
     }
-    lines[lineIndex] = segments.join(',');
+
+    if (copiedThrough > 0) {
+      lines[lineIndex] = out + rawLine.slice(copiedThrough);
+    }
   }
   return lines.join(';');
 }
 
 function defaultParseSourceFile(code: string): ts.SourceFile {
-  return ts.createSourceFile('chunk.js', code, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS);
+  return ts.createSourceFile('chunk.js', code, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS);
 }
+
+const DYNAMIC_IMPORT_RE = /\bimport\s*(?:\/\*[\s\S]*?\*\/\s*)?\(/;
 
 export function rewriteChunkModuleSpecifiers(
   code: string,
   deploymentId: string,
   parseSourceFile: (source: string) => ts.SourceFile = defaultParseSourceFile,
 ): SkewProtectionRewriteResult | null {
-  if (!code.includes('.js') && !code.includes('.mjs')) return null;
+  if ((!code.includes('.js') && !code.includes('.mjs')) || (!code.includes('./') && !code.includes('../'))) {
+    return null;
+  }
 
   const sourceFile = parseSourceFile(code);
   const edits: TextEdit[] = [];
@@ -214,16 +241,23 @@ export function rewriteChunkModuleSpecifiers(
     edits.push({ start: rawStart, end: rawEnd, replacement });
   };
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      maybeRewriteLiteral(node.moduleSpecifier);
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      maybeRewriteLiteral(node.arguments[0]);
+  if (DYNAMIC_IMPORT_RE.test(code)) {
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        maybeRewriteLiteral(node.moduleSpecifier);
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        maybeRewriteLiteral(node.arguments[0]);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  } else {
+    for (const stmt of sourceFile.statements) {
+      if (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) {
+        maybeRewriteLiteral(stmt.moduleSpecifier);
+      }
     }
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
+  }
   if (edits.length === 0) return null;
 
   edits.sort((a, b) => a.start - b.start);
@@ -248,6 +282,7 @@ export function createVercelSkewProtectionPlugin(deploymentId: string): Plugin {
       handler(_options, bundle) {
         for (const output of Object.values(bundle)) {
           if (output.type !== 'chunk') continue;
+          if (output.imports.length === 0 && output.dynamicImports.length === 0) continue;
           const originalCode = output.code;
           const rewritten = rewriteChunkModuleSpecifiers(originalCode, deploymentId);
           if (!rewritten) continue;

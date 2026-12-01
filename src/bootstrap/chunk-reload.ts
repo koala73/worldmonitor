@@ -92,9 +92,11 @@ export function reloadBypassingEdgeCache(now: () => number = Date.now): void {
 
 export function stripChunkReloadParamFromUrl(): void {
   if (typeof window === 'undefined') return;
+  const href = window.location?.href;
+  if (typeof href !== 'string' || !href.includes(CHUNK_RELOAD_QUERY_PARAM)) return;
   let url: URL;
   try {
-    url = new URL(window.location.href);
+    url = new URL(href);
   } catch {
     return;
   }
