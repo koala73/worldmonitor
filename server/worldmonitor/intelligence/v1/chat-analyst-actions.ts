@@ -238,7 +238,11 @@ function buildOpenPanelAction(query: string): AgentBusAction | null {
 function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
-  const intent = VIEW_INTENTS.find((candidate) => candidate.pattern.test(query));
+  const fromToMatch = /\bfrom\b.+\bto\s+(.+)/i.exec(query);
+  const destinationTarget = fromToMatch?.[1];
+  const intent =
+    (destinationTarget ? VIEW_INTENTS.find((candidate) => candidate.pattern.test(destinationTarget)) : undefined)
+    ?? VIEW_INTENTS.find((candidate) => candidate.pattern.test(query));
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
