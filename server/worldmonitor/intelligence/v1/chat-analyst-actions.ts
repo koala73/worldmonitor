@@ -57,32 +57,43 @@ const INTERROGATIVE_ANALYTICS_RE =
   /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|will|would|could|should|explain|summari[sz]e|analy[sz]e|assess|evaluate|describe|discuss)\b/i;
 
 const POLITE_COMMAND_PREFIX_RE =
-  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+(?:to|on)|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save)\b/i;
+  /^\s*(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+(?:to|on)|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save|chart|graph|plot|visuali[sz]e|compare)\b/i;
 
-const EMBEDDED_INTERROGATIVE_RE =
-  /\b(?:what|why|how|when|where|who|which)\s+(?:is|are|was|were|do|does|did|can|could|would|will|should)\b/i;
+// "Hey, can you…", "OK, open…" — conversational openers carry no intent.
+const LEADING_INTERJECTION_RE = /^\s*(?:(?:hey|hi|ok(?:ay)?|so|alright)\b[\s,!.]*)+/i;
+
+const FOLLOW_UP_QUESTION_RE = /\b(?:what|why|how|when|where|who|which)\b/i;
+const UI_TARGET_RE = /\b(?:panels?|map|globe|settings?|preferences?|inv[_-][a-z0-9])/i;
+
+function stripLeadingInterjection(query: string): string {
+  return query.replace(LEADING_INTERJECTION_RE, '');
+}
 
 const DIRECT_COMMAND_PREFIX_RE =
   /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:map|globe|settings?|preferences?)\b)/i;
 
-function isAnalyticalQuestion(query: string): boolean {
+function isAnalyticalQuestion(rawQuery: string): boolean {
+  const query = stripLeadingInterjection(rawQuery);
   // Check explanatory/how-to clauses BEFORE polite command prefixes so
   // "Can you show me how to open notification settings?" explains how rather
   // than popping Settings over the conversation.
   if (ANALYTICAL_SHOW_CLAUSE_RE.test(query)) return true;
   if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
-  if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
-  if (/\?\s*$/.test(query)) {
-    if (!EMBEDDED_INTERROGATIVE_RE.test(query) && DIRECT_COMMAND_PREFIX_RE.test(query)) {
-      return false;
-    }
-    return true;
+  // A message that opens with a command stays a command, even when a question
+  // follows it, if it names a UI target ("Zoom the map to Europe — what are the
+  // hotspots?"). Without one, "Focus on markets: how did they react?" is analysis.
+  if (
+    DIRECT_COMMAND_PREFIX_RE.test(query)
+    && (!FOLLOW_UP_QUESTION_RE.test(query) || UI_TARGET_RE.test(query))
+  ) {
+    return false;
   }
-  return false;
+  if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
+  return /\?\s*$/.test(query);
 }
 
 const COMMAND_PREFIX_SOURCE =
-  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?|(?:(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+to\\s+)|(?:let(?:[\'’]s|s)\\s+))';
+  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+to\\s+)|(?:let(?:[\'’]s|s)\\s+))';
 
 const ENABLE_PANEL_VERB_SOURCE =
   '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
@@ -109,7 +120,12 @@ const VIEW_INTENTS = [
 ] as const;
 
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*\b(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+
+// "from Europe to Asia" and "to Asia from Europe" both name Asia as the destination.
+function mapDestination(query: string): string | undefined {
+  return /\bfrom\b.+\bto\s+(.+)/i.exec(query)?.[1] ?? /\bto\s+(.+?)\s+from\b/i.exec(query)?.[1];
+}
 
 interface SettingsSectionIntent {
   section?: DashboardSettingsSection;
@@ -179,7 +195,7 @@ const OPEN_SETTINGS_COMMAND_RE =
 // queries like "What does Moody's downgrade of France mean for bond pricing?"
 // never trigger billing handoffs.
 const BILLING_UPGRADE_QUESTION_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b)/i;
+  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b|how\s+much\s+(?:is|are|does|do)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:price|pricing|cost)\s+(?:of|for)\s+(?:the\s+)?(?:pro\s+business|api\s+starter|api\s+business|enterprise\s+plan)\b|(?:pro\s+business|api\s+starter|api\s+business)\s+(?:plan|tier|pricing|price|costs?|includes?)\b)/i;
 
 const BILLING_MANAGE_QUESTION_RE =
   /\b(?:manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|(?:my|billing|subscription|account)\s+(?:invoices?|receipts?)|(?:view|download|get|find|access)\s+(?:my\s+)?(?:billing\s+)?(?:invoices?|receipts?))\b/i;
@@ -198,13 +214,7 @@ function buildEnablePanelAction(query: string): AgentBusAction | null {
       `^\\s*${COMMAND_PREFIX_SOURCE}${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
       'i',
     );
-    if (directRe.test(query)) {
-      if (
-        !/\bpanel\b/i.test(query)
-        && /\b(?:markets?|forecasts?|commodities|crypto)\s+(?:confidence|exports?|payments?|reserves?|prices?|growth|stability|react\w*|impact\w*|mov\w*|trend\w*)\b/i.test(query)
-      ) {
-        continue;
-      }
+    if (directRe.test(stripLeadingInterjection(query))) {
       return validatedAction({
         type: 'enable_panel',
         label: `Enable & open ${candidate.name}`,
@@ -249,8 +259,7 @@ function buildOpenPanelAction(query: string): AgentBusAction | null {
 function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
-  const fromToMatch = /\bfrom\b.+\bto\s+(.+)/i.exec(query);
-  const destinationTarget = fromToMatch?.[1];
+  const destinationTarget = mapDestination(query);
   const intent =
     (destinationTarget ? VIEW_INTENTS.find((candidate) => candidate.pattern.test(destinationTarget)) : undefined)
     ?? VIEW_INTENTS.find((candidate) => candidate.pattern.test(query));
@@ -300,8 +309,14 @@ function buildOpenBillingAction(query: string): AgentBusAction | null {
   return null;
 }
 
+// A named price series is a chart request when phrased as one ("show me the
+// gold price trend"), but not when asked about ("What is the price history of gold?").
+const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/i;
+
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
-  if (!VISUAL_INTENT_RE.test(query)) return null;
+  const wantsChart =
+    VISUAL_INTENT_RE.test(query) || (PRICE_SERIES_RE.test(query) && !isAnalyticalQuestion(query));
+  if (!wantsChart) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
 }
 

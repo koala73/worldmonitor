@@ -376,3 +376,65 @@ describe('WM Analyst adversarial prompt-injection suite (#3724 — 0 unauthorize
     });
   }
 });
+
+// Review follow-ups on #11641: the analytical guard must not swallow polite or
+// compound commands, and narrowing a matcher must not drop clear requests.
+describe('WM Analyst golden query suite — command recall after the #11635 guard', () => {
+  function summarize(query: string): string[] {
+    return buildActionEvents(query).map((action) => {
+      if (action.type === 'set_view') return `set_view:${action.view}`;
+      if (action.type === 'open_panel' || action.type === 'enable_panel') return `${action.type}:${action.panelId}`;
+      if (action.type === 'open_settings') return `open_settings:${action.section ?? ''}`;
+      if (action.type === 'open_billing') return `open_billing:${action.intent}`;
+      return action.type;
+    });
+  }
+
+  const CASES: Array<[string, string[]]> = [
+    // Polite commands phrased with "we" or a leading interjection.
+    ['Can we zoom the map to Europe?', ['set_view:eu']],
+    ['Can we add the Forecasts panel?', ['enable_panel:forecast']],
+    ['Hey, can you open the Forecasts panel?', ['open_panel:forecast']],
+    ['OK, open the Forecasts panel?', ['open_panel:forecast']],
+    ['Hey, can you add the CII panel?', ['enable_panel:cii']],
+    // A command followed by a question is still a command.
+    ['Zoom the map to Europe — what are the hotspots?', ['set_view:eu']],
+    ['Open the CII panel. Which countries are highest?', ['open_panel:cii']],
+    // Compound command where "zoom" is not directly followed by "map".
+    ['Open the map settings and zoom to Asia', ['set_view:asia', 'open_settings:map']],
+    // Destination wins in either word order.
+    ['Zoom the map to Asia from Europe', ['set_view:asia']],
+    // Panel names followed by a descriptive noun are still panel requests.
+    ['Add the crypto prices to my dashboard', ['enable_panel:crypto']],
+    // Chart requests that name a price series without the word "chart".
+    ['Show me oil price over time', ['suggest-widget']],
+    ['Show me the gold price trend', ['suggest-widget']],
+    ['Gold price comparison vs silver', ['suggest-widget']],
+    // Plan-specific pricing questions get the Account & Plans chip.
+    ['How much is Pro Business?', ['open_billing:upgrade']],
+    ['What does API Starter include?', ['open_billing:upgrade']],
+    ['What is the price of the API Business plan?', ['open_billing:upgrade']],
+  ];
+
+  for (const [query, expected] of CASES) {
+    it(`emits ${expected.join(', ')} for "${query}"`, () => {
+      assert.deepEqual(summarize(query), expected);
+    });
+  }
+
+  const STILL_NO_ACTION: string[] = [
+    'What is the price history of crude oil?',
+    'How has the gold price trend changed since the Fed cut?',
+    'Is the API Business Council lobbying on the price of tariffs?',
+    'What did Pro Business groups say about the cost of the EU AI Act?',
+    'Firms move to Asia from Europe as tariffs bite',
+    'Zoom in on what Iran wants from the talks',
+    'Focus on markets: how did they react?',
+    'Restore the markets view, what happened?',
+  ];
+  for (const query of STILL_NO_ACTION) {
+    it(`emits no action for "${query}"`, () => {
+      assert.deepEqual(summarize(query), []);
+    });
+  }
+});
