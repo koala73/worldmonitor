@@ -170,12 +170,14 @@ describe('fetchDividendProfile', () => {
     assert.equal(profile.dividendCagr, 0);
   });
 
-  // A flat monthly payer (paid on the 1st) whose history starts five years
-  // before the real clock. The window's first year holds at least one payment
-  // but fewer than 12 on every date except the morning of January 1, so tests
-  // built on it catch a counted partial year all year. (Freezing Date instead
-  // would stall yahooGate(), which spaces requests by Date.now() against the
-  // previous test's real timestamp.)
+  // A flat monthly payer whose history starts five years before the real
+  // clock. Payments land on the 2nd at 13:00 UTC, after midnight of January 2
+  // in every time zone, so while the window start is within the one-day
+  // tolerance of January 1 (that year then counts as complete) it still holds
+  // all 12 payments. Otherwise the first year holds at least one payment but
+  // fewer than 12, so tests built on it catch a counted partial year all year.
+  // (Freezing Date instead would stall yahooGate(), which spaces requests by
+  // Date.now() against the previous test's real timestamp.)
   function flatMonthlyPaymentsSinceFiveYearsAgo(): { fiveYearsAgo: Date; divs: Record<string, { amount: number; date: number }> } {
     const nowMs = Date.now();
     const fiveYearsAgo = new Date(nowMs);
@@ -188,7 +190,7 @@ describe('fetchDividendProfile', () => {
     let firstYearPayments = 0;
     for (let year = fiveYearsAgo.getUTCFullYear(); year <= new Date(nowMs).getUTCFullYear(); year++) {
       for (let month = 0; month < 12; month++) {
-        const tsMs = Date.UTC(year, month, 1, 12);
+        const tsMs = Date.UTC(year, month, 2, 13);
         if (tsMs <= fiveYearsAgo.getTime() || tsMs > nowMs) continue;
         if (new Date(tsMs).getFullYear() === fiveYearsAgo.getFullYear()) firstYearPayments++;
         add(tsMs);
@@ -196,7 +198,8 @@ describe('fetchDividendProfile', () => {
     }
     // After the December payment the window's first year would be empty and
     // drop out on its own; keep one payment in it so it stays a partial year.
-    if (firstYearPayments === 0) add(fiveYearsAgo.getTime() + 60_000);
+    const extraMs = fiveYearsAgo.getTime() + 60_000;
+    if (firstYearPayments === 0 && new Date(extraMs).getFullYear() === fiveYearsAgo.getFullYear()) add(extraMs);
     return { fiveYearsAgo, divs };
   }
 
