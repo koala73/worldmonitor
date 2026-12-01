@@ -32,6 +32,7 @@ import {
   type DashboardControlAction,
   type EnablePanelAction,
   type OpenBillingAction,
+  type SuggestWidgetAction,
 } from '../../shared/agent-bus-actions';
 
 const API_URL = '/api/chat-analyst';
@@ -158,6 +159,15 @@ function defaultActionLabel(action: AgentBusAction): string {
     case 'pin_investigation': return `Pin ${action.investigationId}`;
     case 'suggest-widget': return 'Create chart widget';
   }
+}
+
+/** Status text after a handoff opens: names the destination, whatever label the chip carried. */
+function handoffOpenedText(action: AgentBusAction | undefined, label: string): string {
+  if (action?.type === 'suggest-widget') return 'Opened the widget creator';
+  if (action?.type === 'open_billing') {
+    return action.intent === 'manage' ? 'Opened Account & Billing' : 'Opened Account & Plans';
+  }
+  return `Opened ${label.replace(/^Open\s+/i, '')}`;
 }
 
 function enablePanelLabelFromOpenAction(label: string | undefined, panelId: string): string {
@@ -545,19 +555,29 @@ export class ChatAnalystPanel extends Panel {
       chip.type = 'button';
       chip.className = 'chat-action-chip chat-action-chip--confirm';
       chip.dataset.actionType = 'pin_investigation';
+      chip.dataset.actionTier = 'confirm';
       chip.dataset.investigationId = parsedAction.investigationId;
       chip.textContent = `${parsedAction.label ?? `Pin ${parsedAction.investigationId}`} →`;
+      trackAnalystControlAction('pin_investigation', 'proposed', undefined, 'confirm');
       chip.addEventListener('click', () => {
+        if (chip.disabled) return;
         chip.disabled = true;
         window.dispatchEvent(new CustomEvent('wm:pin-investigation-request', {
           detail: {
             investigationId: parsedAction.investigationId,
             onSuccess: () => {
+              trackAnalystControlAction('pin_investigation', 'confirmed', undefined, 'confirm');
               chip.textContent = `Pinned: ${parsedAction.investigationId}`;
             },
             onError: () => {
+              trackAnalystControlAction('pin_investigation', 'denied', 'action_error', 'confirm');
               chip.disabled = false;
               chip.textContent = `Pin failed — retry ${parsedAction.investigationId}`;
+            },
+            onCancel: () => {
+              trackAnalystControlAction('pin_investigation', 'skipped', 'account_changed', 'confirm');
+              chip.disabled = false;
+              chip.textContent = `${parsedAction.label ?? `Pin ${parsedAction.investigationId}`} →`;
             },
           },
         }));
@@ -567,18 +587,7 @@ export class ChatAnalystPanel extends Panel {
     }
 
     if (parsedAction.type === 'suggest-widget') {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'chat-action-chip chat-action-chip--handoff';
-      chip.dataset.actionType = 'suggest-widget';
-      chip.textContent = `${parsedAction.label} →`;
-      chip.addEventListener('click', () => {
-        this.element.dispatchEvent(new CustomEvent('wm:open-widget-creator', {
-          bubbles: true,
-          detail: { initialMessage: parsedAction.prefill },
-        }));
-      });
-      this.insertActionNode(bubble, chip);
+      this.renderHandoffActionChip(bubble, parsedAction);
       return;
     }
 
@@ -613,6 +622,34 @@ export class ChatAnalystPanel extends Panel {
         targets: [],
       };
     }
+  }
+
+  private async runHandoffAction(action: DashboardControlAction | SuggestWidgetAction): Promise<DashboardControlResult> {
+    if (action.type !== 'suggest-widget') return this.runDashboardAction(action);
+    const detail: { initialMessage: string; launch?: Promise<string> } = { initialMessage: action.prefill };
+    this.element.dispatchEvent(new CustomEvent('wm:open-widget-creator', { bubbles: true, detail }));
+    const outcome = await (detail.launch ?? Promise.resolve('failed')).catch(() => 'failed');
+    if (outcome === 'gated') {
+      return {
+        ok: false,
+        status: 'skipped',
+        label: action.label,
+        reason: 'gated',
+        message: 'Sign in or upgrade to open the widget creator.',
+        targets: [],
+      };
+    }
+    if (outcome === 'failed' || outcome === 'stale') {
+      return {
+        ok: false,
+        status: outcome === 'failed' ? 'denied' : 'skipped',
+        label: action.label,
+        reason: outcome === 'failed' ? 'action_error' : 'stale',
+        message: 'The widget creator did not open.',
+        targets: [],
+      };
+    }
+    return { ok: true, status: 'applied', label: action.label, message: 'Opened the widget creator.', targets: [] };
   }
 
   private async executeAutoUndoAction(
@@ -696,7 +733,7 @@ export class ChatAnalystPanel extends Panel {
 
   private renderHandoffActionChip(
     bubble: HTMLElement,
-    action: DashboardControlAction,
+    action: DashboardControlAction | SuggestWidgetAction,
     proposalReason?: string,
   ): void {
     const reason = proposalReason ?? (action.type === 'open_billing' ? action.intent : undefined);
@@ -710,15 +747,23 @@ export class ChatAnalystPanel extends Panel {
     btn.dataset.actionTier = 'handoff';
     const label = defaultActionLabel(action);
     btn.textContent = `${label} \u2192`;
-    btn.title = action.reason ?? label;
+    btn.title = ('reason' in action ? action.reason : undefined) ?? label;
 
     btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       void (async () => {
-        const result = await this.runDashboardAction(action);
+        const result = await this.runHandoffAction(action);
         trackAnalystControlAction(action.type, result.ok ? 'applied' : result.status, result.reason, 'handoff');
-        if (!result.ok) {
-          this.populateStatusRow(row, result, action, 'handoff');
+        if (!result.ok && (result.reason === 'action_error' || result.reason === 'stale' || result.reason === 'gated')) {
+          btn.disabled = false;
+          btn.textContent = result.reason === 'gated'
+            ? 'Sign in or upgrade \u2192'
+            : `Retry ${label} \u2192`;
+          btn.title = result.message;
+          return;
         }
+        this.populateStatusRow(row, result, action, 'handoff');
       })();
     });
 
@@ -748,7 +793,7 @@ export class ChatAnalystPanel extends Panel {
     const chip = document.createElement('span');
     chip.className = `chat-action-chip chat-action-chip--control chat-action-chip--${result.ok ? 'applied' : result.status}`;
     chip.textContent = result.ok
-      ? `Applied: ${label}`
+      ? (tier === 'handoff' ? handoffOpenedText(action, label) : `Applied: ${label}`)
       : `${label} not applied`;
     chip.title = result.message;
 

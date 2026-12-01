@@ -16,6 +16,8 @@ export interface LaunchWidgetBuilderHooks {
   shouldOpen?: () => boolean;
 }
 
+export type WidgetBuilderLaunchOutcome = 'opened' | 'gated' | 'stale' | 'failed';
+
 let launchSeq = 0;
 
 /** Open the Widget Builder, or the sign-in or upgrade step when the session cannot use it. */
@@ -23,7 +25,7 @@ export async function launchWidgetBuilder(
   options: WidgetChatOptions,
   openAuthModal: () => void,
   hooks: LaunchWidgetBuilderHooks = {},
-): Promise<void> {
+): Promise<WidgetBuilderLaunchOutcome> {
   const seq = ++launchSeq;
   const initialAuth = getAuthState();
   const reason = evaluateWidgetBuilderGate(initialAuth);
@@ -31,7 +33,7 @@ export async function launchWidgetBuilder(
     trackGateHit('widget-builder');
     hooks.onBeforeOpen?.();
     resolveGateAction(reason, { panelKey: 'widget-builder', openAuthModal })();
-    return;
+    return 'gated';
   }
   const isStaleOrSignedOut = (): boolean => {
     if (seq !== launchSeq || (hooks.shouldOpen && !hooks.shouldOpen())) return true;
@@ -40,7 +42,7 @@ export async function launchWidgetBuilder(
   };
   try {
     const { openWidgetChatModal } = await readChunkModule(import('@/components/WidgetChatModal'));
-    if (isStaleOrSignedOut()) return;
+    if (isStaleOrSignedOut()) return 'stale';
     if (typeof openWidgetChatModal !== 'function') {
       throw new Error('WidgetChatModal missing openWidgetChatModal export');
     }
@@ -49,16 +51,18 @@ export async function launchWidgetBuilder(
       trackGateHit('widget-builder');
       hooks.onBeforeOpen?.();
       resolveGateAction(postReason, { panelKey: 'widget-builder', openAuthModal })();
-      return;
+      return 'gated';
     }
     hooks.onBeforeOpen?.();
     openWidgetChatModal(options);
+    return 'opened';
   } catch (err) {
     console.error('[widget-chat] failed to lazy-load WidgetChatModal', err);
-    if (isStaleOrSignedOut()) return;
-    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return;
+    if (isStaleOrSignedOut()) return 'stale';
+    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return 'failed';
     if (!isPageUnloading()) {
       showToast(t('components.widgetBuilder.loadFailed'));
     }
+    return 'failed';
   }
 }
