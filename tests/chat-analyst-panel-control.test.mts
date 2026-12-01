@@ -91,7 +91,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
         targets: [{ target: 'eu', status: 'applied' }],
         undo: () => {
           undoCalled += 1;
-          return true;
+          return Promise.resolve('undone');
         },
       };
     });
@@ -119,6 +119,30 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'set_view', status: 'applied', tier: 'auto_undo' },
       { actionType: 'set_view', status: 'undone', reason: 'user_undo', tier: 'auto_undo' },
     ]);
+  });
+
+  it('keeps a superseded Undo disabled and explains why instead of reverting', async () => {
+    const panel = harness.createPanel();
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied',
+      actionType: action.type,
+      label: 'Show Europe',
+      message: 'Moved the map to eu.',
+      targets: [{ target: 'eu', status: 'applied' }],
+      undo: () => Promise.resolve('superseded'),
+    }));
+
+    const bubble = await feedAction(panel, { type: 'set_view', label: 'Show Europe', view: 'eu' });
+    const undoBtn = bubble.querySelector('.chat-action-undo-btn') as HTMLButtonElement | null;
+    assert.ok(undoBtn);
+    undoBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(undoBtn.disabled, true, 'a superseded Undo cannot be retried');
+    assert.equal(undoBtn.textContent, 'Can\u2019t undo');
+    assert.ok(bubble.querySelector('.chat-action-chip--applied'), 'the chip still reports the original action');
+    assert.equal(bubble.querySelector('.chat-action-chip--undone'), null);
   });
 
   it('upgrades open_panel panel_disabled denial into a 1-click Tier 2 confirm chip instead of dead-ending', async () => {
@@ -153,7 +177,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
         targets: [{ target: 'forecast', status: 'applied' }],
         undo: () => {
           undoDisableCalled += 1;
-          return true;
+          return Promise.resolve('undone');
         },
       };
     });

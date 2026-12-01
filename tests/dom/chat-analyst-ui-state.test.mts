@@ -115,7 +115,7 @@ describe('ChatAnalystPanel simplified UI', () => {
     const root = panel.getElement();
     document.body.append(root);
 
-    const undoSpy = vi.fn(() => true);
+    const undoSpy = vi.fn(async () => 'undone' as const);
     const handler = vi.fn((action: { type: string }) => ({
       ok: true,
       status: 'applied' as const,

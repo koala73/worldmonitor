@@ -212,9 +212,14 @@ export type AgentBusActionParseResult =
  *     and never mutates account/billing state.
  *
  * Keyed exhaustively by AgentBusAction['type'] so adding a new action without
- * classifying its blast radius is a TypeScript error.
+ * classifying its blast radius is a TypeScript error. The analyst server's
+ * buildActionEvents does not yet emit focus_country, set_time_range,
+ * set_layers or set_map_mode; their tiers apply once it does.
  */
 export type AnalystActionExecutionTier = 'auto_undo' | 'confirm' | 'handoff';
+
+/** `superseded`: the dashboard no longer shows what the action produced, so reverting would discard a later change. */
+export type AnalystUndoOutcome = 'undone' | 'superseded' | 'failed';
 
 export const ANALYST_ACTION_EXECUTION_TIER: Readonly<
   Record<AgentBusAction['type'], AnalystActionExecutionTier>

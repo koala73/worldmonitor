@@ -21,8 +21,9 @@ import {
   type AgentBusAction,
   type DashboardControlAction,
   type DashboardControlActionType,
+  type AnalystUndoOutcome,
 } from '../../shared/agent-bus-actions';
-import { isCountryGeometryLoaded } from '@/services/country-geometry';
+import { isCountryGeometryLoaded, preloadCountryGeometry } from '@/services/country-geometry';
 import { getCountryMapFocus, type CountryMapFocus } from './country-map-focus';
 import { applyVisibleMapDimension } from './map-dimension-control';
 import type { SettingsSectionId } from '@/config/settings-sections';
@@ -86,6 +87,8 @@ export interface AgentBusApplierOptions {
   getMapLayerRuntimeAvailability?: () => MapLayerRuntimeAvailability;
   getCountryMapFocus?: (iso2: string) => CountryMapFocus | null;
   isCountryGeometryLoaded?: () => boolean;
+  loadCountryGeometry?: () => Promise<unknown>;
+  lookupInvestigation?: (investigationId: string) => Promise<InvestigationLookup>;
   requireMapModePersistence?: boolean;
   setPanelEnabled?: (
     panelId: string,
@@ -101,8 +104,15 @@ export interface AgentBusApplierOptions {
   syncUrlStateNow?: () => void;
 }
 
+export type InvestigationLookup = 'found' | 'missing' | 'unknown';
+
 export interface AnalystActionApplyResult extends AgentBusApplyResult {
-  undo?: () => boolean | Promise<boolean>;
+  undo?: () => Promise<AnalystUndoOutcome>;
+}
+
+interface UndoPlan {
+  isCurrent: () => boolean;
+  restore: () => boolean | Promise<boolean>;
 }
 
 const DEFAULT_LAYER_RESULT: AgentBusApplyTargetResult[] = [];
@@ -373,11 +383,11 @@ function applySetTimeRange(
   });
 }
 
-function applyFocusCountry(
+async function applyFocusCountry(
   ctx: AppContext,
   action: Extract<AgentBusAction, { type: 'focus_country' }>,
   options: AgentBusApplierOptions,
-): AgentBusApplyResult {
+): Promise<AgentBusApplyResult> {
   if (!ctx.map) {
     return denied('Map is not available.', 'map_unavailable', [], action);
   }
@@ -385,6 +395,12 @@ function applyFocusCountry(
   const resolveFocus = options.getCountryMapFocus ?? getCountryMapFocus;
   const geometryLoaded = options.isCountryGeometryLoaded
     ?? (options.getCountryMapFocus ? () => true : isCountryGeometryLoaded);
+  const loadGeometry = options.loadCountryGeometry
+    ?? (options.isCountryGeometryLoaded || options.getCountryMapFocus ? null : preloadCountryGeometry);
+  if (!geometryLoaded() && loadGeometry) {
+    await loadGeometry().catch(() => undefined);
+    if (!ctx.map) return denied('Map is not available.', 'map_unavailable', [], action);
+  }
   if (!geometryLoaded()) {
     return denied(
       'Country geometry is not available yet.',
@@ -638,31 +654,46 @@ export function applyAgentBusAction(
       return applyOpenSettings(ctx, parsed.action, options);
     case 'open_billing':
       return applyOpenBilling(ctx, parsed.action, options);
-    case 'open_investigation': {
-      if (ctx.isDestroyed) {
-        return {
-          ok: false,
-          status: 'denied',
-          actionType: 'open_investigation',
-          label: parsed.action.label,
-          reason: 'app_destroyed',
-          message: 'Dashboard is no longer available.',
-          targets: [],
-        };
-      }
-      window.dispatchEvent(new CustomEvent('wm:open-investigation', {
-        detail: { investigationId: parsed.action.investigationId, transient: true },
-      }));
-      return {
-        ok: true,
-        status: 'applied',
-        actionType: 'open_investigation',
-        label: parsed.action.label ?? `Open ${parsed.action.investigationId}`,
-        message: `Opened investigation ${parsed.action.investigationId} in War Room.`,
-        targets: [{ target: parsed.action.investigationId, status: 'applied' }],
-      };
-    }
+    case 'open_investigation':
+      return applyOpenInvestigation(ctx, parsed.action, options);
   }
+}
+
+async function lookupInvestigationById(investigationId: string): Promise<InvestigationLookup> {
+  try {
+    const { fetchInvestigationDetail } = await import('@/services/investigations');
+    const res = await fetchInvestigationDetail(investigationId);
+    if (res.investigation) return 'found';
+    return res.unavailable ? 'unknown' : 'missing';
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function applyOpenInvestigation(
+  ctx: AppContext,
+  action: Extract<AgentBusAction, { type: 'open_investigation' }>,
+  options: AgentBusApplierOptions,
+): Promise<AgentBusApplyResult> {
+  const label = action.label ?? `Open ${action.investigationId}`;
+  const lookup = await (options.lookupInvestigation ?? lookupInvestigationById)(action.investigationId);
+  if (ctx.isDestroyed) {
+    return denied('Dashboard is no longer available.', 'app_destroyed', [], { ...action, label });
+  }
+  if (lookup === 'missing') {
+    return denied(
+      `Investigation ${action.investigationId} was not found.`,
+      'investigation_not_found',
+      [{ target: action.investigationId, status: 'denied', reason: 'investigation_not_found' }],
+      { ...action, label },
+    );
+  }
+  window.dispatchEvent(new CustomEvent('wm:open-investigation', {
+    detail: { investigationId: action.investigationId, transient: true },
+  }));
+  return applied({ ...action, label }, `Opened investigation ${action.investigationId} in War Room.`, [
+    { target: action.investigationId, status: 'applied' },
+  ]);
 }
 
 /**
@@ -678,6 +709,12 @@ export async function applyAnalystActionWithUndo(
   const parsed = parseAgentBusAction(input);
   if (!parsed.ok) return invalid(parsed.issues);
   const action = parsed.action;
+
+  const readActiveInvestigation = () => (options.getActiveInvestigation
+    ? options.getActiveInvestigation()
+    : (ctx.activeInvestigationOverlayId
+      ? { investigationId: ctx.activeInvestigationOverlayId, transient: true }
+      : getActiveInvestigationSnapshot()));
 
   // Capture pre-action snapshots before mutating view or workspace state.
   let prevMapView: string | undefined;
@@ -702,6 +739,8 @@ export async function applyAnalystActionWithUndo(
     prevTimeRange = ctx.map.getTimeRange?.();
   } else if (action.type === 'set_map_mode' && ctx.map) {
     prevMapMode = ctx.map.isGlobeMode?.() ? '3d' : '2d';
+    prevMapZoom = ctx.map.getState?.()?.zoom;
+    prevMapCenter = ctx.map.getCenter?.() ?? null;
     prevResilienceScore = ctx.mapLayers?.resilienceScore === true;
   } else if (action.type === 'set_layers' && ctx.mapLayers) {
     prevLayers = {};
@@ -725,11 +764,7 @@ export async function applyAnalystActionWithUndo(
     prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
     prevPanelTabId = options.getActiveTabId?.() ?? null;
   } else if (action.type === 'open_investigation') {
-    const active = options.getActiveInvestigation
-      ? options.getActiveInvestigation()
-      : (ctx.activeInvestigationOverlayId
-        ? { investigationId: ctx.activeInvestigationOverlayId, transient: true }
-        : getActiveInvestigationSnapshot());
+    const active = readActiveInvestigation();
     if (active) {
       prevInvestigation = {
         investigationId: active.investigationId,
@@ -741,118 +776,151 @@ export async function applyAnalystActionWithUndo(
   const result = await applyAgentBusAction(ctx, action, options);
   if (!result.ok) return result;
 
-  let undo: (() => boolean | Promise<boolean>) | undefined;
+  const isFiniteCenter = (c: { lat: number; lon: number } | null): c is { lat: number; lon: number } =>
+    c !== null && Number.isFinite(c.lat) && Number.isFinite(c.lon);
+  const alwaysCurrent = () => true;
+  let plan: UndoPlan | undefined;
 
   if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
     const view = prevMapView;
     const zoom = prevMapZoom;
-    const center = prevMapCenter && Number.isFinite(prevMapCenter.lat) && Number.isFinite(prevMapCenter.lon)
-      ? prevMapCenter
-      : null;
+    const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
+    const token = result.viewportActionToken;
     if (view || center) {
-      undo = () => {
-        if (ctx.isDestroyed || !ctx.map) return false;
-        if (view) {
-          ctx.map.setView(view as never, zoom);
-        }
-        if (center) {
-          ctx.map.setCenter(center.lat, center.lon, zoom);
-        }
-        options.syncUrlStateNow?.();
-        return true;
+      plan = {
+        isCurrent: () => token === undefined || (ctx.map?.isViewportActionCurrent?.(token) ?? true),
+        restore: () => {
+          if (!ctx.map) return false;
+          if (view) {
+            ctx.map.setView(view as never, zoom);
+          }
+          if (center) {
+            ctx.map.setCenter(center.lat, center.lon, zoom);
+          }
+          options.syncUrlStateNow?.();
+          return true;
+        },
       };
     }
   } else if (action.type === 'set_time_range' && prevTimeRange && ctx.map) {
     const timeRange = prevTimeRange;
-    undo = () => {
-      if (ctx.isDestroyed || !ctx.map) return false;
-      ctx.map.setTimeRange(timeRange as never);
-      options.syncUrlStateNow?.();
-      return true;
+    const appliedRange = ctx.map.getTimeRange?.();
+    plan = {
+      isCurrent: () => ctx.map?.getTimeRange?.() === appliedRange,
+      restore: () => {
+        if (!ctx.map) return false;
+        ctx.map.setTimeRange(timeRange as never);
+        options.syncUrlStateNow?.();
+        return true;
+      },
     };
   } else if (action.type === 'open_panel') {
     const panelId = action.panelId;
     const scrollY = prevScrollY;
     const wasHidden = prevPanelHidden;
-    undo = () => {
-      if (ctx.isDestroyed) return false;
-      const panel = ctx.panels[panelId];
-      if (wasHidden && panel && typeof panel.hide === 'function') {
-        panel.hide();
-      }
-      if (scrollY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-        window.scrollTo({ top: scrollY, behavior: 'smooth' });
-      }
-      return true;
+    plan = {
+      isCurrent: alwaysCurrent,
+      restore: () => {
+        const panel = ctx.panels[panelId];
+        if (wasHidden && panel && typeof panel.hide === 'function') {
+          panel.hide();
+        }
+        if (scrollY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          window.scrollTo({ top: scrollY, behavior: 'smooth' });
+        }
+        return true;
+      },
     };
   } else if (action.type === 'enable_panel' && !prevPanelEnabled && options.setPanelEnabled) {
     const panelId = action.panelId;
     const setEnabled = options.setPanelEnabled;
     const enabledOnTabId = prevPanelTabId;
     const getActiveTabId = options.getActiveTabId;
-    undo = async () => {
-      if (ctx.isDestroyed) return false;
-      if (enabledOnTabId !== null && getActiveTabId && getActiveTabId() !== enabledOnTabId) {
-        return false;
-      }
-      const res = await setEnabled(panelId, false);
-      return res.ok;
+    plan = {
+      isCurrent: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
+      restore: async () => (await setEnabled(panelId, false)).ok,
     };
   } else if (action.type === 'open_settings') {
     const closeSettings = options.closeSettings
       ?? (ctx.unifiedSettings ? () => ctx.unifiedSettings?.close() : undefined);
     if (closeSettings) {
-      undo = () => {
-        if (ctx.isDestroyed) return false;
-        closeSettings();
-        return true;
+      plan = {
+        isCurrent: alwaysCurrent,
+        restore: () => {
+          closeSettings();
+          return true;
+        },
       };
     }
   } else if (action.type === 'set_layers' && prevLayers && Object.keys(prevLayers).length > 0) {
     const entries = Object.entries(prevLayers);
-    undo = async () => {
-      if (ctx.isDestroyed) return false;
-      for (let i = 0; i < entries.length; i += 10) {
-        const chunk = Object.fromEntries(entries.slice(i, i + 10));
-        const res = await applyAgentBusAction(ctx, { type: 'set_layers', layers: chunk }, options);
-        if (!res.ok) return false;
-      }
-      return true;
+    const appliedLayers = entries.map(([key]) => [key, ctx.mapLayers[key as keyof MapLayers] === true] as const);
+    plan = {
+      isCurrent: () => appliedLayers.every(([key, on]) => (ctx.mapLayers[key as keyof MapLayers] === true) === on),
+      restore: async () => {
+        for (let i = 0; i < entries.length; i += 10) {
+          const chunk = Object.fromEntries(entries.slice(i, i + 10));
+          const res = await applyAgentBusAction(ctx, { type: 'set_layers', layers: chunk }, options);
+          if (!res.ok) return false;
+        }
+        return true;
+      },
     };
   } else if (action.type === 'set_map_mode' && prevMapMode) {
     const modeToRestore = prevMapMode;
     const restoreResilienceScore = prevResilienceScore;
-    undo = async () => {
-      if (ctx.isDestroyed) return false;
-      const res = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: modeToRestore }, options);
-      if (!res.ok) return false;
-      if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
-        await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
-      }
-      return true;
+    const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
+    const zoom = prevMapZoom;
+    const appliedGlobe = ctx.map?.isGlobeMode?.() === true;
+    plan = {
+      isCurrent: () => (ctx.map?.isGlobeMode?.() === true) === appliedGlobe,
+      restore: async () => {
+        const res = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: modeToRestore }, options);
+        if (!res.ok) return false;
+        if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
+          await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
+        }
+        if (center && ctx.map) {
+          ctx.map.setCenter(center.lat, center.lon, zoom, { instant: true });
+          options.syncUrlStateNow?.();
+        }
+        return true;
+      },
     };
   } else if (action.type === 'open_investigation') {
     const prior = prevInvestigation;
     const exitOverlay = options.exitInvestigationOverlay;
+    const isCurrent = () => readActiveInvestigation()?.investigationId === action.investigationId;
     if (prior) {
-      undo = () => {
-        if (ctx.isDestroyed) return false;
-        if (!prior.transient) {
-          exitOverlay?.();
-        }
-        window.dispatchEvent(new CustomEvent('wm:open-investigation', {
-          detail: { investigationId: prior.investigationId, transient: prior.transient },
-        }));
-        return true;
+      plan = {
+        isCurrent,
+        restore: () => {
+          if (!prior.transient) {
+            exitOverlay?.();
+          }
+          window.dispatchEvent(new CustomEvent('wm:open-investigation', {
+            detail: { investigationId: prior.investigationId, transient: prior.transient },
+          }));
+          return true;
+        },
       };
     } else if (exitOverlay) {
-      undo = () => {
-        if (ctx.isDestroyed) return false;
-        exitOverlay();
-        return true;
+      plan = {
+        isCurrent,
+        restore: () => {
+          exitOverlay();
+          return true;
+        },
       };
     }
   }
 
-  return undo ? { ...result, undo } : result;
+  if (!plan) return result;
+  const undoPlan = plan;
+  const undo = async (): Promise<AnalystUndoOutcome> => {
+    if (ctx.isDestroyed) return 'failed';
+    if (!undoPlan.isCurrent()) return 'superseded';
+    return (await undoPlan.restore()) ? 'undone' : 'failed';
+  };
+  return { ...result, undo };
 }

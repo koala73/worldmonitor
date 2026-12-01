@@ -481,10 +481,10 @@ describe('agent bus applier', () => {
     assert.deepEqual((ctx.map as { _calls: { switchToGlobeCalls: number[] } })._calls.switchToGlobeCalls, []);
   });
 
-  it('focuses a country bounding box without opening a briefing', () => {
+  it('focuses a country bounding box without opening a briefing', async () => {
     const ctx = makeCtx();
     const briefCalls: string[] = [];
-    const result = applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'DE' }, {
+    const result = await applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'DE' }, {
       ...entitled,
       getCountryMapFocus: (iso2) => iso2 === 'DE'
         ? { iso2: 'DE', lat: 51.1, lon: 10.4, zoom: 5, bbox: [5.8, 47.2, 15.0, 55.0] }
@@ -507,9 +507,9 @@ describe('agent bus applier', () => {
     assert.deepEqual(briefCalls, []);
   });
 
-  it('denies focus_country as geometry_unavailable when country GeoJSON is not loaded', () => {
+  it('denies focus_country as geometry_unavailable when country GeoJSON is not loaded', async () => {
     const ctx = makeCtx();
-    const result = applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'DE' }, {
+    const result = await applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'DE' }, {
       ...entitled,
       isCountryGeometryLoaded: () => false,
       getCountryMapFocus: () => ({
@@ -527,9 +527,9 @@ describe('agent bus applier', () => {
     );
   });
 
-  it('denies unknown country codes with a structured unknown_country result', () => {
+  it('denies unknown country codes with a structured unknown_country result', async () => {
     const ctx = makeCtx();
-    const result = applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'XX' }, {
+    const result = await applyAgentBusAction(ctx, { type: 'focus_country', iso2: 'XX' }, {
       ...entitled,
       isCountryGeometryLoaded: () => true,
       getCountryMapFocus: () => null,
@@ -704,7 +704,7 @@ describe('agent bus applier', () => {
     assert.equal(typeof result.undo, 'function');
 
     const undone = await result.undo!();
-    assert.equal(undone, true);
+    assert.equal(undone, 'undone');
     assert.deepEqual(enabledCalls, [['forecast', true], ['forecast', false]]);
     assert.equal(ctx.panelSettings.forecast.enabled, false);
   });
@@ -746,7 +746,7 @@ describe('agent bus applier', () => {
     // Switching to another tab must prevent stale Undo from mutating the new tab.
     currentTab = 'tab-b';
     const undone = await result.undo!();
-    assert.equal(undone, false);
+    assert.equal(undone, 'superseded');
     assert.deepEqual(enabledCalls, [['forecast', true]]);
   });
 
@@ -767,7 +767,7 @@ describe('agent bus applier', () => {
     assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).ciiChoropleth, false);
 
     const undone = await result.undo!();
-    assert.equal(undone, true);
+    assert.equal(undone, 'undone');
     assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).resilienceScore, false);
     assert.equal((ctx.mapLayers as unknown as Record<string, boolean>).ciiChoropleth, true);
   });
@@ -792,7 +792,7 @@ describe('agent bus applier', () => {
     assert.equal(typeof result.undo, 'function');
 
     const undone = await result.undo!();
-    assert.equal(undone, true);
+    assert.equal(undone, 'undone');
     assert.equal(closeCalls, 1);
   });
 
@@ -864,12 +864,17 @@ describe('agent bus applier', () => {
         this.detail = init?.detail;
       }
     } as never;
+    let active: { investigationId: string; transient: boolean } | null = null;
+    let overlayCtx: AppContext | null = null;
     globalThis.window = {
-      dispatchEvent: (ev: { type: string; detail: unknown }) => {
+      dispatchEvent: (ev: { type: string; detail: { investigationId: string; transient: boolean } }) => {
         dispatched.push({ type: ev.type, detail: ev.detail });
+        active = ev.detail;
+        if (overlayCtx) overlayCtx.activeInvestigationOverlayId = ev.detail.investigationId;
         return true;
       },
     } as never;
+    const lookupInvestigation = async () => 'found' as const;
 
     try {
       let exitCalls = 0;
@@ -879,8 +884,9 @@ describe('agent bus applier', () => {
         ctx,
         { type: 'open_investigation', investigationId: 'inv-suez-2026' },
         {
-          getActiveInvestigation: () => null,
+          getActiveInvestigation: () => active,
           exitInvestigationOverlay: () => { exitCalls += 1; },
+          lookupInvestigation,
         },
       );
       assert.equal(freshResult.ok, true);
@@ -890,15 +896,17 @@ describe('agent bus applier', () => {
 
       dispatched.length = 0;
       const callOrder: string[] = [];
+      active = { investigationId: 'inv-prev-2026', transient: false };
       const replaceResult = await applyAnalystActionWithUndo(
         ctx,
         { type: 'open_investigation', investigationId: 'inv-new-2026' },
         {
-          getActiveInvestigation: () => ({ investigationId: 'inv-prev-2026', transient: false }),
+          getActiveInvestigation: () => active,
           exitInvestigationOverlay: () => {
             exitCalls += 1;
             callOrder.push('exitOverlay');
           },
+          lookupInvestigation,
         },
       );
       assert.equal(replaceResult.ok, true);
@@ -913,11 +921,23 @@ describe('agent bus applier', () => {
       // Captures an in-flight loading overlay directly from ctx.activeInvestigationOverlayId.
       dispatched.length = 0;
       const loadingCtx = makeCtx({ activeInvestigationOverlayId: 'inv-loading-a' } as Partial<AppContext>);
+      overlayCtx = loadingCtx;
+      const loadingOptions = { exitInvestigationOverlay: () => { exitCalls += 1; }, lookupInvestigation };
       const loadingReplace = await applyAnalystActionWithUndo(
         loadingCtx,
         { type: 'open_investigation', investigationId: 'inv-loading-b' },
-        { exitInvestigationOverlay: () => { exitCalls += 1; } },
+        loadingOptions,
       );
+      const superseded = await applyAnalystActionWithUndo(
+        loadingCtx,
+        { type: 'open_investigation', investigationId: 'inv-loading-c' },
+        loadingOptions,
+      );
+      assert.equal(await loadingReplace.undo!(), 'superseded', 'a later investigation survives the older Undo');
+      assert.equal(loadingCtx.activeInvestigationOverlayId, 'inv-loading-c');
+      await superseded.undo!();
+      assert.equal(loadingCtx.activeInvestigationOverlayId, 'inv-loading-b');
+      dispatched.length = 0;
       assert.equal(loadingReplace.ok, true);
       await loadingReplace.undo!();
       assert.deepEqual(dispatched.at(-1), {
