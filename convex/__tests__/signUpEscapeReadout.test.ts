@@ -1,0 +1,223 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import schema from "../schema";
+import { internal } from "../_generated/api";
+import { setResendRetrySleepForTests } from "../lib/resendEmail";
+import { isoWeekKey } from "../lifecycle/readout";
+import {
+  computeAccountRise,
+  ESCAPE_EXPERIMENT_END_MS,
+  ESCAPE_EXPERIMENT_START_MS,
+  escapeDaySlices,
+} from "../experiments/signUpEscapeReadout";
+
+const modules = import.meta.glob("../**/*.ts");
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const INTERIM_NOW = Date.parse("2026-12-07T14:10:00Z"); // Monday, day 8 of the window
+const FINAL_NOW = Date.parse("2026-12-14T14:10:00Z"); // Monday after the window closes
+const UMAMI_TOKEN = "umami-secret-token-value";
+
+interface FetchCall {
+  url: string;
+  init?: RequestInit;
+}
+
+interface MockOptions {
+  umamiLoginStatus?: number;
+  clerkStatus?: number;
+}
+
+/** Routes each upstream by URL so a parsing bug in any one source fails. */
+function mockUpstreams(opts: MockOptions = {}) {
+  const calls: FetchCall[] = [];
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url.endsWith("/api/auth/login")) {
+      return opts.umamiLoginStatus ? json({ error: UMAMI_TOKEN }, opts.umamiLoginStatus) : json({ token: UMAMI_TOKEN });
+    }
+    if (url.includes("/metrics?type=event")) {
+      return json([
+        { x: "sign-up-escape-shown", y: 10 },
+        { x: "sign-up-escape-clicked", y: 2 },
+        { x: "sign-up-escape-completed", y: 1 },
+        { x: "sign-up", y: 99 },
+      ]);
+    }
+    if (url.includes("/event-data/values")) {
+      if (url.includes("event=sign-up-escape-shown")) return json([{ value: "dashboard", total: 9 }, { value: "pro-page", total: 1 }]);
+      if (url.includes("event=sign-up-escape-clicked")) return json([{ value: "dashboard", total: 2 }, { value: "bogus", total: 5 }]);
+      if (url.includes("event=sign-up-escape-completed")) return json([{ value: "pro-page", total: 1 }]);
+    }
+    if (url.startsWith("https://api.clerk.com/v1/users/count")) {
+      return opts.clerkStatus ? json({}, opts.clerkStatus) : json({ object: "total_count", total_count: 100 });
+    }
+    if (url.startsWith("https://api.resend.com/emails")) return json({ id: "re_escape" });
+    throw new Error(`unexpected fetch ${url}`);
+  });
+  const resendCalls = () => calls.filter((c) => c.url.startsWith("https://api.resend.com/emails"));
+  const sentBody = () => JSON.parse(String(resendCalls()[0]?.init?.body)) as { subject: string; html: string; text: string; to: string[] };
+  return { spy, calls, resendCalls, sentBody };
+}
+
+describe("sign-up escape readout (#11510)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(INTERIM_NOW);
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    vi.stubEnv("UMAMI_API_USERNAME", "viewer");
+    vi.stubEnv("UMAMI_API_PASSWORD", "viewer-password");
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_clerk");
+    setResendRetrySleepForTests(() => Promise.resolve());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("escapeDaySlices splits on UTC days with partial ends", () => {
+    const slices = escapeDaySlices(ESCAPE_EXPERIMENT_START_MS, Date.parse("2026-12-02T06:00:00Z"));
+    expect(slices.map((s) => s.day)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02"]);
+    expect(slices[0]).toMatchObject({ startMs: ESCAPE_EXPERIMENT_START_MS, endMs: Date.parse("2026-12-01T00:00:00Z") });
+    expect(slices[2]).toMatchObject({ startMs: Date.parse("2026-12-02T00:00:00Z"), endMs: Date.parse("2026-12-02T06:00:00Z") });
+    expect(escapeDaySlices(5, 5)).toEqual([]);
+    expect(escapeDaySlices(ESCAPE_EXPERIMENT_START_MS, ESCAPE_EXPERIMENT_END_MS)).toHaveLength(15);
+  });
+
+  test("computeAccountRise compares per-day accounts with the frozen baseline", () => {
+    // Baseline 1438 / 14 = 102.714/day.
+    const pass = computeAccountRise(1654, 14 * DAY_MS); // 118.14/day = +15.02%
+    expect(pass?.band).toBe("at_or_above_pass");
+    expect(pass?.risePct).toBeCloseTo(15.02, 1);
+    expect(computeAccountRise(1438, 14 * DAY_MS)?.band).toBe("below_kill");
+    expect(computeAccountRise(1540, 14 * DAY_MS)?.band).toBe("between"); // +7.09%
+    const justUnderKill = computeAccountRise(1509, 14 * DAY_MS); // +4.94%
+    expect(justUnderKill?.risePct).toBeCloseTo(4.94, 1);
+    expect(justUnderKill?.band).toBe("below_kill");
+    expect(computeAccountRise(100, DAY_MS - 1)).toBeNull();
+  });
+
+  test("interim Monday sends one email with per-day reads, surface split and no token", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams();
+
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res).toMatchObject({ sent: true, resendId: "re_escape" });
+
+    // 2026-11-30 (partial) through 2026-12-07: 8 day slices, one metrics call each.
+    expect(up.calls.filter((c) => c.url.includes("/metrics?type=event"))).toHaveLength(8);
+    expect(up.calls.filter((c) => c.url.startsWith("https://api.clerk.com"))).toHaveLength(8);
+    expect(up.calls.filter((c) => c.url.endsWith("/api/auth/login"))).toHaveLength(1);
+    // The window stops at the run time, not the experiment end.
+    const lastMetrics = up.calls.filter((c) => c.url.includes("/metrics?type=event")).at(-1)!.url;
+    expect(lastMetrics).toContain(`endAt=${INTERIM_NOW}`);
+
+    expect(up.resendCalls()).toHaveLength(1);
+    const headers = up.resendCalls()[0].init?.headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toBe(`sign-up-escape-readout/${isoWeekKey(INTERIM_NOW)}`);
+    const body = up.sentBody();
+    expect(body.to).toEqual(["elie@worldmonitor.app"]);
+    // 8 days x (10 shown, 2 clicked, 1 completed); 800 new accounts.
+    expect(body.subject).toBe("[WM] Sign-up escape readout, day 8 of 14: 8 completed (1.0% of new accounts)");
+    expect(body.text).toContain("Card shown         80 / 72 / 8");
+    expect(body.text).toContain("Link clicked       16 / 16 / 0");
+    expect(body.text).toContain("Sign-up completed  8 / 0 / 8");
+    expect(body.text).toContain("Click rate: 20.0% · Completion: 50.0%");
+    expect(body.text).toContain("2026-11-30: 10 / 2 / 1 / 100");
+    // 800 accounts over 7.41 days = 107.9/day, +5.1% against 102.7.
+    expect(body.text).toContain("between the +5% kill line and the +15% pass line");
+    expect(body.text).not.toMatch(/\bPASS\b|\bKILL\b/);
+    expect(body.html).not.toContain(UMAMI_TOKEN);
+    expect(body.text).not.toContain(UMAMI_TOKEN);
+  });
+
+  test("a second run in the same week is already_sent and does not email", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams();
+    await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    const again = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(again).toEqual({ sent: false, reason: "already_sent" });
+    expect(up.resendCalls()).toHaveLength(1);
+  });
+
+  test("the lifecycle readout's row for the same week does not block this readout", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleReadoutRuns", {
+        weekKey: isoWeekKey(INTERIM_NOW),
+        status: "sent",
+        claimedAt: INTERIM_NOW - 600_000,
+        sentAt: INTERIM_NOW - 600_000,
+      });
+    });
+    const up = mockUpstreams();
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    expect(up.resendCalls()).toHaveLength(1);
+  });
+
+  test("a pending claim inside the retry window replays the stored payload byte-for-byte", async () => {
+    const t = convexTest(schema, modules);
+    const weekKey = `sign-up-escape/${isoWeekKey(INTERIM_NOW)}`;
+    const stored = { to: "elie@worldmonitor.app", subject: "stored subject", html: "<p>stored</p>", text: "stored" };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleReadoutRuns", { weekKey, status: "pending", claimedAt: INTERIM_NOW - 3_600_000, payload: stored });
+    });
+    const up = mockUpstreams();
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res).toMatchObject({ sent: true, subject: "stored subject" });
+    expect(up.calls.some((c) => c.url.includes("abacus") || c.url.includes("clerk"))).toBe(false);
+    expect(up.sentBody()).toMatchObject({ subject: "stored subject", html: "<p>stored</p>", text: "stored" });
+  });
+
+  test("the final readout covers exactly the 14-day window", async () => {
+    vi.setSystemTime(FINAL_NOW);
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams();
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    const metrics = up.calls.filter((c) => c.url.includes("/metrics?type=event"));
+    expect(metrics).toHaveLength(15);
+    expect(metrics.at(-1)!.url).toContain(`endAt=${ESCAPE_EXPERIMENT_END_MS}`);
+    expect(up.sentBody().subject).toMatch(/^\[WM\] Sign-up escape FINAL readout: 15 completed/);
+  });
+
+  test("runs after the final week skip without reading anything", async () => {
+    vi.setSystemTime(Date.parse("2026-12-21T14:10:00Z"));
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams();
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res).toEqual({ sent: false, reason: "ended" });
+    expect(up.calls).toHaveLength(0);
+  });
+
+  test("an Umami failure still sends, with a warning and n/a funnel, and never echoes the body", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ umamiLoginStatus: 401 });
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    const body = up.sentBody();
+    expect(body.subject).toBe("[WM] [WARN] Sign-up escape readout, day 8 of 14: data source failed");
+    expect(body.text).toContain("[WARNING] Umami read failed: Umami login returned HTTP 401");
+    expect(body.text).toContain("Card shown         n/a / n/a / n/a");
+    expect(body.text).toContain("2026-11-30: n/a / n/a / n/a / 100");
+    expect(body.html).not.toContain(UMAMI_TOKEN);
+  });
+
+  test("missing Umami credentials or a Clerk failure are reported, not skipped", async () => {
+    vi.stubEnv("UMAMI_API_USERNAME", "");
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ clerkStatus: 500 });
+    const res = await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {});
+    expect(res.sent).toBe(true);
+    const text = up.sentBody().text;
+    expect(text).toContain("[WARNING] Umami read failed: UMAMI_API_USERNAME and UMAMI_API_PASSWORD are not set in Convex");
+    expect(text).toContain("[WARNING] Clerk read failed: Clerk users/count returned HTTP 500");
+    expect(text).toContain("Completed share: n/a of new accounts (n/a of n/a)");
+    expect(up.calls.some((c) => c.url.includes("abacus"))).toBe(false);
+  });
+});

@@ -292,6 +292,16 @@ crons.weekly(
   {},
 );
 
+// Sign-in "Create an account" escape readout (#11510): emails the owner the
+// escape funnel and completed sign-ups vs new accounts on Mondays during the
+// 14-day window from 2026-11-30, then the final readout; later runs skip.
+crons.weekly(
+  "sign-up-escape-readout",
+  { dayOfWeek: "monday", hourUTC: 14, minuteUTC: 10 },
+  internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout,
+  {},
+);
+
 // Missed-renewal reconciliation (#4765): a renewal that succeeded at Dodo
 // but whose webhook was lost leaves the local sub with a lapsed period —
 // wrongly cutting off a paying customer. Daily sweep refreshes those from
