@@ -114,8 +114,15 @@ export function evaluateWmAnalystAdoption(
   const gateByFeature = props["gate-hit"]?.feature ?? {};
   const chatAnalystGateHits = gateByFeature["panel:chat-analyst"] ?? gateByFeature["chat-analyst"] ?? 0;
 
-  const totalAnalystTouches = entryClicksTotal + chatAnalystGateHits;
-  const sessionSharePct = dashboardVisits > 0 ? (totalAnalystTouches / dashboardVisits) * 100 : null;
+  // `gate-hit` with `feature="panel:chat-analyst"` fires once per non-paying session
+  // (deduplicated by `Panel.viewedGatedPanels` + IntersectionObserver), matching the
+  // exact 5.6% frozen baseline population in #11508 without repeat-open inflation.
+  // `analyst-entry-click` fires on every open across all tiers and is reported separately
+  // as an event rate rather than a session share.
+  const lockedGateSharePct =
+    dashboardVisits > 0 ? (chatAnalystGateHits / dashboardVisits) * 100 : null;
+  const dockOpensPer100Visits =
+    dashboardVisits > 0 ? (entryClicksTotal / dashboardVisits) * 100 : null;
   const questionsPerPayingSub =
     subs.activePayingCount > 0 ? questionsTotal / subs.activePayingCount : null;
 
@@ -142,31 +149,31 @@ export function evaluateWmAnalystAdoption(
   let nextAction: string | undefined;
   let cause: string | undefined;
 
-  if (dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS || sessionSharePct === null) {
+  if (dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS || lockedGateSharePct === null) {
     verdict = "INCONCLUSIVE";
     needsAction = isFinal;
     cause = `Insufficient /dashboard sample (${dashboardVisits} visits < ${ANALYST_MIN_DASHBOARD_VISITS})`;
     if (isFinal) nextAction = "Review #11508 (insufficient dashboard session sample)";
-  } else if (sessionSharePct >= ANALYST_PASS_SESSION_SHARE_PCT && questionsTotal > 0) {
+  } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT && questionsTotal > 0) {
     verdict = "PASS";
     needsAction = isFinal;
-    cause = `Analyst touch rate ${sessionSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock clicks)`;
+    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock opens)`;
     if (isFinal) nextAction = "Record #11508 14-day adoption results and close issue";
-  } else if (sessionSharePct <= ANALYST_BASELINE_SESSION_SHARE_PCT) {
+  } else if (lockedGateSharePct <= ANALYST_BASELINE_SESSION_SHARE_PCT) {
     verdict = "KILL";
     needsAction = isFinal;
-    cause = `Analyst touch rate ${sessionSharePct.toFixed(1)}% did not beat ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline`;
+    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% did not beat ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline`;
     if (isFinal) nextAction = "Review #11508 dock visibility — no lift over 5.6% baseline";
   } else {
     verdict = "INCONCLUSIVE";
     needsAction = isFinal;
-    cause = `Analyst touch rate ${sessionSharePct.toFixed(1)}% (above ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline, below ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line; ${questionsTotal} questions sent)`;
+    cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% (above ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline, below ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line; ${questionsTotal} questions sent)`;
     if (isFinal) nextAction = "Record #11508 14-day adoption results and decide next dock iteration";
   }
 
   const primaryValue =
-    sessionSharePct !== null
-      ? `${sessionSharePct.toFixed(1)}% (${questionsTotal} Qs)`
+    lockedGateSharePct !== null
+      ? `${lockedGateSharePct.toFixed(1)}% (${questionsTotal} Qs)`
       : `n/a (${questionsTotal} Qs)`;
 
   const tierSummary =
@@ -187,18 +194,20 @@ export function evaluateWmAnalystAdoption(
       accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
       rows: [
         {
-          label: "Analyst session share",
-          value: `${fmtPct(totalAnalystTouches, dashboardVisits)} (${totalAnalystTouches} touches / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits · baseline ${ANALYST_BASELINE_SESSION_SHARE_PCT}%)`,
+          label: "Locked-panel exposure (once/session)",
+          value: `${fmtPct(chatAnalystGateHits, dashboardVisits)} (${chatAnalystGateHits} gate-hits / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits · baseline ${ANALYST_BASELINE_SESSION_SHARE_PCT}%)`,
         },
-        { label: "Dock entry clicks", value: `${entryClicksTotal} (${entryTierSummary})` },
-        { label: "Locked gate hits", value: `${chatAnalystGateHits} (panel:chat-analyst)` },
+        {
+          label: "Dock opens (all tiers, events)",
+          value: `${entryClicksTotal} (${dockOpensPer100Visits !== null ? `${dockOpensPer100Visits.toFixed(1)}/100 visits · ` : ""}${entryTierSummary})`,
+        },
         { label: "Questions sent", value: `${questionsTotal} (${tierSummary})` },
         {
           label: "Active paying subs",
           value: `${subs.activePayingCount.toLocaleString("en-US")} (${questionsPerPayingSub !== null ? `${questionsPerPayingSub.toFixed(2)} Qs/sub` : "n/a"})`,
         },
       ],
-      note: subs.truncated ? "Entitlements query hit bounded cap." : undefined,
+      note: subs.truncated ? "Subscriptions query hit bounded cap." : undefined,
     },
   ];
 
@@ -211,9 +220,9 @@ export function evaluateWmAnalystAdoption(
     needsAction,
     nextAction,
     cause,
-    primaryLabel: "Analyst open / gate share",
+    primaryLabel: "Locked Analyst exposure",
     primaryValue,
-    primaryNumeric: sessionSharePct,
+    primaryNumeric: lockedGateSharePct,
     vsPassKill: `baseline ${ANALYST_BASELINE_SESSION_SHARE_PCT}% · pass >= ${ANALYST_PASS_SESSION_SHARE_PCT}%`,
     windowProgress: isFinal
       ? `final (${ANALYST_ADOPTION_WINDOW_DAYS}/${ANALYST_ADOPTION_WINDOW_DAYS}d)`
@@ -225,7 +234,8 @@ export function evaluateWmAnalystAdoption(
       entryClicksTotal,
       chatAnalystGateHits,
       activePayingCount: subs.activePayingCount,
-      sessionSharePct,
+      lockedGateSharePct,
+      dockOpensPer100Visits,
     },
     detailSlots,
     immediateAlerts: [],
@@ -237,18 +247,18 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   title: "WM Analyst persistent dock & usage (#11508)",
   linkedIssue: 11508,
   hypothesis:
-    "Keeping WM Analyst one click away on every dashboard view lifts session exposure above the 5.6% locked-panel baseline and drives paying subscriber question volume over 14 days.",
+    "Keeping WM Analyst one click away on every dashboard view lifts non-paying locked-panel exposure (`gate-hit` panel:chat-analyst, once/session) above the 5.6% baseline and drives paying subscriber question volume over 14 days.",
   primaryMetric: {
-    id: "analyst_session_share",
-    label: "Analyst open / gate share",
+    id: "analyst_locked_gate_share",
+    label: "Locked Analyst exposure",
     unit: "pct",
   },
   guardrails: [
     { id: "telemetry_nonzero", label: "Question telemetry firing", severity: "amber" },
     { id: "dashboard_sample", label: "Dashboard session sample", severity: "amber" },
   ],
-  passLine: ">= 10.0% /dashboard session touch rate (vs 5.6% baseline) with > 0 questions sent after 14 days",
-  killLine: "<= 5.6% /dashboard session touch rate (no lift over baseline) after 14 days",
+  passLine: ">= 10.0% once-per-session locked-panel exposure (vs 5.6% baseline) with > 0 questions sent after 14 days",
+  killLine: "<= 5.6% once-per-session locked-panel exposure (no lift over baseline) after 14 days",
   window: { kind: "rolling", days: ANALYST_ADOPTION_WINDOW_DAYS },
   retireOnFinal: true,
   frozenBaseline: "5.6% of non-paying /dashboard sessions saw locked chat-analyst panel (14d to 2026-11-25)",

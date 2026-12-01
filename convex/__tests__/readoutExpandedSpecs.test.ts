@@ -2,12 +2,13 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import { getEntitlementFeatures } from "../config/productCatalog";
-import { okAdapterResult } from "../readouts/adapters/index";
+import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
 import type { InvestigationsShadowSnapshot } from "../readouts/adapters/investigationsShadow";
-import { type UmamiEventsSnapshot, fetchUmamiDailyEvents } from "../readouts/adapters/umami";
+import { type UmamiEventsSnapshot, type UmamiSurfaceCounts, fetchUmamiDailyEvents } from "../readouts/adapters/umami";
 import type { ActivePayingSubscribersSummary, CheckoutSubscriptionsWindowSummary } from "../readouts/ledger";
 import { evaluateLiveNewsBloombergHls } from "../readouts/specs/liveNewsBloombergHls";
 import {
+  SHADOW_REDIS_MAX_STALE_MS,
   evaluateLivingInvestigationsShadow,
   livingInvestigationsShadowSpec,
 } from "../readouts/specs/livingInvestigationsShadow";
@@ -29,13 +30,14 @@ function makeUmamiResult(
   totals: Record<string, number>,
   totalsByProperty: Record<string, Record<string, Record<string, number>>> = {},
   totalsByPath: Record<string, { visits: number; visitors: number; pageviews: number }> = {},
+  totalsBySurface: Record<string, UmamiSurfaceCounts> = {},
 ) {
   const value: UmamiEventsSnapshot = {
     windowStartMs: Date.parse("2026-12-01T00:00:00Z"),
     windowEndMs: Date.parse("2026-12-08T00:00:00Z"),
     days: [],
     totals,
-    totalsBySurface: {},
+    totalsBySurface,
     totalsByProperty,
     totalsByPath,
   };
@@ -195,6 +197,60 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     );
     expect(badBrierEv.verdict).toBe("KILL");
     expect(badBrierEv.phase).toBe("final");
+
+    // 6. Truncated Convex tables block graduation PASS/final
+    const truncEv = evaluateLivingInvestigationsShadow(
+      makeShadow({ truncated: true }),
+      { period: "2026-12-16", now },
+    );
+    expect(truncEv.verdict).toBe("INCONCLUSIVE");
+    expect(truncEv.phase).toBe("running");
+    expect(truncEv.needsAction).toBe(true);
+    expect(truncEv.cause).toContain("truncated");
+
+    // 7. Missing/unavailable Redis SLA observation blocks graduation PASS/final
+    const missingRedisEv = evaluateLivingInvestigationsShadow(
+      makeShadow(undefined, { available: false, noScoredWithinSla: null, fetchedAt: null, seedMeta: null }),
+      { period: "2026-12-16", now },
+    );
+    expect(missingRedisEv.verdict).toBe("INCONCLUSIVE");
+    expect(missingRedisEv.phase).toBe("running");
+    expect(missingRedisEv.needsAction).toBe(true);
+
+    // 8. Stale Redis SLA observation (>90m) blocks graduation PASS/final
+    const staleRedisEv = evaluateLivingInvestigationsShadow(
+      makeShadow(undefined, {
+        fetchedAt: now - SHADOW_REDIS_MAX_STALE_MS - 60_000,
+        seedMeta: {
+          fetchedAt: now - SHADOW_REDIS_MAX_STALE_MS - 60_000,
+          recordCount: 0,
+          status: "ok",
+          noScoredWithinSla: false,
+        },
+      }),
+      { period: "2026-12-16", now },
+    );
+    expect(staleRedisEv.verdict).toBe("INCONCLUSIVE");
+    expect(staleRedisEv.phase).toBe("running");
+    expect(staleRedisEv.needsAction).toBe(true);
+
+    // 9. Small sensor cohort (1/1 quarantined = 100%) blocks graduation PASS/final
+    const smallQuarantineEv = evaluateLivingInvestigationsShadow(
+      makeShadow({
+        sensors: {
+          total: 1,
+          byStatus: { quarantined: 1 },
+          quarantinedCount: 1,
+          shadowRunningCount: 0,
+          activeCount: 0,
+          truncated: false,
+        },
+      }),
+      { period: "2026-12-16", now },
+    );
+    expect(smallQuarantineEv.verdict).toBe("INCONCLUSIVE");
+    expect(smallQuarantineEv.phase).toBe("running");
+    expect(smallQuarantineEv.needsAction).toBe(true);
   });
 
   test("#11556 living-investigations-shadow end-to-end Convex tables + Redis query via convexTest", async () => {
@@ -202,6 +258,30 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     const now = Date.parse("2026-12-16T14:35:00Z");
 
     await t.run(async (ctx) => {
+      // Non-shadow rejected candidate from 30 days ago MUST NOT inflate shadowDaysElapsed
+      await ctx.db.insert("investigations", {
+        investigationId: "inv_rejected_old",
+        domain: "maritime",
+        title: "Old rejected candidate",
+        thesisSummary: "Weak claim",
+        nullHypothesisSummary: "Noise",
+        status: "gauntlet_rejected",
+        shadowOnly: false,
+        isPublic: false,
+        gateVerdicts: {
+          gate1Status: "unverified",
+          gate2Status: "rejected",
+          gate3NoveltyDistance: 0.1,
+          gate4TripwireReady: false,
+        },
+        evidenceItems: [],
+        forecastProbability: 0.5,
+        baseRateBaseline: 0.5,
+        tripwireDeadline: now - 10 * DAY_MS,
+        tripwireCondition: "n/a",
+        createdAt: now - 30 * DAY_MS,
+        updatedAt: now - 30 * DAY_MS,
+      });
       await ctx.db.insert("investigations", {
         investigationId: "inv_shadow_1",
         domain: "maritime",
@@ -210,6 +290,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         nullHypothesisSummary: "Could reflect receiver maintenance outage",
         status: "shadow_only",
         shadowOnly: true,
+        shadowEnteredAt: now - 2 * DAY_MS,
         isPublic: false,
         gateVerdicts: {
           gate1Status: "verified",
@@ -233,7 +314,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         baseRateBaseline: 0.3,
         tripwireDeadline: now + 5 * DAY_MS,
         tripwireCondition: "UKMTO advisory within 5d",
-        createdAt: now - 3 * DAY_MS,
+        createdAt: now - 18 * DAY_MS,
         updatedAt: now - DAY_MS,
       });
       await ctx.db.insert("brierCalibrations", {
@@ -274,9 +355,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(ev.phase).toBe("running");
     expect(ev.guardrails.find((g) => g.id === "sc1_gate_integrity")?.triggered).toBe(false);
     expect(ev.primaryValue).toContain("0.122 vs 0.490");
+    // shadowDaysElapsed uses shadowEnteredAt (2d ago), NOT createdAt (18d) or gauntlet_rejected (30d)
+    expect(ev.snapshot?.shadowDaysElapsed).toBe(2);
   });
 
-  test("#11507 pro-checkout-chooser: pre-window, Clerk open failure red alert, final Dec 19 read, and Convex subscriptions query", async () => {
+  test("#11507 pro-checkout-chooser: pre-window, surface-scoped chooser base, digest guardrail without immediate email, partial-source guardrail, final Dec 19 read, and Convex subscriptions query", async () => {
     const subsSummary: CheckoutSubscriptionsWindowSummary = {
       windowStartMs: CHECKOUT_READOUT_START_MS,
       windowEndMs: CHECKOUT_READOUT_END_MS,
@@ -295,7 +378,15 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
 
     // Pre-window (Dec 2) -> INCONCLUSIVE running
     const preEv = evaluateProCheckoutChooser(
-      makeUmamiResult({ "checkout-chooser-shown": 10, "checkout-auth-choice": 8 }),
+      makeUmamiResult(
+        { "checkout-chooser-shown": 10, "checkout-auth-choice": 8 },
+        {},
+        {},
+        {
+          "checkout-chooser-shown": { dashboard: 0, proPage: 10 },
+          "checkout-auth-choice": { dashboard: 0, proPage: 8 },
+        },
+      ),
       subsResult,
       { period: "2026-12-02", now: Date.parse("2026-12-02T14:35:00Z") },
     );
@@ -303,32 +394,61 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(preEv.phase).toBe("running");
     expect(preEv.windowProgress).toContain("pre-window");
 
-    // Clerk open failures >= 5% -> KILL + immediate red alert
+    // Clerk open failures >= 5% -> digest guardrail triggered with needsAction=true,
+    // NO immediate out-of-band email, and NO KILL override from client-forgeable Umami events.
+    const failUmami = makeUmamiResult(
+      {
+        "checkout-start": 60,
+        "checkout-chooser-shown": 50,
+        "checkout-auth-choice": 45,
+        "checkout-auth-shown": 30,
+        "checkout-auth-open-failed": 4,
+      },
+      {
+        "checkout-auth-choice": { choice: { "sign-up": 25, "sign-in": 15, cancel: 5 } },
+      },
+      {},
+      {
+        "checkout-start": { dashboard: 10, proPage: 50 },
+        "checkout-chooser-shown": { dashboard: 0, proPage: 50 },
+        "checkout-auth-choice": { dashboard: 0, proPage: 45 },
+        "checkout-auth-shown": { dashboard: 0, proPage: 30 },
+        "checkout-auth-open-failed": { dashboard: 0, proPage: 4 },
+      },
+    );
     const failEv = evaluateProCheckoutChooser(
-      makeUmamiResult(
-        {
-          "checkout-start": 60,
-          "checkout-chooser-shown": 50,
-          "checkout-auth-choice": 45,
-          "checkout-auth-shown": 30,
-          "checkout-auth-open-failed": 4,
-        },
-        {
-          "checkout-start": { authed: { false: 50, true: 10 } },
-          "checkout-auth-choice": { choice: { "sign-up": 25, "sign-in": 15, cancel: 5 } },
-        },
-      ),
+      failUmami,
       subsResult,
       { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
     );
-    expect(failEv.verdict).toBe("KILL");
-    expect(failEv.immediateAlerts.map((a) => a.eventKey)).toContain("clerk_open_failures");
+    expect(failEv.verdict).toBe("INCONCLUSIVE");
+    expect(failEv.needsAction).toBe(true);
+    expect(failEv.immediateAlerts).toHaveLength(0);
+    expect(failEv.guardrails.find((g) => g.id === "clerk_open_failures")?.triggered).toBe(true);
 
-    // Final read on Dec 19 -> PASS final
+    // Partial failure (Convex subs failed, Umami succeeded): BROKEN still evaluates clerk_open_failures guardrail
+    const partialBrokenEv = evaluateProCheckoutChooser(
+      failUmami,
+      errorAdapterResult("convex-table", { code: "query_failed", message: "db error", retryable: true }),
+      { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
+    );
+    expect(partialBrokenEv.verdict).toBe("BROKEN");
+    expect(partialBrokenEv.guardrails.find((g) => g.id === "clerk_open_failures")?.triggered).toBe(true);
+
+    // Final read on Dec 19 with elevated Clerk open failures preserves phase="final"
+    const finalElevatedEv = evaluateProCheckoutChooser(
+      failUmami,
+      subsResult,
+      { period: "2026-12-19", now: CHECKOUT_READOUT_END_MS + 1000 },
+    );
+    expect(finalElevatedEv.phase).toBe("final");
+    expect(finalElevatedEv.verdict).toBe("INCONCLUSIVE");
+
+    // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate
     const finalEv = evaluateProCheckoutChooser(
       makeUmamiResult(
         {
-          "checkout-start": 140,
+          "checkout-start": 500,
           "checkout-chooser-shown": 100,
           "checkout-auth-choice": 95,
           "checkout-auth-shown": 70,
@@ -337,8 +457,17 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           "checkout-success": 20,
         },
         {
-          "checkout-start": { authed: { false: 100, true: 40 } },
           "checkout-auth-choice": { choice: { "sign-up": 45, "sign-in": 30, cancel: 15, dismiss: 5 } },
+        },
+        {},
+        {
+          "checkout-start": { dashboard: 360, proPage: 140 },
+          "checkout-chooser-shown": { dashboard: 0, proPage: 100 },
+          "checkout-auth-choice": { dashboard: 0, proPage: 95 },
+          "checkout-auth-shown": { dashboard: 0, proPage: 70 },
+          "checkout-auth-dismissed": { dashboard: 0, proPage: 12 },
+          "checkout-auth-open-failed": { dashboard: 0, proPage: 1 },
+          "checkout-success": { dashboard: 5, proPage: 15 },
         },
       ),
       subsResult,
@@ -347,6 +476,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(finalEv.verdict).toBe("PASS");
     expect(finalEv.phase).toBe("final");
     expect(finalEv.needsAction).toBe(true);
+    expect(finalEv.primaryNumeric).toBeCloseTo(75.0, 1);
 
     // Convex bounded by_creation_time query
     const t = convexTest(schema, modules);
@@ -387,14 +517,14 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       { asOfMs: ANALYST_ADOPTION_FINAL_MS, ageMs: 0, stale: false },
     );
 
-    // Analyst PASS (>=10% share vs 5.6% baseline + paid questions > 0)
+    // Analyst PASS (>=10% once-per-session locked-panel gate-hit exposure + paid questions > 0)
     const analystPass = evaluateWmAnalystAdoption(
       makeUmamiResult(
-        { "analyst-question-sent": 85, "analyst-entry-click": 220, "gate-hit": 120 },
+        { "analyst-question-sent": 85, "analyst-entry-click": 400, "gate-hit": 300 },
         {
           "analyst-question-sent": { tier: { pro: 60, business: 25 } },
-          "analyst-entry-click": { tier: { free: 150, pro: 70 } },
-          "gate-hit": { feature: { "panel:chat-analyst": 80, "pro-banner": 40 } },
+          "analyst-entry-click": { tier: { free: 260, pro: 140 } },
+          "gate-hit": { feature: { "panel:chat-analyst": 260, "pro-banner": 40 } },
         },
         { "/dashboard": { visits: 2500, visitors: 1900, pageviews: 4000 } },
       ),
@@ -403,12 +533,15 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     );
     expect(analystPass.verdict).toBe("PASS");
     expect(analystPass.phase).toBe("final");
+    expect(analystPass.primaryNumeric).toBeCloseTo(10.4, 1);
 
-    // Analyst KILL (<= 5.6% baseline)
-    const analystKill = evaluateWmAnalystAdoption(
+    // Repeat dock opens (e.g. 50 sessions * 4 opens = 200 entry clicks) MUST NOT inflate
+    // session share to PASS when once-per-session locked gate-hits are only 50/2000 (2.5%)
+    const analystNoInflation = evaluateWmAnalystAdoption(
       makeUmamiResult(
-        { "analyst-question-sent": 5, "analyst-entry-click": 30, "gate-hit": 50 },
+        { "analyst-question-sent": 20, "analyst-entry-click": 200, "gate-hit": 50 },
         {
+          "analyst-entry-click": { tier: { free: 200 } },
           "gate-hit": { feature: { "panel:chat-analyst": 50 } },
         },
         { "/dashboard": { visits: 2000, visitors: 1500, pageviews: 3000 } },
@@ -416,40 +549,77 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       subsRes,
       { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
     );
-    expect(analystKill.verdict).toBe("KILL");
-    expect(analystKill.phase).toBe("final");
+    expect(analystNoInflation.verdict).toBe("KILL");
+    expect(analystNoInflation.phase).toBe("final");
+    expect(analystNoInflation.primaryNumeric).toBeCloseTo(2.5, 1);
 
-    // Convex active paying subscribers query excludes free rows and expired rows
+    // Convex active paying subscribers query counts paid subscriptions only (excludes complimentary entitlements & expired subs)
     const t = convexTest(schema, modules);
     const now = Date.parse("2026-12-14T14:35:00Z");
     await t.run(async (ctx) => {
+      // Complimentary entitlement with NO paid subscription row -> MUST NOT be counted
       await ctx.db.insert("entitlements", {
-        userId: "u_paid",
+        userId: "u_comp_only",
         planKey: "pro_monthly",
         features: getEntitlementFeatures("pro_monthly"),
-        validUntil: now + 10 * DAY_MS,
+        validUntil: now + 90 * DAY_MS,
+        compUntil: now + 90 * DAY_MS,
+        compPlanKey: "pro_monthly",
         updatedAt: now,
       });
-      await ctx.db.insert("entitlements", {
-        userId: "u_free",
-        planKey: "free",
-        features: getEntitlementFeatures("free"),
-        validUntil: now + 10 * DAY_MS,
+      // Active paid subscription -> counted
+      await ctx.db.insert("subscriptions", {
+        userId: "u_paid_active",
+        dodoSubscriptionId: "sub_active",
+        dodoProductId: "prod_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: now - 5 * DAY_MS,
+        currentPeriodEnd: now + 25 * DAY_MS,
+        rawPayload: {},
         updatedAt: now,
       });
-      await ctx.db.insert("entitlements", {
+      // Second active subscription for same user -> deduplicated to 1 user
+      await ctx.db.insert("subscriptions", {
+        userId: "u_paid_active",
+        dodoSubscriptionId: "sub_active_2",
+        dodoProductId: "prod_pro_annual",
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: now - 2 * DAY_MS,
+        currentPeriodEnd: now + 360 * DAY_MS,
+        rawPayload: {},
+        updatedAt: now,
+      });
+      // Cancelled but still paid-through -> counted
+      await ctx.db.insert("subscriptions", {
+        userId: "u_paid_cancelled_live",
+        dodoSubscriptionId: "sub_cancel_live",
+        dodoProductId: "prod_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: now - 20 * DAY_MS,
+        currentPeriodEnd: now + 10 * DAY_MS,
+        rawPayload: {},
+        updatedAt: now,
+      });
+      // Cancelled and expired -> NOT counted
+      await ctx.db.insert("subscriptions", {
         userId: "u_expired",
+        dodoSubscriptionId: "sub_expired",
+        dodoProductId: "prod_pro",
         planKey: "pro_monthly",
-        features: getEntitlementFeatures("pro_monthly"),
-        validUntil: now - DAY_MS,
-        updatedAt: now - 2 * DAY_MS,
+        status: "cancelled",
+        currentPeriodStart: now - 40 * DAY_MS,
+        currentPeriodEnd: now - 10 * DAY_MS,
+        rawPayload: {},
+        updatedAt: now,
       });
     });
     const activeSubs = await t.query(internal.readouts.ledger.collectActivePayingSubscribersCount, { now });
-    expect(activeSubs.activePayingCount).toBe(1);
-    expect(activeSubs.byPlanKey.pro_monthly).toBe(1);
+    expect(activeSubs.activePayingCount).toBe(2);
 
-    // #10455 Bloomberg HLS PASS (< 1.0%) vs KILL (>= 1.0%)
+    // #10455 Bloomberg HLS: PASS (upper < 1%), INCONCLUSIVE (lower < 1% <= upper), KILL (lower >= 1%)
     const bbgPass = evaluateLiveNewsBloombergHls(
       makeUmamiResult(
         { "live-video-attempt-failed": 12 },
@@ -467,6 +637,26 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(bbgPass.phase).toBe("final");
     expect(bbgPass.nextAction).toContain("#10455");
 
+    // Ambiguous marginals: 30 bloomberg timeouts + 30 sky hls-fatals = 60 total across 2000 visits
+    // Fréchet bounds: lower = max(0, 30+30-60) = 0 (0%), upper = min(30, 30) = 30 (1.5%) -> INCONCLUSIVE, NOT KILL
+    const bbgAmbiguous = evaluateLiveNewsBloombergHls(
+      makeUmamiResult(
+        { "live-video-attempt-failed": 60 },
+        {
+          "live-video-attempt-failed": {
+            slot: { "live-news/bloomberg": 30, "live-news/sky": 30 },
+            outcome: { "hls-fatal": 30, "video:timeout": 30 },
+          },
+        },
+        { "/dashboard": { visits: 2000, visitors: 1600, pageviews: 3100 } },
+      ),
+      { period: "2026-W49", now },
+    );
+    expect(bbgAmbiguous.verdict).toBe("INCONCLUSIVE");
+    expect(bbgAmbiguous.phase).toBe("running");
+    expect(bbgAmbiguous.needsAction).toBe(true);
+
+    // Proven breach: 150 bloomberg + 120 hls-fatal out of 180 total -> lower bound 90/2000 = 4.5% >= 1% -> KILL
     const bbgKill = evaluateLiveNewsBloombergHls(
       makeUmamiResult(
         { "live-video-attempt-failed": 180 },
@@ -484,7 +674,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(bbgKill.phase).toBe("running");
   });
 
-  test("fetchUmamiDailyEvents supports propertySplits and exactPaths with strict numeric validation", async () => {
+  test("fetchUmamiDailyEvents supports propertySplits and exactPaths including string pageviews from metrics/expanded", async () => {
     const startMs = Date.parse("2026-12-01T00:00:00Z");
     const endMs = Date.parse("2026-12-02T00:00:00Z");
 
@@ -504,8 +694,9 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         if (url.includes("/metrics/expanded?type=path")) {
           return new Response(
             JSON.stringify([
-              { name: "/dashboard", visits: 1200, visitors: 900, pageviews: 2100 },
-              { name: "/pro", visits: 300, visitors: 250, pageviews: 400 },
+              // Real Umami metrics/expanded returns pageviews as a numeric string ("5002")
+              { name: "/dashboard", visits: 1200, visitors: 900, pageviews: "5002" },
+              { name: "/pro", visits: 300, visitors: 250, pageviews: "400" },
             ]),
             { status: 200 },
           );
@@ -532,7 +723,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(res.value?.totalsByPath?.["/dashboard"]).toEqual({
       visits: 1200,
       visitors: 900,
-      pageviews: 2100,
+      pageviews: 5002,
     });
   });
 });

@@ -18,6 +18,8 @@ export const SHADOW_MIN_RESOLVED_TRIPWIRES = 20;
 export const SHADOW_MIN_DAYS = 14;
 export const SHADOW_MAX_QUARANTINE_RATE = 0.25;
 export const SHADOW_MAX_RETRACTION_DEFERRAL_RATE = 0.25;
+/** Matches `SEED_META.investigationsIndex.maxStaleMin: 90` in `api/health.js`. */
+export const SHADOW_REDIS_MAX_STALE_MS = 90 * 60 * 1000;
 
 function fmtNum(val: number | null, digits = 3): string {
   if (val === null || !Number.isFinite(val)) return "n/a";
@@ -83,16 +85,26 @@ export function evaluateLivingInvestigationsShadow(
 
   const sc1Violations = inv.sc1ViolationCount;
   const slaStalled = redis.noScoredWithinSla === true;
+  const redisObservedAt = redis.seedMeta?.fetchedAt ?? redis.fetchedAt;
+  const redisFresh =
+    redisObservedAt !== null &&
+    opts.now - redisObservedAt <= SHADOW_REDIS_MAX_STALE_MS;
+  const slaVerifiedClean =
+    redis.error === null &&
+    redis.available &&
+    redis.noScoredWithinSla === false &&
+    redisFresh;
   const quarantineRate = sensors.total > 0 ? sensors.quarantinedCount / sensors.total : 0;
-  const quarantineElevated = sensors.total >= 4 && quarantineRate >= SHADOW_MAX_QUARANTINE_RATE;
+  const quarantineElevated = sensors.total > 0 && quarantineRate >= SHADOW_MAX_QUARANTINE_RATE;
   const retractionDeferralCount = inv.retractedCount + inv.deferredCount;
   const retractionDeferralRate = inv.total > 0 ? retractionDeferralCount / inv.total : 0;
   const retractionDeferralElevated =
-    inv.total >= 4 && retractionDeferralRate >= SHADOW_MAX_RETRACTION_DEFERRAL_RATE;
+    inv.total > 0 && retractionDeferralRate >= SHADOW_MAX_RETRACTION_DEFERRAL_RATE;
 
   const cohortReady =
     brier.shadowCount >= SHADOW_MIN_RESOLVED_TRIPWIRES &&
     convex.shadowDaysElapsed >= SHADOW_MIN_DAYS;
+  const cohortComplete = !convex.truncated;
   const brierBeatsBaseline =
     brier.avgBrierScore !== null &&
     brier.avgBaselineBrierScore !== null &&
@@ -188,6 +200,20 @@ export function evaluateLivingInvestigationsShadow(
     if (slaStalled) reasons.push("72h outcome SLA stalled (noScoredWithinSla=true)");
     cause = reasons.join("; ");
     nextAction = "Keep SHADOW_ENABLED=true and fix gauntlet/SLA defect in seed-investigations (#11556)";
+  } else if (cohortReady && (!cohortComplete || !slaVerifiedClean)) {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    const blockers: string[] = [];
+    if (!cohortComplete) blockers.push("Convex shadow tables hit bounded read cap (truncated)");
+    if (!redis.available || redis.noScoredWithinSla === null) {
+      blockers.push("Redis SLA status (noScoredWithinSla) is unavailable");
+    } else if (!redisFresh) {
+      blockers.push("Redis SLA telemetry is stale (>90m old)");
+    }
+    cause = `Graduation blocked by incomplete evidence: ${blockers.join("; ")}`;
+    nextAction =
+      "Verify full Convex shadow tables and fresh Redis seed-meta:investigations:index before graduating #11556";
   } else if (cohortReady && brierBeatsBaseline && !quarantineElevated && !retractionDeferralElevated) {
     verdict = "PASS";
     phase = "final";

@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { ResendSendError } from "../lib/resendEmail";
+import { compareSubscriptionsByCoverage, hasAccessAt } from "../payments/subscriptionHelpers";
 import { renderDailyDigestEmail } from "./renderDigest";
 import {
   DIGEST_EXPERIMENT_ID,
@@ -735,16 +736,21 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
     let promotedShadowTotal = 0;
     let sc1CompliantCount = 0;
     let sc1ViolationCount = 0;
-    let earliestCreatedAt: number | null = null;
+    let earliestShadowEnteredAt: number | null = null;
 
     for (const row of investigations) {
       invByStatus[row.status] = (invByStatus[row.status] ?? 0) + 1;
-      if (earliestCreatedAt === null || row.createdAt < earliestCreatedAt) {
-        earliestCreatedAt = row.createdAt;
-      }
-      const isPromotedShadow = row.status === "shadow_only" || row.shadowOnly === true;
-      if (isPromotedShadow && row.status !== "gauntlet_rejected" && row.status !== "candidate" && row.status !== "gauntlet_pending") {
+      const isPromotedShadow =
+        (row.status === "shadow_only" || row.shadowOnly === true) &&
+        row.status !== "gauntlet_rejected" &&
+        row.status !== "candidate" &&
+        row.status !== "gauntlet_pending";
+      if (isPromotedShadow) {
         promotedShadowTotal++;
+        const shadowAnchor = row.shadowEnteredAt ?? row.createdAt;
+        if (earliestShadowEnteredAt === null || shadowAnchor < earliestShadowEnteredAt) {
+          earliestShadowEnteredAt = shadowAnchor;
+        }
         const hasVerifiedEvidence =
           Array.isArray(row.evidenceItems) &&
           row.evidenceItems.some((item) => item.verdict === "verified");
@@ -796,7 +802,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         ? avgBrierScore - avgBaselineBrierScore
         : null;
 
-    const anchorMs = earliestCreatedAt ?? earliestResolvedAt;
+    const anchorMs = earliestShadowEnteredAt ?? earliestResolvedAt;
     const shadowDaysElapsed =
       anchorMs !== null && now >= anchorMs ? Math.floor((now - anchorMs) / DAY_MS) : 0;
 
@@ -810,7 +816,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         sc1ViolationCount,
         retractedCount: invByStatus.retracted ?? 0,
         deferredCount: invByStatus.resolution_deferred ?? 0,
-        earliestCreatedAt,
+        earliestCreatedAt: earliestShadowEnteredAt,
         truncated: invTruncated,
       },
       sensors: {
@@ -903,31 +909,64 @@ export interface ActivePayingSubscribersSummary {
 }
 
 /**
- * Bounded zero-PII count of currently active paying entitlements (`validUntil > now`
- * and `planKey !== "free"`) for #11508 WM Analyst subscriber-adoption readouts.
+ * Bounded zero-PII count of distinct users holding qualifying paid subscription
+ * coverage at `now` (`subscriptions` rows matching `hasAccessAt` and
+ * `planKey !== "free"`). Excludes complimentary entitlement grants so #11508
+ * paying-subscriber denominators reflect actual paid accounts.
  */
 export const collectActivePayingSubscribersCount = internalQuery({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<ActivePayingSubscribersSummary> => {
     const now = args.now ?? Date.now();
-    const rows = await ctx.db
-      .query("entitlements")
-      .withIndex("by_validUntil", (q) => q.gt("validUntil", now))
-      .take(ENTITLEMENTS_ACTIVE_CAP + 1);
-    const truncated = rows.length > ENTITLEMENTS_ACTIVE_CAP;
-    const bounded = rows.slice(0, ENTITLEMENTS_ACTIVE_CAP);
+    const [activeRows, onHoldRows, cancelledRows] = await Promise.all([
+      ctx.db
+        .query("subscriptions")
+        .withIndex("by_status", (q) => q.eq("status", "active"))
+        .take(ENTITLEMENTS_ACTIVE_CAP + 1),
+      ctx.db
+        .query("subscriptions")
+        .withIndex("by_status_currentPeriodEnd", (q) =>
+          q.eq("status", "on_hold").gt("currentPeriodEnd", now),
+        )
+        .take(ENTITLEMENTS_ACTIVE_CAP + 1),
+      ctx.db
+        .query("subscriptions")
+        .withIndex("by_status_currentPeriodEnd", (q) =>
+          q.eq("status", "cancelled").gt("currentPeriodEnd", now),
+        )
+        .take(ENTITLEMENTS_ACTIVE_CAP + 1),
+    ]);
+
+    const truncated =
+      activeRows.length > ENTITLEMENTS_ACTIVE_CAP ||
+      onHoldRows.length > ENTITLEMENTS_ACTIVE_CAP ||
+      cancelledRows.length > ENTITLEMENTS_ACTIVE_CAP;
+
+    const allRows = [
+      ...activeRows.slice(0, ENTITLEMENTS_ACTIVE_CAP),
+      ...onHoldRows.slice(0, ENTITLEMENTS_ACTIVE_CAP),
+      ...cancelledRows.slice(0, ENTITLEMENTS_ACTIVE_CAP),
+    ];
+
+    const bestByUser = new Map<string, { planKey: string; currentPeriodEnd: number }>();
+    for (const row of allRows) {
+      if (row.planKey === "free") continue;
+      if (!hasAccessAt(row, now)) continue;
+      const candidate = { planKey: row.planKey, currentPeriodEnd: row.currentPeriodEnd };
+      const existing = bestByUser.get(row.userId);
+      if (!existing || compareSubscriptionsByCoverage(candidate, existing) > 0) {
+        bestByUser.set(row.userId, candidate);
+      }
+    }
 
     const byPlanKey: Record<string, number> = {};
-    let activePayingCount = 0;
-    for (const row of bounded) {
-      if (row.planKey === "free") continue;
-      activePayingCount++;
-      byPlanKey[row.planKey] = (byPlanKey[row.planKey] ?? 0) + 1;
+    for (const sub of bestByUser.values()) {
+      byPlanKey[sub.planKey] = (byPlanKey[sub.planKey] ?? 0) + 1;
     }
 
     return {
       asOfMs: now,
-      activePayingCount,
+      activePayingCount: bestByUser.size,
       byPlanKey,
       truncated,
     };

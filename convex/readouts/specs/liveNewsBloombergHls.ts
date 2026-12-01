@@ -72,11 +72,16 @@ export function evaluateLiveNewsBloombergHls(
 
   const bloombergFailed = bySlot["live-news/bloomberg"] ?? 0;
   const hlsFatalTotal = byOutcome["hls-fatal"] ?? 0;
-  // Umami /event-data/values returns single-property marginals; min(slot=bloomberg, outcome=hls-fatal)
-  // is the exact mathematical upper bound on Bloomberg hls-fatal failures.
+  // Umami /event-data/values returns single-property marginals; Fréchet bounds on the
+  // joint count (slot=live-news/bloomberg AND outcome=hls-fatal) are:
+  //   upper = min(bloombergFailed, hlsFatalTotal)
+  //   lower = max(0, bloombergFailed + hlsFatalTotal - totalFailures)
   const boundedBloombergHlsFatal = Math.min(bloombergFailed, hlsFatalTotal);
+  const lowerBoundBloombergHlsFatal = Math.max(0, bloombergFailed + hlsFatalTotal - totalFailures);
   const boundedRatePct =
     dashboardVisits > 0 ? (boundedBloombergHlsFatal / dashboardVisits) * 100 : null;
+  const lowerBoundRatePct =
+    dashboardVisits > 0 ? (lowerBoundBloombergHlsFatal / dashboardVisits) * 100 : null;
   const bloombergAllRatePct =
     dashboardVisits > 0 ? (bloombergFailed / dashboardVisits) * 100 : null;
 
@@ -103,7 +108,7 @@ export function evaluateLiveNewsBloombergHls(
   let nextAction: string | undefined;
   let cause: string | undefined;
 
-  if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || boundedRatePct === null) {
+  if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || boundedRatePct === null || lowerBoundRatePct === null) {
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = false;
@@ -114,12 +119,18 @@ export function evaluateLiveNewsBloombergHls(
     needsAction = true;
     cause = `7d Bloomberg hls-fatal upper bound is ${boundedRatePct.toFixed(2)}% (< ${BLOOMBERG_HLS_PASS_MAX_PCT}% target, down from ~${BLOOMBERG_HLS_BASELINE_PCT}% baseline)`;
     nextAction = "Verify a fresh anonymous session plays within ~3s and close P0 #10455";
-  } else {
+  } else if (lowerBoundRatePct >= BLOOMBERG_HLS_PASS_MAX_PCT) {
     verdict = "KILL";
     phase = "running";
     needsAction = true;
-    cause = `7d Bloomberg hls-fatal upper bound is ${boundedRatePct.toFixed(2)}% (>= ${BLOOMBERG_HLS_PASS_MAX_PCT}% close line; bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal})`;
+    cause = `7d Bloomberg hls-fatal lower bound is ${lowerBoundRatePct.toFixed(2)}% (range ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}%, proven >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% close line)`;
     nextAction = "Investigate remaining Bloomberg HLS failures and channel fallback order (#10455)";
+  } else {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    cause = `7d Bloomberg hls-fatal marginals span ${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (bloomberg=${bloombergFailed}, hls-fatal=${hlsFatalTotal}, total=${totalFailures}); joint rate cannot be proven < or >= ${BLOOMBERG_HLS_PASS_MAX_PCT}% from single-property marginals`;
+    nextAction = "Check joint slot=live-news/bloomberg + outcome=hls-fatal rate in Umami before closing #10455";
   }
 
   const primaryValue =
@@ -139,10 +150,10 @@ export function evaluateLiveNewsBloombergHls(
       accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
       rows: [
         {
-          label: "Bloomberg hls-fatal upper bound",
+          label: "Bloomberg hls-fatal bounds",
           value:
-            boundedRatePct !== null
-              ? `<=${boundedRatePct.toFixed(2)}% (${boundedBloombergHlsFatal} / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits)`
+            boundedRatePct !== null && lowerBoundRatePct !== null
+              ? `${lowerBoundRatePct.toFixed(2)}%–${boundedRatePct.toFixed(2)}% (${lowerBoundBloombergHlsFatal}–${boundedBloombergHlsFatal} / ${dashboardVisits.toLocaleString("en-US")} /dashboard visits)`
               : "n/a",
         },
         {
@@ -158,7 +169,7 @@ export function evaluateLiveNewsBloombergHls(
           value: `~${BLOOMBERG_HLS_BASELINE_PCT}% baseline (Nov 11) → target < ${BLOOMBERG_HLS_PASS_MAX_PCT}%`,
         },
       ],
-      note: "Upper bound uses min(slot=live-news/bloomberg, outcome=hls-fatal) from Umami single-property marginals; if <= 1%, true Bloomberg hls-fatal is guaranteed < 1%.",
+      note: "Bounds use Fréchet marginals [max(0, bloomberg + hls-fatal - total), min(bloomberg, hls-fatal)]; if upper bound < 1%, true Bloomberg hls-fatal is guaranteed < 1%; if lower bound >= 1%, breach is proven.",
     },
     ...(topSlots.length > 0
       ? [
@@ -192,7 +203,9 @@ export function evaluateLiveNewsBloombergHls(
       totalFailures,
       bloombergFailed,
       hlsFatalTotal,
+      lowerBoundBloombergHlsFatal,
       boundedBloombergHlsFatal,
+      lowerBoundRatePct,
       boundedRatePct,
     },
     detailSlots,

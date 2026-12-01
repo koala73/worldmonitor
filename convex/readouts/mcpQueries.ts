@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { fetchClerkDailySignups } from "./adapters/clerk";
 import { fetchSeoSnapshots, snapshotTuesdayFor } from "./adapters/gscSnapshot";
+import { errorAdapterResult, okAdapterResult, toAdapterError } from "./adapters/index";
 import { fetchInvestigationsShadowSnapshot } from "./adapters/investigationsShadow";
 import { fetchPreclassifierWindow, fetchScoreLogWindow } from "./adapters/redisShadow";
 import { fetchUmamiDailyEvents } from "./adapters/umami";
@@ -401,23 +402,44 @@ export const runClosedMetricQuery = internalAction({
       case "pro_checkout_funnel": {
         const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
         const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
-        const [umami, subscriptions] = await Promise.all([
+        const [umami, subscriptionsResult] = await Promise.all([
           fetchUmamiDailyEvents({
             windowStartMs: startMs,
             windowEndMs: endMs,
             eventNames: CHECKOUT_FUNNEL_EVENTS,
+            includeSurfaceSplit: true,
             propertySplits: CHECKOUT_FUNNEL_PROPERTY_SPLITS,
             budgetMs,
             now,
           }),
-          ctx.runQuery(
-            internal.readouts.ledger.collectCheckoutSubscriptionsWindow as never,
-            { startMs, endMs } as never,
-          ) as Promise<CheckoutSubscriptionsWindowSummary>,
+          (
+            ctx.runQuery(
+              internal.readouts.ledger.collectCheckoutSubscriptionsWindow as never,
+              { startMs, endMs } as never,
+            ) as Promise<CheckoutSubscriptionsWindowSummary>
+          )
+            .then((val) =>
+              okAdapterResult(
+                "convex-table",
+                val,
+                { complete: !val.truncated, partial: val.truncated, truncated: val.truncated, notes: [] },
+                { asOfMs: now, ageMs: 0, stale: false },
+              ),
+            )
+            .catch((err) =>
+              errorAdapterResult<CheckoutSubscriptionsWindowSummary>(
+                "convex-table",
+                toAdapterError(err, "convex-table"),
+              ),
+            ),
         ]);
         if (umami.error || !umami.value) {
           return wrapMetricAdapterResult(args.metric, umami);
         }
+        if (subscriptionsResult.error || !subscriptionsResult.value) {
+          return wrapMetricAdapterResult(args.metric, subscriptionsResult);
+        }
+        const subscriptions = subscriptionsResult.value;
         return wrapMetricAdapterResult(args.metric, {
           ...umami,
           coverage: {
@@ -433,7 +455,7 @@ export const runClosedMetricQuery = internalAction({
       case "analyst_usage_window": {
         const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
         const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
-        const [umami, activePayingSubscribers] = await Promise.all([
+        const [umami, activePayingSubscribersResult] = await Promise.all([
           fetchUmamiDailyEvents({
             windowStartMs: startMs,
             windowEndMs: endMs,
@@ -443,14 +465,34 @@ export const runClosedMetricQuery = internalAction({
             budgetMs,
             now,
           }),
-          ctx.runQuery(
-            internal.readouts.ledger.collectActivePayingSubscribersCount as never,
-            { now } as never,
-          ) as Promise<ActivePayingSubscribersSummary>,
+          (
+            ctx.runQuery(
+              internal.readouts.ledger.collectActivePayingSubscribersCount as never,
+              { now } as never,
+            ) as Promise<ActivePayingSubscribersSummary>
+          )
+            .then((val) =>
+              okAdapterResult(
+                "convex-table",
+                val,
+                { complete: !val.truncated, partial: val.truncated, truncated: val.truncated, notes: [] },
+                { asOfMs: val.asOfMs, ageMs: 0, stale: false },
+              ),
+            )
+            .catch((err) =>
+              errorAdapterResult<ActivePayingSubscribersSummary>(
+                "convex-table",
+                toAdapterError(err, "convex-table"),
+              ),
+            ),
         ]);
         if (umami.error || !umami.value) {
           return wrapMetricAdapterResult(args.metric, umami);
         }
+        if (activePayingSubscribersResult.error || !activePayingSubscribersResult.value) {
+          return wrapMetricAdapterResult(args.metric, activePayingSubscribersResult);
+        }
+        const activePayingSubscribers = activePayingSubscribersResult.value;
         return wrapMetricAdapterResult(args.metric, {
           ...umami,
           coverage: {

@@ -93,6 +93,20 @@ function requireNonNegativeFinite(val: unknown, label: string): number {
 }
 
 /**
+ * Umami `metrics/expanded` returns `pageviews` as a numeric string (`"5002"`)
+ * and `visits` / `visitors` as integers (mirroring `scripts/seo-umami-collect.mjs`).
+ */
+function requireNonNegativeExpandedCount(val: unknown, label: string): number {
+  if (typeof val === "string" && /^\d+$/.test(val)) {
+    const parsed = Number(val);
+    if (Number.isSafeInteger(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return requireNonNegativeFinite(val, label);
+}
+
+/**
  * Fetches Umami event counts (and optional `surface` property splits) one UTC
  * day at a time. Umami's `endAt` is inclusive, so every slice requests
  * `endAt = slice.endMs - 1` to avoid double-counting boundary milliseconds.
@@ -290,9 +304,9 @@ export async function fetchUmamiDailyEvents(
         }
         for (const row of pathRows as UmamiExpandedPathItem[]) {
           if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
-          const visits = requireNonNegativeFinite(row.visits, `umami path (${slice.day} ${row.name}) visits`);
-          const visitors = requireNonNegativeFinite(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
-          const pageviews = requireNonNegativeFinite(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
+          const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
+          const visitors = requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
+          const pageviews = requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
           const dayEntry = pathMetrics[row.name]!;
           dayEntry.visits += visits;
           dayEntry.visitors += visitors;

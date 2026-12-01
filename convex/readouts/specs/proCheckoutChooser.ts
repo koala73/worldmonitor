@@ -33,7 +33,6 @@ export const CHECKOUT_FUNNEL_EVENTS = [
 ] as const;
 
 export const CHECKOUT_FUNNEL_PROPERTY_SPLITS = [
-  { event: "checkout-start", propertyName: "authed" },
   { event: "checkout-auth-choice", propertyName: "choice" },
   { event: "checkout-auth-open-failed", propertyName: "form" },
 ] as const;
@@ -44,6 +43,10 @@ export const CHECKOUT_MIN_CHOICES_FOR_ALERT = 10;
 function fmtPct(num: number, denom: number): string {
   if (denom <= 0) return "n/a";
   return `${((num / denom) * 100).toFixed(1)}%`;
+}
+
+function readProSurfaceCount(umami: UmamiEventsSnapshot, eventName: string): number {
+  return umami.totalsBySurface[eventName]?.proPage ?? 0;
 }
 
 export function evaluateProCheckoutChooser(
@@ -63,6 +66,35 @@ export function evaluateProCheckoutChooser(
   const umamiOk = umamiResult.error === null && umamiResult.value !== null;
   const subsOk = subsResult.error === null && subsResult.value !== null;
 
+  // Evaluate Clerk open-failure digest guardrail independently whenever Umami is available,
+  // even if the Convex subscriptions source fails.
+  const umamiForGuardrail = umamiOk ? umamiResult.value! : null;
+  const guardrailProps = umamiForGuardrail?.totalsByProperty ?? {};
+  const guardrailChoiceSplit = guardrailProps["checkout-auth-choice"]?.choice ?? {};
+  const guardrailProceeded =
+    (guardrailChoiceSplit["sign-up"] ?? 0) + (guardrailChoiceSplit["sign-in"] ?? 0);
+  const guardrailOpenFailed = umamiForGuardrail
+    ? readProSurfaceCount(umamiForGuardrail, "checkout-auth-open-failed")
+    : 0;
+  const guardrailOpenFailRatePct =
+    guardrailProceeded > 0 ? (guardrailOpenFailed / guardrailProceeded) * 100 : 0;
+  const openFailElevated =
+    umamiOk &&
+    guardrailProceeded >= CHECKOUT_MIN_CHOICES_FOR_ALERT &&
+    guardrailOpenFailRatePct >= CHECKOUT_OPEN_FAIL_ALERT_PCT;
+
+  const clerkOpenGuardrail: GuardrailResult = {
+    id: "clerk_open_failures",
+    label: "Clerk form open failures (digest guardrail)",
+    severity: "amber",
+    triggered: openFailElevated,
+    summary: !umamiOk
+      ? "unavailable (umami failed)"
+      : guardrailProceeded === 0
+        ? "0 chooser selections yet"
+        : `${guardrailOpenFailed}/${guardrailProceeded} failed to open (${fmtPct(guardrailOpenFailed, guardrailProceeded)}) — corroborate in Sentry/Convex`,
+  };
+
   if (!umamiOk || !subsOk) {
     const failedSources = [!umamiOk ? "umami" : null, !subsOk ? "convex-table" : null].filter(Boolean).join(", ");
     const errParts = [
@@ -76,7 +108,9 @@ export function evaluateProCheckoutChooser(
       verdict: "BROKEN",
       phase: "running",
       needsAction: true,
-      nextAction: `Investigate failed source (${failedSources}) for #11507`,
+      nextAction: openFailElevated
+        ? `Investigate failed source (${failedSources}) and corroborate elevated Clerk open failures (${guardrailOpenFailed}/${guardrailProceeded}) for #11507`
+        : `Investigate failed source (${failedSources}) for #11507`,
       cause: errParts.join("; "),
       primaryLabel: "Chooser proceed rate",
       primaryValue: "n/a",
@@ -98,6 +132,7 @@ export function evaluateProCheckoutChooser(
           triggered: !subsOk,
           summary: subsOk ? "ok" : (subsResult.error?.message ?? "subscriptions query failed"),
         },
+        ...(umamiOk ? [clerkOpenGuardrail] : []),
       ],
       detailSlots: [
         {
@@ -113,50 +148,38 @@ export function evaluateProCheckoutChooser(
 
   const umami = umamiResult.value!;
   const subs = subsResult.value!;
-  const totals = umami.totals;
   const props = umami.totalsByProperty ?? {};
 
-  const startsTotal = totals["checkout-start"] ?? 0;
-  const authedSplit = props["checkout-start"]?.authed ?? {};
-  const startsAuthed = authedSplit.true ?? 0;
-  const startsSignedOut = authedSplit.false ?? 0;
-
-  const chooserShown = totals["checkout-chooser-shown"] ?? 0;
-  const choiceTotal = totals["checkout-auth-choice"] ?? 0;
+  // Strictly scope all /pro checkout metrics to `surface: "pro-page"` so dashboard
+  // checkout-start/success/failed clicks never inflate /pro funnel denominators.
+  const startsProPage = readProSurfaceCount(umami, "checkout-start");
+  const chooserShown = readProSurfaceCount(umami, "checkout-chooser-shown");
   const choiceSplit = props["checkout-auth-choice"]?.choice ?? {};
   const choiceSignUp = choiceSplit["sign-up"] ?? 0;
   const choiceSignIn = choiceSplit["sign-in"] ?? 0;
   const choiceCancel = choiceSplit.cancel ?? 0;
   const choiceDismiss = choiceSplit.dismiss ?? 0;
+  const choiceTotal = Math.max(
+    readProSurfaceCount(umami, "checkout-auth-choice"),
+    choiceSignUp + choiceSignIn + choiceCancel + choiceDismiss,
+  );
 
-  const authShown = totals["checkout-auth-shown"] ?? 0;
-  const authDismissed = totals["checkout-auth-dismissed"] ?? 0;
-  const authOpenFailed = totals["checkout-auth-open-failed"] ?? 0;
-  const checkoutSuccess = totals["checkout-success"] ?? 0;
-  const checkoutFailed = totals["checkout-failed"] ?? 0;
+  const authShown = readProSurfaceCount(umami, "checkout-auth-shown");
+  const authDismissed = readProSurfaceCount(umami, "checkout-auth-dismissed");
+  const authOpenFailed = readProSurfaceCount(umami, "checkout-auth-open-failed");
+  const checkoutSuccessProPage = readProSurfaceCount(umami, "checkout-success");
+  const checkoutFailedProPage = readProSurfaceCount(umami, "checkout-failed");
 
   const proceededChoices = choiceSignUp + choiceSignIn;
   const cancelledChoices = choiceCancel + choiceDismiss;
-  const chooserBase = Math.max(chooserShown, choiceTotal, startsSignedOut);
+  const chooserBase = Math.max(chooserShown, choiceTotal);
   const proceedRatePct = chooserBase > 0 ? (proceededChoices / chooserBase) * 100 : null;
   const openFailRatePct = proceededChoices > 0 ? (authOpenFailed / proceededChoices) * 100 : 0;
-  const openFailAlert =
-    proceededChoices >= CHECKOUT_MIN_CHOICES_FOR_ALERT && openFailRatePct >= CHECKOUT_OPEN_FAIL_ALERT_PCT;
   const unaccountedChooserDrop = Math.max(0, chooserBase - proceededChoices - cancelledChoices);
   const unaccountedPostChoiceDrop = Math.max(0, proceededChoices - authShown - authOpenFailed);
 
   const guardrails: GuardrailResult[] = [
-    {
-      id: "clerk_open_failures",
-      label: "Clerk form open failures",
-      severity: "red",
-      triggered: openFailAlert,
-      immediateAlert: true,
-      summary:
-        proceededChoices === 0
-          ? "0 chooser selections yet"
-          : `${authOpenFailed}/${proceededChoices} failed to open (${fmtPct(authOpenFailed, proceededChoices)})`,
-    },
+    clerkOpenGuardrail,
     {
       id: "unaccounted_drop",
       label: "Unaccounted / lost chooser events",
@@ -164,56 +187,52 @@ export function evaluateProCheckoutChooser(
       triggered: chooserBase >= 20 && unaccountedChooserDrop / chooserBase >= 0.25,
       summary:
         chooserBase === 0
-          ? "no signed-out chooser traffic yet"
+          ? "no signed-out /pro chooser traffic yet"
           : `${unaccountedChooserDrop} pre-choice, ${unaccountedPostChoiceDrop} post-choice gap`,
     },
   ];
 
+  // Never send out-of-band immediate owner emails or short-circuit to KILL from
+  // unauthenticated client-reported Umami counters alone; surface elevated Clerk
+  // open failures in the daily digest alongside server-side Convex subscriptions.
   const immediateAlerts: ImmediateAlertTrigger[] = [];
-  if (openFailAlert) {
-    immediateAlerts.push({
-      eventKey: "clerk_open_failures",
-      label: "/pro checkout Clerk form open failures",
-      subjectDetail: `${authOpenFailed}/${proceededChoices} (${openFailRatePct.toFixed(1)}%)`,
-      summary: `Clerk openSignUp/openSignIn failed on ${authOpenFailed} of ${proceededChoices} /pro checkout choices (${openFailRatePct.toFixed(1)}%).`,
-    });
-  }
 
   let verdict: ReadoutVerdict;
-  let phase: ReadoutPhase = isFinal ? "final" : "running";
+  const phase: ReadoutPhase = isFinal ? "final" : "running";
   let needsAction = false;
   let nextAction: string | undefined;
   let cause: string | undefined;
 
-  if (openFailAlert) {
-    verdict = "KILL";
-    phase = "running";
-    needsAction = true;
-    cause = `Clerk form open failures hit ${openFailRatePct.toFixed(1)}% (${authOpenFailed}/${proceededChoices})`;
-    nextAction = "Investigate Clerk openSignUp/openSignIn failures on /pro checkout (#11507)";
-  } else if (preWindow) {
+  if (preWindow) {
     verdict = "INCONCLUSIVE";
-    phase = "running";
-    needsAction = false;
-    cause = `Black Friday offer runs through 2026-12-04; clean 14-day window starts 2026-12-05 (telemetry live: ${chooserShown} chooser-shown, ${choiceTotal} choices)`;
+    needsAction = openFailElevated;
+    cause = openFailElevated
+      ? `Pre-window (starts 2026-12-05): Clerk open-failed reported ${openFailRatePct.toFixed(1)}% (${authOpenFailed}/${proceededChoices}, Convex subs=${subs.newSubscriptionsTotal}) — corroborate in Sentry before acting`
+      : `Black Friday offer runs through 2026-12-04; clean 14-day window starts 2026-12-05 (telemetry live: ${chooserShown} chooser-shown, ${choiceTotal} choices)`;
+    if (openFailElevated) {
+      nextAction = "Corroborate /pro Clerk open failures in Sentry (surface=pro-marketing) and Convex subscriptions (#11507)";
+    }
   } else if (isFinal) {
-    verdict = proceedRatePct !== null && proceedRatePct >= 60 ? "PASS" : "INCONCLUSIVE";
-    phase = "final";
+    verdict = proceedRatePct !== null && proceedRatePct >= 60 && !openFailElevated ? "PASS" : "INCONCLUSIVE";
     needsAction = true;
     cause =
       proceedRatePct !== null
         ? `Dec 5–18 read complete: ${proceededChoices}/${chooserBase} (${proceedRatePct.toFixed(1)}%) proceeded past chooser (sign-up=${choiceSignUp}, sign-in=${choiceSignIn}, cancel/dismiss=${cancelledChoices}, open-failed=${authOpenFailed}, new subs=${subs.newSubscriptionsTotal})`
         : "Dec 5–18 read complete with 0 signed-out chooser events";
-    nextAction =
-      "Post #11507 Stage 2 decision (simpler chooser vs pay-first) comparing 5–18 Dec against 2–15 Nov private baseline";
+    nextAction = openFailElevated
+      ? "Corroborate /pro Clerk open failures in Sentry and post #11507 Stage 2 decision comparing 5–18 Dec against 2–15 Nov baseline"
+      : "Post #11507 Stage 2 decision (simpler chooser vs pay-first) comparing 5–18 Dec against 2–15 Nov private baseline";
   } else {
     verdict = "INCONCLUSIVE";
-    phase = "running";
-    needsAction = false;
-    cause =
-      proceedRatePct !== null
+    needsAction = openFailElevated;
+    cause = openFailElevated
+      ? `Day ${elapsedDays}/${CHECKOUT_READOUT_DAYS}: elevated Clerk open failures ${openFailRatePct.toFixed(1)}% (${authOpenFailed}/${proceededChoices}) · ${subs.newSubscriptionsTotal} new Convex subs`
+      : proceedRatePct !== null
         ? `Day ${elapsedDays}/${CHECKOUT_READOUT_DAYS}: ${proceededChoices}/${chooserBase} (${proceedRatePct.toFixed(1)}%) proceeded · ${cancelledChoices} cancelled · ${authOpenFailed} Clerk open failures · ${subs.newSubscriptionsTotal} new subs`
         : `Day ${elapsedDays}/${CHECKOUT_READOUT_DAYS}: awaiting signed-out /pro checkout clicks`;
+    if (openFailElevated) {
+      nextAction = "Corroborate /pro Clerk open failures in Sentry (surface=pro-marketing) and Convex subscriptions (#11507)";
+    }
   }
 
   const primaryValue =
@@ -231,10 +250,10 @@ export function evaluateProCheckoutChooser(
     {
       kind: "facts",
       title: "/pro checkout chooser & conversion split (#11507)",
-      accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
+      accent: verdict === "PASS" ? "green" : openFailElevated ? "red" : "amber",
       rows: [
-        { label: "checkout-start", value: `${startsTotal} total (signed-out=${startsSignedOut}, authed=${startsAuthed})` },
-        { label: "chooser-shown", value: String(chooserShown) },
+        { label: "checkout-start (pro-page)", value: `${startsProPage}` },
+        { label: "chooser-shown (pro-page)", value: String(chooserShown) },
         {
           label: "chooser choices",
           value: `sign-up=${choiceSignUp} · sign-in=${choiceSignIn} · cancel=${choiceCancel} · dismiss=${choiceDismiss}`,
@@ -249,7 +268,7 @@ export function evaluateProCheckoutChooser(
         },
         {
           label: "Paid conversions",
-          value: `Convex new subs=${subs.newSubscriptionsTotal} (${subs.distinctUsers} users) · Umami success=${checkoutSuccess} / failed=${checkoutFailed}`,
+          value: `Convex new subs=${subs.newSubscriptionsTotal} (${subs.distinctUsers} users) · Umami pro-page success=${checkoutSuccessProPage} / failed=${checkoutFailedProPage}`,
         },
       ],
       note: subs.truncated ? "Subscriptions query hit bounded cap." : undefined,
@@ -268,13 +287,11 @@ export function evaluateProCheckoutChooser(
     primaryLabel: "Chooser proceed rate",
     primaryValue,
     primaryNumeric: proceedRatePct,
-    vsPassKill: "Dec 5–18 clean read due 2026-12-19 · Clerk open-fail < 5%",
+    vsPassKill: "Dec 5–18 clean read due 2026-12-19 · Clerk open-fail guardrail < 5%",
     windowProgress,
     guardrails,
     snapshot: {
-      startsTotal,
-      startsSignedOut,
-      startsAuthed,
+      startsProPage,
       chooserShown,
       proceededChoices,
       cancelledChoices,
@@ -300,11 +317,11 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
     unit: "pct",
   },
   guardrails: [
-    { id: "clerk_open_failures", label: "Clerk form open failures", severity: "red", immediateAlert: true },
+    { id: "clerk_open_failures", label: "Clerk form open failures (digest guardrail)", severity: "amber" },
     { id: "unaccounted_drop", label: "Unaccounted / lost chooser events", severity: "amber" },
   ],
   passLine: "Clean Dec 5–18 split ready on 2026-12-19 with >=60% chooser proceed rate and <5% Clerk open failures",
-  killLine: "Clerk open failures >= 5% (immediate alert) or high chooser cancel rate triggering Stage 2 redesign",
+  killLine: "High chooser cancel rate or corroborated Clerk open failures (>=5% digest guardrail) triggering Stage 2 redesign",
   window: {
     kind: "fixed",
     startMs: CHECKOUT_READOUT_START_MS,
@@ -334,6 +351,7 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
       windowStartMs,
       windowEndMs,
       eventNames: CHECKOUT_FUNNEL_EVENTS,
+      includeSurfaceSplit: true,
       propertySplits: CHECKOUT_FUNNEL_PROPERTY_SPLITS,
       username: ctx.env?.UMAMI_API_USERNAME,
       password: ctx.env?.UMAMI_API_PASSWORD,
