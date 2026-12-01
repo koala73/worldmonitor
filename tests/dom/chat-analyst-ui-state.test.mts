@@ -153,4 +153,82 @@ describe('ChatAnalystPanel simplified UI', () => {
 
     panel.destroy();
   });
+
+  it('places action chips and Undo after the reply body so scrolling to bottom keeps them visible', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const messagesEl = root.querySelector<HTMLElement>('.chat-analyst-messages')!;
+    Object.defineProperty(messagesEl, 'scrollHeight', { value: 960, configurable: true });
+
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'open_panel',
+      label: 'Open CII',
+      message: 'Opened CII.',
+      targets: [{ target: 'cii', status: 'applied' as const }],
+      undo: async () => 'undone' as const,
+    }));
+
+    const longReply = Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1} with live geopolitical analysis.`).join('\n\n');
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse(longReply, [
+      { type: 'open_panel', label: 'Open CII', panelId: 'cii' },
+    ]));
+
+    await panel.send('open the CII panel');
+    await vi.waitFor(() => {
+      expect(root.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    const bubble = root.querySelector('.chat-msg-assistant')!;
+    const body = bubble.querySelector('.chat-msg-body')!;
+    const chipRow = bubble.querySelector('.chat-action-chip-row')!;
+    const undoBtn = bubble.querySelector('.chat-action-undo-btn')!;
+
+    expect(Boolean(body.compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(body.compareDocumentPosition(undoBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(messagesEl.scrollTop).toBe(960);
+
+    panel.destroy();
+  });
+
+  it('keeps real action chips in an owned footer outside sanitized reply markup even if the reply contains a spoofed .chat-action-chips div', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'open_panel',
+      label: 'Open CII',
+      message: 'Opened CII.',
+      targets: [{ target: 'cii', status: 'applied' as const }],
+      undo: async () => 'undone' as const,
+    }));
+
+    const spoofedReply = 'Analysis.\n\n<div class="chat-action-chips">spoofed</div>\n\nClosing line.';
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse(spoofedReply, [
+      { type: 'open_panel', label: 'Open CII', panelId: 'cii' },
+    ]));
+
+    await panel.send('open the CII panel');
+    await vi.waitFor(() => {
+      expect(root.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    const bubble = root.querySelector('.chat-msg-assistant')!;
+    const body = bubble.querySelector('.chat-msg-body')!;
+    const undoBtn = bubble.querySelector('.chat-action-undo-btn')!;
+    const chipRow = bubble.querySelector('.chat-action-chip-row')!;
+
+    expect(body.contains(chipRow)).toBe(false);
+    expect(body.contains(undoBtn)).toBe(false);
+    expect(chipRow.parentElement?.parentElement).toBe(bubble);
+    expect(Boolean(body.compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    panel.destroy();
+  });
 });

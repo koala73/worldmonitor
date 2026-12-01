@@ -1348,4 +1348,247 @@ describe('agent bus applier', () => {
     });
     assert.equal(result.ok, true);
   });
+
+  it('restores scrollable ancestor containers and analyst window placement on open_panel Undo', async () => {
+    const scrollContainer = {
+      scrollTop: 120,
+      scrollHeight: 2400,
+      clientHeight: 800,
+      parentElement: null,
+      scrollTo(opts: { top?: number }) {
+        if (typeof opts?.top === 'number') this.scrollTop = opts.top;
+      },
+    };
+    const panelEl = {
+      parentElement: scrollContainer,
+      classList: { contains: () => false },
+      style: { display: '' },
+      scrollIntoView(opts?: ScrollIntoViewOptions) {
+        scrollContainer.scrollTop = opts?.block === 'start' ? 600 : 780;
+      },
+    };
+    const ctx = makeCtx({
+      panels: {
+        cii: {
+          show: () => {},
+          hide: () => {},
+          getElement: () => panelEl,
+        } as never,
+      },
+      panelSettings: {
+        cii: { name: 'CII', enabled: true, priority: 1 },
+      },
+    });
+
+    let revealedPanelId: string | null = null;
+    let restoredPlacement = 0;
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'open_panel', panelId: 'cii', label: 'Open CII' },
+      {
+        getPanelConfig: () => ({ name: 'CII', enabled: true, priority: 1 }),
+        isPanelAllowed: () => true,
+        onRevealPanel: (_el, panelId) => {
+          revealedPanelId = panelId;
+          return {
+            peeked: false,
+            restore: () => { restoredPlacement += 1; },
+          };
+        },
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(revealedPanelId, 'cii');
+    assert.equal(scrollContainer.scrollTop, 780);
+    assert.equal(typeof result.undo, 'function');
+
+    const undone = await result.undo!();
+    assert.equal(undone, 'undone');
+    assert.equal(scrollContainer.scrollTop, 120, 'Undo must restore the actual scroll container');
+    assert.equal(restoredPlacement, 1, 'Undo must restore the analyst floating window placement');
+  });
+
+  it('calls onRevealMap for set_view and restores placement on Undo', async () => {
+    const ctx = makeCtx();
+    (ctx.map as { getState?: () => { view: string; zoom: number } }).getState = () => ({
+      view: 'global',
+      zoom: 2,
+    });
+    (ctx.map as { getCenter?: () => { lat: number; lon: number } }).getCenter = () => ({
+      lat: 20,
+      lon: 0,
+    });
+
+    let mapRevealed = 0;
+    let mapRestored = 0;
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_view', view: 'eu', label: 'Show Europe' },
+      {
+        onRevealMap: () => {
+          mapRevealed += 1;
+          return () => { mapRestored += 1; };
+        },
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(mapRevealed, 1);
+
+    const undone = await result.undo!();
+    assert.equal(undone, 'undone');
+    assert.equal(mapRestored, 1);
+  });
+
+  it('calls onRevealMap for set_layers and set_map_mode and restores placement on Undo', async () => {
+    const ctx = makeCtx();
+    ctx.map!.isDeckGLActive = () => true;
+
+    let layerReveals = 0;
+    let layerRestores = 0;
+    const layerResult = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_layers', layers: { conflicts: true }, label: 'Enable Conflicts' },
+      {
+        ...entitled,
+        onRevealMap: () => {
+          layerReveals += 1;
+          return () => { layerRestores += 1; };
+        },
+      },
+    );
+    assert.equal(layerResult.ok, true);
+    assert.equal(layerReveals, 1);
+    assert.equal(await layerResult.undo!(), 'undone');
+    assert.equal(layerRestores, 1);
+
+    let modeReveals = 0;
+    let modeRestores = 0;
+    const modeResult = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_map_mode', mode: '3d', label: 'Switch to 3D Globe' },
+      {
+        ...entitled,
+        onRevealMap: () => {
+          modeReveals += 1;
+          return () => { modeRestores += 1; };
+        },
+      },
+    );
+    assert.equal(modeResult.ok, true);
+    assert.equal(modeReveals, 1);
+    assert.equal(await modeResult.undo!(), 'undone');
+    assert.equal(modeRestores, 1);
+  });
+
+  it('restores enable_panel reveal placement only when Undo succeeds', async () => {
+    const panel = makePanel();
+    const ctx = makeCtx({
+      panels: {},
+      panelSettings: { forecast: { name: 'Forecasts', enabled: false } },
+    });
+    let allowDisable = false;
+    let revealRestores = 0;
+
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        setPanelEnabled: (panelId, enabled) => {
+          if (!enabled && !allowDisable) {
+            return {
+              ok: false,
+              status: 'denied',
+              panelId,
+              requestedEnabled: enabled,
+              effectiveEnabled: true,
+              changed: false,
+              message: 'Blocked',
+            };
+          }
+          ctx.panelSettings[panelId] = { name: 'Forecasts', enabled };
+          if (enabled) ctx.panels[panelId] = panel.panel as never;
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => {},
+        onRevealPanel: () => ({
+          peeked: false,
+          restore: () => { revealRestores += 1; },
+        }),
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(await result.undo!(), 'failed');
+    assert.equal(revealRestores, 0, 'failed Undo must not restore reveal placement');
+
+    allowDisable = true;
+    const second = await applyAnalystActionWithUndo(
+      makeCtx({ panels: {}, panelSettings: { forecast: { name: 'Forecasts', enabled: false } } }),
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        setPanelEnabled: (panelId, enabled) => {
+          if (enabled) panel.showCalls;
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => {},
+        onRevealPanel: () => ({
+          peeked: false,
+          restore: () => { revealRestores += 1; },
+        }),
+      },
+    );
+    assert.equal(second.ok, true);
+    assert.equal(await second.undo!(), 'undone');
+    assert.equal(revealRestores, 0, 'panel was not mounted in second ctx so no panel reveal occurred');
+
+    const thirdCtx = makeCtx({ panels: {}, panelSettings: { forecast: { name: 'Forecasts', enabled: false } } });
+    const third = await applyAnalystActionWithUndo(
+      thirdCtx,
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        setPanelEnabled: (panelId, enabled) => {
+          thirdCtx.panelSettings[panelId] = { name: 'Forecasts', enabled };
+          if (enabled) thirdCtx.panels[panelId] = panel.panel as never;
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => {},
+        onRevealPanel: () => ({
+          peeked: false,
+          restore: () => { revealRestores += 1; },
+        }),
+      },
+    );
+    assert.equal(third.ok, true);
+    assert.equal(await third.undo!(), 'undone');
+    assert.equal(revealRestores, 1, 'successful Undo restores reveal placement once');
+  });
 });

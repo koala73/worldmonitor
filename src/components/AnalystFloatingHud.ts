@@ -120,6 +120,7 @@ export class AnalystFloatingHud {
   private readonly idBtn: HTMLButtonElement;
   private readonly idNameEl: HTMLElement;
   private readonly tuckBtn: HTMLButtonElement;
+  private readonly expandBtn: HTMLButtonElement;
   private readonly closeBtn: HTMLButtonElement;
   private readonly mobileKickerEl: HTMLElement;
   private readonly mobilePromptEl: HTMLElement;
@@ -127,6 +128,8 @@ export class AnalystFloatingHud {
 
   private isOpen = false;
   private isTucked = readTuckedState();
+  private parkedSide: 'left' | 'right' | null = null;
+  private actionPeek = false;
   private destroyed = false;
   private openGeneration = 0;
   private docked: DockedPanelHome | null = null;
@@ -134,6 +137,7 @@ export class AnalystFloatingHud {
   private lastSelectedLabel: string | null = null;
   private historyRegistered = false;
   private historyOpenHandle: OverlayOpenHandle | null = null;
+  private unsubscribeOverlayHistory: (() => void) | null = null;
   private mobileFocusTrap: FocusTrap | null = null;
   private pendingMobileFocusTrap = false;
   private readonly mobileMediaQuery: MediaQueryList | null;
@@ -259,6 +263,20 @@ export class AnalystFloatingHud {
     this.windowStatusEl.className = 'analyst-floating-status';
     titleGroup.append(winPulse, title, this.windowStatusEl);
 
+    const headerActions = document.createElement('div');
+    headerActions.className = 'analyst-floating-actions';
+
+    this.expandBtn = document.createElement('button');
+    this.expandBtn.type = 'button';
+    this.expandBtn.className = 'analyst-floating-expand';
+    this.expandBtn.textContent = 'Expand';
+    this.expandBtn.title = 'Expand WM Analyst';
+    this.expandBtn.setAttribute('aria-label', 'Expand WM Analyst');
+    this.expandBtn.hidden = true;
+    this.expandBtn.addEventListener('click', () => {
+      this.applyActionPlacement(this.parkedSide, false);
+    });
+
     this.closeBtn = document.createElement('button');
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'analyst-floating-close';
@@ -267,7 +285,8 @@ export class AnalystFloatingHud {
     this.closeBtn.setAttribute('aria-label', 'Close WM Analyst');
     this.closeBtn.addEventListener('click', () => this.close('control'));
 
-    header.append(titleGroup, this.closeBtn);
+    headerActions.append(this.expandBtn, this.closeBtn);
+    header.append(titleGroup, headerActions);
 
     this.intentEl = document.createElement('div');
     this.intentEl.className = 'analyst-floating-intent';
@@ -306,6 +325,16 @@ export class AnalystFloatingHud {
     };
     document.addEventListener('focusin', this.onDocumentFocusIn);
 
+    this.unsubscribeOverlayHistory = overlayHistory.subscribe?.((top) => {
+      if (top !== 'analyst' || !this.pendingMobileFocusTrap || this.destroyed || !this.isOpen) return;
+      queueMicrotask(() => {
+        if (!this.pendingMobileFocusTrap || this.destroyed || !this.isOpen) return;
+        if (!hasStackedModalOutside(this.windowEl)) {
+          this.activateMobileFocusTrapIfUnobstructed();
+        }
+      });
+    }) ?? null;
+
     this.refresh();
   }
 
@@ -327,6 +356,104 @@ export class AnalystFloatingHud {
 
   public getIsOpen(): boolean {
     return this.isOpen;
+  }
+
+  /**
+   * Release the phone sheet's focus trap before a stacked modal (such as
+   * Settings) opens above it, while keeping the Analyst sheet alive so
+   * closing that modal returns directly to the conversation.
+   */
+  public suspendMobileFocusTrap(): void {
+    if (!this.isOpen) return;
+    if (this.mobileFocusTrap) {
+      this.mobileFocusTrap.deactivate({ restoreFocus: false });
+      this.mobileFocusTrap = null;
+      this.pendingMobileFocusTrap = true;
+    }
+  }
+
+  /**
+   * Move or compact the floating window so a dashboard action's target (a
+   * panel on desktop, or the live map / panel on mobile) is unobstructed while
+   * keeping the reply and Undo button visible without scrolling.
+   */
+  public revealActionTarget(
+    targetEl: HTMLElement | null,
+    kind: 'panel' | 'map',
+  ): { peeked: boolean; restore: () => void } | null {
+    if (!this.isOpen || this.destroyed) return null;
+
+    const prevSide = this.parkedSide;
+    const prevPeek = this.actionPeek;
+    const restore = (): void => {
+      if (!this.destroyed && this.isOpen) {
+        this.applyActionPlacement(prevSide, prevPeek);
+      }
+    };
+
+    const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
+    if (mobile) {
+      this.applyActionPlacement(null, true);
+      return { peeked: true, restore };
+    }
+
+    if (kind === 'map' || !targetEl || typeof targetEl.getBoundingClientRect !== 'function') {
+      return { peeked: false, restore };
+    }
+
+    const targetRect = targetEl.getBoundingClientRect();
+    if (targetRect.width <= 0) {
+      return { peeked: false, restore };
+    }
+
+    const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1440;
+    const margin = 20;
+    const winW = this.windowEl.getBoundingClientRect().width || Math.min(440, vw - 32);
+    const overlap1D = (a0: number, a1: number, b0: number, b1: number): number =>
+      Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+
+    const rightOverlap = overlap1D(targetRect.left, targetRect.right, vw - margin - winW, vw - margin);
+    const leftOverlap = overlap1D(targetRect.left, targetRect.right, margin, margin + winW);
+
+    let nextSide = this.parkedSide;
+    if (rightOverlap > leftOverlap) {
+      nextSide = 'left';
+    } else if (leftOverlap > rightOverlap) {
+      nextSide = 'right';
+    }
+
+    const chosenOverlap = nextSide === 'left'
+      ? leftOverlap
+      : nextSide === 'right'
+        ? rightOverlap
+        : Math.min(leftOverlap, rightOverlap);
+    const needsPeek = chosenOverlap > targetRect.width * 0.25;
+
+    this.applyActionPlacement(nextSide, needsPeek);
+    return { peeked: needsPeek, restore };
+  }
+
+  private applyActionPlacement(side: 'left' | 'right' | null, peek: boolean): void {
+    const wasPeek = this.actionPeek;
+    this.parkedSide = side;
+    this.actionPeek = peek;
+    this.windowEl.classList.toggle('is-parked-left', side === 'left');
+    this.windowEl.classList.toggle('is-parked-right', side === 'right');
+    this.windowEl.classList.toggle('is-action-peek', peek);
+    this.backdropEl.classList.toggle('is-action-peek', peek);
+    this.expandBtn.hidden = !peek;
+
+    const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
+    if (mobile && this.isOpen) {
+      this.windowEl.setAttribute('aria-modal', peek ? 'false' : 'true');
+      if (peek) {
+        this.pendingMobileFocusTrap = false;
+        this.mobileFocusTrap?.deactivate({ restoreFocus: false });
+        this.mobileFocusTrap = null;
+      } else if (wasPeek) {
+        this.activateMobileFocusTrapIfUnobstructed();
+      }
+    }
   }
 
   /**
@@ -459,6 +586,7 @@ export class AnalystFloatingHud {
     this.openGeneration += 1;
     this.isOpen = false;
     this.lastSelectedLabel = null;
+    this.applyActionPlacement(null, false);
     this.windowEl.hidden = true;
     this.backdropEl.hidden = true;
     this.windowEl.setAttribute('aria-modal', 'false');
@@ -491,8 +619,11 @@ export class AnalystFloatingHud {
     this.openGeneration += 1;
     document.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('focusin', this.onDocumentFocusIn);
+    this.unsubscribeOverlayHistory?.();
+    this.unsubscribeOverlayHistory = null;
     this.mobileMediaQuery?.removeEventListener?.('change', this.onViewportChange);
     this.pendingMobileFocusTrap = false;
+    this.applyActionPlacement(null, false);
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.isOpen || this.docked) {
@@ -514,18 +645,24 @@ export class AnalystFloatingHud {
   }
 
   private activateMobileFocusTrapIfUnobstructed(): void {
-    if (!this.isOpen || this.mobileFocusTrap) return;
+    if (!this.isOpen || this.mobileFocusTrap || this.actionPeek) return;
     if (hasStackedModalOutside(this.windowEl)) {
       this.pendingMobileFocusTrap = true;
       return;
     }
     this.pendingMobileFocusTrap = false;
-    this.mobileFocusTrap = createFocusTrap(this.windowEl);
+    this.mobileFocusTrap = createFocusTrap(this.windowEl, {
+      initialFocus: () => (
+        document.activeElement instanceof HTMLElement && this.windowEl.contains(document.activeElement)
+          ? document.activeElement
+          : null
+      ),
+    });
     this.mobileFocusTrap.activate();
   }
 
   private syncViewportMode(mobile: boolean): void {
-    this.windowEl.setAttribute('aria-modal', mobile ? 'true' : 'false');
+    this.windowEl.setAttribute('aria-modal', mobile && !this.actionPeek ? 'true' : 'false');
     if (mobile) {
       if (!this.historyRegistered) {
         this.historyRegistered = true;
@@ -536,6 +673,7 @@ export class AnalystFloatingHud {
     }
 
     this.pendingMobileFocusTrap = false;
+    this.applyActionPlacement(null, false);
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.historyOpenHandle) {

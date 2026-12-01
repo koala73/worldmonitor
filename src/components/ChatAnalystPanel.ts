@@ -193,6 +193,7 @@ export class ChatAnalystPanel extends Panel {
   private clearBtnEl: HTMLButtonElement | null = null;
   private exportBtnEl: HTMLButtonElement | null = null;
   private contentDelegationAttached = false;
+  private readonly actionFooters = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
     super({
@@ -531,9 +532,14 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private insertActionNode(bubble: HTMLElement, node: HTMLElement): void {
-    const body = bubble.querySelector('.chat-msg-body');
-    if (body) bubble.insertBefore(node, body);
-    else bubble.appendChild(node);
+    let footer = this.actionFooters.get(bubble);
+    if (!footer || footer.parentNode !== bubble) {
+      footer = h('div', { className: 'chat-action-chips' });
+      bubble.appendChild(footer);
+      this.actionFooters.set(bubble, footer);
+    }
+    footer.appendChild(node);
+    this.scrollToBottom();
   }
 
   private renderActionChip(bubble: HTMLElement, action: unknown): void {
@@ -798,7 +804,7 @@ export class ChatAnalystPanel extends Panel {
     chip.title = result.message;
 
     const nodes: HTMLElement[] = [chip];
-    if (result.ok && typeof result.undo === 'function') {
+    if (tier !== 'handoff' && result.ok && typeof result.undo === 'function') {
       const undoFn = result.undo;
       const undoBtn = document.createElement('button');
       undoBtn.type = 'button';
@@ -836,6 +842,7 @@ export class ChatAnalystPanel extends Panel {
     }
 
     replaceChildren(row, ...nodes);
+    this.scrollToBottom();
   }
 
   private renderDashboardControlStatus(
@@ -850,6 +857,7 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private scrollToBottom(): void {
+    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
     requestAnimationFrame(() => {
       this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
     });

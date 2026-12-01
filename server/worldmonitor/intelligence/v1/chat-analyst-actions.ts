@@ -242,7 +242,7 @@ const SETTINGS_SECTION_INTENTS: readonly SettingsSectionIntent[] = [
   },
 ];
 
-// Explicit imperative command to open Settings (Tier 1 auto_undo).
+// Explicit imperative command to open Settings (Tier 3 handoff — clickable chip, never auto-opens modal over reply).
 const OPEN_SETTINGS_COMMAND_RE =
   /\b(?:open|go\s+to|pull\s+up|bring\s+up|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(?:(?:account|billing|subscription|notifications?|alert|digest|display|theme|panel|panels|news\s+sources?|sources?|map|ai|analyst|api\s+keys?|mcp\s+clients?|ai\s+agents?|sync)\s+)?(?:settings?|preferences?)\b|\b(?:open|go\s+to|show(?:\s+me)?)\s+(?:my\s+)?(?:api\s+keys?|notification\s+preferences?)\b/i;
 
@@ -347,7 +347,7 @@ function buildOpenSettingsAction(query: string): AgentBusAction | null {
 
 function buildOpenBillingAction(query: string): AgentBusAction | null {
   // If user gave a direct imperative "open account/billing settings", let
-  // open_settings (Tier 1 auto_undo) handle it rather than emitting duplicates.
+  // open_settings handle it rather than emitting duplicate handoff chips.
   if (!isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(query)) {
     return null;
   }

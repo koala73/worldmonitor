@@ -529,6 +529,7 @@ export class PanelLayoutManager implements AppModule {
   private addPanelLabelEl: HTMLSpanElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
+  private restoreInvestigationReveal: (() => void) | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
   private boundRevealPanelHandler: ((e: Event) => void) | null = null;
   private mobileMapCollapseBtn: HTMLButtonElement | null = null;
@@ -1212,6 +1213,8 @@ export class PanelLayoutManager implements AppModule {
     this.investigationOverlaySnapshot = null;
     this.pendingInvestigationDelivery = null;
     this.ctx.activeInvestigationOverlayId = null;
+    const restoreReveal = this.restoreInvestigationReveal;
+    this.restoreInvestigationReveal = null;
 
     if (snap) {
       this.ctx.mapLayers = { ...snap.layers };
@@ -1237,6 +1240,7 @@ export class PanelLayoutManager implements AppModule {
       panel?.setCollapsed(Boolean(loadPanelCollapsed()[key]), { persist: false });
     }
     this.applyPanelSettings();
+    restoreReveal?.();
     if (this.callbacks.syncUrlStateNow) {
       this.callbacks.syncUrlStateNow();
     } else {
@@ -1296,7 +1300,9 @@ export class PanelLayoutManager implements AppModule {
       }));
     }
     if (panel.isVisibleToUser()) {
-      panel.getElement().scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const reveal = this.analystFloatingHud?.revealActionTarget(panel.getElement(), 'panel');
+      this.restoreInvestigationReveal = reveal?.restore ?? null;
+      panel.getElement().scrollIntoView({ behavior: 'smooth', block: reveal?.peeked ? 'start' : 'center' });
     }
   }
 
@@ -1307,6 +1313,7 @@ export class PanelLayoutManager implements AppModule {
     this.pendingStorageFacilityId = null;
     this.pendingInvestigationDelivery = null;
     this.investigationOverlaySnapshot = null;
+    this.restoreInvestigationReveal = null;
     this.checkoutReturnFocusController.abort();
     clearAllPendingCalls();
     this.applyTimeRangeFilterDebounced.cancel();
@@ -4366,7 +4373,7 @@ export class PanelLayoutManager implements AppModule {
             }),
             openSettings: (section) => {
               if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
-                this.analystFloatingHud?.close('control');
+                this.analystFloatingHud?.suspendMobileFocusTrap();
               }
               return this.ctx.unifiedSettings?.open(section);
             },
@@ -4374,7 +4381,7 @@ export class PanelLayoutManager implements AppModule {
             openBilling: () => {
               if (this.ctx.unifiedSettings && getAuthState().user) {
                 if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
-                  this.analystFloatingHud?.close('control');
+                  this.analystFloatingHud?.suspendMobileFocusTrap();
                 }
                 return this.ctx.unifiedSettings.open('account');
               }
@@ -4387,6 +4394,20 @@ export class PanelLayoutManager implements AppModule {
             getActiveTabId: () => this.getActiveTabId(),
             exitInvestigationOverlay: () => this.exitInvestigationOverlay(),
             syncUrlStateNow: this.callbacks.syncUrlStateNow,
+            onRevealPanel: (element) => this.analystFloatingHud?.revealActionTarget(element, 'panel') ?? undefined,
+            onRevealMap: () => {
+              const mapSection = typeof document !== 'undefined' ? document.getElementById('mapSection') : null;
+              const revealed = this.analystFloatingHud?.revealActionTarget(mapSection, 'map');
+              if (revealed?.peeked && typeof document !== 'undefined') {
+                const main = document.getElementById('main');
+                if (main && typeof main.scrollTo === 'function') {
+                  main.scrollTo({ top: 0, behavior: 'smooth' });
+                } else if (main) {
+                  main.scrollTop = 0;
+                }
+              }
+              return revealed?.restore;
+            },
           }));
         })
         .catch((err) => {
