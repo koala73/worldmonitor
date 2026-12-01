@@ -40,6 +40,9 @@ const WORLD_EXPORTS_KEY = 'comtrade:world-exports-hs4:v1';
 // before the crisis and in current flows, read by the energy shock model.
 const LNG_KEY = LNG_HORMUZ_SHARE_KEY;
 const TTL_SECONDS = 3456000; // 40d: monthly cadence + 9d deploy/missed-tick slack
+// Mirror-only economies have no on-demand fallback, so a mirror outlives three
+// monthly intervals and survives a run that never happened.
+const MIRROR_TTL_SECONDS = 93 * 86_400;
 const LOCK_DOMAIN = 'comtrade:bilateral-hs4';
 const LOCK_TTL_MS = 30 * 60 * 1000; // 30 min
 
@@ -597,8 +600,10 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
   const mirrorKeys = countries.filter(([iso2]) => MIRROR_ONLY_REPORTERS.has(iso2)).map(([iso2]) => mirrorKey(iso2));
 
   if (lock.skipped) {
-    await extendExistingTtl([...allKeys, ...mirrorKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
+    await extendExistingTtl([...allKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
       .catch(e => console.warn('[bilateral-hs4] TTL extension (skipped) failed:', e.message));
+    await extendExistingTtl(mirrorKeys, MIRROR_TTL_SECONDS)
+      .catch(e => console.warn('[bilateral-hs4] mirror TTL extension (skipped) failed:', e.message));
     return;
   }
   if (!lock.locked) {
@@ -648,8 +653,8 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     // 50-command flush alone would post multi-megabyte bodies. Track the payload
     // bytes queued and flush on whichever ceiling is reached first.
     let pendingBytes = 0;
-    const queueWrite = (key, payload) => {
-      commands.push(['SET', key, payload, 'EX', String(TTL_SECONDS)]);
+    const queueWrite = (key, payload, ttlSeconds = TTL_SECONDS) => {
+      commands.push(['SET', key, payload, 'EX', String(ttlSeconds)]);
       pendingBytes += payload.length;
       writtenKeys.add(key);
     };
@@ -783,7 +788,7 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
         valuation: 'FOB',
         requestedHs4s: HS4_CODES,
         products: products.map(toPartnersProduct),
-      }));
+      }), MIRROR_TTL_SECONDS);
       mirroredCount++;
       console.log(`    ${iso2}: ${products.length} mirror products from ${rows.length} partner-reported records`);
       return { state: 'mirror_observed', basis: 'partner_mirror', attemptedAt, missingHs4s };
@@ -983,6 +988,7 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     // same bounded streak; an answered request with no rows lets it expire.
     const staleMirrors = countries.map(([iso2]) => iso2).filter(iso2 => MIRROR_ONLY_REPORTERS.has(iso2)
       && !writtenKeys.has(mirrorKey(iso2)) && !REFRESHED_STATES.has(countryCoverage[iso2]?.state));
+    const preservedMirrorKeys = [];
     const mirrorExists = staleMirrors.length > 0
       ? await redisPipeline(staleMirrors.map(iso2 => ['EXISTS', mirrorKey(iso2)]))
           .catch(e => {
@@ -994,9 +1000,11 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
       if (!mirrorExists || Number(mirrorExists[c]?.result) !== 1) continue;
       const iso2 = staleMirrors[c];
       const streak = preserveStreaks[iso2] ?? (priorStreaks[iso2] ?? 0) + 1;
-      if (streak > MAX_PRESERVE_RUNS) continue;
+      // Recorded even past the bound: a dropped streak would restart at 1 next
+      // run and re-extend a mirror that outlives the run gap.
       preserveStreaks[iso2] = streak;
-      preservedKeys.push(mirrorKey(iso2));
+      if (streak > MAX_PRESERVE_RUNS) continue;
+      preservedMirrorKeys.push(mirrorKey(iso2));
     }
     // A run that could not rewrite the world-exports snapshot keeps the previous
     // one alive, exactly as a failed reporter keeps its previous shard.
@@ -1005,6 +1013,10 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     if (preservedKeys.length > 0) {
       await extendExistingTtl(preservedKeys, TTL_SECONDS)
         .catch(e => console.warn('[bilateral-hs4] TTL extension (preserved) failed:', e.message));
+    }
+    if (preservedMirrorKeys.length > 0) {
+      await extendExistingTtl(preservedMirrorKeys, MIRROR_TTL_SECONDS)
+        .catch(e => console.warn('[bilateral-hs4] TTL extension (preserved mirrors) failed:', e.message));
     }
 
     const status = coverageStatus(writtenCount);
@@ -1026,8 +1038,10 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     console.log(`[bilateral-hs4] Seeded ${writtenCount} country keys (${failedCount} failed, ${preservedKeys.length} preserved)`);
   } catch (err) {
     console.error('[bilateral-hs4] Seed failed:', err.message || err);
-    await extendExistingTtl([...allKeys, ...mirrorKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
+    await extendExistingTtl([...allKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
       .catch(e => console.warn('[bilateral-hs4] TTL extension failed:', e.message));
+    await extendExistingTtl(mirrorKeys, MIRROR_TTL_SECONDS)
+      .catch(e => console.warn('[bilateral-hs4] mirror TTL extension failed:', e.message));
     await writeMeta(0, 'error');
     throw err;
   } finally {

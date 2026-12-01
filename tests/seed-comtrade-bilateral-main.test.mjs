@@ -1001,7 +1001,9 @@ test('customs-union and non-reporting economies make no request, and mirror-only
 
   const sets = redisCommands.filter(c => c[0] === 'SET');
   assert.ok(!sets.some(c => c[1] === `${KEY_PREFIX}BD:v1`), 'mirror rows never reach the canonical key the scorers read');
-  const mirror = JSON.parse(sets.find(c => c[1] === 'comtrade:bilateral-hs4-mirror:BD:v1')[2]);
+  const mirrorSet = sets.find(c => c[1] === 'comtrade:bilateral-hs4-mirror:BD:v1');
+  assert.equal(mirrorSet[4], String(93 * 86_400), 'a mirror outlives a missed monthly run');
+  const mirror = JSON.parse(mirrorSet[2]);
   assert.equal(mirror.basis, 'partner_mirror');
   assert.equal(mirror.valuation, 'FOB');
   assert.match(mirror.source, /partner-reported exports/);
@@ -1022,4 +1024,14 @@ test('a budget-cut run keeps the previous mirror of an economy it never reached 
   await main({ requestBudget: RESERVED_REQUESTS + 4 });
   assert.equal(writtenMeta().countryCoverage.VU.state, 'not_attempted');
   assert.ok(redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
+});
+
+test('a mirror preserved too many runs in a row keeps its streak and is allowed to expire (#11663)', async () => {
+  countriesWithData = 197;
+  existingKeys.add('comtrade:bilateral-hs4-mirror:VU:v1');
+  priorMeta = JSON.stringify({ fetchedAt: Date.now() - 40 * 24 * 60 * 60 * 1000, recordCount: 2, status: 'partial',
+    preserveStreaks: { VU: MAX_PRESERVE_RUNS } });
+  await main({ requestBudget: RESERVED_REQUESTS + 4 });
+  assert.ok(!redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
+  assert.equal(writtenMeta().preserveStreaks.VU, MAX_PRESERVE_RUNS + 1, 'an exhausted streak must not restart at 1');
 });
