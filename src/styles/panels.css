@@ -734,7 +734,7 @@ input.panel-input {
 .china-nowcast-contribution dd {
   margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -812,7 +812,7 @@ input.panel-input {
   margin: 6px 0 0;
   padding-left: 16px;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .china-nowcast-method li {
@@ -986,7 +986,7 @@ input.panel-input {
 .popexp-coverage {
   padding: 8px 10px;
   color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -1247,7 +1247,7 @@ input.panel-input {
 }
 
 .disp-source-note {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   padding: 6px 8px 2px;
 }
@@ -1525,7 +1525,7 @@ input.panel-input {
 
 .giving-methodology-note {
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -2364,6 +2364,13 @@ input.panel-input {
    ---------------------------------------------------------- */
 .airline-intel-content {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+}
+
+/* Buttons do not inherit font size: without this the Track and Search buttons
+   render at the browser default (13.33px), off the scale. They are controls. */
+.airline-intel-content .icon-btn {
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ---- Ops tab ---- */
@@ -4167,7 +4174,7 @@ td.fx-inverse {
 
 .regulation-panel .regulation-note {
   margin: 0;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-muted);
 }

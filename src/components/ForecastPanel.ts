@@ -310,7 +310,7 @@ function injectStyles(): void {
       .fc-res-slot, .fc-res-void > summary { flex-direction: column; align-items: flex-start; }
       .fc-res-slot > *, .fc-res-void > summary > * { max-width: 100%; }
     }
-    .fc-res-reasons { margin: 2px 0 0; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); white-space: normal; }
+    .fc-res-reasons { margin: 2px 0 0; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); white-space: normal; }
     .fc-res-chip[data-outcome="YES"], .fc-res-mark[data-outcome="YES"] { color: var(--semantic-positive-text, var(--semantic-positive)); }
     .fc-res-chip[data-outcome="NO"], .fc-res-mark[data-outcome="NO"] { color: var(--semantic-critical-text, var(--semantic-critical)); }
     .fc-res-chip[data-outcome="VOID"], .fc-res-mark[data-outcome="VOID"] { color: var(--text-secondary); }
