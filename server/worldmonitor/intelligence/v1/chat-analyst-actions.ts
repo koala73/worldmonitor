@@ -135,7 +135,7 @@ const PREPOSITION_TARGET_RE =
 // A movement clause opens with the verb, optionally after a polite prefix, so
 // "summarize what forecasts show for Europe" is not a map movement.
 const MOVEMENT_VERB_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+to\s+|let(?:['’]s|s)\s+)?(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+|let(?:['’]s|s)\s+)?(?:just\s+)?(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
 
 function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
   // Check clauses with a movement verb in order so "Show the map and zoom to Asia"

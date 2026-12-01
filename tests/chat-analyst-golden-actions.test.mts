@@ -444,6 +444,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Zoom the map to Europe, e.g. the Balkans', ['set_view:eu']],
     ['Open the Forecasts panel, the CII panel etc. Does the dashboard zoom the map to Asia?', ['open_panel:forecast']],
     ['Can you show the map and zoom to Asia?', ['set_view:asia']],
+    ["I'd like you to zoom the map from Europe to Asia", ['set_view:asia']],
+    ['Show the map and then just zoom to Asia', ['set_view:asia']],
     ['  Pricing plans?', ['open_billing:upgrade']],
     ['Show the map of Europe from 2020 to 2024', ['set_view:eu']],
     ['Chart oil prices?', ['suggest-widget']],
