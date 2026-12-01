@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { applyAgentBusAction } from '../src/app/agent-bus-applier.ts';
+import { applyAgentBusAction, applyAnalystActionWithUndo } from '../src/app/agent-bus-applier.ts';
 import type { AppContext } from '../src/app/app-context.ts';
 import type { MapLayers, PanelConfig } from '../src/types/index.ts';
 import { DASHBOARD_TIME_RANGES } from '../shared/agent-bus-contract.ts';
@@ -664,5 +664,128 @@ describe('agent bus applier', () => {
     const result = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: '2d' });
 
     assert.equal(result.ok, true);
+  });
+
+  it('enables and opens a disabled panel via enable_panel and restores it on Undo', async () => {
+    const panel = makePanel();
+    const ctx = makeCtx({
+      panels: {},
+      panelSettings: { forecast: { name: 'Forecasts', enabled: false } },
+    });
+    const enabledCalls: Array<[string, boolean]> = [];
+
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        setPanelEnabled: (panelId, enabled) => {
+          enabledCalls.push([panelId, enabled]);
+          ctx.panelSettings[panelId] = { name: 'Forecasts', enabled };
+          if (enabled) ctx.panels[panelId] = panel.panel as never;
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => {},
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(result.status, 'applied');
+    assert.deepEqual(enabledCalls, [['forecast', true]]);
+    assert.equal(panel.showCalls, 1);
+    assert.equal(typeof result.undo, 'function');
+
+    const undone = await result.undo!();
+    assert.equal(undone, true);
+    assert.deepEqual(enabledCalls, [['forecast', true], ['forecast', false]]);
+    assert.equal(ctx.panelSettings.forecast.enabled, false);
+  });
+
+  it('opens settings to a specific section and closes settings on Undo', async () => {
+    const openedSections: Array<string | undefined> = [];
+    let closeCalls = 0;
+    const ctx = makeCtx({
+      unifiedSettings: {
+        open: (section) => { openedSections.push(section); },
+        close: () => { closeCalls += 1; },
+      } as never,
+    });
+
+    const result = await applyAnalystActionWithUndo(ctx, {
+      type: 'open_settings',
+      section: 'notifications',
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(openedSections, ['notifications']);
+    assert.equal(typeof result.undo, 'function');
+
+    const undone = await result.undo!();
+    assert.equal(undone, true);
+    assert.equal(closeCalls, 1);
+  });
+
+  it('routes open_billing to Account & Plans settings without mutating billing state', async () => {
+    const openedSections: Array<string | undefined> = [];
+    const ctx = makeCtx({
+      unifiedSettings: {
+        open: (section) => { openedSections.push(section); },
+        close: () => {},
+      } as never,
+    });
+
+    const result = await applyAgentBusAction(ctx, {
+      type: 'open_billing',
+      intent: 'upgrade',
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(openedSections, ['account']);
+  });
+
+  it('snapshots and restores prior map view state on Undo for set_view and set_time_range', async () => {
+    const ctx = makeCtx();
+    let syncCount = 0;
+    (ctx.map as { getState?: () => { view: string; zoom: number } }).getState = () => ({
+      view: 'global',
+      zoom: 2,
+    });
+    (ctx.map as { getCenter?: () => { lat: number; lon: number } }).getCenter = () => ({
+      lat: 20,
+      lon: 10,
+    });
+
+    const viewResult = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_view', view: 'eu' },
+      { syncUrlStateNow: () => { syncCount += 1; } },
+    );
+
+    assert.equal(viewResult.ok, true);
+    assert.equal(typeof viewResult.undo, 'function');
+    const calls = (ctx.map as unknown as { _calls: { setCenterCalls: unknown[]; setViewCalls: unknown[]; setTimeRangeCalls: string[] } })._calls;
+    assert.deepEqual(calls.setViewCalls, [['eu', undefined]]);
+
+    await viewResult.undo!();
+    assert.deepEqual(calls.setViewCalls, [['eu', undefined], ['global', 2]]);
+    assert.deepEqual(calls.setCenterCalls, [[20, 10, 2]]);
+    assert.equal(syncCount, 1);
+
+    const rangeResult = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'set_time_range', timeRange: '24h' },
+    );
+    assert.equal(rangeResult.ok, true);
+    assert.deepEqual(calls.setTimeRangeCalls, ['24h']);
+    await rangeResult.undo!();
+    assert.deepEqual(calls.setTimeRangeCalls, ['24h', '7d']);
   });
 });

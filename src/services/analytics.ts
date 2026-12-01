@@ -1063,11 +1063,23 @@ export function trackAnalystEntryClick(props: {
   track('analyst-entry-click', { surface, angle, tier });
 }
 
-export function trackAnalystControlAction(actionType: string, status: string, reason?: string): void {
+/**
+ * Record WM Analyst dashboard-control lifecycle outcomes.
+ * Closed-vocabulary status values support post-release quality metrics:
+ *   - Undo rate: `undone` / (`applied` where tier === 'auto_undo')
+ *   - Confirm/handoff CTR: (`confirmed` + `applied` where tier !== 'auto_undo') / `proposed`
+ */
+export function trackAnalystControlAction(
+  actionType: string,
+  status: string,
+  reason?: string,
+  tier?: string,
+): void {
   track('analyst-control-action', {
     actionType,
     status,
     ...(reason ? { reason } : {}),
+    ...(tier ? { tier } : {}),
   });
 }
 

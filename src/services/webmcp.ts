@@ -470,7 +470,7 @@ export interface DashboardActionCompatibility {
 export interface DashboardActionResult {
   ok: boolean;
   status: DashboardActionStatus;
-  actionType?: 'open_panel' | 'set_view' | 'set_layers' | 'set_time_range' | 'focus_country' | 'set_map_mode' | 'open_investigation';
+  actionType?: 'open_panel' | 'enable_panel' | 'set_view' | 'set_layers' | 'set_time_range' | 'focus_country' | 'set_map_mode' | 'open_settings' | 'open_billing' | 'open_investigation';
   reason?: string;
   message: string;
   targets: DashboardActionTargetResult[];

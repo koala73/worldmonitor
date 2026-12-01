@@ -5,10 +5,14 @@ vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
 import { premiumFetch } from '@/services/premium-fetch';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
 
-function streamResponse(text: string): Response {
+function streamResponse(text: string, actions: unknown[] = []): Response {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ delta: text, done: true })}\n`));
+      const enc = new TextEncoder();
+      for (const action of actions) {
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ action })}\n`));
+      }
+      controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: text, done: true })}\n`));
       controller.close();
     },
   });
@@ -57,7 +61,7 @@ describe('ChatAnalystPanel simplified UI', () => {
     panel.destroy();
   });
 
-  it('tucks domain focus and dashboard control behind the Options toggle with active summary and Escape collapse', async () => {
+  it('keeps only Focus inside the Options drawer (no dashboard-control checkbox or Pause button) and collapses on Escape/send', async () => {
     const panel = new ChatAnalystPanel();
     const root = panel.getElement();
     document.body.append(root);
@@ -65,29 +69,24 @@ describe('ChatAnalystPanel simplified UI', () => {
     const toggleBtn = root.querySelector<HTMLButtonElement>('.chat-options-toggle')!;
     const drawer = root.querySelector<HTMLElement>('.chat-analyst-options')!;
     const summary = root.querySelector<HTMLElement>('.chat-options-summary')!;
-    const pauseBtn = root.querySelector<HTMLButtonElement>('.chat-control-pause')!;
 
     expect(drawer.hidden).toBe(true);
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(summary.hidden).toBe(true);
-    expect(pauseBtn.hidden).toBe(true);
     expect(drawer.querySelector('.chat-analyst-chips')).not.toBeNull();
-    expect(drawer.querySelector('.chat-analyst-control-bar')).not.toBeNull();
+    expect(drawer.querySelector('.chat-analyst-control-bar')).toBeNull();
+    expect(drawer.querySelector('.chat-control-toggle')).toBeNull();
+    expect(drawer.querySelector('.chat-control-pause')).toBeNull();
 
     // Open options drawer.
     toggleBtn.click();
     expect(drawer.hidden).toBe(false);
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 
-    // Change domain focus and enable dashboard control -> active summary reflects both.
+    // Change domain focus -> active summary reflects Focus only.
     drawer.querySelector<HTMLButtonElement>('[data-domain="market"]')!.click();
-    const checkbox = drawer.querySelector<HTMLInputElement>('.chat-control-toggle')!;
-    checkbox.checked = true;
-    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-
-    expect(pauseBtn.hidden).toBe(false);
     expect(summary.hidden).toBe(false);
-    expect(summary.textContent).toBe('Market \u00B7 Control on');
+    expect(summary.textContent).toBe('Market');
 
     // Escape closes the drawer without letting Escape bubble to an outer floating dialog.
     const parentEsc = vi.fn();
@@ -107,6 +106,50 @@ describe('ChatAnalystPanel simplified UI', () => {
     vi.mocked(premiumFetch).mockResolvedValue(streamResponse('Market reply.'));
     await panel.send('Check Brent crude');
     expect(drawer.hidden).toBe(true);
+
+    panel.destroy();
+  });
+
+  it('renders inline Undo for auto-executed navigation and 1-click confirm/handoff chips in the DOM', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const undoSpy = vi.fn(() => true);
+    const handler = vi.fn((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'set_view',
+      label: action.type === 'set_view' ? 'Show Europe' : 'Open Account & Plans',
+      message: 'Done',
+      targets: [],
+      undo: action.type === 'set_view' ? undoSpy : undefined,
+    }));
+    panel.setDashboardActionHandler(handler);
+
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse('Moving to Europe.', [
+      { type: 'set_view', label: 'Show Europe', view: 'eu' },
+      { type: 'open_billing', label: 'Open Account & Plans', intent: 'upgrade' },
+    ]));
+    await panel.send('Pan the map to Europe');
+    await Promise.resolve();
+
+    // set_view auto-executed; open_billing waited for click.
+    expect(handler).toHaveBeenCalledTimes(1);
+    const undoBtn = root.querySelector<HTMLButtonElement>('.chat-action-undo-btn')!;
+    expect(undoBtn).not.toBeNull();
+    undoBtn.click();
+    await vi.waitFor(() => {
+      expect(undoSpy).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('.chat-action-chip--undone')).not.toBeNull();
+    });
+
+    const handoffBtn = root.querySelector<HTMLButtonElement>('.chat-action-chip--handoff')!;
+    expect(handoffBtn).not.toBeNull();
+    handoffBtn.click();
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledTimes(2);
+    });
 
     panel.destroy();
   });
