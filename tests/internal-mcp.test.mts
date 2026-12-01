@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { recordAuthenticatedToolAudit } from '../server/_shared/internal-mcp/audit.ts';
 import { handleInternalMcpRequest } from '../server/_shared/internal-mcp/handler.ts';
+import { QUERY_METRIC_TIMEOUT_MS } from '../server/_shared/internal-mcp/readers/readouts.ts';
 import { parseSentryNextLink } from '../server/_shared/internal-mcp/readers/sentry.ts';
 import {
   deriveDataStatus,
@@ -166,11 +167,15 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     const data1 = res1.body.result?.structuredContent as {
       source: string;
       cold_cache: boolean;
+      includeHealthy: boolean;
+      omittedHealthyCount: number;
       checks: Record<string, unknown>;
       readoutDigest: { healthy: boolean };
     };
     assert.equal(data1.source, 'last_known');
     assert.equal(data1.cold_cache, false);
+    assert.equal(data1.includeHealthy, false);
+    assert.equal(data1.omittedHealthyCount, 1);
     assert.equal('earthquakes' in data1.checks, false);
     assert.equal('readoutDigest' in data1.checks, true);
     assert.equal(data1.readoutDigest.healthy, false);
@@ -466,5 +471,46 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     assert.equal(cappedData.pagesScanned, 5);
     assert.equal(cappedData.hasMore, true);
     assert.equal(cappedData.truncated, true);
+  });
+
+  it('query_metric propagates Convex 502 adapter_error as MCP isError:true with structured result and maintains Edge timeout headroom (#6, #9)', async () => {
+    assert.ok(QUERY_METRIC_TIMEOUT_MS >= 20_000 && QUERY_METRIC_TIMEOUT_MS < 25_000);
+
+    const res = await callTool(
+      'query_metric',
+      { metric: 'umami_daily_events', startDate: '2026-12-01', endDate: '2026-12-02' },
+      {
+        env: {
+          CONVEX_SITE_URL: 'https://convex.test',
+          CONVEX_INTERNAL_MCP_SECRET: 'sec',
+        },
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              ok: false,
+              kind: 'adapter_error',
+              error: 'http_524',
+              message: 'Umami returned HTTP 524',
+              metric: 'umami_daily_events',
+              result: {
+                source: 'umami',
+                value: null,
+                error: { code: 'http_524', message: 'Umami returned HTTP 524', retryable: true },
+              },
+            }),
+            { status: 502 },
+          ),
+      },
+    );
+    assert.equal(res.body.result?.isError, true);
+    const sc = res.body.result?.structuredContent as {
+      ok: boolean;
+      error: string;
+      result?: { source: string; error?: { code: string } };
+    };
+    assert.equal(sc.ok, false);
+    assert.equal(sc.error, 'http_524');
+    assert.equal(sc.result?.source, 'umami');
+    assert.equal(sc.result?.error?.code, 'http_524');
   });
 });

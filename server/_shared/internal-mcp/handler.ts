@@ -265,8 +265,15 @@ export async function handleInternalMcpRequest(
       const outcome: AuditOutcome = errCode === 'rate_limited' ? 'rate_limited' : 'error';
       scheduleAudit(outcome, errCode);
       const message = isToolErr ? err.message : 'Internal tool error';
+      const errorPayload = {
+        ok: false,
+        error: errCode,
+        message,
+        ...(isToolErr && err.details !== undefined ? { result: err.details } : {}),
+      };
       return rpcOk(id, {
-        content: [{ type: 'text', text: JSON.stringify({ ok: false, error: errCode, message }) }],
+        content: [{ type: 'text', text: JSON.stringify(errorPayload) }],
+        structuredContent: errorPayload,
         isError: true,
       });
     }

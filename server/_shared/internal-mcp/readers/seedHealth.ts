@@ -105,11 +105,15 @@ export async function readGetSeedHealth(
       : {};
 
   const checks: Record<string, Record<string, unknown>> = {};
+  let omittedHealthyCount = 0;
   for (const [name, entry] of Object.entries(rawChecks)) {
     if (domainFilter && !name.toLowerCase().includes(domainFilter)) continue;
     const status = typeof entry?.status === 'string' ? entry.status : 'UNKNOWN';
     const isHealthy = status === 'OK' || status === 'EMPTY_ON_DEMAND';
-    if (!includeHealthy && isHealthy) continue;
+    if (!includeHealthy && isHealthy) {
+      omittedHealthyCount++;
+      continue;
+    }
     checks[name] = entry;
   }
 
@@ -130,6 +134,8 @@ export async function readGetSeedHealth(
     ok: true,
     source,
     cold_cache: source === 'cold_cache',
+    includeHealthy,
+    omittedHealthyCount,
     status: verdict?.status ?? null,
     dataStatus: deriveDataStatus(verdict),
     checkedAt: verdict?.checkedAt ?? null,

@@ -23,7 +23,10 @@ export const CLOSED_METRIC_IDS = [
   "seo_weekly_snapshots",
 ] as const;
 export type ClosedMetricId = (typeof CLOSED_METRIC_IDS)[number];
-export const INTERACTIVE_METRIC_BUDGET_MS = 18_000;
+// Leaves 6s of headroom below Edge's QUERY_METRIC_TIMEOUT_MS (21s).
+export const INTERACTIVE_METRIC_BUDGET_MS = 15_000;
+export const SCORE_LOG_RETENTION_DAYS = 8;
+export const PRECLASSIFIER_RETENTION_DAYS = 16;
 
 export const listExperimentsWithLatest = internalQuery({
   args: {
@@ -201,11 +204,40 @@ export function validateClosedMetricArgs(args: {
   }
   const days = Math.floor((endMs - startMs) / DAY_MS) + 1;
   const maxDays =
-    args.metric === "umami_daily_events" || args.metric === "clerk_daily_signups" ? 7 : 31;
+    args.metric === "umami_daily_events" || args.metric === "clerk_daily_signups"
+      ? 7
+      : args.metric === "redis_score_log_window"
+        ? SCORE_LOG_RETENTION_DAYS
+        : args.metric === "preclassifier_audit_days"
+          ? PRECLASSIFIER_RETENTION_DAYS
+          : 31;
   if (days > maxDays) {
     return { ok: false, error: `Date span ${days}d exceeds ${maxDays}d cap for ${args.metric}` };
   }
   return { ok: true, days };
+}
+
+function wrapMetricAdapterResult<T>(
+  metric: string,
+  result: {
+    error: { code: string; message: string; retryable: boolean } | null;
+    value: T;
+    coverage: { complete: boolean; partial: boolean; truncated: boolean; notes: string[] };
+    freshness: { asOfMs: number | null; ageMs: number | null; stale: boolean };
+    source: string;
+  },
+) {
+  if (result.error) {
+    return {
+      ok: false as const,
+      kind: "adapter_error" as const,
+      error: result.error.code,
+      message: result.error.message,
+      metric,
+      result,
+    };
+  }
+  return { ok: true as const, metric, result };
 }
 
 export const runClosedMetricQuery = internalAction({
@@ -218,7 +250,7 @@ export const runClosedMetricQuery = internalAction({
   handler: async (_ctx, args) => {
     const check = validateClosedMetricArgs(args);
     if (!check.ok) {
-      return { ok: false as const, error: check.error };
+      return { ok: false as const, kind: "invalid_args" as const, error: check.error };
     }
     const now = Date.now();
     const budgetMs = INTERACTIVE_METRIC_BUDGET_MS;
@@ -235,7 +267,7 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
-        return { ok: true as const, metric: args.metric, result };
+        return wrapMetricAdapterResult(args.metric, result);
       }
 
       case "clerk_daily_signups": {
@@ -247,7 +279,7 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
-        return { ok: true as const, metric: args.metric, result };
+        return wrapMetricAdapterResult(args.metric, result);
       }
 
       case "redis_score_log_window": {
@@ -259,7 +291,18 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
-        return { ok: true as const, metric: args.metric, result };
+        if (!result.error && startMs < now - SCORE_LOG_RETENTION_DAYS * DAY_MS) {
+          result.coverage = {
+            ...result.coverage,
+            complete: false,
+            partial: true,
+            notes: [
+              ...result.coverage.notes,
+              `Window starts before the ${SCORE_LOG_RETENTION_DAYS}-day shadow:score-log:v5 retention cutoff; older days may be pruned.`,
+            ],
+          };
+        }
+        return wrapMetricAdapterResult(args.metric, result);
       }
 
       case "preclassifier_audit_days": {
@@ -272,7 +315,7 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
-        return { ok: true as const, metric: args.metric, result };
+        return wrapMetricAdapterResult(args.metric, result);
       }
 
       case "seo_weekly_snapshots": {
@@ -281,7 +324,7 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
-        return { ok: true as const, metric: args.metric, result };
+        return wrapMetricAdapterResult(args.metric, result);
       }
     }
   },

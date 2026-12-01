@@ -7,7 +7,15 @@
  *   and `query` with a keyed SHA-256 prefix and recording only allowlisted arg
  *   keys).
  */
-import { INTERNAL_MCP_TOOL_MAP } from './tools';
+import {
+  CLOSED_METRIC_ENUM,
+  EXPERIMENT_CADENCE_ENUM,
+  EXPERIMENT_STATUS_ENUM,
+  INTERNAL_MCP_TOOL_MAP,
+  RESEND_RECIPIENT_FILTER_ENUM,
+  SENTRY_STATS_PERIOD_ENUM,
+  SENTRY_STATUS_ENUM,
+} from './tools';
 
 export type AuditOutcome = 'ok' | 'invalid_args' | 'error' | 'rate_limited';
 
@@ -21,17 +29,11 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_RE = /^\d{4}-\d{2}-\d{2}$|^\d{4}-W\d{2}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
-const SAFE_STATUS_VALUES = new Set(['active', 'retired', 'all', 'unresolved', 'resolved', 'ignored']);
-const SAFE_CADENCE_VALUES = new Set(['daily', 'weekly']);
-const SAFE_RECIPIENT_FILTERS = new Set(['owner', 'all']);
-const SAFE_STATS_PERIODS = new Set(['', '24h', '14d']);
-const SAFE_METRICS = new Set([
-  'umami_daily_events',
-  'preclassifier_audit_days',
-  'seo_weekly_snapshots',
-  'lifecycle_enrollment_counts',
-  'signup_escape_daily',
-]);
+const SAFE_STATUS_VALUES = new Set<string>([...EXPERIMENT_STATUS_ENUM, ...SENTRY_STATUS_ENUM]);
+const SAFE_CADENCE_VALUES = new Set<string>(EXPERIMENT_CADENCE_ENUM);
+const SAFE_RECIPIENT_FILTERS = new Set<string>(RESEND_RECIPIENT_FILTER_ENUM);
+const SAFE_STATS_PERIODS = new Set<string>(SENTRY_STATS_PERIOD_ENUM);
+const SAFE_METRICS = new Set<string>(CLOSED_METRIC_ENUM);
 
 const SAFE_KEY_VALIDATORS: Record<string, (val: unknown) => boolean> = {
   status: (v) => typeof v === 'string' && SAFE_STATUS_VALUES.has(v),

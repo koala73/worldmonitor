@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { sanitizeAuditArgs } from '../server/_shared/internal-mcp/audit.ts';
 import {
   INTERNAL_MCP_MAX_BODY_BYTES,
   handleInternalMcpRequest,
 } from '../server/_shared/internal-mcp/handler.ts';
+import { INTERNAL_MCP_TOOLS } from '../server/_shared/internal-mcp/tools.ts';
 
 const OWNER_TOKEN = 'owner-secret-token-xyz-12345';
 
@@ -179,5 +181,56 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
     const entitlementsAudit = auditBodies[auditBodies.length - 1]!;
     assert.equal(entitlementsAudit.outcome, 'invalid_args');
     assert.match(String((entitlementsAudit.safeArgs as Record<string, string>).emailHash), /^sha256:[0-9a-f]{16}$/);
+  });
+
+  it('keeps audit allowlists in lockstep with tool enums, enforces conditional schemas, and documents every property (#1, #14, #15, #19)', async () => {
+    // Audit allowlists accept all valid enum values from tools.ts verbatim (#1)
+    const safe1 = await sanitizeAuditArgs(
+      { status: 'final', cadence: 'all' },
+      'hash-key',
+      { argsValidated: true },
+    );
+    assert.deepEqual(safe1, { status: 'final', cadence: 'all' });
+
+    const safe2 = await sanitizeAuditArgs(
+      { metric: 'clerk_daily_signups', startDate: '2026-12-01', endDate: '2026-12-02' },
+      'hash-key',
+      { argsValidated: true },
+    );
+    assert.equal(safe2.metric, 'clerk_daily_signups');
+
+    const safe3 = await sanitizeAuditArgs(
+      { metric: 'redis_score_log_window', startDate: '2026-12-01', endDate: '2026-12-02' },
+      'hash-key',
+      { argsValidated: true },
+    );
+    assert.equal(safe3.metric, 'redis_score_log_window');
+
+    // Every tool property carries a non-empty description (#19)
+    for (const tool of INTERNAL_MCP_TOOLS) {
+      for (const [propName, propSchema] of Object.entries(tool.inputSchema.properties ?? {})) {
+        assert.ok(
+          typeof propSchema.description === 'string' && propSchema.description.trim().length > 0,
+          `${tool.name}.${propName} must have a description`,
+        );
+      }
+    }
+
+    // Conditional schema validation rejects missing startDate/endDate on range metrics & empty get_entitlements (#19)
+    const missingRange = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'query_metric', arguments: { metric: 'umami_daily_events' } } },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+    );
+    assert.equal(((await missingRange.json()) as { error?: { code: number } }).error?.code, -32602);
+
+    const emptyEntitlements = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_entitlements', arguments: {} } },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+    );
+    assert.equal(((await emptyEntitlements.json()) as { error?: { code: number } }).error?.code, -32602);
   });
 });

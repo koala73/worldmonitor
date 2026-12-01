@@ -22,16 +22,19 @@ export interface ReaderDeps {
 export class InternalMcpToolError extends Error {
   readonly code: string;
   readonly status?: number;
-  constructor(code: string, message: string, status?: number) {
+  readonly details?: unknown;
+  constructor(code: string, message: string, status?: number, details?: unknown) {
     super(message);
     this.name = 'InternalMcpToolError';
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
 const QUERY_METRIC_LIMIT_PER_MIN = 20;
-const QUERY_METRIC_TIMEOUT_MS = 18_000;
+// 6s headroom over Convex INTERACTIVE_METRIC_BUDGET_MS (15s), under Vercel Edge's 25s limit.
+export const QUERY_METRIC_TIMEOUT_MS = 21_000;
 const READOUT_TIMEOUT_MS = 10_000;
 const USER_AGENT = 'worldmonitor-edge/1.0 (internal-mcp)';
 
@@ -74,7 +77,12 @@ export async function callConvexInternalBridge<T>(
   const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok) {
     const errCode = typeof payload?.error === 'string' ? payload.error : `http_${res.status}`;
-    throw new InternalMcpToolError(errCode, `Convex bridge ${path} returned ${res.status}: ${errCode}`, res.status);
+    const errMsg =
+      typeof payload?.message === 'string'
+        ? payload.message
+        : `Convex bridge ${path} returned ${res.status}: ${errCode}`;
+    const details = payload && 'result' in payload ? payload.result : undefined;
+    throw new InternalMcpToolError(errCode, errMsg, res.status, details);
   }
   return payload as T;
 }

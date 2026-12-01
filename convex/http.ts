@@ -4093,7 +4093,12 @@ http.route({
       ...(typeof body.endDate === "string" ? { endDate: body.endDate } : {}),
       ...(typeof body.snapshotDate === "string" ? { snapshotDate: body.snapshotDate } : {}),
     });
-    if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+    if (!res.ok) {
+      if (res.kind === "adapter_error") {
+        return internalMcpJson(res, 502);
+      }
+      return internalMcpJson({ error: res.error }, 400);
+    }
     return internalMcpJson(res, 200);
   }),
 });

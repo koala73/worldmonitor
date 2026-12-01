@@ -184,17 +184,60 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     ).toEqual({ ok: true, days: 7 });
     expect(
       validateClosedMetricArgs({
-        metric: "preclassifier_audit_days",
-        startDate: "2026-11-01",
-        endDate: "2026-12-02", // 32 days > 31d cap
+        metric: "redis_score_log_window",
+        startDate: "2026-12-01",
+        endDate: "2026-12-09", // 9 days > 8d retention cap
       }).ok,
     ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "redis_score_log_window",
+        startDate: "2026-12-01",
+        endDate: "2026-12-08", // 8 days ok
+      }),
+    ).toEqual({ ok: true, days: 8 });
+    expect(
+      validateClosedMetricArgs({
+        metric: "preclassifier_audit_days",
+        startDate: "2026-11-15",
+        endDate: "2026-12-01", // 17 days > 16d retention cap
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "preclassifier_audit_days",
+        startDate: "2026-11-16",
+        endDate: "2026-12-01", // 16 days ok
+      }),
+    ).toEqual({ ok: true, days: 16 });
     expect(
       validateClosedMetricArgs({
         metric: "seo_weekly_snapshots",
         snapshotDate: "2026-12-08",
       }),
     ).toEqual({ ok: true, days: 1 });
+  });
+
+  test("/api/internal-mcp-metric returns HTTP 502 with ok:false when an adapter fails (#6)", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+
+    // Missing Umami credentials -> adapter returns error -> bridge MUST return 502 (not 200 ok:true)
+    const res = await t.fetch("/api/internal-mcp-metric", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        metric: "umami_daily_events",
+        startDate: "2026-12-01",
+        endDate: "2026-12-02",
+      }),
+    });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { ok: boolean; kind: string; error: string; result?: { error?: { code: string } } };
+    expect(body.ok).toBe(false);
+    expect(body.kind).toBe("adapter_error");
+    expect(body.error).toBe("missing_credentials");
+    expect(body.result?.error?.code).toBe("missing_credentials");
   });
 
   test("getAdminEntitlementsSummary resolves by email/userId, strips subscriptions.rawPayload, and reports emailSuppressed", async () => {

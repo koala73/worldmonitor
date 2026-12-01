@@ -10,6 +10,7 @@
 import * as z from 'zod';
 
 export type JsonSchema = {
+  description?: string;
   type?: string | string[];
   properties?: Record<string, JsonSchema>;
   required?: string[];
@@ -28,6 +29,7 @@ export type JsonSchema = {
   uniqueItems?: boolean;
   additionalProperties?: boolean | JsonSchema;
   oneOf?: JsonSchema[];
+  anyOf?: JsonSchema[];
 };
 
 export type SchemaViolation = { field: string; description: string };
@@ -121,6 +123,9 @@ export function violationsFor(schema: JsonSchema, value: unknown, field = ''): S
   }
   if (schema.oneOf && schema.oneOf.filter((branch) => violationsFor(branch, value, field).length === 0).length !== 1) {
     reject('Arguments must match exactly one supported selection.');
+  }
+  if (schema.anyOf && !schema.anyOf.some((branch) => violationsFor(branch, value, field).length === 0)) {
+    reject('Arguments must satisfy at least one supported selection.');
   }
   return violations;
 }

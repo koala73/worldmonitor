@@ -17,6 +17,19 @@ const EXPERIMENT_ID_PATTERN = '^[a-z0-9][a-z0-9_-]{0,63}$';
 const PERIOD_PATTERN = '^[0-9]{4}-(?:\\d{2}-\\d{2}|W\\d{2})$';
 const SENTRY_ISSUE_ID_PATTERN = '^[0-9]{1,20}$';
 
+export const EXPERIMENT_STATUS_ENUM = ['active', 'final', 'all'] as const;
+export const EXPERIMENT_CADENCE_ENUM = ['daily', 'weekly', 'all'] as const;
+export const CLOSED_METRIC_ENUM = [
+  'umami_daily_events',
+  'clerk_daily_signups',
+  'redis_score_log_window',
+  'preclassifier_audit_days',
+  'seo_weekly_snapshots',
+] as const;
+export const SENTRY_STATUS_ENUM = ['unresolved', 'resolved', 'ignored'] as const;
+export const SENTRY_STATS_PERIOD_ENUM = ['', '24h', '14d'] as const;
+export const RESEND_RECIPIENT_FILTER_ENUM = ['owner', 'all'] as const;
+
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true as const,
   destructiveHint: false as const,
@@ -33,8 +46,16 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
       type: 'object',
       additionalProperties: false,
       properties: {
-        status: { type: 'string', enum: ['active', 'final', 'all'] },
-        cadence: { type: 'string', enum: ['daily', 'weekly', 'all'] },
+        status: {
+          type: 'string',
+          enum: [...EXPERIMENT_STATUS_ENUM],
+          description: 'Filter by lifecycle state: active, final (retired after final digest), or all (default: all).',
+        },
+        cadence: {
+          type: 'string',
+          enum: [...EXPERIMENT_CADENCE_ENUM],
+          description: 'Filter by evaluation cadence: daily, weekly, or all (default: all).',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -42,14 +63,22 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'get_readout',
     description:
-      'Fetch the stored evaluation (verdict, phase, next action, cause, primary metric, guardrails, detail slots, and snapshot) for one registered experimentId and optional period (YYYY-MM-DD or YYYY-Www).',
+      'Fetch the stored evaluation (verdict, phase, next action, cause, primary metric, guardrails, detail slots, and snapshot) for one registered experimentId and optional period.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['experimentId'],
       properties: {
-        experimentId: { type: 'string', pattern: EXPERIMENT_ID_PATTERN },
-        period: { type: 'string', pattern: PERIOD_PATTERN },
+        experimentId: {
+          type: 'string',
+          pattern: EXPERIMENT_ID_PATTERN,
+          description: 'Registered experiment spec ID from list_experiments (e.g. alert-preclassifier-loss, sign-up-escape).',
+        },
+        period: {
+          type: 'string',
+          pattern: PERIOD_PATTERN,
+          description: 'Optional period key (YYYY-MM-DD for daily specs, YYYY-Www for weekly specs). Omit for the latest stored evaluation.',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -57,13 +86,20 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'get_digest',
     description:
-      'Fetch the exact delivered daily readout digest (subject, Needs You items, Active Specs rows, Final Readouts, plain-text email body, Resend ID, and optional HTML) for a UTC date (YYYY-MM-DD) or the latest sent digest.',
+      'Fetch the exact delivered daily readout digest (subject, Needs You items, Active Specs rows, Final Readouts, plain-text email body, Resend ID, and optional HTML) for a UTC date or the latest sent digest.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        date: { type: 'string', pattern: ISO_DATE_PATTERN },
-        includeHtml: { type: 'boolean' },
+        date: {
+          type: 'string',
+          pattern: ISO_DATE_PATTERN,
+          description: 'UTC date (YYYY-MM-DD). Omit to fetch the latest delivered digest.',
+        },
+        includeHtml: {
+          type: 'boolean',
+          description: 'Include the rendered HTML email body alongside plain text (default: false).',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -71,7 +107,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'query_metric',
     description:
-      'Run a bounded, read-only query against one of the five closed metric adapters (umami_daily_events, clerk_daily_signups, redis_score_log_window, preclassifier_audit_days, seo_weekly_snapshots). Max span: 7d for live Umami/Clerk, 31d for Redis/snapshots.',
+      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 8d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate for seo_weekly_snapshots.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -79,48 +115,106 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
       properties: {
         metric: {
           type: 'string',
-          enum: [
-            'umami_daily_events',
-            'clerk_daily_signups',
-            'redis_score_log_window',
-            'preclassifier_audit_days',
-            'seo_weekly_snapshots',
-          ],
+          enum: [...CLOSED_METRIC_ENUM],
+          description: 'Closed metric adapter ID to query.',
         },
-        startDate: { type: 'string', pattern: ISO_DATE_PATTERN },
-        endDate: { type: 'string', pattern: ISO_DATE_PATTERN },
-        snapshotDate: { type: 'string', pattern: ISO_DATE_PATTERN },
+        startDate: {
+          type: 'string',
+          pattern: ISO_DATE_PATTERN,
+          description: 'Inclusive UTC start date (YYYY-MM-DD). Required for all metrics except seo_weekly_snapshots.',
+        },
+        endDate: {
+          type: 'string',
+          pattern: ISO_DATE_PATTERN,
+          description: 'Inclusive UTC end date (YYYY-MM-DD, on or after startDate). Required for all metrics except seo_weekly_snapshots.',
+        },
+        snapshotDate: {
+          type: 'string',
+          pattern: ISO_DATE_PATTERN,
+          description: 'Optional Tuesday snapshot date (YYYY-MM-DD) for seo_weekly_snapshots only; defaults to the latest Tuesday.',
+        },
       },
+      oneOf: [
+        {
+          properties: {
+            metric: {
+              enum: [
+                'umami_daily_events',
+                'clerk_daily_signups',
+                'redis_score_log_window',
+                'preclassifier_audit_days',
+              ],
+            },
+          },
+          required: ['metric', 'startDate', 'endDate'],
+        },
+        {
+          properties: { metric: { const: 'seo_weekly_snapshots' } },
+          required: ['metric'],
+        },
+      ],
     },
     annotations: READ_ONLY_ANNOTATIONS,
   },
   {
     name: 'get_entitlements',
     description:
-      'Read allowlisted account entitlements, active/cancelled subscriptions (excluding raw billing payloads), digest trial, enterprise seat membership, and email suppression state by Clerk userId or email.',
+      'Read allowlisted account entitlements, active/cancelled subscriptions (excluding raw billing payloads), digest trial, enterprise seat membership (including pending email invites), and email suppression state. Provide at least one of userId or email.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        userId: { type: 'string', minLength: 1, maxLength: 128 },
-        email: { type: 'string', minLength: 3, maxLength: 320 },
+        userId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 128,
+          description: 'Clerk user ID (e.g. user_...). Provide userId, email, or both.',
+        },
+        email: {
+          type: 'string',
+          minLength: 3,
+          maxLength: 320,
+          description: 'Account email address (case-insensitive). Provide userId, email, or both.',
+        },
       },
+      anyOf: [{ required: ['userId'] }, { required: ['email'] }],
     },
     annotations: READ_ONLY_ANNOTATIONS,
   },
   {
     name: 'list_sentry_issues',
     description:
-      'List recent Sentry issues for WorldMonitor or inspect one issue by numeric issueId (including latest PII-scrubbed event summary).',
+      'List recent Sentry issues for WorldMonitor (list mode) or inspect a single issue plus its latest PII-scrubbed event when issueId is supplied (detail mode; ignores list filters).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        query: { type: 'string', maxLength: 200 },
-        statsPeriod: { type: 'string', enum: ['', '24h', '14d'] },
-        status: { type: 'string', enum: ['unresolved', 'resolved', 'ignored'] },
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
-        issueId: { type: 'string', pattern: SENTRY_ISSUE_ID_PATTERN },
+        query: {
+          type: 'string',
+          maxLength: 200,
+          description: 'Optional Sentry search query appended to is:<status> (list mode only).',
+        },
+        statsPeriod: {
+          type: 'string',
+          enum: [...SENTRY_STATS_PERIOD_ENUM],
+          description: 'Time window for issue counts: "24h", "14d" (default), or "" for all-time (list mode only).',
+        },
+        status: {
+          type: 'string',
+          enum: [...SENTRY_STATUS_ENUM],
+          description: 'Issue status filter: unresolved (default), resolved, or ignored (list mode only).',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
+          description: 'Maximum issues to return, 1–50 (default: 25, list mode only).',
+        },
+        issueId: {
+          type: 'string',
+          pattern: SENTRY_ISSUE_ID_PATTERN,
+          description: 'Numeric Sentry issue ID for single-issue detail mode (ignores query/statsPeriod/status/limit).',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -128,13 +222,20 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'get_seed_health',
     description:
-      'Inspect /api/health seed freshness verdict from Redis (with :last-known fallback) plus raw seed-meta:readout:digest status.',
+      'Inspect /api/health seed freshness verdict from Redis (with :last-known fallback) plus seed-meta:readout:digest status. By default only unhealthy/degraded checks are returned in `checks` (healthy OK/EMPTY_ON_DEMAND checks are omitted and counted in `omittedHealthyCount`); pass includeHealthy: true to return all checks.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        domain: { type: 'string', maxLength: 80 },
-        includeHealthy: { type: 'boolean' },
+        domain: {
+          type: 'string',
+          maxLength: 80,
+          description: 'Optional case-insensitive substring filter on health check names.',
+        },
+        includeHealthy: {
+          type: 'boolean',
+          description: 'Include healthy (OK / EMPTY_ON_DEMAND) checks in `checks` (default: false, returning only degraded/broken checks).',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -142,15 +243,32 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'list_resend_emails',
     description:
-      'List recent Resend email deliveries or inspect one email by UUID. Non-owner recipient addresses are redacted to domain-only in list views; HTML/text bodies are returned only when every recipient is on the owner/test allowlist.',
+      'List recent Resend email deliveries (list mode, defaulting to recipientFilter="owner" so only owner/test allowlist emails appear unless recipientFilter="all" is passed) or inspect one email by UUID (detail mode; ignores list filters). Non-owner addresses are redacted to domain-only; HTML/text bodies are returned only when every recipient is on the owner/test allowlist.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
-        emailId: { type: 'string', format: 'uuid' },
-        subjectContains: { type: 'string', maxLength: 120 },
-        recipientFilter: { type: 'string', enum: ['owner', 'all'] },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
+          description: 'Maximum matching emails to return, 1–50 (default: 25, list mode only).',
+        },
+        emailId: {
+          type: 'string',
+          format: 'uuid',
+          description: 'Resend email UUID for single-email detail mode (ignores limit/subjectContains/recipientFilter).',
+        },
+        subjectContains: {
+          type: 'string',
+          maxLength: 120,
+          description: 'Optional case-insensitive substring filter on email subject (list mode only).',
+        },
+        recipientFilter: {
+          type: 'string',
+          enum: [...RESEND_RECIPIENT_FILTER_ENUM],
+          description: 'Filter list results to "owner" (default — owner/test allowlist deliveries only) or "all" (includes redacted non-owner deliveries).',
+        },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
