@@ -118,7 +118,7 @@ function renderGroup(date: string, entries: EarningsEntry[], isFirst: boolean): 
   const borderStyle = isFirst ? '' : 'border-top:1px solid var(--overlay-light);';
   return `
     <div style="${borderStyle}padding-top:${isFirst ? '0' : '10'}px;padding-bottom:2px">
-      <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;padding:0 0 5px">${escapeHtml(dateLabel(date))}</div>
+      <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);padding:0 0 5px">${escapeHtml(dateLabel(date))}</div>
       ${entries.map(renderEntry).join('')}
     </div>`;
 }

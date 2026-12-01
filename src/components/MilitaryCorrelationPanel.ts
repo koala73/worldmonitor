@@ -69,7 +69,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
     if (model.sourceHealth) {
       children.push(h('div', {
         role: 'status',
-        style: 'font-size:calc(8px * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid #ff9800;background:rgba(255,152,0,0.10);',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));line-height:1.35;margin:0 0 7px;padding:5px;border-left:2px solid #ff9800;background:rgba(255,152,0,0.10);',
       },
       h('strong', {}, crossStraitSourceHealthHeading(model.sourceHealth.state)),
       h('div', { style: 'opacity:0.82;' }, model.sourceHealth.summary),
@@ -95,7 +95,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
         h('div', { style: 'font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:700;' }, category.current),
         ...category.comparisons.map((comparison) =>
           h('div', {
-            style: `font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:${comparison.state === 'sufficient' ? '0.72' : '0.5'};`,
+            style: `font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:${comparison.state === 'sufficient' ? '0.72' : '0.5'};`,
           }, `${comparison.label} · ${comparison.coverage}`),
         )),
       )));

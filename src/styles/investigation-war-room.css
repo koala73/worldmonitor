@@ -138,7 +138,7 @@
   border-radius: 3px;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   border: 1px solid var(--border, #2a2a2a);
   background: var(--bg-secondary, #111);
@@ -205,7 +205,7 @@
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: var(--tracking-caps);
   color: var(--text-muted, #838383);
 }
 
@@ -243,7 +243,7 @@
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: var(--tracking-caps);
   color: var(--text-muted, #838383);
   margin: 0 0 6px;
 }
@@ -284,7 +284,7 @@
 .iwr-evidence-fact {
   margin: 0;
   color: var(--text-secondary, #ccc);
-  font-size: 11.5px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 .iwr-evidence-link {
@@ -312,7 +312,7 @@
 }
 
 .iwr-tallies-meta {
-  font-size: 10.5px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted, #838383);
   font-variant-numeric: tabular-nums;
 }

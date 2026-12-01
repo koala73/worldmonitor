@@ -152,7 +152,7 @@ function injectStyles(): void {
     .fc-gauge-fill { fill: none; stroke-width: 4; stroke-linecap: round; }
     .fc-gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; }
     .fc-theater-path { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-    .fc-path-type { font-size: calc(8px * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: 600; letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
+    .fc-path-type { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 4px; border-radius: 2px; font-weight: 600; letter-spacing: 0.03em; opacity: 0.75; white-space: nowrap; }
     .fc-path-type-escalation    { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
     .fc-path-type-containment   { background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent); color: var(--semantic-positive-text, var(--semantic-positive)); border: 1px solid color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent); }
     .fc-path-type-market_cascade { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
@@ -182,7 +182,7 @@ function injectStyles(): void {
     .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: 2px; color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-theater-footer { padding: 8px 12px; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .fc-theater-footer-section { }
-    .fc-footer-title { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 5px; }
+    .fc-footer-title { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 5px; }
     .fc-footer-item { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); padding: 2px 0; line-height: 1.4; }
     .fc-footer-item::before { content: '›'; margin-right: 4px; }
     .fc-stab-item::before { color: var(--semantic-positive-text, var(--semantic-positive)); }
@@ -190,12 +190,12 @@ function injectStyles(): void {
     .fc-react-item::before { color: var(--semantic-low-text, var(--semantic-info)); }
 
     /* ── Section label ───────────────────────────────────────────────────── */
-    .fc-section-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); padding: 6px 8px 4px; }
+    .fc-section-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--text-secondary); padding: 6px 8px 4px; }
 
     /* ── Forecast probability table ──────────────────────────────────────── */
     .fc-prob-table { border: 1px solid var(--border-color); border-radius: 4px; overflow: hidden; margin: 0 8px 8px; }
     .fc-prob-hdr { display: grid; grid-template-columns: 1fr 80px 100px 60px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); }
-    .fc-prob-hdr span { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.08em; }
+    .fc-prob-hdr span { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
     .fc-prob-item { border-bottom: 1px solid var(--border-color); }
     .fc-prob-item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
     .fc-prob-item:last-child { border-bottom: none; }
@@ -236,7 +236,7 @@ function injectStyles(): void {
     .fc-detail { padding: 8px 14px 4px; border-top: 1px solid var(--border-color); }
     .fc-detail-grid { display: grid; gap: 8px; }
     .fc-section { display: grid; gap: 4px; }
-    .fc-section-title { color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; }
+    .fc-section-title { color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
     .fc-section-copy { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-primary); line-height: 1.45; }
     .fc-list-block { display: grid; gap: 4px; }
     .fc-list-item { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; }
@@ -248,7 +248,7 @@ function injectStyles(): void {
     .fc-perspective strong { color: var(--text-primary); font-weight: 600; }
     .fc-scenario { font-style: italic; }
     .fc-signals { padding: 8px 14px 4px; border-top: 1px solid var(--border-color); }
-    .fc-signals-title { color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+    .fc-signals-title { color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 4px; }
     .fc-signal { color: var(--text-secondary); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); padding: 3px 0 3px 12px; line-height: 1.45; position: relative; margin-top: 2px; }
     .fc-signal::before { content: ''; position: absolute; left: 0; top: 9px; display: inline-block; width: 6px; height: 1px; background: var(--text-secondary); }
     .fc-empty { padding: 20px; text-align: center; color: var(--text-secondary); }
@@ -278,10 +278,10 @@ function injectStyles(): void {
 
     /* ── Track record strip (#7074) ──────────────────────────────────────── */
     .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 4px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
-    .fc-record-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap; }
+    .fc-record-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-label[title] { cursor: help; }
     .fc-record-item { color: var(--text-primary); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-    .fc-record-stale { color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: 3px; padding: 0 5px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+    .fc-record-stale { color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); border-radius: 3px; padding: 0 5px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); white-space: nowrap; }
     .fc-record-stale[title] { cursor: help; }
     .fc-reliability, .fc-reliability-placeholder { display: block; margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); text-decoration: underline dotted; text-underline-offset: 2px; }
     .fc-reliability { width: fit-content; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

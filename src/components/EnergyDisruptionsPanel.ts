@@ -292,17 +292,17 @@ export class EnergyDisruptionsPanel extends Panel {
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
         .ed-wrap { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
-        .ed-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 0 6px 0; }
+        .ed-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
         .ed-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
         .ed-table td { vertical-align: top; }
         .ed-row { cursor: pointer; }
         .ed-row:hover td { background: var(--overlay-subtle); }
         .ed-event { font-weight: 600; color: var(--text); }
-        .ed-sub { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: break-word; }
+        .ed-sub { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: break-word; }
         .ed-desc { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
         .ed-asset-id { overflow-wrap: break-word; }
         .ed-table .ed-val { white-space: nowrap; }
-        .ed-asset-type { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: calc(8px * var(--wm-panel-effective-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
+        .ed-asset-type { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: var(--tracking-caps); background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
         .ed-empty { text-align: center; color: var(--text-dim); padding: 20px; font-style: italic; }
         .ed-offline { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         /* Five columns cannot fit a narrow column without splitting values, so

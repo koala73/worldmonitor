@@ -125,7 +125,7 @@ export const ATTRIBUTION_FOOTER_CSS = `
     font-size: calc(9px * var(--wm-panel-effective-scale, 1));
     color: var(--text-dim, #888);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--tracking-caps);
   }
   .panel-attribution-footer .attr-credit { color: var(--text-dim, #888); text-decoration: none; }
   .panel-attribution-footer .attr-credit:hover { text-decoration: underline; }

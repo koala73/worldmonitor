@@ -73,11 +73,11 @@ export class DailyMarketBriefPanel extends Panel {
 
         <div style="display:grid;gap:10px">
           <div style="padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:rgba(255,255,255,0.02)">
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Action Plan</div>
+            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Action Plan</div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5">${escapeHtml(brief.actionPlan)}</div>
           </div>
           <div style="padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:rgba(255,255,255,0.02)">
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Risk Watch</div>
+            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Risk Watch</div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5">${escapeHtml(brief.riskWatch)}</div>
           </div>
         </div>
@@ -96,7 +96,7 @@ export class DailyMarketBriefPanel extends Panel {
                 </div>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-                <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim)">${escapeHtml(stanceLabel(item.stance))}</div>
+                <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim)">${escapeHtml(stanceLabel(item.stance))}</div>
                 ${item.relatedHeadline ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;max-width:55%">Linked headline</div>` : ''}
               </div>
               <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.45">${escapeHtml(item.note)}</div>

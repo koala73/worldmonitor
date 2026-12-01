@@ -278,7 +278,7 @@ const RISK_OVERVIEW_CSS = `
   .ero-tile__label {
     font-size: calc(10px * var(--wm-panel-effective-scale, 1));
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--tracking-caps);
     color: var(--text-dim);
     margin-bottom: 4px;
   }

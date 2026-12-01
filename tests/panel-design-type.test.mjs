@@ -1,0 +1,257 @@
+/**
+ * Panel text sits on the type scale (panel design language, batch 4).
+ *
+ * A production sweep on 2026-12-01 found panel text at 7 and 8px in 47 panels,
+ * fractional sizes from rem and half-pixel values (9.6, 10.4, 10.88, 11.2px),
+ * 800 and 900 weights, and caps labels tracked anywhere from 0.18 to 0.9px.
+ * Panels now use the tokens:
+ *
+ * 1. No font-size under 9px (--fs-2xs).
+ * 2. No fractional pixel size: px and rem sizes land on whole pixels.
+ * 3. No weight above 700 (--fw-numeral).
+ * 4. Caps text is tracked with --tracking-caps (0.5px); the panel title keeps 1px.
+ *
+ * The map, its popups, the country page, the Happy variant, overlays outside
+ * the dashboard grid and SVG chart text keep their own sizes. They are listed
+ * below by selector, so a new panel rule can't hide behind them.
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const DIRS = ['src/styles', 'src/components', 'src/utils'];
+
+function walk(dir, out = []) {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(css|ts)$/.test(f)) out.push(p);
+  }
+  return out;
+}
+
+/** Pixel size of a font-size value, or null when it is a token or relative. */
+function sizePx(value) {
+  const m = /(-?\d*\.?\d+)(px|rem)\b/.exec(value);
+  if (!m) return null;
+  return m[2] === 'rem' ? Number(m[1]) * 16 : Number(m[1]);
+}
+
+const SCRIPT_NAMES = { fontSize: 'font-size', fontWeight: 'font-weight', letterSpacing: 'letter-spacing' };
+
+/** The size and weight inside a `font` shorthand: `[style] [weight] size[/line-height] family`. */
+function shorthand(value) {
+  // Split on spaces outside parentheses, so `calc(8px * var(--s, 1))` stays one token, and stop
+  // at the top-level `/`: the line height and family follow it.
+  const tokens = [];
+  let depth = 0, cur = '';
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === '/' && depth === 0) break;
+    if (/\s/.test(ch) && depth === 0) { if (cur) tokens.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) tokens.push(cur);
+  // A literal length (or calc of one) is the size; a var() or keyword is only when none is present,
+  // since a leading var() can also stand for the style or weight.
+  const literal = tokens.findIndex((t) => /^(-?\d*\.?\d+[a-z%]+|(calc|clamp|min|max)\()/.test(t));
+  const at = literal !== -1 ? literal : tokens.findIndex((t) => /^(var\(|(xx?-)?(small|large)$|medium$|smaller$|larger$)/.test(t));
+  if (at === -1) return [];
+  const weight = tokens.slice(0, at).find((t) => /^(bolder|[1-9]00)$/.test(t));
+  return [['font-size', tokens[at]], ...(weight ? [['font-weight', weight]] : [])];
+}
+
+/**
+ * Each font-size, font-weight and letter-spacing declaration with the selector
+ * of the rule it sits in, or 'inline' for a style attribute or script style,
+ * and the text of that rule (for text-transform). The `font` shorthand and
+ * script names (`fontSize: '8px'`, `el.style.fontWeight = 900`) count too.
+ */
+function declarations(source, isCss) {
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+  const out = [];
+  const found = /(?<![-\w])(font-size|font-weight|letter-spacing|font)\s*:\s*([^\s;"'`}\n][^;"'`}\n]*)|\b(fontSize|fontWeight|letterSpacing|font)\s*[:=]\s*['"`]?([^;"'`}\n,]+)/g;
+  for (const m of text.matchAll(found)) {
+    // A script `font` is a style when assigned or given a string (`font: '900 8px mono'`), not `font: family`.
+    if (m[3] === 'font' && !/^\s*(=|:\s*['"`])/.test(text.slice(m.index + 4))) continue;
+    const open = text.lastIndexOf('{', m.index);
+    const close = text.lastIndexOf('}', m.index);
+    const lineStart = text.lastIndexOf('\n', m.index) + 1;
+    const lineEnd = text.indexOf('\n', m.index);
+    let selector = 'inline';
+    let rule = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+    if (open > close) {
+      const from = Math.max(text.lastIndexOf('}', open), text.lastIndexOf(';', open), text.lastIndexOf('{', open - 1), text.lastIndexOf('>', open), text.lastIndexOf('`', open)) + 1;
+      const head = text.slice(from, open).trim();
+      // In TypeScript a `{` also opens template expressions and object literals.
+      if (isCss || /^[.#:[\w*][^`'"()=]*$/.test(head)) {
+        selector = head.replace(/\s+/g, ' ');
+        rule = text.slice(open, text.indexOf('}', m.index));
+      }
+    }
+    const prop = m[1] ?? SCRIPT_NAMES[m[3]] ?? 'font';
+    const value = (m[2] ?? m[4]).trim();
+    if (prop === 'font') for (const [p, v] of shorthand(value)) out.push({ selector, prop: p, value: v, rule });
+    else out.push({ selector, prop, value, rule });
+  }
+  return out;
+}
+
+const FILES = DIRS.flatMap((d) => walk(join(ROOT, d))).map((p) => ({ path: relative(ROOT, p), source: readFileSync(p, 'utf8') }));
+const DECLS = FILES.flatMap(({ path, source }) => declarations(source, path.endsWith('.css')).map((d) => ({ ...d, file: path })));
+
+const key = (d) => `${d.file} ${d.selector}`;
+const isSmall = (d) => d.prop === 'font-size' && sizePx(d.value) !== null && sizePx(d.value) < 9;
+const isFraction = (d) => {
+  const px = d.prop === 'font-size' ? sizePx(d.value) : null;
+  return px !== null && px >= 9 && Math.abs(px - Math.round(px)) > 0.01;
+};
+const isHeavy = (d) => d.prop === 'font-weight' && /^(800|900|bolder)$/.test(d.value);
+const CAPS_TRACKING = new Set(['0', '0px', 'normal', 'inherit', '1px', 'var(--tracking-caps)']);
+const isStrayCapsTracking = (d) =>
+  d.prop === 'letter-spacing' && !CAPS_TRACKING.has(d.value) && !d.value.startsWith('-') &&
+  /text-transform\s*:\s*uppercase/.test(d.rule);
+
+const MAP = 'map markers, layer controls and legend: not panels';
+const POPUP = 'map popups: not panels';
+const CHART = 'SVG chart text: sized in viewBox units, not rendered pixels';
+const HAPPY = 'Happy variant: its own theme';
+const COUNTRY = 'country page and deep dive: not a dashboard panel';
+const OVERLAY = 'outside the dashboard grid (analyst HUD, search, settings, onboarding, toasts)';
+const UNUSED = 'no element carries this class';
+
+/** Off-scale sizes and weights kept on purpose, as `file selector` (repeated once per declaration). */
+const ALLOWED = {
+  small: {
+    'src/components/AAIISentimentPanel.ts inline': CHART,
+    'src/components/FaoFoodPriceIndexPanel.ts inline': [CHART, 2],
+    'src/components/MarketBreadthPanel.ts inline': [CHART, 2],
+    'src/components/OilInventoriesPanel.ts inline': [CHART, 6],
+    'src/components/YieldCurvePanel.ts inline': [CHART, 2],
+    'src/components/DeckGLMap.ts inline': [MAP, 2],
+    'src/styles/country-deep-dive.css .cdp-vulnerability-state': COUNTRY,
+    ...Object.fromEntries([
+      '.accelerator-label', '.ais-disruption-label', '.apt-label', '.base-label', '.cable-advisory-label', '.cloud-region-label',
+      '.datacenter-icon', '.earthquake-label', '.economic-label', '.hotspot-breaking', '.hotspot-label', '.hotspot-subtext',
+      '.irradiator-label', '.layer-pro-badge', '.layer-truncation-count', '.map-container.deckgl-mode::after', '.map-grid-label',
+      '.military-cluster-marker .cluster-label', '.military-flight-altitude', '.military-flight-label', '.military-vessel-label',
+      '.mineral-label', '.nat-event-label', '.nat-event-magnitude', '.notable-label', '.nuclear-label', '.outage-label',
+      '.port-label', '.protest-label', '.repair-ship-label', '.spaceport-label', '.startup-hub-label', '.tech-hq-label', '.weather-label',
+      '.deckgl-layer-toggles .layer-toggle.zoom-hidden::after', '.deckgl-legend .legend-label-title, .deckgl-legend .legend-label',
+      '.layer-toggles:not(.deckgl-layer-toggles) .layer-toggle.auto-hidden::after',
+    ].map((s) => [`src/styles/main.css ${s}`, MAP])),
+    'src/styles/main.css .datacenter-label': [MAP, 2],
+    'src/styles/main.css .popup-section details summary': POPUP,
+    'src/styles/main.css .popup-section details summary::before': POPUP,
+    'src/styles/main.css .section-label': POPUP,
+    'src/styles/main.css .map-popup .stat-label': POPUP,
+    'src/styles/main.css .panel-toggle-pro-badge': OVERLAY,
+    'src/styles/main.css .search-mobile-ident': OVERLAY,
+    'src/styles/main.css .search-result-type': OVERLAY,
+    'src/styles/main.css .search-footer kbd': OVERLAY,
+    'src/styles/main.css .search-overlay.search-mobile .search-scope': OVERLAY,
+    'src/styles/main.css .breaking-tag': UNUSED,
+    'src/styles/main.css .insights-provider': UNUSED,
+  },
+  fraction: {
+    ...Object.fromEntries([
+      '.cdp-facts-grid .cdp-fact-item', '.cdp-facts-grid .cdp-fact-label', '.cdp-facts-summary', '.country-intel-memory-footer',
+      '.country-intel-memory-prefill-btn', '.country-intel-memory-similar-label', '.country-intel-memory-summary',
+    ].map((s) => [`src/styles/country-deep-dive.css ${s}`, COUNTRY])),
+    ...Object.fromEntries([
+      '[data-tv-mode] .counter-label', '[data-tv-mode] .counter-value', '[data-tv-mode] .panel-content', '[data-tv-mode] .panel-title',
+      '[data-tv-mode] .positive-card-title', '[data-variant="happy"] .digest-card-number', '[data-variant="happy"] .digest-card-source',
+      '[data-variant="happy"] .digest-card-summary', '[data-variant="happy"] .digest-card-title', '[data-variant="happy"] .hero-card-location-btn',
+      '[data-variant="happy"] .hero-card-time', '[data-variant="happy"] .hero-card-title', '[data-variant="happy"] .ticker-item',
+      "[data-variant='happy'] .counter-icon", "[data-variant='happy'] .counter-label", "[data-variant='happy'] .counter-source",
+      "[data-variant='happy'] .progress-chart-badge", "[data-variant='happy'] .progress-chart-container .tick text",
+      "[data-variant='happy'] .progress-chart-label", "[data-variant='happy'] .progress-chart-tooltip", "[data-variant='happy'] .progress-chart-unit",
+    ].map((s) => [`src/styles/happy-theme.css ${s}`, HAPPY])),
+    ...Object.fromEntries([
+      '.analyst-floating-intent', '.analyst-floating-loading', '.analyst-floating-status', '.analyst-hud-name', '.analyst-hud-open',
+      '.analyst-mobile-strip-cta', '.analyst-mobile-strip-kicker', '.wm-toast',
+    ].map((s) => [`src/styles/main.css ${s}`, OVERLAY])),
+    'src/styles/main.css .deckgl-webcam-popup-location': POPUP,
+    'src/styles/main.css .deckgl-webcam-popup-title': POPUP,
+    'src/styles/map-context-menu.css .map-context-menu-item': MAP,
+  },
+  heavy: {
+    'src/styles/main.css .cb-score-value': COUNTRY,
+    'src/styles/main.css .mission-preset-card__check': OVERLAY,
+    'src/styles/main.css .mission-preset-card__icon': OVERLAY,
+    'src/styles/main.css .pro-activation-badge': OVERLAY,
+    'src/styles/main.css .pro-activation-pointer-shortcut kbd': OVERLAY,
+    'src/styles/panels.css .latest-brief-cover-title': 'Latest Brief cover: reproduces the brief magazine cover in its own typeface',
+  },
+};
+
+/** Caps text tracked off the token, per file. Every remaining one is outside the panels. */
+const STRAY_CAPS_TRACKING = {
+  'src/styles/main.css': 62, // map labels, popups, search, settings, header, modals
+  'src/styles/country-deep-dive.css': 11,
+  'src/styles/happy-theme.css': 6,
+  'src/styles/route-explorer.css': 5,
+  'src/styles/orbital-watch.css': 5,
+  'src/styles/settings-window.css': 4, // the standalone settings window
+  'src/styles/reservoir-levels.css': 2, // the reservoir map popup
+  'src/styles/orbital-image-viewer.css': 2,
+  'src/styles/plugin-market.css': 1,
+  'src/components/MapPopup.ts': 3,
+  'src/components/SignupLifecycleOverlay.ts': 2,
+  'src/utils/widget-sanitizer.ts': 3, // a sandboxed iframe document with its own :root
+  'src/utils/export-report.ts': 1,
+};
+
+function counts(list) {
+  const out = {};
+  for (const k of list) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}
+const expected = (dim) => Object.fromEntries(Object.entries(ALLOWED[dim]).map(([k, v]) => [k, Array.isArray(v) ? v[1] : 1]));
+
+describe('panel type scale', () => {
+  it('reads selectors and sizes from CSS, injected styles and inline styles', () => {
+    const css = declarations('.a .b { font-size: calc(8px * var(--s, 1)); }\n.c{font-weight:900;letter-spacing:.08em;text-transform:uppercase}', true);
+    assert.deepEqual(css.map((d) => [d.selector, d.prop, d.value]), [['.a .b', 'font-size', 'calc(8px * var(--s, 1))'], ['.c', 'font-weight', '900'], ['.c', 'letter-spacing', '.08em']]);
+    assert.ok(isStrayCapsTracking({ ...css[2], file: 'x' }));
+    const ts = declarations("const s = `<span style=\"font-size:calc(7px * var(--s, 1))\">${x}</span>`;\nconst css = `\n  .fc-x { font-size: 0.65rem; }`;", false);
+    assert.deepEqual(ts.map((d) => [d.selector, sizePx(d.value)]), [['inline', 7], ['.fc-x', 10.4]]);
+  });
+
+  it('reads the font shorthand and script style names', () => {
+    const css = declarations('.x { font: 900 calc(8px * var(--s, 1))/1 var(--font-mono, monospace); }\n.y { font: italic 600 0.6rem system-ui, sans-serif; }\n.z { font: inherit; --font: 7px; font-family: a; }', true);
+    assert.deepEqual(css.map((d) => [d.selector, d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['.x', 'font-size', 8], ['.x', 'font-weight', '900'], ['.y', 'font-size', 9.6], ['.y', 'font-weight', '600']]);
+    const ts = declarations("Object.assign(el.style, { fontSize: 'calc(8px * var(--s, 1))', fontWeight: 900, letterSpacing: '0.08em' });\nel.style.fontSize = '7px';\nlabel.style.font = '800 8px monospace';", false);
+    assert.deepEqual(ts.map((d) => [d.selector, d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['inline', 'font-size', 8], ['inline', 'font-weight', '900'], ['inline', 'letter-spacing', '0.08em'], ['inline', 'font-size', 7], ['inline', 'font-size', 8], ['inline', 'font-weight', '800']]);
+    const more = declarations("Object.assign(el.style, { font: '900 8px monospace' });\nel.style.font = '900 var(--fs-sm) monospace';\nconst cfg = { font: family, font2: 'x' };", false);
+    assert.deepEqual(more.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '900'], ['font-size', null], ['font-weight', '900']]);
+    const lead = declarations('.new { font: var(--style, italic) 800 8px monospace; }', true);
+    assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
+    const lh = declarations('.lh { font: var(--fs-sm) / 12.5px monospace; }', true);
+    assert.deepEqual(lh.map((d) => [d.prop, d.value]), [['font-size', 'var(--fs-sm)']]);
+  });
+
+  for (const [dim, test, label] of [['small', isSmall, 'text under 9px'], ['fraction', isFraction, 'fractional pixel size'], ['heavy', isHeavy, 'weight above 700']]) {
+    it(`has no ${label} outside the listed exceptions`, () => {
+      const found = counts(DECLS.filter(test).map(key));
+      const want = expected(dim);
+      const extra = Object.entries(found).filter(([k, n]) => n > (want[k] ?? 0)).map(([k, n]) => `${k} (${n})`);
+      assert.deepEqual(extra, [], `use the type tokens (--fs-2xs … --fs-3xl, --fw-numeral) instead`);
+    });
+
+    it(`lists only ${label} exceptions that still exist`, () => {
+      const found = counts(DECLS.filter(test).map(key));
+      const stale = Object.entries(expected(dim)).filter(([k, n]) => (found[k] ?? 0) < n).map(([k, n]) => `${k} (listed ${n}, found ${found[k] ?? 0})`);
+      assert.deepEqual(stale, []);
+    });
+  }
+
+  it('tracks caps text with --tracking-caps, outside the listed files', () => {
+    const found = counts(DECLS.filter(isStrayCapsTracking).map((d) => d.file));
+    assert.deepEqual(found, STRAY_CAPS_TRACKING, 'use letter-spacing: var(--tracking-caps) on uppercase text, and lower the count when one is fixed');
+  });
+});

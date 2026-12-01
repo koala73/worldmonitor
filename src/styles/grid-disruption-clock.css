@@ -8,9 +8,9 @@
 /* Region buttons are .panel-filter chips in a .panel-filters row (panels.css). */
 .grid-clock :is(button, a, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .grid-clock-readout { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 7px; }
-.grid-clock-phase, .grid-clock h3 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+.grid-clock-phase, .grid-clock h3 { font-size: 10px; text-transform: uppercase; letter-spacing: var(--tracking-caps); }
 .grid-clock-phase { display: block; font-weight: 600; color: var(--clock-tone); }
-.grid-clock-total { display: block; font-size: clamp(24px, 2.3vw, 34px); line-height: 1.15; }
+.grid-clock-total { display: block; font-size: calc(var(--fs-3xl) * var(--wm-panel-effective-scale, 1)); line-height: 1.15; }
 .grid-clock-age {
   min-width: 64px;
   max-width: 112px;
@@ -34,4 +34,4 @@
 .grid-clock-checks li, .grid-clock-history li { margin: 4px 0; }
 .grid-clock-history { max-height: 14em; overflow-y: auto; }
 .grid-clock-history li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 6px; }
-.grid-clock-history small { grid-column: 1 / -1; color: var(--text-dim); }
+.grid-clock-history small { grid-column: 1 / -1; color: var(--text-dim); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); }

@@ -850,7 +850,7 @@ export class SupplyChainPanel extends Panel {
 
     const header = `<div style="margin-bottom:12px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em">Composite Stress Score</span>
+        <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Composite Stress Score</span>
         <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 7px;border-radius:3px;background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
       </div>
       <div style="position:relative;height:6px;border-radius:3px;background:var(--overlay-medium)">

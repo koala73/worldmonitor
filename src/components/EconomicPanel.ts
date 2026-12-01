@@ -51,7 +51,7 @@ function stressComponentCard(c: EconomicStressComponent): string {
   if (c.missing) {
     return `<div style="background:var(--overlay-subtle);border-radius:6px;padding:8px 10px;border:1px solid var(--overlay-light)">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-        <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em">${escapeHtml(c.label)}</span>
+        <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(c.label)}</span>
         <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">N/A</span>
       </div>
       <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-muted);font-style:italic">Data unavailable</div>
@@ -62,7 +62,7 @@ function stressComponentCard(c: EconomicStressComponent): string {
   const rawDisplay = stressFormatRaw(c.id, c.rawValue);
   return `<div style="background:var(--overlay-light);border-radius:6px;padding:8px 10px;border:1px solid var(--overlay-medium)">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-      <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em">${escapeHtml(c.label)}</span>
+      <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(c.label)}</span>
       <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(rawDisplay)}</span>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
@@ -535,7 +535,7 @@ export class EconomicPanel extends Panel {
 
     return `<div style="padding:12px 0">
       <div style="text-align:center;margin-bottom:12px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px">Composite Score</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">Composite Score</div>
         <div style="font-size:calc(38px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(color)};line-height:1">${d.compositeScore.toFixed(1)}</div>
         <div style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:12px;background:color-mix(in srgb, ${color} var(--tint), transparent);border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent);font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)}">${escapeHtml(d.label)}</div>
       </div>
