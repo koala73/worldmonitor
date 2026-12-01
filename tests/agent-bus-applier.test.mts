@@ -1019,6 +1019,24 @@ describe('agent bus applier', () => {
       assert.deepEqual(harness.setCenterCalls, []);
     });
 
+    it('undoes focus_country to the camera it replaced, not the one before geometry loaded', async () => {
+      const harness = makeViewportCtx();
+      let loaded = false;
+      let releaseGeometry!: () => void;
+      const geometry = new Promise<void>((resolve) => { releaseGeometry = () => { loaded = true; resolve(); }; });
+      const focusing = applyAnalystActionWithUndo(harness.ctx, { type: 'focus_country', iso2: 'JP' }, {
+        isCountryGeometryLoaded: () => loaded,
+        loadCountryGeometry: () => geometry,
+        getCountryMapFocus: (iso2) => ({ iso2, lat: 36, lon: 138, zoom: 4 }),
+      });
+      harness.ctx.map!.setCenter(10, 20, 2);
+      releaseGeometry();
+      const japan = await focusing;
+
+      assert.equal(await japan.undo!(), 'undone');
+      assert.deepEqual(harness.setCenterCalls.at(-1), [10, 20, 2], 'Undo returns to the move made while geometry loaded');
+    });
+
     it('still undoes set_view after a click on an in-map control that left the camera alone', async () => {
       const harness = makeViewportCtx();
       const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });

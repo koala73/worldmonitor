@@ -102,6 +102,8 @@ export interface AgentBusApplierOptions {
   getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
   exitInvestigationOverlay?: () => void;
   syncUrlStateNow?: () => void;
+  /** Runs after async preconditions, right before the viewport mutates, so Undo snapshots the camera it replaces. */
+  onBeforeViewportChange?: () => void;
 }
 
 export type InvestigationLookup = 'found' | 'missing' | 'unknown';
@@ -423,6 +425,7 @@ async function applyFocusCountry(
     });
   }
 
+  options.onBeforeViewportChange?.();
   ctx.map.setView('global');
   const viewportActionToken = ctx.map.setCenter(focus.lat, focus.lon, focus.zoom);
   return applied(action, `Focused the map on ${focus.iso2}.`, [
@@ -750,11 +753,15 @@ export async function applyAnalystActionWithUndo(
   let prevPanelTabId: string | null = null;
   let prevInvestigation: { investigationId: string; transient: boolean } | null = null;
 
-  if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
-    const state = ctx.map.getState?.();
+  const captureViewport = () => {
+    const state = ctx.map?.getState?.();
     prevMapView = state?.view;
     prevMapZoom = state?.zoom;
-    prevMapCenter = ctx.map.getCenter?.() ?? null;
+    prevMapCenter = ctx.map?.getCenter?.() ?? null;
+  };
+
+  if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
+    captureViewport();
   } else if (action.type === 'set_time_range' && ctx.map) {
     prevTimeRange = ctx.map.getTimeRange?.();
   } else if (action.type === 'set_map_mode' && ctx.map) {
@@ -793,7 +800,11 @@ export async function applyAnalystActionWithUndo(
     }
   }
 
-  const result = await applyAgentBusAction(ctx, action, options);
+  const result = await applyAgentBusAction(
+    ctx,
+    action,
+    action.type === 'focus_country' ? { ...options, onBeforeViewportChange: captureViewport } : options,
+  );
   if (!result.ok) return result;
 
   const isFiniteCenter = (c: { lat: number; lon: number } | null): c is { lat: number; lon: number } =>
