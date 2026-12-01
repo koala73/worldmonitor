@@ -348,6 +348,8 @@ export function evaluateSeoAnswerPages(
   if (answers.state !== "ok") warnings.push(`AI-answer snapshot is ${answers.state} (${answers.reason})`);
   else if (answers.status !== "available") {
     warnings.push("AI-answer snapshot is partial, so it was not compared");
+  } else if (answers.questions === null) {
+    warnings.push("Per-question AnswerRank counts (byQuestion) are absent from this snapshot");
   }
   if (r.freezeLanded === null) warnings.push("Could not check the weekly freeze file");
   if (referrals.state !== "ok") warnings.push(`Referral snapshot is ${referrals.state} (${referrals.reason})`);
@@ -458,7 +460,10 @@ export function evaluateSeoAnswerPages(
         ? `${fmt(answers.mentions)}/${fmt(answers.answers)} site mentions`
         : "n/a (answers missing)";
 
-  const vsPassKill = `#11509: ${qualifyingPrompts}/5 orig Qs >=2/5 (pass >=2 Qs)`;
+  const vsPassKill =
+    questions.length > 0
+      ? `#11509: ${qualifyingPrompts}/5 orig Qs >=2/5 (pass >=2 Qs)`
+      : "#11509: per-question data unavailable (byQuestion absent)";
   const windowProgress = `snapshot ${r.snapshotDate} (ongoing)`;
 
   const detailSlots: DetailSlot[] = [];

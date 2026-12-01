@@ -151,6 +151,22 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(leak.verdict).toBe("BROKEN");
     expect(leak.immediateAlerts).toHaveLength(1);
     expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
+
+    // Truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
+    const truncated = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", {
+        ...buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, enabled: false }),
+        truncated: true,
+        treatmentTruncated: true,
+      }),
+      {
+        period: "2026-W52",
+        now: Date.parse("2026-12-21T14:35:00Z"),
+        latestEnrolledAt: Date.parse("2026-11-01T00:00:00Z"),
+      },
+    );
+    expect(truncated.verdict).toBe("INCONCLUSIVE");
+    expect(truncated.phase).toBe("running");
   });
 
   test("#11622 sign-up-escape parity: +4.94% kill boundary vs +15.0% pass boundary and source failure -> BROKEN", () => {
@@ -381,6 +397,19 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
 
+    // Lost critical with Day 7 overdue-missing (no pending left, but redo needed) stays running
+    const killWithMissingDay7 = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: { ...allCleanSummaries, "2026-12-01": day2Lost, "2026-12-06": null },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
+    );
+    expect(killWithMissingDay7.verdict).toBe("KILL");
+    expect(killWithMissingDay7.phase).toBe("running");
+    expect(killWithMissingDay7.nextAction).toContain("redo 2026-12-06");
+
     // 3. Failure sentinel -> immediate BROKEN + red alert
     const brokenSentinel = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
@@ -480,6 +509,20 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(declined.verdict).toBe("KILL");
     expect(declined.immediateAlerts[0]?.eventKey).toBe("answers_declined_2026-12-08");
+
+    // Absent byQuestion reports unavailable (never misleading 0/5 progress)
+    const noByQuestion = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        answerrank: {
+          state: "ok",
+          data: { ...g.answerrank, byQuestion: undefined },
+        },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(noByQuestion.vsPassKill).toContain("unavailable");
+    expect(noByQuestion.vsPassKill).not.toContain("0/5");
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding a 6th synthetic spec renders with zero cron/schema edits", async () => {

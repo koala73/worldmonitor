@@ -2,8 +2,10 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { ResendSendError } from "../lib/resendEmail";
+import { renderDailyDigestEmail } from "./renderDigest";
 import {
   DIGEST_EXPERIMENT_ID,
+  type DetailSlot,
   type DigestRenderedData,
   type StoredEmailPayload,
   readoutPhaseValidator,
@@ -25,7 +27,8 @@ export const READOUT_RETRY_DELAYS_MS: readonly number[] = [
 ];
 export const MAX_DIGEST_PAYLOAD_BYTES = 512 * 1024;
 export const BLOB_RETENTION_DAYS = 90;
-const PRUNE_BATCH_SIZE = 500;
+/** 20 × 512 KiB max stored row = 10 MiB, safely below Convex's 16 MiB transaction read cap. */
+export const PRUNE_BATCH_SIZE = 20;
 
 export function isRetryableResendError(err: unknown): boolean {
   if (!(err instanceof ResendSendError)) return true;
@@ -40,10 +43,74 @@ export function utf8ByteLength(str: string): number {
   return new TextEncoder().encode(str).byteLength;
 }
 
+export function truncateUtf8(str: string, maxBytes: number): string {
+  if (utf8ByteLength(str) <= maxBytes) return str;
+  const suffix = "…";
+  const budget = Math.max(0, maxBytes - utf8ByteLength(suffix));
+  let bytes = 0;
+  let out = "";
+  for (const ch of str) {
+    const chBytes = utf8ByteLength(ch);
+    if (bytes + chBytes > budget) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return `${out}${suffix}`;
+}
+
+function trimSlotStrings(slot: DetailSlot, maxFieldBytes: number): DetailSlot {
+  switch (slot.kind) {
+    case "note":
+      return {
+        ...slot,
+        lines: slot.lines.slice(0, 10).map((l) => truncateUtf8(l, maxFieldBytes)),
+      };
+    case "alert_card":
+      return {
+        ...slot,
+        lines: slot.lines.slice(0, 10).map((l) => truncateUtf8(l, maxFieldBytes)),
+      };
+    case "facts":
+      return {
+        ...slot,
+        rows: slot.rows.slice(0, 15).map((r) => ({
+          label: truncateUtf8(r.label, 120),
+          value: truncateUtf8(r.value, maxFieldBytes),
+        })),
+        ...(slot.note ? { note: truncateUtf8(slot.note, maxFieldBytes) } : {}),
+      };
+    case "table":
+      return {
+        ...slot,
+        rows: slot.rows.slice(0, 10).map((row) => row.map((cell) => truncateUtf8(cell, maxFieldBytes))),
+        ...(slot.note ? { note: truncateUtf8(slot.note, maxFieldBytes) } : {}),
+      };
+    case "list":
+      return {
+        ...slot,
+        items: slot.items.slice(0, 10).map((it) => ({
+          headline: truncateUtf8(it.headline, maxFieldBytes),
+          meta: truncateUtf8(it.meta, maxFieldBytes),
+        })),
+        ...(slot.note ? { note: truncateUtf8(slot.note, maxFieldBytes) } : {}),
+      };
+    case "links":
+      return {
+        ...slot,
+        links: slot.links.slice(0, 10).map((lk) => ({
+          label: truncateUtf8(lk.label, 120),
+          href: lk.href,
+        })),
+        ...(slot.note ? { note: truncateUtf8(slot.note, maxFieldBytes) } : {}),
+      };
+  }
+}
+
 /**
  * Enforces the 512 KB serialized payload guard before storing a digest row in
- * Convex (well inside Convex's 1 MiB document cap). Trims overflow detail rows
- * deterministically with a clear truncation note if ever approached.
+ * Convex (well inside Convex's 1 MiB document cap). Leaves under-budget pairs
+ * completely unchanged; when over budget, trims structured data and re-renders
+ * valid HTML + plain text until the final serialized UTF-8 byte size fits.
  */
 export function enforceDigestSizeBound(
   payload: StoredEmailPayload,
@@ -57,7 +124,17 @@ export function enforceDigestSizeBound(
     return { payload, renderedData, trimmed: false };
   }
 
-  // Clone and progressively trim detail slot lists/tables in renderedData first
+  const rerender = (d: DigestRenderedData): StoredEmailPayload => {
+    const rendered = renderDailyDigestEmail(d);
+    return {
+      to: payload.to,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+    };
+  };
+
+  // Pass 1: cap table/list rows to 10 with truncation notes, then re-render valid HTML/text
   const nextData: DigestRenderedData = JSON.parse(JSON.stringify(renderedData));
   for (const section of nextData.detailSections) {
     for (const slot of section.slots) {
@@ -72,25 +149,60 @@ export function enforceDigestSizeBound(
       }
     }
   }
-
-  let nextPayload: StoredEmailPayload = { ...payload };
-  if (totalBytes(nextPayload, nextData) > maxBytes) {
-    const htmlCap = Math.max(4096, Math.floor(maxBytes * 0.45));
-    const textCap = Math.max(2048, Math.floor(maxBytes * 0.15));
-    if (utf8ByteLength(nextPayload.html) > htmlCap) {
-      nextPayload = {
-        ...nextPayload,
-        html: `${nextPayload.html.slice(0, htmlCap - 80)}\n<!-- truncated to stay within digest storage budget -->`,
-      };
-    }
-    if (utf8ByteLength(nextPayload.text) > textCap) {
-      nextPayload = {
-        ...nextPayload,
-        text: `${nextPayload.text.slice(0, textCap - 80)}\n[truncated to stay within digest storage budget]`,
-      };
-    }
+  let nextPayload = rerender(nextData);
+  if (totalBytes(nextPayload, nextData) <= maxBytes) {
+    return { payload: nextPayload, renderedData: nextData, trimmed: true };
   }
 
+  // Pass 2: UTF-8 byte-cap every detail slot string (catches huge note/facts/non-ASCII values)
+  for (const section of nextData.detailSections) {
+    section.slots = section.slots.map((slot) => trimSlotStrings(slot, 400));
+  }
+  nextPayload = rerender(nextData);
+  if (totalBytes(nextPayload, nextData) <= maxBytes) {
+    return { payload: nextPayload, renderedData: nextData, trimmed: true };
+  }
+
+  // Pass 3: drop optional detail slot bodies (keep alert cards + truncation note)
+  for (const section of nextData.detailSections) {
+    const keptAlerts = section.slots
+      .filter((s) => s.kind === "alert_card")
+      .map((s) => trimSlotStrings(s, 200));
+    section.slots = [
+      ...keptAlerts,
+      { kind: "note", title: "Truncated", lines: ["Detail slots omitted to stay within digest storage budget."] },
+    ];
+  }
+  nextPayload = rerender(nextData);
+  if (totalBytes(nextPayload, nextData) <= maxBytes) {
+    return { payload: nextPayload, renderedData: nextData, trimmed: true };
+  }
+
+  // Pass 4: drop detail sections and UTF-8-cap top-level summary strings so even pathological inputs fit
+  nextData.detailSections = [];
+  nextData.needsYou = nextData.needsYou.slice(0, 20).map((item) => ({
+    ...item,
+    title: truncateUtf8(item.title, 120),
+    cause: truncateUtf8(item.cause, 240),
+    ...(item.nextAction ? { nextAction: truncateUtf8(item.nextAction, 200) } : {}),
+  }));
+  nextData.activeRows = nextData.activeRows.slice(0, 30).map((row) => ({
+    ...row,
+    title: truncateUtf8(row.title, 120),
+    primaryValue: truncateUtf8(row.primaryValue, 120),
+    vsPassKill: truncateUtf8(row.vsPassKill, 120),
+    windowProgress: truncateUtf8(row.windowProgress, 80),
+    changeSinceYesterday: truncateUtf8(row.changeSinceYesterday, 120),
+  }));
+  nextData.finalReadouts = nextData.finalReadouts.slice(0, 20).map((item) => ({
+    ...item,
+    title: truncateUtf8(item.title, 120),
+    primaryValue: truncateUtf8(item.primaryValue, 120),
+    vsPassKill: truncateUtf8(item.vsPassKill, 120),
+    nextAction: truncateUtf8(item.nextAction, 200),
+    ...(item.cause ? { cause: truncateUtf8(item.cause, 200) } : {}),
+  }));
+  nextPayload = rerender(nextData);
   return { payload: nextPayload, renderedData: nextData, trimmed: true };
 }
 
@@ -517,18 +629,18 @@ export const pruneOldReadoutBlobs = internalMutation({
     const cutoff = now - BLOB_RETENTION_DAYS * DAY_MS;
     const rows = await ctx.db
       .query("readoutRuns")
-      .withIndex("by_experiment_evaluatedAt", (q) =>
-        q.eq("experimentId", DIGEST_EXPERIMENT_ID).lt("evaluatedAt", cutoff),
+      .withIndex("by_experiment_blobsPrunedAt_evaluatedAt", (q) =>
+        q
+          .eq("experimentId", DIGEST_EXPERIMENT_ID)
+          .eq("blobsPrunedAt", undefined)
+          .lt("evaluatedAt", cutoff),
       )
-      .order("desc")
       .take(PRUNE_BATCH_SIZE);
 
     let pruned = 0;
     for (const row of rows) {
-      if (row.payload !== undefined) {
-        await ctx.db.patch(row._id, { payload: undefined, blobsPrunedAt: now });
-        pruned++;
-      }
+      await ctx.db.patch(row._id, { payload: undefined, blobsPrunedAt: now });
+      pruned++;
     }
     return { scanned: rows.length, pruned };
   },

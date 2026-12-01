@@ -162,6 +162,13 @@ export function evaluateLifecycleReadout(
     needsAction = true;
     cause = `${holdout.holdoutLeakSent} email(s) sent to holdout cohort`;
     nextAction = "Fix holdout gating in convex/lifecycle/enrollment.ts (#11549)";
+  } else if (r.truncated) {
+    // Never recommend rollout or retire as final from a truncated cohort scan.
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    cause = "Cohort pagination cap reached; partial scan cannot support a PASS/KILL rollout decision";
+    nextAction = "Inspect lifecycle readout pagination cap or retry scan (#11549)";
   } else if (matureEnough && d8.pValue !== null && d8.pValue < 0.05 && d8.diffPp !== null) {
     if (d8.diffPp >= 3.0) {
       verdict = "PASS";
@@ -363,7 +370,9 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
 
   async isActive(ctx: SpecRunContext) {
     if (!ctx.runQuery) return { active: true };
-    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {})) as {
+    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {
+      now: ctx.now,
+    })) as {
       hasEnrollments?: boolean;
       latestEnrolledAt?: number | null;
     } | null;
@@ -395,12 +404,15 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
       );
     }
 
-    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {})) as {
+    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {
+      now: ctx.now,
+    })) as {
       latestEnrolledAt?: number | null;
     } | null;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
       now: ctx.now,
+      budgetMs: ctx.budgetMs,
     });
     return evaluateLifecycleReadout(result, {
       period: ctx.period,

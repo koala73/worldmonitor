@@ -7,6 +7,8 @@ import {
   runDailyReadoutDispatch,
   runReadoutDeliveryRetry,
 } from "../readouts/dispatch";
+import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
 import { signUpEscapeSpec } from "../readouts/specs/signUpEscape";
 import {
   DIGEST_EXPERIMENT_ID,
@@ -526,5 +528,99 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     });
     expect(afterFailedRecompute?.payload?.html).toBe(v2Html);
     expect(afterFailedRecompute?.resendId).toBe("re_1");
+  });
+
+  test("regression: real lifecycleExperimentSpec queries getLifecycleEnrollmentBounds with now, expired retry (>20h) abandons without sending, and pending digest rerun does not retire newly-final spec", async () => {
+    const t = convexTest(schema, modules);
+    const monNow = Date.parse("2026-12-07T14:35:00Z");
+
+    // 1. Real lifecycleExperimentSpec works cleanly against getLifecycleEnrollmentBounds (requires now)
+    await t.run(async (ctx) => {
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_real_1",
+        cohort: "treatment",
+        enrolledAt: monNow - 2 * 86_400_000,
+      });
+    });
+    const lcRun = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07", dryRun: true },
+      { now: monNow, specs: [lifecycleExperimentSpec] },
+    );
+    expect(lcRun.renderedData.activeRows[0]?.experimentId).toBe("lifecycle-experiment");
+    expect(lcRun.renderedData.activeRows[0]?.verdict).not.toBe("BROKEN");
+
+    // 2. Expired scheduled retry (>20h old) abandons without calling Resend
+    await t.mutation(internal.readouts.ledger.claimSendPayload, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-12-05",
+      kind: "digest",
+      now: monNow - READOUT_RETRY_MAX_AGE_MS - 60_000,
+      payload: { to: "elie@worldmonitor.app", subject: "old", html: "<p>old</p>", text: "old" },
+    });
+    let expiredCalls = 0;
+    const expiredRetry = await runReadoutDeliveryRetry(
+      makeTestCtx(t),
+      { experimentId: DIGEST_EXPERIMENT_ID, period: "2026-12-05", retryAttempt: 1 },
+      {
+        now: monNow,
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          expiredCalls++;
+          return { sent: true, id: "re_bad" };
+        },
+      },
+    );
+    expect(expiredRetry).toEqual({ sent: false, reason: "retry_window_expired" });
+    expect(expiredCalls).toBe(0);
+
+    // 3. Pending digest rerun reuses original non-final digest and MUST NOT retire a newly-final spec
+    let phase: "running" | "final" = "running";
+    const flipSpec = makeStubSpec("flip-spec", { retireOnFinal: true }, async (ctx) => ({
+      experimentId: "flip-spec",
+      period: ctx.period,
+      evaluatedAt: ctx.now,
+      verdict: "PASS",
+      phase,
+      needsAction: phase === "final",
+      nextAction: phase === "final" ? "Close #1" : undefined,
+      primaryLabel: "Val",
+      primaryValue: phase,
+      vsPassKill: "ok",
+      windowProgress: phase,
+      guardrails: [],
+      detailSlots: [],
+      immediateAlerts: [],
+    }));
+    // First attempt fails transiently while flip-spec is still running -> leaves pending digest with finalReadouts=[]
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [flipSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          throw new ResendSendError(503, "down");
+        },
+      },
+    );
+    // Second attempt runs after flip-spec became final, reuses earlier pending digest, succeeds -> MUST NOT stamp finalDeliveredDate
+    phase = "final";
+    const second = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:40:00Z"),
+        specs: [flipSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_reused_ok" }),
+      },
+    );
+    expect(second.sent).toBe(true);
+    const stamped = await t.query(internal.readouts.ledger.getFinalDeliveredRow, {
+      experimentId: "flip-spec",
+    });
+    expect(stamped).toBeNull();
   });
 });

@@ -1433,7 +1433,12 @@ export default defineSchema({
   readoutRuns: defineTable(readoutRunFields)
     .index("by_experiment_period", ["experimentId", "period"])
     .index("by_period", ["period"])
-    .index("by_experiment_evaluatedAt", ["experimentId", "evaluatedAt"]),
+    .index("by_experiment_evaluatedAt", ["experimentId", "evaluatedAt"])
+    .index("by_experiment_blobsPrunedAt_evaluatedAt", [
+      "experimentId",
+      "blobsPrunedAt",
+      "evaluatedAt",
+    ]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.

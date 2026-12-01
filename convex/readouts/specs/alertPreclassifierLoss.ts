@@ -286,9 +286,9 @@ export function evaluateAlertPreclassifierLoss(
     nextAction = `Inspect alert-preclassifier-audit workflow and rerun for ${failedRows.map((r) => r.day).join(", ")} before retention expires`;
   } else if (state.verdict === "change_cap") {
     verdict = "KILL";
-    // Days 1-6 fail-fast stays phase: "running" so Days 3-7 continue building
-    // the full per-feed cap-sizing table; becomes phase: "final" once Day 7 settles.
-    phase = hasPending ? "running" : "final";
+    // Keep KILL provisional (running) while any day is pending, missing, or
+    // incomplete so the full 7-day cap-sizing table finishes before retiring.
+    phase = hasPending || redoRows.length > 0 ? "running" : "final";
     needsAction = true;
     const caps = state.capChanges
       .filter((c) => c.cap !== null)
@@ -296,10 +296,15 @@ export function evaluateAlertPreclassifierLoss(
     const other = Object.keys(state.otherGates).length
       ? ` Other gates: ${gateList(state.otherGates)}.`
       : "";
+    const redoNote =
+      redoRows.length > 0
+        ? ` Also redo ${redoRows.map((r) => r.day).join(", ")} before ${redoBy(redoRows[0]!.day)}.`
+        : "";
     cause = `${totalLostCritical} critical lost across ${lostRows.map((r) => r.day).join(", ")}.${other}`;
-    nextAction = caps.length
-      ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
-      : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`;
+    nextAction =
+      (caps.length
+        ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
+        : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) + redoNote;
   } else if (state.verdict === "close") {
     verdict = "PASS";
     phase = "final";

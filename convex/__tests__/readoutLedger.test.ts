@@ -236,6 +236,28 @@ describe("readoutRuns unified ledger", () => {
       expect(trimmedSlot.rows.length).toBe(10);
       expect(trimmedSlot.note).toContain("390 rows omitted for storage budget");
     }
+
+    // Pathological 530 KB note slot + multi-byte non-ASCII still fits <= 512 KB with valid HTML
+    const hugeNoteData: DigestRenderedData = {
+      ...sampleDigestData("2026-12-08"),
+      detailSections: [
+        {
+          experimentId: "alert-quality",
+          title: "Alert quality",
+          linkedIssue: null,
+          period: "2026-W50",
+          verdict: "PASS",
+          phase: "running",
+          slots: [{ kind: "note", title: "Huge", lines: ["🔥".repeat(160_000)] }],
+        },
+      ],
+    };
+    const boundedNote = enforceDigestSizeBound(samplePayload("2026-12-08"), hugeNoteData, MAX_DIGEST_PAYLOAD_BYTES);
+    expect(boundedNote.trimmed).toBe(true);
+    expect(
+      utf8ByteLength(JSON.stringify({ p: boundedNote.payload, d: boundedNote.renderedData })),
+    ).toBeLessThanOrEqual(MAX_DIGEST_PAYLOAD_BYTES);
+    expect(boundedNote.payload.html).toContain("</html>");
   });
 
   test("markSpecsFinalDelivered stamps finalDeliveredDate and pruneOldReadoutBlobs strips only >90d raw payloads", async () => {

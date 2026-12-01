@@ -13,11 +13,12 @@ export type LifecycleQueryRunner = Pick<ActionCtx, "runQuery">;
 export interface FetchLifecycleCohortParams {
   ctx: LifecycleQueryRunner;
   now?: number;
+  budgetMs?: number;
   pageSize?: number;
   maxPagesPerCohort?: number;
   collector?: (
     ctx: LifecycleQueryRunner,
-    opts?: { now?: number; pageSize?: number; maxPagesPerCohort?: number },
+    opts?: { now?: number; pageSize?: number; maxPagesPerCohort?: number; deadlineMs?: number },
   ) => Promise<LifecycleExperimentReadout>;
 }
 
@@ -32,11 +33,13 @@ export async function fetchLifecycleCohortMetrics(
 ): Promise<AdapterResult<LifecycleExperimentReadout>> {
   const now = params.now ?? Date.now();
   const collector = params.collector ?? collectLifecycleExperimentReadout;
+  const deadlineMs = params.budgetMs !== undefined ? Date.now() + params.budgetMs : undefined;
   try {
     const readout = await collector(params.ctx, {
       now,
       pageSize: params.pageSize ?? READOUT_PAGE_SIZE,
       maxPagesPerCohort: params.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
+      deadlineMs,
     });
     const notes: string[] = [];
     if (readout.treatmentTruncated) notes.push("treatment arm hit pagination cap");

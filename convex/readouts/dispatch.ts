@@ -5,7 +5,7 @@ import { isReservedTestEmailDomain } from "../broadcast/_reservedTestEmail";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { ADMIN_EMAIL } from "../lifecycle/readout";
 import type { FetchLike } from "./adapters/index";
-import { isRetryableResendError } from "./ledger";
+import { READOUT_RETRY_MAX_AGE_MS, isRetryableResendError } from "./ledger";
 import {
   buildDigestSubject,
   renderDailyDigestEmail,
@@ -210,6 +210,37 @@ function buildBrokenEvaluation(
     ],
     immediateAlerts: [],
   };
+}
+
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  const boundedMs = Math.max(50, timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} exceeded dispatch time budget (${Math.round(boundedMs / 1000)}s)`));
+    }, boundedMs);
+    promise.then(
+      (val) => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        if (timer !== undefined) clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function extractFinalSpecsFromDigest(
+  data: DigestRenderedData,
+): Array<{ experimentId: string; period: string }> {
+  return (data.finalReadouts ?? [])
+    .map((item) => {
+      const detail = data.detailSections.find((d) => d.experimentId === item.experimentId);
+      return detail ? { experimentId: item.experimentId, period: detail.period } : null;
+    })
+    .filter((x): x is { experimentId: string; period: string } => x !== null);
 }
 
 export interface DispatchRunnerDeps {
@@ -497,10 +528,16 @@ export async function runDailyReadoutDispatch(
 
       let evaluation: SpecEvaluation;
       try {
-        evaluation = await spec.evaluate({
-          ...runCtx,
-          previousSnapshot: prevRow?.snapshot,
-        });
+        const evalBudget = Math.max(1_000, globalDeadlineMs - Date.now());
+        evaluation = await withDeadline(
+          spec.evaluate({
+            ...runCtx,
+            budgetMs: evalBudget,
+            previousSnapshot: prevRow?.snapshot,
+          }),
+          evalBudget,
+          `spec ${spec.id}`,
+        );
       } catch (err) {
         evaluation = buildBrokenEvaluation(spec, period, now, err);
       }
@@ -539,9 +576,10 @@ export async function runDailyReadoutDispatch(
   // ── Persist today's evaluations & fire immediate red alerts (unless dryRun) ──
   let immediateAlertsSent = 0;
 
-  // One-time #11616 cutover guard: if legacy `lifecycleReadoutRuns` already
-  // sent or has a pending send for this ISO week, suppress duplicate immediate
-  // alerts from `lifecycle-experiment` during the cutover week.
+  // One-time #11616 cutover guard: suppress duplicate immediate alerts ONLY if
+  // the legacy `lifecycleReadoutRuns` row actually reached `status === "sent"`.
+  // An orphaned `pending` legacy row has no active sender after cutover and
+  // must not suppress immediate alerts.
   const currentIsoWeek = isoWeekKey(now);
   let legacyLifecycleAlreadyHandled = false;
   if (outcomes.some((o) => o.spec.id === "lifecycle-experiment" && o.evaluatedToday)) {
@@ -549,8 +587,7 @@ export async function runDailyReadoutDispatch(
       const legacyState = (await ctx.runQuery(internal.lifecycle.readout.getWeeklyReadoutState, {
         weekKey: currentIsoWeek,
       })) as { status?: string } | null;
-      legacyLifecycleAlreadyHandled =
-        legacyState?.status === "sent" || legacyState?.status === "pending";
+      legacyLifecycleAlreadyHandled = legacyState?.status === "sent";
     } catch {
       legacyLifecycleAlreadyHandled = false;
     }
@@ -602,7 +639,16 @@ export async function runDailyReadoutDispatch(
             },
           })) as { outcome: string; payload?: StoredEmailPayload };
 
-          if ((claim.outcome === "claimed" || claim.outcome === "reused") && claim.payload && resendApiKey) {
+          if ((claim.outcome === "claimed" || claim.outcome === "reused") && claim.payload) {
+            if (!resendApiKey) {
+              await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
+                experimentId: alertExpId,
+                period: alertPeriod,
+                now: Date.now(),
+                fromAttempt: 0,
+              });
+              continue;
+            }
             try {
               const res = await sendEmail(ctx as never, {
                 apiKey: resendApiKey,
@@ -936,12 +982,21 @@ export async function runDailyReadoutDispatch(
   const canonicalData = claim.renderedData ?? renderedData;
 
   if (!resendApiKey) {
-    console.error("[readouts/dispatch] RESEND_API_KEY not set; digest not sent");
+    console.error("[readouts/dispatch] RESEND_API_KEY not set; scheduling bounded retry");
+    const retry = (await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: dateStr,
+      now: Date.now(),
+      fromAttempt: 0,
+    })) as { outcome: string };
     return {
       date: dateStr,
       dryRun: false,
       sent: false,
-      reason: "no_api_key",
+      reason:
+        retry.outcome === "scheduled" || retry.outcome === "already_scheduled"
+          ? "retry_scheduled"
+          : "no_api_key",
       immediateAlertsSent,
       renderedData: canonicalData,
       html: payloadToSend.html,
@@ -1040,10 +1095,13 @@ export async function runDailyReadoutDispatch(
     keepPayload: true,
   });
 
-  if (specsToMarkFinal.length > 0) {
+  // Derive retirement stamps strictly from the canonical digest payload actually sent
+  // (never from a rerun's newer evaluations if an earlier pending digest was reused).
+  const canonicalFinalSpecs = extractFinalSpecsFromDigest(canonicalData);
+  if (canonicalFinalSpecs.length > 0) {
     await ctx.runMutation(internal.readouts.ledger.markSpecsFinalDelivered, {
       digestDate: dateStr,
-      specs: specsToMarkFinal,
+      specs: canonicalFinalSpecs,
     });
   }
 
@@ -1098,6 +1156,8 @@ export async function runReadoutDeliveryRetry(
   })) as {
     kind?: string;
     status?: string;
+    claimedAt?: number;
+    evaluatedAt?: number;
     payload?: StoredEmailPayload;
     renderedData?: DigestRenderedData;
   } | null;
@@ -1108,13 +1168,39 @@ export async function runReadoutDeliveryRetry(
     return { sent: false, reason: "abandoned" };
   }
 
+  // Enforce Resend's 20h idempotency window even if a scheduled retry fires late.
+  const claimedAt = row.claimedAt ?? row.evaluatedAt ?? 0;
+  if (now - claimedAt > READOUT_RETRY_MAX_AGE_MS) {
+    await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
+      experimentId: args.experimentId,
+      period: args.period,
+      now,
+      force: true,
+    });
+    return { sent: false, reason: "retry_window_expired" };
+  }
+
   const isDigest = args.experimentId === DIGEST_EXPERIMENT_ID;
   const idempotencyKey = isDigest
     ? `digest/${args.period}`
     : `alert/${args.experimentId.replace(/^__alert__\//, "")}/${args.period}`;
 
   const resendApiKey = deps.env?.RESEND_API_KEY ?? process.env.RESEND_API_KEY ?? "";
-  if (!resendApiKey) return { sent: false, reason: "no_api_key" };
+  if (!resendApiKey) {
+    const retry = (await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
+      experimentId: args.experimentId,
+      period: args.period,
+      now,
+      fromAttempt: args.retryAttempt,
+    })) as { outcome: string };
+    return {
+      sent: false,
+      reason:
+        retry.outcome === "scheduled" || retry.outcome === "already_scheduled"
+          ? "retry_scheduled"
+          : "no_api_key",
+    };
+  }
 
   let res: Awaited<ReturnType<typeof sendResendEmail>>;
   try {

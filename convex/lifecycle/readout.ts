@@ -964,6 +964,7 @@ export async function collectLifecycleExperimentReadout(
     now?: number;
     pageSize?: number;
     maxPagesPerCohort?: number;
+    deadlineMs?: number;
   } = {},
 ): Promise<LifecycleExperimentReadout> {
   return collectLifecycleReadout(
@@ -971,6 +972,7 @@ export async function collectLifecycleExperimentReadout(
     opts.now ?? Date.now(),
     opts.pageSize ?? READOUT_PAGE_SIZE,
     opts.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
+    opts.deadlineMs,
   );
 }
 
@@ -989,6 +991,7 @@ async function collectLifecycleReadout(
   now: number,
   pageSize = READOUT_PAGE_SIZE,
   maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
+  deadlineMs?: number,
 ): Promise<LifecycleExperimentReadout> {
   const treatment = emptyCohortMetrics();
   const holdout = emptyCohortMetrics();
@@ -998,6 +1001,9 @@ async function collectLifecycleReadout(
   const scanCohort = async (cohort: LifecycleCohort, target: CohortMetrics): Promise<boolean> => {
     let cursor: string | null = null;
     for (let pageIdx = 0; pageIdx < maxPagesPerCohort; pageIdx += 1) {
+      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        return true;
+      }
       const res = await ctx.runQuery(internal.lifecycle.readout.readLifecycleReadoutPage, {
         cohort,
         now,
