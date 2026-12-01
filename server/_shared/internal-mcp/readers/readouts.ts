@@ -89,8 +89,8 @@ export async function callConvexInternalBridge<T>(
     throw err;
   }
 
-  const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const errCode = typeof payload?.error === 'string' ? payload.error : `http_${res.status}`;
     const errMsg =
       typeof payload?.message === 'string'
@@ -99,7 +99,32 @@ export async function callConvexInternalBridge<T>(
     const details = payload && 'result' in payload ? payload.result : undefined;
     throw new InternalMcpToolError(errCode, errMsg, res.status, details);
   }
-  return payload as T;
+  try {
+    const payload = (await res.json()) as unknown;
+    if (payload === null || typeof payload !== 'object') {
+      throw new InternalMcpToolError(
+        'invalid_upstream_json',
+        `Convex bridge ${path} returned non-object JSON payload`,
+        502,
+      );
+    }
+    return payload as T;
+  } catch (err) {
+    if (err instanceof InternalMcpToolError) throw err;
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      throw new InternalMcpToolError(
+        'upstream_timeout',
+        `Convex bridge ${path} timed out reading response body`,
+        504,
+      );
+    }
+    throw new InternalMcpToolError(
+      'invalid_upstream_json',
+      `Convex bridge ${path} returned invalid JSON`,
+      502,
+    );
+  }
 }
 
 async function checkQueryMetricRateLimit(deps: ReaderDeps): Promise<void> {

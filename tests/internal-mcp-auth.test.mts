@@ -6,6 +6,7 @@ import {
   handleInternalMcpRequest,
 } from '../server/_shared/internal-mcp/handler.ts';
 import { INTERNAL_MCP_TOOLS } from '../server/_shared/internal-mcp/tools.ts';
+import { violationsFor } from '../server/_shared/json-schema-validate.ts';
 
 const OWNER_TOKEN = 'owner-secret-token-xyz-12345';
 
@@ -171,19 +172,34 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
     assert.equal(allAuditsJson.includes('alice-secret'), false);
     assert.equal(allAuditsJson.includes('../api-keys'), false);
 
-    const badEmailIdAudit = auditBodies[3]!;
+    const badEmailIdAudit = auditBodies.find(
+      (b) => b.tool === 'list_resend_emails' && typeof (b.safeArgs as Record<string, unknown> | undefined)?.emailIdHash === 'string',
+    );
+    assert.ok(badEmailIdAudit, 'expected audit row for list_resend_emails with hashed emailId');
     assert.match(
       String((badEmailIdAudit.safeArgs as Record<string, string>).emailIdHash),
       /^sha256:[0-9a-f]{16}$/,
     );
-    const unknownToolAudit = auditBodies[5]!;
-    assert.equal(unknownToolAudit.tool, '__unknown__');
-    const entitlementsAudit = auditBodies[auditBodies.length - 1]!;
+    const unknownToolAudit = auditBodies.find((b) => b.tool === '__unknown__');
+    assert.ok(unknownToolAudit, 'expected audit row for unknown tool name');
+    assert.equal(unknownToolAudit.outcome, 'invalid_args');
+    const entitlementsAudit = auditBodies.find((b) => b.tool === 'get_entitlements');
+    assert.ok(entitlementsAudit, 'expected audit row for get_entitlements');
     assert.equal(entitlementsAudit.outcome, 'invalid_args');
     assert.match(String((entitlementsAudit.safeArgs as Record<string, string>).emailHash), /^sha256:[0-9a-f]{16}$/);
   });
 
   it('keeps audit allowlists in lockstep with tool enums, enforces conditional schemas, and documents every property (#1, #14, #15, #19)', async () => {
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+    const fakeDeps = {
+      env: {
+        CONVEX_SITE_URL: 'https://convex.test',
+        CONVEX_INTERNAL_MCP_SECRET: 'convex-secret',
+      },
+      auditFetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    };
+
     // Audit allowlists accept all valid enum values from tools.ts verbatim (#1)
     const safe1 = await sanitizeAuditArgs(
       { status: 'final', cadence: 'all' },
@@ -222,6 +238,8 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'query_metric', arguments: { metric: 'umami_daily_events' } } },
         { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
       ),
+      ctx,
+      fakeDeps,
     );
     assert.equal(((await missingRange.json()) as { error?: { code: number } }).error?.code, -32602);
 
@@ -230,7 +248,87 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
         { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_entitlements', arguments: {} } },
         { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
       ),
+      ctx,
+      fakeDeps,
     );
     assert.equal(((await emptyEntitlements.json()) as { error?: { code: number } }).error?.code, -32602);
+    await Promise.all(pending);
+  });
+
+  it('hashes domain, guards Object.prototype keys & broken toString in audit, rejects null arguments, negotiates protocolVersion, and canonicalizes uniqueItems', async () => {
+    // domain is hashed as PII, constructor does not hit Object.prototype, broken toString does not throw
+    const safeDomain = await sanitizeAuditArgs(
+      {
+        domain: 'customer-corp.example',
+        constructor: 'should-not-pass-verbatim',
+        broken: Object.assign(Object.create(null), { toString: null }),
+      },
+      'hash-key',
+      { argsValidated: true },
+    );
+    assert.equal(Object.prototype.hasOwnProperty.call(safeDomain, 'domain'), false);
+    assert.match(String(safeDomain.domainHash), /^sha256:[0-9a-f]{16}$/);
+    assert.equal(Object.prototype.hasOwnProperty.call(safeDomain, 'constructor'), false);
+    assert.equal(JSON.stringify(safeDomain).includes('customer-corp.example'), false);
+
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+    const fakeDeps = {
+      env: {
+        CONVEX_SITE_URL: 'https://convex.test',
+        CONVEX_INTERNAL_MCP_SECRET: 'convex-secret',
+      },
+      auditFetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    };
+
+    // Explicit arguments: null must be rejected with -32602 (never coerced to {})
+    const nullArgsRes = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_digest', arguments: null } },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+      ctx,
+      fakeDeps,
+    );
+    assert.equal(((await nullArgsRes.json()) as { error?: { code: number } }).error?.code, -32602);
+    await Promise.all(pending);
+
+    // Unsupported protocolVersion falls back to 2025-06-18; supported 2025-11-25 is negotiated
+    const initUnsupported = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 6, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+    );
+    const initUnsupportedBody = (await initUnsupported.json()) as { result: { protocolVersion: string } };
+    assert.equal(initUnsupportedBody.result.protocolVersion, '2025-06-18');
+
+    const initNew = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+    );
+    const initNewBody = (await initNew.json()) as { result: { protocolVersion: string } };
+    assert.equal(initNewBody.result.protocolVersion, '2025-11-25');
+
+    // JSON-RPC batch arrays rejected with -32600
+    const batchRes = await handleInternalMcpRequest(
+      makeReq(
+        [{ jsonrpc: '2.0', id: 8, method: 'tools/list' }],
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}` } },
+      ),
+    );
+    assert.equal(batchRes.status, 200);
+    assert.equal(((await batchRes.json()) as { error?: { code: number } }).error?.code, -32600);
+
+    // uniqueItems detects duplicate objects regardless of key insertion order
+    const dupViolations = violationsFor(
+      { type: 'array', uniqueItems: true },
+      [{ a: 1, b: { x: 2, y: 3 } }, { b: { y: 3, x: 2 }, a: 1 }],
+      'items',
+    );
+    assert.equal(dupViolations.length, 1);
+    assert.equal(dupViolations[0]?.description, 'Items must be unique.');
   });
 });

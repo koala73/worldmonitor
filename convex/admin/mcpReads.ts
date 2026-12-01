@@ -44,12 +44,31 @@ export const getAdminEntitlementsSummary = internalQuery({
           .first()
       : null;
 
-    const subscriptions = resolvedUserId
-      ? await ctx.db
-          .query("subscriptions")
-          .withIndex("by_userId", (q) => q.eq("userId", resolvedUserId))
-          .take(10)
-      : [];
+    const [activeSubscriptions, recentSubscriptions] = resolvedUserId
+      ? await Promise.all([
+          ctx.db
+            .query("subscriptions")
+            .withIndex("by_userId_status_currentPeriodEnd", (q) =>
+              q.eq("userId", resolvedUserId).eq("status", "active"),
+            )
+            .order("desc")
+            .take(10),
+          ctx.db
+            .query("subscriptions")
+            .withIndex("by_userId", (q) => q.eq("userId", resolvedUserId))
+            .order("desc")
+            .take(11),
+        ])
+      : [[], []];
+    const seenSubIds = new Set<string>();
+    const mergedSubscriptions = [...activeSubscriptions, ...recentSubscriptions].filter((s) => {
+      const id = String(s._id);
+      if (seenSubIds.has(id)) return false;
+      seenSubIds.add(id);
+      return true;
+    });
+    const subscriptionsTruncated = recentSubscriptions.length > 10 || mergedSubscriptions.length > 10;
+    const subscriptions = mergedSubscriptions.slice(0, 10);
 
     const digestTrial = resolvedUserId
       ? await ctx.db
@@ -118,6 +137,7 @@ export const getAdminEntitlementsSummary = internalQuery({
           }
         : null,
       // Explicitly allowlisted fields — NEVER expose `rawPayload`.
+      subscriptionsTruncated,
       subscriptions: subscriptions.map((s) => ({
         dodoSubscriptionId: s.dodoSubscriptionId,
         dodoProductId: s.dodoProductId,

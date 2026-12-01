@@ -52,34 +52,60 @@ function hasAnyAllowedRecipient(email: Record<string, unknown>, allowlist: Set<s
   return recipients.some((addr) => allowlist.has(normalizeEmailAddress(addr)));
 }
 
+const RESEND_SCAN_BUDGET_MS = 20_000;
+const RESEND_PER_PAGE_TIMEOUT_MS = 10_000;
+
 async function resendGetJson(
   url: string,
   apiKey: string,
   fetchImpl: NonNullable<ReaderDeps['fetchImpl']>,
+  timeoutMs = RESEND_PER_PAGE_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
-  const res = await fetchImpl(url, {
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'User-Agent': RESEND_UA,
-    },
-    signal: AbortSignal.timeout(10_000),
-  });
-  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (res.status === 401 && body?.name === 'restricted_api_key') {
-    throw new InternalMcpToolError(
-      'resend_restricted_key',
-      'Resend returned 401 restricted_api_key — configure RESEND_READ_API_KEY (or RESEND_BROADCASTS_API_KEY) with read permissions; RESEND_API_KEY is send-only.',
-      401,
-    );
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'User-Agent': RESEND_UA,
+      },
+      signal: AbortSignal.timeout(Math.max(50, timeoutMs)),
+    });
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      throw new InternalMcpToolError('upstream_timeout', `Resend API timed out after ${timeoutMs}ms`, 504);
+    }
+    throw err;
   }
   if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.status === 401 && body?.name === 'restricted_api_key') {
+      throw new InternalMcpToolError(
+        'resend_restricted_key',
+        'Resend returned 401 restricted_api_key — configure RESEND_READ_API_KEY (or RESEND_BROADCASTS_API_KEY) with read permissions; RESEND_API_KEY is send-only.',
+        401,
+      );
+    }
     throw new InternalMcpToolError(
       `resend_http_${res.status}`,
       `Resend API returned HTTP ${res.status}`,
       res.status,
     );
   }
-  return body ?? {};
+  try {
+    const body = (await res.json()) as unknown;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new InternalMcpToolError('invalid_upstream_json', 'Resend API returned non-object JSON', 502);
+    }
+    return body as Record<string, unknown>;
+  } catch (err) {
+    if (err instanceof InternalMcpToolError) throw err;
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      throw new InternalMcpToolError('upstream_timeout', 'Resend API timed out reading response body', 504);
+    }
+    throw new InternalMcpToolError('invalid_upstream_json', 'Resend API returned invalid JSON', 502);
+  }
 }
 
 export async function readListResendEmails(
@@ -149,12 +175,37 @@ export async function readListResendEmails(
   let hasMoreUpstream = false;
   let truncatedPage = false;
 
+  const scanDeadlineMs = Date.now() + RESEND_SCAN_BUDGET_MS;
+
   while (pagesScanned < MAX_RESEND_LIST_PAGES && emails.length < limit) {
+    const remainingMs = scanDeadlineMs - Date.now();
+    if (remainingMs <= 100) {
+      if (pagesScanned > 0) {
+        hasMoreUpstream = true;
+        break;
+      }
+      throw new InternalMcpToolError('upstream_timeout', 'Resend scan exceeded time budget', 504);
+    }
     pagesScanned++;
     const qs = new URLSearchParams({ limit: String(pageSize) });
     if (afterCursor) qs.set('after', afterCursor);
 
-    const payload = await resendGetJson(`${RESEND_API_BASE}/emails?${qs.toString()}`, apiKey, fetchImpl);
+    let payload: Record<string, unknown>;
+    try {
+      payload = await resendGetJson(
+        `${RESEND_API_BASE}/emails?${qs.toString()}`,
+        apiKey,
+        fetchImpl,
+        Math.min(RESEND_PER_PAGE_TIMEOUT_MS, remainingMs),
+      );
+    } catch (err) {
+      if (pagesScanned > 1 && err instanceof InternalMcpToolError && err.code === 'upstream_timeout') {
+        pagesScanned--;
+        hasMoreUpstream = true;
+        break;
+      }
+      throw err;
+    }
     const rows = Array.isArray(payload.data) ? (payload.data as Record<string, unknown>[]) : [];
     scannedCount += rows.length;
 

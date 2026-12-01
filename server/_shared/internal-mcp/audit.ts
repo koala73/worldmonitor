@@ -49,13 +49,19 @@ const SAFE_KEY_VALIDATORS: Record<string, (val: unknown) => boolean> = {
   statsPeriod: (v) => typeof v === 'string' && SAFE_STATS_PERIODS.has(v),
   limit: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100,
   issueId: (v) => typeof v === 'string' && DIGITS_RE.test(v),
-  domain: (v) => typeof v === 'string' && SLUG_RE.test(v),
   includeHealthy: (v) => typeof v === 'boolean',
   emailId: (v) => typeof v === 'string' && UUID_RE.test(v),
   recipientFilter: (v) => typeof v === 'string' && SAFE_RECIPIENT_FILTERS.has(v),
 };
 
-const HASHED_PII_KEYS = new Set(['email', 'userId', 'query', 'subjectContains']);
+const HASHED_PII_KEYS = new Set(['email', 'userId', 'query', 'subjectContains', 'domain']);
+
+function toSafeAuditScalar(val: unknown): string {
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'bigint') return String(val);
+  if (Array.isArray(val)) return '[array]';
+  return '[object]';
+}
 
 export function sanitizeAuditToolName(tool: string): string {
   return INTERNAL_MCP_TOOL_MAP.has(tool) ? tool : UNKNOWN_AUDIT_TOOL;
@@ -82,17 +88,20 @@ export async function sanitizeAuditArgs(
   const out: Record<string, string> = {};
   for (const [key, val] of Object.entries(rawArgs as Record<string, unknown>)) {
     if (val === undefined || val === null) continue;
-    const validator = SAFE_KEY_VALIDATORS[key];
+    const validator = Object.prototype.hasOwnProperty.call(SAFE_KEY_VALIDATORS, key)
+      ? SAFE_KEY_VALIDATORS[key]
+      : undefined;
     if (validator) {
       if (argsValidated && validator(val)) {
-        out[key] = String(val).slice(0, 80);
+        out[key] = toSafeAuditScalar(val).slice(0, 80);
       } else {
         // Rejected or non-conforming values (e.g. an email mistakenly passed in `emailId`)
         // are NEVER persisted verbatim in the zero-PII audit log.
-        out[`${key}Hash`] = await keyedHashPrefix(String(val).trim().toLowerCase(), hashKey);
+        out[`${key}Hash`] = await keyedHashPrefix(toSafeAuditScalar(val).trim().toLowerCase(), hashKey);
       }
     } else if (HASHED_PII_KEYS.has(key)) {
-      const normalized = key === 'email' ? String(val).trim().toLowerCase() : String(val).trim();
+      const scalar = toSafeAuditScalar(val);
+      const normalized = key === 'email' ? scalar.trim().toLowerCase() : scalar.trim();
       out[`${key}Hash`] = await keyedHashPrefix(normalized, hashKey);
     }
   }

@@ -107,7 +107,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'query_metric',
     description:
-      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate for seo_weekly_snapshots.',
+      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate (rejecting snapshotDate) for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate (rejecting startDate/endDate) for seo_weekly_snapshots.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -184,7 +184,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'list_sentry_issues',
     description:
-      'List recent Sentry issues for WorldMonitor (list mode) or inspect a single issue plus its latest PII-scrubbed event when issueId is supplied (detail mode; ignores list filters).',
+      'List recent Sentry issues for WorldMonitor (list mode) or inspect a single issue plus its latest PII-scrubbed event when issueId is supplied (detail mode; ignores list filters, though any supplied filter must still satisfy schema types/bounds).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -243,7 +243,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'list_resend_emails',
     description:
-      'List recent Resend email deliveries (list mode, defaulting to recipientFilter="owner" so only owner/test allowlist emails appear unless recipientFilter="all" is passed) or inspect one email by UUID (detail mode; ignores list filters). Non-owner addresses are redacted to domain-only; HTML/text bodies are returned only when every recipient is on the owner/test allowlist.',
+      'List recent Resend email deliveries (list mode, defaulting to recipientFilter="owner" so only owner/test allowlist emails appear unless recipientFilter="all" is passed) or inspect one email by UUID (detail mode; ignores list filters, though any supplied filter must still satisfy schema types/bounds). Non-owner addresses are redacted to domain-only; HTML/text bodies are returned only when every recipient is on the owner/test allowlist.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

@@ -15,6 +15,13 @@ import { DIGEST_EXPERIMENT_ID, addUtcDays } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidCalendarIsoDate(value: string): boolean {
+  if (!ISO_DATE_RE.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return false;
+  return new Date(ms).toISOString().slice(0, 10) === value;
+}
 export const CLOSED_METRIC_IDS = [
   "umami_daily_events",
   "clerk_daily_signups",
@@ -129,7 +136,7 @@ export const getDigestForMcp = internalQuery({
     includeHtml: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    if (args.date && !ISO_DATE_RE.test(args.date)) {
+    if (args.date && !isValidCalendarIsoDate(args.date)) {
       return { ok: false as const, error: "INVALID_DATE" as const };
     }
 
@@ -148,7 +155,7 @@ export const getDigestForMcp = internalQuery({
             )
             .order("desc")
             .take(14);
-          return rows.find((r) => r.status === "sent") ?? rows[0] ?? null;
+          return rows.find((r) => r.status === "sent") ?? null;
         })();
 
     if (!row) {
@@ -186,17 +193,23 @@ export function validateClosedMetricArgs(args: {
   }
 
   if (args.metric === "seo_weekly_snapshots") {
-    if (args.snapshotDate && !ISO_DATE_RE.test(args.snapshotDate)) {
-      return { ok: false, error: "snapshotDate must be YYYY-MM-DD" };
+    if (args.startDate !== undefined || args.endDate !== undefined) {
+      return { ok: false, error: "startDate/endDate are not supported for seo_weekly_snapshots (use snapshotDate)" };
+    }
+    if (args.snapshotDate && !isValidCalendarIsoDate(args.snapshotDate)) {
+      return { ok: false, error: "snapshotDate must be a valid calendar YYYY-MM-DD date" };
     }
     return { ok: true, days: 1 };
   }
 
+  if (args.snapshotDate !== undefined) {
+    return { ok: false, error: `snapshotDate is only supported for seo_weekly_snapshots, not ${args.metric}` };
+  }
   if (!args.startDate || !args.endDate) {
     return { ok: false, error: "startDate and endDate (YYYY-MM-DD) are required" };
   }
-  if (!ISO_DATE_RE.test(args.startDate) || !ISO_DATE_RE.test(args.endDate)) {
-    return { ok: false, error: "startDate and endDate must be YYYY-MM-DD" };
+  if (!isValidCalendarIsoDate(args.startDate) || !isValidCalendarIsoDate(args.endDate)) {
+    return { ok: false, error: "startDate and endDate must be valid calendar YYYY-MM-DD dates" };
   }
   const startMs = Date.parse(`${args.startDate}T00:00:00Z`);
   const endMs = Date.parse(`${args.endDate}T00:00:00Z`);
@@ -316,6 +329,20 @@ export const runClosedMetricQuery = internalAction({
           budgetMs,
           now,
         });
+        if (!result.error && result.value) {
+          const missingDays = days.filter((d) => result.value!.summariesByDay[d] == null);
+          if (missingDays.length > 0) {
+            result.coverage = {
+              ...result.coverage,
+              complete: false,
+              partial: true,
+              notes: [
+                ...result.coverage.notes,
+                `Missing preclassifier summary for ${missingDays.length} requested day(s): ${missingDays.join(", ")}`,
+              ],
+            };
+          }
+        }
         return wrapMetricAdapterResult(args.metric, result);
       }
 

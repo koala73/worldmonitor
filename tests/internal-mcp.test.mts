@@ -566,4 +566,43 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     const sentrySc = sentryTimeout.body.result?.structuredContent as { ok: boolean; error: string };
     assert.equal(sentrySc.error, 'upstream_timeout');
   });
+
+  it('surfaces HTTP 200 malformed JSON and Upstash per-command errors as tool errors rather than empty/cold_cache results', async () => {
+    // 1) Convex HTTP 200 with malformed JSON -> invalid_upstream_json
+    const badConvex = await callTool(
+      'get_digest',
+      {},
+      {
+        env: { CONVEX_SITE_URL: 'https://convex.test', CONVEX_INTERNAL_MCP_SECRET: 'sec' },
+        fetchImpl: async () => new Response('not-json', { status: 200 }),
+      },
+    );
+    assert.equal(badConvex.body.result?.isError, true);
+    assert.equal((badConvex.body.result?.structuredContent as { error: string }).error, 'invalid_upstream_json');
+
+    // 2) Resend HTTP 200 with malformed JSON -> invalid_upstream_json
+    const badResend = await callTool(
+      'list_resend_emails',
+      {},
+      {
+        env: { RESEND_READ_API_KEY: 're_read_ok' },
+        fetchImpl: async () => new Response('<html>bad gateway</html>', { status: 200 }),
+      },
+    );
+    assert.equal(badResend.body.result?.isError, true);
+    assert.equal((badResend.body.result?.structuredContent as { error: string }).error, 'invalid_upstream_json');
+
+    // 3) Upstash pipeline per-command error -> redis_error (NOT cold_cache)
+    const badRedis = await callTool(
+      'get_seed_health',
+      {},
+      {
+        env: { UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'rtok' },
+        fetchImpl: async () =>
+          new Response(JSON.stringify([{ error: 'ERR max daily request limit exceeded' }]), { status: 200 }),
+      },
+    );
+    assert.equal(badRedis.body.result?.isError, true);
+    assert.equal((badRedis.body.result?.structuredContent as { error: string }).error, 'redis_error');
+  });
 });

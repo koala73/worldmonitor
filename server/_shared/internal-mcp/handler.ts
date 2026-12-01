@@ -21,7 +21,9 @@ import { readListSentryIssues } from './readers/sentry';
 import { INTERNAL_MCP_TOOLS, INTERNAL_MCP_TOOL_MAP } from './tools';
 
 export const INTERNAL_MCP_MAX_BODY_BYTES = 16 * 1024;
-export const INTERNAL_MCP_PROTOCOL_VERSION = '2025-03-26';
+// Negotiate only non-batching Streamable HTTP MCP revisions (2025-06-18+ removed JSON-RPC batching).
+export const INTERNAL_MCP_PROTOCOL_VERSION = '2025-06-18';
+export const INTERNAL_MCP_SUPPORTED_PROTOCOL_VERSIONS = new Set(['2025-11-25', '2025-06-18']);
 export const INTERNAL_MCP_NO_STORE_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store, no-transform',
   'X-Content-Type-Options': 'nosniff',
@@ -178,9 +180,12 @@ export async function handleInternalMcpRequest(
       typeof (rpc.params as Record<string, unknown>).protocolVersion === 'string'
         ? ((rpc.params as Record<string, unknown>).protocolVersion as string)
         : INTERNAL_MCP_PROTOCOL_VERSION;
+    const negotiatedVersion = INTERNAL_MCP_SUPPORTED_PROTOCOL_VERSIONS.has(requestedVersion)
+      ? requestedVersion
+      : INTERNAL_MCP_PROTOCOL_VERSION;
 
     return rpcOk(id, {
-      protocolVersion: requestedVersion,
+      protocolVersion: negotiatedVersion,
       capabilities: { tools: { listChanged: false } },
       serverInfo: {
         name: 'worldmonitor-internal-admin',
@@ -220,7 +225,7 @@ export async function handleInternalMcpRequest(
         ? (rpc.params as Record<string, unknown>)
         : {};
     const toolName = typeof params.name === 'string' ? params.name : '';
-    const rawArgs = params.arguments ?? {};
+    const rawArgs = params.arguments === undefined ? {} : params.arguments;
 
     const scheduleAudit = (outcome: AuditOutcome, errorCode?: string, argsValidated = true) => {
       const p = recordAuthenticatedToolAudit({

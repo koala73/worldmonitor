@@ -217,6 +217,36 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
         snapshotDate: "2026-12-08",
       }),
     ).toEqual({ ok: true, days: 1 });
+    // Impossible calendar dates rejected
+    expect(
+      validateClosedMetricArgs({
+        metric: "umami_daily_events",
+        startDate: "2026-99-99",
+        endDate: "2026-99-99",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "seo_weekly_snapshots",
+        snapshotDate: "2026-02-30",
+      }).ok,
+    ).toBe(false);
+    // Incompatible date selectors rejected
+    expect(
+      validateClosedMetricArgs({
+        metric: "umami_daily_events",
+        startDate: "2026-12-01",
+        endDate: "2026-12-02",
+        snapshotDate: "2026-12-01",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "seo_weekly_snapshots",
+        snapshotDate: "2026-12-08",
+        startDate: "2026-12-01",
+      }).ok,
+    ).toBe(false);
   });
 
   test("/api/internal-mcp-metric returns HTTP 502 with ok:false when an adapter fails (#6)", async () => {
@@ -475,5 +505,132 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("get_digest with omitted date returns null when only a pending digest exists, and preclassifier_audit_days marks missing days partial", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+
+    // Pending (unsent) digest only
+    await t.mutation(internal.readouts.ledger.claimSendPayload, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-12-09",
+      kind: "digest",
+      now: BASE_NOW,
+      payload: {
+        to: "elie@worldmonitor.app",
+        subject: "[WM] Daily readout 2026-12-09",
+        html: "<html>pending</html>",
+        text: "pending",
+      },
+      renderedData: {
+        date: "2026-12-09",
+        subject: "[WM] Daily readout 2026-12-09",
+        needsYou: [],
+        activeRows: [],
+        finalReadouts: [],
+        detailSections: [],
+      },
+    });
+
+    const latestRes = await t.fetch("/api/internal-mcp-readouts", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ action: "get_digest" }),
+    });
+    expect(latestRes.status).toBe(200);
+    expect(((await latestRes.json()) as { digest: unknown }).digest).toBeNull();
+
+    // Explicit date still reads diagnostic row
+    const explicitRes = await t.fetch("/api/internal-mcp-readouts", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ action: "get_digest", date: "2026-12-09" }),
+    });
+    expect(explicitRes.status).toBe(200);
+    expect(((await explicitRes.json()) as { digest: { status: string } | null }).digest?.status).toBe("pending");
+
+    // preclassifier_audit_days with missing days -> complete: false, partial: true
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "rtok");
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify([{ result: [null, null] }, { result: [null, null] }]),
+          { status: 200 },
+        ),
+    );
+    const auditRes = await t.fetch("/api/internal-mcp-metric", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        metric: "preclassifier_audit_days",
+        startDate: "2026-12-07",
+        endDate: "2026-12-08",
+      }),
+    });
+    expect(auditRes.status).toBe(200);
+    const auditBody = (await auditRes.json()) as {
+      ok: boolean;
+      result: { coverage: { complete: boolean; partial: boolean; notes: string[] } };
+    };
+    expect(auditBody.ok).toBe(true);
+    expect(auditBody.result.coverage.complete).toBe(false);
+    expect(auditBody.result.coverage.partial).toBe(true);
+    expect(auditBody.result.coverage.notes.some((n) => n.includes("Missing preclassifier summary"))).toBe(true);
+  });
+
+  test("getAdminEntitlementsSummary always includes an active subscription and flags subscriptionsTruncated when >10 rows exist", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_many_subs",
+        email: "many@example.org",
+        normalizedEmail: "many@example.org",
+        firstSeenAt: BASE_NOW - 100 * DAY_MS,
+        lastSeenAt: BASE_NOW,
+      });
+      // Insert 1 oldest active subscription + 12 newer cancelled subscriptions
+      await ctx.db.insert("subscriptions", {
+        userId: "user_many_subs",
+        dodoSubscriptionId: "sub_active_oldest",
+        dodoProductId: "prod_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_NOW - 90 * DAY_MS,
+        currentPeriodEnd: BASE_NOW + 30 * DAY_MS,
+        rawPayload: {},
+        updatedAt: BASE_NOW - 90 * DAY_MS,
+      });
+      for (let i = 0; i < 12; i++) {
+        await ctx.db.insert("subscriptions", {
+          userId: "user_many_subs",
+          dodoSubscriptionId: `sub_cancelled_${i}`,
+          dodoProductId: "prod_pro",
+          planKey: "pro_monthly",
+          status: "cancelled",
+          currentPeriodStart: BASE_NOW - (20 - i) * DAY_MS,
+          currentPeriodEnd: BASE_NOW - (10 - i) * DAY_MS,
+          rawPayload: {},
+          updatedAt: BASE_NOW - (15 - i) * DAY_MS,
+        });
+      }
+    });
+
+    const res = await t.fetch("/api/internal-admin-entitlements", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ userId: "user_many_subs" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      subscriptions: Array<{ dodoSubscriptionId: string; status: string }>;
+      subscriptionsTruncated: boolean;
+    };
+    expect(body.subscriptions).toHaveLength(10);
+    expect(body.subscriptionsTruncated).toBe(true);
+    expect(body.subscriptions.some((s) => s.dodoSubscriptionId === "sub_active_oldest" && s.status === "active")).toBe(true);
   });
 });

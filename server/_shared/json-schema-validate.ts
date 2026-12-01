@@ -36,6 +36,15 @@ export type SchemaViolation = { field: string; description: string };
 
 const UUID_SCHEMA = z.string().uuid();
 
+function canonicalJson(val: unknown): string {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map(canonicalJson).join(',')}]`;
+  const entries = Object.entries(val as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+}
+
 function matchesType(type: string, value: unknown): boolean {
   switch (type) {
     case 'null': return value === null;
@@ -89,7 +98,7 @@ export function violationsFor(schema: JsonSchema, value: unknown, field = ''): S
     if (schema.maxItems !== undefined && value.length > schema.maxItems) {
       reject(`Must contain at most ${schema.maxItems} items.`);
     }
-    if (schema.uniqueItems && new Set(value.map((item) => JSON.stringify(item))).size !== value.length) {
+    if (schema.uniqueItems && new Set(value.map((item) => canonicalJson(item))).size !== value.length) {
       reject('Items must be unique.');
     }
     if (schema.items) {

@@ -83,8 +83,25 @@ export async function readGetSeedHealth(
     );
   }
 
-  const pipeline = (await res.json()) as Array<{ result?: unknown; error?: string }>;
-  const values = Array.isArray(pipeline?.[0]?.result) ? (pipeline[0].result as unknown[]) : [];
+  let pipeline: Array<{ result?: unknown; error?: string }>;
+  try {
+    pipeline = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      throw new InternalMcpToolError('upstream_timeout', 'Redis seed-health read timed out', 504);
+    }
+    throw new InternalMcpToolError('invalid_upstream_json', 'Redis seed-health read returned invalid JSON', 502);
+  }
+  const firstEntry = Array.isArray(pipeline) ? pipeline[0] : undefined;
+  if (!firstEntry || typeof firstEntry.error === 'string' || !Array.isArray(firstEntry.result)) {
+    throw new InternalMcpToolError(
+      'redis_error',
+      `Redis seed-health MGET failed: ${firstEntry?.error ?? 'unexpected pipeline response shape'}`,
+      502,
+    );
+  }
+  const values = firstEntry.result as unknown[];
   const liveVerdict = parseJsonSafe(values[0]);
   const lastKnownVerdict = parseJsonSafe(values[1]);
   const readoutDigestMeta = parseJsonSafe(values[2]);
