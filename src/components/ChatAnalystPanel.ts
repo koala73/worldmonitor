@@ -619,7 +619,7 @@ export class ChatAnalystPanel extends Panel {
     if (action.type !== 'suggest-widget') return this.runDashboardAction(action);
     const detail: { initialMessage: string; launch?: Promise<string> } = { initialMessage: action.prefill };
     this.element.dispatchEvent(new CustomEvent('wm:open-widget-creator', { bubbles: true, detail }));
-    const outcome = await (detail.launch ?? Promise.resolve('opened')).catch(() => 'failed');
+    const outcome = await (detail.launch ?? Promise.resolve('failed')).catch(() => 'failed');
     if (outcome === 'failed' || outcome === 'stale') {
       return {
         ok: false,
@@ -736,7 +736,7 @@ export class ChatAnalystPanel extends Panel {
       void (async () => {
         const result = await this.runHandoffAction(action);
         trackAnalystControlAction(action.type, result.ok ? 'applied' : result.status, result.reason, 'handoff');
-        if (action.type === 'suggest-widget' && !result.ok) {
+        if (!result.ok && (result.reason === 'action_error' || result.reason === 'stale')) {
           btn.disabled = false;
           btn.textContent = `Retry ${label} \u2192`;
           return;

@@ -320,7 +320,9 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     const panel = harness.createPanel();
     const opened: unknown[] = [];
     panel.getElement().addEventListener('wm:open-widget-creator', (e: Event) => {
-      opened.push((e as CustomEvent).detail);
+      const detail = (e as CustomEvent<{ initialMessage: string; launch?: Promise<string> }>).detail;
+      opened.push(detail.initialMessage);
+      detail.launch = Promise.resolve('opened');
     });
 
     const bubble = await feedAction(panel, {
@@ -338,7 +340,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     handoffBtn.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    assert.deepEqual(opened, [{ initialMessage: 'Gold price chart' }]);
+    assert.deepEqual(opened, ['Gold price chart']);
     assert.deepEqual(globals.__wmAnalystControlTelemetry, [
       { actionType: 'suggest-widget', status: 'proposed', tier: 'handoff' },
       { actionType: 'suggest-widget', status: 'applied', tier: 'handoff' },

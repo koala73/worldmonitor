@@ -949,18 +949,16 @@ export class EventHandlerManager implements AppModule {
       void this.callbacks.pinInvestigation(investigationId)
         .then((res) => {
           if (this.ctx.isDestroyed) return;
-          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) {
-            e.detail?.onCancel?.();
-            return;
+          if (this.authSessionGen === requestAuthGen && (getAuthState().user?.id ?? null) === requestUserId) {
+            window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
+              detail: {
+                investigationId,
+                pinned: res.pinned,
+                pinnedInvestigationIds: res.pinnedInvestigationIds,
+                workspaceTabId,
+              },
+            }));
           }
-          window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
-            detail: {
-              investigationId,
-              pinned: res.pinned,
-              pinnedInvestigationIds: res.pinnedInvestigationIds,
-              workspaceTabId,
-            },
-          }));
           e.detail?.onSuccess?.();
         })
         .catch(() => {

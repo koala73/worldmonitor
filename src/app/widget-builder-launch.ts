@@ -59,7 +59,7 @@ export async function launchWidgetBuilder(
   } catch (err) {
     console.error('[widget-chat] failed to lazy-load WidgetChatModal', err);
     if (isStaleOrSignedOut()) return 'stale';
-    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return 'gated';
+    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return 'failed';
     if (!isPageUnloading()) {
       showToast(t('components.widgetBuilder.loadFailed'));
     }
