@@ -1,6 +1,6 @@
 # WorldMonitor for Antigravity
 
-WorldMonitor is a real-time global intelligence platform. It tracks armed conflict, military activity, shipping, energy, trade, markets, cyber threats, natural hazards and public health worldwide, from official, scientific, market and news sources. This plugin connects your Antigravity agent to the full WorldMonitor tool catalog, which your agent reads, cross-checks, models and maps. Every answer keeps its source, observation time and coverage gaps visible.
+WorldMonitor is a real-time global intelligence platform. It tracks armed conflict, military activity, shipping, energy, trade, markets, cyber threats, natural hazards and public health worldwide, from official, scientific, market and news sources. This plugin connects your Antigravity agent to the full WorldMonitor tool catalog, which your agent reads, cross-checks, models and maps. The tools report when each reading was observed and flag stale or missing data, and the skills tell your agent to pass that on.
 
 ## What your agent can do
 
