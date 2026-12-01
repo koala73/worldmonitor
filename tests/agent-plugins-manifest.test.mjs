@@ -166,10 +166,11 @@ describe('agent readiness: Agent Plugins manifest', () => {
     }
     const gemini = JSON.parse(readFileSync(join(ROOT, 'gemini-extension.json'), 'utf-8'));
     const antigravity = JSON.parse(readFileSync(join(ROOT, 'antigravity-plugin/plugin.json'), 'utf-8'));
-    for (const [file, manifest] of [['gemini-extension.json', gemini], ['antigravity-plugin/plugin.json', antigravity]]) {
-      assert.equal(manifest.name, plugin.name, `${file} name`);
-      assert.equal(manifest.version, pkg.version, `${file} version must match package.json`);
-    }
+    assert.equal(gemini.name, plugin.name, 'gemini-extension.json name');
+    assert.equal(gemini.version, pkg.version, 'gemini-extension.json version must match package.json');
+    // The Antigravity plugin is published from its own repository and versioned on its own
+    // track: the Marketplace re-runs QA only when its version increases.
+    assert.equal(antigravity.name, plugin.name, 'antigravity-plugin/plugin.json name');
   });
 
   it('describes mcp.json as part of the repository package, not the HTTP manifest', () => {

@@ -9,14 +9,14 @@ WorldMonitor 为所有客户端提供同一个托管 MCP 服务器：`https://wo
 
 ### 安装插件
 
-仓库在 `antigravity-plugin/` 提供独立的 Antigravity 插件，捆绑 `mcp_config.json` 中的两个 MCP 服务器，以及调用 WorldMonitor MCP 工具的技能：`world-brief`、`country-briefing`、`conflict-pulse`、`chokepoint-check`、`hazard-watch` 和 `market-snapshot`。在 Antigravity App 中，`worldmonitor` 服务器还会渲染全部 12 个交互式 [MCP Apps](/zh/mcp-apps)（`io.modelcontextprotocol/ui`），并在右侧边面板（`aux_pane`）或全屏 **Plugins** 视图（`global`）中打开 `open_news_dashboard`（实时新闻与 2D/3D 地图）和 `open_country_brief`（国家深度视图）。
+Antigravity 插件以 MIT 许可从 [koala73/worldmonitor-antigravity](https://github.com/koala73/worldmonitor-antigravity) 发布，该仓库是本仓库 `antigravity-plugin/` 文件夹的副本。插件捆绑 `mcp_config.json` 中的两个 MCP 服务器，以及调用 WorldMonitor MCP 工具的技能：`world-brief`、`country-briefing`、`conflict-pulse`、`chokepoint-check`、`hazard-watch` 和 `market-snapshot`。在 Antigravity App 中，`worldmonitor` 服务器还会渲染全部 12 个交互式 [MCP Apps](/zh/mcp-apps)（`io.modelcontextprotocol/ui`），并在右侧边面板（`aux_pane`）或全屏 **Plugins** 视图（`global`）中打开 `open_news_dashboard`（实时新闻与 2D/3D 地图）和 `open_country_brief`（国家深度视图）。
 
 ```bash
-agy plugin install https://github.com/koala73/worldmonitor/tree/main/antigravity-plugin
+agy plugin install https://github.com/koala73/worldmonitor-antigravity
 agy plugin list
 ```
 
-安装后打开 `/plugin`，在 Installed 下展开 worldmonitor，选择 Sign in 完成 WorldMonitor 的 OAuth 登录。请从 `antigravity-plugin` 文件夹安装，而不是仓库根目录：根目录是开发仓库和其他客户端使用的包。
+安装后打开 `/plugin`，在 Installed 下展开 worldmonitor，选择 Sign in 完成 WorldMonitor 的 OAuth 登录。请从插件仓库安装，而不是 WorldMonitor 主仓库：主仓库是采用 AGPL 许可的开发仓库和其他客户端使用的包。
 
 在本地检出中，运行 `agy plugin validate --strict antigravity-plugin` 检查插件包，必须零错误、零警告。
 
