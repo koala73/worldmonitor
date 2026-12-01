@@ -79,7 +79,7 @@ const PRIMITIVE = ['panel-stat', 'panel-stat-value', 'panel-stat-label'];
 const TILE_ROWS = [
   'ecp-summary', 'radiation-summary', 'sanctions-summary', 'debt-summary', 'macro-summary-grid',
   'energy-summary-grid', 'sa-summary', 'disp-stats-grid', 'giving-stats-grid', 'ero-grid',
-  'risk-metrics', 'threat-timeline-grid', 'service-status-summary', 'insights-stats',
+  'risk-metrics', 'threat-timeline-summary', 'service-status-summary', 'insights-stats',
 ];
 
 /** Selectors that styled controls by element and must stay layout-only. */
@@ -286,6 +286,11 @@ describe('panel stat tile primitive', () => {
 
   it('sets tiles in plain rows, not inside another filled box', () => {
     const offenders = [];
+    for (const row of TILE_ROWS) {
+      // The row must be a rendered <div>, not a same-named SVG or chart class.
+      const div = new RegExp(`(<div\\b[^>]*class="|h\\('div',\\s*\\{\\s*className:\\s*')[^"']*(?<![\\w-])${row}(?![\\w-])`);
+      if (!components.some(({ source: src }) => div.test(src))) offenders.push(`${row}: no component renders it as a <div>`);
+    }
     for (const { file, rules: list } of allRules) {
       for (const r of list) {
         const row = TILE_ROWS.find((cls) => r.selector.split(',').some((s) => new RegExp(`\\.${cls}$`).test(s.trim())));
