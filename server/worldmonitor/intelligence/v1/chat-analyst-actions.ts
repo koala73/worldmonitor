@@ -82,7 +82,7 @@ function isAnalyticalQuestion(query: string): boolean {
 }
 
 const COMMAND_PREFIX_SOURCE =
-  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like|\'d\\s+like)\\s+to\\s+)|(?:let(?:\'s|s)\\s+))';
+  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?|(?:(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+to\\s+)|(?:let(?:[\'’]s|s)\\s+))';
 
 const ENABLE_PANEL_VERB_SOURCE =
   '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
