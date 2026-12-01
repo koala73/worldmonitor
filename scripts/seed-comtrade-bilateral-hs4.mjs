@@ -445,6 +445,7 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
   const label = reporterCode || 'world exports';
 
   let resp;
+  let data;
   while (true) {
     try {
       resp = await fetchBilateralOnce(
@@ -452,6 +453,38 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
         FETCH_TIMEOUT_MS,
         reserveRequest,
       );
+
+      if (resp.status === 429 && !rateLimitedOnce) {
+        console.warn(`  429 rate-limited for reporter ${label}, waiting 60s...`);
+        await _retrySleep(60_000);
+        rateLimitedOnce = true;
+        continue;
+      }
+
+      if (isTransientComtrade(resp.status) && transientRetries < MAX_TRANSIENT_RETRIES) {
+        const delay = transientRetries === 0 ? 5_000 : 15_000;
+        console.warn(`    transient HTTP ${resp.status} for reporter ${label}, retrying in ${delay / 1000}s...`);
+        await _retrySleep(delay);
+        transientRetries++;
+        continue;
+      }
+
+      if (!resp.ok) {
+        const tag = (rateLimitedOnce || transientRetries > 0) ? ' (after retries)' : '';
+        // The refusal body names the cause (an exhausted quota says when it
+        // replenishes); without it the October 2026 tail failures were unattributable
+        // once Railway's log retention lapsed. Bounded, and it carries no key.
+        const detail = await resp.text().then(t => t.replace(/\s+/g, ' ').slice(0, 200)).catch(() => '');
+        console.warn(`    HTTP ${resp.status} for reporter ${label}${tag}${detail ? `: ${detail}` : ''}`);
+        // 401 and 403 count with 429: Comtrade refuses an exhausted subscription
+        // quota or an invalid key on every later request too, so the breaker should
+        // end the run rather than spend one request per remaining reporter.
+        if (isQuotaRefusal(resp.status)) consecutiveRateLimited++;
+        throw new Error(`Comtrade upstream HTTP ${resp.status}`);
+      }
+
+      data = await resp.json();
+      break;
     } catch (err) {
       if (isTimeoutError(err) && timeoutRetries < MAX_TIMEOUT_RETRIES) {
         console.warn(`    timeout after ${FETCH_TIMEOUT_MS / 1000}s for reporter ${label}, retrying in 5s...`);
@@ -461,42 +494,9 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
       }
       throw err;
     }
-
-    if (resp.status === 429 && !rateLimitedOnce) {
-      console.warn(`  429 rate-limited for reporter ${label}, waiting 60s...`);
-      await _retrySleep(60_000);
-      rateLimitedOnce = true;
-      continue;
-    }
-
-    if (isTransientComtrade(resp.status) && transientRetries < MAX_TRANSIENT_RETRIES) {
-      const delay = transientRetries === 0 ? 5_000 : 15_000;
-      console.warn(`    transient HTTP ${resp.status} for reporter ${label}, retrying in ${delay / 1000}s...`);
-      await _retrySleep(delay);
-      transientRetries++;
-      continue;
-    }
-
-    break;
-  }
-
-  if (!resp.ok) {
-    const tag = (rateLimitedOnce || transientRetries > 0) ? ' (after retries)' : '';
-    // The refusal body names the cause (an exhausted quota says when it
-    // replenishes); without it the October 2026 tail failures were unattributable
-    // once Railway's log retention lapsed. Bounded, and it carries no key.
-    const detail = await resp.text().then(t => t.replace(/\s+/g, ' ').slice(0, 200)).catch(() => '');
-    console.warn(`    HTTP ${resp.status} for reporter ${label}${tag}${detail ? `: ${detail}` : ''}`);
-    // 401 and 403 count with 429: Comtrade refuses an exhausted subscription
-    // quota or an invalid key on every later request too, so the breaker should
-    // end the run rather than spend one request per remaining reporter.
-    if (isQuotaRefusal(resp.status)) consecutiveRateLimited++;
-    throw new Error(`Comtrade upstream HTTP ${resp.status}`);
   }
 
   consecutiveRateLimited = 0;
-
-  const data = await resp.json();
   // Report the count before parseRecords, which drops zero-value rows and
   // throws outright on a capped response — the one case where knowing how many
   // rows arrived matters most.
@@ -511,9 +511,9 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
 
 
 /**
- * @param {{ requestBudget?: number }} [options]
+ * @param {{ requestBudget?: number, usePublicApi?: boolean }} [options]
  */
-export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
+export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: routeUsePublicApi = usePublicApi } = {}) {
   const startedAt = Date.now();
   const runId = `${LOCK_DOMAIN}:${startedAt}`;
   const effectiveRequestBudget = Number.isFinite(requestBudget) && requestBudget > 0
@@ -537,7 +537,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
 
   const lock = await acquireLockSafely(LOCK_DOMAIN, runId, LOCK_TTL_MS, { label: LOCK_DOMAIN });
 
-  const PERIODS = periodCandidates(usePublicApi);
+  const PERIODS = periodCandidates(routeUsePublicApi);
   const prior = await readPriorRun();
   const priorStreaks = prior.streaks;
   const countries = orderCountriesForRun(
@@ -711,7 +711,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
       // Public preview requires 2 split batches (500-row cap); authenticated
       // route fits all 36 headings in 1 request (~13k max rows vs 100k cap),
       // falling back to split batches only if a single request times out.
-      const minReporterCalls = usePublicApi ? HS4_BATCHES.length : 1;
+      const minReporterCalls = routeUsePublicApi ? HS4_BATCHES.length : 1;
       if (requestCount + minReporterCalls > effectiveRequestBudget) {
         requestBudgetExhausted = true;
         console.warn(`[bilateral-hs4] Request budget reached (${requestCount}/${effectiveRequestBudget}) before ${iso2}; writing the partial result.`);
@@ -754,7 +754,7 @@ export async function main({ requestBudget = REQUEST_BUDGET } = {}) {
           usedPeriod = PERIODS[p];
           rowCounts = [];
 
-          if (usePublicApi) {
+          if (routeUsePublicApi) {
             [batch1, batch2] = await fetchSplitBatches(usedPeriod);
           } else {
             try {

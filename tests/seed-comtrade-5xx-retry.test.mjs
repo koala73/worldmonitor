@@ -434,3 +434,24 @@ test('fetchBilateral: propagates TimeoutError after exhausting the single retry'
   );
   assert.equal(fetchCalls.length, 2, 'one initial attempt + one retry');
 });
+
+test('fetchBilateral: retries once when resp.json() throws TimeoutError after headers arrive', async () => {
+  let attempt = 0;
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(String(url));
+    attempt++;
+    if (attempt === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => { throw new DOMException('Body read timed out', 'TimeoutError'); },
+      };
+    }
+    return new Response(JSON.stringify({ data: [{ cmdCode: '2709', partnerCode: '156', primaryValue: 500, period: 2024 }] }), { status: 200 });
+  };
+
+  const result = await fetchBilateral('807', ['2709']);
+  assert.equal(fetchCalls.length, 2, 'one body-timeout attempt + one retry');
+  assert.deepEqual(sleepCalls, [5_000], 'waits 5s before timeout retry');
+  assert.equal(result.length, 1);
+});

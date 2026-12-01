@@ -119,7 +119,7 @@ test('legacy partner identity is consistent in lane and top-product fields', asy
   assert.equal(result.topStrategicProducts[0]?.topExporterShare, 0.392);
 });
 
-test('getRouteImpact returns comtradeSource=unavailable when lazy fallback times out', async () => {
+test('getRouteImpact returns comtradeSource=unavailable across repeated and concurrent calls when lazy fallback times out', async () => {
   const origFetch = globalThis.fetch;
   globalThis.fetch = async () => {
     throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
@@ -128,9 +128,15 @@ test('getRouteImpact returns comtradeSource=unavailable when lazy fallback times
     const request = new Request('https://worldmonitor.app/api/supply-chain/v1/get-route-impact', {
       headers: { 'X-WorldMonitor-Key': 'route-impact-test-key' },
     });
-    const result = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' });
-    assert.equal(result.comtradeSource, 'unavailable');
-    assert.equal(result.laneValueUsd, 0);
+    const [first, concurrent] = await Promise.all([
+      routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' }),
+      routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' }),
+    ]);
+    const repeated = await routeImpact.getRouteImpact({ request } as never, { fromIso2: 'US', toIso2: 'MK', hs2: '27' });
+    assert.equal(first.comtradeSource, 'unavailable');
+    assert.equal(concurrent.comtradeSource, 'unavailable');
+    assert.equal(repeated.comtradeSource, 'unavailable');
+    assert.equal(first.laneValueUsd, 0);
   } finally {
     globalThis.fetch = origFetch;
   }

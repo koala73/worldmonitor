@@ -875,3 +875,78 @@ test('two budget-cut runs in a row refresh every reporter the first one missed',
   assert.ok(missedByFirst > 0, 'the budget must cut the first run short');
   assert.equal(new Set([...first, ...second]).size, ROSTER.length, 'two runs must cover the roster');
 });
+
+test('authenticated mode fetches all 36 headings in 1 request per reporter', async () => {
+  countriesWithData = 3;
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 3 });
+  assert.equal(reporterUrls().length, 3, 'one request per reporter');
+  for (const href of reporterUrls()) {
+    const codes = new URL(href).searchParams.get('cmdCode')?.split(',') ?? [];
+    assert.equal(codes.length, 36, 'single batch carries all 36 headings');
+  }
+  const meta = writtenMeta();
+  assert.equal(meta.recordCount, 3);
+});
+
+test('authenticated mode falls back to split batches when single-batch request times out', async () => {
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const href = String(input);
+    if (href.includes('comtradeapi.un.org')) {
+      const u = new URL(href);
+      const isReporter = u.searchParams.get('flowCode') === 'M' && u.searchParams.get('cmdCode') !== '271111';
+      const codes = u.searchParams.get('cmdCode')?.split(',') ?? [];
+      if (isReporter && codes.length === 36) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+    }
+    return baseFetch(input, init);
+  };
+
+  countriesWithData = 2;
+  // Budget: 5 reserved + 2 single-batch timeouts (initial + 1 retry) + 2 split batches = 9
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 4 });
+  const urls = reporterUrls();
+  assert.equal(urls.length, 4, '2 timed-out 36-heading attempts + 2 split-batch requests');
+  assert.equal(new URL(urls[2]).searchParams.get('cmdCode')?.split(',').length, 20);
+  assert.equal(new URL(urls[3]).searchParams.get('cmdCode')?.split(',').length, 16);
+  const meta = writtenMeta();
+  assert.equal(meta.recordCount, 1);
+  assert.equal(meta.countryCoverage[ROSTER[0]].state, 'observed');
+});
+
+test('authenticated mode preserves existing data when a split fallback batch fails', async () => {
+  existingKeys.add(`${KEY_PREFIX}${ROSTER[0]}:v1`);
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const href = String(input);
+    if (href.includes('comtradeapi.un.org')) {
+      const u = new URL(href);
+      const isReporter = u.searchParams.get('flowCode') === 'M' && u.searchParams.get('cmdCode') !== '271111';
+      const codes = u.searchParams.get('cmdCode')?.split(',') ?? [];
+      if (isReporter && codes.length === 36) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      if (isReporter && codes.length === 16) {
+        comtradeCallCount++;
+        comtradeUrls.push(href);
+        countryCallCount++;
+        return new Response('{}', { status: 403 });
+      }
+    }
+    return baseFetch(input, init);
+  };
+
+  countriesWithData = 1;
+  await main({ usePublicApi: false, requestBudget: RESERVED_REQUESTS + 4 });
+  const meta = writtenMeta();
+  assert.equal(meta.countryCoverage[ROSTER[0]].state, 'unavailable');
+  assert.equal(meta.preserveStreaks[ROSTER[0]], 1, 'existing key TTL preserved when split batch fails');
+  assert.ok(redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === `${KEY_PREFIX}${ROSTER[0]}:v1`), 'EXPIRE issued for existing key');
+});

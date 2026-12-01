@@ -20,7 +20,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 
 import { isCallerPremium } from '../../../_shared/premium-check';
-import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
+import { getCachedJson, setCachedJson } from '../../../_shared/redis';
 import { lazyFetchBilateralHs4 } from './_bilateral-hs4-lazy';
 import { ROUTE_IMPACT_KEY } from '../../../_shared/cache-keys';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
@@ -29,6 +29,8 @@ import { getCachedResilienceScores } from '../../resilience/v1/_shared';
 import COUNTRY_PORT_CLUSTERS from '../../../../scripts/shared/country-port-clusters.json';
 
 const CACHE_TTL_SECONDS = 86400; // 24h
+const TRANSIENT_CACHE_TTL_SECONDS = 120; // 2m negative cache for upstream unavailability
+const inFlightImpacts = new Map<string, Promise<GetRouteImpactResponse>>();
 
 interface PortClusterEntry { nearestRouteIds: string[]; coastSide: string; }
 
@@ -136,10 +138,7 @@ export async function readResilienceScore(iso2: string): Promise<number> {
   }
 }
 
-async function computeImpact(
-  req: GetRouteImpactRequest,
-  onTransientSource?: (source: 'lazy' | 'unavailable') => void,
-): Promise<GetRouteImpactResponse | null> {
+async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpactResponse> {
   const fromIso2 = req.fromIso2.trim().toUpperCase();
   const toIso2 = req.toIso2.trim().toUpperCase();
   const hs2 = req.hs2.trim().replace(/\D/g, '') || '27';
@@ -155,16 +154,12 @@ async function computeImpact(
     const lazyResult = await lazyFetchBilateralHs4(toIso2);
     if (!lazyResult) {
       // null = concurrent fetch in-flight (transient).
-      // Return null so cachedFetchJson uses short negative-TTL (120s).
-      onTransientSource?.('lazy');
-      return null;
+      return emptyResponse(req, 'lazy');
     }
     if (lazyResult.products.length === 0) {
       if (lazyResult.comtradeSource === 'lazy' || lazyResult.rateLimited) {
-        // Transient: fetch error, timeout, or 429. Short-cache via null,
-        // but surface 'unavailable' so the UI does not loop on "Loading...".
-        onTransientSource?.('unavailable');
-        return null;
+        // Transient: fetch error, timeout, or 429.
+        return emptyResponse(req, 'unavailable');
       }
       // Permanent empty: country has no bilateral data in Comtrade. Safe to cache long-term.
       return emptyResponse(req, 'empty');
@@ -242,15 +237,31 @@ export async function getRouteImpact(
   }
 
   const cacheKey = ROUTE_IMPACT_KEY(fromIso2, toIso2, hs2);
-  let transientSource: 'lazy' | 'unavailable' = 'lazy';
+  const loadImpact = async (): Promise<GetRouteImpactResponse> => {
+    const cached = await getCachedJson(cacheKey).catch(() => null) as GetRouteImpactResponse | null;
+    if (cached) return cached;
+
+    let pending = inFlightImpacts.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        const computed = await computeImpact({ fromIso2, toIso2, hs2 });
+        if (computed.comtradeSource === 'unavailable') {
+          await setCachedJson(cacheKey, computed, TRANSIENT_CACHE_TTL_SECONDS).catch(() => {});
+        } else if (computed.comtradeSource !== 'lazy') {
+          await setCachedJson(cacheKey, computed, CACHE_TTL_SECONDS).catch(() => {});
+        }
+        return computed;
+      })().finally(() => {
+        inFlightImpacts.delete(cacheKey);
+      });
+      inFlightImpacts.set(cacheKey, pending);
+    }
+    return pending;
+  };
+
   const [result, resilienceScore] = await Promise.all([
-    cachedFetchJson<GetRouteImpactResponse>(
-      cacheKey,
-      CACHE_TTL_SECONDS,
-      async () => computeImpact({ fromIso2, toIso2, hs2 }, s => { transientSource = s; }),
-    ),
+    loadImpact(),
     readResilienceScore(toIso2),
   ]);
-  if (!result) return emptyResponse(req, transientSource);
   return { ...result, resilienceScore };
 }
