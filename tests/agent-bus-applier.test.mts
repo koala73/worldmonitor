@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { applyAgentBusAction, applyAnalystActionWithUndo } from '../src/app/agent-bus-applier.ts';
+import { applyAgentBusAction, applyAnalystActionWithUndo, lookupInvestigationById } from '../src/app/agent-bus-applier.ts';
 import type { AppContext } from '../src/app/app-context.ts';
 import { noteInvestigationOpenRequested } from '../src/services/investigation-state.ts';
 import type { MapLayers, PanelConfig } from '../src/types/index.ts';
@@ -1047,6 +1047,108 @@ describe('agent bus applier', () => {
       assert.equal(harness.view, 'global');
     });
 
+    // The globe animates programmatic moves: getCenter/getState read the live camera,
+    // so right after setCenter returns they still report the start of the tween.
+    function makeAnimatedGlobeCtx() {
+      let token = 0;
+      let view = 'global';
+      let camera = { lat: 0, lon: 0, zoom: 2 };
+      let target: { lat: number; lon: number; zoom: number } | null = null;
+      let humanGestures = 0;
+      let releaseSettle: (() => void) | null = null;
+      const ctx = makeCtx();
+      Object.assign(ctx.map as object, {
+        setView: (next: string) => { view = next; return ++token; },
+        setCenter: (lat: number, lon: number, zoom?: number) => {
+          target = { lat, lon, zoom: zoom ?? camera.zoom };
+          return ++token;
+        },
+        isViewportActionCurrent: (t: number) => t === token,
+        getViewportAuthorityToken: () => humanGestures,
+        getViewportActionToken: () => token,
+        whenViewportSettled: () => new Promise<void>((resolve) => { releaseSettle = resolve; }),
+        getState: () => ({ view, zoom: camera.zoom }),
+        getCenter: () => ({ lat: camera.lat, lon: camera.lon }),
+        isGlobeMode: () => true,
+      });
+      return {
+        ctx,
+        get view() { return view; },
+        land: async () => {
+          if (target) camera = { ...target };
+          releaseSettle?.();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        },
+        autoRotate: () => { camera = { ...camera, lon: camera.lon + 12 }; },
+        tapMapControl: () => { humanGestures += 1; },
+        drag: () => { humanGestures += 1; camera = { ...camera, lat: camera.lat - 20 }; },
+      };
+    }
+
+    it('still undoes set_view on the animated globe after an in-map control tap', async () => {
+      const harness = makeAnimatedGlobeCtx();
+      const japan = await applyAnalystActionWithUndo(harness.ctx, { type: 'focus_country', iso2: 'JP' }, {
+        getCountryMapFocus: (iso2) => ({ iso2, lat: 36, lon: 138, zoom: 4 }),
+      });
+      await harness.land();
+      harness.tapMapControl();
+
+      assert.equal(await japan.undo!(), 'undone');
+    });
+
+    it('still undoes on the globe after idle auto-rotation and an in-map control tap', async () => {
+      const harness = makeAnimatedGlobeCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      await harness.land();
+      harness.autoRotate();
+      harness.tapMapControl();
+
+      assert.equal(await europe.undo!(), 'undone');
+      assert.equal(harness.view, 'global');
+    });
+
+    it('refuses globe Undo after the user dragged the globe', async () => {
+      const harness = makeAnimatedGlobeCtx();
+      const japan = await applyAnalystActionWithUndo(harness.ctx, { type: 'focus_country', iso2: 'JP' }, {
+        getCountryMapFocus: (iso2) => ({ iso2, lat: 36, lon: 138, zoom: 4 }),
+      });
+      await harness.land();
+      harness.drag();
+
+      assert.equal(await japan.undo!(), 'superseded');
+    });
+
+    it('refuses set_layers Undo after the layer was changed again', async () => {
+      const harness = makeViewportCtx();
+      const layerCalls: Array<[string, boolean]> = [];
+      const options = {
+        applyLayerChange: (layer: keyof MapLayers, enabled: boolean) => {
+          layerCalls.push([layer, enabled]);
+          harness.ctx.mapLayers[layer] = enabled;
+        },
+      };
+      harness.ctx.mapLayers.conflicts = false;
+      const on = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_layers', layers: { conflicts: true } }, options);
+      assert.equal(on.ok, true);
+      harness.ctx.mapLayers.conflicts = false;
+      layerCalls.length = 0;
+
+      assert.equal(await on.undo!(), 'superseded');
+      assert.deepEqual(layerCalls, [], 'no layer is touched by the stale Undo');
+      assert.equal(harness.ctx.mapLayers.conflicts, false);
+    });
+
+    it('refuses set_map_mode Undo after the renderer was switched back', async () => {
+      const harness = makeViewportCtx();
+      const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
+      assert.equal(toGlobe.ok, true);
+      harness.ctx.map!.switchToFlat();
+
+      assert.equal(await toGlobe.undo!(), 'superseded');
+      assert.equal(harness.ctx.map!.isGlobeMode(), false);
+      assert.deepEqual(harness.setCenterCalls, []);
+    });
+
     it('keeps a manual pan when undoing set_map_mode', async () => {
       const harness = makeViewportCtx();
       const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
@@ -1101,6 +1203,33 @@ describe('agent bus applier', () => {
     } finally {
       globalThis.window = origWindow;
     }
+  });
+
+  it('still opens the War Room when the investigation lookup is inconclusive', async () => {
+    const dispatched: string[] = [];
+    const origWindow = globalThis.window;
+    const origCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = class { detail: unknown; constructor(_t: string, init?: { detail?: unknown }) { this.detail = init?.detail; } } as never;
+    globalThis.window = {
+      dispatchEvent: (ev: { detail: { investigationId: string } }) => { dispatched.push(ev.detail.investigationId); return true; },
+    } as never;
+    try {
+      const result = await applyAgentBusAction(makeCtx(), { type: 'open_investigation', investigationId: 'inv_a' }, {
+        lookupInvestigation: async () => 'unknown',
+      });
+      assert.equal(result.ok, true);
+      assert.deepEqual(dispatched, ['inv_a']);
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.CustomEvent = origCustomEvent;
+    }
+  });
+
+  it('maps investigation lookups so only a confirmed absence counts as missing', async () => {
+    assert.equal(await lookupInvestigationById('inv_a', async () => ({ investigation: { id: 'inv_a' } })), 'found');
+    assert.equal(await lookupInvestigationById('inv_a', async () => ({ investigation: undefined, unavailable: true })), 'unknown');
+    assert.equal(await lookupInvestigationById('inv_a', async () => { throw new Error('network'); }), 'unknown');
+    assert.equal(await lookupInvestigationById('inv_a', async () => ({ investigation: undefined, unavailable: false })), 'missing');
   });
 
   it('drops an older open_investigation whose lookup finishes after a newer one', async () => {

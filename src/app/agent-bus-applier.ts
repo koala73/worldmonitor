@@ -102,7 +102,7 @@ export interface AgentBusApplierOptions {
   getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
   exitInvestigationOverlay?: () => void;
   syncUrlStateNow?: () => void;
-  /** Runs after async preconditions, right before the viewport mutates, so Undo snapshots the camera it replaces. */
+  /** focus_country only: runs after geometry loads, right before the camera moves, so Undo snapshots the camera it replaces. */
   onBeforeViewportChange?: () => void;
 }
 
@@ -662,10 +662,22 @@ export function applyAgentBusAction(
   }
 }
 
-async function lookupInvestigationById(investigationId: string): Promise<InvestigationLookup> {
+type InvestigationDetailFetcher = (
+  investigationId: string,
+) => Promise<{ investigation?: unknown; unavailable?: boolean }>;
+
+const fetchInvestigationDetailLazily: InvestigationDetailFetcher = async (investigationId) => {
+  const { fetchInvestigationDetail } = await import('@/services/investigations');
+  return fetchInvestigationDetail(investigationId);
+};
+
+/** Only a read that succeeded and found nothing is `missing`; an unavailable or failed read is `unknown`. */
+export async function lookupInvestigationById(
+  investigationId: string,
+  fetchDetail: InvestigationDetailFetcher = fetchInvestigationDetailLazily,
+): Promise<InvestigationLookup> {
   try {
-    const { fetchInvestigationDetail } = await import('@/services/investigations');
-    const res = await fetchInvestigationDetail(investigationId);
+    const res = await fetchDetail(investigationId);
     if (res.investigation) return 'found';
     return res.unavailable ? 'unknown' : 'missing';
   } catch {
@@ -684,7 +696,7 @@ async function applyOpenInvestigation(
   const request = ++latestInvestigationRequest;
   const opensBefore = getInvestigationOpenRequestCount();
   const overlayBefore = ctx.activeInvestigationOverlayId;
-  const lookup = await (options.lookupInvestigation ?? lookupInvestigationById)(action.investigationId);
+  const lookup = await (options.lookupInvestigation ?? ((id: string) => lookupInvestigationById(id)))(action.investigationId);
   if (ctx.isDestroyed) {
     return denied('Dashboard is no longer available.', 'app_destroyed', [], { ...action, label });
   }
@@ -715,11 +727,6 @@ async function applyOpenInvestigation(
   ]);
 }
 
-/**
- * Execute a WM Analyst dashboard action and attach a deterministic Undo
- * callback that restores the pre-action dashboard snapshot when reversible.
- * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
- */
 function isSameCenter(
   a: { lat: number; lon: number } | null,
   b: { lat: number; lon: number } | null,
@@ -728,6 +735,24 @@ function isSameCenter(
   return Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
 }
 
+function isSameLatitude(
+  a: { lat: number; lon: number } | null,
+  b: { lat: number; lon: number } | null,
+): boolean {
+  if (!a || !b) return a === b;
+  return Math.abs(a.lat - b.lat) < 1e-4;
+}
+
+function isSameZoom(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return Math.abs(a - b) < 1e-4;
+}
+
+/**
+ * Execute a WM Analyst dashboard action and attach a deterministic Undo
+ * callback that restores the pre-action dashboard snapshot when reversible.
+ * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
+ */
 export async function applyAnalystActionWithUndo(
   ctx: AppContext,
   input: unknown,
@@ -823,11 +848,18 @@ export async function applyAnalystActionWithUndo(
     const token = result.viewportActionToken;
     const authority = ctx.map.getViewportAuthorityToken?.();
     const readCamera = () => ({ center: ctx.map?.getCenter?.() ?? null, zoom: ctx.map?.getState?.()?.zoom });
-    const appliedCamera = readCamera();
+    // The globe animates the move and reports the live camera, so re-read once the move has landed.
+    let appliedCamera = readCamera();
+    if (token !== undefined && ctx.map.whenViewportSettled) {
+      ctx.map.whenViewportSettled(token).then(() => { appliedCamera = readCamera(); }, () => undefined);
+    }
     // A click on an in-map control (time range, layer toggle) bumps authority without moving the camera.
     const cameraUnmoved = () => {
       const now = readCamera();
-      return isSameCenter(now.center, appliedCamera.center) && now.zoom === appliedCamera.zoom;
+      if (!isSameZoom(now.zoom, appliedCamera.zoom)) return false;
+      // Globe auto-rotation spins longitude only; a drag moves latitude or zoom too.
+      if (ctx.map?.isGlobeMode?.()) return isSameLatitude(now.center, appliedCamera.center);
+      return isSameCenter(now.center, appliedCamera.center);
     };
     if (view || center) {
       plan = {
