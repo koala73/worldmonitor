@@ -9,7 +9,7 @@ pubDate: "2026-07-21"
 modifiedDate: "2026-12-01"
 ---
 
-**To get a Telegram message when a conflict escalates in a country you follow, connect Telegram in World Monitor's notification settings, turn on notifications, and add your countries under Country scope.** Telegram, Slack, Discord, Microsoft Teams, and webhooks are included in [Pro](https://www.worldmonitor.app/pro) ($39.99/month or $359.99/year, one named user). A free World Monitor account already includes real-time critical alerts by **email and browser push** for up to **3 followed countries**. Real-time delivery sends events at critical severity; High and All sensitivity levels arrive in a scheduled digest instead.
+**To get a Telegram message when a conflict escalates in a country you follow, connect Telegram in World Monitor's notification settings, turn on notifications, and add your countries under Country scope.** Telegram, Slack, Discord, Microsoft Teams, and webhooks are included in [Pro](https://www.worldmonitor.app/pro) ($39.99/month or $359.99/year, one named user). A free World Monitor account already includes real-time critical alerts by **email and browser push** for up to **3 followed countries**. Real-time delivery uses critical severity (with event-specific exceptions below for enabled Pro watched-site/reservoir alerts and aviation recovery notices); High and All sensitivity levels arrive in a scheduled digest instead.
 
 Setup takes four steps:
 
@@ -18,7 +18,7 @@ Setup takes four steps:
 3. Choose **Real-time (immediate)** (critical events) or a Pro digest cadence, switch **Enable notifications** on, and add the countries you follow under **Country scope**. You can also turn on opt-in alerts for **Chokepoint disruption alerts**, **Watchlist story alerts**, and (on Pro) **Satellite imaging windows**, **Confirmed imagery changes**, or **Reservoir alerts**.
 4. Set your **Timezone** and **Quiet Hours**.
 
-What to expect: a real-time rule is quiet most days because only critical events pass. Local events (conflict, sirens, severe weather, airport disruption) reach you only for the countries in your Country scope; global critical events (such as a market-wide move or national airspace shutdown) reach every rule regardless of country scope. World Monitor relays published reports and does not verify them on the ground, so open the linked source before acting on an alert. It is not a life-safety warning system; if you or people close to you are in an affected area, rely on official local emergency alerts.
+What to expect: a real-time rule is quiet most days because general real-time alerts require critical severity (enabled Pro watched-site and reservoir alerts, plus aviation traffic-collapse recovery notices, have event-specific exceptions described below). Local events (conflict, sirens, severe weather, airport disruption) reach you only for the countries in your Country scope; global critical events (such as a market-wide move or national airspace shutdown) reach every rule regardless of country scope. World Monitor relays published reports and does not verify them on the ground, so open the linked source before acting on an alert. It is not a life-safety warning system; if you or people close to you are in an affected area, rely on official local emergency alerts.
 
 The same notification settings deliver across seven channels: Telegram, Slack, Discord, Microsoft Teams, email, browser push, and HMAC-SHA256 signed webhooks.
 

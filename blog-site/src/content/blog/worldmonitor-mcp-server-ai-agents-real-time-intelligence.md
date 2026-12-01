@@ -109,8 +109,8 @@ So an agent that has never heard of World Monitor can start from `https://www.wo
 
 ## Quotas, Honestly
 
-- **60 requests per minute** on Pro, Pro Business, and API Starter (**300/minute** on API Business and Enterprise)
-- **5 cached-data calls per UTC day** on a free account (`get_sources` needs no account or daily quota)
+- **60 requests per minute** on Pro, Pro Business, and API Starter (**300/minute** on API Business and Enterprise without a contract account; Enterprise contract accounts share a contract-set burst with REST)
+- **5 cached-data calls and 3 idle-gap request windows per UTC day** on a free account (`get_sources` needs no account or daily quota)
 - **50 units per UTC day** on Pro OAuth (**250 units/day** on Pro Business)
 - **1,000 units/day** on API Starter and **10,000 units/day** on API Business (shared with REST)
 - Metadata calls (`tools/list`, `prompts/list`, and signed-in `describe_tool`) are exempt from the daily cap

@@ -757,7 +757,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       { name: page.h1, path: page.path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor catalog facts update with each build); confirm current competitor terms before buying.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
   });
 }
 
@@ -871,7 +871,7 @@ function renderCompareHub({ tpl, baseUrl, lastmod, snapshotDate }) {
       { name: 'Compare', path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor catalog facts update with each build); confirm current competitor terms before buying.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
   });
 }
 
