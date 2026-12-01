@@ -26,7 +26,7 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { assertAccountWritable } from "./accountDeletion/guard";
+import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { isClaudeIssuerUrl } from "../shared/ema-issuer";
 import { isContractLive } from "./lib/enterpriseAccounts";
 import { lookupVerifiedAccountEmail } from "./lib/notificationEmail";
@@ -528,6 +528,9 @@ export const issueOrReuseEmaMcpToken = internalMutation({
     if (!account || account._id !== args.accountId) return { ok: false as const, reason: "no_member" as const };
     const userId = await emaMemberByEmail(ctx, account._id, args.email.toLowerCase());
     if (userId !== args.userId) return { ok: false as const, reason: "no_member" as const };
+    // Before either branch: deletion removes the grant, seat and user rows in
+    // later batches, so a reused grant must not outlive the request.
+    if (await isAccountDeleting(ctx, userId)) return { ok: false as const, reason: "no_member" as const };
 
     const active = await ctx.db
       .query("mcpProTokens")

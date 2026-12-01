@@ -220,6 +220,9 @@ export class EnterpriseSeatsSection {
   private async runEmaChange(change: () => Promise<unknown>, success?: string): Promise<void> {
     const generation = this.accountGeneration;
     if (this.emaBusy) return;
+    // The section re-renders below; keep whatever the admin typed or pasted.
+    const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+    if (input) this.emaDraft = input.value;
     this.emaBusy = true;
     this.emaError = '';
     this.renderInPlace();
@@ -249,7 +252,6 @@ export class EnterpriseSeatsSection {
     const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
     const issuer = input?.value.trim();
     if (!issuer) return;
-    this.emaDraft = issuer;
     await this.runEmaChange(async () => {
       await addEnterpriseEmaIssuer(issuer);
       this.emaDraft = '';

@@ -118,7 +118,7 @@ async function rawRedisGetDel(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/getdel/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'WorldMonitor-OAuth/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);

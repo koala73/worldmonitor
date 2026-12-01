@@ -189,6 +189,7 @@ describe('EnterpriseSeatsSection', () => {
 
 describe('EnterpriseSeatsSection — sign in from Claude', () => {
   const ISSUER = 'https://identity.anthropic.com/issuers/acme';
+  const OTHER_ISSUER = 'https://identity.anthropic.com/issuers/other';
   const root = () => overlay.querySelector('#usEnterpriseSeats')!;
   const emaBlock = () => root().querySelector('.enterprise-ema-section');
 
@@ -239,6 +240,18 @@ describe('EnterpriseSeatsSection — sign in from Claude', () => {
     vi.stubGlobal('confirm', vi.fn(() => false));
     await section.handleEmaToggle();
     expect(setEnterpriseEmaEnabled).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pasted issuer while the admin turns EMA on or removes another issuer', async () => {
+    view = adminView();
+    ema = { tenantId: 'acct_123', enabled: false, issuers: [{ issuer: OTHER_ISSUER, createdAt: 1 }] };
+    await section.load();
+    const input = () => root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!;
+    input().value = ISSUER;
+    await section.handleEmaToggle();
+    expect(input().value).toBe(ISSUER);
+    await section.handleEmaRemove(OTHER_ISSUER);
+    expect(input().value).toBe(ISSUER);
   });
 
   it('explains a refused issuer and keeps what the admin typed', async () => {

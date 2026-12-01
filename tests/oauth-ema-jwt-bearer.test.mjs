@@ -77,6 +77,8 @@ function makeFetch(overrides = {}) {
   const fetchImpl = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     calls.push({ url, init });
+    // The Vercel edge runtime throws on `redirect: 'error'` before sending.
+    if (init.redirect === 'error') throw new TypeError("Invalid redirect value, must be one of \"follow\" or \"manual\"");
     if (overrides[url]) return overrides[url](init);
     if (url === `${ISSUER}/.well-known/openid-configuration`) {
       return Response.json({ issuer: ISSUER, jwks_uri: JWKS_URI });
@@ -220,7 +222,20 @@ describe('jwt-bearer grant: success', () => {
     await call({ assertion: await sign() }, ctx);
     const keyCalls = ctx.fetch.calls.filter((c) => c.url.startsWith(ISSUER));
     assert.deepEqual(keyCalls.map((c) => c.url), [`${ISSUER}/.well-known/openid-configuration`, JWKS_URI]);
-    for (const c of keyCalls) assert.equal(c.init.redirect, 'error');
+    for (const c of keyCalls) assert.equal(c.init.redirect, 'manual');
+  });
+
+  it('refuses an issuer document or key set that redirects, without following it', async () => {
+    const elsewhere = 'https://attacker.example/keys';
+    const redirect = () => new Response(null, { status: 302, headers: { Location: elsewhere } });
+    for (const url of [`${ISSUER}/.well-known/openid-configuration`, JWKS_URI]) {
+      __resetEmaKeySetsForTest();
+      const ctx = makeDeps({ fetch: makeFetch({ [url]: redirect }) });
+      const { res, body } = await call({ assertion: await sign() }, ctx);
+      assert.equal(res.status, 400, `${url}: ${JSON.stringify(body)}`);
+      assert.equal(body.error, 'invalid_grant');
+      assert.ok(!ctx.fetch.calls.some((c) => c.url === elsewhere), 'the redirect target is never fetched');
+    }
   });
 });
 

@@ -148,12 +148,15 @@ export async function loadIssuerKeySet(
   try {
     resp = await fetchImpl(`${iss}/.well-known/openid-configuration`, {
       headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
-      redirect: 'error',
+      // The edge runtime throws on `redirect: 'error'`; 'manual' plus the
+      // check below gives the same guarantee: a redirect is never followed.
+      redirect: 'manual',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
     return { ok: 'transient' };
   }
+  if (isRedirect(resp)) return { ok: false };
   if (resp.status >= 500 || resp.status === 429) return { ok: 'transient' };
   if (!resp.ok) return { ok: false };
   const doc = await resp.json().catch(() => null) as { issuer?: unknown; jwks_uri?: unknown } | null;
@@ -169,10 +172,19 @@ export async function loadIssuerKeySet(
   const getKey = createRemoteJWKSet(jwksUrl, {
     timeoutDuration: FETCH_TIMEOUT_MS,
     headers: { 'User-Agent': USER_AGENT },
-    [customFetch]: (url: string, options: RequestInit) => fetchImpl(url, { ...options, redirect: 'error' }),
+    // A redirected key set is answered as an empty one, so the assertion
+    // fails verification instead of the redirect being followed.
+    [customFetch]: async (url: string, options: RequestInit) => {
+      const keysResp = await fetchImpl(url, { ...options, redirect: 'manual' });
+      return isRedirect(keysResp) ? Response.json({ keys: [] }) : keysResp;
+    },
   });
   keySets.set(iss, { getKey, expiresAt: nowMs + ISSUER_CONFIG_TTL_MS });
   return { ok: true, getKey };
+}
+
+function isRedirect(resp: Response): boolean {
+  return resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400);
 }
 
 /** True when a jose failure says nothing about the assertion itself. */

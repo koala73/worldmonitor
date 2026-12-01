@@ -300,6 +300,17 @@ describe("member exchange", () => {
     expect(await t.run((ctx) => ctx.db.query("mcpProTokens").collect())).toHaveLength(0);
   });
 
+  test("refuses a member with an existing grant once their account deletion starts", async () => {
+    const { t } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true });
+    await t.run((ctx) => ctx.db.insert("accountDeletions", {
+      userId: MEMBER, userIdHash: "b".repeat(64), source: "self", status: "pending",
+      step: "grants", dodoSubscriptionIds: [], startedAt: 1, updatedAt: 1,
+    }));
+    expect(await exchange(t, { email: "member@acme.com" })).toEqual({ ok: false, reason: "no_member" });
+  });
+
   test("refuses once EMA is turned off or the member is removed", async () => {
     const { t, accountId } = await setup();
     await enableWithIssuer(t);
