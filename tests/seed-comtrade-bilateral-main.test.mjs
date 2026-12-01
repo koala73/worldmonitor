@@ -1018,20 +1018,11 @@ test('a mirror exporter filing under reporter 490 keeps its Taiwan identity, not
   assert.deepEqual(rows.map(r => r.partnerCode), ['158', '251']);
 });
 
-test('a budget-cut run keeps the previous mirror of an economy it never reached (#11663)', async () => {
+test('a run that does not refresh a mirror leaves its write-time TTL alone, so a stale mirror ages out (#11663)', async () => {
   countriesWithData = 197;
   existingKeys.add('comtrade:bilateral-hs4-mirror:VU:v1');
+  // No prior run metadata: a lost streak must not buy the mirror more time.
   await main({ requestBudget: RESERVED_REQUESTS + 4 });
   assert.equal(writtenMeta().countryCoverage.VU.state, 'not_attempted');
-  assert.ok(redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
-});
-
-test('a mirror preserved too many runs in a row keeps its streak and is allowed to expire (#11663)', async () => {
-  countriesWithData = 197;
-  existingKeys.add('comtrade:bilateral-hs4-mirror:VU:v1');
-  priorMeta = JSON.stringify({ fetchedAt: Date.now() - 40 * 24 * 60 * 60 * 1000, recordCount: 2, status: 'partial',
-    preserveStreaks: { VU: MAX_PRESERVE_RUNS } });
-  await main({ requestBudget: RESERVED_REQUESTS + 4 });
-  assert.ok(!redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
-  assert.equal(writtenMeta().preserveStreaks.VU, MAX_PRESERVE_RUNS + 1, 'an exhausted streak must not restart at 1');
+  assert.ok(!redisCommands.some(c => c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
 });
