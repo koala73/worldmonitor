@@ -3481,6 +3481,9 @@
       "noOutletFromRegion": "Ни одно издание из региона {{region}} не освещало {{country}} за этот период.",
       "intlOrganisations": "Международные организации",
       "checkingPlan": "Проверяем ваш тариф…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Не удалось открыть Конструктор виджетов. Обновите страницу и попробуйте ещё раз."
     }
   },
   "popups": {
@@ -4798,8 +4801,7 @@
       "sortableTable": "Сортируемая таблица цен крипто с фильтром поиска",
       "animatedCounters": "Анимированные счетчики ключевых экономических показателей",
       "tabbedComparison": "Табличное сравнение событий конфликтов по регионам"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Офлайн — отображаются кэшированные данные от {{freshness}}.",

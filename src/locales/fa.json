@@ -66,8 +66,7 @@
       "sortableTable": "جدول قابل مرتب‌سازی قیمت رمزارزها با فیلتر جست‌وجو",
       "animatedCounters": "شمارنده‌های متحرک برای شاخص‌های کلیدی اقتصادی",
       "tabbedComparison": "مقایسه زبانه‌ای رویدادهای درگیری به تفکیک منطقه"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "در حال شناسایی کشور...",
@@ -3507,6 +3506,9 @@
       "noOutletFromRegion": "هیچ رسانه‌ای از {{region}} در این بازه {{country}} را پوشش نداد.",
       "intlOrganisations": "سازمان‌های بین‌المللی",
       "checkingPlan": "در حال بررسی طرح شما…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "باز کردن سازنده ویجت ممکن نشد. صفحه را دوباره بارگذاری کرده و دوباره تلاش کنید."
     }
   },
   "popups": {

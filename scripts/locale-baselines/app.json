@@ -2128,6 +2128,7 @@
   "components.webcams.regions.mideast": "MIDEAST",
   "components.webcams.regions.space": "SPACE",
   "components.webcams.unverified": "Can’t confirm this stream is live",
+  "components.widgetBuilder.loadFailed": "Could not open Widget Builder. Reload the page and try again.",
   "components.worldClock.infoTooltip": "<strong>World Clock</strong> Live local times and market session status for major global financial centers. Shows open/closed status for NYSE, LSE, TSE, SGX, and other exchanges.",
   "components.wsbTickerScanner.infoTooltip": "<strong>WallStreetBets Ticker Scanner</strong> Real-time ticker mentions from r/wallstreetbets, r/stocks, and r/investing. Ranked by mention frequency and engagement. Velocity measures how rapidly a ticker gains momentum across posts.",
   "components.xIntel.disabled": "X news-account relay not active",

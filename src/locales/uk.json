@@ -66,8 +66,7 @@
       "sortableTable": "Таблиця цін на криптовалюти з сортуванням та фільтром пошуку",
       "animatedCounters": "Анімовані лічильники для ключових економічних показників",
       "tabbedComparison": "Порівняння конфліктних подій за регіонами з вкладками"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "Визначення країни...",
@@ -3551,6 +3550,9 @@
       "noOutletFromRegion": "Жодне видання з регіону {{region}} не висвітлювало {{country}} за цей період.",
       "intlOrganisations": "Міжнародні організації",
       "checkingPlan": "Перевіряємо ваш тариф…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Не вдалося відкрити Конструктор віджетів. Перезавантажте сторінку та спробуйте ще раз."
     }
   },
   "popups": {

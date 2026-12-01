@@ -3017,6 +3017,9 @@
       "noOutletFromRegion": "Geen enkel medium uit {{region}} berichtte in deze periode over {{country}}.",
       "intlOrganisations": "Internationale organisaties",
       "checkingPlan": "Je abonnement wordt gecontroleerd…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
     }
   },
   "popups": {
@@ -4752,8 +4755,7 @@
       "sortableTable": "Sorteerbare cryptoprijstabel met zoekfilter",
       "animatedCounters": "Geanimeerde tellers voor belangrijkste economische indicatoren",
       "tabbedComparison": "Tabblad-vergelijking van conflictgebeurtenissen per regio"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Offline — gegevens uit cache van {{freshness}} worden weergegeven.",

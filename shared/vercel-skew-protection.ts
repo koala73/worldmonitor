@@ -29,6 +29,8 @@ import type { Plugin } from 'vite';
 
 const DEPLOYMENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const RELATIVE_JS_SPECIFIER_RE = /^\.\.?\/[^#]*\.m?js(?:\?[^#]*)?(?:#.*)?$/;
+const VITE_PRELOAD_HELPER_ID = '\0vite/preload-helper.js';
+const VITE_PRELOAD_CSS_CHECK_RE = /(\bdep)\.endsWith\((['"])\.css\2\)/;
 const VLQ_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const VLQ_LOOKUP = new Int8Array(128).fill(-1);
 for (let i = 0; i < VLQ_CHARS.length; i += 1) {
@@ -82,6 +84,21 @@ export function createSkewProtectionRenderBuiltUrl(
     if (type !== 'asset' || !filename.startsWith('assets/')) return undefined;
     return `/${appendSkewProtectionQuery(filename, deploymentId)}`;
   };
+}
+
+/**
+ * Vite's `__vitePreload` helper checks `dep.endsWith(".css")` to decide between
+ * `<link rel="stylesheet">` and `<link rel="modulepreload" as="script">`. When
+ * `renderBuiltUrl` appends `?dpl=<deploymentId>`, strip query/hash before that
+ * check so dynamically imported stylesheets still load as stylesheets.
+ */
+export function patchVitePreloadHelperCssCheck(code: string): string {
+  if (!VITE_PRELOAD_CSS_CHECK_RE.test(code)) {
+    throw new Error(
+      '[wm-vercel-skew-protection] Expected `dep.endsWith(".css")` in Vite preload helper; update patchVitePreloadHelperCssCheck for this Vite version.',
+    );
+  }
+  return code.replace(VITE_PRELOAD_CSS_CHECK_RE, '$1.split(/[?#]/, 1)[0].endsWith($2.css$2)');
 }
 
 function encodeVlq(value: number): string {
@@ -220,13 +237,12 @@ const DYNAMIC_IMPORT_RE = /\bimport\s*(?:\/\*[\s\S]*?\*\/\s*)?\(/;
 export function rewriteChunkModuleSpecifiers(
   code: string,
   deploymentId: string,
-  parseSourceFile: (source: string) => ts.SourceFile = defaultParseSourceFile,
 ): SkewProtectionRewriteResult | null {
   if ((!code.includes('.js') && !code.includes('.mjs')) || (!code.includes('./') && !code.includes('../'))) {
     return null;
   }
 
-  const sourceFile = parseSourceFile(code);
+  const sourceFile = defaultParseSourceFile(code);
   const edits: TextEdit[] = [];
 
   const maybeRewriteLiteral = (node: ts.Expression | undefined): void => {
@@ -277,6 +293,19 @@ export function createVercelSkewProtectionPlugin(deploymentId: string): Plugin {
     name: 'wm-vercel-skew-protection',
     apply: 'build',
     enforce: 'post',
+    transform(code, id) {
+      if (id !== VITE_PRELOAD_HELPER_ID) return null;
+      return { code: patchVitePreloadHelperCssCheck(code), map: null };
+    },
+    augmentChunkHash(chunkInfo) {
+      const viteMeta = (chunkInfo as { viteMetadata?: { importedCss?: Set<string>; importedAssets?: Set<string> } }).viteMetadata;
+      const embedsDeploymentId =
+        chunkInfo.imports.length > 0
+        || chunkInfo.dynamicImports.length > 0
+        || (viteMeta?.importedCss?.size ?? 0) > 0
+        || (viteMeta?.importedAssets?.size ?? 0) > 0;
+      return embedsDeploymentId ? `dpl:${deploymentId}` : undefined;
+    },
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {

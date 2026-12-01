@@ -3459,6 +3459,9 @@
       "noOutletFromRegion": "Nessuna testata di {{region}} ha coperto {{country}} in questo periodo.",
       "intlOrganisations": "Organizzazioni internazionali",
       "checkingPlan": "Verifica del tuo piano…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Impossibile aprire il Generatore di widget. Ricarica la pagina e riprova."
     }
   },
   "popups": {
@@ -4775,8 +4778,7 @@
       "sortableTable": "Tabella prezzi criptovalute ordinabile con filtro di ricerca",
       "animatedCounters": "Contatori animati per i principali indicatori economici",
       "tabbedComparison": "Confronto a schede degli eventi di conflitto per regione"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Offline — visualizzazione dati in cache da {{freshness}}.",

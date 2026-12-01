@@ -98,7 +98,7 @@ interface StaleBundleCheckOptions {
   documentTarget?: DocumentLike;
   /** Override setInterval (for tests). Default: globalThis.setInterval. */
   setInterval?: (cb: () => void, ms: number) => unknown;
-  /** Override reload (for tests). Default: window.location.reload(). */
+  /** Override reload (for tests). Default: reloadBypassingEdgeCache(). */
   reload?: () => void;
   /** Override clock (for tests). Default: Date.now. */
   now?: () => number;

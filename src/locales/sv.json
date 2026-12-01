@@ -3017,6 +3017,9 @@
       "noOutletFromRegion": "Inget medium från {{region}} bevakade {{country}} under perioden.",
       "intlOrganisations": "Internationella organisationer",
       "checkingPlan": "Kontrollerar din plan…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
     }
   },
   "popups": {
@@ -4752,8 +4755,7 @@
       "sortableTable": "Sortbar kryptopristabll med sökfilter",
       "animatedCounters": "Animerade räknare för viktiga ekonomiska indikatorer",
       "tabbedComparison": "Tabbad jämförelse av konflikthändelser efter region"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Offline — visar cachad data från {{freshness}}.",

@@ -66,8 +66,7 @@
       "sortableTable": "Sortabilna tablica cijena kriptovaluta s filterom pretrage",
       "animatedCounters": "Animirani brojači za ključne ekonomske pokazatelje",
       "tabbedComparison": "Usporedba konfliktnih događaja po regijama u karticama"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "Identificiram zemlju...",
@@ -3535,6 +3534,9 @@
       "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
       "intlOrganisations": "Međunarodne organizacije",
       "checkingPlan": "Provjera vašeg paketa…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
     }
   },
   "popups": {

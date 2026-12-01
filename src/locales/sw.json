@@ -66,8 +66,7 @@
       "sortableTable": "Jedwali la bei ya crypto linaloweza kupangwa na kichujio cha utafutaji",
       "animatedCounters": "Kaunta zilizohuishwa za viashirio muhimu vya kiuchumi",
       "tabbedComparison": "Ulinganisho wa kichupo wa matukio ya migogoro kwa eneo"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "Inatambulisha nchi...",
@@ -3507,6 +3506,9 @@
       "noOutletFromRegion": "Hakuna chombo kutoka {{region}} kilichoripoti {{country}} katika kipindi hiki.",
       "intlOrganisations": "Mashirika ya kimataifa",
       "checkingPlan": "Inakagua mpango wako…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Haikuweza kufungua Mjenzi wa Wijeti. Pakia upya ukurasa na jaribu tena."
     }
   },
   "popups": {

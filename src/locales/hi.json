@@ -66,8 +66,7 @@
       "sortableTable": "खोज फ़िल्टर के साथ सॉर्ट करने वाली क्रिप्टो कीमतों की तालिका",
       "animatedCounters": "मुख्य आर्थिक संकेतकों के लिए एनिमेटेड काउंटर",
       "tabbedComparison": "क्षेत्र अनुसार संघर्ष घटनाओं की टैब्ड तुलना"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "देश पहचान रहे हैं...",
@@ -3507,6 +3506,9 @@
       "noOutletFromRegion": "इस अवधि में {{region}} के किसी मीडिया ने {{country}} को कवर नहीं किया।",
       "intlOrganisations": "अंतरराष्ट्रीय संगठन",
       "checkingPlan": "आपका प्लान जाँचा जा रहा है…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "विजेट बिल्डर खोला नहीं जा सका. पृष्ठ को पुनः लोड करें और फिर से प्रयास करें."
     }
   },
   "popups": {

@@ -44,7 +44,6 @@
     "unknownError": "Unknown error",
     "generatedWidget": "Generated widget: {{title}}",
     "saveFailed": "Widget could not be saved. Please try again.",
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again.",
     "checkingConnection": "Checking widget access…",
     "preflightConnected": "Connected to the widget agent",
     "preflightInvalidKey": "Widget key rejected. Update wm-widget-key and reload.",
@@ -3553,6 +3552,9 @@
       "noOutletFromRegion": "No outlet from {{region}} covered {{country}} in this window.",
       "intlOrganisations": "International organisations",
       "checkingPlan": "Checking your plan…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Could not open Widget Builder. Reload the page and try again."
     }
   },
   "popups": {

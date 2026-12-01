@@ -3437,6 +3437,9 @@
       "noOutletFromRegion": "Κανένα μέσο από {{region}} δεν κάλυψε {{country}} σε αυτό το διάστημα.",
       "intlOrganisations": "Διεθνείς οργανισμοί",
       "checkingPlan": "Έλεγχος του προγράμματός σας…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Δεν ήταν δυνατή η εκκίνηση του Δημιουργού Widget. Φορτώστε ξανά τη σελίδα και δοκιμάστε ξανά."
     }
   },
   "popups": {
@@ -4752,8 +4755,7 @@
       "sortableTable": "Πίνακας τιμών κρυπτογραφήματος με δυνατότητα ταξινόμησης και φίλτρο αναζήτησης",
       "animatedCounters": "Ζωντανοί μετρητές για βασικούς οικονομικούς δείκτες",
       "tabbedComparison": "Σύγκριση με καρτέλες των συμβάντων σύγκρουσης κατά περιοχή"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Χωρίς σύνδεση — εμφάνιση αποθηκευμένων δεδομένων από {{freshness}}.",

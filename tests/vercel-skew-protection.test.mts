@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import ts from 'typescript';
 
 import {
   appendSkewProtectionQuery,
   createSkewProtectionRenderBuiltUrl,
+  createVercelSkewProtectionPlugin,
+  patchVitePreloadHelperCssCheck,
   resolveVercelSkewDeploymentId,
   rewriteChunkModuleSpecifiers,
   shiftSourceMapMappings,
 } from '../shared/vercel-skew-protection.ts';
-
-function parseWithTs(code: string) {
-  return ts.createSourceFile('chunk.js', code, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS);
-}
 
 const VLQ_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 function decodeLineGenCols(lineMapping: string): number[] {
@@ -96,6 +93,23 @@ describe('Vercel Skew Protection helpers', () => {
     );
   });
 
+  it('patches Vite preload helper CSS detection to tolerate ?dpl= queries and throws if the helper shape changes', () => {
+    const viteSnippet = 'function check(dep) { const isCss = dep.endsWith(".css"); return isCss; }';
+    const patched = patchVitePreloadHelperCssCheck(viteSnippet);
+    assert.match(patched, /dep\.split\(\/\[\?#\]\/, 1\)\[0\]\.endsWith\("\.css"\)/);
+
+    const check = new Function(`${patched}; return check;`)() as (dep: string) => boolean;
+    assert.equal(check('/assets/maplibre-abc12345.css?dpl=dpl_123'), true);
+    assert.equal(check('/assets/maplibre-abc12345.css#hash'), true);
+    assert.equal(check('/assets/maplibre-abc12345.css'), true);
+    assert.equal(check('/assets/chunk-abc12345.js?dpl=dpl_123'), false);
+
+    assert.throws(
+      () => patchVitePreloadHelperCssCheck('function unrelated() { return false; }'),
+      /Expected `dep\.endsWith\("\.css"\)`/,
+    );
+  });
+
   it('rewrites static imports, re-exports, and dynamic imports inside emitted JS chunks while leaving non-imports untouched', () => {
     const input = [
       'import { a } from "./shared-11111111.js";',
@@ -108,7 +122,7 @@ describe('Vercel Skew Protection helpers', () => {
       'const already = () => import("./done-66666666.js?dpl=dpl_old");',
     ].join('\n');
 
-    const result = rewriteChunkModuleSpecifiers(input, 'dpl_123', parseWithTs);
+    const result = rewriteChunkModuleSpecifiers(input, 'dpl_123');
     assert.ok(result, 'expected rewrite result');
     assert.equal(
       result.code,
@@ -126,23 +140,122 @@ describe('Vercel Skew Protection helpers', () => {
     assert.equal(result.edits.length, 5);
   });
 
-  it('shifts sourcemap generated columns after every inserted ?dpl= suffix', () => {
-    const line = 'import"./a.js";const x=import("./b.js");console.log(x);';
-    const rewritten = rewriteChunkModuleSpecifiers(line, 'dpl_123', parseWithTs);
-    assert.ok(rewritten);
-    // Original generated cols: 0 (`import`), 15 (`const`), 40 (`console`).
-    // VLQ deltas: 0 -> AAAA, +15 -> eAAA, +25 -> yBAAA.
-    const originalMappings = 'AAAA,eAAA,yBAAA';
-    assert.deepEqual(decodeLineGenCols(originalMappings), [0, 15, 40]);
+  it('rewrites static-only chunks without dynamic import() via the top-level statement fast path', () => {
+    const input = [
+      'import { x } from "./static-a1b2c3d4.js";',
+      'export { y } from "./reexp-e5f6a7b8.mjs";',
+      'const note = "./not-a-module.js";',
+      'export const z = x + note.length;',
+    ].join('\n');
 
-    const shifted = shiftSourceMapMappings(originalMappings, line, rewritten.edits);
+    const result = rewriteChunkModuleSpecifiers(input, 'dpl_456');
+    assert.ok(result, 'expected rewrite result for static-only chunk');
+    assert.equal(
+      result.code,
+      [
+        'import { x } from "./static-a1b2c3d4.js?dpl=dpl_456";',
+        'export { y } from "./reexp-e5f6a7b8.mjs?dpl=dpl_456";',
+        'const note = "./not-a-module.js";',
+        'export const z = x + note.length;',
+      ].join('\n'),
+    );
+    assert.equal(result.edits.length, 2);
+  });
+
+  it('shifts sourcemap generated columns across single-line and multi-line edits while preserving untouched lines', () => {
+    const code = [
+      'const untouched = 1;',
+      'import"./a.js";const x=import("./b.js");console.log(x);',
+      'export const tail = x;',
+    ].join('\n');
+    const rewritten = rewriteChunkModuleSpecifiers(code, 'dpl_123');
+    assert.ok(rewritten);
+    // Line 0: col 0, 6 (`AAAA,MAAA`) — untouched.
+    // Line 1: cols 0 (`import`), 15 (`const`), 40 (`console`) -> `AAAA,eAAA,yBAAA`.
+    // Line 2: col 0, 7 (`AAAA,OAAA`) — untouched.
+    const originalMappings = 'AAAA,MAAA;AAAA,eAAA,yBAAA;AAAA,OAAA';
+    const shifted = shiftSourceMapMappings(originalMappings, code, rewritten.edits);
+    const [line0, line1, line2] = shifted.split(';');
     const suffixLen = '?dpl=dpl_123'.length;
-    // Col 0 is before both edits, col 15 is after the first edit (+12), col 40 is after both (+24).
-    assert.deepEqual(decodeLineGenCols(shifted), [0, 15 + suffixLen, 40 + suffixLen * 2]);
+
+    assert.equal(line0, 'AAAA,MAAA');
+    assert.deepEqual(decodeLineGenCols(line1!), [0, 15 + suffixLen, 40 + suffixLen * 2]);
+    assert.equal(line2, 'AAAA,OAAA');
   });
 
   it('returns null when a chunk has no relative JS module specifiers to rewrite', () => {
     const input = 'export const answer = 42;\nconst text = "./not-an-import.js";\n';
-    assert.equal(rewriteChunkModuleSpecifiers(input, 'dpl_123', parseWithTs), null);
+    assert.equal(rewriteChunkModuleSpecifiers(input, 'dpl_123'), null);
+  });
+
+  it('plugin patches preload helper, salts chunk hashes with deploymentId, and updates bundle code and .map assets', () => {
+    const plugin = createVercelSkewProtectionPlugin('dpl_prod1');
+
+    // 1. transform hook patches \0vite/preload-helper.js and ignores other modules
+    const transformFn = plugin.transform as (code: string, id: string) => { code: string; map: null } | null;
+    assert.equal(transformFn('const x = 1;', 'src/main.ts'), null);
+    const transformed = transformFn('const isCss = dep.endsWith(".css");', '\0vite/preload-helper.js');
+    assert.ok(transformed);
+    assert.match(transformed.code, /split\(\/\[\?#\]\/, 1\)\[0\]\.endsWith\("\.css"\)/);
+
+    // 2. augmentChunkHash salts chunks that can embed ?dpl= and leaves pure leaf chunks stable
+    const augmentHash = plugin.augmentChunkHash as (chunkInfo: Record<string, unknown>) => string | undefined;
+    assert.equal(augmentHash({ imports: ['./dep.js'], dynamicImports: [] }), 'dpl:dpl_prod1');
+    assert.equal(augmentHash({ imports: [], dynamicImports: ['./lazy.js'] }), 'dpl:dpl_prod1');
+    assert.equal(
+      augmentHash({ imports: [], dynamicImports: [], viteMetadata: { importedCss: new Set(['assets/a.css']) } }),
+      'dpl:dpl_prod1',
+    );
+    assert.equal(
+      augmentHash({ imports: [], dynamicImports: [], viteMetadata: { importedAssets: new Set(['assets/a.woff2']) } }),
+      'dpl:dpl_prod1',
+    );
+    assert.equal(augmentHash({ imports: [], dynamicImports: [] }), undefined);
+
+    // 3. generateBundle rewrites chunks with imports, updates map + .map asset, and skips assets/leaf chunks
+    const genHook = plugin.generateBundle as { order: string; handler: (opts: unknown, bundle: Record<string, unknown>) => void };
+    assert.equal(genHook.order, 'post');
+
+    const chunkCode = 'import"./a.js";const x=import("./b.js");console.log(x);';
+    const chunkObj = {
+      type: 'chunk',
+      fileName: 'assets/app-12345678.js',
+      imports: ['assets/a.js'],
+      dynamicImports: ['assets/b.js'],
+      code: chunkCode,
+      map: { version: 3, mappings: 'AAAA,eAAA,yBAAA', sources: ['app.ts'], names: [] },
+    };
+    const mapAsset = {
+      type: 'asset',
+      fileName: 'assets/app-12345678.js.map',
+      source: JSON.stringify(chunkObj.map),
+    };
+    const leafChunk = {
+      type: 'chunk',
+      fileName: 'assets/leaf-12345678.js',
+      imports: [],
+      dynamicImports: [],
+      code: 'export const leaf = "./not-rewritten.js";',
+      map: null,
+    };
+    const cssAsset = {
+      type: 'asset',
+      fileName: 'assets/style-12345678.css',
+      source: 'body{}',
+    };
+
+    genHook.handler({}, {
+      [chunkObj.fileName]: chunkObj,
+      [mapAsset.fileName]: mapAsset,
+      [leafChunk.fileName]: leafChunk,
+      [cssAsset.fileName]: cssAsset,
+    });
+
+    assert.equal(chunkObj.code, 'import"./a.js?dpl=dpl_prod1";const x=import("./b.js?dpl=dpl_prod1");console.log(x);');
+    const suffixLen = '?dpl=dpl_prod1'.length;
+    assert.deepEqual(decodeLineGenCols(chunkObj.map.mappings), [0, 15 + suffixLen, 40 + suffixLen * 2]);
+    assert.equal(JSON.parse(mapAsset.source).mappings, chunkObj.map.mappings);
+    assert.equal(leafChunk.code, 'export const leaf = "./not-rewritten.js";');
+    assert.equal(cssAsset.source, 'body{}');
   });
 });

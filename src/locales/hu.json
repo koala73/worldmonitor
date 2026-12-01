@@ -66,8 +66,7 @@
       "sortableTable": "Rendezható kriptóár-táblázat keresési szűrővel",
       "animatedCounters": "Animált számlálók a legfontosabb gazdasági mutatókhoz",
       "tabbedComparison": "Tabulos összehasonlítás a konfliktusesemények régió szerinti csoportosításával"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "countryBrief": {
     "identifying": "Ország azonosítása...",
@@ -3507,6 +3506,9 @@
       "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
       "intlOrganisations": "Nemzetközi szervezetek",
       "checkingPlan": "Az előfizetés ellenőrzése…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
     }
   },
   "popups": {

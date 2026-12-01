@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "此期间没有来自{{region}}的媒体报道{{country}}。",
       "intlOrganisations": "国际组织",
       "checkingPlan": "正在检查你的套餐…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "无法打开小组件生成器。请刷新页面后重试。"
     }
   },
   "popups": {
@@ -4729,8 +4732,7 @@
       "sortableTable": "具有搜索筛选功能的可排序加密货币价格表",
       "animatedCounters": "主要经济指标的动画计数器",
       "tabbedComparison": "按地区分类的冲突事件选项卡式对比"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "离线——显示来自 {{freshness}} 的缓存数据。",

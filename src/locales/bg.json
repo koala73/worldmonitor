@@ -3437,6 +3437,9 @@
       "noOutletFromRegion": "Никоя медия от {{region}} не е отразила {{country}} в този период.",
       "intlOrganisations": "Международни организации",
       "checkingPlan": "Проверка на вашия план…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Конструкторът на уиджети не можа да бъде отворен. Презаредете страницата и опитайте отново."
     }
   },
   "popups": {
@@ -4752,8 +4755,7 @@
       "sortableTable": "Sortowalna tabela cen kryptowalut z filtrem wyszukiwania",
       "animatedCounters": "Animowane liczniki dla kluczowych wskaźników ekonomicznych",
       "tabbedComparison": "Tabbowe porównanie zdarzeń konfliktowych według regionów"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "Офлайн — показани кеширани данни от {{freshness}}.",

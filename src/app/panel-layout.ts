@@ -5050,6 +5050,7 @@ export class PanelLayoutManager implements AppModule {
       },
     }, () => this.ctx.authModal?.open(), {
       onBeforeOpen: () => this.analystFloatingHud?.close('control'),
+      shouldOpen: () => !this.ctx.isDestroyed,
     });
   }
 

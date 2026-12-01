@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "ไม่มีสื่อจาก {{region}} รายงานเกี่ยวกับ {{country}} ในช่วงเวลานี้",
       "intlOrganisations": "องค์กรระหว่างประเทศ",
       "checkingPlan": "กำลังตรวจสอบแพ็กเกจของคุณ…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "ไม่สามารถเปิดเครื่องมือสร้างวิดเจ็ตได้ โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง"
     }
   },
   "popups": {
@@ -4729,8 +4732,7 @@
       "sortableTable": "ตารางราคา crypto ที่จัดเรียงได้พร้อมตัวกรองค้นหา",
       "animatedCounters": "ตัวนับแบบเคลื่อนไหวสำหรับตัวชี้วัดเศรษฐกิจหลัก",
       "tabbedComparison": "การเปรียบเทียบแบบแท็บของเหตุการณ์ความขัดแย้งตามภูมิภาค"
-    },
-    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
+    }
   },
   "connectivity": {
     "offlineCached": "ออฟไลน์ — แสดงข้อมูลที่บันทึกไว้จาก {{freshness}}",
