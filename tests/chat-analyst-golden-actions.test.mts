@@ -426,6 +426,9 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Zoom the map to Asia. Any news about Europe?', ['set_view:asia']],
     ['Zoom the map to Asia—what changed in Europe?', ['set_view:asia']],
     ['Pan the map to Africa, then tell me about Europe', ['set_view:africa']],
+    ['Pan the Pacific map to Asia', ['set_view:asia']],
+    ['Zoom the map from Asia to Europe to see the region', ['set_view:eu']],
+    ['Open the map settings—can you zoom the map to Asia?', ['set_view:asia', 'open_settings:map']],
     // Plan-specific pricing questions get the Account & Plans chip.
     ['How much is Pro Business?', ['open_billing:upgrade']],
     ['What does API Starter include?', ['open_billing:upgrade']],

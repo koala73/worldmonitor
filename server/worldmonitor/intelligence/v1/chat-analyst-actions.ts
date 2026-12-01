@@ -122,10 +122,11 @@ const VIEW_INTENTS = [
 const MAP_VIEW_RE =
   /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
-// "from Europe to Asia" and "to Asia from Europe" both name Asia as the destination.
-function mapDestination(query: string): string | undefined {
-  return /\bfrom\b.+\bto\s+(.+)/i.exec(query)?.[1] ?? /\bto\s+(.+?)\s+from\b/i.exec(query)?.[1];
-}
+// The destination follows the movement preposition: "Pan the Pacific map to
+// Asia", "Switch the map view from Europe to Asia", "Zoom the map to Asia from
+// Europe". Without one ("Center the U.S. map") the whole command clause is used.
+const MAP_TARGET_RE =
+  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^.?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
 
 // The region named first wins, so a follow-up that mentions another region
 // ("Zoom the map to Asia. Any news about Europe?") cannot override it.
@@ -143,7 +144,7 @@ function firstNamedView(text: string): (typeof VIEW_INTENTS)[number] | undefined
 // Cut only where a follow-up question starts, so "Hey! Zoom the map to Europe"
 // and "Zoom the map to: Asia" keep their destination.
 const FOLLOW_UP_BOUNDARY_RE =
-  /\s*(?:[—–;:?!.]\s*|\s-\s+)(?=(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|could|would|will|should)\b)/i;
+  /\s*(?:[—–;:?!.]\s*|\s-\s+)(?=(?:what|why|how|when|where|who|which|is|are|was|were)\b)/i;
 
 function mapCommandClause(query: string): string {
   return stripLeadingInterjection(query).split(FOLLOW_UP_BOUNDARY_RE)[0] ?? query;
@@ -282,7 +283,8 @@ function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
   const clause = mapCommandClause(query);
-  const intent = firstNamedView(mapDestination(clause) ?? clause);
+  const target = MAP_TARGET_RE.exec(clause)?.[1];
+  const intent = (target ? firstNamedView(target) : undefined) ?? firstNamedView(clause);
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
