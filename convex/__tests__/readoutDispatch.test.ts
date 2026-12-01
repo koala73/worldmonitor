@@ -623,4 +623,186 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     });
     expect(stamped).toBeNull();
   });
+
+  test("uses injected deps.now for retry scheduling even when wall clock is in 2027 (#1)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse("2027-01-01T00:00:00Z"));
+      const t = convexTest(schema, modules);
+      const spec = makeStubSpec("clock-spec", { cadence: { kind: "daily" } }, async (ctx) => ({
+        experimentId: "clock-spec",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "PASS",
+        phase: "running",
+        needsAction: false,
+        primaryLabel: "Val",
+        primaryValue: "ok",
+        vsPassKill: "ok",
+        windowProgress: "running",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }));
+
+      const res = await runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date: "2026-12-08" },
+        {
+          now: Date.parse("2026-12-08T14:35:00Z"),
+          specs: [spec],
+          env: { RESEND_API_KEY: "re_test" },
+          sendEmail: async () => {
+            throw new ResendSendError(503, "transient");
+          },
+        },
+      );
+      expect(res.sent).toBe(false);
+      expect(res.reason).toBe("retry_scheduled");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("transient isActive throw on non-due day preserves stored weekly PASS evaluation (#7)", async () => {
+    const t = convexTest(schema, modules);
+    let failGate = false;
+    let evalCalls = 0;
+    const weeklySpec = makeStubSpec(
+      "weekly-gate-spec",
+      {
+        cadence: { kind: "weekly", dayOfWeek: "monday" },
+        isActive: async () => {
+          if (failGate) throw new Error("transient Convex read timeout");
+          return { active: true };
+        },
+      },
+      async (ctx) => {
+        evalCalls++;
+        return {
+          experimentId: "weekly-gate-spec",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Lift",
+          primaryValue: "+4.2 pp",
+          vsPassKill: ">= +3.0 pp",
+          windowProgress: "active",
+          guardrails: [],
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+
+    // Monday 2026-12-07: due -> evaluates and stores PASS for 2026-W50
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-07T14:35:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_mon" }),
+      },
+    );
+    expect(evalCalls).toBe(1);
+
+    // Tuesday 2026-12-08: not due, and isActive throws -> must preserve stored PASS (not overwrite with BROKEN)
+    failGate = true;
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      {
+        now: Date.parse("2026-12-08T14:35:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_tue" }),
+      },
+    );
+    expect(evalCalls).toBe(1);
+    expect(tue.renderedData.activeRows[0]?.verdict).toBe("PASS");
+
+    const stored = await t.query(internal.readouts.ledger.getEvaluationByPeriod, {
+      experimentId: "weekly-gate-spec",
+      period: "2026-W50",
+    });
+    expect(stored?.verdict).toBe("PASS");
+  });
+
+  test("weekly BROKEN catch-up retries on Tue/Wed send zero duplicate immediate alerts (#6)", async () => {
+    const t = convexTest(schema, modules);
+    const alertIdempotencyKeys: string[] = [];
+    const leakyWeeklySpec = makeStubSpec(
+      "weekly-alert-spec",
+      { cadence: { kind: "weekly", dayOfWeek: "monday" } },
+      async (ctx) => ({
+        experimentId: "weekly-alert-spec",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "BROKEN",
+        phase: "running",
+        needsAction: true,
+        cause: "1 holdout leak",
+        nextAction: "Fix gating",
+        primaryLabel: "Holdout leak",
+        primaryValue: "1",
+        vsPassKill: "0",
+        windowProgress: "active",
+        guardrails: [
+          {
+            id: "holdout_leak",
+            label: "Holdout leak",
+            severity: "red",
+            triggered: true,
+            immediateAlert: true,
+            summary: "1 leak",
+          },
+        ],
+        detailSlots: [],
+        immediateAlerts: [
+          {
+            eventKey: "holdout_leak",
+            label: "Holdout leak",
+            subjectDetail: "Holdout leak: 1",
+            summary: "1 email sent to holdout",
+            detailSlots: [],
+          },
+        ],
+      }),
+    );
+
+    const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+      if (req.idempotencyKey?.startsWith("alert/")) {
+        alertIdempotencyKeys.push(req.idempotencyKey);
+      }
+      return { sent: true, id: `re_${req.idempotencyKey}` };
+    };
+
+    // Monday: initial evaluation fires 1 alert keyed by ISO week 2026-W50
+    const mon = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" },
+      { now: Date.parse("2026-12-07T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(mon.immediateAlertsSent).toBe(1);
+    expect(alertIdempotencyKeys).toEqual(["alert/weekly-alert-spec/2026-W50/holdout_leak"]);
+
+    // Tuesday & Wednesday catch-up retries: ZERO additional alerts sent
+    const tue = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-08" },
+      { now: Date.parse("2026-12-08T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    const wed = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-09" },
+      { now: Date.parse("2026-12-09T14:35:00Z"), specs: [leakyWeeklySpec], env: { RESEND_API_KEY: "re_test" }, sendEmail },
+    );
+    expect(tue.immediateAlertsSent).toBe(0);
+    expect(wed.immediateAlertsSent).toBe(0);
+    expect(alertIdempotencyKeys).toHaveLength(1);
+  });
 });

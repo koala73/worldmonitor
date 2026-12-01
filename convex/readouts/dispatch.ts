@@ -278,6 +278,7 @@ export async function runDailyReadoutDispatch(
   subject: string;
 }> {
   const now = deps.now ?? Date.now();
+  const currentNow = () => deps.now ?? Date.now();
   const todayUtc = utcDateString(now);
   const dateStr = args.date ?? todayUtc;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -447,38 +448,9 @@ export async function runDailyReadoutDispatch(
       };
 
       // 2. Dynamic active gate (e.g. #11616 enrollment/wind-down, #11622 window grace)
-      if (spec.isActive) {
-        try {
-          const gate = await spec.isActive(runCtx);
-          if (!gate.active) {
-            return {
-              spec,
-              active: false,
-              retired: false,
-              evaluatedToday: false,
-              isCatchupRetry: false,
-              evaluation: null,
-              nextDueDate: null,
-            };
-          }
-        } catch (err) {
-          const brokenEval = buildBrokenEvaluation(spec, period, now, err);
-          return {
-            spec,
-            active: true,
-            retired: false,
-            evaluatedToday: true,
-            isCatchupRetry: false,
-            evaluation: brokenEval,
-            nextDueDate:
-              spec.cadence.kind === "weekly"
-                ? nextWeekdayDate(dateStr, spec.cadence.dayOfWeek, false)
-                : addUtcDays(dateStr, 1),
-          };
-        }
-      }
-
-      // 3. Cadence check (daily vs period-driven weekly + BROKEN catch-up)
+      // 2. Cadence check (daily vs period-driven weekly + BROKEN catch-up) BEFORE
+      //    running the live isActive gate, so a transient gate error on a non-due
+      //    day never overwrites an existing non-BROKEN weekly evaluation.
       const existingForPeriod = (await ctx.runQuery(
         internal.readouts.ledger.getEvaluationByPeriod,
         { experimentId: spec.id, period },
@@ -498,6 +470,51 @@ export async function runDailyReadoutDispatch(
         spec.cadence.kind === "weekly"
           ? nextWeekdayDate(dateStr, spec.cadence.dayOfWeek, false)
           : addUtcDays(dateStr, 1);
+
+      // 3. Active window / enrollment gate
+      if (spec.isActive) {
+        try {
+          const gate = await spec.isActive(runCtx);
+          if (!gate.active) {
+            return {
+              spec,
+              active: false,
+              retired: false,
+              evaluatedToday: false,
+              isCatchupRetry: false,
+              evaluation: null,
+              nextDueDate: null,
+            };
+          }
+        } catch (err) {
+          if (
+            !schedule.due &&
+            existingForPeriod &&
+            existingForPeriod.verdict !== "BROKEN" &&
+            existingForPeriod.evaluation
+          ) {
+            return {
+              spec,
+              active: true,
+              retired: false,
+              evaluatedToday: false,
+              isCatchupRetry: false,
+              evaluation: existingForPeriod.evaluation,
+              nextDueDate,
+            };
+          }
+          const brokenEval = buildBrokenEvaluation(spec, period, now, err);
+          return {
+            spec,
+            active: true,
+            retired: false,
+            evaluatedToday: true,
+            isCatchupRetry: false,
+            evaluation: brokenEval,
+            nextDueDate,
+          };
+        }
+      }
 
       if (!schedule.due) {
         const latest = (await ctx.runQuery(internal.readouts.ledger.getLatestEvaluation, {
@@ -610,15 +627,18 @@ export async function runDailyReadoutDispatch(
         evaluation: ev,
         snapshot: ev.snapshot,
         incrementCatchupRetry: outcome.isCatchupRetry,
+        preserveExistingNonBroken:
+          outcome.spec.cadence.kind === "weekly" && forceMode !== "recompute",
       });
 
       const suppressLegacyAlert =
         outcome.spec.id === "lifecycle-experiment" && legacyLifecycleAlreadyHandled;
 
-      if (!suppressLegacyAlert && ev.immediateAlerts.length > 0) {
+      if (!suppressLegacyAlert && !outcome.isCatchupRetry && ev.immediateAlerts.length > 0) {
+        const alertScope = outcome.spec.cadence.kind === "weekly" ? ev.period : dateStr;
         for (const trigger of ev.immediateAlerts) {
           const alertExpId = alertExperimentId(outcome.spec.id);
-          const alertPeriod = `${dateStr}/${trigger.eventKey}`;
+          const alertPeriod = `${alertScope}/${trigger.eventKey}`;
           const renderedAlert = renderImmediateAlertEmail({
             specTitle: outcome.spec.title,
             linkedIssue: outcome.spec.linkedIssue,
@@ -644,7 +664,7 @@ export async function runDailyReadoutDispatch(
               await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
                 experimentId: alertExpId,
                 period: alertPeriod,
-                now: Date.now(),
+                now: currentNow(),
                 fromAttempt: 0,
               });
               continue;
@@ -659,14 +679,14 @@ export async function runDailyReadoutDispatch(
                 html: claim.payload.html,
                 text: claim.payload.text,
                 purpose: "transactional",
-                idempotencyKey: `alert/${outcome.spec.id}/${dateStr}/${trigger.eventKey}`,
+                idempotencyKey: `alert/${outcome.spec.id}/${alertScope}/${trigger.eventKey}`,
               });
               if (res.sent) {
                 immediateAlertsSent++;
                 await ctx.runMutation(internal.readouts.ledger.markSendDelivered, {
                   experimentId: alertExpId,
                   period: alertPeriod,
-                  now: Date.now(),
+                  now: currentNow(),
                   resendId: res.id ?? undefined,
                   keepPayload: false,
                 });
@@ -674,7 +694,7 @@ export async function runDailyReadoutDispatch(
                 await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
                   experimentId: alertExpId,
                   period: alertPeriod,
-                  now: Date.now(),
+                  now: currentNow(),
                   force: true,
                 });
               }
@@ -683,14 +703,14 @@ export async function runDailyReadoutDispatch(
                 await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
                   experimentId: alertExpId,
                   period: alertPeriod,
-                  now: Date.now(),
+                  now: currentNow(),
                   fromAttempt: 0,
                 });
               } else {
                 await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
                   experimentId: alertExpId,
                   period: alertPeriod,
-                  now: Date.now(),
+                  now: currentNow(),
                   force: true,
                 });
               }
@@ -904,7 +924,7 @@ export async function runDailyReadoutDispatch(
       };
     }
 
-    const sentAt = Date.now();
+    const sentAt = currentNow();
     await ctx.runMutation(internal.readouts.ledger.replaceDeliveredDigestAfterForce, {
       date: dateStr,
       now: sentAt,
@@ -986,7 +1006,7 @@ export async function runDailyReadoutDispatch(
     const retry = (await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
       experimentId: DIGEST_EXPERIMENT_ID,
       period: dateStr,
-      now: Date.now(),
+      now: currentNow(),
       fromAttempt: 0,
     })) as { outcome: string };
     return {
@@ -1024,7 +1044,7 @@ export async function runDailyReadoutDispatch(
       await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
         experimentId: DIGEST_EXPERIMENT_ID,
         period: dateStr,
-        now: Date.now(),
+        now: currentNow(),
         force: true,
       });
       const status = err instanceof ResendSendError ? err.status : "request error";
@@ -1047,7 +1067,7 @@ export async function runDailyReadoutDispatch(
     const retry = (await ctx.runMutation(internal.readouts.ledger.scheduleReadoutRetry, {
       experimentId: DIGEST_EXPERIMENT_ID,
       period: dateStr,
-      now: Date.now(),
+      now: currentNow(),
       fromAttempt: 0,
     })) as { outcome: string };
 
@@ -1070,7 +1090,7 @@ export async function runDailyReadoutDispatch(
     await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
       experimentId: DIGEST_EXPERIMENT_ID,
       period: dateStr,
-      now: Date.now(),
+      now: currentNow(),
       force: true,
     });
     return {
@@ -1086,7 +1106,7 @@ export async function runDailyReadoutDispatch(
     };
   }
 
-  const sentAt = Date.now();
+  const sentAt = currentNow();
   await ctx.runMutation(internal.readouts.ledger.markSendDelivered, {
     experimentId: DIGEST_EXPERIMENT_ID,
     period: dateStr,
@@ -1247,7 +1267,7 @@ export async function runReadoutDeliveryRetry(
     return { sent: false, reason: res.reason };
   }
 
-  const sentAt = Date.now();
+  const sentAt = deps.now ?? Date.now();
   await ctx.runMutation(internal.readouts.ledger.markSendDelivered, {
     experimentId: args.experimentId,
     period: args.period,

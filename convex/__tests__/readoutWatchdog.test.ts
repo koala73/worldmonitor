@@ -254,4 +254,42 @@ describe("independent 16:00 UTC digest watchdog & api/health integration", () =>
     );
     expect(ok.status).toBe("OK");
   });
+
+  test("historical date override does not overwrite live seed-meta:readout:digest (#10)", async () => {
+    const t = convexTest(schema, modules);
+    let redisWrites = 0;
+
+    // Seed historical 2026-12-07 as sent, while today (2026-12-08) is missing
+    await t.mutation(internal.readouts.ledger.claimSendPayload, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-12-07",
+      kind: "digest",
+      now: Date.parse("2026-12-07T14:35:00Z"),
+      payload: { to: "elie@worldmonitor.app", subject: "s", html: "<p>h</p>", text: "t" },
+    });
+    await t.mutation(internal.readouts.ledger.markSendDelivered, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-12-07",
+      now: Date.parse("2026-12-07T14:36:00Z"),
+      resendId: "re_hist",
+      keepPayload: true,
+    });
+
+    const res = await runDigestWatchdogCheck(
+      { runQuery: (ref, args) => t.query(ref as never, args as never) },
+      { date: "2026-12-07" },
+      {
+        now: Date.parse("2026-12-08T16:00:00Z"),
+        env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "tok" },
+        fetchImpl: async () => {
+          redisWrites++;
+          return new Response(JSON.stringify([{ result: "OK" }]), { status: 200 });
+        },
+      },
+    );
+
+    expect(res.healthy).toBe(true);
+    expect(res.healthMetaWritten).toBe(false);
+    expect(redisWrites).toBe(0);
+  });
 });

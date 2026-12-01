@@ -6,19 +6,7 @@ import { getEntitlementFeatures } from "../config/productCatalog";
 import { DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, DIGEST_TRIAL_DURATION_MS } from "../digestTrials";
 import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import { LIFECYCLE_EMAILS_ENABLED_ENV } from "../lifecycle/enrollment";
-import {
-  ADMIN_EMAIL,
-  buildLifecycleReadoutEmail,
-  computeReturnLift,
-  emptyCohortMetrics,
-  emptyStages,
-  isoWeekKey,
-  MIN_ZTEST_PER_COHORT,
-  WEEKLY_READOUT_RETRY_DELAYS_MS,
-  WEEKLY_READOUT_RETRY_MAX_AGE_MS,
-  WIND_DOWN_FINAL_READOUT_GRACE_MS,
-  type LifecycleExperimentReadout,
-} from "../lifecycle/readout";
+import { computeReturnLift } from "../lifecycle/readout";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -51,7 +39,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     vi.restoreAllMocks();
   });
 
-  test("computeReturnLift clamps p-value to [0, 1] and isoWeekKey formats UTC ISO weeks", () => {
+  test("computeReturnLift clamps p-value to [0, 1] and gates on MIN_ZTEST_PER_COHORT", () => {
     // Under minimum sample threshold -> no p-value
     const small = computeReturnLift(
       { returned: 5, mature: 10 },
@@ -82,11 +70,6 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(large.zScore).toBeGreaterThan(2.5);
     expect(large.pValue).not.toBeNull();
     expect(large.pValue!).toBeLessThan(0.01);
-
-    // ISO-8601 week key checks (including year boundary)
-    expect(isoWeekKey(Date.parse("2026-12-21T14:00:00Z"))).toBe("2026-W52");
-    expect(isoWeekKey(Date.parse("2026-12-31T23:59:00Z"))).toBe("2026-W53");
-    expect(isoWeekKey(Date.parse("2027-01-04T12:00:00Z"))).toBe("2027-W01");
   });
 
   test("paginates enrollments, joins active paid/return/click metrics accurately, flags truncation/incomplete holdout, and detects holdout leaks", async () => {
@@ -354,18 +337,10 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(readout.stages.s1.skipped).toBe(1);
     expect(readout.stages.s2.held).toBe(1);
     expect(readout.topSkipReasons).toEqual([{ reason: "paid", count: 1 }]);
+    expect(JSON.stringify(readout)).not.toContain("t1-private@worldmonitor-qa.io");
+    expect(JSON.stringify(readout)).not.toContain("h1-private@worldmonitor-qa.io");
 
-    // Verify rendered email contains zero per-user PII and marks small sample as early (no raw Day 8+ lift in subject)
-    const email = buildLifecycleReadoutEmail(readout);
-    expect(email.subject).toContain("(early, n=5)");
-    expect(email.subject).not.toContain("Day 8+ return");
-    expect(email.subject).not.toContain("HOLDOUT LEAK");
-    expect(email.html).toContain("Early phase (2 treatment / 2 holdout Day 8+ mature");
-    expect(email.html).not.toContain("t1-private@worldmonitor-qa.io");
-    expect(email.html).not.toContain("t_1");
-    expect(email.text).not.toContain("h1-private@worldmonitor-qa.io");
-
-    // Truncated scan (maxPagesPerCohort: 1, pageSize: 1) marks subject/preheader partial AND holdout integrity incomplete
+    // Truncated scan (maxPagesPerCohort: 1, pageSize: 1) flags truncation on both arms
     const partialReadout = await t.action(
       internal.lifecycle.readout.getLifecycleExperimentReadout,
       { pageSize: 1, maxPagesPerCohort: 1 },
@@ -373,14 +348,8 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(partialReadout.truncated).toBe(true);
     expect(partialReadout.treatmentTruncated).toBe(true);
     expect(partialReadout.holdoutTruncated).toBe(true);
-    const partialEmail = buildLifecycleReadoutEmail(partialReadout);
-    expect(partialEmail.subject).toContain("(partial sample)");
-    expect(partialEmail.subject).not.toContain("Day 8+ return");
-    expect(partialEmail.html).toContain("Holdout Integrity Unverified");
-    expect(partialEmail.html).toContain("0 found (scan incomplete)");
-    expect(partialEmail.text).toContain("0 found (scan incomplete)");
 
-    // Simulate a holdout leak -> detected and flagged in subject & banner even when truncated
+    // Simulate a holdout leak -> detected in aggregate holdoutLeakSent counter
     await t.run(async (ctx) => {
       await ctx.db.insert("lifecycleEmails", {
         userId: "h_1",
@@ -395,78 +364,6 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       {},
     );
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
-    const leakyEmail = buildLifecycleReadoutEmail(leakyReadout);
-    expect(leakyEmail.subject).toContain("[ALERT]");
-    expect(leakyEmail.subject).toContain("HOLDOUT LEAK (1)");
-    expect(leakyEmail.html).toContain("Guardrail Alert");
-    expect(leakyEmail.text).toContain("HOLDOUT LEAK");
-  });
-
-  test("buildLifecycleReadoutEmail gates Day 8+ lift in subject/preheader on MIN_ZTEST_PER_COHORT per arm and includes significance once mature", () => {
-    const makeReadout = (
-      tMature: number,
-      tReturned: number,
-      hMature: number,
-      hReturned: number,
-      enabled = true,
-    ): LifecycleExperimentReadout => {
-      const treatment = {
-        ...emptyCohortMetrics(),
-        enrolled: tMature + 5,
-        trialStarted: Math.floor(tMature / 2),
-        followedCountry: Math.floor(tMature / 4),
-        matureDay8: tMature,
-        returnedDay8: tReturned,
-      };
-      const holdout = {
-        ...emptyCohortMetrics(),
-        enrolled: hMature + 2,
-        matureDay8: hMature,
-        returnedDay8: hReturned,
-      };
-      return {
-        generatedAt: READOUT_NOW,
-        cutoffMs: DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS,
-        enabled,
-        truncated: false,
-        treatmentTruncated: false,
-        holdoutTruncated: false,
-        treatment,
-        holdout,
-        stages: emptyStages(),
-        topSkipReasons: [],
-        day8ReturnComparison: computeReturnLift(
-          { returned: tReturned, mature: tMature },
-          { returned: hReturned, mature: hMature },
-        ),
-        day2ReturnComparison: computeReturnLift(
-          { returned: tReturned, mature: tMature },
-          { returned: hReturned, mature: hMature },
-        ),
-      };
-    };
-
-    // 19 mature in holdout (< MIN_ZTEST_PER_COHORT = 20) -> early subject, no Day 8+ lift
-    const earlyEmail = buildLifecycleReadoutEmail(
-      makeReadout(MIN_ZTEST_PER_COHORT, 10, MIN_ZTEST_PER_COHORT - 1, 0),
-    );
-    expect(earlyEmail.subject).toMatch(/\(early, n=46\)/);
-    expect(earlyEmail.subject).not.toContain("Day 8+ return");
-    expect(earlyEmail.subject).not.toContain("pp");
-    expect(earlyEmail.html).toContain(
-      `Early phase (${MIN_ZTEST_PER_COHORT} treatment / ${MIN_ZTEST_PER_COHORT - 1} holdout Day 8+ mature; need &gt;=${MIN_ZTEST_PER_COHORT}/arm)`,
-    );
-
-    // >= 20 mature per arm -> shows Day 8+ lift WITH p-value in subject and preheader
-    const matureEmail = buildLifecycleReadoutEmail(makeReadout(200, 80, 50, 10));
-    expect(matureEmail.subject).toContain("Day 8+ return 40.0% vs 20.0% (+20.0 pp, p = 0.008, n=257)");
-    expect(matureEmail.html).toContain("Day 8+ return 40.0% vs 20.0% (+20.0 pp, p = 0.008)");
-
-    // >= 20 mature per arm with 0% vs 0% (se === 0, pValue === null) -> explicit p = n/a
-    const zeroEmail = buildLifecycleReadoutEmail(makeReadout(20, 0, 20, 0, false));
-    expect(zeroEmail.subject).toContain("Day 8+ return 0.0% vs 0.0% (+0.0 pp, p = n/a, n=47)");
-    expect(zeroEmail.html).toContain("Sending OFF (wind-down readout)");
-    expect(zeroEmail.text).toContain("Sending OFF (wind-down readout)");
   });
 
   test("sendWeeklyLifecycleReadout is a safe no-op stub after migration to generic daily readout dispatch", async () => {

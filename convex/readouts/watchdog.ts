@@ -52,22 +52,26 @@ export async function runDigestWatchdogCheck(
   } = {},
 ): Promise<WatchdogResult> {
   const now = deps.now ?? Date.now();
-  const dateStr = args.date ?? utcDateString(now);
+  const todayStr = utcDateString(now);
+  const dateStr = args.date ?? todayStr;
+  const isToday = dateStr === todayStr;
 
   const row = (await ctx.runQuery(internal.readouts.ledger.getDigestByDate, {
     date: dateStr,
   })) as { status?: string; sentAt?: number; retryCount?: number } | null;
 
   if (row?.status === "sent") {
-    const healthMetaWritten = await writeDigestHealthMeta({
-      status: "ok",
-      date: dateStr,
-      now,
-      sentAt: row.sentAt ?? now,
-      redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
-      redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
-      fetchImpl: deps.fetchImpl,
-    });
+    const healthMetaWritten = isToday
+      ? await writeDigestHealthMeta({
+          status: "ok",
+          date: dateStr,
+          now,
+          sentAt: row.sentAt ?? now,
+          redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+          redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+          fetchImpl: deps.fetchImpl,
+        })
+      : false;
     return {
       date: dateStr,
       healthy: true,
@@ -82,15 +86,17 @@ export async function runDigestWatchdogCheck(
       ? "abandoned"
       : "pending_overdue";
 
-  const healthMetaWritten = await writeDigestHealthMeta({
-    status: "error",
-    date: dateStr,
-    now,
-    reason,
-    redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
-    redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
-    fetchImpl: deps.fetchImpl,
-  });
+  const healthMetaWritten = isToday
+    ? await writeDigestHealthMeta({
+        status: "error",
+        date: dateStr,
+        now,
+        reason,
+        redisUrl: deps.env?.UPSTASH_REDIS_REST_URL,
+        redisToken: deps.env?.UPSTASH_REDIS_REST_TOKEN,
+        fetchImpl: deps.fetchImpl,
+      })
+    : false;
 
   console.error(
     JSON.stringify({

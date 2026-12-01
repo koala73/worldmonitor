@@ -135,8 +135,14 @@ export async function fetchUmamiDailyEvents(
       const counts: Record<string, number> = Object.fromEntries(params.eventNames.map((e) => [e, 0]));
       for (const item of rows as UmamiMetricItem[]) {
         if (typeof item?.x === "string" && wantedSet.has(item.x)) {
-          const val = typeof item.y === "number" && Number.isFinite(item.y) ? item.y : 0;
-          counts[item.x] = (counts[item.x] ?? 0) + val;
+          if (typeof item.y !== "number" || !Number.isFinite(item.y) || item.y < 0) {
+            throw new AdapterFetchError(
+              "unexpected_shape",
+              `umami metrics (${slice.day}) non-numeric count for ${item.x}: ${String(item.y)}`,
+              false,
+            );
+          }
+          counts[item.x] = (counts[item.x] ?? 0) + item.y;
         }
       }
 

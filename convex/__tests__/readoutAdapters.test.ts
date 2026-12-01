@@ -286,4 +286,23 @@ describe("metric adapters", () => {
     expect(res.value).toBeNull();
     expect(res.error?.code).toBe("deadline_exceeded");
   });
+
+  test("umami rejects malformed non-numeric event counts instead of coercing to zero (#4)", async () => {
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: Date.parse("2026-12-05T00:00:00Z"),
+      windowEndMs: Date.parse("2026-12-06T00:00:00Z"),
+      eventNames: ["sign-up-escape-shown", "sign-up-escape-clicked"],
+      username: "viewer",
+      password: "secret-password",
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ x: "sign-up-escape-shown", y: null }]), { status: 200 });
+      },
+    });
+    expect(res.value).toBeNull();
+    expect(res.error?.code).toBe("unexpected_shape");
+    expect(res.error?.message).toContain("sign-up-escape-shown");
+  });
 });

@@ -219,6 +219,7 @@ export const recordEvaluation = internalMutation({
     evaluation: v.any(),
     snapshot: v.optional(v.any()),
     incrementCatchupRetry: v.optional(v.boolean()),
+    preserveExistingNonBroken: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
@@ -227,6 +228,16 @@ export const recordEvaluation = internalMutation({
         q.eq("experimentId", args.experimentId).eq("period", args.period),
       )
       .first();
+
+    if (
+      args.preserveExistingNonBroken &&
+      args.verdict === "BROKEN" &&
+      existing &&
+      existing.verdict &&
+      existing.verdict !== "BROKEN"
+    ) {
+      return existing._id;
+    }
 
     const catchupRetries = args.incrementCatchupRetry
       ? (existing?.catchupRetries ?? 0) + 1
