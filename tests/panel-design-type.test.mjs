@@ -63,7 +63,7 @@ function shorthand(value) {
   const literal = tokens.findIndex((t) => /^(-?\d*\.?\d+[a-z%]+|(calc|clamp|min|max)\()/.test(t));
   const at = literal !== -1 ? literal : tokens.findIndex((t) => /^(var\(|(xx?-)?(small|large)$|medium$|smaller$|larger$)/.test(t));
   if (at === -1) return [];
-  const weight = tokens.slice(0, at).find((t) => /^(bolder|[1-9]00)$/.test(t));
+  const weight = tokens.slice(0, at).find((t) => /^(bolder|bold|[1-9]00)$/.test(t));
   return [['font-size', tokens[at]], ...(weight ? [['font-weight', weight]] : [])];
 }
 
@@ -269,6 +269,8 @@ describe('panel type scale', () => {
     assert.deepEqual(more.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '900'], ['font-size', null], ['font-weight', '900']]);
     const lead = declarations('.new { font: var(--style, italic) 800 8px monospace; }', true);
     assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
+    const bold = declarations('.b { font: bold 12px monospace; }', true);
+    assert.deepEqual(bold.map((d) => [d.prop, d.value]), [['font-size', '12px'], ['font-weight', 'bold']]);
     const lh = declarations('.lh { font: var(--fs-sm) / 12.5px monospace; }', true);
     assert.deepEqual(lh.map((d) => [d.prop, d.value]), [['font-size', 'var(--fs-sm)']]);
   });
