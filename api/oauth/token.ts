@@ -1312,7 +1312,10 @@ async function applyRateLimit(
   grantType: string | null,
   ctx: WaitUntilCtx | undefined,
 ): Promise<TokenRateLimitDecision> {
-  const rl = grantType === JWT_BEARER_GRANT ? getEmaRatelimit() : getRatelimit();
+  // Two statements, not a ternary: the rate-limit lint resolves a limiter
+  // binding only from direct factory calls.
+  let rl = getRatelimit();
+  if (grantType === JWT_BEARER_GRANT) rl = getEmaRatelimit();
   if (!rl) {
     reportTokenRateLimitDegraded(
       'oauthToken:missing-config',

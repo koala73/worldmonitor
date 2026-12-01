@@ -105,6 +105,7 @@ function setupDeps(redis, applySetup) {
   return {
     calls,
     deps: {
+      rateLimit: async () => null,
       redisGetDel: redis.redisGetDel,
       applySetup: async (...args) => {
         calls.push(args);
@@ -210,10 +211,22 @@ describe('PUT /oauth/ema/trusted-issuer', () => {
     assert.equal(res.headers.get('retry-after'), '5');
 
     const down = await trustedIssuerHandler(putIssuer('t', { ema_issuer: ISSUER }), {
+      rateLimit: async () => null,
       redisGetDel: async () => { throw new Error('down'); },
       applySetup: async () => assert.fail('not reached'),
     });
     assert.equal(down.status, 503);
+  });
+
+  it('rate-limits per IP before reading or spending the token', async () => {
+    const redis = makeRedis();
+    const token = await issueSetupToken(redis);
+    const { deps, calls } = setupDeps(redis);
+    deps.rateLimit = async () => new Response('{"error":"rate_limit_exceeded"}', { status: 429 });
+    const res = await trustedIssuerHandler(putIssuer(token, { ema_issuer: ISSUER }), deps);
+    assert.equal(res.status, 429);
+    assert.ok(redis.store.has(`oauth:ema-setup:${token}`), 'a limited request leaves the token usable');
+    assert.equal(calls.length, 0);
   });
 
   it('validates the request before spending the token', async () => {

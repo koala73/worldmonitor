@@ -24,6 +24,8 @@
 import { getPublicCorsHeaders } from '../_cors.js';
 // @ts-expect-error — JS module, no declaration file
 import { jsonResponse } from '../_json-response.js';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../_rate-limit.js';
 import { applyEmaSetup } from '../../server/_shared/ema-convex';
 import { EMA_SETUP_TOKEN_PREFIX } from '../../shared/ema-issuer.js';
 
@@ -33,6 +35,8 @@ const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 const MAX_BODY_BYTES = 4_096;
 
 export interface TrustedIssuerDeps {
+  /** Per-IP admission, before any Redis or Convex work. Returns a response to send when refused. */
+  rateLimit: (req: Request, headers: Record<string, string>) => Promise<Response | null>;
   /** Atomic GETDEL on a raw `oauth:*` key. Throws on transport failure. */
   redisGetDel: (key: string) => Promise<unknown | null>;
   applySetup: typeof applyEmaSetup;
@@ -64,6 +68,9 @@ export async function trustedIssuerHandler(req: Request, deps: TrustedIssuerDeps
   if (req.method !== 'PUT') {
     return refuse(405, 'invalid_request', 'Use PUT.', { Allow: 'PUT, OPTIONS' });
   }
+
+  const limited = await deps.rateLimit(req, { ...getPublicCorsHeaders('PUT, OPTIONS'), ...NO_STORE });
+  if (limited) return limited;
 
   const auth = req.headers.get('authorization') ?? '';
   const match = /^Bearer\s+([A-Za-z0-9-]{1,128})$/i.exec(auth.trim());
@@ -125,5 +132,13 @@ async function rawRedisGetDel(key: string): Promise<unknown | null> {
 }
 
 export default function handler(req: Request): Promise<Response> {
-  return trustedIssuerHandler(req, { redisGetDel: rawRedisGetDel, applySetup: applyEmaSetup });
+  return trustedIssuerHandler(req, {
+    rateLimit: (request, headers) => checkRateLimit(request, headers, {
+      scope: 'oauth-ema-setup',
+      limit: 10,
+      window: '60 s',
+    }),
+    redisGetDel: rawRedisGetDel,
+    applySetup: applyEmaSetup,
+  });
 }
