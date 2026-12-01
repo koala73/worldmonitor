@@ -2008,7 +2008,9 @@ const IMPORTANCE_SCORE_MIN = Number(process.env.IMPORTANCE_SCORE_MIN ?? 40);
 // backward-compat reading but is no longer written. See
 // docs/internal/scoringDiagnostic.md §5 and §9 Step 4.
 const SHADOW_SCORE_LOG_KEY = 'shadow:score-log:v5';
-const SHADOW_LOG_TTL = 7 * 24 * 3600; // 7 days
+// 8 days: the weekly alert-quality readout reads a 7-day window ending 15
+// minutes back, so a 7-day prune would drop its oldest rows before read time.
+const SHADOW_LOG_TTL = 8 * 24 * 3600;
 
 // Score-log write; reports failures and never throws. Activation depends on
 // v5 filling with clean data, so a silent write failure would leave operators

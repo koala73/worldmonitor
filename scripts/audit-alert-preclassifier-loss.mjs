@@ -38,10 +38,15 @@
  * falls back to the keyword level and the count of fallbacks is printed.
  * See scripts/lib/alert-preclassifier-loss.mjs.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadEnvFile } from './_env-file.mjs';
 import { auditableFrom, auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import {
+  MAX_CAPTURE_GAP_MS,
+  MAX_GOOGLE_GAP_MS,
+  auditSummary,
+} from './lib/alert-preclassifier-summary.mts';
 import { REFERENCE_RUNS_KEY, referenceDayKey, titleHash } from './lib/alert-reference-capture.mjs';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared.ts';
@@ -57,7 +62,7 @@ const RETENTION_DAYS = 7;
 const MAX_PIPELINE_COMMANDS = 500;
 const LLM_CONCURRENCY = 4;
 const RECALL_SAMPLE = 150;
-const USAGE = 'usage: audit-alert-preclassifier-loss.mjs --date YYYY-MM-DD [--store <file.json>] [--unsettled] [--no-llm]';
+const USAGE = 'usage: audit-alert-preclassifier-loss.mjs --date YYYY-MM-DD [--store <file.json>] [--summary <file.json>] [--unsettled] [--no-llm]';
 
 function parseArgs(argv) {
   const args = { llm: true };
@@ -65,10 +70,13 @@ function parseArgs(argv) {
     const [flag, inline] = argv[i].split(/=(.*)/s);
     if (flag === '--no-llm' && inline === undefined) args.llm = false;
     else if (flag === '--unsettled' && inline === undefined) args.unsettled = true;
-    else if (flag === '--date' || flag === '--store') args[flag.slice(2)] = inline ?? argv[++i];
-    else throw new Error(USAGE);
+    else if (flag === '--date' || flag === '--store' || flag === '--summary') {
+      const value = inline ?? argv[++i];
+      if (!value || value.startsWith('--')) throw new Error(`${flag} needs a value\n${USAGE}`);
+      args[flag.slice(2)] = value;
+    } else throw new Error(USAGE);
   }
-  const { date, store = null, llm, unsettled = false } = args;
+  const { date, store = null, summary = null, llm, unsettled = false } = args;
   const from = Date.parse(`${date}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || !Number.isFinite(from) || new Date(from).toISOString().slice(0, 10) !== date) {
     throw new Error('--date needs a real YYYY-MM-DD day');
@@ -76,7 +84,7 @@ function parseArgs(argv) {
   if (from < Date.now() - RETENTION_DAYS * DAY_MS) throw new Error(`--date ${date} is older than the score log's ${RETENTION_DAYS}-day retention`);
   if (!unsettled && auditableFrom(date) > Date.now()) throw new Error(`--date ${date} can be audited from ${new Date(auditableFrom(date)).toISOString()}, 36 hours after it ends, when its late copies have arrived`);
   if (!unsettled && from + DAY_MS > Date.now()) throw new Error(`--date ${date} has not ended yet`);
-  return { day: date, from, store, llm, unsettled };
+  return { day: date, from, store, summary, llm, unsettled };
 }
 
 function redisClient() {
@@ -206,8 +214,10 @@ const iso = (ms) => (ms ? new Date(ms).toISOString().slice(11, 16) : '--:--');
 const minutes = (ms) => `${Math.round(ms / 60_000)} min`;
 
 async function main() {
-  const { day, from, store, llm, unsettled } = parseArgs(process.argv.slice(2));
+  const { day, from, store, summary, llm, unsettled } = parseArgs(process.argv.slice(2));
   loadEnvFile(import.meta.url);
+  // Taken before the first read: an --unsettled run that crosses the settle time still missed late copies.
+  const settled = auditableFrom(day) <= Date.now();
   const redis = redisClient();
 
   const reference = await readReference(redis, day, store);
@@ -274,9 +284,9 @@ async function main() {
 
   console.log(`\nCoverage: ${coverage.runs} capture runs, largest gap ${minutes(coverage.largestGapMs)}, first run ${iso(coverage.firstRunAt)}`);
   console.log(`  Google News searches captured in ${coverage.googleRuns} runs (hourly by schedule), largest gap ${minutes(coverage.googleLargestGapMs)}; ${coverage.googlePartialRuns} partial batches (a 429/503 mid-batch or under 90% of searches answered) not counted; held off by a backoff in ${coverage.googleBackoffRuns} runs`);
-  if (coverage.googleLargestGapMs > 90 * 60_000) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
+  if (coverage.googleLargestGapMs > MAX_GOOGLE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.googleLargestGapMs)} gap between Google captures; search results that rotated out inside it are not counted.`);
   if (coverage.partial) console.log('  WARNING: capture started late or never ran this day; counts cover only part of it.');
-  if (coverage.largestGapMs > 60 * 60_000) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);
+  if (coverage.largestGapMs > MAX_CAPTURE_GAP_MS) console.log(`  WARNING: a ${minutes(coverage.largestGapMs)} gap between captures; stories published and dropped inside it are not counted.`);
   console.log(`  ${coverage.empty.fetches} fetches from ${coverage.empty.feeds} feeds returned no item (a search with no result that day, or a page that changed)`);
   for (const f of coverage.feedFailures.slice(0, 15)) console.log(`  recorder fetch failed: ${f.feed} in ${f.runs} of ${coverage.runs} runs`);
 
@@ -284,6 +294,11 @@ async function main() {
   console.log('  A lower bound: digest ranks come from country rows, which leave out items a parse gate dropped.');
   if (audit.capNeed.length === 0) console.log('  none needed');
   for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap === null ? 'unknown' : `at least ${n.cap}`} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
+
+  if (summary) {
+    const classifier = { llm, ready: llmReady, verdicts: llmLevels.size, wanted: classifyTitles.length, fallbacks };
+    writeFileSync(summary, `${JSON.stringify(auditSummary(day, audit, classifier, settled))}\n`);
+  }
 }
 
 main().catch((err) => {
