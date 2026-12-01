@@ -121,6 +121,28 @@ for (const [name, patched, versionsOf, path] of patchedLocks) {
   });
 }
 
+// Advisories that span more than one major line, where a single floor cannot
+// express the fix (cross-spawn 6.0.7 and 7.1.0 are both patched releases).
+const vulnerableRanges = [
+  // GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f: Windows batch-file command injection.
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../pro-test/package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
+  // GHSA-qxr8-q827-836c: unbounded brace expansion in `ignore` patterns.
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../package-lock.json'],
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../pro-test/package-lock.json'],
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+];
+
+for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
+  it(`${path.slice(3)} selects no ${name} in ${vulnerable}`, () => {
+    const versions = versionsOf(path, name);
+    assert.ok(versions.length > 0);
+    for (const version of versions) assert.ok(!semver.satisfies(version, vulnerable), `${name}@${version}`);
+  });
+}
+
 it('shell-quote rejects a line terminator after a comment token', () => {
   const { quote } = require('shell-quote');
   assert.throws(() => quote(['echo', 'ok', { comment: 'x' }, 'a\nid;#']), TypeError);
