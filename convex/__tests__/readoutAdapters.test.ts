@@ -305,4 +305,57 @@ describe("metric adapters", () => {
     expect(res.error?.code).toBe("unexpected_shape");
     expect(res.error?.message).toContain("sign-up-escape-shown");
   });
+
+  test("all HTTP adapters anchor execution deadlines to wall clock, not logical params.now", async () => {
+    const pastNow = Date.parse("2025-01-01T14:35:00Z");
+
+    const umami = await fetchUmamiDailyEvents({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      eventNames: ["sign-up-escape-shown"],
+      username: "viewer",
+      password: "secret",
+      now: pastNow,
+      fetchImpl: async (url) =>
+        url.endsWith("/api/auth/login")
+          ? new Response(JSON.stringify({ token: "jwt" }), { status: 200 })
+          : new Response(JSON.stringify([]), { status: 200 }),
+    });
+    expect(umami.error).toBeNull();
+
+    const clerk = await fetchClerkDailySignups({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      secretKey: "sk_test",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify({ total_count: 3 }), { status: 200 }),
+    });
+    expect(clerk.error).toBeNull();
+
+    const seo = await fetchSeoSnapshots({
+      snapshotDate: "2024-12-31",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    });
+    expect(seo.error).toBeNull();
+
+    const scoreLog = await fetchScoreLogWindow({
+      windowStartMs: Date.parse("2025-01-01T00:00:00Z"),
+      windowEndMs: Date.parse("2025-01-02T00:00:00Z"),
+      redisUrl: "https://redis.test",
+      redisToken: "rtok",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify([{ result: [] }]), { status: 200 }),
+    });
+    expect(scoreLog.error).toBeNull();
+
+    const preclassifier = await fetchPreclassifierWindow({
+      days: ["2025-01-01"],
+      redisUrl: "https://redis.test",
+      redisToken: "rtok",
+      now: pastNow,
+      fetchImpl: async () => new Response(JSON.stringify([{ result: [null] }, { result: [null] }]), { status: 200 }),
+    });
+    expect(preclassifier.error).toBeNull();
+  });
 });

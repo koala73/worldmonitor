@@ -62,7 +62,7 @@ export async function fetchClerkDailySignups(
 
   const origin = (params.origin ?? CLERK_API_ORIGIN).replace(/\/+$/, "");
   const slices: DaySlice[] = sliceUtcDays(params.windowStartMs, params.windowEndMs);
-  const deadlineMs = now + (params.budgetMs ?? 180_000);
+  const deadlineMs = Date.now() + (params.budgetMs ?? 180_000);
   const perReqTimeoutMs = params.perRequestTimeoutMs ?? 30_000;
   const authHeaders = { Authorization: `Bearer ${secretKey}` };
 

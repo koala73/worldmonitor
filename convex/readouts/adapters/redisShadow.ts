@@ -224,7 +224,7 @@ export async function fetchScoreLogWindow(params: {
 
   const key = params.key ?? SCORE_LOG_KEY;
   const maxRowsPerDay = params.maxRowsPerDay ?? DEFAULT_MAX_ROWS_PER_DAY;
-  const deadlineMs = now + (params.budgetMs ?? 90_000);
+  const deadlineMs = Date.now() + (params.budgetMs ?? 90_000);
   const slices: Array<{ from: number; to: number }> = [];
   for (let from = params.windowStartMs; from < params.windowEndMs; from += DAY_MS) {
     slices.push({ from, to: Math.min(from + DAY_MS, params.windowEndMs) });
@@ -423,7 +423,7 @@ export async function fetchPreclassifierWindow(params: {
     });
   }
 
-  const deadlineMs = now + (params.budgetMs ?? 20_000);
+  const deadlineMs = Date.now() + (params.budgetMs ?? 20_000);
   const summaryKeys = params.days.map((d) => `${PRECLASSIFIER_SUMMARY_PREFIX}${d}`);
   const statusKeys = params.days.map((d) => `${PRECLASSIFIER_STATUS_PREFIX}${d}`);
 

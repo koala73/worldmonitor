@@ -132,7 +132,7 @@ export async function fetchSeoSnapshots(params: {
   const previousDate = addUtcDays(snapshotDate, -7);
   const freezeDate = addUtcDays(snapshotDate, -1);
   const base = (params.rawBaseUrl ?? DEFAULT_RAW_REPO_BASE).replace(/\/+$/, "");
-  const deadlineMs = now + (params.budgetMs ?? 45_000);
+  const deadlineMs = Date.now() + (params.budgetMs ?? 45_000);
 
   try {
     const [gsc, answerrank, answerrankPrevious, umami, freeze] = await Promise.all([
