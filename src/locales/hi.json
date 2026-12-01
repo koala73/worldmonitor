@@ -3506,6 +3506,9 @@
       "noOutletFromRegion": "इस अवधि में {{region}} के किसी मीडिया ने {{country}} को कवर नहीं किया।",
       "intlOrganisations": "अंतरराष्ट्रीय संगठन",
       "checkingPlan": "आपका प्लान जाँचा जा रहा है…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "विजेट बिल्डर खोला नहीं जा सका. पृष्ठ को पुनः लोड करें और फिर से प्रयास करें."
     }
   },
   "popups": {

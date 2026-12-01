@@ -3552,6 +3552,9 @@
       "noOutletFromRegion": "No outlet from {{region}} covered {{country}} in this window.",
       "intlOrganisations": "International organisations",
       "checkingPlan": "Checking your plan…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Could not open Widget Builder. Reload the page and try again."
     }
   },
   "popups": {

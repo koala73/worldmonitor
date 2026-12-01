@@ -14,6 +14,11 @@ import { closeExternalProxyRules, installE2eOutboundFetchGuard } from './shared/
 import { removeSourceMaps, shouldEmitPublicSourceMaps, viteSourcemapSetting } from './shared/source-map-policy';
 import { isAnalyticsBuildEnabled, stripUmamiScriptTagsInDir } from './shared/analytics-static-pages';
 import { appendChunkOwnership, chunkHasFirstPartyModule } from './shared/chunk-ownership';
+import {
+  createSkewProtectionRenderBuiltUrl,
+  createVercelSkewProtectionPlugin,
+  resolveVercelSkewDeploymentId,
+} from './shared/vercel-skew-protection';
 import { VARIANT_META, type VariantMeta } from './src/config/variant-meta';
 import { CLIENT_COMPAT } from './src/bootstrap/client-compat';
 import {
@@ -465,10 +470,10 @@ function variantDashboardHtmlPlugin(): Plugin {
 }
 
 function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): boolean {
-  const href = tag.match(/\bhref=["']([^"']+\.css)["']/i)?.[1];
+  const href = tag.match(/\bhref=["']([^"']+\.css(?:\?[^"']*)?)["']/i)?.[1];
   if (!href) return false;
 
-  const bundleKey = href.replace(/^\//, '');
+  const bundleKey = href.replace(/^\//, '').split('?')[0]!;
   const asset = bundle[bundleKey];
   if (!asset || asset.type !== 'asset') return false;
 
@@ -491,7 +496,7 @@ function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): bool
 // future *unconditional* inline rule will beat the bundle (see PR #4346) — keep
 // inline rules scoped to a transient/closed state.
 function deferDashboardStylesheetLinks(html: string, bundle: OutputBundle): string {
-  return html.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["'][^"']+\.css["'])[^>]*>/gi, (tag) => {
+  return html.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["'][^"']+\.css(?:\?[^"']*)?["'])[^>]*>/gi, (tag) => {
     if (/\bdata-wm-deferred-style=/.test(tag) || /\bmedia=/.test(tag)) return tag;
     if (!shouldDeferDashboardStylesheet(tag, bundle)) return tag;
     const deferredTag = tag.replace(/\s*\/?>$/, ' media="print" data-wm-deferred-style="dashboard">');
@@ -1115,8 +1120,16 @@ export default defineConfig(({ mode, command }) => {
   const uploadSourceMapsToSentry = Boolean(process.env.SENTRY_AUTH_TOKEN);
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
+  const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);
 
   return {
+    ...(skewDeploymentId
+      ? {
+          experimental: {
+            renderBuiltUrl: createSkewProtectionRenderBuiltUrl(skewDeploymentId),
+          },
+        }
+      : {}),
     html: {
       cspNonce: STATIC_SCRIPT_NONCE,
     },
@@ -1194,6 +1207,7 @@ export default defineConfig(({ mode, command }) => {
         },
       },
       htmlVariantPlugin(activeMeta, activeVariant, isDesktopBuild),
+      ...(skewDeploymentId ? [createVercelSkewProtectionPlugin(skewDeploymentId)] : []),
       firstPartyChunkManifestPlugin(),
       dashboardPrecache.plugin,
       chunkSizeWarningPolicyPlugin(),
@@ -1288,6 +1302,7 @@ export default defineConfig(({ mode, command }) => {
           sourcemap: emitPublicSourceMaps,
           globPatterns: ['assets/**/*.{js,css}'],
           manifestTransforms: [dashboardPrecache.manifestTransform],
+          ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
           navigateFallback: null,
           skipWaiting: true,
           clientsClaim: true,
@@ -1345,7 +1360,8 @@ export default defineConfig(({ mode, command }) => {
               },
             },
             {
-              urlPattern: /\/assets\/locale-.*\.js$/i,
+              urlPattern: ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
+                sameOrigin && /^\/assets\/locale-.*\.js$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'locale-files',

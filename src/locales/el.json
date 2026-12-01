@@ -3437,6 +3437,9 @@
       "noOutletFromRegion": "Κανένα μέσο από {{region}} δεν κάλυψε {{country}} σε αυτό το διάστημα.",
       "intlOrganisations": "Διεθνείς οργανισμοί",
       "checkingPlan": "Έλεγχος του προγράμματός σας…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Δεν ήταν δυνατή η εκκίνηση του Δημιουργού Widget. Φορτώστε ξανά τη σελίδα και δοκιμάστε ξανά."
     }
   },
   "popups": {

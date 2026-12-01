@@ -3017,6 +3017,9 @@
       "noOutletFromRegion": "Inget medium från {{region}} bevakade {{country}} under perioden.",
       "intlOrganisations": "Internationella organisationer",
       "checkingPlan": "Kontrollerar din plan…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
     }
   },
   "popups": {

@@ -3437,6 +3437,9 @@
       "noOutletFromRegion": "Kein Medium aus {{region}} hat in diesem Zeitraum über {{country}} berichtet.",
       "intlOrganisations": "Internationale Organisationen",
       "checkingPlan": "Ihr Tarif wird geprüft…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
     }
   },
   "popups": {

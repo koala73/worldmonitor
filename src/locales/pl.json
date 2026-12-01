@@ -3481,6 +3481,9 @@
       "noOutletFromRegion": "Żadne medium z regionu {{region}} nie relacjonowało kraju {{country}} w tym okresie.",
       "intlOrganisations": "Organizacje międzynarodowe",
       "checkingPlan": "Sprawdzanie Twojego planu…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
     }
   },
   "popups": {

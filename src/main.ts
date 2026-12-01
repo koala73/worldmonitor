@@ -576,7 +576,7 @@ import { applyDeviceTierClass } from '@/utils/device-tier';
 import { applyFont } from '@/services/font-settings';
 import { applyFontScale, FONT_SCALE_STORAGE_KEY } from '@/services/font-scale-settings';
 import { initAnalytics, rememberLandingUtm, trackContentHandoff } from '@/services/analytics';
-import { installChunkReloadGuard, readChunkModule } from '@/bootstrap/chunk-reload';
+import { installChunkReloadGuard, readChunkModule, stripChunkReloadParamFromUrl } from '@/bootstrap/chunk-reload';
 import { initDebugBearRum } from '@/bootstrap/debugbear-rum';
 import { installStaleBundleCheck } from '@/bootstrap/stale-bundle-check';
 import { installBetaConsoleToggle } from '@/bootstrap/beta-console-toggle';
@@ -586,6 +586,7 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 // Auto-reload once per build on stale chunk 404s after deployment (Vite fires
 // `vite:preloadError` for failed dynamic imports and modulepreloads).
 installChunkReloadGuard(__BUILD_HASH__);
+stripChunkReloadParamFromUrl();
 
 // First-touch agent link (`?ref=agent-claude`). Read before App.ts referral
 // capture strips `ref` from the URL; recorded as the sign-up source on the

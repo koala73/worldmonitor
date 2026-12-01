@@ -3506,6 +3506,9 @@
       "noOutletFromRegion": "هیچ رسانه‌ای از {{region}} در این بازه {{country}} را پوشش نداد.",
       "intlOrganisations": "سازمان‌های بین‌المللی",
       "checkingPlan": "در حال بررسی طرح شما…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "باز کردن سازنده ویجت ممکن نشد. صفحه را دوباره بارگذاری کرده و دوباره تلاش کنید."
     }
   },
   "popups": {

@@ -3415,6 +3415,9 @@
       "noOutletFromRegion": "この期間に{{region}}のメディアで{{country}}を報じたものはありません。",
       "intlOrganisations": "国際機関",
       "checkingPlan": "プランを確認中…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "ウィジェットビルダーを開けませんでした。ページを再読み込みしてもう一度お試しください。"
     }
   },
   "popups": {

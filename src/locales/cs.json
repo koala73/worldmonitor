@@ -3481,6 +3481,9 @@
       "noOutletFromRegion": "Žádné médium z oblasti {{region}} v tomto období neinformovalo o zemi {{country}}.",
       "intlOrganisations": "Mezinárodní organizace",
       "checkingPlan": "Ověřování vašeho tarifu…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Tvůrce widgetů se nepodařilo otevřít. Znovu načtěte stránku a zkuste to prosím znovu."
     }
   },
   "popups": {
