@@ -731,6 +731,28 @@ it('a mirror-only economy is served partner-reported rows under their own state 
   expect(redis.store.has(CANONICAL('BD'))).toBe(false);
 });
 
+it('a mirror row carries no heading-level fetch time, so a brief cannot call it recovered on demand', async () => {
+  redis.store.set(MIRROR('BD'), mirrorPayload('BD'));
+  const response = await read({ iso2: 'BD' });
+  expect(response.products[0]?.fetchedAt).toBeUndefined();
+});
+
+it('a mirror older than the refresh window keeps its label and says it is stale', async () => {
+  redis.store.set(MIRROR('BD'), { ...mirrorPayload('BD'), fetchedAt: new Date(Date.now() - 40 * 86_400_000).toISOString() });
+  const response = await read({ iso2: 'BD' });
+  expect(response.evidence?.state).toBe('partner_mirror');
+  expect(response.evidence?.source).toMatch(/^Partner-reported \(mirror\) · FOB · .* · stale: older than the 35-day refresh window$/);
+});
+
+it('a mirror with a malformed partner row is treated as absent rather than failing the request', async () => {
+  const bad = mirrorPayload('BD');
+  (bad.products[0]!.partners as unknown[]).push(null);
+  redis.store.set(MIRROR('BD'), bad);
+  const response = await read({ iso2: 'BD' });
+  expect(response.products).toEqual([]);
+  expect(response.evidence?.state).not.toBe('partner_mirror');
+});
+
 it('a mirror key for an economy outside the mirror registry is never read', async () => {
   upstream(url => rows(url, []));
   redis.store.set(MIRROR('DE'), mirrorPayload('DE'));

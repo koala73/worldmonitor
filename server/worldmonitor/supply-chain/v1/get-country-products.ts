@@ -81,7 +81,8 @@ interface MirrorPayload {
 function readMirror(read: { status: string; value?: unknown }, iso2: string): MirrorPayload | null {
   const payload = (read.status === 'hit' ? read.value : null) as MirrorPayload | null;
   if (!payload || payload.iso2 !== iso2 || payload.basis !== 'partner_mirror' || !Array.isArray(payload.products)
-    || payload.products.some(p => !p || typeof p.hs4 !== 'string' || !Array.isArray(p.partners))) return null;
+    || payload.products.some(p => !p || typeof p.hs4 !== 'string' || !Array.isArray(p.partners)
+      || !p.partners.every(partner => partner && typeof partner.partnerCode === 'number'))) return null;
   return payload;
 }
 
@@ -378,7 +379,7 @@ export async function getCountryProducts(
   // the two bases never mix in one response.
   const servedMirror = !payload && !cacheFailed ? mirror : null;
   const merged = servedMirror
-    ? (servedMirror.products ?? []).map(product => defined({ ...fromPartnersProduct(product), fetchedAt: servedMirror.fetchedAt }))
+    ? (servedMirror.products ?? []).map(fromPartnersProduct)
     : (payload?.products ?? [])
       .filter(product => !(recovered && product.hs4 === recovered.hs4))
       .map(product => mergeProduct(product, siblingFor(product)));
@@ -423,7 +424,7 @@ export async function getCountryProducts(
     evidence: defined({
       state,
       source: payload?.source
-        ?? (servedMirror ? `${MIRROR_LABEL} · ${servedMirror.source || 'UN Comtrade partner-reported exports'}` : undefined)
+        ?? (servedMirror ? `${MIRROR_LABEL} · ${servedMirror.source || 'UN Comtrade partner-reported exports'}${isStale(servedMirror.fetchedAt) ? ' · stale: older than the 35-day refresh window' : ''}` : undefined)
         ?? (nonReporter ? nonReporter.source : undefined)
         ?? (recovered ? RECOVERY_SOURCE : 'UN Comtrade bilateral HS4 (legacy cache; retrieval method unknown)'),
       // A single-heading attempt that came back empty requested exactly that
