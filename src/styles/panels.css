@@ -4612,11 +4612,11 @@ td.fx-inverse {
 }
 
 .nq-catalysts-name {
-  overflow: hidden;
+  min-width: 0;
   color: var(--text);
   font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .nq-catalysts-empty {

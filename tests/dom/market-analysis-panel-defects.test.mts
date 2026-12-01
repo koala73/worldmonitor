@@ -24,7 +24,7 @@ vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
 
 import { CryptoHeatmapPanel } from '@/components/MarketPanel';
 import { ETFFlowsPanel } from '@/components/ETFFlowsPanel';
-import { buildNewsMarketChart } from '@/components/NewsMarketCorrelationPanel';
+import { buildNewsMarketChart, NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelationPanel';
 import { PositioningPanel } from '@/components/PositioningPanel';
 
 const CONTENT_DEBOUNCE_MS = 150;
@@ -112,6 +112,38 @@ describe('buildNewsMarketChart', () => {
     expect(viewBox(900)).toBe('0 0 560 210');
     expect(viewBox(120)).toBe('0 0 280 105');
     expect(viewBox(0)).toBe('0 0 560 210');
+  });
+
+  it('rebuilds the chart for the new width when the panel is resized', () => {
+    let onResize: (() => void) | null = null;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { onResize = cb; }
+      observe() {}
+      disconnect() {}
+    });
+    const day = 24 * 60 * 60 * 1000;
+    const start = Date.parse('2026-11-18T00:00:00.000Z');
+    const at = (i: number, value: number) => ({ timestamp: new Date(start + i * day).toISOString(), value });
+    const news = [1, 12, 38, 20, 5, 9, 14, 3].map((value, i) => at(i, value));
+    const market = { symbol: '^GSPC', label: 'S&P 500', points: [100, 101, 99, 102, 103, 101, 104, 105].map((value, i) => at(i, value)) };
+    const analysis = { coefficient: 0.5, confidenceInterval: null, relationship: 'moderate-positive', sampleSize: 7, leadLag: { relationship: 'neither', hours: 0, coefficient: null, sampleSize: 0 } };
+
+    const panel = new NewsMarketCorrelationPanel();
+    document.body.appendChild(panel.getElement());
+    const content = panel.getElement().querySelector('.panel-content') as HTMLElement;
+    let width = 560;
+    Object.defineProperty(content, 'clientWidth', { configurable: true, get: () => width });
+    (panel as unknown as { renderPanel: (...a: unknown[]) => void }).renderPanel(news, { series: [market] }, market, analysis, 168);
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    const viewBox = () => content.querySelector('svg.news-market-correlation__chart')?.getAttribute('viewBox');
+    expect(viewBox()).toBe('0 0 560 210');
+
+    width = 358;
+    expect(onResize).not.toBeNull();
+    onResize!();
+    expect(viewBox()).toBe('0 0 358 134');
+    panel.destroy();
+    vi.unstubAllGlobals();
   });
 });
 

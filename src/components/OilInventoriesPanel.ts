@@ -58,7 +58,7 @@ function buildYAxis(minVal: number, maxVal: number, unit: string, steps = 4): st
   }).join('');
 }
 
-function buildXAxis(labels: string[], total: number): string {
+function buildXAxis(labels: string[], total: number, h = CHART_H): string {
   // Five dates fit at 10px. The end labels anchor inward so they don't clip.
   const last = total - 1;
   const ticks = axisTicks(total, 5);
@@ -66,7 +66,7 @@ function buildXAxis(labels: string[], total: number): string {
     if (!ticks.has(i)) return '';
     const x = ML + (i / Math.max(1, last)) * CW;
     const anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
-    return `<text x="${x.toFixed(1)}" y="${CHART_H - 2}" text-anchor="${anchor}" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
   }).join('');
 }
 
@@ -117,7 +117,7 @@ function buildCrudeOnlyChart(weeks: MergedWeek[]): string {
   return buildLineChart(data, '#3b82f6', '');
 }
 
-function buildLineChart(data: Array<{ x: string; y: number }>, color: string, unit: string, h = CHART_H): string {
+export function buildLineChart(data: Array<{ x: string; y: number }>, color: string, unit: string, h = CHART_H): string {
   if (data.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">Insufficient data</div>';
   const ch = h - MT - MB;
   const vals = data.map(d => d.y);
@@ -136,7 +136,7 @@ function buildLineChart(data: Array<{ x: string; y: number }>, color: string, un
     return `<line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
       <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
   }).join('');
-  const xAxis = buildXAxis(data.map(d => d.x.slice(5)), data.length);
+  const xAxis = buildXAxis(data.map(d => d.x.slice(5)), data.length, h);
   return `<svg viewBox="0 0 ${SVG_W} ${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Inventory trend" style="width:100%;height:auto;display:block">${yAxis}${xAxis}<path d="${area}" fill="${color}" opacity="0.12"/><polyline points="${line}" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.9"/></svg>`;
 }
 

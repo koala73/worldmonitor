@@ -11,6 +11,7 @@ import {
   type TimeSeriesPoint,
 } from '@/services/news-market-correlation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 
 const MARKET_OPTIONS = [
   { symbol: '^GSPC', label: 'S&P 500' },
@@ -33,6 +34,7 @@ const WINDOW_OPTIONS = [
 const SVG_WIDTH = 560;
 const SVG_MIN_WIDTH = 280;
 const SVG_ASPECT = 210 / 560;
+const chartViewWidth = (drawnWidth: number) => Math.round(Math.min(SVG_WIDTH, Math.max(SVG_MIN_WIDTH, drawnWidth || SVG_WIDTH)));
 const MARGIN_LEFT = 42;
 const MARGIN_RIGHT = 54;
 const MARGIN_TOP = 12;
@@ -90,7 +92,7 @@ export function buildNewsMarketChart(
   windowHours: number,
   drawnWidth = SVG_WIDTH,
 ): string {
-  const width = Math.round(Math.min(SVG_WIDTH, Math.max(SVG_MIN_WIDTH, drawnWidth || SVG_WIDTH)));
+  const width = chartViewWidth(drawnWidth);
   const height = Math.round(width * SVG_ASPECT);
   const chartWidth = width - MARGIN_LEFT - MARGIN_RIGHT;
   const chartHeight = height - MARGIN_TOP - MARGIN_BOTTOM;
@@ -171,6 +173,8 @@ export class NewsMarketCorrelationPanel extends Panel {
   private hasData = false;
   private requestGeneration = 0;
   private renderedSelection: { topic: string; symbol: string; windowHours: number } | null = null;
+  private chartInput: { news: TimeSeriesPoint[]; market: TimeSeriesPoint[]; windowHours: number; width: number } | null = null;
+  private chartResize: ResizeObserver | null = null;
 
   constructor() {
     super({
@@ -179,6 +183,27 @@ export class NewsMarketCorrelationPanel extends Panel {
       showCount: false,
       infoTooltip: 'Exploratory Pearson correlation between persisted GDELT topic volume and hourly market returns. The chart shows news volume and price on separate axes. Correlation and lead/lag do not establish causation.',
     });
+    // The chart's viewBox follows the panel width; rebuild it when the panel is resized.
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitChart());
+      this.chartResize.observe(this.content);
+    }
+  }
+
+  private refitChart(): void {
+    const input = this.chartInput;
+    const host = this.content.querySelector('.news-market-correlation__chart-host');
+    if (!input || !host) return;
+    const width = chartViewWidth(this.content.clientWidth);
+    if (width === input.width) return;
+    input.width = width;
+    setTrustedHtml(host, trustedHtml(buildNewsMarketChart(input.news, input.market, input.windowHours, width), 'news-market-correlation chart markup (escaped labels)'));
+  }
+
+  public override destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    super.destroy();
   }
 
   public async fetchData(): Promise<boolean> {
@@ -261,6 +286,7 @@ export class NewsMarketCorrelationPanel extends Panel {
       : analysis.coefficient !== null && analysis.coefficient < 0
         ? 'news-market-correlation__result--negative'
         : 'news-market-correlation__result--positive';
+    this.chartInput = { news: newsPoints, market: market.points, windowHours, width: chartViewWidth(this.content.clientWidth) };
     const freshness = payload.updatedAt ? new Date(payload.updatedAt).toLocaleString() : 'unknown';
 
     const html = `<div class="news-market-correlation">
@@ -270,7 +296,7 @@ export class NewsMarketCorrelationPanel extends Panel {
         <label>Window<select class="panel-select" data-role="window-hours">${windowOptions}</select></label>
       </div>
       <div class="news-market-correlation__legend"><span><i class="news-market-correlation__dot news-market-correlation__dot--news"></i>GDELT news volume</span><span><i class="news-market-correlation__dot news-market-correlation__dot--market"></i>${escapeHtml(market.label)} price</span></div>
-      ${buildNewsMarketChart(newsPoints, market.points, windowHours, this.content.clientWidth)}
+      <div class="news-market-correlation__chart-host">${buildNewsMarketChart(newsPoints, market.points, windowHours, this.content.clientWidth)}</div>
       <div class="news-market-correlation__stats">
         <div><span>Pearson r</span><strong>${escapeHtml(coefficient)}</strong><small>n=${analysis.sampleSize} hourly returns</small></div>
         <div><span>95% interval</span><strong>${escapeHtml(interval)}</strong><small>displayed window</small></div>
