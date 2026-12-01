@@ -123,10 +123,34 @@ function readingRules() {
 const RULES = readingRules();
 const CSS = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
 
+/** Every --fs-body definition in any stylesheet or component, including injected styles and other variants. */
+const SOURCES = ['src/styles', 'src/components', 'src/utils', 'src/app']
+  .flatMap((d) => walk(join(ROOT, d)))
+  .map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
+
+function bodyDefinitions(sources = SOURCES) {
+  const out = [];
+  for (const { path, text: raw } of sources) {
+    const text = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of text.matchAll(/--fs-body\s*:\s*([^;}\n]+)/g)) out.push(`${path}: ${m[1].trim()}`);
+    // A script can set it too: style.setProperty('--fs-body', …).
+    for (const m of text.matchAll(/setProperty\(\s*['"`]--fs-body['"`]/g)) out.push(`${path}: setProperty`);
+  }
+  return out;
+}
+
 describe('panel reading text has one size', () => {
   it('defines --fs-body once, as 12px', () => {
     assert.match(CSS, /:root[^{]*\{[^}]*--fs-body:\s*12px;/);
-    assert.equal(CSS.match(/--fs-body\s*:/g).length, 1, 'no viewport override: a description must not outgrow its title');
+    assert.deepEqual(bodyDefinitions(), ['src/styles/main.css: 12px'], 'no viewport or panel override, in any file: a description must not outgrow its title');
+  });
+
+  it('catches an --fs-body override outside main.css', () => {
+    const planted = [
+      { path: 'src/styles/panels.css', text: '@media (max-width: 768px) { .panel-content { --fs-body: 14px; } }' },
+      { path: 'src/components/X.ts', text: "el.style.setProperty('--fs-body', '14px');" },
+    ];
+    assert.deepEqual(bodyDefinitions(planted), ['src/styles/panels.css: 14px', 'src/components/X.ts: setProperty']);
   });
 
   it('sizes every reading-role panel class from --fs-body', () => {
