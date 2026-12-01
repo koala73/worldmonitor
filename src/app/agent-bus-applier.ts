@@ -713,14 +713,6 @@ async function applyOpenInvestigation(
  * callback that restores the pre-action dashboard snapshot when reversible.
  * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
  */
-function isSameCenter(
-  a: { lat: number; lon: number } | null,
-  b: { lat: number; lon: number } | null,
-): boolean {
-  if (!a || !b) return a === b;
-  return Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
-}
-
 export async function applyAnalystActionWithUndo(
   ctx: AppContext,
   input: unknown,
@@ -895,9 +887,9 @@ export async function applyAnalystActionWithUndo(
     const zoom = prevMapZoom;
     const appliedGlobe = ctx.map?.isGlobeMode?.() === true;
     const authority = ctx.map?.getViewportAuthorityToken?.();
-    const appliedCenter = ctx.map?.getCenter?.() ?? null;
+    const viewportAction = ctx.map?.getViewportActionToken?.();
     const cameraUntouched = () => ctx.map?.getViewportAuthorityToken?.() === authority
-      && isSameCenter(ctx.map?.getCenter?.() ?? null, appliedCenter);
+      && ctx.map?.getViewportActionToken?.() === viewportAction;
     plan = {
       isCurrent: () => (ctx.map?.isGlobeMode?.() === true) === appliedGlobe,
       restore: async () => {

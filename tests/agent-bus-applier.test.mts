@@ -968,6 +968,7 @@ describe('agent bus applier', () => {
         },
         isViewportActionCurrent: (t: number) => t === token,
         getViewportAuthorityToken: () => humanGestures,
+        getViewportActionToken: () => token,
         getState: () => ({ view, zoom: 2 }),
         getCenter: () => center,
         setTimeRange: (range: string) => { timeRange = range; },
@@ -981,6 +982,7 @@ describe('agent bus applier', () => {
         get view() { return view; },
         get timeRange() { return timeRange; },
         drag: () => { humanGestures += 1; center = { lat: 35, lon: 105 }; },
+        settle: () => { center = { lat: center.lat, lon: center.lon + 0.23 }; },
         setCenterCalls,
       };
     }
@@ -1047,6 +1049,7 @@ describe('agent bus applier', () => {
       const harness = makeViewportCtx();
       const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
       assert.equal(toGlobe.ok, true);
+      harness.settle();
 
       assert.equal(await toGlobe.undo!(), 'undone');
       assert.deepEqual(harness.setCenterCalls.at(-1), [0, 0, 2]);

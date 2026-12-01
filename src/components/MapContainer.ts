@@ -1034,6 +1034,11 @@ export class MapContainer {
     this.humanViewportInteractionToken += 1;
   }
 
+  /** The latest programmatic move's token. Renderer settling and auto-rotation do not change it. */
+  public getViewportActionToken(): number {
+    return this.viewportActionToken;
+  }
+
   /** False once a later programmatic move (search, panel link, agent) has superseded the one that returned `viewportActionToken`. */
   public isViewportActionCurrent(viewportActionToken: number): boolean {
     return viewportActionToken === this.viewportActionToken;
