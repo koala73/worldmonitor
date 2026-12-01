@@ -54,8 +54,8 @@ async function fixture(options: {
   mock.method(console, 'error', () => {});
   browser = new Window({ url: 'https://www.worldmonitor.app/pro#pricing' });
   const navigations: string[] = [];
-  const signIns: Array<{ afterSignUpUrl?: string; afterSignInUrl?: string }> = [];
-  const signUps: Array<{ afterSignUpUrl?: string; afterSignInUrl?: string }> = [];
+  const signIns: Array<{ forceRedirectUrl?: string; signUpForceRedirectUrl?: string }> = [];
+  const signUps: Array<{ forceRedirectUrl?: string; signInForceRedirectUrl?: string }> = [];
   const pageListeners = new Map<string, Set<(event: { persisted: boolean }) => void>>();
   const captures: unknown[][] = [];
   const authReturnUrls: unknown[] = [];
@@ -90,12 +90,12 @@ async function fixture(options: {
       return {
         user: options.signedOut ? null : { id: 'user_test' },
         session: { getToken: async () => options.missingToken ? null : 'synthetic-token' },
-        openSignIn: (intent: { afterSignUpUrl?: string; afterSignInUrl?: string }) => {
+        openSignIn: (intent: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => {
           if (options.signInError) throw new Error('Synthetic modal failure');
           returnUrlsAtOpen.push(authReturnUrls.length);
           signIns.push(intent);
         },
-        openSignUp: (intent: { afterSignUpUrl?: string; afterSignInUrl?: string }) => {
+        openSignUp: (intent: { forceRedirectUrl?: string; signInForceRedirectUrl?: string }) => {
           if (options.signUpError) throw new Error('Synthetic modal failure');
           returnUrlsAtOpen.push(authReturnUrls.length);
           signUps.push(intent);
@@ -220,12 +220,16 @@ for (const [label, form] of [[/create account/i, 'sign-up'], [/sign in/i, 'sign-
     const [opened, other] = form === 'sign-up' ? [f.signUps, f.signIns] : [f.signIns, f.signUps];
     assert.equal(opened.length, 1);
     assert.deepEqual(other, []);
-    const { afterSignUpUrl, afterSignInUrl } = opened[0]!;
-    assert.ok(afterSignUpUrl);
-    assert.equal(afterSignInUrl, afterSignUpUrl, 'the footer link to the other form must resume the same checkout');
-    assert.equal(new URL(afterSignUpUrl).searchParams.get('wm_checkout_product'), 'synthetic-product');
+    const intent = opened[0]!;
+    const primaryUrl = intent.forceRedirectUrl;
+    const crossUrl = form === 'sign-up'
+      ? (intent as { signInForceRedirectUrl?: string }).signInForceRedirectUrl
+      : (intent as { signUpForceRedirectUrl?: string }).signUpForceRedirectUrl;
+    assert.ok(primaryUrl);
+    assert.equal(crossUrl, primaryUrl, 'the footer link to the other form must resume the same checkout');
+    assert.equal(new URL(primaryUrl).searchParams.get('wm_checkout_product'), 'synthetic-product');
     // The sign-up code card's Sign in escape reopens sign-in with these URLs.
-    assert.deepEqual(f.authReturnUrls, [{ afterSignInUrl, afterSignUpUrl }]);
+    assert.deepEqual(f.authReturnUrls, [{ afterSignInUrl: primaryUrl, afterSignUpUrl: primaryUrl }]);
     assert.deepEqual(f.returnUrlsAtOpen, [1], 'recorded before the form opens');
     assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice', 'checkout-auth-shown']);
     assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: form });

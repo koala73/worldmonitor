@@ -365,8 +365,8 @@ async function startCheckoutInner(
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
-      if (form === 'sign-up') c.openSignUp({ afterSignUpUrl: returnUrl, afterSignInUrl: returnUrl });
-      else c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
+      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl });
+      else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: `checkout-${form}` } });
@@ -451,7 +451,7 @@ async function confirmDesktopAccount(
       // The callback replaces Clerk's after-sign-out navigation, which would
       // leave /pro before sign-in opens.
       setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
-      await c.signOut(() => c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl }));
+      await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl }));
     } catch (err) {
       console.error('[checkout] Failed to switch account:', err);
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'desktop-account-switch' } });

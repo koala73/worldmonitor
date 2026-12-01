@@ -30,9 +30,10 @@ const PRO_DIR = new URL('../public/pro/', import.meta.url);
  *  lab FCP/LCP impact in the PR that does it (#5396 baselines). */
 const CRITICAL_PATH_BUDGET_BYTES = 700 * 1024;
 
-/** Whole-assets cap: catches a second Clerk-scale dependency landing in the
- *  bundle even off the critical path. Current total is ~4.8 MB. */
-const TOTAL_ASSETS_BUDGET_BYTES = 6 * 1024 * 1024;
+/** Whole-assets cap: catches a Clerk-scale dependency landing back in the
+ *  bundle even off the critical path. Current total is ~2.7 MB after moving
+ *  Clerk to the Frontend API UMD loader (matching the dashboard). */
+const TOTAL_ASSETS_BUDGET_BYTES = 3.5 * 1024 * 1024;
 
 interface CriticalRefs {
   entry: string;
@@ -74,20 +75,29 @@ function assertClerkNotOnCriticalPath(refs: string[]): void {
   );
 }
 
-/** Pure: throws when the entry chunk stops importing Clerk dynamically —
- *  either the split was removed (inlined: catastrophic for parse cost) or the
- *  import became static (eager fetch). */
-function assertClerkStaysLazy(entrySource: string): void {
+/** Pure: throws when Clerk is bundled instead of loaded from the Frontend API
+ *  UMD scripts (`clerk.browser.js` + `ui.browser.js`). */
+function assertClerkStaysUmd(entrySource: string, assetNames: string[]): void {
   assert.doesNotMatch(
     entrySource,
-    /(?:from\s*"\.\/clerk-|import"\.\/clerk-)/,
-    'entry chunk imports Clerk statically — it must stay behind a dynamic import() (#5396)',
+    /(?:from\s*"\.\/clerk-|import\s*"\.\/clerk-|import\("\.\/clerk-[^"]+"\))/,
+    'entry chunk imports a bundled Clerk chunk — Clerk must load at runtime from the Frontend API UMD scripts (#5396)',
+  );
+  const bundledClerk = assetNames.find((name) => /^clerk-[^/]*\.js$/.test(name));
+  assert.equal(
+    bundledClerk,
+    undefined,
+    `public/pro/assets contains a bundled Clerk chunk (${bundledClerk}) — Clerk must load from the Frontend API UMD scripts instead of shipping ~3MB in public/pro/assets/`,
   );
   assert.match(
     entrySource,
-    /import\("\.\/clerk-[^"]+"\)/,
-    'entry chunk no longer contains the dynamic Clerk import — either Clerk was inlined into a bundled chunk '
-      + '(3MB parse on every load) or the auth loader moved; re-anchor this guard on the new load path (#5396)',
+    /\/@clerk\/clerk-js@[^"`'\s]+\/dist\/clerk\.browser\.js/,
+    'entry chunk no longer references the Clerk Frontend API UMD script — re-anchor this guard on the new auth load path (#5396)',
+  );
+  assert.match(
+    entrySource,
+    /\/@clerk\/ui@[^"`'\s]+\/dist\/ui\.browser\.js/,
+    'entry chunk no longer references the @clerk/ui Frontend API UMD script — re-anchor this guard on the new auth load path (#5396)',
   );
 }
 
@@ -126,11 +136,12 @@ describe('pro critical path budget (#5396)', () => {
       assertClerkNotOnCriticalPath(refs);
     });
 
-    it('keeps Clerk a lazy dynamic import in the real entry chunk', async () => {
+    it('loads Clerk from the Frontend API UMD scripts instead of bundling it', async () => {
       const html = await readFile(new URL('index.html', PRO_DIR), 'utf8');
       const { entry } = parseCriticalRefs(html);
       const entrySource = await readFile(new URL(entry.replace('/pro/', './'), PRO_DIR), 'utf8');
-      assertClerkStaysLazy(entrySource);
+      const assetNames = await readdir(new URL('assets/', PRO_DIR));
+      assertClerkStaysUmd(entrySource, assetNames);
     });
 
     it('keeps total /pro assets weight under the cap', async () => {
@@ -155,10 +166,13 @@ describe('pro critical path budget (#5396)', () => {
     assert.throws(() => assertClerkNotOnCriticalPath(refs), /critical path/);
   });
 
-  it('fails when the entry imports Clerk statically or loses the split (teeth)', () => {
-    assert.throws(() => assertClerkStaysLazy('import{Clerk}from"./clerk-abc.js";'), /statically/);
-    assert.throws(() => assertClerkStaysLazy('const x = 1; // no clerk anywhere'), /no longer contains/);
-    assertClerkStaysLazy('async function load(){const{Clerk:n}=await import("./clerk-abc.js");}');
+  it('fails when Clerk is bundled or loses the Frontend API UMD loader (teeth)', () => {
+    const validUmd = 'const a=`${base}/@clerk/clerk-js@6.13.0/dist/clerk.browser.js`;const b=`${base}/@clerk/ui@1.42.4/dist/ui.browser.js`;';
+    assert.throws(() => assertClerkStaysUmd('import{Clerk}from"./clerk-abc.js";', []), /bundled Clerk chunk/);
+    assert.throws(() => assertClerkStaysUmd('await import("./clerk-abc.js");', []), /bundled Clerk chunk/);
+    assert.throws(() => assertClerkStaysUmd(validUmd, ['clerk-abc.js']), /bundled Clerk chunk/);
+    assert.throws(() => assertClerkStaysUmd('const x = 1; // no clerk anywhere', []), /Clerk Frontend API UMD script/);
+    assertClerkStaysUmd(validUmd, ['index-abc.js', 'sentry-def.js']);
   });
 
   it('fails when the critical path exceeds the budget (teeth)', () => {

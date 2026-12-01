@@ -21,13 +21,6 @@ let moduleUrl: string;
 
 before(async () => {
   const stubSources: Record<string, string> = {
-    '@clerk/clerk-js': `
-      export class Clerk {
-        constructor() { this.user = globalThis.__proClerkReplayUser; this.client = {}; }
-        async load() {}
-        addListener() { return () => {}; }
-      }
-    `,
     './clerk-dom-safety': 'export function protectClerkDomFromTranslators() { return () => {}; }',
   };
   const plugin: Plugin = {
@@ -47,7 +40,7 @@ before(async () => {
     platform: 'browser',
     target: 'es2022',
     write: false,
-    define: { 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"pk_test"' },
+    define: { 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"pk_test"', __CLERK_JS_VERSION__: '"6.13.0"' },
     plugins: [plugin],
   });
   moduleUrl = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`;
@@ -65,7 +58,17 @@ type ClerkService = {
 
 async function loadSignedIn(user: { createdAt: Date } | null): Promise<ClerkService> {
   globalThis.__proClerkReplayUser = user;
-  Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: { localStorage: {} } });
+  const fakeClerk = {
+    user,
+    client: {},
+    async load() {},
+    addListener() { return () => {}; },
+  };
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: { localStorage: {}, Clerk: fakeClerk, __internal_ClerkUICtor: function FakeUi() {} },
+  });
   const service: ClerkService = await import(`${moduleUrl}#${Math.random()}`);
   await service.ensureClerk();
   return service;

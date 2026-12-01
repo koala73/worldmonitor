@@ -27,11 +27,11 @@ describe('/pro checkout auth form', () => {
   it('opens the chosen form with both return URLs for a signed-out click', () => {
     const inner = body('startCheckoutInner');
     assert.match(inner, /askCheckoutAuthForm\(trigger\)/);
-    assert.match(inner, /c\.openSignUp\(\{\s*afterSignUpUrl:\s*returnUrl,\s*afterSignInUrl:\s*returnUrl\s*\}\)/);
-    assert.match(inner, /c\.openSignIn\(\{\s*afterSignInUrl:\s*returnUrl,\s*afterSignUpUrl:\s*returnUrl\s*\}\)/);
+    assert.match(inner, /c\.openSignUp\(\{\s*forceRedirectUrl:\s*returnUrl,\s*signInForceRedirectUrl:\s*returnUrl\s*\}\)/);
+    assert.match(inner, /c\.openSignIn\(\{\s*forceRedirectUrl:\s*returnUrl,\s*signUpForceRedirectUrl:\s*returnUrl\s*\}\)/);
   });
 
   it('keeps the desktop account switch on sign-in', () => {
-    assert.match(body('confirmDesktopAccount'), /c\.openSignIn\(\{\s*afterSignInUrl:\s*returnUrl/);
+    assert.match(body('confirmDesktopAccount'), /c\.openSignIn\(\{\s*forceRedirectUrl:\s*returnUrl/);
   });
 });

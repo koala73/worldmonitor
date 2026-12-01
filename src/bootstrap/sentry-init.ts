@@ -6,6 +6,15 @@
  * entry chunk. Keep pre-init queuing in `sentry-defer.ts`; keep SDK setup here.
  */
 
+import {
+  addBreadcrumb,
+  captureEvent,
+  captureException,
+  captureMessage,
+  init,
+  setUser,
+} from '@sentry/browser';
+import type { SentryClient } from './sentry-defer';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { isIosLikeUserAgent } from './platform-ua';
 import { installPageUnloadSignal, isPageUnloading } from './page-unload-signal';
@@ -26,7 +35,7 @@ declare global {
   var __WM_CHUNK_OWNERSHIP__: Record<string, number> | undefined;
 }
 
-type SentryNs = typeof import('@sentry/browser');
+type SentryNs = SentryClient;
 
 // Known third-party hosts fetched by MapLibre (tiles, styles, glyphs, sprites).
 // Hosts whose `Failed to fetch (<host>)` errors are suppressed in beforeSend.
@@ -1379,7 +1388,13 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
 
 export async function loadAndInitSentry(): Promise<SentryNs> {
   installPageUnloadSignal();
-  const ns = await import('@sentry/browser');
-  ns.init(buildSentryInitOptions());
-  return ns;
+  init(buildSentryInitOptions());
+  return {
+    addBreadcrumb,
+    captureEvent,
+    captureException,
+    captureMessage,
+    init,
+    setUser,
+  };
 }

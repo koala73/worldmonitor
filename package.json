@@ -262,7 +262,6 @@
     "@types/d3": "^7.4.3",
     "@types/geojson": "^7946.0.14",
     "@types/jmespath": "^0.15.2",
-    "@types/papaparse": "^5.5.2",
     "@types/supercluster": "^7.1.3",
     "@types/three": "^0.183.1",
     "@types/topojson-client": "^3.1.5",
