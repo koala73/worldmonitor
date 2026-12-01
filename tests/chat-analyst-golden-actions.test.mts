@@ -436,6 +436,7 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'What does the oil price chart indicate about demand?',
     'Why did analysts compare prices of Brent and WTI last week?',
     'Restore the markets view, what happened?',
+    'Using the map, explain why airlines fly over Europe',
   ];
   for (const query of STILL_NO_ACTION) {
     it(`emits no action for "${query}"`, () => {
