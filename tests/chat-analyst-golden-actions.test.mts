@@ -525,6 +525,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How do I subscribe to World Monitor?',
     'How do I subscribe to World Monitor monthly?',
     'Can I pay for World Monitor Pro annually?',
+    'How do I sign up for Pro?',
+    "How do I subscribe to World Monitor's Pro plan?",
     'How do I subscribe?',
     'What is the price of a subscription?',
   ];
@@ -550,6 +552,7 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'How much is a subscription for Bloomberg Terminal?',
     'What is the price of a subscription to Spotify?',
     'Can I pay for Pro or Plus on ChatGPT?',
+    'How do I sign up for Pro sports streaming?',
     'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {

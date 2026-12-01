@@ -76,7 +76,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
     String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
-    String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+world\s*monitor(?:\s+${WM_PLAN})?(?:\s+(?:monthly|annually|yearly))?${CLAUSE_END}`,
+    String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+(?:(?:a\s+|the\s+)?${WM_PLAN}(?:\s+(?:monthly|annually|yearly))?\s*[?!.]*$|world\s*monitor(?:'s)?(?:\s+(?:monthly|annually|yearly))?${CLAUSE_END})`,
     BARE_SUBSCRIPTION_PRICE,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
