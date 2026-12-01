@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { recordAuthenticatedToolAudit } from '../server/_shared/internal-mcp/audit.ts';
 import { handleInternalMcpRequest } from '../server/_shared/internal-mcp/handler.ts';
-import { QUERY_METRIC_TIMEOUT_MS } from '../server/_shared/internal-mcp/readers/readouts.ts';
+import {
+  QUERY_METRIC_TIMEOUT_MS,
+  RATE_LIMIT_TIMEOUT_MS,
+} from '../server/_shared/internal-mcp/readers/readouts.ts';
 import { parseSentryNextLink } from '../server/_shared/internal-mcp/readers/sentry.ts';
 import {
   deriveDataStatus,
@@ -475,6 +478,7 @@ describe('/api/internal/mcp typed admin tool readers', () => {
 
   it('query_metric propagates Convex 502 adapter_error as MCP isError:true with structured result and maintains Edge timeout headroom (#6, #9)', async () => {
     assert.ok(QUERY_METRIC_TIMEOUT_MS >= 20_000 && QUERY_METRIC_TIMEOUT_MS < 25_000);
+    assert.ok(QUERY_METRIC_TIMEOUT_MS + RATE_LIMIT_TIMEOUT_MS < 25_000);
 
     const res = await callTool(
       'query_metric',
@@ -512,5 +516,54 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     assert.equal(sc.error, 'http_524');
     assert.equal(sc.result?.source, 'umami');
     assert.equal(sc.result?.error?.code, 'http_524');
+  });
+
+  it('maps TimeoutError and AbortError to upstream_timeout (never internal_error) and fails open on rate-limit Redis timeout', async () => {
+    const auditPayloads: Array<Record<string, unknown>> = [];
+    const timeoutErr = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+    const metricTimeout = await callTool(
+      'query_metric',
+      { metric: 'umami_daily_events', startDate: '2026-12-01', endDate: '2026-12-02' },
+      {
+        env: {
+          CONVEX_SITE_URL: 'https://convex.test',
+          CONVEX_INTERNAL_MCP_SECRET: 'sec',
+          UPSTASH_REDIS_REST_URL: 'https://redis.test',
+          UPSTASH_REDIS_REST_TOKEN: 'rtok',
+        },
+        fetchImpl: async (url) => {
+          // Rate-limit Redis call times out -> must fail open and still reach Convex bridge
+          if (url.includes('redis.test')) throw timeoutErr;
+          throw timeoutErr;
+        },
+        auditFetchImpl: async (_url, init) => {
+          auditPayloads.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      },
+    );
+    assert.equal(metricTimeout.body.result?.isError, true);
+    const metricSc = metricTimeout.body.result?.structuredContent as { ok: boolean; error: string; message: string };
+    assert.equal(metricSc.ok, false);
+    assert.equal(metricSc.error, 'upstream_timeout');
+    assert.match(metricSc.message, /timed out/i);
+    assert.equal(auditPayloads[0]?.errorCode, 'upstream_timeout');
+
+    // Non-bridge reader (Sentry) AbortError also maps to upstream_timeout in handler.ts
+    const abortErr = new DOMException('Aborted', 'AbortError');
+    const sentryTimeout = await callTool(
+      'list_sentry_issues',
+      {},
+      {
+        env: { SENTRY_READ_TOKEN: 'sntryu_test' },
+        fetchImpl: async () => {
+          throw abortErr;
+        },
+      },
+    );
+    assert.equal(sentryTimeout.body.result?.isError, true);
+    const sentrySc = sentryTimeout.body.result?.structuredContent as { ok: boolean; error: string };
+    assert.equal(sentrySc.error, 'upstream_timeout');
   });
 });

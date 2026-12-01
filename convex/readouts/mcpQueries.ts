@@ -23,9 +23,10 @@ export const CLOSED_METRIC_IDS = [
   "seo_weekly_snapshots",
 ] as const;
 export type ClosedMetricId = (typeof CLOSED_METRIC_IDS)[number];
-// Leaves 6s of headroom below Edge's QUERY_METRIC_TIMEOUT_MS (21s).
+// Leaves 5s of headroom below Edge's QUERY_METRIC_TIMEOUT_MS (20s).
 export const INTERACTIVE_METRIC_BUDGET_MS = 15_000;
-export const SCORE_LOG_RETENTION_DAYS = 8;
+// Matches deployed SHADOW_LOG_TTL (7 days) in scripts/notification-relay.cjs.
+export const SCORE_LOG_RETENTION_DAYS = 7;
 export const PRECLASSIFIER_RETENTION_DAYS = 16;
 
 export const listExperimentsWithLatest = internalQuery({

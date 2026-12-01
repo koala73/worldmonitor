@@ -261,10 +261,16 @@ export async function handleInternalMcpRequest(
       });
     } catch (err) {
       const isToolErr = err instanceof InternalMcpToolError;
-      const errCode = isToolErr ? err.code : 'internal_error';
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      const errCode = isToolErr ? err.code : isTimeout ? 'upstream_timeout' : 'internal_error';
       const outcome: AuditOutcome = errCode === 'rate_limited' ? 'rate_limited' : 'error';
       scheduleAudit(outcome, errCode);
-      const message = isToolErr ? err.message : 'Internal tool error';
+      const message = isToolErr
+        ? err.message
+        : isTimeout
+          ? 'Upstream request timed out'
+          : 'Internal tool error';
       const errorPayload = {
         ok: false,
         error: errCode,

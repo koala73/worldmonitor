@@ -33,8 +33,10 @@ export class InternalMcpToolError extends Error {
 }
 
 const QUERY_METRIC_LIMIT_PER_MIN = 20;
-// 6s headroom over Convex INTERACTIVE_METRIC_BUDGET_MS (15s), under Vercel Edge's 25s limit.
-export const QUERY_METRIC_TIMEOUT_MS = 21_000;
+// 5s headroom over Convex INTERACTIVE_METRIC_BUDGET_MS (15s); combined with
+// RATE_LIMIT_TIMEOUT_MS (2.5s) stays under Vercel Edge's 25s first-byte limit.
+export const QUERY_METRIC_TIMEOUT_MS = 20_000;
+export const RATE_LIMIT_TIMEOUT_MS = 2_500;
 const READOUT_TIMEOUT_MS = 10_000;
 const USER_AGENT = 'worldmonitor-edge/1.0 (internal-mcp)';
 
@@ -63,16 +65,29 @@ export async function callConvexInternalBridge<T>(
   }
 
   const fetchImpl = getFetch(deps);
-  const res = await fetchImpl(`${baseUrl}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${secret}`,
-      'Content-Type': 'application/json',
-      'User-Agent': USER_AGENT,
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      throw new InternalMcpToolError(
+        'upstream_timeout',
+        `Convex bridge ${path} timed out after ${timeoutMs}ms`,
+        504,
+      );
+    }
+    throw err;
+  }
 
   const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok) {
@@ -97,19 +112,25 @@ async function checkQueryMetricRateLimit(deps: ReaderDeps): Promise<void> {
   const key = `ratelimit:internal-mcp:query-metric:${minuteBucket}`;
   const fetchImpl = getFetch(deps);
 
-  const res = await fetchImpl(`${redisUrl}/pipeline`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${redisToken}`,
-      'Content-Type': 'application/json',
-      'User-Agent': USER_AGENT,
-    },
-    body: JSON.stringify([
-      ['INCR', key],
-      ['EXPIRE', key, '120'],
-    ]),
-    signal: AbortSignal.timeout(5_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(`${redisUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redisToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['EXPIRE', key, '120'],
+      ]),
+      signal: AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS),
+    });
+  } catch {
+    // Fail open on transient Redis rate-limit timeout (same as !res.ok below)
+    return;
+  }
   if (!res.ok) return;
   const rows = (await res.json().catch(() => null)) as Array<{ result?: unknown }> | null;
   const count = typeof rows?.[0]?.result === 'number' ? rows[0].result : 0;

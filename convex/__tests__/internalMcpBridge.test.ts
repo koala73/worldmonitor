@@ -21,6 +21,7 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   test("rejects missing secret, wrong secret, CONVEX_SERVER_SHARED_SECRET, and shared secret reuse with 401", async () => {
@@ -186,16 +187,16 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
       validateClosedMetricArgs({
         metric: "redis_score_log_window",
         startDate: "2026-12-01",
-        endDate: "2026-12-09", // 9 days > 8d retention cap
+        endDate: "2026-12-08", // 8 days > 7d retention cap
       }).ok,
     ).toBe(false);
     expect(
       validateClosedMetricArgs({
         metric: "redis_score_log_window",
         startDate: "2026-12-01",
-        endDate: "2026-12-08", // 8 days ok
+        endDate: "2026-12-07", // 7 days ok
       }),
-    ).toEqual({ ok: true, days: 8 });
+    ).toEqual({ ok: true, days: 7 });
     expect(
       validateClosedMetricArgs({
         metric: "preclassifier_audit_days",
@@ -238,6 +239,38 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     expect(body.kind).toBe("adapter_error");
     expect(body.error).toBe("missing_credentials");
     expect(body.result?.error?.code).toBe("missing_credentials");
+  });
+
+  test("redis_score_log_window marks coverage partial with retention note when startDate predates 7d retention cutoff", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "rtok");
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify([{ result: [] }]), { status: 200 }),
+    );
+
+    const oldStart = new Date(Date.now() - 10 * DAY_MS).toISOString().slice(0, 10);
+    const oldEnd = new Date(Date.now() - 9 * DAY_MS).toISOString().slice(0, 10);
+
+    const res = await t.fetch("/api/internal-mcp-metric", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        metric: "redis_score_log_window",
+        startDate: oldStart,
+        endDate: oldEnd,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      result: { coverage: { complete: boolean; partial: boolean; notes: string[] } };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.result.coverage.complete).toBe(false);
+    expect(body.result.coverage.partial).toBe(true);
+    expect(body.result.coverage.notes.some((n) => n.includes("7-day") && n.includes("retention"))).toBe(true);
   });
 
   test("getAdminEntitlementsSummary resolves by email/userId, strips subscriptions.rawPayload, and reports emailSuppressed", async () => {

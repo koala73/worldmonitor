@@ -107,7 +107,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'query_metric',
     description:
-      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 8d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate for seo_weekly_snapshots.',
+      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate for seo_weekly_snapshots.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -262,7 +262,8 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
         subjectContains: {
           type: 'string',
           maxLength: 120,
-          description: 'Optional case-insensitive substring filter on email subject (list mode only).',
+          description:
+            'Optional case-insensitive substring filter on email subject (list mode only; scans at most 5 recent pages and sets truncated: true if more pages remain).',
         },
         recipientFilter: {
           type: 'string',
