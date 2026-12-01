@@ -16,7 +16,7 @@ import type { DashboardSettingsSection } from '../../../../shared/agent-bus-cont
 // Matches compound visual keywords to avoid false-positives on bare nouns
 // (e.g. "UN Charter", "GDP", "chart a course", or "add panel to my dashboard").
 export const VISUAL_INTENT_RE =
-  /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build|create)\s+(me\s+)?(a\s+)?(custom\s+)?(chart|graph|plot|dashboard|trend|visualization)|price\s+(history|over\s+time|comparison|trend|chart)|compare\s+(prices?|rates?|data|performance)|candlestick)\b/i;
+  /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build|create)\s+(me\s+)?(a\s+)?(custom\s+)?(chart|graph|plot|dashboard|trend|visualization)|price\s+chart|compare\s+(prices?|rates?|data|performance)|candlestick)\b/i;
 
 interface PanelIntent {
   panelId: string;
@@ -54,10 +54,10 @@ const ANALYTICAL_SHOW_CLAUSE_RE =
   /\bshow\s+(?:me\s+)?(?:how|why|what|whether|if|which|when|where)\b|\b(?:how\s+to|where\s+(?:do|can)\s+i)\b/i;
 
 const INTERROGATIVE_ANALYTICS_RE =
-  /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|will|would|could|should)\b/i;
+  /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|can|will|would|could|should|explain|summari[sz]e|analy[sz]e|assess|evaluate|describe|discuss)\b/i;
 
 const POLITE_COMMAND_PREFIX_RE =
-  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center)\b/i;
+  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save)\b/i;
 
 function isAnalyticalQuestion(query: string): boolean {
   // Check explanatory/how-to clauses BEFORE polite command prefixes so
@@ -66,8 +66,12 @@ function isAnalyticalQuestion(query: string): boolean {
   if (ANALYTICAL_SHOW_CLAUSE_RE.test(query)) return true;
   if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
   if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
+  if (/\?\s*$/.test(query)) return true;
   return false;
 }
+
+const COMMAND_PREFIX_SOURCE =
+  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like|\'d\\s+like)\\s+to\\s+)|(?:let(?:\'s|s)\\s+))';
 
 const ENABLE_PANEL_VERB_SOURCE =
   '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
@@ -76,13 +80,16 @@ const OPEN_PANEL_VERB_SOURCE =
   '(?:open|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|focus(?:\\s+on)?|show(?:\\s+me)?)';
 
 const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
-const PIN_INVESTIGATION_RE = /\b(pin|save|keep)\b/i;
-const OPEN_INVESTIGATION_RE = /\b(open|show|focus|pull\s+up|go\s+to|bring\s+up)\b/i;
+const PIN_INVESTIGATION_RE =
+  /\b(?:pin|save)\s+(?:(?:the|this)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:pin|save)\s+(?:(?:the|this)\s+)?investigation\b/i;
+const OPEN_INVESTIGATION_RE =
+  /\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this)\s+)?investigation\b/i;
 
 const VIEW_INTENTS = [
   { view: 'global', label: 'Show global map', pattern: /\b(global|world(?:wide)?)\b/i },
+  { view: 'america', label: 'Show Americas', pattern: /\bgulf\s+of\s+(?:mexico|america)\b/i },
   { view: 'america', label: 'Show Americas', pattern: /\b[Aa]mericas?\b|\b[Uu]nited\s+[Ss]tates\b|\b[Uu][Ss][Aa]\b|\bUS\b|\b[Uu]\.[Ss]\.?(?![A-Za-z])/ },
-  { view: 'mena', label: 'Show MENA', pattern: /\b(mena|middle\s+east|north\s+africa|gulf)\b/i },
+  { view: 'mena', label: 'Show MENA', pattern: /\b(mena|middle\s+east|north\s+africa|gulf(?!\s+of\s+(?:mexico|america|alaska|guinea|thailand|tonkin|finland|bothnia|california|maine|st\.?\s+lawrence|saint\s+lawrence)))\b/i },
   { view: 'eu', label: 'Show Europe', pattern: /\b(europe|european\s+union|eu)\b/i },
   { view: 'asia', label: 'Show Asia', pattern: /\b(asia|indo-?pacific|china|taiwan|korea|japan)\b/i },
   { view: 'latam', label: 'Show Latin America', pattern: /\b(latam|latin\s+america|south\s+america)\b/i },
@@ -91,7 +98,7 @@ const VIEW_INTENTS = [
 ] as const;
 
 const MAP_VIEW_RE =
-  /\b(show|fly|zoom|pan|move|focus|center)\b.*\b(map|view|globe)\b|\b(map|view|globe)\b.*\b(show|fly|zoom|pan|move|focus|center)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map\s+view|globe)\b/i;
 
 interface SettingsSectionIntent {
   section?: DashboardSettingsSection;
@@ -161,10 +168,10 @@ const OPEN_SETTINGS_COMMAND_RE =
 // queries like "What does Moody's downgrade of France mean for bond pricing?"
 // never trigger billing handoffs.
 const BILLING_UPGRADE_QUESTION_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|different\s+plan\b|higher\s+plan\b|pro\s+business\b|api\s+starter\b|api\s+business\b|enterprise\s+plan\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b)/i;
+  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+|higher\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|a\s+higher\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b)/i;
 
 const BILLING_MANAGE_QUESTION_RE =
-  /\b(manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|invoices?|receipts?)\b/i;
+  /\b(?:manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|(?:my|billing|subscription|account)\s+(?:invoices?|receipts?)|(?:view|download|get|find|access)\s+(?:my\s+)?(?:billing\s+)?(?:invoices?|receipts?))\b/i;
 
 function validatedAction(input: unknown): AgentBusAction | null {
   const parsed = parseAgentBusAction(input);
@@ -172,14 +179,21 @@ function validatedAction(input: unknown): AgentBusAction | null {
 }
 
 function buildEnablePanelAction(query: string): AgentBusAction | null {
+  if (isAnalyticalQuestion(query)) return null;
   for (const candidate of ANALYST_PANEL_INTENTS) {
     // Direct imperative: "add the Forecasts panel", "enable Strategic Risk",
     // "turn on Markets panel", "can you add CII to my dashboard"
     const directRe = new RegExp(
-      `\\b${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
+      `^\\s*${COMMAND_PREFIX_SOURCE}${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
       'i',
     );
     if (directRe.test(query)) {
+      if (
+        !/\bpanel\b/i.test(query)
+        && /\b(?:markets?|forecasts?|commodities|crypto)\s+(?:confidence|exports?|payments?|reserves?|prices?|growth|stability|react\w*|impact\w*|mov\w*|trend\w*)\b/i.test(query)
+      ) {
+        continue;
+      }
       return validatedAction({
         type: 'enable_panel',
         label: `Enable & open ${candidate.name}`,
@@ -277,6 +291,7 @@ function buildSuggestWidgetAction(query: string): AgentBusAction | null {
 }
 
 function buildInvestigationAction(query: string): AgentBusAction | null {
+  if (isAnalyticalQuestion(query)) return null;
   const match = INVESTIGATION_ID_IN_TEXT_RE.exec(query);
   if (!match) return null;
   const investigationId = match[0].toLowerCase();
