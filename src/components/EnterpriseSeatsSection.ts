@@ -186,7 +186,7 @@ export class EnterpriseSeatsSection {
       : `<span style="font-size:calc(11px * ${SCALE});color:#888;">${escapeHtml(t('settings.account.enterpriseSeats.ema.statusOff'))}</span>`;
     const issuers = ema.issuers.length
       ? ema.issuers.map((row) => `
-        <div class="enterprise-ema-issuer" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid #1a1a1a;border-radius:6px;margin-bottom:6px;">
+        <div class="enterprise-ema-issuer" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid #1a1a1a;border-radius:var(--radius-sm);margin-bottom:6px;">
           <code style="font-size:calc(12px * ${SCALE});color:#ddd;overflow-wrap:anywhere;min-width:0;">${escapeHtml(row.issuer)}</code>
           <button class="btn btn-ghost enterprise-ema-remove-btn" data-issuer="${escapeHtml(row.issuer)}" style="font-size:calc(12px * ${SCALE});" ${busy}>${escapeHtml(t('settings.account.seats.remove'))}</button>
         </div>`).join('')
@@ -195,7 +195,7 @@ export class EnterpriseSeatsSection {
       <div class="enterprise-ema-section" style="margin-top:16px;padding-top:14px;border-top:1px solid #1a1a1a;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <div style="font-size:calc(13px * ${SCALE});font-weight:600;color:#fff;">${escapeHtml(t('settings.account.enterpriseSeats.ema.heading'))}</div>
+            <div style="font-size:calc(12px * ${SCALE});font-weight:var(--fw-strong);color:#fff;">${escapeHtml(t('settings.account.enterpriseSeats.ema.heading'))}</div>
             ${status}
           </div>
           <button class="btn ${ema.enabled ? 'btn-ghost' : 'btn-primary'} enterprise-ema-toggle-btn" style="font-size:calc(12px * ${SCALE});" ${busy}>${escapeHtml(t(ema.enabled ? 'settings.account.enterpriseSeats.ema.turnOff' : 'settings.account.enterpriseSeats.ema.turnOn'))}</button>
@@ -209,7 +209,7 @@ export class EnterpriseSeatsSection {
         <div style="font-size:calc(11px * ${SCALE});color:#888;margin-bottom:6px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.issuersLabel'))}</div>
         ${issuers}
         <div style="display:flex;gap:8px;margin-top:8px;">
-          <input type="url" class="enterprise-ema-issuer-input" aria-label="${escapeHtml(t('settings.account.enterpriseSeats.ema.issuerLabel'))}" value="${escapeHtml(this.emaDraft)}" placeholder="https://identity.anthropic.com/issuers/…" style="flex:1;min-width:0;padding:8px 10px;background:#111;border:1px solid #1a1a1a;border-radius:4px;color:#fff;font-size:calc(13px * ${SCALE});" ${busy} />
+          <input type="url" class="enterprise-ema-issuer-input" aria-label="${escapeHtml(t('settings.account.enterpriseSeats.ema.issuerLabel'))}" value="${escapeHtml(this.emaDraft)}" placeholder="https://identity.anthropic.com/issuers/…" style="flex:1;min-width:0;padding:8px 10px;background:#111;border:1px solid #1a1a1a;border-radius:var(--radius-sm);color:#fff;font-size:calc(12px * ${SCALE});" ${busy} />
           <button class="btn btn-primary enterprise-ema-add-btn" ${busy}>${escapeHtml(t('settings.account.enterpriseSeats.ema.add'))}</button>
         </div>
         ${errorLine}
