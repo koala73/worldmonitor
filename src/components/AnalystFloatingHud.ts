@@ -381,7 +381,7 @@ export class AnalystFloatingHud {
   public revealActionTarget(
     targetEl: HTMLElement | null,
     kind: 'panel' | 'map',
-  ): { peeked: boolean; restore: () => void } | null {
+  ): { peeked: boolean; sessionToken: number; restore: () => void } | null {
     if (!this.isOpen || this.destroyed) return null;
 
     const prevSide = this.parkedSide;
@@ -396,16 +396,16 @@ export class AnalystFloatingHud {
     const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
     if (mobile) {
       this.applyActionPlacement(null, true);
-      return { peeked: true, restore };
+      return { peeked: true, sessionToken: token, restore };
     }
 
     if (kind === 'map' || !targetEl || typeof targetEl.getBoundingClientRect !== 'function') {
-      return { peeked: false, restore };
+      return { peeked: false, sessionToken: token, restore };
     }
 
     const targetRect = targetEl.getBoundingClientRect();
     if (targetRect.width <= 0) {
-      return { peeked: false, restore };
+      return { peeked: false, sessionToken: token, restore };
     }
 
     const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1440;
@@ -432,7 +432,7 @@ export class AnalystFloatingHud {
     const needsPeek = chosenOverlap > targetRect.width * 0.25;
 
     this.applyActionPlacement(nextSide, needsPeek);
-    return { peeked: needsPeek, restore };
+    return { peeked: needsPeek, sessionToken: token, restore };
   }
 
   private applyActionPlacement(side: 'left' | 'right' | null, peek: boolean): void {

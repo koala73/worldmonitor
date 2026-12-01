@@ -260,20 +260,23 @@ describe('ChatAnalystPanel simplified UI', () => {
     // Let the second reply's deferred markdown finalize finish before the user scrolls up.
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // Simulate user scrolling up to the earlier confirm chip.
+    // Simulate user scrolling up to the earlier confirm chip whose row extends slightly below the viewport.
     messagesEl.scrollTop = 180;
     const confirmBtn = root.querySelector<HTMLButtonElement>('.chat-action-chip--confirm')!;
     const earlierRow = confirmBtn.closest<HTMLElement>('.chat-action-chip-row')!;
     const rowScrollSpy = vi.fn();
     earlierRow.scrollIntoView = rowScrollSpy;
+    vi.spyOn(messagesEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 360, 260));
+    vi.spyOn(earlierRow, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 340, 320, 44));
 
     confirmBtn.click();
     await vi.waitFor(() => {
       expect(earlierRow.querySelector('.chat-action-undo-btn')).not.toBeNull();
     });
 
-    expect(messagesEl.scrollTop).toBe(180);
-    expect(rowScrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+    // Adjusts only messagesEl.scrollTop (+24px to expose bottom 384 inside container bottom 360), never outer ancestors or bottom 1200.
+    expect(messagesEl.scrollTop).toBe(204);
+    expect(rowScrollSpy).not.toHaveBeenCalled();
 
     panel.destroy();
   });

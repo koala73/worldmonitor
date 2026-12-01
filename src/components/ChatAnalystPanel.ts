@@ -546,11 +546,16 @@ export class ChatAnalystPanel extends Panel {
   private keepActionNodeInView(node: HTMLElement): void {
     if (this.messagesEl.lastElementChild?.contains(node)) {
       this.scrollToBottom();
-    } else {
-      this.cancelPendingScrollToBottom();
-      if (typeof node.scrollIntoView === 'function') {
-        node.scrollIntoView({ block: 'nearest' });
-      }
+      return;
+    }
+    this.cancelPendingScrollToBottom();
+    const containerRect = this.messagesEl.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    if (containerRect.height <= 0 || nodeRect.height <= 0) return;
+    if (nodeRect.top < containerRect.top) {
+      this.messagesEl.scrollTop += nodeRect.top - containerRect.top;
+    } else if (nodeRect.bottom > containerRect.bottom) {
+      this.messagesEl.scrollTop += nodeRect.bottom - containerRect.bottom;
     }
   }
 

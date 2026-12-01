@@ -529,7 +529,7 @@ export class PanelLayoutManager implements AppModule {
   private addPanelLabelEl: HTMLSpanElement | null = null;
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
-  private restoreInvestigationReveal: (() => void) | null = null;
+  private restoreInvestigationReveal: { sessionToken: number; restore: () => void } | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
   private boundRevealPanelHandler: ((e: Event) => void) | null = null;
   private mobileMapCollapseBtn: HTMLButtonElement | null = null;
@@ -1240,7 +1240,7 @@ export class PanelLayoutManager implements AppModule {
       panel?.setCollapsed(Boolean(loadPanelCollapsed()[key]), { persist: false });
     }
     this.applyPanelSettings();
-    restoreReveal?.();
+    restoreReveal?.restore();
     if (this.callbacks.syncUrlStateNow) {
       this.callbacks.syncUrlStateNow();
     } else {
@@ -1302,8 +1302,12 @@ export class PanelLayoutManager implements AppModule {
     }
     if (panel.isVisibleToUser()) {
       const reveal = this.analystFloatingHud?.revealActionTarget(panel.getElement(), 'panel');
-      if (pending.transient && !this.restoreInvestigationReveal && reveal?.restore) {
-        this.restoreInvestigationReveal = reveal.restore;
+      if (
+        pending.transient
+        && reveal?.restore
+        && (!this.restoreInvestigationReveal || this.restoreInvestigationReveal.sessionToken !== reveal.sessionToken)
+      ) {
+        this.restoreInvestigationReveal = { sessionToken: reveal.sessionToken, restore: reveal.restore };
       }
       panel.getElement().scrollIntoView({ behavior: 'smooth', block: reveal?.peeked ? 'start' : 'center' });
     }
