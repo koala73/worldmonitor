@@ -36,8 +36,7 @@ const SKIPPED_RESOURCES = new Set(['sidecar/node']);
 // stay cloud-preferred in the sidecar, which the check verifies, so the
 // desktop only tries it locally when the cloud cannot answer either.
 export const CLOUD_ONLY_ROUTES = new Map([
-  // Serves seeded Redis snapshots the desktop does not hold, and imports
-  // @vercel/functions and aws4fetch for its R2 shadow read.
+  // Serves seeded Redis snapshots the desktop does not hold.
   ['bootstrap.js', '/api/bootstrap'],
 ]);
 

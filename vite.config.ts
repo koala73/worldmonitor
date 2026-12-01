@@ -556,7 +556,7 @@ function polymarketPlugin(): Plugin {
  * took with a JSON 404, instead of letting Vite serve the matching api/ source
  * file as a JavaScript module. Serving it handed the app source text where it
  * expected JSON, and transforming it made Vite's dependency optimizer discover
- * server-only packages (@upstash/redis, aws4fetch, ...) mid-session, rebuild
+ * server-only packages (@upstash/redis, ...) mid-session, rebuild
  * its pre-bundle and reload, which left other open pages requesting chunks
  * that no longer existed (blank map harness in e2e runs).
  */
