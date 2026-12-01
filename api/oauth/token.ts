@@ -94,6 +94,7 @@ export const JWT_BEARER_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 /** Express admin setup token: one PUT to /oauth/ema/trusted-issuer. */
 const EMA_SETUP_TOKEN_TTL_SECONDS = 300;
 const EMA_JTI_PREFIX = 'oauth:ema-jti:';
+const EMA_UNVERIFIED_DESCRIPTION = 'The assertion could not be verified';
 const CLIENT_TTL_SECONDS = 90 * 24 * 3600;
 
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -1138,29 +1139,23 @@ async function handleJwtBearer(
   const resolveWorkspace = deps.emaResolveWorkspace ?? resolveEmaWorkspace;
   const workspace = await resolveWorkspace(pre.claims.iss, pre.claims.audTenant);
   if (workspace.kind === 'transient') return temporaryAuthFailure();
-  if (workspace.kind === 'not_found') {
-    return emaInvalidGrant('No World Monitor workspace with Enterprise Managed Auth on trusts this issuer');
-  }
+  // One description for an unknown issuer and a bad signature: an unsigned
+  // request must not learn which issuers a World Monitor workspace trusts.
+  if (workspace.kind === 'not_found') return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
 
-  const keys = await loadIssuerKeySet(pre.claims.iss, deps.fetchIssuerKeys ?? globalThis.fetch, nowMs);
+  const fetchIssuerKeys = deps.fetchIssuerKeys ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+  const keys = await loadIssuerKeySet(pre.claims.iss, fetchIssuerKeys, nowMs);
   if (keys.ok === 'transient') return temporaryAuthFailure();
-  if (!keys.ok) return emaInvalidGrant('The issuer\'s keys could not be loaded');
+  if (!keys.ok) return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
 
   const verified = await verifyAssertion(assertion, keys.getKey, rules);
   if (verified.ok === 'transient') return temporaryAuthFailure();
-  if (!verified.ok) return emaInvalidGrant('The assertion signature or claims are invalid');
+  if (!verified.ok) return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
   const claims = verified.claims;
 
   if (!(await limitEmaSubject(claims.iss, claims.sub))) {
     return jsonResp({ error: 'rate_limit_exceeded', error_description: 'Too many token requests. Try again later.' }, 429);
   }
-
-  // Replay: each jti once per issuer, remembered until exp plus clock skew.
-  const ttl = Math.max(1, claims.exp + CLOCK_SKEW_SECONDS - rules.nowSeconds);
-  const jtiKey = `${EMA_JTI_PREFIX}${await hashHex(`${claims.iss}\n${claims.jti}`)}`;
-  const claimed = await deps.redisPipeline([['SET', jtiKey, '1', 'NX', 'EX', ttl]]);
-  if (!Array.isArray(claimed)) return temporaryAuthFailure();
-  if (claimed[0]?.result !== 'OK') return emaInvalidGrant('The assertion was already used');
 
   const resource = params.get('resource');
   if (resource !== null && !isPublishedMcpResource(resource)) {
@@ -1181,6 +1176,18 @@ async function handleJwtBearer(
     return jsonResp({ error: 'invalid_client', error_description: 'Client metadata document is not accepted.' }, 401);
   }
 
+  // Replay: each jti once per issuer, remembered until exp plus clock skew.
+  // Claimed last, just before the exchange, and released when the exchange
+  // fails transiently, so the retry a 503 invites can succeed.
+  const ttl = Math.max(1, claims.exp + CLOCK_SKEW_SECONDS - rules.nowSeconds);
+  const jtiKey = `${EMA_JTI_PREFIX}${await hashHex(`${claims.iss}\n${claims.jti}`)}`;
+  const claimed = await deps.redisPipeline([['SET', jtiKey, '1', 'NX', 'EX', ttl]]);
+  if (!Array.isArray(claimed)) return temporaryAuthFailure();
+  if (claimed[0]?.result !== 'OK') return emaInvalidGrant('The assertion was already used');
+  const releaseJti = async (): Promise<void> => {
+    await deps.redisPipeline([['DEL', jtiKey]]).catch(() => null);
+  };
+
   const exchange = await (deps.emaExchange ?? exchangeEmaAssertion)({
     issuer: claims.iss,
     ...(claims.audTenant !== undefined ? { audTenant: claims.audTenant } : {}),
@@ -1188,7 +1195,10 @@ async function handleJwtBearer(
     clientId,
     name: mcpGrantName(client.client.client_name),
   });
-  if (exchange.kind === 'transient') return temporaryAuthFailure();
+  if (exchange.kind === 'transient') {
+    await releaseJti();
+    return temporaryAuthFailure();
+  }
   if (exchange.kind === 'refused') {
     return emaInvalidGrant(
       exchange.reason === 'not_entitled'
@@ -1209,6 +1219,7 @@ async function handleJwtBearer(
     ],
   ]);
   if (!Array.isArray(stored) || stored[0]?.result !== 'OK') {
+    await releaseJti();
     return jsonResp({ error: 'server_error', error_description: 'Token storage failed' }, 500);
   }
   return jsonResp({

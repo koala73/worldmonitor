@@ -111,6 +111,7 @@ function makeRedis() {
     redisPipeline: async (commands) => commands.map((cmd) => {
       ops.push(cmd);
       const [op, key, value, ...rest] = cmd;
+      if (String(op).toUpperCase() === 'DEL') return { result: store.delete(key) ? 1 : 0 };
       if (String(op).toUpperCase() !== 'SET') return { result: 'OK' };
       if (rest.includes('NX') && store.has(key)) return { result: null };
       store.set(key, value);
@@ -376,6 +377,34 @@ describe('jwt-bearer grant: refusals', () => {
       assert.equal(res.status, 503, JSON.stringify(body));
       assert.equal(res.headers.get('retry-after'), '5');
     }
+  });
+
+  it('lets the caller retry the same assertion after a transient failure', async () => {
+    const failTokenStore = (redis) => async (commands) => (
+      commands.some((cmd) => String(cmd[1]).startsWith('oauth:token:')) ? null : redis.redisPipeline(commands));
+    const failures = [
+      [503, () => ({ exchange: () => ({ kind: 'transient' }) })],
+      [500, (redis) => ({ redisPipeline: failTokenStore(redis) })],
+    ];
+    for (const [status, failure] of failures) {
+      __resetEmaKeySetsForTest();
+      const redis = makeRedis();
+      const assertion = await sign();
+      const first = await call({ assertion }, makeDeps({ redis, ...failure(redis) }));
+      assert.equal(first.res.status, status, JSON.stringify(first.body));
+      const retry = await call({ assertion }, makeDeps({ redis }));
+      assert.equal(retry.res.status, 200, JSON.stringify(retry.body));
+      const replay = await call({ assertion }, makeDeps({ redis }));
+      assert.equal(replay.res.status, 400, 'a successful exchange still spends the jti');
+    }
+  });
+
+  it('does not reveal whether an issuer is registered before the signature is checked', async () => {
+    const unregistered = await call({ assertion: await sign() }, makeDeps({ resolve: () => ({ kind: 'not_found' }) }));
+    const badSignature = await call({ assertion: await sign(baseClaims(), {}, otherKey) });
+    assert.equal(unregistered.res.status, 400);
+    assert.equal(badSignature.res.status, 400);
+    assert.equal(unregistered.body.error_description, badSignature.body.error_description);
   });
 
   it('rate-limits one member after signature verification', async () => {

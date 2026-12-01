@@ -547,6 +547,11 @@ export const issueOrReuseEmaMcpToken = internalMutation({
       if (err instanceof ConvexError && err.data === "PRO_REQUIRED") {
         return { ok: false as const, reason: "not_entitled" as const };
       }
+      // An account being deleted is gone for sign-in: refuse, so the edge
+      // answers invalid_grant rather than a 503 the caller retries forever.
+      if (err instanceof ConvexError && (err.data as { kind?: unknown } | null)?.kind === "ACCOUNT_DELETION_IN_PROGRESS") {
+        return { ok: false as const, reason: "no_member" as const };
+      }
       throw err;
     }
   },
