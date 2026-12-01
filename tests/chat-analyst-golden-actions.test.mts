@@ -534,6 +534,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'What does Pro Business cost?',
     'What are the pricing tiers?',
     'Is Pro Annual cheaper than Pro Monthly?',
+    'Is Pro Annual worth it?',
+    'What does the World Monitor Enterprise plan include?',
     'Can you show me the pricing plans?',
     'How do I get API access for my World Monitor account?',
     'Can I pay for World Monitor Pro monthly and how do I cancel?',
