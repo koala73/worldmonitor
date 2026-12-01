@@ -766,6 +766,10 @@ test('parseNzComComFuel rejects a changed layout, stale data and implausible pri
   assert.equal(mixed.diesel.localPrice, 3.2);
   // A newest day with a blank, non-numeric or out-of-range price is skipped, not
   // published with a null fuel.
+  // A day the month does not have must not win "latest" over a real day.
+  const impossible = parseNzComComFuel([header, ...day('28/09/2026', 350, 320), ...day('31/09/2026', 400, 330)], NZ_NOW);
+  assert.equal(impossible.gasoline.observedAt, '2026-09-28');
+  assert.equal(impossible.gasoline.localPrice, 3.5);
   for (const bad of ['', 'n/a', 3.587]) {
     const fallback = parseNzComComFuel([header, ...day('26/10/2026', 350, 320), ...day('27/10/2026', bad, 322.2)], NZ_NOW);
     assert.equal(fallback.gasoline.observedAt, '2026-10-26', `newest 91 price ${JSON.stringify(bad)}`);

@@ -4,6 +4,7 @@
  */
 
 import { decodeHtmlEntities } from './_html-entities.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 export const BUDGET_LAB_TARIFFS_URL = 'https://budgetlab.yale.edu/research/tracking-economic-effects-tariffs';
 
@@ -33,11 +34,11 @@ export function htmlToPlainText(html) {
 export function toIsoDate(value) {
   const text = String(value ?? '').trim();
   if (!text) return '';
-  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return calendarIsoDate(text.slice(0, 10));
   const m = text.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/);
   if (m) {
     const mm = MONTH_MAP[m[1].toLowerCase()];
-    if (mm) return `${m[3]}-${mm}-${m[2].padStart(2, '0')}`;
+    if (mm) return calendarIsoDate(`${m[3]}-${mm}-${m[2].padStart(2, '0')}`);
   }
   return '';
 }

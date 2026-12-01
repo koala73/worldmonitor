@@ -10,7 +10,10 @@ import {
   buildUsInterestRates,
   mergeRateHistories,
   normalizeRatePoints,
+  pointsFromShard,
+  rateDateMs,
   rateSeriesDecadeKey,
+  snapshotFromSeed,
 } from '../server/worldmonitor/economic/v1/us-interest-rates.ts';
 import {
   RATE_SERIES as SEEDED_SERIES,
@@ -75,6 +78,27 @@ describe('US interest rate history', () => {
       { date: '2026-09-17', value: 3.88 },
       { date: '2026-09-18', value: 0 },
     ]);
+  });
+
+  it('drops an observation dated on a day that does not exist', () => {
+    const points = fredRateObservations({
+      observations: [
+        { date: '2026-02-27', value: '3.6' },
+        { date: '2026-02-30', value: '9.9' },
+        { date: '2026-04-31', value: '9.9' },
+      ],
+    });
+    assert.deepEqual(points, [{ date: '2026-02-27', value: 3.6 }]);
+  });
+
+  it('reads a stored point dated on a day that does not exist as missing', () => {
+    assert.equal(rateDateMs('2024-02-29'), Date.UTC(2024, 1, 29));
+    for (const date of ['2026-02-30', '2026-04-31']) {
+      assert.equal(rateDateMs(date), undefined, date);
+      assert.deepEqual(normalizeRatePoints([{ date, value: 1 }]), [], date);
+      assert.deepEqual(pointsFromShard({ points: [{ date, value: 1 }] }), [], date);
+      assert.equal(snapshotFromSeed({ fedFundsEffective: { date, value: 1 } }), undefined, date);
+    }
   });
 
   it('returns one latest print per series unless history is requested', () => {

@@ -7,6 +7,7 @@
 // 3m/6m at 0.25/0.5 years.
 
 import { collapseCurves } from './model.mjs';
+import { calendarIsoDate } from '../../_calendar-date.mjs';
 
 export const CHINABOND_SAMPLE_YEARS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30];
 
@@ -26,7 +27,7 @@ export function parseChinaBondSearch(json) {
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object') continue;
     const worktime = String(entry.worktime ?? '');
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(worktime) ? worktime : null;
+    const date = calendarIsoDate(worktime) || null;
     const seriesData = entry.seriesData;
     if (!date || !Array.isArray(seriesData)) continue;
     const byYears = new Map();

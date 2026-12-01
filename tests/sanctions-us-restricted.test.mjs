@@ -75,6 +75,19 @@ describe('US restricted-party list parsing', () => {
     assert.deepEqual(records.map(r => r.name), ['Acme']);
   });
 
+  it('leaves the listing date unset when LISTED_ON is not a real calendar day', () => {
+    const rows = [
+      { RECORD_ID: 'us_dod_1260h-real', NAME_ORG: 'Real', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2024-02-29' },
+      { RECORD_ID: 'us_dod_1260h-feb', NAME_ORG: 'Feb', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2026-02-30' },
+      { RECORD_ID: 'us_dod_1260h-apr', NAME_ORG: 'Apr', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2026-04-31' },
+    ];
+    const body = Buffer.from(`${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
+    const { records } = parseUrpList('us_dod_1260h', body, { sha256: sha256Hex(body), records: 3, fetched_at: '2026-11-18T00:00:00Z' }, now);
+    assert.deepEqual(Object.fromEntries(records.map(r => [r.name, r.effectiveAt])), {
+      Real: String(Date.UTC(2024, 1, 29)), Feb: '0', Apr: '0',
+    });
+  });
+
   it('rejects lists without a valid upstream fetch timestamp', () => {
     const list = 'us_far_889';
     const entry = manifest.lists[list];

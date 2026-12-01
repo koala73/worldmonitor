@@ -88,6 +88,13 @@ describe('yield-curve model helpers', () => {
     assert.equal(normalizeDateLabel('2026-13-45'), null);
   });
 
+  it('rejects a day the month does not have instead of rolling it forward', () => {
+    assert.equal(normalizeDateLabel('2024/2/29'), '2024-02-29');
+    for (const label of ['2026/2/30', '2026-02-30', '2025-02-29', '2026/4/31']) {
+      assert.equal(normalizeDateLabel(label), null, label);
+    }
+  });
+
   it('coerces European decimal commas and treats missing markers as null', () => {
     assert.equal(parseYieldNumber('3,52'), 3.52);
     assert.equal(parseYieldNumber('3.52'), 3.52);
@@ -255,6 +262,13 @@ describe('per-source parsers (captured fixtures)', () => {
     assert.equal(curves[0].tenors['10y'], 1.6791);
     assert.equal(curves[0].tenors['30y'], 2.111);
     assert.ok(!Object.keys(curves[0].tenors).includes('2.5y'), 'fractional maturities are not keys');
+  });
+
+  it('drops a ChinaBond curve whose worktime is not a real calendar day', () => {
+    const doc = JSON.parse(fixture('chinabond-search.json'));
+    assert.ok(Array.isArray(doc) && doc.length > 0);
+    for (const entry of doc) entry.worktime = '2026-02-30';
+    assert.deepEqual(parseChinaBondSearch(doc), []);
   });
 
   it('parses FRED OECD CSV and builds the per-market payload', () => {
@@ -550,5 +564,14 @@ describe('GetGovernmentYieldCurve handler', () => {
     assert.deepEqual(govYieldCurvesFromShards([null, undefined, {}]), []);
     assert.deepEqual(govYieldCurveFromLatest({ curves: [{ date: '2026-01-05', tenors: { '1y': 1 } }] }).length, 1);
     assert.deepEqual(govYieldCurveFromLatest(null), []);
+  });
+
+  it('drops a stored curve dated on a day that does not exist', () => {
+    const history = govYieldCurvesFromShards([{ curves: [
+      { date: '2024-02-29', tenors: { '1y': 1 } },
+      { date: '2026-02-30', tenors: { '1y': 9 } },
+      { date: '2026-04-31', tenors: { '1y': 9 } },
+    ] }]);
+    assert.deepEqual(history.map((c) => new Date(c.date).toISOString().slice(0, 10)), ['2024-02-29']);
   });
 });

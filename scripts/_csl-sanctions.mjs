@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { withSourceRequestDiagnostics } from './lib/source-request-diagnostics.mjs';
 import { CHROME_UA } from './_seed-utils.mjs';
 import { normalizeName } from './_sema-sanctions.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 const require = createRequire(import.meta.url);
 const { countryNameToIso2 } = require('./shared/country-name-to-iso2.cjs');
@@ -51,7 +52,8 @@ const dayMs = value => {
   const text = typeof value === 'string' ? value.trim() : '';
   const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
   const iso = us ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}` : text;
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : NaN;
+  const day = calendarIsoDate(iso);
+  const ms = day ? Date.parse(`${day}T00:00:00Z`) : NaN;
   return Number.isFinite(ms) ? ms : null;
 };
 // Spellings in the live file that the shared resolver does not know.

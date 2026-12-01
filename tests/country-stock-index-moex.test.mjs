@@ -150,7 +150,7 @@ test('uses the current quote once and excludes same-day and future history', () 
   const result = buildMoexCountryStockIndexSnapshot(payload, quote(200), RU, FIXED_AT);
   assert.equal(result.price, 200);
   assert.equal(result.weekChangePercent, 81.82);
-  for (const bad of [null, {}, quote(null), quote(''), quote(-1), quote(100, 'bad-date')]) {
+  for (const bad of [null, {}, quote(null), quote(''), quote(-1), quote(100, 'bad-date'), quote(100, '2026-11-31')]) {
     assert.equal(buildMoexCountryStockIndexSnapshot(payload, bad, RU, FIXED_AT), null);
   }
   assert.equal(buildMoexCountryStockIndexSnapshot(payload, { marketdata: { columns: ['CURRENTVALUE', 'TRADEDATE', 'SECID'], data: [[200, '2026-10-29', 'OTHER']] } }, RU, FIXED_AT), null);
