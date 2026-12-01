@@ -170,25 +170,53 @@ describe('fetchDividendProfile', () => {
     assert.equal(profile.dividendCagr, 0);
   });
 
-  it('falls back to a window starting five years ago when the chart has no bars', async () => {
-    // This window follows the real clock. A monthly payer (paid on the 1st)
-    // leaves the window's first year short of 12 payments on every date
-    // except the morning of January 1, so the test catches the bug all year.
-    // (Freezing Date instead would stall yahooGate(), which spaces requests by
-    // Date.now() against the previous test's real timestamp.)
+  // A flat monthly payer (paid on the 1st) whose history starts five years
+  // before the real clock. The window's first year holds at least one payment
+  // but fewer than 12 on every date except the morning of January 1, so tests
+  // built on it catch a counted partial year all year. (Freezing Date instead
+  // would stall yahooGate(), which spaces requests by Date.now() against the
+  // previous test's real timestamp.)
+  function flatMonthlyPaymentsSinceFiveYearsAgo(): { fiveYearsAgo: Date; divs: Record<string, { amount: number; date: number }> } {
     const nowMs = Date.now();
     const fiveYearsAgo = new Date(nowMs);
     fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
     const divs: Record<string, { amount: number; date: number }> = {};
+    const add = (tsMs: number) => {
+      const ts = Math.floor(tsMs / 1000);
+      divs[String(ts)] = { amount: 0.5, date: ts };
+    };
+    let firstYearPayments = 0;
     for (let year = fiveYearsAgo.getUTCFullYear(); year <= new Date(nowMs).getUTCFullYear(); year++) {
       for (let month = 0; month < 12; month++) {
         const tsMs = Date.UTC(year, month, 1, 12);
         if (tsMs <= fiveYearsAgo.getTime() || tsMs > nowMs) continue;
-        divs[String(tsMs / 1000)] = { amount: 0.5, date: tsMs / 1000 };
+        if (new Date(tsMs).getFullYear() === fiveYearsAgo.getFullYear()) firstYearPayments++;
+        add(tsMs);
       }
     }
+    // After the December payment the window's first year would be empty and
+    // drop out on its own; keep one payment in it so it stays a partial year.
+    if (firstYearPayments === 0) add(fiveYearsAgo.getTime() + 60_000);
+    return { fiveYearsAgo, divs };
+  }
+
+  it('falls back to a window starting five years ago when the chart has no bars', async () => {
+    const { divs } = flatMonthlyPaymentsSinceFiveYearsAgo();
     const payload = makeDividendChartPayload(divs);
     delete (payload.chart.result[0] as { timestamp?: number[] }).timestamp;
+    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const profile = await fetchDividendProfile('FLAT', 100);
+    assert.equal(profile.dividendCagr, 0);
+  });
+
+  it('never starts the window before five years ago, even when the first bar is earlier', async () => {
+    // A monthly bar is stamped at the start of its month, but the dividends
+    // only reach back five years. In January the first bar is January 1, so
+    // trusting it alone would count the oldest year as complete although its
+    // payments before the five-year cutoff are missing.
+    const { fiveYearsAgo, divs } = flatMonthlyPaymentsSinceFiveYearsAgo();
+    const payload = makeDividendChartPayload(divs);
+    payload.chart.result[0].timestamp = [Date.UTC(fiveYearsAgo.getFullYear(), 0, 1, 5) / 1000];
     globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
     const profile = await fetchDividendProfile('FLAT', 100);
     assert.equal(profile.dividendCagr, 0);

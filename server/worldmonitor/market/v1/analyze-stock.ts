@@ -451,12 +451,15 @@ export async function fetchDividendProfile(symbol: string, currentPrice: number)
     const latestEntry = entries[entries.length - 1]!;
     const exDividendDate = (latestEntry.date ?? 0) * 1000;
 
-    // The chart's first bar marks where the 5y window starts; without bars,
-    // assume today minus five years.
+    // The 5y window starts five years ago, or at the chart's first bar when
+    // that is later (a listing younger than five years). A monthly bar is
+    // stamped at the start of its month, so it can predate the dividends: in
+    // January it reads January 1 while payments before the five-year cutoff
+    // are missing. Never start earlier than five years ago.
     const fiveYearsAgo = new Date(now);
     fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
     const firstBarSec = result?.timestamp?.find((t) => Number.isFinite(t));
-    const windowStartMs = firstBarSec !== undefined ? firstBarSec * 1000 : fiveYearsAgo.getTime();
+    const windowStartMs = Math.max(fiveYearsAgo.getTime(), firstBarSec !== undefined ? firstBarSec * 1000 : -Infinity);
     const cagr = computeDividendCagr(annualTotals, windowStartMs);
 
     return {
