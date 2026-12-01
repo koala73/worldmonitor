@@ -7,7 +7,7 @@ import {
   runSeed,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds } from './_upstash-rest.mjs';
-import { defaultRedisPipeline } from './lib/_upstash-pipeline.mjs';
+import { defaultRedisEval, defaultRedisPipeline } from './lib/_upstash-pipeline.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
@@ -137,6 +137,74 @@ async function postConvexRelayResult(path, payload, env = process.env) {
   } catch (err) {
     console.warn(`[investigations] relay ${path} failed: ${err.message}`);
     return { ok: false, status: 0, data: null };
+  }
+}
+
+const TRIPWIRE_EVENTS_QUEUE_KEY = 'wm:events:queue';
+const TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS = 30 * 86_400;
+const ENQUEUE_TRIPWIRE_SCRIPT = [
+  "if redis.call('EXISTS', KEYS[1]) == 1 then return 'EXISTS' end",
+  "redis.call('RPUSH', KEYS[2], ARGV[1])",
+  "redis.call('SET', KEYS[1], '1', 'EX', ARGV[2])",
+  "return 'OK'",
+].join('\n');
+
+function tripwireOccurrenceClaimKey(coalesceKey, conditionRevision = 1) {
+  return `tripwire:enqueued:${coalesceKey}:rev${conditionRevision}`;
+}
+
+function canEnqueueTripwireWithDeps(creds, deps = {}) {
+  return Boolean(
+    typeof deps.enqueueTripwireEvent === 'function'
+    || typeof deps.redisEval === 'function'
+    || typeof deps.redisPipeline === 'function'
+    || ((creds?.restUrl ?? creds?.url) && creds?.token),
+  );
+}
+
+export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds, deps = {}) {
+  const eventPayload = {
+    eventType: 'investigation_tripwire_triggered',
+    severity: 'high',
+    investigationId: inv.investigationId,
+    country: inv.countryIso2,
+    payload: {
+      investigationId: inv.investigationId,
+      title: inv.title,
+      condition: inv.tripwireCondition,
+      conditionRevision: tripwire.conditionRevision ?? 1,
+      domain: inv.domain,
+      countryCode: inv.countryIso2,
+      coalesceKey: tripwire.coalesceKey,
+      forecastProbability: inv.forecastProbability,
+      updatedAt: nowMs,
+    },
+  };
+  if (typeof deps.enqueueTripwireEvent === 'function') {
+    await deps.enqueueTripwireEvent(eventPayload);
+    return true;
+  }
+  const hasRestCreds = Boolean((creds?.restUrl ?? creds?.url) && creds?.token);
+  if (!deps.redisEval && !hasRestCreds) return false;
+  const evalFn = deps.redisEval ?? defaultRedisEval;
+  const occKey = tripwireOccurrenceClaimKey(tripwire.coalesceKey, tripwire.conditionRevision ?? 1);
+  try {
+    // Atomic check + RPUSH + 30d claim avoids duplicate appends across transition retries
+    // as well as lost pushes if the process exits between claim and append.
+    const result = await evalFn(
+      ENQUEUE_TRIPWIRE_SCRIPT,
+      [occKey, TRIPWIRE_EVENTS_QUEUE_KEY],
+      [JSON.stringify(eventPayload), String(TRIPWIRE_ENQUEUE_CLAIM_TTL_SECONDS)],
+      { timeoutMs: 3_000 },
+    );
+    if (result !== 'OK' && result !== 'EXISTS') {
+      console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): eval returned ${JSON.stringify(result)}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[investigations] tripwire event enqueue failed (${inv.investigationId}): ${err.message}`);
+    return false;
   }
 }
 
@@ -409,6 +477,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     });
 
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
+      // Retry durable idempotent enqueue if a prior committed tripwire_triggered transition
+      // failed while enqueueing; atomic Lua EVAL returns 'EXISTS' when already queued.
+      const invShadow = Boolean(inv.shadowOnly ?? inv.status === 'shadow_only');
+      if (inv.status === 'tripwire_triggered' && !invShadow && existingTripwire.triggeredConfirmed === true && canEnqueueTripwireWithDeps(creds, deps)) {
+        await enqueueTripwireTriggeredEvent(inv, existingTripwire, nowMs, creds, deps);
+      }
       const nextSince = rawTriggered ? (existingTripwire.signalTriggeredSince ?? nowMs) : undefined;
       if (nextSince !== existingTripwire.signalTriggeredSince) {
         const obsRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
@@ -445,6 +519,24 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     let resolvedAtomicSuccess = false;
     for (const stepStatus of resolution.steps) {
       const isTerminalOutcome = stepStatus === 'resolved_true' || stepStatus === 'resolved_false';
+      const currentShadow = Boolean(investigations[i].shadowOnly ?? investigations[i].status === 'shadow_only');
+      const prevTripwire = tripwiresByInvestigationId.get(inv.investigationId);
+      const pendingTripwire = {
+        ...(prevTripwire ?? {}),
+        investigationId: inv.investigationId,
+        deadlineAt: prevTripwire?.deadlineAt ?? inv.tripwireDeadline,
+        condition: prevTripwire?.condition ?? inv.tripwireCondition,
+        conditionRevision: prevTripwire?.conditionRevision ?? 1,
+        coalesceKey: prevTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
+      };
+      const canEnqueueTripwire = canEnqueueTripwireWithDeps(creds, deps);
+      const priorTriggered = Boolean(
+        investigations[i].triggeredConfirmed === true
+        || prevTripwire?.triggeredConfirmed === true,
+      );
+      const shouldEnqueueTripwire =
+        stepStatus === 'tripwire_triggered'
+        || (stepStatus === 'resolved_true' && !priorTriggered);
       const transitioned = await postConvexRelay('/relay/investigations/transition', {
         investigationId: inv.investigationId,
         nextStatus: stepStatus,
@@ -453,11 +545,13 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         ...(existingTripwire ? { expectedConditionRevision: evaluatedConditionRevision } : {}),
       }, env);
       if (!transitioned) break;
-      const preservedShadow = stepStatus === 'active'
-        ? false
-        : Boolean(investigations[i].shadowOnly ?? investigations[i].status === 'shadow_only');
+      const preservedShadow = stepStatus === 'active' ? false : currentShadow;
+      if (shouldEnqueueTripwire && !preservedShadow && canEnqueueTripwire) {
+        await enqueueTripwireTriggeredEvent(investigations[i], pendingTripwire, nowMs, creds, deps);
+      }
       const confirmedTrigger = Boolean(
         stepStatus === 'tripwire_triggered'
+        || stepStatus === 'resolved_true'
         || investigations[i].triggeredConfirmed === true
         || tripwiresByInvestigationId.get(inv.investigationId)?.triggeredConfirmed === true,
       );
@@ -469,21 +563,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         updatedAt: nowMs,
         ...(isTerminalOutcome ? { resolvedAt: nowMs } : {}),
       };
-      const prevTripwire = tripwiresByInvestigationId.get(inv.investigationId);
       const nextTripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[stepStatus] ?? prevTripwire?.status ?? 'armed';
-      tripwiresByInvestigationId.set(inv.investigationId, {
-        ...(prevTripwire ?? {}),
-        investigationId: inv.investigationId,
-        deadlineAt: prevTripwire?.deadlineAt ?? inv.tripwireDeadline,
-        condition: prevTripwire?.condition ?? inv.tripwireCondition,
-        conditionRevision: prevTripwire?.conditionRevision ?? 1,
+      const nextTripwire = {
+        ...pendingTripwire,
         status: nextTripwireStatus,
-        coalesceKey: prevTripwire?.coalesceKey ?? `tripwire:${inv.investigationId}:${inv.tripwireDeadline}`,
         deferralCount: (prevTripwire?.deferralCount ?? 0) + (nextTripwireStatus === 'resolution_deferred' && prevTripwire?.status !== 'resolution_deferred' ? 1 : 0),
         ...(confirmedTrigger ? { triggeredConfirmed: true } : {}),
         lastCheckedAt: nowMs,
         updatedAt: nowMs,
-      });
+      };
+      tripwiresByInvestigationId.set(inv.investigationId, nextTripwire);
       if (isTerminalOutcome) {
         resolvedAtomicSuccess = true;
       }

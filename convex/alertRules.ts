@@ -391,6 +391,25 @@ async function assertReservoirAlertEntitlement(
   if (wantsEvent || (args.reservoirAlert?.reservoirs.length ?? 0) > 0) await assertProEntitlement(ctx, userId);
 }
 
+async function maybeClearAlertsEmailOptOut(
+  ctx: MutationCtx,
+  userId: string,
+  channels: readonly string[] | undefined,
+  digestMode: string | undefined,
+  enabled: boolean,
+): Promise<void> {
+  if (!enabled) return;
+  if (digestMode !== undefined && digestMode !== "realtime") return;
+  if (!Array.isArray(channels) || !channels.includes("email")) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (user && user.alertsEmailOptOut === true) {
+    await ctx.db.patch(user._id, { alertsEmailOptOut: false });
+  }
+}
+
 export const getAlertRulesByUserId = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, args) => {
@@ -513,6 +532,7 @@ export const setAlertRulesForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels, pair.digestMode, result.enabled);
     return result;
   },
 });
@@ -872,6 +892,7 @@ export const setNotificationConfigForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels ?? existing?.channels, pair.digestMode, result.enabled);
     return result;
   },
 });

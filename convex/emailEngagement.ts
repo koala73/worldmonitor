@@ -7,7 +7,7 @@ import { isAccountDeleting } from "./accountDeletion/guard";
 
 const ENGAGEMENT_EVENT_TYPES = ["email.opened", "email.clicked"] as const;
 type EngagementEventType = (typeof ENGAGEMENT_EVENT_TYPES)[number];
-const ENGAGEMENT_KINDS = ["brief", "alert", "digest", "checkout_recovery", "lifecycle"] as const;
+const ENGAGEMENT_KINDS = ["brief", "alert", "digest", "checkout_recovery", "lifecycle", "discovery_drop"] as const;
 type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
 
 const ENGAGEMENT_UID_TAG = "wm_uid";

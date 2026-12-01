@@ -12,6 +12,8 @@
  *                (purpose "marketing") but still lets account and billing
  *                mail through, matching the existing Resend unsubscribe
  *                semantics in emailSuppressions.ts.
+ * - "discovery_drop": sets `users.discoveryDropOptOut = true` for the account,
+ *                leaving critical alertRules and transactional mail intact.
  *
  * The digest cron and the alert relay read rules and channels fresh from
  * Convex on every send, so the change applies to the very next send. Other
@@ -29,9 +31,24 @@ function isDigestRule(digestMode: string | undefined): boolean {
 export const applyUnsubscribe = internalMutation({
   args: {
     userId: v.string(),
-    list: v.union(v.literal("brief"), v.literal("alerts"), v.literal("marketing")),
+    list: v.union(
+      v.literal("brief"),
+      v.literal("alerts"),
+      v.literal("marketing"),
+      v.literal("discovery_drop"),
+    ),
   },
   handler: async (ctx, args): Promise<{ changed: number }> => {
+    if (args.list === "discovery_drop") {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .first();
+      if (!user || user.discoveryDropOptOut === true) return { changed: 0 };
+      await ctx.db.patch(user._id, { discoveryDropOptOut: true });
+      return { changed: 1 };
+    }
+
     if (args.list === "marketing") {
       const customer = await ctx.db
         .query("customers")
@@ -90,6 +107,16 @@ export const applyUnsubscribe = internalMutation({
         updatedAt: Date.now(),
       });
       changed++;
+    }
+    if (args.list === "alerts") {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .first();
+      if (user && user.alertsEmailOptOut !== true) {
+        await ctx.db.patch(user._id, { alertsEmailOptOut: true });
+        changed++;
+      }
     }
     return { changed };
   },

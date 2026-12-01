@@ -1111,6 +1111,7 @@ const UNSUBSCRIBE_LIST_COPY = {
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
+  discovery_drop: { ask: "Unsubscribe from World Monitor Discovery Drops?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get Discovery Drop emails. Critical alerts and account notices still arrive." },
 } as const;
 
 function unsubscribePage(status: number, title: string, bodyHtml: string): Response {
@@ -1192,6 +1193,48 @@ http.route({
   }),
 });
 
+async function resolveDeliverableChannelsForUser(
+  ctx: ActionCtx,
+  userId: string,
+  deliveryChannels?: Infer<typeof channelTypeValidator>[],
+) {
+  const channels = deliveryChannels === undefined
+    ? await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId })
+    : await ctx.runMutation(internal.notificationChannels.beginChannelDeliveries, {
+      userId,
+      channelTypes: deliveryChannels,
+    });
+
+  // Delivery workers send alert and digest mail to whatever this returns.
+  // Drop email channels whose address bounced, complained or was suppressed
+  // by an operator, so those sends stop like every other Resend sender.
+  // Email channels also carry pre-signed one-click unsubscribe URLs
+  // (RFC 8058) so the workers never need the signing secret; all are null
+  // when EMAIL_UNSUBSCRIBE_SECRET is unset.
+  const deliverable = [];
+  let unsubscribeUrls: { brief: string | null; alerts: string | null; discovery_drop: string | null } | null = null;
+  for (const channel of channels) {
+    if (channel.channelType === "email" && typeof channel.email === "string" && channel.email
+      && await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
+        email: channel.email,
+        purpose: "transactional",
+      })) {
+      continue;
+    }
+    if (channel.channelType === "email") {
+      unsubscribeUrls ??= {
+        brief: await buildUnsubscribeUrl(userId, "brief"),
+        alerts: await buildUnsubscribeUrl(userId, "alerts"),
+        discovery_drop: await buildUnsubscribeUrl(userId, "discovery_drop"),
+      };
+      deliverable.push({ ...channel, unsubscribeUrls });
+      continue;
+    }
+    deliverable.push(channel);
+  }
+  return deliverable;
+}
+
 http.route({
   path: "/relay/channels",
   method: "POST",
@@ -1199,7 +1242,7 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
 
-    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown; forAlerts?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -1219,40 +1262,22 @@ http.route({
       || deliveryChannels.length > CHANNEL_TYPES.size || !deliveryChannels.every(isChannelType))) {
       return Response.json({ error: "INVALID_DELIVERY_CHANNELS" }, { status: 400 });
     }
-    const channels = deliveryChannels === undefined
-      ? await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId: body.userId })
-      : await ctx.runMutation(internal.notificationChannels.beginChannelDeliveries, {
-        userId: body.userId, channelTypes: deliveryChannels,
-      });
+    const alertsEmailOptedOut = body.forAlerts === true
+      ? await ctx.runQuery(internal.investigations.isAlertsEmailOptedOut, { userId: body.userId })
+      : false;
+    const effectiveChannels = alertsEmailOptedOut && deliveryChannels !== undefined
+      ? deliveryChannels.filter((c) => c !== "email")
+      : deliveryChannels;
+    const deliverable = await resolveDeliverableChannelsForUser(
+      ctx,
+      body.userId,
+      effectiveChannels,
+    );
+    const filtered = alertsEmailOptedOut
+      ? deliverable.filter((c) => c.channelType !== "email")
+      : deliverable;
 
-    // Delivery workers send alert and digest mail to whatever this returns.
-    // Drop email channels whose address bounced, complained or was suppressed
-    // by an operator, so those sends stop like every other Resend sender.
-    // Email channels also carry pre-signed one-click unsubscribe URLs
-    // (RFC 8058) so the workers never need the signing secret; both are null
-    // when EMAIL_UNSUBSCRIBE_SECRET is unset.
-    const deliverable = [];
-    let unsubscribeUrls: { brief: string | null; alerts: string | null } | null = null;
-    for (const channel of channels) {
-      if (channel.channelType === "email" && typeof channel.email === "string" && channel.email
-        && await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
-          email: channel.email,
-          purpose: "transactional",
-        })) {
-        continue;
-      }
-      if (channel.channelType === "email") {
-        unsubscribeUrls ??= {
-          brief: await buildUnsubscribeUrl(body.userId, "brief"),
-          alerts: await buildUnsubscribeUrl(body.userId, "alerts"),
-        };
-        deliverable.push({ ...channel, unsubscribeUrls });
-        continue;
-      }
-      deliverable.push(channel);
-    }
-
-    return new Response(JSON.stringify(deliverable), {
+    return new Response(JSON.stringify(filtered), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -3706,6 +3731,114 @@ http.route({
     } catch (err) {
       return investigationErrorResponse(err);
     }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/drop-targets",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["delivery"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<{ userIds?: unknown; userId?: unknown }>(request);
+    if (!body) {
+      return intelJson({ error: "INVALID_JSON" }, 400);
+    }
+    const now = Date.now();
+    let candidateUserIds: string[];
+    if (body.userId !== undefined) {
+      if (typeof body.userId !== "string" || !body.userId.trim()) {
+        return intelJson({ error: "INVALID_USER_ID" }, 400);
+      }
+      candidateUserIds = [body.userId.trim()];
+    } else if (Array.isArray(body.userIds)) {
+      candidateUserIds = body.userIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+    } else if (body.userIds !== undefined) {
+      return intelJson({ error: "INVALID_USER_IDS" }, 400);
+    } else {
+      candidateUserIds = await collectPages<string>((cursor) =>
+        ctx.runQuery((internal as any).alertRules.listPaidUserIds, { cursor, now }),
+      );
+    }
+
+    const recipients: Array<{
+      userId: string;
+      email: string;
+      countries: string[];
+      variant: string;
+      unsubscribeUrl: string | null;
+    }> = [];
+    for (let i = 0; i < candidateUserIds.length; i += 50) {
+      const batch = await ctx.runQuery(internal.investigations.resolveDiscoveryDropTargetsBatch, {
+        userIds: candidateUserIds.slice(i, i + 50),
+        now,
+      });
+      for (const target of batch) {
+        recipients.push({
+          ...target,
+          unsubscribeUrl: await buildUnsubscribeUrl(target.userId, "discovery_drop"),
+        });
+      }
+    }
+    return intelJson({ recipients }, 200);
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/tripwire-subscribers",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["delivery"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<{ investigationId?: unknown }>(request);
+    if (!body) {
+      return intelJson({ error: "INVALID_JSON" }, 400);
+    }
+    if (typeof body.investigationId !== "string" || !body.investigationId.trim()) {
+      return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+    }
+    const now = Date.now();
+    const investigationId = body.investigationId.trim();
+    const policies = await collectPages<{
+      userId: string;
+      emailOptedOut: boolean;
+      quietPolicy: {
+        quietHoursEnabled: boolean;
+        quietHoursStart?: number;
+        quietHoursEnd?: number;
+        quietHoursTimezone?: string;
+        quietHoursOverride?: string;
+        variant?: string;
+      } | null;
+    }>((cursor) =>
+      ctx.runQuery(internal.investigations.listTripwireSubscribers, {
+        investigationId,
+        now,
+        cursor,
+      }),
+    );
+    const allChannelTypes = channelTypeValidator.members.map((m) => m.value);
+    const nonEmailChannelTypes = allChannelTypes.filter((ch) => ch !== "email");
+    const seenUsers = new Set<string>();
+    const subscribers = [];
+    for (const sub of policies) {
+      if (seenUsers.has(sub.userId)) continue;
+      seenUsers.add(sub.userId);
+      const deliveryChannelTypes = sub.emailOptedOut ? nonEmailChannelTypes : allChannelTypes;
+      const deliverable = await resolveDeliverableChannelsForUser(ctx, sub.userId, deliveryChannelTypes);
+      const channels = sub.emailOptedOut
+        ? deliverable.filter((ch) => ch.channelType !== "email")
+        : deliverable;
+      if (channels.length > 0) {
+        subscribers.push({
+          userId: sub.userId,
+          emailOptedOut: sub.emailOptedOut,
+          quietPolicy: sub.quietPolicy,
+          channels,
+        });
+      }
+    }
+    return intelJson({ subscribers }, 200);
   }),
 });
 

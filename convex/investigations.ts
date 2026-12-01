@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { assertAccountWritable } from "./accountDeletion/guard";
+import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
+import { findEmailSuppression } from "./emailSuppressions";
 import { rowFeatures } from "./lib/entitlements";
 import { PREFERENCE_VARIANTS } from "../shared/cloud-preferences-contract";
 import {
@@ -919,15 +920,21 @@ export const getDomainBaseRate = internalQuery({
 
 const preferenceVariantValidator = v.union(...PREFERENCE_VARIANTS.map((variant) => v.literal(variant)));
 
-async function assertUserHasProEntitlement(ctx: MutationCtx | QueryCtx, userId: string): Promise<void> {
-  const now = Date.now();
+const DROP_ISO2_RE = /^[A-Z]{2}$/;
+const PREFERENCE_VARIANT_SET = new Set<string>(PREFERENCE_VARIANTS);
+
+async function resolvePaidProTier(ctx: MutationCtx | QueryCtx, userId: string, now: number): Promise<number> {
   const entitlement = await ctx.db
     .query("entitlements")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .unique();
-  const tier = entitlement && entitlement.validUntil >= now
-    ? rowFeatures(entitlement, now).tier
+  return entitlement && entitlement.validUntil >= now
+    ? (rowFeatures(entitlement, now).tier ?? 0)
     : 0;
+}
+
+async function assertUserHasProEntitlement(ctx: MutationCtx | QueryCtx, userId: string): Promise<void> {
+  const tier = await resolvePaidProTier(ctx, userId, Date.now());
   if (tier < 1) {
     throw new ConvexError({
       code: "ENTITLEMENT_REQUIRED",
@@ -1258,6 +1265,199 @@ export const getUserInvestigationState = internalQuery({
         voterKind: row.voterKind,
         updatedAt: row.updatedAt,
       })),
+    };
+  },
+});
+
+function normalizeCountryScopeList(rawCodes: string[]): string[] {
+  const seen = new Set<string>();
+  for (const code of rawCodes) {
+    if (typeof code !== "string") continue;
+    const upper = code.trim().toUpperCase();
+    if (DROP_ISO2_RE.test(upper)) seen.add(upper);
+  }
+  return [...seen].sort();
+}
+
+/**
+ * Resolve verified Pro recipients for Discovery Drops with explicit ISO-2
+ * country scope and opt-out/suppression enforcement.
+ */
+export const resolveDiscoveryDropTargetsBatch = internalQuery({
+  args: {
+    userIds: v.array(v.string()),
+    now: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const targets: Array<{
+      userId: string;
+      email: string;
+      countries: string[];
+      variant: string;
+    }> = [];
+
+    for (const rawUserId of args.userIds.slice(0, 50)) {
+      const userId = rawUserId.trim();
+      if (!userId) continue;
+      if (await isAccountDeleting(ctx, userId)) continue;
+      const tier = await resolvePaidProTier(ctx, userId, args.now);
+      if (tier < 1) continue;
+
+      const [user, channels, followed, rules] = await Promise.all([
+        ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+        ctx.db
+          .query("notificationChannels")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("followedCountries")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("alertRules")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+      ]);
+
+      if (!user || user.discoveryDropOptOut === true) continue;
+
+      const emailChannel = channels.find(
+        (ch): ch is Extract<Doc<"notificationChannels">, { channelType: "email" }> =>
+          ch.channelType === "email"
+          && ch.verified
+          && ch.emailOwnership === "verified_account"
+          && typeof ch.email === "string"
+          && ch.email.includes("@"),
+      );
+      if (!emailChannel?.email) continue;
+
+      const candidateEmails = new Set(
+        [emailChannel.email, user.email]
+          .filter((e): e is string => typeof e === "string" && e.includes("@"))
+          .map((e) => e.trim().toLowerCase()),
+      );
+      let isSuppressed = false;
+      for (const candidateEmail of candidateEmails) {
+        if (await findEmailSuppression(ctx, candidateEmail)) {
+          isSuppressed = true;
+          break;
+        }
+      }
+      if (isSuppressed) continue;
+
+      const enabledRuleCountries: string[] = [];
+      let preferredVariant = "full";
+      for (const rule of rules) {
+        if (!rule.enabled) continue;
+        if (preferredVariant === "full" && typeof rule.variant === "string" && PREFERENCE_VARIANT_SET.has(rule.variant)) {
+          preferredVariant = rule.variant;
+        }
+        if (Array.isArray(rule.countries)) {
+          enabledRuleCountries.push(...rule.countries);
+        }
+      }
+
+      const countries = normalizeCountryScopeList([
+        ...followed.map((row) => row.country),
+        ...enabledRuleCountries,
+      ]);
+      if (countries.length === 0) continue;
+
+      targets.push({
+        userId,
+        email: emailChannel.email,
+        countries,
+        variant: preferredVariant,
+      });
+    }
+
+    return targets;
+  },
+});
+
+export const isAlertsEmailOptedOut = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (user?.alertsEmailOptOut === true) return true;
+    const rules = await ctx.db
+      .query("alertRules")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    const realtimeRules = rules.filter((r) => r.digestMode === undefined || r.digestMode === "realtime");
+    return realtimeRules.length > 0 && !realtimeRules.some((r) => r.enabled && r.channels.includes("email"));
+  },
+});
+
+export type TripwireSubscriberDeliveryPolicy = {
+  userId: string;
+  emailOptedOut: boolean;
+  quietPolicy: {
+    quietHoursEnabled: boolean;
+    quietHoursStart?: number;
+    quietHoursEnd?: number;
+    quietHoursTimezone?: string;
+    quietHoursOverride?: string;
+    variant?: string;
+  } | null;
+};
+
+export const listTripwireSubscribers = internalQuery({
+  args: {
+    investigationId: v.string(),
+    now: v.number(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  handler: async (ctx, args) => {
+    const paged = await ctx.db
+      .query("investigationSubscriptions")
+      .withIndex("by_investigationId", (q) => q.eq("investigationId", args.investigationId))
+      .paginate({ cursor: args.cursor ?? null, numItems: 250 });
+    const page: TripwireSubscriberDeliveryPolicy[] = [];
+    for (const sub of paged.page) {
+      if (await isAccountDeleting(ctx, sub.userId)) continue;
+      if ((await resolvePaidProTier(ctx, sub.userId, args.now)) < 1) continue;
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+        .first();
+      const rules = await ctx.db
+        .query("alertRules")
+        .withIndex("by_user", (q) => q.eq("userId", sub.userId))
+        .collect();
+      const realtimeRules = rules.filter((r) => r.enabled && (r.digestMode === undefined || r.digestMode === "realtime"));
+      const allRealtimeRules = rules.filter((r) => r.digestMode === undefined || r.digestMode === "realtime");
+      // Honor explicit `alerts` one-click opt-out, plus existing users whose realtime
+      // alert rules already exclude `email` (e.g. from prior alerts unsubscribes).
+      const emailOptedOut =
+        user?.alertsEmailOptOut === true
+        || (allRealtimeRules.length > 0 && !realtimeRules.some((r) => r.channels.includes("email")));
+      const quietRule = realtimeRules.find((r) => r.quietHoursEnabled === true) ?? null;
+      page.push({
+        userId: sub.userId,
+        emailOptedOut,
+        quietPolicy: quietRule
+          ? {
+            quietHoursEnabled: true,
+            quietHoursStart: quietRule.quietHoursStart,
+            quietHoursEnd: quietRule.quietHoursEnd,
+            quietHoursTimezone: quietRule.quietHoursTimezone,
+            quietHoursOverride: quietRule.quietHoursOverride,
+            variant: quietRule.variant,
+          }
+          : null,
+      });
+    }
+    return {
+      page,
+      continueCursor: paged.continueCursor,
+      isDone: paged.isDone,
     };
   },
 });

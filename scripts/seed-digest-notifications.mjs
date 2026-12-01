@@ -65,6 +65,7 @@ import {
   deriveNotificationStoryPhase,
 } from '../shared/story-phase.js';
 import { shouldDropOpinionTrack } from './lib/digest-opinion-track-filter.mjs';
+import { runDiscoveryDropsPass } from './lib/discovery-drops.mjs';
 import {
   briefCandidateDue,
   buildBriefOnlyRules,
@@ -3242,6 +3243,23 @@ async function main() {
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;
+  }
+
+  // Targeted Discovery Drop pass (PR3): stays inert while DISCOVERY_DROPS_ENABLED
+  // is unset/false until PR1 shadow validation satisfies SC1 and SC2.
+  try {
+    const dropResult = await runDiscoveryDropsPass({
+      resend,
+      from: RESEND_FROM,
+      convexSiteUrl: CONVEX_SITE_URL,
+      onlyUserId: onlyUserFilter.kind === 'active' ? onlyUserFilter.userId : null,
+      env: process.env,
+    });
+    if (dropResult.enabled) {
+      console.log(`[digest] discovery-drops: sent=${dropResult.sent} failed=${dropResult.failed} skipped=${JSON.stringify(dropResult.skipped)}`);
+    }
+  } catch (err) {
+    console.warn('[digest] discovery-drops pass failed:', err instanceof Error ? err.message : String(err));
   }
 
   // Brief-compose failure gate. Runs at the very end so a compose-
