@@ -222,3 +222,14 @@ test('fuel shortages accept a published zero count and still require the payload
   assert.equal(classifyPresent('fuelShortages', meta).status, 'OK');
   assert.equal(classifyMissing('fuelShortages', meta).status, 'EMPTY');
 });
+
+// seed-investigations runs with zeroIsValid and writes the index every tick.
+// Until an investigation leaves shadow mode the public index is legitimately
+// empty (production 2026-12-01: every run OK_ZERO, health read EMPTY_DATA/crit).
+test('investigations index accepts a published zero count and still requires the payload', () => {
+  const meta = { fetchedAt: NOW - 10 * 60_000, recordCount: 0 };
+  assert.equal(classifyPresent('investigationsIndex', meta).status, 'OK');
+  assert.equal(classifyMissing('investigationsIndex', meta).status, 'EMPTY');
+  const staleMeta = { fetchedAt: NOW - 120 * 60_000, recordCount: 0 };
+  assert.equal(classifyPresent('investigationsIndex', staleMeta).status, 'STALE_SEED');
+});

@@ -3915,6 +3915,11 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   // activation marker exists.
   'torontoTfs',
   'torontoTps',
+  // seed-investigations runs with zeroIsValid and writes the index every tick.
+  // Shadow-only investigations are filtered out of the public index, so it is
+  // legitimately empty until one is promoted. A missing key still reads EMPTY,
+  // and a run with nothing scored inside the SLA still reads COVERAGE_DEGRADED.
+  'investigationsIndex',
   // The relay publishes the dark-ship envelope with zeroOk — zero dark ships
   // is a legitimate peaceful state, not a failed publish. A MISSING key still
   // reads EMPTY (absence is not peaceful).
