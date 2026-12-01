@@ -187,7 +187,7 @@ export const PUBLIC_PRODUCT_FACTS = {
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
-    "resilienceRanked": 169,
+    "resilienceRanked": 170,
     "submarineCables": 98,
     "pipelinesLng": 159,
     "aiDatacenters": 313,
@@ -198,7 +198,7 @@ export const PUBLIC_PRODUCT_FACTS = {
     "languages": 28
   },
   "resilienceCoverage": {
-    "ranked": 169,
+    "ranked": 170,
     "universe": 196
   }
 };
