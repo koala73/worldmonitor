@@ -3077,7 +3077,7 @@ describe('PRO widget — modal and layout integration', () => {
     assert.ok(proButtonIdx !== -1);
     const proButtonRegion = layout.slice(proButtonIdx, proButtonIdx + 1200);
     assert.ok(proButtonRegion.includes('this.openProWidgetCreator()'), 'PRO button must use the shared Pro creator');
-    const creator = layout.match(/private openProWidgetCreator\([^)]*\): void \{[\s\S]*?\n  \}/)?.[0] ?? '';
+    const creator = layout.match(/private openProWidgetCreator\([^)]*\): [^{]+\{[\s\S]*?\n  \}/)?.[0] ?? '';
     assert.ok(creator.includes("tier: 'pro'"), "The shared Pro creator must open the modal with tier: 'pro'");
   });
 });

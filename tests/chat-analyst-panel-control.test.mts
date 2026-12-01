@@ -336,8 +336,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     assert.ok(handoffBtn, 'widget handoff button rendered');
     handoffBtn.click();
     handoffBtn.click();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.deepEqual(opened, [{ initialMessage: 'Gold price chart' }]);
     assert.deepEqual(globals.__wmAnalystControlTelemetry, [
@@ -391,6 +390,79 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     } finally {
       delete win.dispatchEvent;
     }
+  });
+
+  it('re-enables the pin chip with a skipped status when the account changes mid-request', async () => {
+    const globals = globalThis as typeof globalThis & {
+      __wmAnalystControlTelemetry?: Array<{ actionType: string; status: string; reason?: string; tier?: string }>;
+    };
+    globals.__wmAnalystControlTelemetry = [];
+
+    const requests: Array<{ onCancel: () => void }> = [];
+    const win = window as unknown as { dispatchEvent?: (e: Event) => boolean };
+    win.dispatchEvent = (e: Event) => {
+      if (e.type === 'wm:pin-investigation-request') requests.push((e as CustomEvent).detail);
+      return true;
+    };
+    try {
+      const panel = harness.createPanel();
+      const bubble = await feedAction(panel, {
+        type: 'pin_investigation',
+        investigationId: 'inv-1',
+        label: 'Pin investigation',
+      });
+      const pinBtn = bubble.querySelector('.chat-action-chip--confirm') as HTMLButtonElement | null;
+      assert.ok(pinBtn);
+      pinBtn.click();
+      requests[0]?.onCancel();
+
+      assert.deepEqual(globals.__wmAnalystControlTelemetry, [
+        { actionType: 'pin_investigation', status: 'proposed', tier: 'confirm' },
+        { actionType: 'pin_investigation', status: 'skipped', reason: 'account_changed', tier: 'confirm' },
+      ]);
+      assert.equal(pinBtn.disabled, false);
+      assert.equal(pinBtn.textContent, 'Pin investigation →');
+    } finally {
+      delete win.dispatchEvent;
+    }
+  });
+
+  it('keeps the widget chip retryable when the widget creator fails to open', async () => {
+    const globals = globalThis as typeof globalThis & {
+      __wmAnalystControlTelemetry?: Array<{ actionType: string; status: string; reason?: string; tier?: string }>;
+    };
+    globals.__wmAnalystControlTelemetry = [];
+
+    const panel = harness.createPanel();
+    const outcomes = ['failed', 'opened'];
+    let launches = 0;
+    panel.getElement().addEventListener('wm:open-widget-creator', (e: Event) => {
+      launches += 1;
+      (e as CustomEvent<{ launch?: Promise<string> }>).detail.launch = Promise.resolve(outcomes.shift() ?? 'opened');
+    });
+
+    const bubble = await feedAction(panel, {
+      type: 'suggest-widget',
+      label: 'Create chart widget',
+      prefill: 'Gold price chart',
+    });
+    const handoffBtn = bubble.querySelector('.chat-action-chip--handoff') as HTMLButtonElement | null;
+    assert.ok(handoffBtn);
+    handoffBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(handoffBtn.disabled, false);
+    assert.equal(handoffBtn.textContent, 'Retry Create chart widget →');
+    handoffBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(launches, 2);
+    assert.deepEqual(globals.__wmAnalystControlTelemetry, [
+      { actionType: 'suggest-widget', status: 'proposed', tier: 'handoff' },
+      { actionType: 'suggest-widget', status: 'denied', reason: 'action_error', tier: 'handoff' },
+      { actionType: 'suggest-widget', status: 'applied', tier: 'handoff' },
+    ]);
+    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened: Create chart widget');
   });
 
   it('tracks panel_not_entitled denials and offers an upgrade handoff chip', async () => {

@@ -565,6 +565,11 @@ export class ChatAnalystPanel extends Panel {
               chip.disabled = false;
               chip.textContent = `Pin failed — retry ${parsedAction.investigationId}`;
             },
+            onCancel: () => {
+              trackAnalystControlAction('pin_investigation', 'skipped', 'account_changed', 'confirm');
+              chip.disabled = false;
+              chip.textContent = `${parsedAction.label ?? `Pin ${parsedAction.investigationId}`} →`;
+            },
           },
         }));
       });
@@ -612,10 +617,19 @@ export class ChatAnalystPanel extends Panel {
 
   private async runHandoffAction(action: DashboardControlAction | SuggestWidgetAction): Promise<DashboardControlResult> {
     if (action.type !== 'suggest-widget') return this.runDashboardAction(action);
-    this.element.dispatchEvent(new CustomEvent('wm:open-widget-creator', {
-      bubbles: true,
-      detail: { initialMessage: action.prefill },
-    }));
+    const detail: { initialMessage: string; launch?: Promise<string> } = { initialMessage: action.prefill };
+    this.element.dispatchEvent(new CustomEvent('wm:open-widget-creator', { bubbles: true, detail }));
+    const outcome = await (detail.launch ?? Promise.resolve('opened')).catch(() => 'failed');
+    if (outcome === 'failed' || outcome === 'stale') {
+      return {
+        ok: false,
+        status: outcome === 'failed' ? 'denied' : 'skipped',
+        label: action.label,
+        reason: outcome === 'failed' ? 'action_error' : 'stale',
+        message: 'The widget creator did not open.',
+        targets: [],
+      };
+    }
     return { ok: true, status: 'applied', label: action.label, message: 'Opened the widget creator.', targets: [] };
   }
 
@@ -722,6 +736,11 @@ export class ChatAnalystPanel extends Panel {
       void (async () => {
         const result = await this.runHandoffAction(action);
         trackAnalystControlAction(action.type, result.ok ? 'applied' : result.status, result.reason, 'handoff');
+        if (action.type === 'suggest-widget' && !result.ok) {
+          btn.disabled = false;
+          btn.textContent = `Retry ${label} \u2192`;
+          return;
+        }
         this.populateStatusRow(row, result, action, 'handoff');
       })();
     });

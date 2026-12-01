@@ -1,5 +1,5 @@
 import { readChunkModule } from '@/bootstrap/chunk-reload';
-import { launchWidgetBuilder } from '@/app/widget-builder-launch';
+import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
 import { clearTelegramIntelCache } from '@/services/telegram-intel';
 import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import type { AppContext, AppModule } from '@/app/app-context';
@@ -834,8 +834,12 @@ export class PanelLayoutManager implements AppModule {
     });
 
     // Handle analyst action chip "Create chart widget →" click
-    this.boundWidgetCreatorHandler = ((e: CustomEvent<{ initialMessage?: string }>) => {
-      this.openProWidgetCreator(e.detail.initialMessage);
+    this.boundWidgetCreatorHandler = ((e: CustomEvent<{
+      initialMessage?: string;
+      launch?: Promise<WidgetBuilderLaunchOutcome>;
+    } | null>) => {
+      const launch = this.openProWidgetCreator(e.detail?.initialMessage);
+      if (e.detail) e.detail.launch = launch;
     }) as EventListener;
     this.ctx.container.addEventListener('wm:open-widget-creator', this.boundWidgetCreatorHandler);
 
@@ -4751,7 +4755,7 @@ export class PanelLayoutManager implements AppModule {
     proBlock.appendChild(proIcon);
     proBlock.appendChild(proLabel);
     proBlock.appendChild(proBadge);
-    proBlock.addEventListener('click', () => this.openProWidgetCreator());
+    proBlock.addEventListener('click', () => void this.openProWidgetCreator());
     panelsGrid.appendChild(proBlock);
 
     const mcpBlock = document.createElement('button');
@@ -5038,8 +5042,8 @@ export class PanelLayoutManager implements AppModule {
     this.applyPanelSettings();
   }
 
-  private openProWidgetCreator(initialMessage?: string): void {
-    void launchWidgetBuilder({
+  private openProWidgetCreator(initialMessage?: string): Promise<WidgetBuilderLaunchOutcome> {
+    return launchWidgetBuilder({
       mode: 'create',
       tier: 'pro',
       initialMessage,

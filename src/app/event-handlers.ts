@@ -935,6 +935,7 @@ export class EventHandlerManager implements AppModule {
       investigationId?: string;
       onSuccess?: () => void;
       onError?: () => void;
+      onCancel?: () => void;
     }>) => {
       const investigationId = e.detail?.investigationId?.trim();
       if (!investigationId || !this.callbacks.pinInvestigation) return;
@@ -948,7 +949,10 @@ export class EventHandlerManager implements AppModule {
       void this.callbacks.pinInvestigation(investigationId)
         .then((res) => {
           if (this.ctx.isDestroyed) return;
-          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) {
+            e.detail?.onCancel?.();
+            return;
+          }
           window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
             detail: {
               investigationId,
@@ -961,7 +965,10 @@ export class EventHandlerManager implements AppModule {
         })
         .catch(() => {
           if (this.ctx.isDestroyed) return;
-          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) {
+            e.detail?.onCancel?.();
+            return;
+          }
           e.detail?.onError?.();
         });
     }) as EventListener;
