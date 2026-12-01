@@ -18,7 +18,7 @@ export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1
 import { getCorsHeaders } from './_cors.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
-import { renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
+import { getEntitlements, renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
 import { resolvePremiumCallerIdentity } from '../server/_shared/premium-check';
 import { DESKTOP_KEY_CLIENT_ERROR } from '../server/_shared/desktop-key-principal';
 import { chargeDesktopKeyBudget, desktopKeyBudgetResponse } from '../server/_shared/desktop-key-meter';
@@ -303,23 +303,34 @@ export default async function handler(req: Request): Promise<Response> {
     const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
-    // Chat turns are the caller's own text: a restricted account streams only
-    // from its allowed providers (ai-routing-policy.ts). The routing lookup
-    // reads only the caller, so it runs alongside the context reads instead of
-    // adding its round trip before the first streamed token.
-    const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
-    const [context, routingDecision] = await Promise.all([
-      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
-      routingDecisionPromise,
-    ]);
     // Canonical World Monitor product/plan/settings help is derived strictly
     // from the user's own query and server-authored product facts — never from
     // untrusted feed text (#3724). This route remains Pro-gated above
     // (`resolvePremiumCallerIdentity`); serving upgrade/plan help here assists
     // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
     // without weakening the frontier-LLM gate for unauthenticated/Free callers.
+    // Billing answers start from the caller's own plan, read alongside the context.
     const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
-    const productHelp = productHelpTopic ? buildProductHelpContext(productHelpTopic) : undefined;
+
+    // Chat turns are the caller's own text: a restricted account streams only
+    // from its allowed providers (ai-routing-policy.ts). The routing lookup
+    // reads only the caller, so it runs alongside the context reads instead of
+    // adding its round trip before the first streamed token.
+    const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
+    const [context, routingDecision, entitlements] = await Promise.all([
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
+      routingDecisionPromise,
+      productHelpTopic === 'billing' && premiumIdentity.userId
+        ? getEntitlements(premiumIdentity.userId).catch(() => null)
+        : null,
+    ]);
+    const productHelp = productHelpTopic
+      ? buildProductHelpContext(
+          productHelpTopic,
+          undefined,
+          entitlements && entitlements.validUntil >= Date.now() ? entitlements.planKey : undefined,
+        )
+      : undefined;
 
     // Instructions in the system prompt, feed-derived context in the final user
     // turn next to the question: untrusted text never shares the system role.

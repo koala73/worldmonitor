@@ -28,6 +28,7 @@
 
 // @ts-expect-error — JS generated module with @ts-check, no .d.ts file
 import { PUBLIC_PRODUCT_FACTS } from '../../../../api/_product-catalog.generated.js';
+import { TERMS_PATH } from '../../../../shared/legal';
 
 export type ProductHelpTopic = 'billing' | 'settings' | 'panels';
 
@@ -54,17 +55,65 @@ export interface PublicProductFactsShape {
   plans: readonly PublicProductPlan[];
 }
 
-// Require plan/subscription/account context for upgrade/downgrade so credit
-// rating or equity queries ("Moody's downgrade of France") never trigger
-// World Monitor billing help.
-const BILLING_TOPIC_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|(?:billing|subscription|pricing|plans?|tier|tiers|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)|cancel\s+(?:my\s+)?(?:plan|subscription)|manage\s+(?:my\s+)?(?:plan|billing|subscription)|commercial\s+licen[cs]e|extra\s+seats?)\b)/i;
+// A World Monitor plan named as the subject of a price question. The trailing
+// lookahead ends the name at the clause, so "pro bono" and "pro-Russian" are
+// not the Pro plan and bare "enterprise" is never a plan.
+const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
+// "and"/"or" end the clause only before another plan or a new question, so
+// "pro or anti EU sentiment" stays analysis.
+const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:and|or)\s+(?:the\s+)?(?:world\s*monitor\s+)?(?:pro|api|enterprise|annual|monthly|yearly|business|how|what|which|where|when|why|does|do|is|are|can|could)\b|\s+(?:cost|costs|per|vs\.?|versus|compared|include|includes|available|option|instead|cheaper|than|worth|features?|seats?|limits?|quotas?|a\s+(?:month|year))\b)`;
 
-// Avoid triggering billing help on geopolitics/macro queries like
-// "China's five-year economic plan", "peace plan", "OPEC pricing", or
-// "Moody's downgrade of France".
-const BILLING_WORLDMONITOR_QUALIFIER_RE =
-  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|(?:billing|subscription|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|world\s*monitor\s+(?:plans?|pricing|tiers?)|switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)|cancel\s+(?:my\s+)?(?:plan|subscription)|manage\s+(?:my\s+)?(?:plan|billing|subscription)|pricing\s+(?:tiers?|plans?|page)|commercial\s+licen[cs]e)\b)/i;
+// "How much is a subscription?" and "How do I subscribe?" name no product, so
+// they are World Monitor billing unless the previous turn set up another one.
+const BARE_SUBSCRIPTION_PRICE = String.raw`^(?:how\s+(?:do|can)\s+(?:i|we)\s+subscribe|(?:how\s+much\s+(?:is|does|do|would|will)|what\s+(?:does|would|will)|what(?:'s|\s+is)\s+the\s+(?:price|cost)\s+(?:of|for))\s+(?:a\s+|the\s+)?subscription(?:\s+(?:cost|per\s+(?:month|year)|a\s+(?:month|year)|monthly|annually|yearly))*)\s*[?!.]*$`;
+const BARE_SUBSCRIPTION_PRICE_RE = new RegExp(BARE_SUBSCRIPTION_PRICE, 'i');
+const STANDALONE_PRICING = String.raw`^(?:(?:(?:(?:can|could)\s+you\s+)?(?:show|give|send|tell)\s+me|what\s+are|where\s+is|open)\s+)?(?:the\s+|your\s+)?pricing\s+(?:tiers?|plans?|page)\s*[?!.]*$`;
+const STANDALONE_PRICING_RE = new RegExp(STANDALONE_PRICING, 'i');
+const WM_SUBSCRIPTION_CONTEXT_RE = /world\s*monitor(?:'s)?(?:\s+\w+){0,3}\s+(?:subscri|pric)|(?:subscri|pric)\w*\s+(?:(?:to|for|of|on)\s+|(?:to|in\s+order\s+to)\s+(?:use|access|get)\s+)world\s*monitor/i;
+
+// Billing help needs a World Monitor plan, account, or first-person purchase
+// signal, so geopolitics and macro queries ("China's five-year economic plan",
+// "peace plan", "OPEC pricing", "Moody's downgrade of France") stay analysis.
+const BILLING_TOPIC_RE = new RegExp(
+  String.raw`\b(?:${[
+    String.raw`(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b`,
+    String.raw`(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b`,
+    String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
+    String.raw`^billing\s*[?!.]*$`,
+    String.raw`(?:(?:my|our|world\s*monitor(?:'s)?)\s+billing|billing\s+(?:portal|settings|page|cycle|history|date|issue|problem|question|help|support|address|details)|billing\s+(?:works?\s+)?(?:for|on|with)\s+world\s*monitor|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`world\s*monitor(?:'s)?\s+(?:enterprise|pro\s+business|api\s+(?:starter|business))\b(?!\s+(?:api\s+)?keys?\b(?!\s+(?:cost|costs|price|pricing)\b))`,
+    String.raw`(?:pro\s+business|pro\s+annual|api\s+starter|api\s+business)(?:\s+(?:monthly|annual))?(?:\s+(?:plan|tier|subscription))?${CLAUSE_END}`,
+    String.raw`(?:my|our)\s+subscriptions?\b`,
+    String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+(?:(?:a\s+|the\s+)?${WM_PLAN}(?:\s+(?:monthly|annually|yearly))?\s*[?!.]*$|world\s*monitor(?:'s)?(?:\s+${WM_PLAN})?(?:\s+(?:monthly|annually|yearly))?${CLAUSE_END})`,
+    BARE_SUBSCRIPTION_PRICE,
+    String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
+    String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
+    String.raw`manage\s+(?:my\s+)?(?:plan|billing|subscription)\b`,
+    String.raw`(?:your|world\s*monitor(?:'s)?)\s+pricing\s+(?:tiers?|plans?|page)\b`,
+    STANDALONE_PRICING,
+    String.raw`world\s*monitor(?:'s)?\s+(?:costs?|charges?|offers?|pricing|prices?|plans?|tiers?|subscriptions?)\b`,
+    String.raw`(?:plans?|pricing|prices?|tiers?|subscriptions?|cost)\s+(?:(?:of|for|does|do|on|in)\s+)?world\s*monitor\b`,
+    String.raw`how\s+much\s+(?:is|are|does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`how\s+much\s+(?:is|does|do|would|will)\s+world\s*monitor${CLAUSE_END}`,
+    String.raw`(?:price|pricing|cost)\s+(?:of|for)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`what\s+(?:does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+cost\b`,
+    String.raw`how\s+much\s+(?:is\s+it\s+|does\s+it\s+cost\s+)?(?:a|per)\s+(?:month|year)\s+for\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`(?:is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+worth\s+(?:it|the\s+(?:money|price|cost))\b`,
+    String.raw`worth\s+(?:upgrading|switching|paying)\s+(?:to|for)\s+(?:a\s+|the\s+)?(?:(?:annual|yearly)(?:\s+(?:plan|billing|subscription))?|${WM_PLAN})${CLAUSE_END}`,
+    String.raw`(?:does|do|is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+(?:include|come\s+with|have|give|get)\s+(?:an?\s+)?(?:rest\s+)?api\b`,
+    String.raw`(?:is\s+there|do\s+you\s+(?:have|offer)|can\s+i\s+(?:get|buy|switch\s+to))\s+(?:an?\s+)?(?:annual|yearly|monthly)\s+(?:plan|subscription|option|billing)${CLAUSE_END}`,
+    String.raw`(?:can|could|do)\s+(?:i|we)\s+pay\s+(?:annually|yearly|monthly)\b`,
+    String.raw`how\s+many\s+(?:dashboard\s+)?(?:ai|analyst|mcp|api)\s+(?:calls?|requests?|queries|questions)\s+(?:do|can|will|would)\s+(?:i|we)\s+(?:get|have|make)\b`,
+    String.raw`(?:my|daily)\s+(?:ai|analyst|mcp|api)\s+(?:call\s+)?(?:quota|limit|allowance)\b`,
+    String.raw`(?:get|buy|need|request|obtain)\s+(?:an?\s+)?api\s+access\b(?!\s+(?:to|for|from|on)\s+(?!(?:my\s+|our\s+|the\s+)?(?:world\s*monitor|(?:account|team|company|organi[sz]ation|app|project|startup|business)(?!\s+(?:on|at|with|from)\s+(?!(?:the\s+)?world\s*monitor)))\b))`,
+    // A refund is World Monitor's unless it names another payee or purchase:
+    // "a refund from Boeing" and "a refund for my cancelled flight" stay analysis.
+    String.raw`(?:can|could|how\s+(?:can|do))\s+(?:i|we)\s+(?:get|request|ask\s+for|claim)\s+(?:a\s+)?refund\b(?!\s+(?:from|for|on|of|with)\s+(?!(?:my|our)\s+(?:world\s*monitor\s+)?(?:plan|subscription|payment|purchase|pro|account|renewal)\b|(?:the\s+)?world\s*monitor\b))`,
+    String.raw`(?:your|world\s*monitor(?:'s)?)\s+refund\s+policy\b|refund\s+policy(?:\s+(?:for|of|on)\s+world\s*monitor)?\s*[?!.]*$|refund\s+my\s+(?:plan|subscription|payment)\b`,
+    String.raw`(?:i|we)\s+(?:add|buy|get|purchase)\s+(?:more\s+|extra\s+|additional\s+)?seats?\b`,
+  ].map((alt) => `(?:${alt})`).join('|')})`,
+  'i',
+);
 
 const SETTINGS_TOPIC_RE =
   /\b(settings?|preferences?|notifications?\s+settings?|alert\s+(?:settings?|preferences?|rules?)|dark\s+mode|light\s+mode|theme|display\s+settings?|api\s+keys?|news\s+sources?\s+settings?|mcp\s+clients?|ai\s+agents?\s+settings?)\b/i;
@@ -76,7 +125,7 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
 
-  if (BILLING_TOPIC_RE.test(trimmed) && BILLING_WORLDMONITOR_QUALIFIER_RE.test(trimmed)) {
+  if (BILLING_TOPIC_RE.test(trimmed)) {
     return 'billing';
   }
   if (PANELS_TOPIC_RE.test(trimmed)) {
@@ -103,6 +152,16 @@ export function resolveProductHelpTopic(
   prevUserTurn?: string,
 ): ProductHelpTopic | null {
   const direct = detectProductHelpTopic(query);
+  if (
+    direct === 'billing'
+    && prevUserTurn
+    && (BARE_SUBSCRIPTION_PRICE_RE.test(query.trim()) || STANDALONE_PRICING_RE.test(query.trim()))
+    && /\b(?:subscri|pric)/i.test(prevUserTurn)
+    && !WM_SUBSCRIPTION_CONTEXT_RE.test(prevUserTurn)
+    && detectProductHelpTopic(prevUserTurn) !== 'billing'
+  ) {
+    return null;
+  }
   if (direct) return direct;
   if (!prevUserTurn || !PRODUCT_HELP_FOLLOWUP_RE.test(query)) return null;
   return detectProductHelpTopic(prevUserTurn);
@@ -119,11 +178,39 @@ function formatPlanPrice(plan: PublicProductPlan): string {
   return `$${plan.price.toFixed(2)}${periodSuffix}`;
 }
 
+const usd = (amount: number): string => `$${(Math.round(amount * 100) / 100).toFixed(2)}`;
+
+// Comparisons an answer derives from the catalog ("saves $119.89/year") are
+// computed here, so the model quotes them instead of doing the arithmetic and
+// the price check finds them in the trusted product facts.
+function planComparisonLines(plans: readonly PublicProductPlan[]): string[] {
+  const priced = plans.filter((plan): plan is PublicProductPlan & { price: number } =>
+    typeof plan.price === 'number' && plan.price > 0);
+  const lines: string[] = [];
+  for (const annual of priced.filter((plan) => plan.billingPeriod === 'annual')) {
+    const monthly = priced.find((plan) => plan.billingPeriod === 'monthly' && plan.tierGroup === annual.tierGroup);
+    if (!monthly) continue;
+    const yearOfMonthly = monthly.price * 12;
+    const saving = yearOfMonthly - annual.price;
+    lines.push(`- ${annual.name} ${usd(annual.price)}/year vs 12 x ${monthly.name} ${usd(yearOfMonthly)}/year: saves ${usd(saving)}/year (${Math.round((saving / yearOfMonthly) * 100)}%), about ${usd(annual.price / 12)}/month.`);
+  }
+  for (const period of ['monthly', 'annual'] as const) {
+    const suffix = period === 'monthly' ? '/month' : '/year';
+    const samePeriod = priced.filter((plan) => plan.billingPeriod === period).sort((a, b) => a.price - b.price);
+    const gaps = samePeriod.flatMap((lower, i) => samePeriod.slice(i + 1).map((higher) =>
+      `${higher.name} - ${lower.name} = ${usd(higher.price - lower.price)}${suffix}`));
+    if (gaps.length > 0) lines.push(`- Price differences (${period}): ${gaps.join('; ')}.`);
+  }
+  return lines;
+}
+
 export function buildProductHelpContext(
   topic: ProductHelpTopic,
   facts: PublicProductFactsShape = PUBLIC_PRODUCT_FACTS as PublicProductFactsShape,
+  currentPlanKey?: string,
 ): string {
   if (topic === 'billing') {
+    const currentPlan = facts.plans.find((plan) => plan.planKey === currentPlanKey && plan.price !== 0);
     const planLines = facts.plans.map((plan) => {
       const price = formatPlanPrice(plan);
       const aiQuota = plan.dashboardAiCallsPerDay != null && plan.dashboardAiCallsPerDay > 0
@@ -136,11 +223,19 @@ export function buildProductHelpContext(
     return [
       'WORLD MONITOR PLANS & UPGRADE GUIDE (canonical product catalog):',
       ...planLines,
+      'Plan comparisons (computed from the catalog prices above):',
+      ...planComparisonLines(facts.plans),
+      ...(currentPlan
+        ? [`The signed-in user's current plan: ${currentPlan.name} (${currentPlan.planKey}). This access can come from their own subscription, an API Business team seat, or their organization's Enterprise agreement, and Settings -> Account shows which. The API Business owner manages team seats. Enterprise admins invite and remove teammates under Settings -> Account -> Enterprise Seats, within the agreement's seat limit. Start upgrade answers from this plan, and say when they already have access to the plan they ask about.`]
+        : []),
       `Pricing & comparison page: ${facts.product.pricingUrl}`,
       'In-app upgrade & billing paths:',
       '- Open Settings -> Account to view your active plan, upgrade in place (Pro Monthly -> Pro Annual, Pro -> Pro Business, or switch to API Starter), or open the Billing Portal to manage payment methods, invoices, and subscription changes.',
       '- API Business and Enterprise upgrades: compare plans or contact sales via the pricing page above.',
       '- WM Analyst can open Settings -> Account via a handoff button when you click it, and never modifies billing or subscriptions automatically.',
+      'API access: the REST API, official SDKs, and an API key come with API Starter, API Business, and Enterprise. Pro and Pro Business connect AI clients over MCP only, with no REST API key.',
+      'Seats: every self-serve plan except API Business is one named user, and shared logins are not allowed. Enterprise seats are set by the signed agreement. API Business includes five Pro licenses (the owner plus four invited teammates), managed on monthly API Business under Avatar -> Plan & billing -> Business Seats; API Business Annual seat changes go through support. More seats, SSO, or central administration need an Enterprise agreement via the pricing page.',
+      `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (refund of the unused prepaid period, after 30 days' notice), when you object to a material change to the Terms and cancel before it takes effect (pro-rata refund of the remaining prepaid term), or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. A signed Enterprise agreement controls over these rules for that customer. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
     ].join('\n');
   }
 
