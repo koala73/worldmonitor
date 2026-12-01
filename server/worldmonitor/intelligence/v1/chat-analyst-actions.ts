@@ -148,10 +148,14 @@ function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefine
   return firstNamedView(parts[0] ?? clause);
 }
 
-// Sentences end at . ? ! before a capital letter, except after letter
-// abbreviations, so "Show the U.S. West Coast on the map" stays whole.
+// Sentences end at . ? ! followed by whitespace, in either case ("…panel. does
+// the dashboard…?"), except after abbreviations, so "Show the U.S. West Coast
+// on the map" and "the Gulf of St. Lawrence" stay whole.
+const SENTENCE_BREAK_RE =
+  /(?<=[.?!])(?<!\b[A-Z]\.[A-Z]\.)(?<!\b(?:e\.g|i\.e|vs|etc|Mr|Mrs|Ms|Dr|St|Mt|Jr|Sr)\.)\s+/i;
+
 function splitSentences(text: string): string[] {
-  return text.split(/(?<=[.?!])(?<!\b[A-Z]\.[A-Z]\.)\s+(?=[A-Z])/);
+  return text.split(SENTENCE_BREAK_RE);
 }
 
 // The region named first wins, so a follow-up that mentions another region
