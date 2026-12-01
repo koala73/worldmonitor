@@ -786,9 +786,11 @@ export async function applyAnalystActionWithUndo(
     const zoom = prevMapZoom;
     const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
     const token = result.viewportActionToken;
+    const authority = ctx.map.getViewportAuthorityToken?.();
     if (view || center) {
       plan = {
-        isCurrent: () => token === undefined || (ctx.map?.isViewportActionCurrent?.(token) ?? true),
+        isCurrent: () => (token === undefined || (ctx.map?.isViewportActionCurrent?.(token) ?? true))
+          && ctx.map?.getViewportAuthorityToken?.() === authority,
         restore: () => {
           if (!ctx.map) return false;
           if (view) {
@@ -872,6 +874,7 @@ export async function applyAnalystActionWithUndo(
     const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
     const zoom = prevMapZoom;
     const appliedGlobe = ctx.map?.isGlobeMode?.() === true;
+    const authority = ctx.map?.getViewportAuthorityToken?.();
     plan = {
       isCurrent: () => (ctx.map?.isGlobeMode?.() === true) === appliedGlobe,
       restore: async () => {
@@ -880,7 +883,7 @@ export async function applyAnalystActionWithUndo(
         if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
           await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
         }
-        if (center && ctx.map) {
+        if (center && ctx.map && ctx.map.getViewportAuthorityToken?.() === authority) {
           ctx.map.setCenter(center.lat, center.lon, zoom, { instant: true });
           options.syncUrlStateNow?.();
         }

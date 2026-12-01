@@ -956,6 +956,7 @@ describe('agent bus applier', () => {
       let center = { lat: 0, lon: 0 };
       let globe = false;
       let timeRange = '7d';
+      let humanGestures = 0;
       const setCenterCalls: Array<[number, number, number | undefined]> = [];
       const ctx = makeCtx();
       Object.assign(ctx.map as object, {
@@ -966,6 +967,7 @@ describe('agent bus applier', () => {
           return ++token;
         },
         isViewportActionCurrent: (t: number) => t === token,
+        getViewportAuthorityToken: () => humanGestures,
         getState: () => ({ view, zoom: 2 }),
         getCenter: () => center,
         setTimeRange: (range: string) => { timeRange = range; },
@@ -978,6 +980,7 @@ describe('agent bus applier', () => {
         ctx,
         get view() { return view; },
         get timeRange() { return timeRange; },
+        drag: () => { humanGestures += 1; center = { lat: 35, lon: 105 }; },
         setCenterCalls,
       };
     }
@@ -1001,6 +1004,25 @@ describe('agent bus applier', () => {
 
       assert.equal(await africa.undo!(), 'superseded');
       assert.equal(harness.view, 'latam');
+    });
+
+    it('refuses set_view Undo after the user dragged the map', async () => {
+      const harness = makeViewportCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      harness.drag();
+
+      assert.equal(await europe.undo!(), 'superseded');
+      assert.equal(harness.view, 'eu');
+      assert.deepEqual(harness.setCenterCalls, []);
+    });
+
+    it('keeps a manual pan when undoing set_map_mode', async () => {
+      const harness = makeViewportCtx();
+      const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
+      harness.drag();
+
+      assert.equal(await toGlobe.undo!(), 'undone');
+      assert.deepEqual(harness.setCenterCalls, [], 'the pre-action centre does not overwrite the pan');
     });
 
     it('refuses set_time_range Undo after the range changed again', async () => {
