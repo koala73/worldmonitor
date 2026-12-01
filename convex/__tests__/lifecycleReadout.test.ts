@@ -10,8 +10,14 @@ import {
   ADMIN_EMAIL,
   buildLifecycleReadoutEmail,
   computeReturnLift,
+  emptyCohortMetrics,
+  emptyStages,
   isoWeekKey,
+  MIN_ZTEST_PER_COHORT,
+  WEEKLY_READOUT_RETRY_DELAYS_MS,
   WEEKLY_READOUT_RETRY_MAX_AGE_MS,
+  WIND_DOWN_FINAL_READOUT_GRACE_MS,
+  type LifecycleExperimentReadout,
 } from "../lifecycle/readout";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -349,10 +355,12 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(readout.stages.s2.held).toBe(1);
     expect(readout.topSkipReasons).toEqual([{ reason: "paid", count: 1 }]);
 
-    // Verify rendered email contains zero per-user PII
+    // Verify rendered email contains zero per-user PII and marks small sample as early (no raw Day 8+ lift in subject)
     const email = buildLifecycleReadoutEmail(readout);
-    expect(email.subject).toContain("Day 8+ return");
+    expect(email.subject).toContain("(early, n=5)");
+    expect(email.subject).not.toContain("Day 8+ return");
     expect(email.subject).not.toContain("HOLDOUT LEAK");
+    expect(email.html).toContain("Early phase (2 treatment / 2 holdout Day 8+ mature");
     expect(email.html).not.toContain("t1-private@worldmonitor-qa.io");
     expect(email.html).not.toContain("t_1");
     expect(email.text).not.toContain("h1-private@worldmonitor-qa.io");
@@ -394,30 +402,77 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(leakyEmail.text).toContain("HOLDOUT LEAK");
   });
 
-  test("sendWeeklyLifecycleReadout short-circuits when disabled, persists and replays identical weekly payloads on retry, blocks duplicates for the ISO week, and supports force override", async () => {
+  test("buildLifecycleReadoutEmail gates Day 8+ lift in subject/preheader on MIN_ZTEST_PER_COHORT per arm and includes significance once mature", () => {
+    const makeReadout = (
+      tMature: number,
+      tReturned: number,
+      hMature: number,
+      hReturned: number,
+      enabled = true,
+    ): LifecycleExperimentReadout => {
+      const treatment = {
+        ...emptyCohortMetrics(),
+        enrolled: tMature + 5,
+        trialStarted: Math.floor(tMature / 2),
+        followedCountry: Math.floor(tMature / 4),
+        matureDay8: tMature,
+        returnedDay8: tReturned,
+      };
+      const holdout = {
+        ...emptyCohortMetrics(),
+        enrolled: hMature + 2,
+        matureDay8: hMature,
+        returnedDay8: hReturned,
+      };
+      return {
+        generatedAt: READOUT_NOW,
+        cutoffMs: DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS,
+        enabled,
+        truncated: false,
+        treatmentTruncated: false,
+        holdoutTruncated: false,
+        treatment,
+        holdout,
+        stages: emptyStages(),
+        topSkipReasons: [],
+        day8ReturnComparison: computeReturnLift(
+          { returned: tReturned, mature: tMature },
+          { returned: hReturned, mature: hMature },
+        ),
+        day2ReturnComparison: computeReturnLift(
+          { returned: tReturned, mature: tMature },
+          { returned: hReturned, mature: hMature },
+        ),
+      };
+    };
+
+    // 19 mature in holdout (< MIN_ZTEST_PER_COHORT = 20) -> early subject, no Day 8+ lift
+    const earlyEmail = buildLifecycleReadoutEmail(
+      makeReadout(MIN_ZTEST_PER_COHORT, 10, MIN_ZTEST_PER_COHORT - 1, 0),
+    );
+    expect(earlyEmail.subject).toMatch(/\(early, n=46\)/);
+    expect(earlyEmail.subject).not.toContain("Day 8+ return");
+    expect(earlyEmail.subject).not.toContain("pp");
+    expect(earlyEmail.html).toContain(
+      `Early phase (${MIN_ZTEST_PER_COHORT} treatment / ${MIN_ZTEST_PER_COHORT - 1} holdout Day 8+ mature; need &gt;=${MIN_ZTEST_PER_COHORT}/arm)`,
+    );
+
+    // >= 20 mature per arm -> shows Day 8+ lift WITH p-value in subject and preheader
+    const matureEmail = buildLifecycleReadoutEmail(makeReadout(200, 80, 50, 10));
+    expect(matureEmail.subject).toContain("Day 8+ return 40.0% vs 20.0% (+20.0 pp, p = 0.008, n=257)");
+    expect(matureEmail.html).toContain("Day 8+ return 40.0% vs 20.0% (+20.0 pp, p = 0.008)");
+
+    // >= 20 mature per arm with 0% vs 0% (se === 0, pValue === null) -> explicit p = n/a
+    const zeroEmail = buildLifecycleReadoutEmail(makeReadout(20, 0, 20, 0, false));
+    expect(zeroEmail.subject).toContain("Day 8+ return 0.0% vs 0.0% (+0.0 pp, p = n/a, n=47)");
+    expect(zeroEmail.html).toContain("Sending OFF (wind-down readout)");
+    expect(zeroEmail.text).toContain("Sending OFF (wind-down readout)");
+  });
+
+  test("sendWeeklyLifecycleReadout auto-retries transient Resend errors with identical payload, handles cross-week retries, and abandons on permanent/exhausted failures", async () => {
     const t = convexTest(schema, modules);
-    const fetchSpy = mockResendOk("re_weekly_1");
+    const fetchSpy = mockResendOk("re_weekly_retry_ok");
 
-    // 1. Disabled -> short-circuits BEFORE scanning cohorts (readout undefined)
-    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
-    const disabledRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      {},
-    );
-    expect(disabledRes).toEqual({ sent: false, reason: "disabled" });
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    // 2. Enabled with 0 enrolled -> skips without sending
-    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "true");
-    const emptyRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      {},
-    );
-    expect(emptyRes.sent).toBe(false);
-    expect(emptyRes.reason).toBe("no_enrollments");
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    // 3. Seed one enrolled user -> simulate transient failure on attempt 1, then retry 10 minutes later
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {
         userId: "u_live_1",
@@ -436,10 +491,12 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       });
     });
 
+    // 1. Transient 503 schedules an automatic retry instead of losing the week's email
     fetchSpy.mockImplementationOnce(async () => new Response("timeout", { status: 503 }));
-    await expect(
-      t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {}),
-    ).rejects.toThrow(/Resend failed/);
+    const firstRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(firstRes.sent).toBe(false);
+    expect(firstRes.reason).toBe("retry_scheduled");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     const firstBody = String((fetchSpy.mock.calls[0]![1] as RequestInit).body);
     const firstHeaders = (fetchSpy.mock.calls[0]![1] as RequestInit).headers as Record<
@@ -448,8 +505,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     >;
     expect(firstHeaders["Idempotency-Key"]).toBe("lifecycle-readout/2026-W52");
 
-    // Advance time 10 minutes AND enroll a second user -> retry MUST replay the exact same byte-identical payload under the same Idempotency-Key
-    vi.setSystemTime(READOUT_NOW + 10 * 60_000);
+    // Enroll a second user before the scheduled retry runs -> scheduled retry MUST replay the exact byte-identical payload
     await t.run(async (ctx) => {
       await ctx.db.insert("lifecycleEnrollments", {
         userId: "u_live_2",
@@ -458,12 +514,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       });
     });
 
-    const retryRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      {},
-    );
-    expect(retryRes.sent).toBe(true);
-    expect(retryRes.resendId).toBe("re_weekly_1");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
     const retryBody = String((fetchSpy.mock.calls[1]![1] as RequestInit).body);
@@ -485,17 +536,161 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(parsed.html).toContain("Signup lifecycle experiment readout (1 enrolled)");
     expect(parsed.html).not.toContain("live1@worldmonitor-qa.io");
 
-    // 4. Subsequent non-forced call later in the same ISO week (even >24h later!) skips with already_sent
+    const sentState = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: "2026-W52",
+    });
+    expect(sentState?.status).toBe("sent");
+    expect(sentState?.resendId).toBe("re_weekly_retry_ok");
+    expect(sentState?.payload).toBeUndefined();
+    expect(sentState?.nextRetryAt).toBeUndefined();
+
+    // 2. Subsequent non-forced call later in the same ISO week skips with already_sent
     vi.setSystemTime(READOUT_NOW + 30 * HOUR_MS);
-    const dupRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      {},
-    );
+    const dupRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
     expect(dupRes).toEqual({ sent: false, reason: "already_sent" });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // 5. Pending weekly run older than WEEKLY_READOUT_RETRY_MAX_AGE_MS is abandoned (never resends past Resend's 24h window)
-    const nextWeekNow = READOUT_NOW + 7 * DAY_MS;
+    // 3. Cross-week retry (Sunday 23:55 UTC -> retry runs Monday 00:10 UTC in next ISO week)
+    //    must still replay original weekKey rather than creating a new week row
+    const sundayLate = Date.parse("2026-12-27T23:55:00Z"); // 2026-W52? Let's use 2027-01-03T23:55:00Z (2026-W53 -> 2027-W01)
+    expect(isoWeekKey(sundayLate)).toBe("2026-W52");
+    const w53SundayLate = Date.parse("2027-01-03T23:55:00Z");
+    expect(isoWeekKey(w53SundayLate)).toBe("2026-W53");
+    vi.setSystemTime(w53SundayLate);
+    fetchSpy.mockImplementationOnce(async () => new Response("gateway", { status: 502 }));
+    const crossWeekRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(crossWeekRes.reason).toBe("retry_scheduled");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    const crossWeekRetryHeaders = (fetchSpy.mock.calls[3]![1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+    expect(crossWeekRetryHeaders["Idempotency-Key"]).toBe("lifecycle-readout/2026-W53");
+    expect(
+      (await t.query(internal.lifecycle.readout.getWeeklyReadoutState, { weekKey: "2026-W53" }))
+        ?.status,
+    ).toBe("sent");
+    expect(
+      await t.query(internal.lifecycle.readout.getWeeklyReadoutState, { weekKey: "2027-W01" }),
+    ).toBeNull();
+
+    // 4. Exhausting all scheduled retries cleanly marks the week abandoned (never left pending)
+    const exhaustWeekNow = Date.parse("2027-01-11T14:00:00Z");
+    const exhaustWeekKey = isoWeekKey(exhaustWeekNow);
+    vi.setSystemTime(exhaustWeekNow);
+    fetchSpy.mockImplementation(async () => new Response("down", { status: 503 }));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const callsBeforeExhaust = fetchSpy.mock.calls.length;
+    const exhaustInit = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(exhaustInit.reason).toBe("retry_scheduled");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchSpy.mock.calls.length - callsBeforeExhaust).toBe(
+      1 + WEEKLY_READOUT_RETRY_DELAYS_MS.length,
+    );
+    expect(
+      errorSpy.mock.calls.some((args) =>
+        String(args[0] ?? "").includes("lifecycle_readout_retry_exhausted"),
+      ),
+    ).toBe(true);
+    errorSpy.mockRestore();
+    const abandonedState = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: exhaustWeekKey,
+    });
+    expect(abandonedState?.status).toBe("abandoned");
+    expect(abandonedState?.payload).toBeUndefined();
+    expect(abandonedState?.nextRetryAt).toBeUndefined();
+
+    // 5. Permanent 4xx abandons immediately without scheduling retries
+    const permWeekNow = Date.parse("2027-01-18T14:00:00Z");
+    const permWeekKey = isoWeekKey(permWeekNow);
+    vi.setSystemTime(permWeekNow);
+    fetchSpy.mockImplementationOnce(async () => new Response("invalid", { status: 422 }));
+    await expect(
+      t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {}),
+    ).rejects.toThrow(/Resend failed \(422\)/);
+    const permState = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: permWeekKey,
+    });
+    expect(permState?.status).toBe("abandoned");
+    expect(permState?.retryCount).toBeUndefined();
+
+    // 6. Suppressed recipient cleanly abandons the week's record instead of leaving it pending
+    const suppWeekNow = Date.parse("2027-01-25T14:00:00Z");
+    const suppWeekKey = isoWeekKey(suppWeekNow);
+    vi.setSystemTime(suppWeekNow);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: ADMIN_EMAIL,
+        reason: "bounce",
+        suppressedAt: suppWeekNow - DAY_MS,
+      });
+    });
+    const suppRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(suppRes.sent).toBe(false);
+    expect(suppRes.reason).toBe("suppressed");
+    const suppState = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: suppWeekKey,
+    });
+    expect(suppState?.status).toBe("abandoned");
+    expect(suppState?.payload).toBeUndefined();
+  });
+
+  test("sendWeeklyLifecycleReadout continues weekly wind-down readouts after sending is turned off, stops after the 37d grace window, expires stale pending rows, and supports force override", async () => {
+    const t = convexTest(schema, modules);
+    const fetchSpy = mockResendOk("re_wind_down");
+
+    // 1. Disabled with 0 enrollments -> skips without scanning or needing RESEND_API_KEY
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    vi.stubEnv("RESEND_API_KEY", "");
+    const prelaunchRes = await t.action(
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      {},
+    );
+    expect(prelaunchRes).toEqual({ sent: false, reason: "no_enrollments" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 2. Seed an enrollment, keep LIFECYCLE_EMAILS_ENABLED=false (experiment turned off) ->
+    //    weekly wind-down readout STILL sends through Day 30+ (up to 37d after latest enrollment)
+    vi.stubEnv("RESEND_API_KEY", "re_test_key");
+    const latestEnrollAt = ENROLL_BASE;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "u_wd_1",
+        email: "wd1@worldmonitor-qa.io",
+        normalizedEmail: "wd1@worldmonitor-qa.io",
+        firstSeenAt: latestEnrollAt,
+        lastSeenAt: latestEnrollAt + 12 * DAY_MS,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "u_wd_1",
+        cohort: "treatment",
+        enrolledAt: latestEnrollAt,
+        emailVerifiedAt: latestEnrollAt,
+        verifiedEmail: "wd1@worldmonitor-qa.io",
+      });
+    });
+
+    // 31 days after the last enrollment -> final Day 30 readout fires automatically!
+    vi.setSystemTime(latestEnrollAt + 31 * DAY_MS);
+    const windDownRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(windDownRes.sent).toBe(true);
+    expect(windDownRes.resendId).toBe("re_wind_down");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const windDownBody = JSON.parse(
+      String((fetchSpy.mock.calls[0]![1] as RequestInit).body),
+    ) as { html: string; text: string };
+    expect(windDownBody.html).toContain("Sending OFF (wind-down readout)");
+    expect(windDownBody.text).toContain("Sending OFF (wind-down readout)");
+
+    // 3. Past the 37-day post-enrollment grace window -> stops cleanly with experiment_ended
+    vi.setSystemTime(latestEnrollAt + WIND_DOWN_FINAL_READOUT_GRACE_MS + DAY_MS);
+    const endedRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
+    expect(endedRes).toEqual({ sent: false, reason: "experiment_ended" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // 4. Pending weekly run older than WEEKLY_READOUT_RETRY_MAX_AGE_MS is abandoned
+    const nextWeekNow = latestEnrollAt + WIND_DOWN_FINAL_READOUT_GRACE_MS + 8 * DAY_MS;
     const nextWeekKey = isoWeekKey(nextWeekNow);
     await t.run(async (ctx) => {
       await ctx.db.insert("lifecycleReadoutRuns", {
@@ -506,15 +701,11 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       });
     });
     vi.setSystemTime(nextWeekNow);
-    const expiredRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      {},
-    );
+    const expiredRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {});
     expect(expiredRes).toEqual({ sent: false, reason: "retry_window_expired" });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // 6. force: true bypasses gating and weekly idempotency; reserved domain rejected
-    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    // 5. force: true bypasses experiment_ended gating, rejects reserved domains, and throws immediately on Resend error
     await expect(
       t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {
         to: "owner@example.com",
@@ -522,15 +713,19 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       }),
     ).rejects.toThrow(/reserved RFC 2606\/6761 domain/i);
 
-    const forcedRes = await t.action(
-      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
-      { force: true },
-    );
+    const forcedRes = await t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {
+      force: true,
+    });
     expect(forcedRes.sent).toBe(true);
-    const forcedHeaders = (fetchSpy.mock.calls[2]![1] as RequestInit).headers as Record<
+    const forcedHeaders = (fetchSpy.mock.calls[1]![1] as RequestInit).headers as Record<
       string,
       string
     >;
     expect(forcedHeaders["Idempotency-Key"]).toBeUndefined();
+
+    fetchSpy.mockImplementationOnce(async () => new Response("err", { status: 503 }));
+    await expect(
+      t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, { force: true }),
+    ).rejects.toThrow(/Resend failed \(503\)/);
   });
 });
