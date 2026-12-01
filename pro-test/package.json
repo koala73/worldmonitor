@@ -37,7 +37,7 @@
     "vite": "^7.3.7"
   },
   "devDependencies": {
-    "@sentry/vite-plugin": "^5.4.0",
+    "@sentry/vite-plugin": "^11.21.0",
     "@types/node": "^22.14.0",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2"
