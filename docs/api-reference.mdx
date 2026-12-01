@@ -15,6 +15,8 @@ The grouped pages in the left sidebar render OpenAPI specs — request parameter
 
 Prefer an SDK or the terminal? Install the official clients directly (`pip install worldmonitor-sdk` for Python — note that PyPI's `worldmonitor` package is unrelated; `npm install worldmonitor` for the JavaScript library; `gem install worldmonitor`; `go get github.com/koala73/worldmonitor/sdk/go`; `cargo add worldmonitor` — see [Official SDKs](/sdks)), or run the [`worldmonitor` CLI](/cli) with `npm install -g worldmonitor` or `npx worldmonitor` (`worldmonitor get /api/<service>/v1/<rpc-name>`, `worldmonitor list`).
 
+Start with a runnable task snippet (each includes a zero-key sandbox or CC BY 4.0 open-data path): [Armed Conflicts by Country in Python](/armed-conflicts-python) · [Shipping Chokepoint Status API](/chokepoint-status-api).
+
 ## Machine-readable discovery
 
 Building an agent or codegen pipeline? Point at `https://www.worldmonitor.app/` and follow the `Link:` header — every OpenAPI spec, MCP server card, OAuth endpoint, and agent-skill bundle is discoverable from one root URL via standard `.well-known` paths. See [Agent Discovery](/agent-discovery) for the full walkthrough.
