@@ -425,6 +425,8 @@
                 "icon": "book-open",
                 "pages": [
                   "api-reference",
+                  "armed-conflicts-python",
+                  "chokepoint-status-api",
                   "api-versioning"
                 ]
               },
@@ -1076,6 +1078,8 @@
                 "icon": "book-open",
                 "pages": [
                   "zh/api-reference",
+                  "zh/armed-conflicts-python",
+                  "zh/chokepoint-status-api",
                   "zh/api-versioning"
                 ]
               },

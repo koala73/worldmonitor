@@ -6,7 +6,7 @@ keywords: "free conflict data API, country risk API, geopolitical data API free,
 audience: "Developers, data engineers, OSINT builders, risk analysts, product teams"
 heroImage: "/blog/images/blog/build-on-worldmonitor-developer-api-open-source.jpg"
 pubDate: "2026-06-10"
-modifiedDate: "2026-06-13"
+modifiedDate: "2026-12-01"
 ---
 
 There is no single "geopolitical API." There are conflict-event databases, news firehoses, earthquake feeds, internet-outage indicators, satellite fire detections, trade datasets, weather alerts, sanctions lists, market feeds, and country-risk models. Each answers a different question.
@@ -43,7 +43,7 @@ Good use cases:
 
 ACLED is not an anonymous unauthenticated endpoint. The current API docs say access requires a myACLED account and authentication. Treat that as a normal integration: store credentials securely, respect terms, page results correctly, and preserve attribution in downstream products.
 
-WorldMonitor uses ACLED as one input to conflict and unrest layers, then combines it with other sources so a missing or stale feed does not masquerade as a calm country.
+Self-hosted WorldMonitor deployments with their own ACLED license can wire ACLED as a conflict input; the hosted `worldmonitor.app` platform does not carry an ACLED feed, instead combining UCDP conflict floors with GDELT escalation signals and recording unfed conflict inputs in seed metadata and health endpoints.
 
 ## GDELT: best global media firehose
 
@@ -66,6 +66,22 @@ Good use cases:
 - weak-signal discovery before a human analyst reads headlines
 
 GDELT is high-recall. That is its strength and its trap. Use it to ask "what is the world talking about?" Then pair it with structured event data before making an operational call.
+
+## GDELT vs ACLED for an API
+
+Most developers comparing free conflict APIs hit the same fork: **GDELT vs ACLED**. They optimize for different constraints, and the license terms usually decide the choice before the schema does.
+
+| Dimension | GDELT (DOC 2.0 / BigQuery) | ACLED (myACLED API) |
+|---|---|---|
+| **License & commercial use** | Open dataset; free to query and build on commercially with attribution | Governed by the ACLED EULA; free/open access covers non-commercial research, while commercial use or product redistribution requires a paid commercial license |
+| **Access & auth** | Keyless REST (DOC 2.0); Google Cloud account for BigQuery bulk SQL | Authenticated `myACLED` account required across Research, Partner, and Enterprise tiers |
+| **Update latency & data delay** | 15-minute global news and event batches | Tier-dependent: weekly disaggregated releases on Partner/Enterprise tiers; free Research-tier disaggregated event data carries a 12-month delay |
+| **Data quality & coding** | Automated machine extraction from global news; high recall, duplicate/false-positive noise, automated tone | Researcher-coded and internally reviewed events with verified actor taxonomies, sub-event types, coordinates, and fatality estimates |
+| **Historical archive** | Event dataset back to 1979 (via BigQuery/bulk files); DOC 2.0 news search from 2017 | Varies by country (earliest coverage back to 1997 for many African countries; later elsewhere, e.g., Ukraine from 2018) |
+
+- **Choose GDELT** when you need fast 15-minute global media velocity, keyless REST access, broad multilingual news discovery, or commercial product integration without negotiating a proprietary data license.
+- **Choose ACLED** when you need analyst-coded political violence and protest counts, reliable actor and fatality fields, or academically citable conflict data — and your use case fits ACLED's research tier or budget for a commercial license.
+- **Choose UCDP** when you need researcher-coded conflict datasets under a **CC BY 4.0** license (free token required for the API; slower monthly Candidate and annual GED cadence than ACLED or GDELT).
 
 ## UCDP: best validated conflict history
 

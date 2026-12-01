@@ -108,6 +108,14 @@ export const COMPARE_HUB_NARRATIVE = {
       'Vendors change SKUs, so use the check date above and confirm the current price or capability in the named vendor\'s documentation before you buy.',
     ),
   },
+  liveuamapVsAcled: {
+    heading: 'Liveuamap vs ACLED',
+    paragraphs: [
+      'Liveuamap and ACLED answer different jobs and are often paired rather than substituted. Liveuamap is a live, ad-funded conflict and security map built from curated news and social-media reports across 30+ regional maps; recent pins are free to browse, while earlier archive access requires a paid plan and programmatic access starts at API Pro ($150/month for 200 requests/day) or Enterprise (from $1,000/month) under a proprietary license.',
+      'ACLED (Armed Conflict Location & Event Data) is a researcher-coded event database covering political violence and protests with start dates that vary by country (earliest coverage back to 1997 for many African countries; later elsewhere, such as Ukraine from 2018) and structured actor, event-type, location, and fatality fields. Access requires a myACLED account under the ACLED EULA across Research, Partner, and Enterprise tiers: open/research access covers non-commercial research (with a 12-month delay on Research-tier disaggregated event data, versus weekly releases on higher tiers), while commercial use or product redistribution requires a commercial license.',
+      'Pick Liveuamap when you want fast visual situational awareness of breaking incidents on a regional map. Pick ACLED when you need researcher-coded and internally reviewed, downloadable, academically citable event rows and multi-decade historical depth where covered. Pick UCDP when you need CC BY 4.0 conflict history with no commercial license negotiation, or add World Monitor when you want live conflict signals (UCDP plus GDELT escalation) beside maritime AIS, aviation, markets, and infrastructure on one map.',
+    ],
+  },
   editorial: [
     'That editorial post is a narrative companion, not a second matrix. Pricing claims on the blog are required to use the same undisclosed language this family uses for vendors without list prices. If a sentence on either surface invents a competitor number, treat the published catalog here as the correction.',
   ],

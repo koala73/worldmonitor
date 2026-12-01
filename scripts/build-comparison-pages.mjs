@@ -837,6 +837,13 @@ function renderCompareHub({ tpl, baseUrl, lastmod, snapshotDate }) {
     ),
     '',
     ...renderHeadingSection(
+      COMPARE_HUB_NARRATIVE.liveuamapVsAcled.heading,
+      COMPARE_HUB_NARRATIVE.liveuamapVsAcled.paragraphs,
+      escapeHtml,
+      'hub liveuamap-vs-acled',
+    ),
+    '',
+    ...renderHeadingSection(
       COMPARE_HUB_NARRATIVE.methodology.heading,
       COMPARE_HUB_NARRATIVE.methodology.paragraphs,
       escapeHtml,
