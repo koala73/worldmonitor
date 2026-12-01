@@ -4,6 +4,7 @@
 // captain calls — this file locks them as untouched rather than guessed.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -295,13 +296,13 @@ describe('GEO residue #7463', () => {
   it('regenerates llms-full when the monthly resilience snapshot refreshes', () => {
     const workflow = read('.github/workflows/resilience-snapshot-refresh.yml');
     assert.match(workflow, /npm run build:llms-full/);
-    assert.match(workflow, /git add "\$snapshot_path" public\/sitemap\.xml public\/sitemap-main\.xml public\/llms-full\.txt/);
+    assert.match(workflow, /git add "\$snapshot_path"\n\s+git add --update\n/);
   });
 
   it('regenerates llms-full and the llms.txt current figures when the weekly pulse snapshot refreshes', () => {
     const workflow = read('.github/workflows/crawlable-pulse-refresh.yml');
     assert.match(workflow, /npm run build:llms-full/);
-    assert.match(workflow, /git add "\$snapshot_path" public\/sitemap\.xml public\/sitemap-main\.xml public\/llms-full\.txt public\/llms\.txt /);
+    assert.match(workflow, /git add "\$snapshot_path"\n\s+git add --update\n/);
     assert.match(workflow, /tests\/seo-geo-residue\.test\.mjs/);
   });
 });
@@ -542,7 +543,10 @@ describe('GEO residue #7616 (U1 agent surfaces)', () => {
     assert.ok(productFacts < step('npm run inventory:facts'), 'product facts must be regenerated before inventory:facts');
     assert.ok(productFacts < step('npm run build:llms-full'), 'product facts must be regenerated before build:llms-full');
     assert.ok(step('npm run resilience:coverage') < step('node scripts/run-data-tests.mjs'));
-    const staged = workflow.slice(workflow.indexOf('git add "$snapshot_path"'), workflow.indexOf('git commit'));
+    // The commit step stages every tracked file the rebuild rewrote, so each
+    // regenerated surface only has to stay tracked (a hand-kept list missed
+    // copy-stats.json in #11629).
+    assert.match(workflow, /git add --update/);
     for (const path of [
       ...RESILIENCE_COVERAGE_SURFACES.map((surface) => surface.path),
       'shared/product-facts.generated.json',
@@ -552,7 +556,8 @@ describe('GEO residue #7616 (U1 agent surfaces)', () => {
       'api/_product-catalog.generated.js',
       'pro-test/src/generated/depth-stats.json',
     ]) {
-      assert.ok(staged.includes(path), `the refresh workflow must commit ${path}`);
+      const tracked = spawnSync('git', ['ls-files', '--error-unmatch', path], { cwd: repoRoot, encoding: 'utf8' });
+      assert.equal(tracked.status, 0, `${path} must stay tracked for the refresh workflow to commit it`);
     }
   });
 });
@@ -738,8 +743,8 @@ describe('GEO residue #7746 (compare discoverability)', () => {
     );
     assert.match(
       read('.github/workflows/resilience-snapshot-refresh.yml'),
-      /git add [^\n]*public\/llms\.txt/,
-      'the monthly refresh must stage llms.txt now that build:llms-full owns it',
+      /git add --update/,
+      'the monthly refresh must stage llms.txt (tracked) now that build:llms-full owns it',
     );
   });
 });

@@ -121,21 +121,24 @@ jobs:
           git switch -c "$BRANCH_NAME"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # api/_country-corpus-slugs.generated.js is derived from "$snapshot_path"
-          # and rewritten by build:crawlable-corpus above. Leaving it unstaged
-          # would ship a renamed country's page while api/story.js kept
-          # canonicalising every share of it at the old slug — a hard 404, with
-          # no legacy-slug redirect behind it (#8604).
-          git add "$snapshot_path" public/sitemap.xml public/sitemap-main.xml public/llms-full.txt public/ai-search.md public/llms.txt api/_country-corpus-slugs.generated.js
-          # Ranked/universe pair regenerated above: product facts and the
-          # hand-written surfaces listed in scripts/sync-resilience-coverage.mjs.
-          git add shared/product-facts.generated.json scripts/shared/product-facts.generated.json \
-            shared/product-catalog.generated.json scripts/shared/product-catalog.generated.json \
-            api/_product-catalog.generated.js pro-test/src/generated/depth-stats.json \
-            index.html src/config/variant-meta.ts docs/about.mdx docs/platform-evaluation.mdx \
-            docs/methodology/country-resilience-index.mdx docs/zh/methodology/country-resilience-index.mdx \
-            blog-site/src/content/blog/country-instability-index-methodology-explained.md
+          # Commit exactly the tree the verify step passed: the new capture plus
+          # every tracked file the rebuild rewrote. A hand-kept path list went
+          # stale each time a generator gained an output; #11629 rebuilt
+          # pro-test/src/generated/copy-stats.json, left it unstaged, and
+          # opened a red PR. The slug map (#8604), product facts, ai-search.md
+          # and the resilience:coverage surfaces are all tracked, so this
+          # stages them whenever they move.
+          git add "$snapshot_path"
+          git add --update
           git commit -m "chore(resilience): refresh published snapshot ${snapshot_date}"
+          # --update cannot stage a file the rebuild created. Stop before
+          # pushing a branch that differs from the verified tree; stage the
+          # new output by name above.
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error title=Rebuild left uncommitted output::Stage these files in the commit step or gitignore them."
+            git status --porcelain
+            exit 1
+          fi
           git push --set-upstream origin "$BRANCH_NAME"
       - name: Open the monthly snapshot PR
         id: delivery
