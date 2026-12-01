@@ -1055,6 +1055,7 @@ describe('agent bus applier', () => {
       let camera = { lat: 0, lon: 0, zoom: 2 };
       let target: { lat: number; lon: number; zoom: number } | null = null;
       let humanGestures = 0;
+      let surfaceGestures = 0;
       let releaseSettle: (() => void) | null = null;
       const ctx = makeCtx();
       Object.assign(ctx.map as object, {
@@ -1065,6 +1066,7 @@ describe('agent bus applier', () => {
         },
         isViewportActionCurrent: (t: number) => t === token,
         getViewportAuthorityToken: () => humanGestures,
+        getMapSurfaceGestureToken: () => surfaceGestures,
         getViewportActionToken: () => token,
         whenViewportSettled: () => new Promise<void>((resolve) => { releaseSettle = resolve; }),
         getState: () => ({ view, zoom: camera.zoom }),
@@ -1081,7 +1083,8 @@ describe('agent bus applier', () => {
         },
         autoRotate: () => { camera = { ...camera, lon: camera.lon + 12 }; },
         tapMapControl: () => { humanGestures += 1; },
-        drag: () => { humanGestures += 1; camera = { ...camera, lat: camera.lat - 20 }; },
+        drag: () => { humanGestures += 1; surfaceGestures += 1; camera = { ...camera, lat: camera.lat - 20 }; },
+        dragSideways: () => { humanGestures += 1; surfaceGestures += 1; camera = { ...camera, lon: camera.lon - 20 }; },
       };
     }
 
@@ -1105,6 +1108,16 @@ describe('agent bus applier', () => {
 
       assert.equal(await europe.undo!(), 'undone');
       assert.equal(harness.view, 'global');
+    });
+
+    it('refuses globe Undo after the user dragged the globe sideways', async () => {
+      const harness = makeAnimatedGlobeCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      await harness.land();
+      harness.dragSideways();
+
+      assert.equal(await europe.undo!(), 'superseded');
+      assert.equal(harness.view, 'eu');
     });
 
     it('refuses globe Undo after the user dragged the globe', async () => {

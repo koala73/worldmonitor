@@ -847,6 +847,7 @@ export async function applyAnalystActionWithUndo(
     const center = isFiniteCenter(prevMapCenter) ? prevMapCenter : null;
     const token = result.viewportActionToken;
     const authority = ctx.map.getViewportAuthorityToken?.();
+    const surfaceGestures = ctx.map.getMapSurfaceGestureToken?.();
     const readCamera = () => ({ center: ctx.map?.getCenter?.() ?? null, zoom: ctx.map?.getState?.()?.zoom });
     // The globe animates the move and reports the live camera, so re-read once the move has landed.
     let appliedCamera = readCamera();
@@ -857,8 +858,10 @@ export async function applyAnalystActionWithUndo(
     const cameraUnmoved = () => {
       const now = readCamera();
       if (!isSameZoom(now.zoom, appliedCamera.zoom)) return false;
-      // Globe auto-rotation spins longitude only; a drag moves latitude or zoom too.
-      if (ctx.map?.isGlobeMode?.()) return isSameLatitude(now.center, appliedCamera.center);
+      // Idle globe auto-rotation spins longitude only, but a drag on the globe can move longitude alone.
+      if (ctx.map?.isGlobeMode?.() && ctx.map.getMapSurfaceGestureToken?.() === surfaceGestures) {
+        return isSameLatitude(now.center, appliedCamera.center);
+      }
       return isSameCenter(now.center, appliedCamera.center);
     };
     if (view || center) {

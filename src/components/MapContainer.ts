@@ -232,8 +232,10 @@ export class MapContainer {
   private rendererInitToken = 0;
   private viewportActionToken = 0;
   private humanViewportInteractionToken = 0;
-  private readonly invalidateViewportAuthority = (): void => {
+  private mapSurfaceGestureToken = 0;
+  private readonly invalidateViewportAuthority = (event: Event): void => {
     this.markHumanViewportInteraction();
+    if ((event.target as Element | null)?.tagName === 'CANVAS') this.mapSurfaceGestureToken += 1;
   };
   private rendererReady = false;
   private rendererInitError: Error | null = null;
@@ -1028,6 +1030,11 @@ export class MapContainer {
   /** Snapshot direct user interaction so delayed agent work cannot overwrite it. */
   public getViewportAuthorityToken(): number {
     return this.humanViewportInteractionToken;
+  }
+
+  /** Counts input on the map surface itself, which can drag the camera; in-map controls do not count. */
+  public getMapSurfaceGestureToken(): number {
+    return this.mapSurfaceGestureToken;
   }
 
   private markHumanViewportInteraction(): void {
