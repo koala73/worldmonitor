@@ -748,7 +748,10 @@ export class ChatAnalystPanel extends Panel {
         trackAnalystControlAction(action.type, result.ok ? 'applied' : result.status, result.reason, 'handoff');
         if (!result.ok && (result.reason === 'action_error' || result.reason === 'stale' || result.reason === 'gated')) {
           btn.disabled = false;
-          btn.textContent = `Retry ${label} \u2192`;
+          btn.textContent = result.reason === 'gated'
+            ? `Sign in or upgrade, then retry ${label} \u2192`
+            : `Retry ${label} \u2192`;
+          btn.title = result.message;
           return;
         }
         this.populateStatusRow(row, result, action, 'handoff');

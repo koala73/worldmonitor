@@ -459,6 +459,8 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(handoffBtn.disabled, false);
+    assert.equal(handoffBtn.textContent, 'Sign in or upgrade, then retry Create chart widget →');
+    assert.equal(handoffBtn.title, 'Sign in or upgrade to open the widget creator.');
     assert.equal(bubble.querySelector('.chat-action-chip--applied'), null);
     handoffBtn.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
