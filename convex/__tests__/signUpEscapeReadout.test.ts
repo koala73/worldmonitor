@@ -26,6 +26,8 @@ interface FetchCall {
 
 interface MockOptions {
   umamiLoginStatus?: number;
+  /** The login answers this 4xx with a body that fails mid-read. */
+  umamiLoginBrokenBodyStatus?: number;
   clerkStatus?: number;
   /** Fail the Nth metrics call (1-based) with this status, every attempt. */
   failMetricsCall?: { n: number; status: number };
@@ -50,6 +52,11 @@ function mockUpstreams(opts: MockOptions = {}) {
     calls.push({ url, init });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url.endsWith("/api/auth/login")) {
+      if (opts.umamiLoginBrokenBodyStatus) {
+        return new Response(new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }), {
+          status: opts.umamiLoginBrokenBodyStatus,
+        });
+      }
       return opts.umamiLoginStatus ? json({ error: UMAMI_TOKEN }, opts.umamiLoginStatus) : json({ token: UMAMI_TOKEN });
     }
     if (url.includes("/metrics?type=event")) {
@@ -330,5 +337,13 @@ describe("sign-up escape readout (#11510)", () => {
     await expect(t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).rejects.toThrow();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(up.resendCalls()).toHaveLength(3);
+  });
+
+  test("a 4xx is not retried even when its body fails to read", async () => {
+    const t = convexTest(schema, modules);
+    const up = mockUpstreams({ umamiLoginBrokenBodyStatus: 401 });
+    expect((await t.action(internal.experiments.signUpEscapeReadout.sendSignUpEscapeReadout, {})).sent).toBe(true);
+    expect(up.calls.filter((c) => c.url.endsWith("/api/auth/login"))).toHaveLength(1);
+    expect(up.sentBody().text).toContain("[WARNING] Umami read failed: Umami login returned HTTP 401");
   });
 });
