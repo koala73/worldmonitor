@@ -163,12 +163,19 @@ export function evaluateLifecycleReadout(
     cause = `${holdout.holdoutLeakSent} email(s) sent to holdout cohort`;
     nextAction = "Fix holdout gating in convex/lifecycle/enrollment.ts (#11549)";
   } else if (r.truncated) {
-    // Never recommend rollout or retire as final from a truncated cohort scan.
+    // Never recommend rollout (PASS/KILL) from a truncated cohort scan.
+    // Stay running during the active window; during the final wind-down week
+    // emit a final INCONCLUSIVE readout so the spec never drops out silently
+    // when isActive stops after the 37-day grace boundary.
     verdict = "INCONCLUSIVE";
-    phase = "running";
+    phase = isWindDownFinal ? "final" : "running";
     needsAction = true;
-    cause = "Cohort pagination cap reached; partial scan cannot support a PASS/KILL rollout decision";
-    nextAction = "Inspect lifecycle readout pagination cap or retry scan (#11549)";
+    cause = isWindDownFinal
+      ? "Wind-down scan hit pagination cap; partial scan cannot support a PASS/KILL rollout decision"
+      : "Cohort pagination cap reached; partial scan cannot support a PASS/KILL rollout decision";
+    nextAction = isWindDownFinal
+      ? "Run manual full-cohort check before rollout/closing #11549 (wind-down scan hit pagination cap)"
+      : "Inspect lifecycle readout pagination cap or retry scan (#11549)";
   } else if (matureEnough && d8.pValue !== null && d8.pValue < 0.05 && d8.diffPp !== null) {
     if (d8.diffPp >= 3.0) {
       verdict = "PASS";

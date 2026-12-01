@@ -152,8 +152,25 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(leak.immediateAlerts).toHaveLength(1);
     expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
 
-    // Truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
-    const truncated = evaluateLifecycleReadout(
+    // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
+    const truncatedActive = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", {
+        ...buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, enabled: true }),
+        truncated: true,
+        treatmentTruncated: true,
+      }),
+      {
+        period: "2026-W52",
+        now: Date.parse("2026-12-21T14:35:00Z"),
+        latestEnrolledAt: Date.parse("2026-12-10T00:00:00Z"),
+      },
+    );
+    expect(truncatedActive.verdict).toBe("INCONCLUSIVE");
+    expect(truncatedActive.phase).toBe("running");
+
+    // Wind-down final truncated scan emits a final INCONCLUSIVE readout (never PASS/KILL rollout)
+    // so the experiment never vanishes silently at the 37d grace cutoff
+    const truncatedWindDown = evaluateLifecycleReadout(
       okAdapterResult("convex-table", {
         ...buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, enabled: false }),
         truncated: true,
@@ -165,8 +182,10 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         latestEnrolledAt: Date.parse("2026-11-01T00:00:00Z"),
       },
     );
-    expect(truncated.verdict).toBe("INCONCLUSIVE");
-    expect(truncated.phase).toBe("running");
+    expect(truncatedWindDown.verdict).toBe("INCONCLUSIVE");
+    expect(truncatedWindDown.phase).toBe("final");
+    expect(truncatedWindDown.needsAction).toBe(true);
+    expect(truncatedWindDown.nextAction).toContain("manual full-cohort check");
   });
 
   test("#11622 sign-up-escape parity: +4.94% kill boundary vs +15.0% pass boundary and source failure -> BROKEN", () => {
@@ -409,6 +428,22 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(killWithMissingDay7.verdict).toBe("KILL");
     expect(killWithMissingDay7.phase).toBe("running");
     expect(killWithMissingDay7.nextAction).toContain("redo 2026-12-06");
+
+    // 6 clean days + 1 critical-loss day that is itself incomplete (settled=false) -> KILL stays running & requires redo
+    const killWithIncompleteCriticalDay = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...allCleanSummaries,
+          "2026-12-01": { ...day2Lost, settled: false },
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-10", now: Date.parse("2026-12-10T14:35:00Z") },
+    );
+    expect(killWithIncompleteCriticalDay.verdict).toBe("KILL");
+    expect(killWithIncompleteCriticalDay.phase).toBe("running");
+    expect(killWithIncompleteCriticalDay.nextAction).toContain("redo 2026-12-01");
 
     // 3. Failure sentinel -> immediate BROKEN + red alert
     const brokenSentinel = evaluateAlertPreclassifierLoss(

@@ -201,7 +201,14 @@ export function evaluateAlertPreclassifierLoss(
   const latestAudited = auditedRows[auditedRows.length - 1] ?? null;
   const failedRows = state.rows.filter((r) => r.status === "failed");
   const lostRows = state.rows.filter((r) => r.status === "lost_critical");
-  const redoRows = state.rows.filter((r) => r.status === "missing" || r.status === "incomplete");
+  // Include days that lost a critical story AND are incomplete (e.g. settled=false)
+  // because dayStatus prioritizes "lost_critical" ahead of "incomplete".
+  const redoRows = state.rows.filter(
+    (r) =>
+      r.status === "missing" ||
+      r.status === "incomplete" ||
+      (r.summary !== null && dayIncompleteReasons(r.summary).length > 0),
+  );
   const hasPending = state.rows.some((r) => r.status === "pending");
   const totalLostCritical = auditedRows.reduce((sum, r) => sum + (r.summary?.lost.critical ?? 0), 0);
 
