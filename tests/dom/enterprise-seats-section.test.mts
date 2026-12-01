@@ -202,6 +202,8 @@ describe('EnterpriseSeatsSection — sign in from Claude', () => {
     expect(block.textContent).toContain('acct_123');
     expect([...block.querySelectorAll('.enterprise-ema-issuer code')].map((n) => n.textContent)).toEqual([ISSUER]);
     expect(block.querySelector<HTMLAnchorElement>('a')!.href).toBe('https://www.worldmonitor.app/docs/enterprise-managed-auth');
+    // Desktop opens it in the OS browser only through the legal-link handoff.
+    expect(block.querySelector('a')!.hasAttribute('data-legal-link')).toBe(true);
     expect(block.querySelector('.enterprise-ema-toggle-btn')!.textContent).toBe('Turn off');
   });
 

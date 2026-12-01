@@ -10,6 +10,7 @@
 import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { showToast } from '@/utils/toast';
+import { LEGAL_LINK_ATTR } from '@/utils/legal-links';
 import {
   addEnterpriseEmaIssuer,
   getEnterpriseEmaSettings,
@@ -200,7 +201,7 @@ export class EnterpriseSeatsSection {
           </div>
           <button class="btn ${ema.enabled ? 'btn-ghost' : 'btn-primary'} enterprise-ema-toggle-btn" style="font-size:calc(12px * ${SCALE});" ${busy}>${escapeHtml(t(ema.enabled ? 'settings.account.enterpriseSeats.ema.turnOff' : 'settings.account.enterpriseSeats.ema.turnOn'))}</button>
         </div>
-        <div style="font-size:calc(12px * ${SCALE});color:#999;margin-bottom:10px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.description'))} <a href="${EMA_GUIDE_URL}" target="_blank" rel="noopener" style="color:#2d8a6e;">${escapeHtml(t('settings.account.enterpriseSeats.ema.setupGuide'))}</a></div>
+        <div style="font-size:calc(12px * ${SCALE});color:#999;margin-bottom:10px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.description'))} <a ${LEGAL_LINK_ATTR} href="${EMA_GUIDE_URL}" target="_blank" rel="noopener noreferrer" style="color:#2d8a6e;">${escapeHtml(t('settings.account.enterpriseSeats.ema.setupGuide'))}</a></div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
           <span style="font-size:calc(11px * ${SCALE});color:#888;">${escapeHtml(t('settings.account.enterpriseSeats.ema.tenantId'))}</span>
           <code style="font-size:calc(12px * ${SCALE});color:#ddd;overflow-wrap:anywhere;">${escapeHtml(ema.tenantId)}</code>
