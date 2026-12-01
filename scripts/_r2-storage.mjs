@@ -302,28 +302,46 @@ async function s3Fetch(config, request, label) {
   );
 }
 
+const XML_ENTITIES = Object.freeze({
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+});
+
 function decodeXmlEntities(text) {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)));
+  return text.replace(/&(?:(amp|lt|gt|quot|apos)|#x([0-9a-fA-F]+)|#(\d+));/g, (match, named, hex, dec) => {
+    if (named) return XML_ENTITIES[named];
+    const cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+  });
 }
 
 function parseListObjectsV2Xml(xml) {
+  const envelopeMatch = /<ListBucketResult\b[^>]*>([\s\S]*)<\/ListBucketResult>/i.exec(xml);
+  if (!envelopeMatch) {
+    throw new Error('R2 S3 list returned malformed ListBucketResult XML');
+  }
+  const body = envelopeMatch[1];
+  const truncatedMatch = /<IsTruncated>\s*(true|false)\s*<\/IsTruncated>/i.exec(body);
+  if (!truncatedMatch) {
+    throw new Error('R2 S3 list response missing valid <IsTruncated> flag');
+  }
+  const isTruncated = truncatedMatch[1].toLowerCase() === 'true';
+  const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/i.exec(body);
+  const nextContinuationToken = tokenMatch ? decodeXmlEntities(tokenMatch[1]) : undefined;
+  if (isTruncated && !nextContinuationToken) {
+    throw new Error('R2 S3 list response truncated without <NextContinuationToken>');
+  }
   const commonPrefixes = [];
-  for (const match of xml.matchAll(/<CommonPrefixes>\s*<Prefix>([\s\S]*?)<\/Prefix>\s*<\/CommonPrefixes>/g)) {
+  for (const match of body.matchAll(/<CommonPrefixes>\s*<Prefix>([\s\S]*?)<\/Prefix>\s*<\/CommonPrefixes>/g)) {
     commonPrefixes.push(decodeXmlEntities(match[1]));
   }
-  const isTruncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml);
-  const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
   return {
     commonPrefixes,
     isTruncated,
-    nextContinuationToken: tokenMatch ? decodeXmlEntities(tokenMatch[1]) : undefined,
+    nextContinuationToken,
   };
 }
 

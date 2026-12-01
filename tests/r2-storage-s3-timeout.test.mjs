@@ -226,16 +226,32 @@ describe('SigV4 S3 fetch transport', () => {
       }
       return new Response(
         '<ListBucketResult><IsTruncated>false</IsTruncated>' +
-        '<CommonPrefixes><Prefix>traces/2026/12/01/run&amp;2/</Prefix></CommonPrefixes></ListBucketResult>',
+        '<CommonPrefixes><Prefix>traces/2026/12/01/run&amp;2/</Prefix></CommonPrefixes>' +
+        '<CommonPrefixes><Prefix>traces/2026/12/01/run&amp;lt;3/</Prefix></CommonPrefixes></ListBucketResult>',
         { status: 200 },
       );
     });
 
     const prefixes = await listR2CommonPrefixes(S3_CONFIG, 'traces/2026/12/01/', '/');
-    assert.deepEqual(prefixes, ['traces/2026/12/01/run-1/', 'traces/2026/12/01/run&2/']);
+    assert.deepEqual(prefixes, [
+      'traces/2026/12/01/run-1/',
+      'traces/2026/12/01/run&2/',
+      'traces/2026/12/01/run&lt;3/',
+    ]);
     assert.equal(seenUrls.length, 2);
     assert.match(seenUrls[0], /delimiter=%2F&list-type=2&prefix=traces%2F2026%2F12%2F01%2F/);
     assert.match(seenUrls[1], /continuation-token=tok%2B1%2F2%3D/);
+  });
+
+  it('rejects truncated or malformed ListObjectsV2 XML instead of returning a partial list', async () => {
+    for (const badXml of [
+      '<ListBucketResult><IsTruncated>',
+      '<ListBucketResult><CommonPrefixes><Prefix>a/</Prefix></CommonPrefixes></ListBucketResult>',
+      '<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>',
+    ]) {
+      __setS3FetchForTests(async () => new Response(badXml, { status: 200 }));
+      await assert.rejects(() => listR2CommonPrefixes(S3_CONFIG, 'a/', '/'), /R2 S3 list/);
+    }
   });
 
   it('retries undici UND_ERR_SOCKET failures during both fetch request and body read', async (t) => {
