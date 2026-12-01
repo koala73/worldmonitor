@@ -45,12 +45,14 @@ const SCRIPT_NAMES = { fontSize: 'font-size', fontWeight: 'font-weight', letterS
 
 /** The size and weight inside a `font` shorthand: `[style] [weight] size[/line-height] family`. */
 function shorthand(value) {
-  // Split on spaces outside parentheses, so `calc(8px * var(--s, 1))/1` stays one token.
+  // Split on spaces outside parentheses, so `calc(8px * var(--s, 1))` stays one token, and stop
+  // at the top-level `/`: the line height and family follow it.
   const tokens = [];
   let depth = 0, cur = '';
   for (const ch of value) {
     if (ch === '(') depth++;
     if (ch === ')') depth--;
+    if (ch === '/' && depth === 0) break;
     if (/\s/.test(ch) && depth === 0) { if (cur) tokens.push(cur); cur = ''; } else cur += ch;
   }
   if (cur) tokens.push(cur);
@@ -60,7 +62,7 @@ function shorthand(value) {
   const at = literal !== -1 ? literal : tokens.findIndex((t) => /^(var\(|(xx?-)?(small|large)$|medium$|smaller$|larger$)/.test(t));
   if (at === -1) return [];
   const weight = tokens.slice(0, at).find((t) => /^(bolder|[1-9]00)$/.test(t));
-  return [['font-size', tokens[at].split(/\/(?![^(]*\))/)[0]], ...(weight ? [['font-weight', weight]] : [])];
+  return [['font-size', tokens[at]], ...(weight ? [['font-weight', weight]] : [])];
 }
 
 /**
@@ -229,6 +231,8 @@ describe('panel type scale', () => {
     assert.deepEqual(more.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '900'], ['font-size', null], ['font-weight', '900']]);
     const lead = declarations('.new { font: var(--style, italic) 800 8px monospace; }', true);
     assert.deepEqual(lead.map((d) => [d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['font-size', 8], ['font-weight', '800']]);
+    const lh = declarations('.lh { font: var(--fs-sm) / 12.5px monospace; }', true);
+    assert.deepEqual(lh.map((d) => [d.prop, d.value]), [['font-size', 'var(--fs-sm)']]);
   });
 
   for (const [dim, test, label] of [['small', isSmall, 'text under 9px'], ['fraction', isFraction, 'fractional pixel size'], ['heavy', isHeavy, 'weight above 700']]) {
