@@ -39,6 +39,8 @@ import {
   reporterRoster,
   reporterUnCode,
   resetRateLimitStreak,
+  nonReporterCoverage,
+  MIRROR_ONLY_REPORTERS,
 } from './seed-comtrade-bilateral-hs4.mjs';
 
 loadEnvFile(import.meta.url);
@@ -179,6 +181,14 @@ export async function main({ requestBudget = REQUEST_BUDGET, now = Date.now() } 
 
     for (let i = 0; i < countries.length; i++) {
       const [iso2] = countries[i];
+      // A reporter request for these is guaranteed empty (#11663); the core
+      // seeder carries their mirror imports, so the extension spends nothing.
+      const nonReporter = nonReporterCoverage(iso2)
+        ?? (MIRROR_ONLY_REPORTERS.has(iso2) ? { state: 'no_records', skipped: 'mirror_only' } : null);
+      if (nonReporter) {
+        countryCoverage[iso2] = { ...nonReporter, attemptedAt: new Date().toISOString() };
+        continue;
+      }
       const unCode = reporterUnCode(iso2);
       if (!unCode) {
         console.warn(`  ${iso2}: no UN code, skipping`);

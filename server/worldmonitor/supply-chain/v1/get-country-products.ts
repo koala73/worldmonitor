@@ -4,10 +4,12 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
-import { normalizeComtradeProducts, HS4_CODES, HS4_LABELS, EXT_HS4_CODES, EXT_HS4_LABELS } from '../../../../scripts/shared/comtrade';
+import { normalizeComtradePartner, normalizeComtradeProducts, HS4_CODES, HS4_LABELS, EXT_HS4_CODES, EXT_HS4_LABELS } from '../../../../scripts/shared/comtrade';
 import { isCallerPremium } from '../../../_shared/premium-check';
 import { getCachedJson, getLargeRawJson, logCacheReadError, readCachedJson } from '../../../_shared/redis';
 import { lazyFetchBilateralHs4, lazyFetchHeading, UPSTREAM_GAP_MS } from './_bilateral-hs4-lazy';
+import REPORTER_COVERAGE from '../../../../scripts/shared/comtrade-reporter-coverage.json';
+import REPORTER_OVERRIDES from '../../../../scripts/shared/comtrade-reporter-overrides.json';
 import type { LazyFetchResult, PartnerRow, PartnersProduct } from './_bilateral-hs4-lazy';
 
 // One budget for every provider request a single call can make: the catalogue
@@ -57,6 +59,45 @@ const EXT_KEY = (iso2: string): string => `comtrade:bilateral-hs4-ext:${iso2}:v1
 const EXT_PARTNERS_KEY = (iso2: string): string => `comtrade:bilateral-hs4-ext-partners:${iso2}:v1`;
 const LABELS: Record<string, string> = { ...HS4_LABELS, ...EXT_HS4_LABELS };
 const WORLD_EXPORTS_KEY = 'comtrade:world-exports-hs4:v1';
+// Economies a reporter request cannot answer (#11663). Customs-union members
+// and non-reporters have no import evidence at all; mirror-only economies are
+// served partner-reported exports from their own key, seeded by
+// scripts/seed-comtrade-bilateral-hs4.mjs, and never reach the canonical key.
+const MIRROR_KEY = (iso2: string): string => `comtrade:bilateral-hs4-mirror:${iso2}:v1`;
+export const MIRROR_LABEL = 'Partner-reported (mirror) · FOB';
+const CUSTOMS_UNION: Record<string, string> = REPORTER_COVERAGE.customsUnion;
+const NOT_REPORTER = new Set<string>(REPORTER_COVERAGE.notReporter);
+const MIRROR_ONLY = new Set<string>(REPORTER_COVERAGE.mirrorOnly);
+
+interface MirrorPayload {
+  iso2?: string;
+  fetchedAt?: string;
+  source?: string;
+  basis?: string;
+  requestedHs4s?: string[];
+  products?: PartnersProduct[];
+}
+
+/** A partner-reported mirror payload, or null when absent, malformed or another basis. */
+function readMirror(read: { status: string; value?: unknown }, iso2: string): MirrorPayload | null {
+  const payload = (read.status === 'hit' ? read.value : null) as MirrorPayload | null;
+  if (!payload || payload.iso2 !== iso2 || payload.basis !== 'partner_mirror' || !Array.isArray(payload.products)
+    || payload.products.some(p => !p || typeof p.hs4 !== 'string' || !Array.isArray(p.partners)
+      || !p.partners.every(partner => partner && typeof partner.partnerCode === 'number'))
+    || (payload.requestedHs4s != null
+      && (!Array.isArray(payload.requestedHs4s) || !payload.requestedHs4s.every(code => typeof code === 'string')))) return null;
+  return payload;
+}
+
+/** Why an economy has no reporter-declared imports, when the registry knows. */
+function nonReporterEvidence(iso2: string): { state: string; source: string } | null {
+  const unionWith = CUSTOMS_UNION[iso2];
+  if (unionWith) {
+    return { state: 'customs_union', source: `Reported within the ${unionWith} customs union; UN Comtrade publishes no separate ${iso2} import returns` };
+  }
+  if (NOT_REPORTER.has(iso2)) return { state: 'not_reported', source: `Not a UN Comtrade reporter; no ${iso2} import returns exist` };
+  return null;
+}
 
 // Matches the bulk seeder's 35-day health staleness window.
 const MAX_PAYLOAD_AGE_MS = 35 * 86_400_000;
@@ -208,12 +249,22 @@ function mergeProduct(canonical: CountryProduct, sibling?: PartnersProduct): Cou
  * can be a year behind it: a share and a rank from different years are not
  * attached to each other.
  */
+// Economies whose world exports are filed under a reporter code that reads as
+// another partner (Taiwan files as 490, "Other Asia, nes"); a mirror row names
+// them by their standard code, so their scale is found by ISO2 instead.
+const SCALE_REPORTER_BY_ISO2: Record<string, number> = Object.fromEntries(
+  Object.entries(REPORTER_OVERRIDES as Record<string, string>)
+    .filter(([iso2, un]) => normalizeComtradePartner(un).iso2 !== iso2)
+    .map(([iso2, un]) => [iso2, Number(un)]),
+);
+
 function attachScale(product: CountryProduct, byCode?: Map<number, ExporterScale>): CountryProduct {
   if (!byCode?.size) return product;
   return {
     ...product,
     topExporters: product.topExporters.map(exporter => {
-      const scale = byCode.get(exporter.partnerCode);
+      const aliased = SCALE_REPORTER_BY_ISO2[exporter.partnerIso2];
+      const scale = byCode.get(exporter.partnerCode) ?? (aliased != null ? byCode.get(aliased) : undefined);
       return scale && scale.year === product.year ? { ...exporter, scale } : exporter;
     }),
   };
@@ -247,7 +298,9 @@ export async function getCountryProducts(
   // not read them: the snapshot is a few hundred kilobytes (36 headings x ~140
   // reporters), past what the 1.5 s single-GET deadline is sized for, and the
   // large-value reader waits on the pipeline deadline instead.
-  const [cached, siblingRead, worldExportsValue, meta, extRead, extSiblingRead] = await Promise.all([
+  const nonReporter = nonReporterEvidence(iso2);
+  const mirrorOnly = MIRROR_ONLY.has(iso2);
+  const [cached, siblingRead, worldExportsValue, meta, extRead, extSiblingRead, mirrorRead] = await Promise.all([
     readCachedJson(key, true),
     hs4 && !extHeading ? readCachedJson(PARTNERS_KEY(iso2), true) : { status: 'miss' as const },
     hs4 && !extHeading ? getLargeRawJson(WORLD_EXPORTS_KEY).catch(() => null) : null,
@@ -257,7 +310,10 @@ export async function getCountryProducts(
     } | null>,
     readCachedJson(EXT_KEY(iso2), true),
     extHeading ? readCachedJson(EXT_PARTNERS_KEY(iso2), true) : { status: 'miss' as const },
+    mirrorOnly ? readCachedJson(MIRROR_KEY(iso2), true) : { status: 'miss' as const },
   ]);
+  if (mirrorRead.status === 'error') logCacheReadError(MIRROR_KEY(iso2), mirrorRead.error);
+  const mirror = readMirror(mirrorRead, iso2);
   if (extRead.status === 'error') logCacheReadError(EXT_KEY(iso2), extRead.error);
   if (extSiblingRead.status === 'error') logCacheReadError(EXT_PARTNERS_KEY(iso2), extSiblingRead.error);
   const ext = readExtendedProducts(extRead, iso2);
@@ -273,6 +329,9 @@ export async function getCountryProducts(
     cacheFailed = true;
     payload = null;
   }
+  // The mirror is the only stored answer a mirror-only economy has, so its
+  // read failure is a cache failure, not a miss.
+  if (!payload && mirrorRead.status === 'error') cacheFailed = true;
   const sibling = readSiblingProducts(siblingRead, iso2);
   let recovered: PartnersProduct | undefined;
   let recoveredFetchedAt: string | undefined;
@@ -285,7 +344,10 @@ export async function getCountryProducts(
   // Cache read failure is not a cache miss. Do not overwrite unseen last-good data.
   // An extended-heading request is answered from the extended key family
   // alone, so it never spends the core catalogue's upstream budget.
-  if (!cacheFailed && !extHeading && (!payload || isStale(payload.fetchedAt))) {
+  // A reporter request for a registered economy is guaranteed empty, so it is
+  // never sent: the registry answers for it instead.
+  const reporterAnswers = !nonReporter && !mirrorOnly;
+  if (!cacheFailed && !extHeading && reporterAnswers && (!payload || isStale(payload.fetchedAt))) {
     // Nothing stored, or the whole payload is past its freshness window: the
     // full catalogue is refetched, exactly as get-route-impact does.
     refreshed = await lazyFetchBilateralHs4(iso2, payload ?? undefined);
@@ -304,7 +366,7 @@ export async function getCountryProducts(
   // heading, already answers for it; asking for the heading alone cannot differ.
   const catalogueAnswered = refreshed?.state === 'no_records'
     || (refreshed?.state === 'observed' && hs4 != null && refreshed.payload?.requestedHs4s?.includes(hs4) === true);
-  if (!cacheFailed && hs4 && !extHeading && (!storedRow || isStale(payload?.fetchedAt)) && !catalogueAnswered) {
+  if (!cacheFailed && hs4 && !extHeading && reporterAnswers && (!storedRow || isStale(payload?.fetchedAt)) && !catalogueAnswered) {
     const storedYears = [storedRow?.year, sibling.rows.get(hs4)?.year].filter((y): y is number => Number.isInteger(y));
     // The heading request follows the catalogue request on the same
     // rate-limited route, so it waits out the gap after it. With too little of
@@ -329,9 +391,14 @@ export async function getCountryProducts(
   // served — a warm refresh just replaced the rows — is not current for it.
   const siblingFor = (product: CountryProduct): PartnersProduct | undefined =>
     hs4 === product.hs4 && siblingIsCurrent(sibling.fetchedAt, payload?.fetchedAt) ? sibling.rows.get(product.hs4) : undefined;
-  const merged = (payload?.products ?? [])
-    .filter(product => !(recovered && product.hs4 === recovered.hs4))
-    .map(product => mergeProduct(product, siblingFor(product)));
+  // Mirror rows are served only where no reporter-declared payload exists, so
+  // the two bases never mix in one response.
+  const servedMirror = !payload && !cacheFailed ? mirror : null;
+  const merged = servedMirror
+    ? (servedMirror.products ?? []).map(fromPartnersProduct)
+    : (payload?.products ?? [])
+      .filter(product => !(recovered && product.hs4 === recovered.hs4))
+      .map(product => mergeProduct(product, siblingFor(product)));
   // Extended rows follow the core catalogue, each from its own producing run.
   // The extended sibling's threshold detail is served for the requested heading
   // exactly as the core sibling is.
@@ -355,12 +422,16 @@ export async function getCountryProducts(
     byHeading.get(p.hs4),
   ));
 
-  const fetchedAt = payload?.fetchedAt ?? '';
+  const fetchedAt = payload?.fetchedAt ?? servedMirror?.fetchedAt ?? '';
   const missingHs4s = HS4_CODES.filter(code => !products.some((p: CountryProduct) => p.hs4 === code));
   let state = 'observed';
   if (cacheFailed) state = 'cache_unavailable';
   // With nothing stored, a recovered heading is the whole answer: one heading of
   // the catalogue, from the recovery route, not the attempt state or a legacy cache.
+  // Mirror rows are partner-declared exports, never the reporter's observed
+  // imports, so they carry their own state whatever their coverage.
+  else if (servedMirror) state = 'partner_mirror';
+  else if (!payload && nonReporter) state = nonReporter.state;
   else if (!payload) state = recovered ? 'partial' : attempt?.state ?? 'missing';
   else if (isStale(fetchedAt)) state = 'stale_preserved';
   else if (missingHs4s.length) state = 'partial';
@@ -368,7 +439,10 @@ export async function getCountryProducts(
     iso2, products, fetchedAt,
     evidence: defined({
       state,
-      source: payload?.source ?? (recovered ? RECOVERY_SOURCE : 'UN Comtrade bilateral HS4 (legacy cache; retrieval method unknown)'),
+      source: payload?.source
+        ?? (servedMirror ? `${MIRROR_LABEL} · ${servedMirror.source || 'UN Comtrade partner-reported exports'}${isStale(servedMirror.fetchedAt) ? ' · stale: older than the 35-day refresh window' : ''}` : undefined)
+        ?? (nonReporter ? nonReporter.source : undefined)
+        ?? (recovered ? RECOVERY_SOURCE : 'UN Comtrade bilateral HS4 (legacy cache; retrieval method unknown)'),
       // A single-heading attempt that came back empty requested exactly that
       // heading, so it reads as "requested and empty" rather than "coverage
       // unverified". A busy, rate-limited or failed attempt proves nothing
@@ -376,14 +450,14 @@ export async function getCountryProducts(
       requestedHs4s: [...new Set([
         ...(headingAttempted
           ? (attempt?.state === 'no_records' ? [...(payload?.requestedHs4s ?? []), hs4!] : payload?.requestedHs4s ?? [])
-          : attempt?.state === 'no_records' ? HS4_CODES : payload?.requestedHs4s ?? []),
+          : attempt?.state === 'no_records' ? HS4_CODES : payload?.requestedHs4s ?? servedMirror?.requestedHs4s ?? []),
         // A stored extended payload's run asked for its headings, so an absent
         // extended row reads as requested and empty rather than unverified.
         ...ext.requestedHs4s,
       ])],
       missingHs4s,
       lastAttemptAt: attempt?.attemptedAt ?? '',
-      lastAttemptState: attempt?.state ?? (meta?.preserveStreaks?.[iso2] ? 'preserved_reason_unknown' : 'unknown'),
+      lastAttemptState: attempt?.state ?? nonReporter?.state ?? (meta?.preserveStreaks?.[iso2] ? 'preserved_reason_unknown' : 'unknown'),
       recoveredHs4s: recovered ? [recovered.hs4] : [],
       worldExportsFetchedAt,
     }),

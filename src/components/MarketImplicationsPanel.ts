@@ -48,11 +48,11 @@ function renderCard(card: MarketImplicationCard): string {
         ${card.name ? `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(card.name)}</span>` : ''}
         ${card.timeframe ? `<span class="signal-badge badge-neutral" style="font-family:var(--font-mono)">${escapeHtml(card.timeframe)}</span>` : ''}
       </div>
-      <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);line-height:1.4;margin-bottom:6px">${escapeHtml(card.title)}</div>
-      <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">${escapeHtml(card.narrative)}</div>
+      <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);line-height:1.4;margin-bottom:6px">${escapeHtml(card.title)}</div>
+      <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">${escapeHtml(card.narrative)}</div>
       ${renderChain(card.transmissionChain)}
       ${card.driver ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:6px"><span style="text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(t('components.marketImplications.driver'))}</span> ${escapeHtml(card.driver)}</div>` : ''}
-      ${card.riskCaveat ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--yellow);padding:6px 8px;border:1px solid color-mix(in srgb,var(--yellow) 30%,transparent);background:color-mix(in srgb,var(--yellow) 8%,transparent);margin-top:6px">${escapeHtml(card.riskCaveat)}</div>` : ''}
+      ${card.riskCaveat ? `<div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--yellow);padding:6px 8px;border:1px solid color-mix(in srgb,var(--yellow) 30%,transparent);background:color-mix(in srgb,var(--yellow) 8%,transparent);margin-top:6px">${escapeHtml(card.riskCaveat)}</div>` : ''}
     </div>
   `;
 }

@@ -316,7 +316,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-group-count { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
         .threat-timeline-item { padding: 8px 9px; display: grid; gap: 4px; }
         .threat-timeline-item + .threat-timeline-item { border-top: 1px solid var(--border-color); }
-        .threat-timeline-item-title { color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.35; text-decoration: none; }
+        .threat-timeline-item-title { color: var(--text-primary); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.35; text-decoration: none; }
         a.threat-timeline-item-title:hover { color: var(--accent); }
         .threat-timeline-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-source, .threat-timeline-source-count { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1px 6px; color: var(--text-secondary); }
@@ -326,7 +326,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-low .threat-timeline-group-header { border-left: 2px solid var(--semantic-low); }
         .threat-info .threat-timeline-group-header { border-left: 2px solid var(--text-muted); }
         .threat-timeline-empty, .threat-timeline-empty-inline { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 14px; color: var(--text-secondary); background: var(--bg-secondary); }
-        .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
+        .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-empty-copy { margin-top: 5px; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
         @media (max-width: 520px) {
           .threat-timeline-summary { grid-template-columns: 1fr 1fr; }

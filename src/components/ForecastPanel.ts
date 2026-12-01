@@ -177,7 +177,7 @@ function injectStyles(): void {
     .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); margin-bottom: 2px; }
     .fc-path-conf { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-bottom: 5px; }
     .fc-path-bar { height: 2px; border-radius: 0; margin: 4px 0; }
-    .fc-path-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
+    .fc-path-summary { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
     .fc-path-actors { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
     .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--overlay-subtle); }
     .fc-theater-footer { padding: 8px 12px; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
@@ -206,7 +206,7 @@ function injectStyles(): void {
     .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color); border-radius: 0; overflow: hidden; min-width: 40px; }
     .fc-prob-bar-fill { height: 100%; border-radius: 0; }
     .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); min-width: 30px; text-align: right; }
-    .fc-trend-text { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+    .fc-trend-text { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
     .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* The four-column row needs 278px of fixed width beside the label, and the card meta goes single-line at 160px (see the 159px query below). Below 440px of table width the row stacks: title block on top, data on one wrapping line beneath (#8984). */
     .fc-prob-table { container: fc-table / inline-size; }
@@ -274,7 +274,7 @@ function injectStyles(): void {
     .fc-sim-chip--skeptical { background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent); color: var(--semantic-critical-text, var(--semantic-critical)); border: 1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent); }
     .fc-sim-chip--skeptical::before { background: var(--semantic-critical); }
     .fc-label-inner { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .fc-forecast-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fc-forecast-title { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* ── Track record strip (#7074) ──────────────────────────────────────── */
     .fc-record { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin: 6px 0 0; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
