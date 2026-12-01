@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { t } from '../i18n';
 import depthProofStats from '../generated/depth-stats.json';
 import { DASHBOARD_PATH } from '../routes';
@@ -37,17 +36,13 @@ export const Moments = () => (
         subtitle={t('welcome.moments.sub', depthProofStats)}
       />
       <div className="grid md:grid-cols-2 gap-6">
-        {MOMENTS.map(({ key, twoLineTitle, signals, chips, href }, mi) => {
+        {MOMENTS.map(({ key, twoLineTitle, signals, chips, href }) => {
           const signalRows = signals.slice(0, -1);
           const correlationCode = signals[signals.length - 1] ?? 'SYNC';
           const correlationTier = chips[chips.length - 1] ?? 'free';
           return (
-            <motion.article
+            <article
               key={key}
-              initial={false}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ duration: 0.5, delay: (mi % 2) * 0.1 }}
               className="min-w-0 bg-wm-card border border-wm-border rounded-xl p-6 sm:p-8 hover:border-white/20 transition-colors flex flex-col"
             >
               <p className="font-mono text-xs text-wm-muted mb-2">{t(`welcome.moments.${key}.kicker`)}</p>
@@ -113,19 +108,13 @@ export const Moments = () => (
               >
                 {t(`welcome.moments.${key}.link`)}
               </a>
-            </motion.article>
+            </article>
           );
         })}
       </div>
-      <motion.p
-        initial={false}
-        whileInView={{ opacity: 1 }}
-        viewport={{ once: true, margin: '-40px' }}
-        transition={{ duration: 0.5 }}
-        className="text-center text-wm-muted mt-12"
-      >
+      <p className="text-center text-wm-muted mt-12">
         <span className="text-wm-text font-medium">{t('welcome.moments.bridge1')}</span> {t('welcome.moments.bridge2')}
-      </motion.p>
+      </p>
     </div>
   </section>
 );

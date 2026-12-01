@@ -7,23 +7,23 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 473632
+    "raw": 426705
   },
   "chunks": {
     "analytics": {
-      "raw": 57477,
+      "raw": 57468,
       "files": 1
     },
     "auth-state": {
-      "raw": 615,
+      "raw": 645,
       "files": 1
     },
     "clerk": {
-      "raw": 28164,
+      "raw": 29113,
       "files": 1
     },
     "convex-client": {
-      "raw": 6934,
+      "raw": 7436,
       "files": 1
     },
     "debugbear-rum": {
@@ -46,16 +46,12 @@
       "raw": 541,
       "files": 1
     },
-    "i18n": {
-      "raw": 51437,
-      "files": 1
-    },
     "i18n-url": {
       "raw": 488,
       "files": 1
     },
     "main": {
-      "raw": 151407,
+      "raw": 151490,
       "files": 1
     },
     "map-layer-definitions": {
@@ -67,7 +63,7 @@
       "files": 1
     },
     "runtime-config": {
-      "raw": 10371,
+      "raw": 10344,
       "files": 1
     },
     "safe-storage": {
@@ -87,7 +83,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 73590,
+      "raw": 76572,
       "files": 1
     },
     "theme-manager": {
@@ -101,19 +97,19 @@
   },
   "deferred": {
     "total": {
-      "raw": 1960230
+      "raw": 1975120
     },
     "chunks": {
       "App": {
-        "raw": 1115249,
+        "raw": 1130405,
         "files": 1
       },
       "ai-flow-settings": {
-        "raw": 2186,
+        "raw": 2159,
         "files": 1
       },
       "analysis-framework-store": {
-        "raw": 9782,
+        "raw": 9755,
         "files": 1
       },
       "audience-profile": {
@@ -129,7 +125,7 @@
         "files": 1
       },
       "checkout": {
-        "raw": 17718,
+        "raw": 17663,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -169,11 +165,11 @@
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196480,
+        "raw": 196451,
         "files": 1
       },
       "index": {
-        "raw": 40656,
+        "raw": 40622,
         "files": 2
       },
       "layout-batch": {
@@ -193,7 +189,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6587,
+        "raw": 6558,
         "files": 1
       },
       "panel-storage": {
@@ -201,7 +197,7 @@
         "files": 1
       },
       "persistent-cache": {
-        "raw": 3967,
+        "raw": 3940,
         "files": 1
       },
       "pinned-webcams": {
@@ -225,7 +221,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8655,
+        "raw": 8617,
         "files": 1
       },
       "source-provenance": {

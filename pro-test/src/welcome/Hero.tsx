@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { ArrowRight, Github } from 'lucide-react';
 import { WiredBadge } from '../components/WiredBadge';
 import { currentLanguageBase, t } from '../i18n';
@@ -41,12 +40,7 @@ const HERO_PROOF_STATS = [
 ] as const;
 
 const HeroProofRail = () => (
-  <motion.div
-    initial={false}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.6, delay: 0.28 }}
-    className="mt-12 mx-auto grid w-full max-w-[22rem] sm:max-w-3xl grid-cols-2 sm:grid-cols-4 overflow-hidden rounded-md border border-wm-border bg-wm-card text-left"
-  >
+  <div className="mt-12 mx-auto grid w-full max-w-[22rem] sm:max-w-3xl grid-cols-2 sm:grid-cols-4 overflow-hidden rounded-md border border-wm-border bg-wm-card text-left">
     {HERO_PROOF_STATS.map((stat, i) => {
       const className = `px-4 py-3 ${i % 2 === 1 ? 'border-l border-wm-border' : ''} ${i > 1 ? 'border-t border-wm-border sm:border-t-0' : ''} ${i > 0 ? 'sm:border-l sm:border-wm-border' : ''}`;
       const content = (
@@ -67,19 +61,14 @@ const HeroProofRail = () => (
         </a>
       ) : <div key={stat.labelKey} className={className}>{content}</div>;
     })}
-  </motion.div>
+  </div>
 );
 
 // The product is the hero's visual, so it rises into the first screen right
 // under the actions. The bar names the window and carries the one live dot on
 // the page; the image itself is a capture, so the dot is static, not pinging.
 const ConsoleFrame = () => (
-  <motion.div
-    initial={false}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.7, delay: 0.2 }}
-    className="relative max-w-5xl mx-auto mt-12 sm:mt-16"
-  >
+  <div className="relative max-w-5xl mx-auto mt-12 sm:mt-16">
     <a
       href={DASHBOARD_PATH}
       data-umami-event="welcome-cta"
@@ -109,13 +98,13 @@ const ConsoleFrame = () => (
         />
       </picture>
     </a>
-  </motion.div>
+  </div>
 );
 
 export const Hero = () => (
   <section data-wm-hero="welcome" className="pt-28 sm:pt-32 pb-24 px-4 sm:px-6">
     <div className="max-w-5xl mx-auto text-center">
-      <motion.div initial={false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+      <div>
         <div className="mb-6 font-mono text-xs text-wm-muted">{t('welcome.hero.eyebrow')}</div>
         {/* Dutch "inlichtingendashboard" is ~335px at 36px, wider than a 320px
             phone's column: hyphenate it, or break it where hyphenation is
@@ -128,7 +117,7 @@ export const Hero = () => (
         <p className="mx-auto mt-6 max-w-2xl text-base md:text-lg text-wm-muted">
           {t('welcome.hero.sub')}
         </p>
-      </motion.div>
+      </div>
 
       <div className="mt-8 mx-auto flex max-w-[22rem] sm:max-w-none flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 sm:gap-4">
         <a

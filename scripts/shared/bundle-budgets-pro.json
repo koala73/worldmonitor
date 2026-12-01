@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 5259547
+    "raw": 5088796
   },
   "chunks": {
     "LiveBriefCard": {
@@ -71,7 +71,7 @@
       "files": 1
     },
     "index": {
-      "raw": 457519,
+      "raw": 410259,
       "files": 2
     },
     "it": {
@@ -147,7 +147,7 @@
       "files": 1
     },
     "welcome": {
-      "raw": 168802,
+      "raw": 45311,
       "files": 1
     },
     "zh": {
