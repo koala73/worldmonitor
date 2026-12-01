@@ -1046,6 +1046,9 @@ export const getLifecycleExperimentReadout = internalAction({
 
 function isRetryableResendError(err: unknown): boolean {
   if (!(err instanceof ResendSendError)) return true;
+  if (err.status === 409) {
+    return err.body.toLowerCase().includes("concurrent_idempotent_requests");
+  }
   return err.status === 408 || err.status === 429 || err.status >= 500;
 }
 

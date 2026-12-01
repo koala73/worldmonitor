@@ -601,8 +601,54 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(abandonedState?.payload).toBeUndefined();
     expect(abandonedState?.nextRetryAt).toBeUndefined();
 
-    // 5. Permanent 4xx abandons immediately without scheduling retries
-    const permWeekNow = Date.parse("2027-01-18T14:00:00Z");
+    // 5. Concurrent Resend 409 (concurrent_idempotent_requests) retries cleanly,
+    //    while other 409s and permanent 4xx abandon immediately without scheduling retries
+    const concurrent409WeekNow = Date.parse("2027-01-18T14:00:00Z");
+    const concurrent409WeekKey = isoWeekKey(concurrent409WeekNow);
+    vi.setSystemTime(concurrent409WeekNow);
+    fetchSpy.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            name: "concurrent_idempotent_requests",
+            message: "Another request with this idempotency key is currently executing",
+          }),
+          { status: 409 },
+        ),
+    );
+    fetchSpy.mockImplementationOnce(
+      async () => new Response(JSON.stringify({ id: "re_after_409" }), { status: 200 }),
+    );
+    const concurrentRes = await t.action(
+      internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+      {},
+    );
+    expect(concurrentRes.sent).toBe(false);
+    expect(concurrentRes.reason).toBe("retry_scheduled");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const concurrentState = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: concurrent409WeekKey,
+    });
+    expect(concurrentState?.status).toBe("sent");
+    expect(concurrentState?.resendId).toBe("re_after_409");
+
+    const perm409WeekNow = Date.parse("2027-01-25T14:00:00Z");
+    const perm409WeekKey = isoWeekKey(perm409WeekNow);
+    vi.setSystemTime(perm409WeekNow);
+    fetchSpy.mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ name: "invalid_idempotent_request" }), { status: 409 }),
+    );
+    await expect(
+      t.action(internal.lifecycle.readout.sendWeeklyLifecycleReadout, {}),
+    ).rejects.toThrow(/Resend failed \(409\)/);
+    const perm409State = await t.query(internal.lifecycle.readout.getWeeklyReadoutState, {
+      weekKey: perm409WeekKey,
+    });
+    expect(perm409State?.status).toBe("abandoned");
+    expect(perm409State?.retryCount).toBeUndefined();
+
+    const permWeekNow = Date.parse("2027-02-01T14:00:00Z");
     const permWeekKey = isoWeekKey(permWeekNow);
     vi.setSystemTime(permWeekNow);
     fetchSpy.mockImplementationOnce(async () => new Response("invalid", { status: 422 }));
@@ -616,7 +662,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(permState?.retryCount).toBeUndefined();
 
     // 6. Suppressed recipient cleanly abandons the week's record instead of leaving it pending
-    const suppWeekNow = Date.parse("2027-01-25T14:00:00Z");
+    const suppWeekNow = Date.parse("2027-02-08T14:00:00Z");
     const suppWeekKey = isoWeekKey(suppWeekNow);
     vi.setSystemTime(suppWeekNow);
     await t.run(async (ctx) => {
