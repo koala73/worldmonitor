@@ -96,6 +96,8 @@ export interface AlertQualitySnapshot {
   staleDelivered: number;
   ageP50Ms: number | null;
   ageP90Ms: number | null;
+  /** The week hit a read cap or had unparseable rows, so its counts are lower bounds. */
+  partial?: boolean;
 }
 
 export interface AlertQualityStats extends AlertQualitySnapshot {
@@ -304,7 +306,7 @@ export function summarizeAlertQuality(
   };
 }
 
-export function snapshotOf(stats: AlertQualityStats): AlertQualitySnapshot {
+export function snapshotOf(stats: AlertQualityStats, partial: boolean): AlertQualitySnapshot {
   return {
     dequeued: stats.dequeued,
     critical: stats.critical,
@@ -315,6 +317,7 @@ export function snapshotOf(stats: AlertQualityStats): AlertQualitySnapshot {
     staleDelivered: stats.staleDelivered,
     ageP50Ms: stats.ageP50Ms,
     ageP90Ms: stats.ageP90Ms,
+    partial,
   };
 }
 
@@ -423,6 +426,16 @@ export function buildAlertQualityReadoutEmail(readout: AlertQualityReadout): {
   const hasStale = s.staleDelivered > 0;
   const hasAlert = empty || hasStale;
   const plus = readout.truncated ? "+" : "";
+  // An exact delta against a lower bound can carry the wrong sign, so a
+  // partial sample on either side shows last week's figure instead.
+  const currentPartial = readout.truncated || readout.malformedRows > 0;
+  const previousPartial = p?.partial === true;
+  const prevPlus = previousPartial ? "+" : "";
+  const delta = (current: number, previous: number | undefined): string => {
+    if (previous === undefined) return "";
+    if (currentPartial || previousPartial) return ` (vs ${previous}${prevPlus}, partial)`;
+    return formatDelta(current, previous);
+  };
 
   const subject = empty
     ? "[WM] [ALERT] Alert readout: score log empty for 7 days — relay may be down"
@@ -511,21 +524,21 @@ export function buildAlertQualityReadoutEmail(readout: AlertQualityReadout): {
   );
 
   const prevCell = (value: number | null | undefined, fmt: (n: number | null) => string = (n) => String(n)) =>
-    p === undefined ? "—" : fmt(value ?? null);
+    p === undefined ? "—" : `${fmt(value ?? null)}${prevPlus}`;
   const comparisonTable = `<table cellpadding="0" cellspacing="0" border="0" width="100%" role="presentation">
     <tr>
       <th style="padding: 0 10px 8px 0; text-align: left; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">Metric</th>
       <th style="padding: 0 10px 8px; text-align: right; font-size: 10px; color: #4ade80; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">This week</th>
       <th style="padding: 0 0 8px 10px; text-align: right; font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 1.2px; border-bottom: 1px solid #222;">${escapeEmailHtml(readout.previous?.weekKey ?? "Last week")}</th>
     </tr>
-    ${renderComparisonTableRow("Alerts queued", `${s.dequeued}${plus}${formatDelta(s.dequeued, p?.dequeued)}`, prevCell(p?.dequeued))}
-    ${renderComparisonTableRow("Critical", `${s.critical}${plus}${formatDelta(s.critical, p?.critical)}`, prevCell(p?.critical))}
-    ${renderComparisonTableRow("Alerts delivered", `${s.deliveredAlerts}${plus}${formatDelta(s.deliveredAlerts, p?.deliveredAlerts)}`, prevCell(p?.deliveredAlerts))}
-    ${renderComparisonTableRow("User sends", `${s.deliveries}${plus}${formatDelta(s.deliveries, p?.deliveries)}`, prevCell(p?.deliveries))}
-    ${renderComparisonTableRow("Stale delivered", `${s.staleDelivered}${formatDelta(s.staleDelivered, p?.staleDelivered)}`, prevCell(p?.staleDelivered), hasStale)}
+    ${renderComparisonTableRow("Alerts queued", `${s.dequeued}${plus}${delta(s.dequeued, p?.dequeued)}`, prevCell(p?.dequeued))}
+    ${renderComparisonTableRow("Critical", `${s.critical}${plus}${delta(s.critical, p?.critical)}`, prevCell(p?.critical))}
+    ${renderComparisonTableRow("Alerts delivered", `${s.deliveredAlerts}${plus}${delta(s.deliveredAlerts, p?.deliveredAlerts)}`, prevCell(p?.deliveredAlerts))}
+    ${renderComparisonTableRow("User sends", `${s.deliveries}${plus}${delta(s.deliveries, p?.deliveries)}`, prevCell(p?.deliveries))}
+    ${renderComparisonTableRow("Stale delivered", `${s.staleDelivered}${delta(s.staleDelivered, p?.staleDelivered)}`, prevCell(p?.staleDelivered), hasStale)}
     ${renderComparisonTableRow("Age p50 / p90", `${formatAge(s.ageP50Ms)} / ${formatAge(s.ageP90Ms)}`, p === undefined ? "—" : `${formatAge(p.ageP50Ms)} / ${formatAge(p.ageP90Ms)}`)}
-    ${renderComparisonTableRow("Failed sends", `${s.sendFailed}${formatDelta(s.sendFailed, p?.sendFailed)}`, prevCell(p?.sendFailed))}
-    ${renderComparisonTableRow("Lost events", `${s.lostEvents}${formatDelta(s.lostEvents, p?.lostEvents)}`, prevCell(p?.lostEvents))}
+    ${renderComparisonTableRow("Failed sends", `${s.sendFailed}${delta(s.sendFailed, p?.sendFailed)}`, prevCell(p?.sendFailed))}
+    ${renderComparisonTableRow("Lost events", `${s.lostEvents}${delta(s.lostEvents, p?.lostEvents)}`, prevCell(p?.lostEvents))}
   </table>`;
 
   const gateFacts = emailFacts(
@@ -587,13 +600,13 @@ export function buildAlertQualityReadoutEmail(readout: AlertQualityReadout): {
     ...readout.slowest.map((d) => `    ${formatAge(d.ageMs)} · ${d.source} · ${d.title}`),
     "",
     `WEEK OVER WEEK (vs ${readout.previous?.weekKey ?? "none — first readout"})`,
-    `  Alerts queued:    ${s.dequeued}${plus}${formatDelta(s.dequeued, p?.dequeued)}`,
-    `  Critical:         ${s.critical}${plus}${formatDelta(s.critical, p?.critical)}`,
-    `  Alerts delivered: ${s.deliveredAlerts}${plus}${formatDelta(s.deliveredAlerts, p?.deliveredAlerts)}`,
-    `  User sends:       ${s.deliveries}${plus}${formatDelta(s.deliveries, p?.deliveries)}`,
-    `  Stale delivered:  ${s.staleDelivered}${formatDelta(s.staleDelivered, p?.staleDelivered)}`,
-    `  Failed sends:     ${s.sendFailed}${formatDelta(s.sendFailed, p?.sendFailed)}`,
-    `  Lost events:      ${s.lostEvents}${formatDelta(s.lostEvents, p?.lostEvents)}`,
+    `  Alerts queued:    ${s.dequeued}${plus}${delta(s.dequeued, p?.dequeued)}`,
+    `  Critical:         ${s.critical}${plus}${delta(s.critical, p?.critical)}`,
+    `  Alerts delivered: ${s.deliveredAlerts}${plus}${delta(s.deliveredAlerts, p?.deliveredAlerts)}`,
+    `  User sends:       ${s.deliveries}${plus}${delta(s.deliveries, p?.deliveries)}`,
+    `  Stale delivered:  ${s.staleDelivered}${delta(s.staleDelivered, p?.staleDelivered)}`,
+    `  Failed sends:     ${s.sendFailed}${delta(s.sendFailed, p?.sendFailed)}`,
+    `  Lost events:      ${s.lostEvents}${delta(s.lostEvents, p?.lostEvents)}`,
     "",
     "WHERE ALERTS STOPPED",
     `  Below score bar: ${s.scoreGated} | Link suppressed: ${s.linkSuppressed} | Repeat: ${s.repeat} | Quiet hours: ${s.quietHours} | Held: ${s.held} | Dedup: ${s.dedup} | No channel: ${s.noChannel} | Free clamp: ${s.freeClamped}`,
@@ -628,6 +641,7 @@ export const alertQualitySnapshotValidator = v.object({
   staleDelivered: v.number(),
   ageP50Ms: nullableNumber,
   ageP90Ms: nullableNumber,
+  partial: v.optional(v.boolean()),
 });
 
 export const getWeeklyReadoutState = internalQuery({
@@ -866,7 +880,7 @@ export const sendWeeklyAlertQualityReadout = internalAction({
           weekKey,
           now,
           payload: candidatePayload,
-          snapshot: snapshotOf(readout.stats),
+          snapshot: snapshotOf(readout.stats, readout.truncated || readout.malformedRows > 0),
         });
         if (claim.outcome !== "send") {
           return { sent: false, reason: claim.outcome, readout };

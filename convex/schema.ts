@@ -1451,6 +1451,7 @@ export default defineSchema({
         staleDelivered: v.number(),
         ageP50Ms: v.union(v.number(), v.null()),
         ageP90Ms: v.union(v.number(), v.null()),
+        partial: v.optional(v.boolean()),
       }),
     ),
   }).index("by_weekKey", ["weekKey"]),

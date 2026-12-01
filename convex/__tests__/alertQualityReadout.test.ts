@@ -13,6 +13,7 @@ import {
   SCORE_LOG_KEY,
   SETTLE_MS,
   STALE_DELIVERY_MS,
+  snapshotOf,
   summarizeAlertQuality,
   type AlertQualityReadout,
   type ScoreLogRow,
@@ -321,5 +322,28 @@ describe("weekly realtime alert quality readout", () => {
     // A forced send never schedules retries.
     await expect(t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, { force: true })).rejects.toThrow(/Resend failed/);
     expect(await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect())).toHaveLength(1);
+  });
+
+  test("a partial sample on either side suppresses week-over-week deltas and marks lower bounds", () => {
+    const windowEnd = READOUT_NOW - SETTLE_MS;
+    const windowStart = windowEnd - 7 * DAY_MS;
+    const base = { generatedAt: READOUT_NOW, windowStart, windowEnd, malformedRows: 0 };
+    const capped = summarizeAlertQuality([row({ ts: windowStart + HOUR_MS })], { ...base, truncated: true });
+    expect(snapshotOf(capped.stats, true).partial).toBe(true);
+
+    const complete = summarizeAlertQuality([row({ ts: windowStart + HOUR_MS }), row({ ts: windowStart + 2 * HOUR_MS })], { ...base, truncated: false });
+    const prevPartial = buildAlertQualityReadoutEmail({
+      ...complete,
+      previous: { weekKey: "2026-W49", snapshot: { ...snapshotOf(capped.stats, true), dequeued: 5000 } },
+    });
+    expect(prevPartial.text).toContain("Alerts queued:    2 (vs 5000+, partial)");
+    expect(prevPartial.text).not.toMatch(/Alerts queued: +2 \(-4998\)/);
+    expect(prevPartial.html).toContain("5000+");
+
+    const bothComplete = buildAlertQualityReadoutEmail({
+      ...complete,
+      previous: { weekKey: "2026-W49", snapshot: { ...snapshotOf(complete.stats, false), dequeued: 1 } },
+    });
+    expect(bothComplete.text).toContain("Alerts queued:    2 (+1)");
   });
 });
