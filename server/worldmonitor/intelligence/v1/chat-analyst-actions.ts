@@ -63,7 +63,7 @@ const POLITE_COMMAND_PREFIX_RE =
 const LEADING_INTERJECTION_RE = /^\s*(?:(?:hey|hi|ok(?:ay)?|so|alright)\b[\s,!.]*)+/i;
 
 const FOLLOW_UP_QUESTION_RE = /\b(?:what|why|how|when|where|who|which)\b/i;
-const UI_TARGET_RE = /\b(?:panels?|map|globe|settings?|preferences?|inv[_-][a-z0-9])/i;
+const UI_TARGET_RE = /\b(?:panels?|map|globe|settings?|preferences?)\b|\binv[_-][a-z0-9]/i;
 
 function stripLeadingInterjection(query: string): string {
   return query.replace(LEADING_INTERJECTION_RE, '');
@@ -120,11 +120,17 @@ const VIEW_INTENTS = [
 ] as const;
 
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;,]*\b(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
 // "from Europe to Asia" and "to Asia from Europe" both name Asia as the destination.
 function mapDestination(query: string): string | undefined {
   return /\bfrom\b.+\bto\s+(.+)/i.exec(query)?.[1] ?? /\bto\s+(.+?)\s+from\b/i.exec(query)?.[1];
+}
+
+// The map command ends where a follow-up begins, so the region in
+// "Zoom the map to Asia — what changed in Europe?" comes from the command.
+function mapCommandClause(query: string): string {
+  return query.split(/\s*(?:[—–;?!]|:\s|\s-\s|\.\s+(?=[A-Z][a-z]))/)[0] ?? query;
 }
 
 interface SettingsSectionIntent {
@@ -259,10 +265,11 @@ function buildOpenPanelAction(query: string): AgentBusAction | null {
 function buildSetViewAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
-  const destinationTarget = mapDestination(query);
+  const clause = mapCommandClause(query);
+  const destinationTarget = mapDestination(clause);
   const intent =
     (destinationTarget ? VIEW_INTENTS.find((candidate) => candidate.pattern.test(destinationTarget)) : undefined)
-    ?? VIEW_INTENTS.find((candidate) => candidate.pattern.test(query));
+    ?? VIEW_INTENTS.find((candidate) => candidate.pattern.test(clause));
   if (!intent) return null;
   return validatedAction({
     type: 'set_view',
@@ -314,14 +321,15 @@ function buildOpenBillingAction(query: string): AgentBusAction | null {
 const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/i;
 
 // Asking for a chart outright ("Can I get a chart of oil prices?") is a request
-// even in question form. Other visual phrases only count outside questions, so
-// "What does the oil price chart indicate about demand?" stays analysis.
+// even in question form, but only in command position: "Why does the Fed give
+// us a chart?" is analysis. Other visual phrases only count outside questions,
+// so "What does the oil price chart indicate about demand?" stays analysis.
 const EXPLICIT_CHART_REQUEST_RE =
-  /\b(?:show|give|get|make|build|create)\s+(?:me\s+|us\s+)?(?:a\s+|an\s+)?(?:custom\s+)?(?:chart|graph|plot|visualization)\b/i;
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
 
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   const wantsChart =
-    EXPLICIT_CHART_REQUEST_RE.test(query)
+    EXPLICIT_CHART_REQUEST_RE.test(stripLeadingInterjection(query))
     || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });

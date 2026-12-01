@@ -413,6 +413,13 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Create a chart of oil prices', ['suggest-widget']],
     ['Can I get a chart of oil prices?', ['suggest-widget']],
     ['Can you chart oil prices?', ['suggest-widget']],
+    ['Can I get a candlestick chart of oil prices?', ['suggest-widget']],
+    ['Could you build me a dashboard?', ['suggest-widget']],
+    // The map named before the movement verb.
+    ['On the map, zoom to Europe', ['set_view:eu']],
+    ['Open the map and fly over Europe', ['set_view:eu']],
+    // A follow-up question does not override the command's destination.
+    ['Zoom the map to Asia — what changed in Europe?', ['set_view:asia']],
     // Plan-specific pricing questions get the Account & Plans chip.
     ['How much is Pro Business?', ['open_billing:upgrade']],
     ['What does API Starter include?', ['open_billing:upgrade']],
@@ -437,6 +444,8 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     'Why did analysts compare prices of Brent and WTI last week?',
     'Restore the markets view, what happened?',
     'Using the map, explain why airlines fly over Europe',
+    'Focus on markets: how do panelists assess the outlook?',
+    'Why does the Fed give us a chart instead of a table?',
   ];
   for (const query of STILL_NO_ACTION) {
     it(`emits no action for "${query}"`, () => {
