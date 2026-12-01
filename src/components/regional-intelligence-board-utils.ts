@@ -152,7 +152,7 @@ function axisRow(label: string, value: number, color: string): string {
     <div style="display:grid;grid-template-columns:110px 40px 1fr;gap:8px;align-items:center;margin-bottom:4px">
       <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>
       <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums">${value.toFixed(2)}</div>
-      <div style="height:6px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden">
+      <div style="height:6px;background:rgba(255,255,255,0.06);border-radius:0;overflow:hidden">
         <div style="height:100%;width:${pct.toFixed(1)}%;background:${color}"></div>
       </div>
     </div>
@@ -184,7 +184,7 @@ export function buildBalanceBlock(balance: BalanceVector | undefined): string {
     <div style="display:grid;grid-template-columns:110px 40px 1fr;gap:8px;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,0.1)">
       <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:var(--fw-strong)">Net Balance</div>
       <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-variant-numeric:tabular-nums;font-weight:var(--fw-strong)">${net.toFixed(2)}</div>
-      <div style="position:relative;height:6px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden">
+      <div style="position:relative;height:6px;background:rgba(255,255,255,0.06);border-radius:0;overflow:hidden">
         <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,0.3)"></div>
         <div style="position:absolute;${netSide}:50%;top:0;bottom:0;width:${netFill.toFixed(1)}%;background:${netColor}"></div>
       </div>
@@ -264,7 +264,7 @@ export function buildScenariosBlock(scenarioSets: ScenarioSet[]): string {
             <span>${escapeHtml(l.name)}</span>
             <span style="font-variant-numeric:tabular-nums">${pct}%</span>
           </div>
-          <div style="height:4px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden">
+          <div style="height:4px;background:rgba(255,255,255,0.06);border-radius:0;overflow:hidden">
             <div style="height:100%;width:${pct}%;background:${color}"></div>
           </div>
         </div>

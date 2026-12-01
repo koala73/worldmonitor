@@ -120,8 +120,8 @@ export class WsbTickerScannerPanel extends Panel {
         <td class="wsb-velocity">
           <div style="display:flex;align-items:center;gap:4px">
             <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(velocityTextColor(tk.velocityScore))};min-width:24px;text-align:right">${Math.round(tk.velocityScore)}</span>
-            <div style="flex:1;height:4px;border-radius:2px;background:var(--overlay-medium)">
-              <div style="height:100%;width:${barPct}%;border-radius:2px;background:${vColor}"></div>
+            <div style="flex:1;height:4px;border-radius:0;background:var(--overlay-medium)">
+              <div style="height:100%;width:${barPct}%;border-radius:0;background:${vColor}"></div>
             </div>
           </div>
         </td>

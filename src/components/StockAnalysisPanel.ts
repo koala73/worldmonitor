@@ -389,7 +389,7 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="margin-bottom:8px">
-        <div style="display:flex;gap:1px;border-radius:4px;overflow:hidden;margin-bottom:4px">${bar}</div>
+        <div style="display:flex;gap:1px;border-radius:0;overflow:hidden;margin-bottom:4px">${bar}</div>
         <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);display:flex;align-items:center;flex-wrap:wrap;gap:2px">${legend}<span style="margin-left:6px;color:var(--text-dim)">(${total} analysts)</span></div>
       </div>
     `;

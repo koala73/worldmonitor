@@ -66,8 +66,8 @@ function stressComponentCard(c: EconomicStressComponent): string {
       <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(rawDisplay)}</span>
     </div>
     <div style="display:flex;align-items:center;gap:6px">
-      <div style="flex:1;background:var(--overlay-medium);border-radius:var(--radius-sm);height:5px;overflow:hidden">
-        <div style="height:100%;width:${barWidth}%;background:${color};border-radius:var(--radius-sm);transition:width 0.3s"></div>
+      <div style="flex:1;background:var(--overlay-medium);border-radius:0;height:5px;overflow:hidden">
+        <div style="height:100%;width:${barWidth}%;background:${color};border-radius:0;transition:width 0.3s"></div>
       </div>
       <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)};min-width:28px;text-align:right">${c.score.toFixed(0)}</span>
     </div>
@@ -540,7 +540,7 @@ export class EconomicPanel extends Panel {
         <div style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:var(--radius-sm);background:color-mix(in srgb, ${color} var(--tint), transparent);border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent);font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${escapeHtml(d.label)}</div>
       </div>
       <div style="margin-bottom:16px">
-        <div style="position:relative;height:12px;border-radius:6px;overflow:visible;background:linear-gradient(to right,var(--semantic-normal) 0%,var(--semantic-elevated) 20%,var(--semantic-high) 40%,var(--semantic-critical) 60%,#8e44ad 80%,#8e44ad 100%);margin-bottom:4px">
+        <div style="position:relative;height:12px;border-radius:0;overflow:visible;background:linear-gradient(to right,var(--semantic-normal) 0%,var(--semantic-elevated) 20%,var(--semantic-high) 40%,var(--semantic-critical) 60%,#8e44ad 80%,#8e44ad 100%);margin-bottom:4px">
           <div style="position:absolute;top:-4px;left:calc(${needlePct}% - 2px);width:4px;height:20px;background:var(--text);border-radius:2px;box-shadow:0 0 4px color-mix(in srgb, var(--bg) var(--tint-line), transparent)"></div>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">

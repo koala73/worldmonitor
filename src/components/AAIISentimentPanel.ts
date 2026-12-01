@@ -50,8 +50,8 @@ function renderBar(pct: number, color: string, label: string, value: string): st
       <span>${escapeHtml(label)}</span>
       <span style="color:${semanticText(color)};font-weight:var(--fw-strong)">${escapeHtml(value)}</span>
     </div>
-    <div style="height:6px;background:var(--overlay-medium);border-radius:var(--radius-sm)">
-      <div style="width:${Math.min(pct, 100)}%;height:100%;background:${color};border-radius:var(--radius-sm);transition:width 0.3s"></div>
+    <div style="height:6px;background:var(--overlay-medium);border-radius:0">
+      <div style="width:${Math.min(pct, 100)}%;height:100%;background:${color};border-radius:0;transition:width 0.3s"></div>
     </div>
   </div>`;
 }
@@ -68,9 +68,9 @@ function renderSpreadBar(spread: number): string {
       <span>Bull-Bear Spread</span>
       <span style="color:${semanticText(color)};font-weight:var(--fw-numeral)">${clamped >= 0 ? '+' : ''}${spread.toFixed(1)}%</span>
     </div>
-    <div style="position:relative;height:10px;background:var(--overlay-light);border-radius:4px">
+    <div style="position:relative;height:10px;background:var(--overlay-light);border-radius:0">
       <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
-      <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${barWidth.toFixed(1)}%;background:${color};border-radius:var(--radius-sm);transition:all 0.3s"></div>
+      <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${barWidth.toFixed(1)}%;background:${color};border-radius:0;transition:all 0.3s"></div>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">
       <span>Bearish</span>
@@ -101,7 +101,7 @@ function renderSparkChart(weeks: WeekData[]): string {
     const barH = Math.abs(w.spread) * scaleY;
     const y = w.spread >= 0 ? midY - barH : midY;
     const fill = w.spread >= 0 ? 'color-mix(in srgb, var(--semantic-positive) var(--tint), transparent)' : 'color-mix(in srgb, var(--semantic-critical) var(--tint), transparent)';
-    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="2" height="${barH.toFixed(1)}" style="fill:${fill}" rx="0.5"/>`;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="2" height="${barH.toFixed(1)}" style="fill:${fill}"/>`;
   }).join('');
 
   const zeroLine = `<line x1="${PAD}" y1="${midY}" x2="${W - PAD}" y2="${midY}" style="stroke:var(--overlay-heavy)" stroke-width="0.5" stroke-dasharray="3,3"/>`;

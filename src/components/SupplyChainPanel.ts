@@ -853,8 +853,8 @@ export class SupplyChainPanel extends Panel {
         <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Composite Stress Score</span>
         <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 7px;border-radius:var(--radius-sm);background:${gaugeBg};color:${semanticText(levelTextColor)}">${escapeHtml(stressLevel.toUpperCase())}</span>
       </div>
-      <div style="position:relative;height:6px;border-radius:var(--radius-sm);background:var(--overlay-medium)">
-        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:var(--radius-sm);background:${levelColor};transition:width 0.4s"></div>
+      <div style="position:relative;height:6px;border-radius:0;background:var(--overlay-medium)">
+        <div style="position:absolute;left:0;top:0;height:100%;width:${gaugeWidth}%;border-radius:0;background:${levelColor};transition:width 0.4s"></div>
       </div>
       <div style="text-align:right;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${stressScore.toFixed(1)}/100</div>
     </div>`;

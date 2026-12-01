@@ -2275,14 +2275,14 @@ input.panel-input {
   width: 40px;
   height: 3px;
   background: var(--border);
-  border-radius: 2px;
+  border-radius: 0;
   overflow: hidden;
   flex-shrink: 0;
 }
 
 .wc-bar {
   height: 100%;
-  border-radius: 2px;
+  border-radius: 0;
   transition: width 1s linear;
 }
 

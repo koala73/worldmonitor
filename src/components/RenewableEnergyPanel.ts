@@ -277,7 +277,7 @@ export class RenewableEnergyPanel extends Panel {
         flex: '1',
         height: '8px',
         background: 'var(--bg-secondary)',
-        borderRadius: '4px',
+        borderRadius: '0',
         overflow: 'hidden',
       });
 
@@ -293,7 +293,7 @@ export class RenewableEnergyPanel extends Panel {
         height: '100%',
         background: getCSSColor('--green'),
         opacity: String(opacity),
-        borderRadius: '4px',
+        borderRadius: '0',
         transition: 'width 0.6s ease-out',
       });
       barContainer.appendChild(bar);

@@ -80,8 +80,8 @@ export class SocialVelocityPanel extends Panel {
           </div>
           <div style="flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:2px">
             <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(vColor)}">${Math.round(p.velocityScore)}</span>
-            <div style="width:32px;height:3px;border-radius:2px;background:var(--overlay-medium)">
-              <div style="height:100%;width:${barWidth}%;max-width:100%;border-radius:2px;background:${vColor}"></div>
+            <div style="width:32px;height:3px;border-radius:0;background:var(--overlay-medium)">
+              <div style="height:100%;width:${barWidth}%;max-width:100%;border-radius:0;background:${vColor}"></div>
             </div>
           </div>
         </div>

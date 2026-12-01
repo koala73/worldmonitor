@@ -42,9 +42,9 @@ function renderPositionBar(netPct: number, label: string): string {
         <span>${escapeHtml(label)}</span>
         <span style="color:${semanticText(textColor)};font-weight:var(--fw-strong)">${sign}${clamped.toFixed(1)}%</span>
       </div>
-      <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:2px">
+      <div style="position:relative;height:8px;background:var(--overlay-light);border-radius:0">
         <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--overlay-heavy)"></div>
-        <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(2)}%;width:${halfWidth.toFixed(2)}%;background:${color};border-radius:1px"></div>
+        <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(2)}%;width:${halfWidth.toFixed(2)}%;background:${color};border-radius:0"></div>
       </div>
     </div>`;
 }

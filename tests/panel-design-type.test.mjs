@@ -252,7 +252,7 @@ const LITERAL_WEIGHT = {
 };
 /** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
 const OFF_SCALE = {
-  'src/styles/main.css': 134, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/main.css': 133, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
   'src/styles/happy-theme.css': 25,
   'src/styles/route-explorer.css': 20,

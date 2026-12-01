@@ -176,7 +176,7 @@ function injectStyles(): void {
     .fc-path-card { background: var(--overlay-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 9px 10px; }
     .fc-path-label { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); margin-bottom: 2px; }
     .fc-path-conf { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-bottom: 5px; }
-    .fc-path-bar { height: 2px; border-radius: 1px; margin: 4px 0; }
+    .fc-path-bar { height: 2px; border-radius: 0; margin: 4px 0; }
     .fc-path-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.5; }
     .fc-path-actors { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
     .fc-actor-chip { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--overlay-subtle); }
@@ -203,8 +203,8 @@ function injectStyles(): void {
     .fc-prob-item:hover .fc-prob-row { background: var(--overlay-subtle); }
     .fc-prob-label { min-width: 0; container-type: inline-size; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); line-height: 1.4; }
     .fc-bar-wrap { display: flex; align-items: center; gap: 8px; }
-    .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color); border-radius: 2px; overflow: hidden; min-width: 40px; }
-    .fc-prob-bar-fill { height: 100%; border-radius: 2px; }
+    .fc-prob-bar-track { flex: 1; height: 4px; background: var(--border-color); border-radius: 0; overflow: hidden; min-width: 40px; }
+    .fc-prob-bar-fill { height: 100%; border-radius: 0; }
     .fc-prob-pct { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); min-width: 30px; text-align: right; }
     .fc-trend-text { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
     .fc-domain-tag { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding: 2px 6px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -259,7 +259,7 @@ function injectStyles(): void {
     /* path confidence. At rest: barely visible. On row hover: full opacity   */
     /* + text label reveals below the bar. Zero extra columns needed.         */
     .fc-sim-bar-wrap { margin-top: 4px; }
-    .fc-sim-bar { height: 2px; border-radius: 1px; opacity: 0.45; transition: opacity 0.15s; }
+    .fc-sim-bar { height: 2px; border-radius: 0; opacity: 0.45; transition: opacity 0.15s; }
     .fc-prob-item:hover .fc-sim-bar { opacity: 0.9; }
     .fc-sim-label { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); display: none; margin-top: 2px; line-height: 1.2; }
     .fc-prob-item:hover .fc-sim-label { display: block; }
