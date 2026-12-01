@@ -232,8 +232,20 @@ export class MapContainer {
   private rendererInitToken = 0;
   private viewportActionToken = 0;
   private humanViewportInteractionToken = 0;
+  private mapSurfaceGestureToken = 0;
+  private surfacePointerStart: { x: number; y: number } | null = null;
   private readonly invalidateViewportAuthority = (): void => {
     this.markHumanViewportInteraction();
+  };
+  private readonly trackSurfacePointerDown = (event: PointerEvent): void => {
+    this.surfacePointerStart = (event.target as Element | null)?.tagName === 'CANVAS'
+      ? { x: event.clientX, y: event.clientY }
+      : null;
+  };
+  private readonly trackSurfacePointerUp = (event: PointerEvent): void => {
+    const start = this.surfacePointerStart;
+    this.surfacePointerStart = null;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) this.mapSurfaceGestureToken += 1;
   };
   private rendererReady = false;
   private rendererInitError: Error | null = null;
@@ -364,6 +376,9 @@ export class MapContainer {
     this.container.addEventListener('wheel', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('touchstart', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.addEventListener('pointerdown', this.trackSurfacePointerDown, { passive: true });
+    this.container.addEventListener('pointerup', this.trackSurfacePointerUp, { passive: true });
+    this.container.addEventListener('pointercancel', this.trackSurfacePointerUp, { passive: true });
 
     if (this.initialState.layers) {
       const layers = sanitizeResilienceScoreForRenderer(this.initialState.layers, this.useDeckGL);
@@ -1030,8 +1045,18 @@ export class MapContainer {
     return this.humanViewportInteractionToken;
   }
 
+  /** Counts drags across the map surface; taps and in-map control clicks leave it unchanged. */
+  public getMapSurfaceGestureToken(): number {
+    return this.mapSurfaceGestureToken;
+  }
+
   private markHumanViewportInteraction(): void {
     this.humanViewportInteractionToken += 1;
+  }
+
+  /** The latest programmatic move's token. Renderer settling and auto-rotation do not change it. */
+  public getViewportActionToken(): number {
+    return this.viewportActionToken;
   }
 
   /** False once a later programmatic move (search, panel link, agent) has superseded the one that returned `viewportActionToken`. */
@@ -2007,6 +2032,7 @@ export class MapContainer {
   }
 
   public fitCountry(code: string): void {
+    ++this.viewportActionToken;
     if (this.useGlobe) { this.globeMap?.fitCountry(code); return; }
     if (this.useDeckGL) {
       this.deckGLMap?.fitCountry(code);
@@ -2252,6 +2278,9 @@ export class MapContainer {
     this.container.removeEventListener('wheel', this.invalidateViewportAuthority);
     this.container.removeEventListener('touchstart', this.invalidateViewportAuthority);
     this.container.removeEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.removeEventListener('pointerdown', this.trackSurfacePointerDown);
+    this.container.removeEventListener('pointerup', this.trackSurfacePointerUp);
+    this.container.removeEventListener('pointercancel', this.trackSurfacePointerUp);
     this.rendererReady = false;
     const rendererReadyWaiters = Array.from(this.rendererReadyWaiters);
     this.rendererReadyWaiters.clear();

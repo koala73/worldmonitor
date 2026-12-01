@@ -296,7 +296,7 @@ const WEB_CLERK_PRO_ONLY_PANELS = new Set([
 const LATE_REGISTERED_PANEL_KEYS = new Set(['live-news']);
 const CW_PRO_GATE_TAB_RECOVERY_KEY = 'worldmonitor-cw-pro-gate-tab-recovery-v1';
 const STORAGE_ATLAS_PANEL_KEY = 'storage-facility-map';
-import { setActiveInvestigationSnapshot } from '@/services/investigation-state';
+import { noteInvestigationOpenRequested, setActiveInvestigationSnapshot } from '@/services/investigation-state';
 const INVESTIGATION_WAR_ROOM_PANEL_KEY = 'investigation-war-room';
 
 
@@ -1098,6 +1098,7 @@ export class PanelLayoutManager implements AppModule {
     options: { transient?: boolean } = {},
   ): void {
     if (this.ctx.isDestroyed) return;
+    noteInvestigationOpenRequested();
     const key = INVESTIGATION_WAR_ROOM_PANEL_KEY;
     const transient = options.transient === true;
 

@@ -28,6 +28,7 @@ import {
   parseAgentBusAction,
   type AgentBusAction,
   type AnalystActionExecutionTier,
+  type AnalystUndoOutcome,
   type DashboardControlAction,
   type EnablePanelAction,
   type OpenBillingAction,
@@ -112,7 +113,7 @@ interface DashboardControlResult {
   reason?: string;
   message: string;
   targets: Array<{ target: string; status: DashboardControlStatus; reason?: string }>;
-  undo?: () => boolean | Promise<boolean>;
+  undo?: () => Promise<AnalystUndoOutcome>;
 }
 
 type DashboardActionHandler = (
@@ -764,13 +765,13 @@ export class ChatAnalystPanel extends Panel {
         if (undoBtn.disabled) return;
         undoBtn.disabled = true;
         void (async () => {
-          let undone = false;
+          let outcome: AnalystUndoOutcome;
           try {
-            undone = (await undoFn()) !== false;
+            outcome = await undoFn();
           } catch {
-            undone = false;
+            outcome = 'failed';
           }
-          if (undone) {
+          if (outcome === 'undone') {
             const actionType = result.actionType ?? action?.type;
             if (actionType) {
               trackAnalystControlAction(actionType, 'undone', 'user_undo', tier);
@@ -778,6 +779,9 @@ export class ChatAnalystPanel extends Panel {
             chip.className = 'chat-action-chip chat-action-chip--control chat-action-chip--undone';
             chip.textContent = `Undone: ${label}`;
             replaceChildren(row, chip);
+          } else if (outcome === 'superseded') {
+            undoBtn.textContent = 'Can\u2019t undo';
+            undoBtn.title = 'The dashboard changed after this action. Undo would discard that change.';
           } else {
             undoBtn.disabled = false;
           }

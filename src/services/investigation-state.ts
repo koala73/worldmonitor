@@ -33,6 +33,16 @@ export interface ActiveInvestigationSnapshot {
 type SnapshotListener = (snapshot: ActiveInvestigationSnapshot | null) => void;
 
 let activeSnapshot: ActiveInvestigationSnapshot | null = null;
+let openRequests = 0;
+
+/** Counts War Room opens of any kind (pinned, transient, analyst) so a slow open can tell it was overtaken. */
+export function noteInvestigationOpenRequested(): void {
+  openRequests += 1;
+}
+
+export function getInvestigationOpenRequestCount(): number {
+  return openRequests;
+}
 const snapshotListeners = new Set<SnapshotListener>();
 
 export function getActiveInvestigationSnapshot(): ActiveInvestigationSnapshot | null {
