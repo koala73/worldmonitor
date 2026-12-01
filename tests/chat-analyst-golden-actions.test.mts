@@ -506,6 +506,9 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'Can I get a refund?',
     'How do I add more seats?',
     'Can I pay annually?',
+    'What does Pro cost?',
+    'What does Pro Monthly cost?',
+    'Does Pro include API access?',
   ];
   for (const query of PLAIN_BILLING_QUERIES) {
     it(`grounds "${query}" in canonical product facts`, () => {
@@ -522,6 +525,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     'What does World Monitor show about Brent pricing?',
     'How much is enterprise software spending growing?',
     'Did Iran get a refund on its oil deposits?',
+    "What does subscription revenue tell us about Netflix's growth?",
+    'What does pro sports betting cost states in lost revenue?',
   ];
   for (const query of NOT_PRODUCT_HELP) {
     it(`keeps "${query}" out of product help`, () => {
@@ -553,6 +558,8 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     assert.match(help, /API access: .*API Starter/);
     assert.match(help, /Seats: .*five Pro licenses/);
     assert.match(help, /Refunds: .*non-refundable except/);
+    assert.match(help, /Refunds: .*Beta, preview, and experimental features are excluded/);
+    assert.match(help, /Enterprise seats are set by the signed agreement/);
     assert.match(help, /https:\/\/www\.worldmonitor\.app\/docs\/terms/);
   });
 

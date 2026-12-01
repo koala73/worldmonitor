@@ -69,7 +69,8 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b`,
     String.raw`(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b`,
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
-    String.raw`(?:billing|subscription|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
+    String.raw`(?:my|our)\s+subscriptions?\b`,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
     String.raw`manage\s+(?:my\s+)?(?:plan|billing|subscription)\b`,
@@ -78,6 +79,8 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`(?:plans?|pricing|prices?|tiers?|subscriptions?|cost)\s+(?:(?:of|for|does|do|on|in)\s+)?world\s*monitor\b`,
     String.raw`how\s+much\s+(?:is|are|does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
     String.raw`(?:price|pricing|cost)\s+(?:of|for)\s+(?:a\s+|the\s+)?${WM_PLAN}${CLAUSE_END}`,
+    String.raw`what\s+(?:does|do|would|will)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+cost\b`,
+    String.raw`(?:does|do|is|are)\s+(?:a\s+|the\s+)?${WM_PLAN}\s+(?:include|come\s+with|have|give|get)\s+(?:an?\s+)?(?:rest\s+)?api\b`,
     String.raw`(?:is\s+there|do\s+you\s+(?:have|offer)|can\s+i\s+(?:get|buy|switch\s+to))\s+(?:an?\s+)?(?:annual|yearly|monthly)\s+(?:plan|subscription|option|billing)${CLAUSE_END}`,
     String.raw`(?:can|could|do)\s+(?:i|we)\s+pay\s+(?:annually|yearly|monthly)\b`,
     String.raw`how\s+many\s+(?:dashboard\s+)?(?:ai|analyst|mcp|api)\s+(?:calls?|requests?|queries|questions)\s+(?:do|can|will|would)\s+(?:i|we)\s+(?:get|have|make)\b`,
@@ -199,8 +202,8 @@ export function buildProductHelpContext(
       '- API Business and Enterprise upgrades: compare plans or contact sales via the pricing page above.',
       '- WM Analyst can open Settings -> Account via a handoff button when you click it, and never modifies billing or subscriptions automatically.',
       'API access: the REST API, official SDKs, and an API key come with API Starter, API Business, and Enterprise. Pro and Pro Business connect AI clients over MCP only, with no REST API key.',
-      'Seats: every plan except API Business is one named user, and shared logins are not allowed. API Business includes five Pro licenses (the owner plus four invited teammates), managed on monthly API Business under Avatar -> Plan & billing -> Business Seats; API Business Annual seat changes go through support. More seats, SSO, or central administration need an Enterprise agreement via the pricing page.',
-      `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially degrades a paid feature, when you object to a material change to the Terms, or where consumer-protection law requires it. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
+      'Seats: every self-serve plan except API Business is one named user, and shared logins are not allowed. Enterprise seats are set by the signed agreement. API Business includes five Pro licenses (the owner plus four invited teammates), managed on monthly API Business under Avatar -> Plan & billing -> Business Seats; API Business Annual seat changes go through support. More seats, SSO, or central administration need an Enterprise agreement via the pricing page.',
+      `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (refund of the unused prepaid period, after 30 days' notice), when you object to a material change to the Terms, or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
     ].join('\n');
   }
 

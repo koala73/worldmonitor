@@ -325,7 +325,11 @@ export default async function handler(req: Request): Promise<Response> {
         : null,
     ]);
     const productHelp = productHelpTopic
-      ? buildProductHelpContext(productHelpTopic, undefined, entitlements?.planKey)
+      ? buildProductHelpContext(
+          productHelpTopic,
+          undefined,
+          entitlements && entitlements.validUntil >= Date.now() ? entitlements.planKey : undefined,
+        )
       : undefined;
 
     // Instructions in the system prompt, feed-derived context in the final user
