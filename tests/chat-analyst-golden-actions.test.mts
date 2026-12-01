@@ -338,6 +338,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'Can I cancel my subscription?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', 'How do I subscribe to World Monitor?'), 'billing');
     assert.equal(resolveProductHelpTopic('How do I subscribe?', 'Is the Financial Times subscription worth it?'), null);
+    assert.equal(resolveProductHelpTopic('How do I revoke my World Monitor API Business key in Settings?'), 'settings');
     assert.equal(resolveProductHelpTopic('Can you show me the pricing plans?', 'Is a Bloomberg Terminal subscription worth it?'), null);
     assert.equal(resolveProductHelpTopic('Can you show me the pricing plans?', 'What is happening in Iran?'), 'billing');
     assert.equal(resolveProductHelpTopic('How much is a subscription per month?', "How do I subscribe to World Monitor's daily digest in Settings?"), 'billing');
