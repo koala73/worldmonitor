@@ -261,7 +261,7 @@ export class ChinaCorridorPanel extends Panel {
       </button>`;
     }).join('');
     const filters = CHINA_CORRIDOR_SIGNAL_FAMILIES.map((family) =>
-      `<button type="button" class="panel-tab china-corridor-filter${this.selectedFamilies.has(family) ? ' active' : ''}" data-family-filter="${family}" aria-pressed="${this.selectedFamilies.has(family)}">${escapeHtml(FAMILY_LABELS[family])}</button>`,
+      `<button type="button" class="panel-filter china-corridor-filter${this.selectedFamilies.has(family) ? ' active' : ''}" data-family-filter="${family}" aria-pressed="${this.selectedFamilies.has(family)}">${escapeHtml(FAMILY_LABELS[family])}</button>`,
     ).join('');
     const conditions = selected.conditions
       .filter((condition) => this.selectedFamilies.has(condition.family))
@@ -271,7 +271,7 @@ export class ChinaCorridorPanel extends Panel {
     this.setSafeContent(unsafeRawHtml(`
       <div class="china-corridor-panel">
         <div class="china-corridor-compare" role="tablist" aria-label="Compare China logistics corridors">${compare}</div>
-        <div class="panel-tabs china-corridor-filters" role="group" aria-label="Signal-family filters">${filters}</div>
+        <div class="panel-filters china-corridor-filters" role="group" aria-label="Signal-family filters">${filters}</div>
         <section id="china-corridor-tabpanel" role="tabpanel" aria-labelledby="china-corridor-tab-${selected.id}">
           <div class="china-corridor-detail__heading">
             <div>

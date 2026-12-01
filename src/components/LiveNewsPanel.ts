@@ -536,13 +536,12 @@ export class LiveNewsPanel extends Panel {
   /** Creates a single channel tab button with click and drag handlers. */
   private createChannelButton(channel: LiveChannel): HTMLButtonElement {
     const btn = document.createElement('button');
-    btn.className = `live-channel-btn ${channel.id === this.activeChannel.id ? 'active' : ''}`;
+    btn.className = `live-channel-btn panel-filter panel-filter--live ${channel.id === this.activeChannel.id ? 'active' : ''}`;
     btn.setAttribute('aria-pressed', String(channel.id === this.activeChannel.id));
     btn.dataset.channelId = channel.id;
 
     btn.textContent = this.getChannelDisplayName(channel);
 
-    btn.style.cursor = 'grab';
     // Keyboard parity for the mouse drag reorder in createChannelSwitcher:
     // arrows move the focused channel one slot and persist through the same
     // applyChannelOrderFromDom path a completed drag uses.

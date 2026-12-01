@@ -113,10 +113,10 @@ export class InternetDisruptionsPanel extends Panel {
       ddos: t('panels.internetDisruptionsTabs.ddos'),
       anomalies: t('panels.internetDisruptionsTabs.anomalies'),
     };
-    return h('div', { className: 'id-tabs' },
+    return h('div', { className: 'panel-tabs id-tabs' },
       ...(['outages', 'ddos', 'anomalies'] as Tab[]).map(tab =>
         h('button', {
-          className: `id-tab-btn${this.tab === tab ? ' active' : ''}`,
+          className: `panel-tab id-tab-btn${this.tab === tab ? ' active' : ''}`,
           dataset: { tab },
         },
           labels[tab],

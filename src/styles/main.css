@@ -3481,29 +3481,10 @@ body.panel-resize-active iframe {
   min-width: 0;
 }
 
+/* Shape and states come from .panel-filter.panel-filter--live (panels.css). */
 .live-channel-btn {
-  padding: 4px 8px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  cursor: pointer;
-  transition: all 0.2s;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
-}
-
-.live-channel-btn:hover {
-  border-color: var(--text-dim);
-  color: var(--text);
-}
-
-.live-channel-btn.active {
-  background: var(--red-strong);
-  border-color: var(--red-strong);
-  color: white;
+  letter-spacing: var(--tracking-caps);
 }
 
 .live-channel-btn.loading {
@@ -4597,40 +4578,11 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   gap: 4px;
 }
 
+/* Shape and states come from .panel-filter.panel-filter--live (panels.css). */
 .webcam-region-btn,
 .webcam-view-btn {
-  padding: 4px 8px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  cursor: pointer;
-  transition: all 0.2s;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.webcam-region-btn:hover,
-.webcam-view-btn:hover {
-  border-color: var(--text-dim);
-  color: var(--text);
-}
-
-.webcam-region-btn.active {
-  background: var(--red-strong);
-  border-color: var(--red-strong);
-  color: white;
-}
-
-.webcam-view-btn.active {
-  background: var(--red-strong);
-  border-color: var(--red-strong);
-  color: white;
+  letter-spacing: var(--tracking-caps);
 }
 
 .webcam-grid {
@@ -19620,39 +19572,15 @@ button.popup-link {
 
 /* Service Status Panel */
 /* ── Internet Disruptions Panel ─────────────────────────────────────────── */
-.id-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 6px 0 0;
-  border-bottom: 1px solid rgba(255,255,255,.08);
-}
-.id-tab-btn {
-  flex: 1;
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 4px 4px 6px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  font-weight: 500;
-  color: rgba(255,255,255,.45);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  white-space: nowrap;
-  transition: color .15s, border-color .15s;
-}
-.id-tab-btn:hover { color: rgba(255,255,255,.75); }
-.id-tab-btn.active { color: #fff; border-bottom-color: #4a9eff; }
+/* The tab bar is the shared .panel-tabs / .panel-tab (panels.css). */
 .id-tab-count {
-  background: rgba(255,255,255,.12);
-  border-radius: 8px;
+  background: var(--overlay-medium);
+  border-radius: var(--radius-sm);
   padding: 0 5px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 16px;
 }
-.id-tab-btn.active .id-tab-count { background: rgba(74,158,255,.25); }
+.id-tab-btn.active .id-tab-count { background: color-mix(in srgb, var(--accent) var(--tint), transparent); }
 .id-empty {
   padding: 24px 12px;
   text-align: center;
@@ -19836,28 +19764,6 @@ button.popup-link {
   gap: 4px;
   padding-bottom: 8px;
   flex-wrap: wrap;
-}
-
-.status-filter-btn {
-  padding: 4px 8px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.status-filter-btn:hover {
-  background: var(--overlay-light);
-  color: var(--text);
-}
-
-.status-filter-btn.active {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
 }
 
 .service-status-list {
@@ -27047,30 +26953,11 @@ body.map-width-resizing {
   min-width: 0;
 }
 
+/* Shape and states come from .panel-filter (panels.css). */
 .debt-tab {
   flex: 1;
-  padding: 4px 6px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.debt-tab:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.debt-tab.active {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
+  letter-spacing: var(--tracking-caps);
 }
 
 .debt-search {
@@ -27501,23 +27388,9 @@ body.map-width-resizing {
 
 .cp-market-bar::-webkit-scrollbar { display: none; }
 
+/* Shape and states come from .panel-filter (panels.css). */
 .cp-market-btn {
-  font-size: calc(0.68rem * var(--wm-panel-effective-scale, 1));
-  padding: 2px 6px;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-family: inherit;
-  white-space: nowrap;
   flex-shrink: 0;
-}
-
-.cp-market-btn.active {
-  background: var(--overlay-subtle);
-  color: var(--text-primary, #e0e0e0);
-  border-color: var(--text-dim);
 }
 
 .cp-global-row {
@@ -27949,26 +27822,10 @@ body.map-width-resizing {
   flex-wrap: wrap;
   gap: 4px;
 }
+/* Shape and states come from .panel-filter (panels.css). */
 .chat-chip {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  padding: 3px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-.chat-chip:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-.chat-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
+  letter-spacing: var(--tracking-caps);
 }
 .chat-analyst-control-bar {
   display: flex;
@@ -29559,30 +29416,6 @@ body.map-width-resizing {
   padding: 0;
 }
 
-.ecp-filter-btn {
-  padding: 4px 10px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.ecp-filter-btn:hover {
-  color: var(--text);
-  border-color: var(--text-dim);
-}
-
-.ecp-filter-active {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
-}
-
-.ecp-filter-active:hover {
-  color: var(--bg);
-}
 
 .ecp-policy-list {
   display: flex;

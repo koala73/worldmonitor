@@ -252,10 +252,10 @@ export class EnergyDisruptionsPanel extends Panel {
 
     const typeButtons = EVENT_TYPE_FILTERS.map(f => {
       const active = f.key === this.activeTypeFilter;
-      return `<button class="ed-chip${active ? ' ed-chip-active' : ''}" data-filter-type="${escapeHtml(f.key)}">${escapeHtml(f.label)}</button>`;
+      return `<button class="panel-filter ed-chip${active ? ' ed-chip-active' : ''}" data-filter-type="${escapeHtml(f.key)}">${escapeHtml(f.label)}</button>`;
     }).join('');
 
-    const ongoingBtn = `<button class="ed-chip${this.ongoingOnly ? ' ed-chip-active' : ''}" data-toggle-ongoing>Ongoing only</button>`;
+    const ongoingBtn = `<button class="panel-filter ed-chip${this.ongoingOnly ? ' ed-chip-active' : ''}" data-toggle-ongoing>Ongoing only</button>`;
 
     const attribution = attributionFooterHtml({
       sourceType: 'classifier',
@@ -293,10 +293,6 @@ export class EnergyDisruptionsPanel extends Panel {
         .ed-wrap { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
         .ed-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 0 6px 0; }
         .ed-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-        .ed-chip { background: rgba(255,255,255,0.04); color: var(--text-dim, #aaa); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 2px 8px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); cursor: pointer; }
-        .ed-chip:hover { background: rgba(255,255,255,0.08); color: var(--text, #eee); }
-        .ed-chip-active { background: #2980b9; border-color: #2980b9; color: #fff; }
-        .ed-chip-active:hover { background: #2471a3; }
         .ed-table td { vertical-align: top; }
         .ed-row { cursor: pointer; }
         .ed-row:hover td { background: rgba(255,255,255,0.03); }

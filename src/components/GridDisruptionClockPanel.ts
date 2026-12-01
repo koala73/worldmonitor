@@ -96,7 +96,7 @@ export class GridDisruptionClockPanel extends Panel {
   private selected: GridClockRegion['code'] = 'CA';
   private refreshFailed = false;
   private clockTimer: ReturnType<typeof setInterval>;
-  private readonly selector = h('div', { className: 'grid-clock-selector', role: 'group' });
+  private readonly selector = h('div', { className: 'panel-filters grid-clock-selector', role: 'group' });
   private readonly readings = h('div');
   private readonly clock = h('div', { className: 'grid-clock' }, this.selector, this.readings);
 
@@ -152,7 +152,7 @@ export class GridDisruptionClockPanel extends Panel {
     if (this.selector.children.length !== regions.length
       || regions.some(({ code }, index) => this.selector.children[index]?.getAttribute('data-region') !== code)) {
       this.selector.replaceChildren(...regions.map(({ code }) => h('button', {
-        type: 'button', 'data-region': code,
+        type: 'button', className: 'panel-filter', 'data-region': code,
         onclick: (event: MouseEvent) => {
           (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
           this.selected = code;

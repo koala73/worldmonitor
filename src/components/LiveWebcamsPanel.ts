@@ -276,7 +276,7 @@ export class LiveWebcamsPanel extends Panel {
 
     regions.forEach(({ key, label }) => {
       const btn = document.createElement('button');
-      btn.className = `webcam-region-btn${key === this.regionFilter ? ' active' : ''}`;
+      btn.className = `webcam-region-btn panel-filter panel-filter--live${key === this.regionFilter ? ' active' : ''}`;
       btn.dataset.region = key;
       btn.textContent = label;
       btn.addEventListener('click', () => this.setRegionFilter(key));
@@ -287,14 +287,14 @@ export class LiveWebcamsPanel extends Panel {
     viewGroup.className = 'webcam-toolbar-group';
 
     const gridBtn = document.createElement('button');
-    gridBtn.className = `webcam-view-btn${this.viewMode === 'grid' ? ' active' : ''}`;
+    gridBtn.className = `webcam-view-btn panel-filter panel-filter--live${this.viewMode === 'grid' ? ' active' : ''}`;
     gridBtn.dataset.mode = 'grid';
     setTrustedHtml(gridBtn, trustedHtml('<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>', "legacy direct innerHTML migration"));
     gridBtn.title = 'Grid view';
     gridBtn.addEventListener('click', () => this.setViewMode('grid'));
 
     const singleBtn = document.createElement('button');
-    singleBtn.className = `webcam-view-btn${this.viewMode === 'single' ? ' active' : ''}`;
+    singleBtn.className = `webcam-view-btn panel-filter panel-filter--live${this.viewMode === 'single' ? ' active' : ''}`;
     singleBtn.dataset.mode = 'single';
     setTrustedHtml(singleBtn, trustedHtml('<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="18" height="14" rx="2"/><rect x="3" y="19" width="18" height="2" rx="1"/></svg>', "legacy direct innerHTML migration"));
     singleBtn.title = 'Single view';

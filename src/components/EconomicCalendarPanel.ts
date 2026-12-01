@@ -135,15 +135,10 @@ export class EconomicCalendarPanel extends Panel {
       { key: 'us',  label: 'US' },
       { key: 'eu',  label: 'EU' },
     ];
-    return `<div style="display:flex;gap:4px;padding:0 14px 10px">` +
+    return `<div class="panel-filters econ-cal-regions">` +
       tabs.map(({ key, label }) => {
         const active = this._region === key;
-        return `<button data-region="${key}" style="
-          padding:3px 10px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;letter-spacing:0.04em;
-          border-radius:3px;border:none;cursor:pointer;
-          background:${active ? 'rgba(255,255,255,0.15)' : 'transparent'};
-          color:${active ? 'var(--text)' : 'rgba(255,255,255,0.35)'};
-        ">${escapeHtml(label)}</button>`;
+        return `<button class="panel-filter${active ? ' active' : ''}" data-region="${key}" aria-pressed="${active}">${escapeHtml(label)}</button>`;
       }).join('') +
     `</div>`;
   }

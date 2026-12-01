@@ -5,25 +5,7 @@
 }
 .grid-clock[data-phase="watch"], .grid-clock[data-phase="disrupted"] { --clock-tone: var(--yellow-text, var(--yellow)); }
 .grid-clock[data-phase="recovering"], .grid-clock[data-phase="restored"] { --clock-tone: var(--green-text, var(--green)); }
-.grid-clock-selector {
-  display: inline-flex;
-  max-width: 100%;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--panel-border);
-  border-radius: 4px;
-}
-.grid-clock-selector button {
-  background: transparent;
-  border: 0;
-  border-radius: 2px;
-  color: var(--text-secondary);
-  padding: 5px 10px;
-  font: inherit;
-  cursor: pointer;
-}
-.grid-clock-selector button[aria-pressed="true"] { background: var(--text-secondary); color: var(--bg); }
+/* Region buttons are .panel-filter chips in a .panel-filters row (panels.css). */
 .grid-clock :is(button, a, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .grid-clock-readout { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 7px; }
 .grid-clock-phase, .grid-clock h3 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }

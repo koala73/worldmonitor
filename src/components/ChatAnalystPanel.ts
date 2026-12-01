@@ -261,10 +261,10 @@ export class ChatAnalystPanel extends Panel {
 
     const focusGroup = h('div', { className: 'chat-options-section' });
     focusGroup.appendChild(h('div', { className: 'chat-options-heading' }, 'Focus'));
-    const chipBar = h('div', { className: 'chat-analyst-chips' });
+    const chipBar = h('div', { className: 'panel-filters chat-analyst-chips' });
     for (const d of DOMAINS) {
       const chip = h('button', {
-        className: `chat-chip${d.id === this.domainFocus ? ' active' : ''}`,
+        className: `panel-filter chat-chip${d.id === this.domainFocus ? ' active' : ''}`,
         type: 'button',
         dataset: { domain: d.id },
       }, d.label);

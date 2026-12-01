@@ -120,8 +120,6 @@ function injectStyles(): void {
   style.textContent = `
     .fc-panel { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); }
     .fc-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border-color, #333); }
-    .fc-filter { background: transparent; border: 1px solid var(--border-color, #444); color: var(--text-secondary, #aaa); padding: 2px 8px; border-radius: 3px; cursor: pointer; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-family: inherit; }
-    .fc-filter.fc-active { background: var(--accent-color, #3b82f6); color: #fff; border-color: var(--accent-color, #3b82f6); }
 
     /* ── NEXUS: theater grid ─────────────────────────────────────────────── */
     .fc-nexus { padding: 8px 0; }
@@ -626,10 +624,10 @@ export class ForecastPanel extends Panel {
   private render(): void {
     const visibleForecasts = this.getVisibleForecasts();
     const filtersHtml = DOMAINS.map(d =>
-      `<button class="fc-filter${d === this.activeDomain ? ' fc-active' : ''}" data-fc-domain="${d}">${DOMAIN_LABELS[d]}</button>`
+      `<button class="panel-filter fc-filter${d === this.activeDomain ? ' fc-active' : ''}" data-fc-domain="${d}">${DOMAIN_LABELS[d]}</button>`
     ).join('');
     const regionsHtml = FORECAST_REGIONS.map(r =>
-      `<button class="fc-filter${r.id === this.selectedRegion ? ' fc-active' : ''}" data-fc-region="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`
+      `<button class="panel-filter fc-filter${r.id === this.selectedRegion ? ' fc-active' : ''}" data-fc-region="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`
     ).join('');
 
     if (visibleForecasts.length === 0) {

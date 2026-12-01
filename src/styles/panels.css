@@ -84,6 +84,63 @@
 }
 
 /* ----------------------------------------------------------
+   Shared Panel Filters
+   Chips that narrow or sort what a panel shows. Each filter button
+   carries .panel-filter beside its own class; the panel's class keeps
+   only layout and behaviour. The active state is quiet. Live News
+   and Webcams add .panel-filter--live, which keeps the red active
+   state for the playing channel and region (owner decision, 2026-11-30).
+   ---------------------------------------------------------- */
+.panel-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.panel-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-regular);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+
+.panel-filter:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* Panels name their active class differently; the list is closed. */
+.panel-filter:is(.active, [aria-pressed="true"], .fc-active, .ecp-filter-active, .sa-filter-active, .ed-chip-active, .watchlist-pill-active) {
+  background: var(--overlay-medium);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.panel-filter--live.active {
+  background: var(--red-strong);
+  border-color: var(--red-strong);
+  color: #fff;
+}
+
+.panel-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ----------------------------------------------------------
    Panel tables
    A panel is narrow on a phone and in the desktop sidebar, whose
    columns can be 214px wide, so table rules key on the panel's
@@ -220,14 +277,6 @@
   color: var(--text);
 }
 
-.panel-content:has(.china-corridor-panel) {
-  padding-top: 8px;
-}
-
-.panel-content > .china-corridor-panel:has(.china-corridor-filters) {
-  margin-inline: 0;
-}
-
 .china-corridor-compare {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -283,19 +332,8 @@
   line-height: 1.25;
 }
 
-.china-corridor-filters.panel-tabs {
+.china-corridor-filters {
   min-width: 0;
-  padding: 2px 0 0;
-  background: transparent;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-.china-corridor-filter.panel-tab {
-  min-height: 32px;
-  padding: 6px 9px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  transition-property: color, background-color, border-color;
 }
 
 .china-corridor-detail__heading {
@@ -1515,32 +1553,7 @@
 }
 
 .sa-filters {
-  display: flex;
-  gap: 2px;
   margin-bottom: 6px;
-  flex-wrap: wrap;
-}
-
-.sa-filter {
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  color: var(--text-dim);
-  padding: 3px 10px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  cursor: pointer;
-  border-radius: 3px;
-  transition: all 0.15s;
-}
-
-.sa-filter:hover {
-  border-color: var(--text-faint);
-  color: var(--text-secondary);
-}
-
-.sa-filter-active {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .sa-list {
@@ -3709,32 +3722,6 @@ a.hub-top-story {
   flex-wrap: wrap;
 }
 
-.watchlist-pills {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.watchlist-pill {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  padding: 3px 8px;
-  font-family: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  cursor: pointer;
-  border-radius: 10px;
-  transition: color 0.1s ease, border-color 0.1s ease, background 0.1s ease;
-}
-.watchlist-pill:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.watchlist-pill-active {
-  color: var(--accent);
-  background: var(--overlay-medium);
-  border-color: var(--border-strong);
-}
 
 .watchlist-sort {
   margin-left: auto;
@@ -4645,4 +4632,13 @@ td.fx-inverse {
   margin-top: 7px;
   font-size: calc(8px * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
+}
+
+/* Filter rows that used inline layout styles. */
+.econ-cal-regions {
+  padding: 0 14px 10px;
+}
+
+.disease-filters {
+  margin-bottom: 8px;
 }

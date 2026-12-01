@@ -27,7 +27,9 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(resolve(__dirname, '..', ...p), 'utf-8');
 
-const css = read('src', 'styles', 'main.css');
+// panels.css holds the shared primitives (.panel-filter--live for the Live
+// News and Webcams active pills); main.css @imports it.
+const css = read('src', 'styles', 'main.css') + '\n' + read('src', 'styles', 'panels.css');
 const tabBar = read('src', 'components', 'PanelTabBar.ts');
 const pizzint = read('src', 'components', 'PizzIntIndicator.ts');
 const panelLayout = read('src', 'app', 'panel-layout.ts');
@@ -207,9 +209,8 @@ describe('color-contrast — live/webcam active pills', () => {
 
   it('the known active/critical pills use --red-strong, not the failing --red', () => {
     for (const sel of [
-      '.live-channel-btn.active',
-      '.webcam-region-btn.active',
-      '.webcam-view-btn.active',
+      // Live News channel and Webcams region/view buttons share this modifier.
+      '.panel-filter--live.active',
       '.webcam-feed-btn.active',
       '.focal-point-urgency.critical',
       // hover state: the base rule sets white text, this swaps to a red bg
@@ -221,6 +222,15 @@ describe('color-contrast — live/webcam active pills', () => {
       assert.ok(block, `${sel} rule must exist`);
       assert.match(block[1], /background:\s*var\(--red-strong\)/,
         `${sel} must use --red-strong`);
+    }
+  });
+
+  it('Live News and Webcams buttons carry the red-strong live modifier', () => {
+    const live = read('src', 'components', 'LiveNewsPanel.ts');
+    const cams = read('src', 'components', 'LiveWebcamsPanel.ts');
+    assert.match(live, /live-channel-btn panel-filter panel-filter--live/);
+    for (const cls of ['webcam-region-btn', 'webcam-view-btn']) {
+      assert.match(cams, new RegExp(`${cls} panel-filter panel-filter--live`));
     }
   });
 
