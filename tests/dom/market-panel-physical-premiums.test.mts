@@ -208,6 +208,17 @@ describe('CommoditiesPanel physical-premium tab', () => {
     expect(text).toContain('Shanghai Gold Exchange SHAU PM benchmark');
     expect(text).toContain('As of 2026-08-18');
 
+    // Labels sit apart from values, so the values render at body size instead of
+    // whole "Physical: CNY …" sentences wrapping at the 14px value size.
+    const card = panel.getElement().querySelector<HTMLElement>('.physical-premium-grid .physical-premium-item');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('.commodity-price')).toBeNull();
+    expect([...card!.querySelectorAll('.physical-premium-label')].map((el) => el.textContent))
+      .toEqual(['Physical:', 'Paper:', 'Premium:']);
+    expect([...card!.querySelectorAll('.physical-premium-value')].map((el) => el.textContent))
+      .toEqual(['CNY 953.88/g', '$4,455.60/oz', '-$46.79/oz (-1.05%)']);
+    expect(card?.querySelector('.physical-premium-value.down')).not.toBeNull();
+
     expect(panel.selectTab('commodities')).toMatchObject({ ok: true, effectiveTab: 'commodities' });
     await flush();
     expect(panel.selectTab('physical')).toEqual({

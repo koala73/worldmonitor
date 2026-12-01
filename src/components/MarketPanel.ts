@@ -656,15 +656,15 @@ export class CommoditiesPanel extends Panel {
         : this._renderPhysicalDivergenceState('PHYSICAL_DIVERGENCE_STATE_MISSING_INPUT', 0);
       return `<div class="commodity-item physical-premium-item">
         <div class="commodity-name">${escapeHtml(metal)}</div>
-        <div class="commodity-price">${escapeHtml(t('components.commodities.physical'))}: CNY ${escapeHtml(physicalPrice)}/${unit}</div>
-        <div class="commodity-price">${escapeHtml(t('components.commodities.paper'))}: $${escapeHtml(paperPrice)}/oz</div>
-        <div class="commodity-change ${getChangeClass(premium.premiumPct)}">${escapeHtml(t('components.commodities.premium'))}: ${escapeHtml(premiumUsd)}/oz (${escapeHtml(premiumPct)})</div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.physical'))}:</span> <span class="physical-premium-value">CNY ${escapeHtml(physicalPrice)}/${unit}</span></div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.paper'))}:</span> <span class="physical-premium-value">$${escapeHtml(paperPrice)}/oz</span></div>
+        <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.premium'))}:</span> <span class="physical-premium-value ${getChangeClass(premium.premiumPct)}">${escapeHtml(premiumUsd)}/oz (${escapeHtml(premiumPct)})</span></div>
         ${divergenceStatus}
         <div style="margin-top:4px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)" title="${escapeHtml(premium.physical.source)}">${escapeHtml(premium.physical.source)}<br>${escapeHtml(t('components.commodities.asOf', { date: premium.physical.asOf }))}</div>
       </div>`;
     });
     const composite = this._renderPhysicalDivergenceComposite();
-    return `${composite}<div class="commodities-grid">${rows.join('')}</div>`;
+    return `${composite}<div class="commodities-grid physical-premium-grid">${rows.join('')}</div>`;
   }
 
   private _renderPhysicalDivergenceReading(reading: PhysicalDivergenceReading): string {
