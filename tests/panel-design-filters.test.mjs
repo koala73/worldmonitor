@@ -171,6 +171,21 @@ describe('panel filter primitive', () => {
         for (const [, list] of uses) {
           if (!/\bpanel-filter\b/.test(list)) missing.push(`${file}: "${list}"`);
         }
+        // Inline styles beat the primitive, so none may ride on these buttons:
+        // an HTML template attribute, an h() `style:` prop, or a `.style.<prop>`
+        // write on the element (display alone is behaviour, not look).
+        for (const [tag] of source.matchAll(new RegExp(`<button\\b[^>]*\\b${cls}\\b[^>]*>`, 'g'))) {
+          if (/\bstyle=/.test(tag)) missing.push(`${file}: inline style on .${cls}: ${tag.slice(0, 80)}`);
+        }
+        // h('button', { … }) props: up to the brace that closes them on its own line.
+        for (const [, props] of source.matchAll(/h\('button',\s*\{([\s\S]*?)\n\s*\}/g)) {
+          if (new RegExp(`\\b${cls}\\b`).test(props) && /\bstyle\s*:/.test(props)) missing.push(`${file}: style prop on .${cls}`);
+        }
+        for (const [, el] of source.matchAll(new RegExp(`(\\w+)\\.className\\s*=\\s*[\`'"][^\`'"]*\\b${cls}\\b`, 'g'))) {
+          for (const [write] of source.matchAll(new RegExp(`\\b${el}\\.style\\.(?!display\\b)\\w+\\s*=`, 'g'))) {
+            missing.push(`${file}: ${write.trim()} on .${cls}`);
+          }
+        }
       }
     }
     for (const [file, re] of Object.entries(UNCLASSED)) {
