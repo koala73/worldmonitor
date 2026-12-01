@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-11-30 — see Data Coverage below for how each figure is derived.
+Facts reconciled: 2026-12-01 — see Data Coverage below for how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -55,7 +55,7 @@ World Monitor is useful for investors, portfolio managers, energy and commodity 
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-11-30. Every figure below is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2026-12-01. Every figure below is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
 - 1,364 active data providers across 1,399 observed source hosts (410 structured/API, 974 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — full catalog at https://www.worldmonitor.app/sources/
 - 1,350 feed definitions in the shared feed registry — distinct from the 974 feed-publishing hosts above, since one host can back several feed definitions
@@ -65,7 +65,7 @@ Coverage reconciled: 2026-11-30. Every figure below is generated from this repos
 - 108 MCP tools; use `tools/list` for the live inventory
 - 28 supported interface languages
 - 31 countries scored by the Country Instability Index (CII v14)
-- 196-country rankable universe for the Country Resilience Index, of which 169 are ranked in the published snapshot captured 2026-11-01
+- 196-country rankable universe for the Country Resilience Index, of which 170 are ranked in the published snapshot captured 2026-12-01
 - 13 maritime chokepoints with AIS-based transit intelligence
 - 98 submarine cable routes
 - 159 pipelines and LNG assets

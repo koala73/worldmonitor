@@ -5,7 +5,7 @@
 
 > Version: 2.11.9 · Last updated: 2026-11-26
 
-World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 169 of 196 countries.
+World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 170 of 196 countries.
 
 A single codebase produces specialized variants — geopolitical, technology, finance, commodity, happy, and energy — each with distinct feeds, panels, map layers, and branding. The multi-variant architecture uses build-time selection via the VITE_VARIANT environment variable, with runtime switching available via the header bar. Each variant tree-shakes unused data files so audience-specific builds can omit unrelated panels, feeds, and map registries.
 
@@ -495,7 +495,7 @@ Tier-1 membership is curated rather than algorithmic: a country is included when
 <a id="corpus-country-resilience-index-cri"></a>
 ### Country Resilience Index (CRI)
 
-The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 169 of 196 countries.
+The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 170 of 196 countries.
 
 The Country Resilience Index (CRI) is a composite 0–100 score of a country’s structural ability to absorb and recover from shocks. Where the CII measures short-term instability, the CRI measures durable capacity — economic, infrastructure, energy, social-governance, health-and-food, and recovery strength — refreshed every six hours from official sources with full coverage and imputation provenance.
 
@@ -2919,179 +2919,180 @@ callout with the last update time.
 <a id="corpus-published-country-resilience-ranking"></a>
 ## Published country resilience ranking
 
-Snapshot `docs/snapshots/resilience-ranking-2026-11-01.json` captured 2026-11-01. This 2026-11-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
+Snapshot `docs/snapshots/resilience-ranking-2026-12-01.json` captured 2026-12-01. This 2026-12-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
 
 | Rank | Country | Code | Score | Coverage |
 | ---: | --- | --- | ---: | ---: |
-| 1 | Switzerland | CH | 76.4 | 78% |
-| 2 | Norway | NO | 75.3 | 75% |
-| 3 | Iceland | IS | 74.4 | 77% |
-| 4 | Denmark | DK | 74.0 | 78% |
-| 5 | Japan | JP | 71.4 | 79% |
-| 6 | New Zealand | NZ | 68.7 | 76% |
-| 7 | Czechia | CZ | 68.0 | 78% |
-| 8 | Sweden | SE | 67.6 | 78% |
-| 9 | Finland | FI | 67.5 | 78% |
-| 10 | Luxembourg | LU | 66.9 | 77% |
-| 11 | Samoa | WS | 66.8 | 78% |
-| 12 | Portugal | PT | 65.9 | 80% |
-| 13 | Italy | IT | 65.3 | 80% |
-| 14 | Spain | ES | 65.0 | 78% |
-| 15 | Slovenia | SI | 64.9 | 77% |
-| 16 | Lithuania | LT | 64.7 | 77% |
-| 17 | Germany | DE | 64.5 | 78% |
-| 18 | Uruguay | UY | 64.4 | 77% |
-| 19 | United Arab Emirates | AE | 64.2 | 78% |
-| 20 | Austria | AT | 64.1 | 78% |
-| 21 | Albania | AL | 64.1 | 84% |
-| 22 | Bulgaria | BG | 63.9 | 83% |
-| 23 | Netherlands | NL | 63.8 | 78% |
-| 24 | Ireland | IE | 63.5 | 77% |
-| 25 | Kuwait | KW | 62.8 | 74% |
-| 26 | Latvia | LV | 62.7 | 78% |
-| 27 | Cyprus | CY | 62.7 | 77% |
-| 28 | France | FR | 62.5 | 80% |
-| 29 | Montenegro | ME | 62.2 | 79% |
-| 30 | Qatar | QA | 62.0 | 76% |
-| 31 | Serbia | RS | 61.8 | 81% |
-| 32 | United Kingdom | GB | 61.5 | 79% |
-| 33 | Greece | GR | 61.5 | 79% |
-| 34 | Estonia | EE | 61.3 | 77% |
-| 35 | Slovakia | SK | 61.2 | 78% |
-| 36 | Barbados | BB | 61.2 | 66% |
-| 37 | Peru | PE | 61.1 | 82% |
-| 38 | Poland | PL | 61.1 | 79% |
-| 39 | Uzbekistan | UZ | 60.6 | 82% |
-| 40 | Croatia | HR | 60.6 | 77% |
-| 41 | Tajikistan | TJ | 60.4 | 80% |
-| 42 | Belgium | BE | 60.2 | 78% |
-| 43 | South Korea | KR | 59.5 | 80% |
-| 44 | Canada | CA | 59.4 | 80% |
-| 45 | Australia | AU | 59.3 | 79% |
-| 46 | Hungary | HU | 58.9 | 78% |
-| 47 | Azerbaijan | AZ | 58.4 | 81% |
-| 48 | Romania | RO | 58.4 | 77% |
-| 49 | Chile | CL | 58.4 | 77% |
-| 50 | Georgia | GE | 58.2 | 82% |
-| 51 | Brunei | BN | 58.1 | 76% |
-| 52 | United States | US | 58.0 | 80% |
-| 53 | Kazakhstan | KZ | 57.8 | 79% |
-| 54 | Solomon Islands | SB | 57.8 | 71% |
-| 55 | Israel | IL | 57.5 | 79% |
-| 56 | Singapore | SG | 57.4 | 76% |
-| 57 | Brazil | BR | 57.3 | 83% |
-| 58 | Malta | MT | 57.3 | 77% |
-| 59 | Oman | OM | 57.1 | 78% |
-| 60 | Saudi Arabia | SA | 56.7 | 77% |
-| 61 | Vanuatu | VU | 56.7 | 73% |
-| 62 | Malaysia | MY | 56.7 | 77% |
-| 63 | Fiji | FJ | 56.4 | 79% |
-| 64 | Belize | BZ | 56.1 | 77% |
+| 1 | Switzerland | CH | 76.8 | 79% |
+| 2 | Norway | NO | 75.4 | 75% |
+| 3 | Iceland | IS | 74.5 | 77% |
+| 4 | Denmark | DK | 74.1 | 78% |
+| 5 | Japan | JP | 71.9 | 79% |
+| 6 | New Zealand | NZ | 68.3 | 76% |
+| 7 | Czechia | CZ | 68.1 | 78% |
+| 8 | Samoa | WS | 67.6 | 78% |
+| 9 | Finland | FI | 67.3 | 78% |
+| 10 | Luxembourg | LU | 66.8 | 77% |
+| 11 | Sweden | SE | 66.2 | 78% |
+| 12 | Portugal | PT | 65.7 | 78% |
+| 13 | Slovenia | SI | 65.6 | 78% |
+| 14 | Italy | IT | 65.4 | 78% |
+| 15 | Spain | ES | 65.0 | 81% |
+| 16 | Germany | DE | 64.7 | 78% |
+| 17 | United Arab Emirates | AE | 64.6 | 77% |
+| 18 | Uruguay | UY | 64.6 | 77% |
+| 19 | Netherlands | NL | 64.1 | 78% |
+| 20 | Austria | AT | 64.0 | 78% |
+| 21 | Lithuania | LT | 63.8 | 78% |
+| 22 | Ireland | IE | 63.7 | 77% |
+| 23 | Bulgaria | BG | 63.5 | 83% |
+| 24 | Albania | AL | 63.4 | 82% |
+| 25 | Latvia | LV | 63.3 | 78% |
+| 26 | Cyprus | CY | 63.2 | 77% |
+| 27 | France | FR | 62.5 | 80% |
+| 28 | United Kingdom | GB | 62.3 | 79% |
+| 29 | Kuwait | KW | 62.2 | 74% |
+| 30 | Peru | PE | 61.9 | 82% |
+| 31 | Estonia | EE | 61.8 | 79% |
+| 32 | Greece | GR | 61.7 | 78% |
+| 33 | Slovakia | SK | 61.5 | 78% |
+| 34 | Qatar | QA | 61.5 | 75% |
+| 35 | Barbados | BB | 61.5 | 66% |
+| 36 | Serbia | RS | 61.1 | 80% |
+| 37 | Poland | PL | 61.0 | 78% |
+| 38 | Montenegro | ME | 61.0 | 79% |
+| 39 | Uzbekistan | UZ | 60.8 | 84% |
+| 40 | Belgium | BE | 60.8 | 78% |
+| 41 | Croatia | HR | 60.5 | 78% |
+| 42 | Australia | AU | 60.1 | 80% |
+| 43 | South Korea | KR | 60.1 | 80% |
+| 44 | Tajikistan | TJ | 59.7 | 80% |
+| 45 | Chile | CL | 59.3 | 79% |
+| 46 | Azerbaijan | AZ | 59.3 | 82% |
+| 47 | Bhutan | BT | 59.2 | 79% |
+| 48 | Romania | RO | 59.1 | 79% |
+| 49 | Canada | CA | 59.1 | 80% |
+| 50 | Kazakhstan | KZ | 59.0 | 79% |
+| 51 | Hungary | HU | 59.0 | 80% |
+| 52 | Brunei | BN | 58.7 | 76% |
+| 53 | United States | US | 58.3 | 79% |
+| 54 | Georgia | GE | 57.8 | 82% |
+| 55 | Solomon Islands | SB | 57.8 | 71% |
+| 56 | Singapore | SG | 57.7 | 76% |
+| 57 | Israel | IL | 57.7 | 78% |
+| 58 | Vanuatu | VU | 57.5 | 73% |
+| 59 | Malta | MT | 57.5 | 77% |
+| 60 | Malaysia | MY | 57.4 | 77% |
+| 61 | Oman | OM | 57.1 | 79% |
+| 62 | Brazil | BR | 57.0 | 84% |
+| 63 | Belize | BZ | 56.6 | 77% |
+| 64 | Mongolia | MN | 56.3 | 80% |
 | 65 | Suriname | SR | 55.8 | 80% |
-| 66 | Jamaica | JM | 55.7 | 82% |
-| 67 | Bosnia & Herzegovina | BA | 55.7 | 82% |
-| 68 | Nicaragua | NI | 55.4 | 80% |
-| 69 | Paraguay | PY | 55.4 | 82% |
-| 70 | Mongolia | MN | 55.4 | 80% |
-| 71 | Belarus | BY | 55.3 | 79% |
-| 72 | Moldova | MD | 55.2 | 82% |
-| 73 | China | CN | 55.0 | 85% |
-| 74 | Mauritius | MU | 55.0 | 86% |
-| 75 | Bhutan | BT | 54.9 | 76% |
-| 76 | Timor-Leste | TL | 54.8 | 82% |
-| 77 | Kyrgyzstan | KG | 54.7 | 77% |
-| 78 | Hong Kong | HK | 54.7 | 72% |
-| 79 | Armenia | AM | 54.5 | 82% |
-| 80 | Maldives | MV | 54.1 | 78% |
-| 81 | Philippines | PH | 53.8 | 82% |
-| 82 | El Salvador | SV | 53.6 | 83% |
-| 83 | Cape Verde | CV | 53.4 | 86% |
-| 84 | North Macedonia | MK | 53.3 | 79% |
-| 85 | Panama | PA | 53.3 | 78% |
-| 86 | Trinidad & Tobago | TT | 53.1 | 77% |
-| 87 | Jordan | JO | 53.0 | 82% |
-| 88 | Laos | LA | 53.0 | 81% |
-| 89 | Dominican Republic | DO | 52.9 | 83% |
-| 90 | Vietnam | VN | 52.4 | 82% |
-| 91 | Guyana | GY | 52.3 | 78% |
-| 92 | Thailand | TH | 52.1 | 82% |
-| 93 | São Tomé & Príncipe | ST | 52.1 | 74% |
-| 94 | Indonesia | ID | 51.9 | 84% |
-| 95 | Algeria | DZ | 51.4 | 84% |
-| 96 | Costa Rica | CR | 51.3 | 77% |
-| 97 | Nepal | NP | 51.1 | 81% |
-| 98 | Russia | RU | 50.8 | 81% |
-| 99 | Argentina | AR | 50.7 | 80% |
-| 100 | Colombia | CO | 50.6 | 82% |
-| 101 | Papua New Guinea | PG | 50.5 | 80% |
-| 102 | Cambodia | KH | 50.4 | 81% |
-| 103 | India | IN | 50.4 | 85% |
-| 104 | Lesotho | LS | 50.4 | 85% |
-| 105 | Morocco | MA | 50.3 | 85% |
-| 106 | Guatemala | GT | 49.7 | 82% |
-| 107 | Ghana | GH | 49.6 | 86% |
-| 108 | Honduras | HN | 49.4 | 83% |
-| 109 | Sri Lanka | LK | 49.4 | 82% |
-| 110 | Turkmenistan | TM | 49.2 | 68% |
-| 111 | Comoros | KM | 48.6 | 79% |
-| 112 | Egypt | EG | 48.6 | 84% |
-| 113 | Bahamas | BS | 48.3 | 73% |
-| 114 | Namibia | NA | 48.3 | 81% |
-| 115 | Ecuador | EC | 48.2 | 83% |
-| 116 | Ukraine | UA | 47.9 | 83% |
-| 117 | South Africa | ZA | 47.5 | 86% |
-| 118 | Zambia | ZM | 47.3 | 86% |
-| 119 | Bolivia | BO | 47.2 | 80% |
-| 120 | Gabon | GA | 46.8 | 78% |
-| 121 | Botswana | BW | 46.6 | 85% |
-| 122 | Gambia | GM | 46.4 | 84% |
-| 123 | Liberia | LR | 46.3 | 81% |
-| 124 | Bahrain | BH | 46.2 | 79% |
-| 125 | Mexico | MX | 45.9 | 82% |
-| 126 | Mauritania | MR | 45.5 | 83% |
-| 127 | Turkey | TR | 45.2 | 81% |
-| 128 | Congo - Brazzaville | CG | 44.0 | 83% |
-| 129 | Libya | LY | 43.7 | 71% |
-| 130 | Rwanda | RW | 43.3 | 84% |
-| 131 | Senegal | SN | 43.2 | 80% |
-| 132 | Togo | TG | 43.1 | 79% |
-| 133 | Angola | AO | 43.1 | 85% |
-| 134 | Lebanon | LB | 43.0 | 79% |
-| 135 | Djibouti | DJ | 42.9 | 84% |
-| 136 | Côte d’Ivoire | CI | 42.7 | 79% |
-| 137 | Madagascar | MG | 42.7 | 86% |
-| 138 | Malawi | MW | 42.7 | 74% |
-| 139 | Kenya | KE | 42.4 | 88% |
-| 140 | Tunisia | TN | 42.3 | 86% |
-| 141 | Tanzania | TZ | 42.1 | 79% |
-| 142 | Sierra Leone | SL | 41.8 | 79% |
-| 143 | Uganda | UG | 41.7 | 86% |
-| 144 | Myanmar | MM | 41.4 | 75% |
-| 145 | Eswatini | SZ | 41.2 | 86% |
-| 146 | Pakistan | PK | 41.1 | 84% |
-| 147 | Bangladesh | BD | 40.6 | 79% |
-| 148 | Nigeria | NG | 40.5 | 86% |
-| 149 | Haiti | HT | 40.5 | 74% |
-| 150 | Burundi | BI | 40.4 | 83% |
-| 151 | Guinea | GN | 40.1 | 81% |
-| 152 | Mozambique | MZ | 39.8 | 86% |
-| 153 | Guinea-Bissau | GW | 39.6 | 75% |
-| 154 | Zimbabwe | ZW | 39.4 | 84% |
-| 155 | Benin | BJ | 38.9 | 79% |
-| 156 | Congo - Kinshasa | CD | 38.5 | 86% |
-| 157 | Cameroon | CM | 38.5 | 85% |
+| 66 | Moldova | MD | 55.5 | 82% |
+| 67 | Nicaragua | NI | 55.5 | 80% |
+| 68 | Bosnia & Herzegovina | BA | 55.4 | 82% |
+| 69 | Jamaica | JM | 55.4 | 82% |
+| 70 | Kyrgyzstan | KG | 55.1 | 77% |
+| 71 | Paraguay | PY | 55.0 | 82% |
+| 72 | Fiji | FJ | 55.0 | 79% |
+| 73 | China | CN | 55.0 | 84% |
+| 74 | Timor-Leste | TL | 54.9 | 82% |
+| 75 | Hong Kong | HK | 54.8 | 72% |
+| 76 | Mauritius | MU | 54.8 | 86% |
+| 77 | Belarus | BY | 54.5 | 79% |
+| 78 | Philippines | PH | 54.5 | 82% |
+| 79 | Maldives | MV | 54.0 | 78% |
+| 80 | Argentina | AR | 53.9 | 82% |
+| 81 | Laos | LA | 53.8 | 81% |
+| 82 | Panama | PA | 53.7 | 77% |
+| 83 | Saudi Arabia | SA | 53.7 | 78% |
+| 84 | Dominican Republic | DO | 53.6 | 83% |
+| 85 | Algeria | DZ | 53.6 | 84% |
+| 86 | Cape Verde | CV | 53.5 | 86% |
+| 87 | North Macedonia | MK | 53.5 | 79% |
+| 88 | Guyana | GY | 53.4 | 78% |
+| 89 | Trinidad & Tobago | TT | 53.3 | 77% |
+| 90 | Armenia | AM | 53.0 | 83% |
+| 91 | Vietnam | VN | 52.7 | 82% |
+| 92 | São Tomé & Príncipe | ST | 52.6 | 75% |
+| 93 | El Salvador | SV | 52.5 | 83% |
+| 94 | Thailand | TH | 52.5 | 83% |
+| 95 | Jordan | JO | 52.2 | 82% |
+| 96 | Indonesia | ID | 52.1 | 83% |
+| 97 | Cambodia | KH | 51.4 | 81% |
+| 98 | Papua New Guinea | PG | 51.4 | 80% |
+| 99 | Costa Rica | CR | 51.2 | 77% |
+| 100 | Nepal | NP | 50.8 | 81% |
+| 101 | India | IN | 50.7 | 84% |
+| 102 | Russia | RU | 50.6 | 81% |
+| 103 | Morocco | MA | 50.5 | 85% |
+| 104 | Colombia | CO | 50.4 | 82% |
+| 105 | Guatemala | GT | 50.3 | 82% |
+| 106 | Sri Lanka | LK | 49.8 | 82% |
+| 107 | Turkmenistan | TM | 49.5 | 68% |
+| 108 | Ghana | GH | 49.1 | 86% |
+| 109 | Namibia | NA | 48.9 | 81% |
+| 110 | Bahamas | BS | 48.7 | 73% |
+| 111 | Egypt | EG | 48.6 | 87% |
+| 112 | Liberia | LR | 48.3 | 84% |
+| 113 | South Africa | ZA | 47.7 | 87% |
+| 114 | Comoros | KM | 47.6 | 79% |
+| 115 | Gabon | GA | 47.6 | 78% |
+| 116 | Ecuador | EC | 47.3 | 83% |
+| 117 | Zambia | ZM | 46.9 | 86% |
+| 118 | Ukraine | UA | 46.7 | 85% |
+| 119 | Gambia | GM | 46.7 | 84% |
+| 120 | Botswana | BW | 46.5 | 85% |
+| 121 | Lebanon | LB | 46.4 | 80% |
+| 122 | Mexico | MX | 46.3 | 85% |
+| 123 | Honduras | HN | 46.2 | 83% |
+| 124 | Mauritania | MR | 46.0 | 84% |
+| 125 | Bahrain | BH | 45.7 | 79% |
+| 126 | Lesotho | LS | 45.4 | 82% |
+| 127 | Bolivia | BO | 45.3 | 80% |
+| 128 | Congo - Brazzaville | CG | 45.1 | 85% |
+| 129 | Libya | LY | 44.5 | 71% |
+| 130 | Senegal | SN | 44.0 | 80% |
+| 131 | Turkey | TR | 43.9 | 82% |
+| 132 | Rwanda | RW | 43.8 | 84% |
+| 133 | Angola | AO | 43.3 | 85% |
+| 134 | Togo | TG | 43.2 | 79% |
+| 135 | Madagascar | MG | 42.9 | 86% |
+| 136 | Malawi | MW | 42.8 | 74% |
+| 137 | Tanzania | TZ | 42.6 | 79% |
+| 138 | Sierra Leone | SL | 42.2 | 79% |
+| 139 | Djibouti | DJ | 42.1 | 84% |
+| 140 | Côte d’Ivoire | CI | 41.9 | 80% |
+| 141 | Myanmar | MM | 41.8 | 75% |
+| 142 | Tunisia | TN | 41.7 | 86% |
+| 143 | Mozambique | MZ | 41.4 | 86% |
+| 144 | Bangladesh | BD | 41.4 | 79% |
+| 145 | Kenya | KE | 41.1 | 86% |
+| 146 | Uganda | UG | 41.0 | 86% |
+| 147 | Eswatini | SZ | 40.7 | 86% |
+| 148 | Haiti | HT | 40.4 | 74% |
+| 149 | Burundi | BI | 40.2 | 83% |
+| 150 | Nigeria | NG | 40.2 | 86% |
+| 151 | Guinea-Bissau | GW | 40.1 | 75% |
+| 152 | Guinea | GN | 40.1 | 81% |
+| 153 | Pakistan | PK | 39.9 | 82% |
+| 154 | Benin | BJ | 39.6 | 79% |
+| 155 | Zimbabwe | ZW | 39.4 | 84% |
+| 156 | Cameroon | CM | 39.1 | 85% |
+| 157 | Congo - Kinshasa | CD | 38.7 | 87% |
 | 158 | Central African Republic | CF | 37.2 | 80% |
-| 159 | Burkina Faso | BF | 36.9 | 79% |
-| 160 | Ethiopia | ET | 36.3 | 83% |
-| 161 | Chad | TD | 34.6 | 77% |
-| 162 | Afghanistan | AF | 34.2 | 73% |
-| 163 | Iran | IR | 33.7 | 74% |
-| 164 | Niger | NE | 32.9 | 78% |
-| 165 | Mali | ML | 31.5 | 77% |
-| 166 | Yemen | YE | 31.2 | 71% |
-| 167 | South Sudan | SS | 28.4 | 72% |
-| 168 | Somalia | SO | 21.0 | 71% |
-| 169 | Sudan | SD | 19.8 | 73% |
+| 159 | Burkina Faso | BF | 36.7 | 79% |
+| 160 | Ethiopia | ET | 35.1 | 83% |
+| 161 | Afghanistan | AF | 34.3 | 73% |
+| 162 | Chad | TD | 33.8 | 77% |
+| 163 | Iran | IR | 33.6 | 75% |
+| 164 | Niger | NE | 33.1 | 78% |
+| 165 | Mali | ML | 32.5 | 79% |
+| 166 | Venezuela | VE | 32.0 | 66% |
+| 167 | Yemen | YE | 31.7 | 73% |
+| 168 | South Sudan | SS | 27.4 | 72% |
+| 169 | Somalia | SO | 21.5 | 71% |
+| 170 | Sudan | SD | 18.6 | 73% |
 
 Unranked (greyed-out) countries in the same capture:
 
@@ -3121,4 +3122,3 @@ Unranked (greyed-out) countries in the same capture:
 - Tuvalu (TV)
 - Taiwan (TW)
 - St. Vincent & Grenadines (VC)
-- Venezuela (VE)
