@@ -30,7 +30,7 @@ const LITERAL = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3}
 const THEME_BLOCK = /:root|\[data-theme|prefers-color-scheme/;
 
 /** The literals a declaration renders, after resolving fallbacks of defined custom properties. */
-export function renderedLiterals(decl, defined = DEFINED) {
+function renderedLiterals(decl, defined = DEFINED) {
   let d = decl;
   for (let i = 0; i < 4; i++) {
     d = d.replace(/var\((--[\w-]+)\s*,\s*((?:[^()]|\([^()]*\))*)\)/g, (_, name, fallback) => (defined.has(name) ? `var(${name})` : fallback));
@@ -39,7 +39,7 @@ export function renderedLiterals(decl, defined = DEFINED) {
 }
 
 /** Each rule outside theme blocks as { selector, literals }, comments dropped. */
-export function ruleLiterals(source, defined = DEFINED) {
+function ruleLiterals(source, defined = DEFINED) {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, '');
   const out = [];
   for (const m of text.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {

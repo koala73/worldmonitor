@@ -3167,7 +3167,7 @@ body.panel-resize-active iframe {
 
 /* Panel Sort Toggle Button (#107) */
 .panel-sort-btn {
-  background: var(--overlay-medium);
+  background: var(--overlay-light);
   border: 1px solid var(--overlay-medium);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -5393,7 +5393,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   position: absolute;
   top: -44px;
   right: -4px;
-  background: var(--overlay-medium);
+  background: var(--overlay-light);
   border: none;
   color: var(--text-dim);
   width: 36px;
@@ -5868,7 +5868,7 @@ a.item-title:hover {
 }
 
 .deviation-indicator.quiet {
-  background: var(--overlay-heavy);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -18634,7 +18634,7 @@ button.popup-link {
 }
 
 .intel-findings-badge.status-none .findings-count {
-  background: var(--overlay-heavy);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -18761,7 +18761,7 @@ button.popup-link {
 }
 
 .findings-badge.none {
-  background: var(--overlay-heavy);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -18937,7 +18937,7 @@ button.popup-link {
 }
 
 .finding-confidence.low {
-  background: var(--overlay-heavy);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -19105,7 +19105,7 @@ button.popup-link {
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--overlay-heavy);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -23744,7 +23744,7 @@ body.has-breaking-alert .panels-grid {
   background: var(--overlay-light);
   border-radius: var(--radius-sm);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-muted);
+  color: var(--text-dim);
   text-align: left;
 }
 
@@ -25031,7 +25031,7 @@ body.has-breaking-alert .panels-grid {
   padding: 2px 6px;
   border-radius: 4px;
   background: var(--overlay-light);
-  color: var(--text-muted);
+  color: var(--text-dim);
 }
 
 /* Timeline Placeholder */
@@ -25043,7 +25043,7 @@ body.has-breaking-alert .panels-grid {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
 }
 
@@ -29170,7 +29170,7 @@ body.map-width-resizing {
 }
 
 .ecp-pill-sector {
-  background: var(--overlay-medium);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 
@@ -29185,7 +29185,7 @@ body.map-width-resizing {
 }
 
 .ecp-status-ended {
-  background: var(--overlay-medium);
+  background: var(--overlay-light);
   color: var(--text-dim);
 }
 

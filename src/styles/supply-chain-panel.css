@@ -11,7 +11,7 @@
 .sc-war-risk-badge--critical { background: color-mix(in srgb, var(--red) var(--tint), transparent); color: var(--red-text, var(--red)); border: 1px solid color-mix(in srgb, var(--red) var(--tint-line), transparent); }
 .sc-war-risk-badge--high { background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent); color: var(--semantic-high-text, var(--semantic-high)); border: 1px solid color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent); }
 .sc-war-risk-badge--elevated { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--semantic-elevated-text, var(--semantic-elevated)); border: 1px solid color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent); }
-.sc-war-risk-badge--normal { background: var(--overlay-medium); color: var(--text-dim); border: 1px solid var(--border); }
+.sc-war-risk-badge--normal { background: var(--overlay-light); color: var(--text-dim); border: 1px solid var(--border); }
 
 .sc-bypass-section { margin-top: 10px; }
 .sc-bypass-heading { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin-bottom: 6px; }

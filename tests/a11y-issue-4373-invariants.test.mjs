@@ -391,3 +391,31 @@ describe('focal-point critical badge contrast (design-language batch 6)', () => 
     }
   });
 });
+
+describe('text on overlay fills (design-language batch 11)', () => {
+  // A rule that fills with an --overlay-* token and sets a text token draws that text
+  // on the overlay composited over --surface. In the dark theme the overlays lighten
+  // the surface, so a dim text token can drop under 4.5:1.
+  const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
+  const darkRoot = css.slice(css.indexOf(':root'), css.indexOf('}', css.indexOf(':root')));
+  const token = (name) => new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+  const rgbaOf = (v) => /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(v);
+  const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+  it('clears 4.5:1 wherever text tokens sit on an overlay fill', () => {
+    const surface = hexToRgb(token('surface'));
+    const failures = [];
+    for (const m of sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const fill = /(?:^|;)\s*background(?:-color)?:\s*var\(--(overlay-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      const text = /(?:^|;)\s*color:\s*var\(--(text-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      if (!fill || !text || /\[data-theme|:root/.test(m[1])) continue;
+      const o = rgbaOf(token(fill));
+      const bg = o.slice(1, 4).map(Number).map((c, i) => c * Number(o[4]) + surface[i] * (1 - Number(o[4])));
+      const r = ratio(hexToRgb(token(text)), bg);
+      if (r < 4.5) failures.push(`${m[1].trim()}: --${text} on --${fill} is ${r.toFixed(2)}:1`);
+    }
+    assert.deepEqual(failures, []);
+  });
+});
