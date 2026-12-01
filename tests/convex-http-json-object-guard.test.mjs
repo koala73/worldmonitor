@@ -31,6 +31,10 @@ const guardedPaths = [
   '/relay/pro-annual-switch',
   '/relay/api-starter-switch',
   '/relay/bulk-suppress-emails',
+  '/api/internal-mcp-readouts',
+  '/api/internal-mcp-metric',
+  '/api/internal-admin-entitlements',
+  '/api/internal-mcp-audit',
 ];
 
 describe('convex/http JSON object body guard', () => {

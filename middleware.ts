@@ -110,6 +110,7 @@ const PUBLIC_API_PATHS = new Set([
   '/api/health',
   '/api/seed-contract-probe',
   '/api/internal/brief-why-matters',
+  '/api/internal/mcp',
   '/api/llms.txt',
   '/api/product-catalog',
   '/api/download.md',

@@ -1484,6 +1484,9 @@
           "path": "scripts/preview-readout-digest.mjs"
         },
         {
+          "path": "server/_shared/internal-mcp/readers/resend.ts"
+        },
+        {
           "path": "server/worldmonitor/leads/v1/register-interest.ts"
         },
         {
@@ -15201,6 +15204,9 @@
         },
         {
           "path": "scripts/sync-sentry-convex-probe-filters.mjs"
+        },
+        {
+          "path": "server/_shared/internal-mcp/readers/sentry.ts"
         }
       ]
     },

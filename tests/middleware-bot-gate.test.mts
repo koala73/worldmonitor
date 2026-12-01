@@ -250,6 +250,7 @@ describe('middleware PUBLIC_API_PATHS — secret-authed internal endpoints bypas
     '/api/health',
     '/api/seed-contract-probe',
     '/api/internal/brief-why-matters',
+    '/api/internal/mcp',
     '/api/llms.txt',
     '/api/product-catalog',
     '/api/download.md',

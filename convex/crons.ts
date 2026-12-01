@@ -298,6 +298,13 @@ crons.daily(
 );
 
 crons.daily(
+  "internal-mcp-audit-prune",
+  { hourUTC: 4, minuteUTC: 55 },
+  internal.admin.mcpReads.pruneOldMcpAuditLogs,
+  {},
+);
+
+crons.daily(
   "readout-daily-dispatch",
   { hourUTC: 14, minuteUTC: 35 },
   internal.readouts.dispatch.dispatchDailyReadout,
