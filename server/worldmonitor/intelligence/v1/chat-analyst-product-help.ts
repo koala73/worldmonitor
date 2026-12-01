@@ -88,18 +88,24 @@ export function detectProductHelpTopic(query: string): ProductHelpTopic | null {
   return null;
 }
 
+const PRODUCT_HELP_FOLLOWUP_RE =
+  /\b(how\s+much|what\s+does\s+(?:it|that)\s+cost|cost|per\s+(?:month|year)|monthly|annual|yearly|included|include|quota|limit|calls?\s*(?:\/|\s*per)\s*day|seats?|licen[cs]e|where\s+(?:do|can)\s+i\s+(?:click|find|change|open|go)|how\s+do\s+i\s+(?:switch|cancel|change|enable|turn\s+it|do\s+that))\b/i;
+
 /**
- * Resolve product-help topic across the current user turn and (for short
- * follow-ups like "How much is that per month?" after a billing turn) the
- * immediately preceding user turn. Reads ONLY authenticated user turns —
+ * Resolve product-help topic across the current user turn and — only when the
+ * current query is a product-help follow-up (e.g. "How much is that per month?")
+ * rather than an unrelated intelligence pivot ("What is Brent trading at?") —
+ * the immediately preceding user turn. Reads ONLY authenticated user turns —
  * never untrusted feed text and never assistant responses (#3724).
  */
 export function resolveProductHelpTopic(
   query: string,
   prevUserTurn?: string,
 ): ProductHelpTopic | null {
-  return detectProductHelpTopic(query)
-    ?? (prevUserTurn ? detectProductHelpTopic(prevUserTurn) : null);
+  const direct = detectProductHelpTopic(query);
+  if (direct) return direct;
+  if (!prevUserTurn || !PRODUCT_HELP_FOLLOWUP_RE.test(query)) return null;
+  return detectProductHelpTopic(prevUserTurn);
 }
 
 function formatPlanPrice(plan: PublicProductPlan): string {

@@ -710,7 +710,11 @@ export async function applyAnalystActionWithUndo(
     prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
     prevPanelTabId = options.getActiveTabId?.() ?? null;
   } else if (action.type === 'open_investigation') {
-    const active = (options.getActiveInvestigation ?? getActiveInvestigationSnapshot)();
+    const active = options.getActiveInvestigation
+      ? options.getActiveInvestigation()
+      : (ctx.activeInvestigationOverlayId
+        ? { investigationId: ctx.activeInvestigationOverlayId, transient: true }
+        : getActiveInvestigationSnapshot());
     if (active) {
       prevInvestigation = {
         investigationId: active.investigationId,
@@ -809,6 +813,9 @@ export async function applyAnalystActionWithUndo(
     if (prior) {
       undo = () => {
         if (ctx.isDestroyed) return false;
+        if (!prior.transient) {
+          exitOverlay?.();
+        }
         window.dispatchEvent(new CustomEvent('wm:open-investigation', {
           detail: { investigationId: prior.investigationId, transient: prior.transient },
         }));

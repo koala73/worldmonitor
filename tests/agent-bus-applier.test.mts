@@ -867,20 +867,40 @@ describe('agent bus applier', () => {
       assert.equal(exitCalls, 1, 'Undo exits transient overlay when no investigation was previously open');
 
       dispatched.length = 0;
+      const callOrder: string[] = [];
       const replaceResult = await applyAnalystActionWithUndo(
         ctx,
         { type: 'open_investigation', investigationId: 'inv-new-2026' },
         {
           getActiveInvestigation: () => ({ investigationId: 'inv-prev-2026', transient: false }),
-          exitInvestigationOverlay: () => { exitCalls += 1; },
+          exitInvestigationOverlay: () => {
+            exitCalls += 1;
+            callOrder.push('exitOverlay');
+          },
         },
       );
       assert.equal(replaceResult.ok, true);
       assert.equal(typeof replaceResult.undo, 'function');
       await replaceResult.undo!();
+      assert.equal(callOrder[0], 'exitOverlay', 'exits transient overlay before reopening pinned investigation');
       assert.deepEqual(dispatched.at(-1), {
         type: 'wm:open-investigation',
         detail: { investigationId: 'inv-prev-2026', transient: false },
+      });
+
+      // Captures an in-flight loading overlay directly from ctx.activeInvestigationOverlayId.
+      dispatched.length = 0;
+      const loadingCtx = makeCtx({ activeInvestigationOverlayId: 'inv-loading-a' } as Partial<AppContext>);
+      const loadingReplace = await applyAnalystActionWithUndo(
+        loadingCtx,
+        { type: 'open_investigation', investigationId: 'inv-loading-b' },
+        { exitInvestigationOverlay: () => { exitCalls += 1; } },
+      );
+      assert.equal(loadingReplace.ok, true);
+      await loadingReplace.undo!();
+      assert.deepEqual(dispatched.at(-1), {
+        type: 'wm:open-investigation',
+        detail: { investigationId: 'inv-loading-a', transient: true },
       });
     } finally {
       globalThis.window = origWindow;

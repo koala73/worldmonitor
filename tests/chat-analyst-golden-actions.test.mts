@@ -249,6 +249,12 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       [],
       'follow-up billing quote passes live price grounding via canonical product facts',
     );
+
+    // Unrelated market/geopolitical pivots after a billing turn must NOT reuse billing facts.
+    assert.equal(
+      resolveProductHelpTopic('What is Brent trading at?', 'How can I upgrade to Pro Business?'),
+      null,
+    );
   });
 });
 
