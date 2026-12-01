@@ -401,7 +401,7 @@ export function buildSignUpEscapeReadoutEmail(readout: SignUpEscapeReadout): { s
     }
   }
 
-  const funnelRows: string[][] = [
+  const funnelRows: Array<[string, string, string, string]> = [
     ["Card shown", n(s?.shown), n(readout.surfaces?.dashboard.shown), n(readout.surfaces?.["pro-page"].shown)],
     ["Link clicked", n(s?.clicked), n(readout.surfaces?.dashboard.clicked), n(readout.surfaces?.["pro-page"].clicked)],
     ["Sign-up completed", n(s?.completed), n(readout.surfaces?.dashboard.completed), n(readout.surfaces?.["pro-page"].completed)],
