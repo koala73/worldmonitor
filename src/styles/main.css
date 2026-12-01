@@ -5532,8 +5532,9 @@ a.item-title:hover {
  * badge: 9px, 600, uppercase, 0.5px tracking, 1px 5px padding, 3px corners,
  * 16px tall. :where() keeps it at zero specificity, so each class below adds
  * only its colour, spacing and behaviour, and context rules still win.
- * New badges use .wm-badge; the legacy news-row classes are listed until
- * their producers move over. Listed after .category-tag on purpose:
+ * New badges use .wm-badge; the legacy news-row and panel badge classes are
+ * listed until their producers move over, and their own rules set only colour
+ * and spacing. Listed after .category-tag on purpose:
  * intel-feed-category-tag-contrast.test reads the first .category-tag block.
  */
 :where(.wm-badge,
@@ -5546,7 +5547,24 @@ a.item-title:hover {
   .velocity-badge,
   .new-tag,
   .propaganda-badge,
-  .credibility-score-badge) {
+  .credibility-score-badge,
+  .provenance-fact,
+  .focal-point-urgency,
+  .signal-badge,
+  .peg-badge,
+  .sa-badge,
+  .status-badge,
+  .regulation-type,
+  .stance-badge,
+  .te-badge,
+  .prediction-source,
+  .ecp-pill,
+  .ed-asset-type,
+  .telegram-intel-topic,
+  .disp-badge,
+  .climate-badge,
+  .id-badge,
+  .hub-breaking) {
   display: inline-block;
   padding: 1px 5px;
   border: 1px solid transparent;
@@ -9202,30 +9220,12 @@ a.prediction-link:hover {
   padding: 0 6px;
 }
 
+/* A venue name is not a tone: every source takes the neutral badge. */
 .prediction-source {
   flex-shrink: 0;
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
-  padding: 3px 6px;
-  border-radius: 3px;
   margin-top: 2px;
-  border: 1px solid transparent;
-  background: var(--border);
-  color: var(--text-muted);
-}
-
-.prediction-source[data-source="kalshi"] {
-  background: rgba(59, 130, 246, 0.12);
-  color: #60a5fa;
-  border-color: rgba(59, 130, 246, 0.25);
-}
-
-.prediction-source[data-source="polymarket"] {
-  background: rgba(139, 92, 246, 0.12);
-  color: #a78bfa;
-  border-color: rgba(139, 92, 246, 0.25);
+  color: var(--text-dim);
+  border-color: var(--border);
 }
 
 /* Monitors */
@@ -18554,13 +18554,13 @@ button.popup-link {
 }
 
 /* Perspective and affiliation are disclosure, not caution: neutral styling. */
+/* A disclosure can be a phrase ("Israeli-Palestinian human-rights perspective"), so it
+   wraps in a narrow column where the badge primitive would keep it on one line. */
 .provenance-fact {
   display: inline-flex;
   align-items: center;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
   margin-left: 4px;
   vertical-align: middle;
   color: var(--text-secondary);
@@ -19494,18 +19494,33 @@ button.popup-link {
   letter-spacing: var(--tracking-caps);
 }
 .id-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 3px;
-  letter-spacing: .4px;
   flex-shrink: 0;
 }
-.id-badge.severity-total  { background: rgba(255,32,32,.2);  color: #ff2020; }
-.id-badge.severity-major  { background: rgba(255,136,0,.2);  color: #ff8800; }
-.id-badge.severity-partial{ background: rgba(255,204,0,.2);  color: #ffcc00; }
-.id-badge.ongoing    { background: rgba(74,158,255,.2); color: #4a9eff; }
-.id-badge.historical { background: rgba(255,255,255,.08); color: rgba(255,255,255,.4); }
+.id-badge.severity-total {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
+}
+.id-badge.severity-major {
+  color: var(--semantic-high-text, var(--semantic-high));
+  background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);
+}
+.id-badge.severity-partial {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
+}
+.id-badge.ongoing {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
+}
+.id-badge.historical {
+  color: var(--text-dim);
+  background: transparent;
+  border-color: var(--border);
+}
 .id-anomaly-type {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   font-weight: 700;
@@ -19635,15 +19650,6 @@ button.popup-link {
   color: var(--text);
 }
 
-.service-status-item .status-badge {
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 3px;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
-}
-
 .service-status-item.operational .status-icon {
   color: var(--green-text, var(--green));
 }
@@ -19661,18 +19667,21 @@ button.popup-link {
 }
 
 .service-status-item .status-badge.operational {
-  background: rgba(0, 200, 83, 0.15);
   color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--green) var(--tint-line), transparent);
 }
 
 .service-status-item .status-badge.degraded {
-  background: rgba(255, 170, 0, 0.15);
-  color: var(--yellow-text, var(--yellow));
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-elevated) var(--tint-line), transparent);
 }
 
 .service-status-item .status-badge.outage {
-  background: rgba(255, 82, 82, 0.15);
-  color: var(--red-text, var(--red));
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
 }
 
 .service-status-item .status-badge.unknown {
@@ -21479,27 +21488,29 @@ button.popup-link {
   color: var(--text);
 }
 
-.focal-point-urgency {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 3px;
-  text-transform: uppercase;
+.focal-point-urgency.critical {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
 }
 
-.focal-point-urgency.critical {
-  background: var(--red-strong);
-  color: white;
+/* Inside a critical focal point the card's red fill sits under the badge tint, and
+   --semantic-critical text drops to 4.37:1 there. Lighten it in the dark theme;
+   the light theme keeps --semantic-critical-text. */
+.focal-point.critical .focal-point-urgency.critical {
+  color: var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));
 }
 
 .focal-point-urgency.elevated {
-  background: var(--semantic-high);
-  color: #0a0a0a;
+  color: var(--semantic-high-text, var(--semantic-high));
+  background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);
 }
 
 .focal-point-urgency.watch {
-  background: var(--surface-hover);
   color: var(--text-dim);
+  background: transparent;
+  border-color: var(--border);
 }
 
 .focal-point-signals {
@@ -23984,15 +23995,6 @@ body.has-breaking-alert .panels-grid {
   font-weight: 500;
 }
 
-.signal-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
-}
-
 .badge-bullish {
   background: rgba(76, 175, 80, 0.2);
   color: var(--green-text, var(--semantic-normal));
@@ -24262,27 +24264,22 @@ body.has-breaking-alert .panels-grid {
   gap: 6px;
 }
 
-.peg-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
 .peg-on .peg-badge {
-  background: rgba(76, 175, 80, 0.2);
   color: var(--semantic-normal);
+  background: color-mix(in srgb, var(--semantic-normal) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-normal) var(--tint-line), transparent);
 }
 
 .peg-slight .peg-badge {
-  background: rgba(255, 152, 0, 0.2);
   color: var(--semantic-high-text, var(--semantic-high));
+  background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);
 }
 
 .peg-off .peg-badge {
-  background: rgba(244, 67, 54, 0.2);
   color: var(--semantic-critical-text, var(--semantic-critical));
+  background: color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
 }
 
 .peg-dev {
@@ -25536,13 +25533,8 @@ body.map-width-resizing {
 }
 
 .telegram-intel-topic {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   background: var(--overlay-subtle);
-  padding: 2px 6px;
-  border-radius: 4px;
-  text-transform: uppercase;
-  font-weight: 600;
 }
 
 .telegram-intel-time {
@@ -29168,12 +29160,6 @@ body.map-width-resizing {
 
 .ecp-pill {
   display: inline-block;
-  padding: 1px 6px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
-  border-radius: 2px;
 }
 
 .ecp-cat-conservation {
