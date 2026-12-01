@@ -296,7 +296,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-stat, .threat-timeline-trend { border: 1px solid var(--border-color); background: var(--bg-secondary); border-radius: 8px; padding: 8px; min-width: 0; }
         .threat-timeline-stat-value { display: block; font-size: calc(20px * var(--wm-panel-effective-scale, 1)); line-height: 1; font-weight: 700; color: var(--text-primary); }
         .threat-timeline-stat-label, .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-top: 4px; }
-        .threat-timeline-groups-title { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
+        .threat-timeline-groups-title { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: 700; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-secondary); }
         .threat-timeline-trend { border-left: 3px solid var(--accent); }
         .threat-timeline-trend.worsening { border-left-color: #ef4444; }
         .threat-timeline-trend.easing { border-left-color: #38bdf8; }

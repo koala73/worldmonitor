@@ -33,7 +33,7 @@ function renderChain(chain: TransmissionNode[] | undefined): string {
   }).join('');
   return `
     <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:6px;line-height:1.8">
-      <span style="text-transform:uppercase;letter-spacing:0.06em;opacity:0.6">${escapeHtml(t('components.marketImplications.rationale'))}</span> ${nodes}
+      <span style="text-transform:uppercase;letter-spacing:var(--tracking-caps);opacity:0.6">${escapeHtml(t('components.marketImplications.rationale'))}</span> ${nodes}
     </div>
     <div id="chain-logic-${id}" style="display:none;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-style:italic;margin-top:2px;padding-left:4px"></div>
   `;
@@ -51,7 +51,7 @@ function renderCard(card: MarketImplicationCard): string {
       <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600;line-height:1.4;margin-bottom:6px">${escapeHtml(card.title)}</div>
       <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">${escapeHtml(card.narrative)}</div>
       ${renderChain(card.transmissionChain)}
-      ${card.driver ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:6px"><span style="text-transform:uppercase;letter-spacing:0.06em">${escapeHtml(t('components.marketImplications.driver'))}</span> ${escapeHtml(card.driver)}</div>` : ''}
+      ${card.driver ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:6px"><span style="text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(t('components.marketImplications.driver'))}</span> ${escapeHtml(card.driver)}</div>` : ''}
       ${card.riskCaveat ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--yellow);padding:6px 8px;border:1px solid color-mix(in srgb,var(--yellow) 30%,transparent);background:color-mix(in srgb,var(--yellow) 8%,transparent);margin-top:6px">${escapeHtml(card.riskCaveat)}</div>` : ''}
     </div>
   `;

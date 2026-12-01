@@ -285,7 +285,7 @@ export class FearGreedPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:12px">
-          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(regime.color)};letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
+          <div style="text-align:center;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(regime.color)};letter-spacing:var(--tracking-caps);text-transform:uppercase;margin-bottom:4px">${escapeHtml(regime.state)}</div>
           ${renderGauge(score, label, delta, color)}
           <div style="text-align:center;margin-top:6px;margin-bottom:8px">
             <span class="wm-badge" style="color:${semanticText(regime.color)};background:color-mix(in srgb, ${regime.color} var(--tint), transparent);border-color:color-mix(in srgb, ${regime.color} var(--tint-line), transparent)">${escapeHtml(regime.stance)}</span>
@@ -295,7 +295,7 @@ export class FearGreedPanel extends Panel {
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:var(--overlay-light);border-radius:8px;padding:4px;margin-bottom:12px">
           ${hdr}
         </div>
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Category Breakdown</div>
+        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:6px">Category Breakdown</div>
         ${catRows}
       </div>`;
 

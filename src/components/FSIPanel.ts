@@ -64,7 +64,7 @@ function cissIsStale(latestDate: string): boolean {
 
 function metricCard(label: string, value: string): string {
   return `<div style="background:var(--overlay-light);border-radius:6px;padding:8px 10px;border:1px solid var(--overlay-medium)">
-    <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px">${escapeHtml(label)}</div>
+    <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">${escapeHtml(label)}</div>
     <div style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(value)}</div>
   </div>`;
 }
@@ -160,7 +160,7 @@ export class FSIPanel extends Panel {
     const cissStale = euFsi ? (euFsi.stale || cissIsStale(euFsi.latestDate)) : false;
     const cissSection = euFsi
       ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--overlay-medium)">
-          <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">${escapeHtml(t('components.fsi.cissTitle'))}</div>
+          <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:8px">${escapeHtml(t('components.fsi.cissTitle'))}</div>
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
             <div style="font-size:calc(28px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
             <div>

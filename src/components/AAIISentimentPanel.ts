@@ -110,7 +110,7 @@ function renderSparkChart(weeks: WeekData[]): string {
   const contrarianLabel = `<text x="${W - PAD}" y="${(contrarian - 2).toFixed(1)}" text-anchor="end" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1));fill:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" font-family="system-ui,sans-serif">-20 buy signal</text>`;
 
   return `<div style="margin:8px 0">
-    <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px">52-Week Spread History</div>
+    <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">52-Week Spread History</div>
     <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="AAII 52-week bull-bear spread history" style="display:block">
       ${bars}
       ${zeroLine}
@@ -193,7 +193,7 @@ export class AAIISentimentPanel extends Panel {
 
     const avgSection = avg8w ? `
       <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--overlay-light)">
-        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px">8-Week Moving Average</div>
+        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">8-Week Moving Average</div>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center">
           <div><div style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--semantic-positive-text, var(--semantic-positive))">${avg8w.bullish}%</div><div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Bull</div></div>
           <div><div style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text-dim)">${avg8w.neutral}%</div><div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Neutral</div></div>
@@ -214,7 +214,7 @@ export class AAIISentimentPanel extends Panel {
     const html = `
       <div style="padding:12px 0">
         <div style="text-align:center;margin-bottom:8px">
-          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)};letter-spacing:0.06em;text-transform:uppercase">${escapeHtml(label)}</div>
+          <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${semanticText(color)};letter-spacing:var(--tracking-caps);text-transform:uppercase">${escapeHtml(label)}</div>
           ${deltaStr ? `<div style="margin-top:2px">${deltaStr}</div>` : ''}
         </div>
 

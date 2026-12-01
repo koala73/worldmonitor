@@ -144,7 +144,7 @@ export class CrossSourceSignalsPanel extends Panel {
     const contributors = isComposite && sig.contributingTypes.length > 0
       ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${
           sig.contributingTypes.slice(0, 5).map(t =>
-            `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono);padding:1px 5px;background:var(--overlay-light);border:1px solid var(--border);color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;border-radius:2px">${escapeHtml(t)}</span>`
+            `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono);padding:1px 5px;background:var(--overlay-light);border:1px solid var(--border);color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);border-radius:2px">${escapeHtml(t)}</span>`
           ).join('')
         }</div>`
       : '';
@@ -156,8 +156,8 @@ export class CrossSourceSignalsPanel extends Panel {
           <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:700;color:var(--text-dim);min-width:18px;text-align:right;flex-shrink:0;font-family:var(--font-mono);padding-top:1px">${index + 1}</div>
           <div style="flex:1;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
-              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border:1px solid var(--border);color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.06em;display:inline-flex;align-items:center;gap:4px"><span>${typeIcon}</span>${escapeHtml(typeLabel)}</span>
-              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.08em;font-weight:700;${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
+              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border:1px solid var(--border);color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);display:inline-flex;align-items:center;gap:4px"><span>${typeIcon}</span>${escapeHtml(typeLabel)}</span>
+              <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:var(--tracking-caps);font-weight:700;${sevBadgeStyle}">${escapeHtml(SEVERITY_LABEL[sig.severity] ?? '')}</span>
               <span style="display:inline-flex;align-items:center;gap:5px;background:var(--overlay-light);border-radius:3px;padding:2px 7px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);letter-spacing:0.04em;white-space:nowrap">${escapeHtml(sig.theater)}<span style="opacity:0.4"> · </span>${escapeHtml(age)}</span>
             </div>
             <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(sig.summary)}</div>

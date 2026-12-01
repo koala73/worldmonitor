@@ -449,7 +449,7 @@ export class PipelineStatusPanel extends Panel {
         .pp-table tr.pp-row:hover td { background: var(--overlay-subtle); }
         .pp-name { font-weight: 600; color: var(--text); overflow-wrap: break-word; }
         .pp-table .pp-val { white-space: nowrap; }
-        .pp-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+        .pp-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -468,7 +468,7 @@ export class PipelineStatusPanel extends Panel {
         .pp-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
         .pp-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         .pp-drawer .pp-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .pp-drawer .pp-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .pp-drawer .pp-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
         .pp-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
         .pp-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
         .pp-ev-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
