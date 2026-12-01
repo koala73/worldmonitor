@@ -37,13 +37,13 @@
     "vite": "^7.3.7"
   },
   "devDependencies": {
-    "@sentry/vite-plugin": "^11.21.0",
+    "@sentry/vite-plugin": "^5.4.0",
     "@types/node": "^22.14.0",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2"
   },
   "overrides": {
-    "glob@13": "14.0.2",
+    "glob@13": "14.0.7",
     "uuid@8": "11.1.1",
     "uuid@11": "11.1.1",
     "braces": "$braces",
