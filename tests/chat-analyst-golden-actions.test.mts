@@ -119,6 +119,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
     const cases: Array<[string, string]> = [
       ['Open the Strategic Risk panel', 'strategic-risk'],
       ['Open the Forecasts panel', 'forecast'],
+      ['Open the Forecasts panel?', 'forecast'],
       ['Pull up Forecasts', 'forecast'],
       ['Go to the Markets panel', 'markets'],
       ['Can you open the CII panel?', 'cii'],
@@ -163,6 +164,7 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo set_view for explicit map navigation commands', () => {
     const cases: Array<[string, string]> = [
       ['Zoom the map to Europe', 'eu'],
+      ['Zoom the map to Europe?', 'eu'],
       ['Zoom the map to the Gulf of Mexico', 'america'],
       ['Pan the map to the Middle East', 'mena'],
       ['Center the U.S. map', 'america'],
@@ -187,7 +189,9 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
   it('emits Tier 1 auto_undo open_settings for explicit settings navigation', () => {
     const cases: Array<[string, string | undefined]> = [
       ['Open settings', undefined],
+      ['Please open settings?', undefined],
       ['Open notification settings', 'notifications'],
+      ['Please open notification settings?', 'notifications'],
       ['Go to display settings', 'display'],
       ['Open my API keys', 'api-keys'],
       ['Open account settings', 'account'],

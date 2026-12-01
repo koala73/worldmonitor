@@ -59,6 +59,12 @@ const INTERROGATIVE_ANALYTICS_RE =
 const POLITE_COMMAND_PREFIX_RE =
   /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center|pin|save)\b/i;
 
+const EMBEDDED_INTERROGATIVE_RE =
+  /\b(?:what|why|how|when|where|who|which)\s+(?:is|are|was|were|do|does|did|can|could|would|will|should)\b/i;
+
+const DIRECT_COMMAND_PREFIX_RE =
+  /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:map|globe|settings?|preferences?)\b)/i;
+
 function isAnalyticalQuestion(query: string): boolean {
   // Check explanatory/how-to clauses BEFORE polite command prefixes so
   // "Can you show me how to open notification settings?" explains how rather
@@ -66,7 +72,12 @@ function isAnalyticalQuestion(query: string): boolean {
   if (ANALYTICAL_SHOW_CLAUSE_RE.test(query)) return true;
   if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
   if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
-  if (/\?\s*$/.test(query)) return true;
+  if (/\?\s*$/.test(query)) {
+    if (!EMBEDDED_INTERROGATIVE_RE.test(query) && DIRECT_COMMAND_PREFIX_RE.test(query)) {
+      return false;
+    }
+    return true;
+  }
   return false;
 }
 
