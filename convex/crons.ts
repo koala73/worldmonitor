@@ -282,13 +282,32 @@ crons.interval(
   {},
 );
 
-// Weekly signup lifecycle experiment readout (#11549): emails the owner a
-// treatment-vs-holdout scorecard (D0 funnel, S0-S4 ledger/clicks, Day 2+ and
-// Day 8+ return lift) every Monday at 14:00 UTC once live enrollments exist.
-crons.weekly(
-  "lifecycle-experiment-readout",
-  { dayOfWeek: "monday", hourUTC: 14, minuteUTC: 0 },
-  internal.lifecycle.readout.sendWeeklyLifecycleReadout,
+// Generic experiment & acceptance readout system (replaces standalone weekly
+// lifecycle, sign-up escape, alert quality, pre-classifier, and SEO emails):
+// - Daily 04:52 UTC: prune raw HTML/text blobs older than 90 days (keeping renderedData).
+// - Daily 14:35 UTC: evaluate all due specs concurrently, fire immediate red
+//   alerts when guardrails breach, and deliver one idempotent daily digest.
+// - Daily 16:00 UTC: independent watchdog checking that today's digest reached
+//   status="sent", updating seed-meta:readout:digest, logging to Sentry, and
+//   attempting a fallback alert on failure.
+crons.daily(
+  "readout-blob-prune",
+  { hourUTC: 4, minuteUTC: 52 },
+  internal.readouts.ledger.pruneOldReadoutBlobs,
+  {},
+);
+
+crons.daily(
+  "readout-daily-dispatch",
+  { hourUTC: 14, minuteUTC: 35 },
+  internal.readouts.dispatch.dispatchDailyReadout,
+  {},
+);
+
+crons.daily(
+  "readout-digest-watchdog",
+  { hourUTC: 16, minuteUTC: 0 },
+  internal.readouts.watchdog.checkDailyDigestDelivery,
   {},
 );
 
