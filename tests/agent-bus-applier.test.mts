@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { applyAgentBusAction, applyAnalystActionWithUndo } from '../src/app/agent-bus-applier.ts';
 import type { AppContext } from '../src/app/app-context.ts';
+import { noteInvestigationOpenRequested } from '../src/services/investigation-state.ts';
 import type { MapLayers, PanelConfig } from '../src/types/index.ts';
 import { DASHBOARD_TIME_RANGES } from '../shared/agent-bus-contract.ts';
 
@@ -1127,6 +1128,31 @@ describe('agent bus applier', () => {
       assert.equal(resultA.ok, false);
       assert.equal(resultA.reason, 'superseded');
       assert.deepEqual(dispatched, ['inv_b']);
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.CustomEvent = origCustomEvent;
+    }
+  });
+
+  it('drops an analyst open_investigation when the user opened a pinned investigation during the lookup', async () => {
+    const dispatched: string[] = [];
+    const origWindow = globalThis.window;
+    const origCustomEvent = globalThis.CustomEvent;
+    globalThis.CustomEvent = class { detail: unknown; constructor(_t: string, init?: { detail?: unknown }) { this.detail = init?.detail; } } as never;
+    globalThis.window = {
+      dispatchEvent: (ev: { detail: { investigationId: string } }) => { dispatched.push(ev.detail.investigationId); return true; },
+    } as never;
+    try {
+      const result = await applyAgentBusAction(makeCtx(), { type: 'open_investigation', investigationId: 'inv_a' }, {
+        lookupInvestigation: async () => {
+          noteInvestigationOpenRequested();
+          return 'found';
+        },
+      });
+
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'superseded');
+      assert.deepEqual(dispatched, [], 'the pinned investigation stays in the War Room');
     } finally {
       globalThis.window = origWindow;
       globalThis.CustomEvent = origCustomEvent;

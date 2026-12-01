@@ -28,7 +28,7 @@ import { getCountryMapFocus, type CountryMapFocus } from './country-map-focus';
 import { applyVisibleMapDimension } from './map-dimension-control';
 import type { SettingsSectionId } from '@/config/settings-sections';
 import type { SetPanelEnabledResult } from '@/config/panel-enablement';
-import { getActiveInvestigationSnapshot } from '@/services/investigation-state';
+import { getActiveInvestigationSnapshot, getInvestigationOpenRequestCount } from '@/services/investigation-state';
 import type { DashboardBillingIntent } from '../../shared/agent-bus-contract';
 
 export type AgentBusApplyStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
@@ -682,12 +682,12 @@ async function applyOpenInvestigation(
 ): Promise<AgentBusApplyResult> {
   const label = action.label ?? `Open ${action.investigationId}`;
   const request = ++latestInvestigationRequest;
-  const overlayBefore = ctx.activeInvestigationOverlayId;
+  const opensBefore = getInvestigationOpenRequestCount();
   const lookup = await (options.lookupInvestigation ?? lookupInvestigationById)(action.investigationId);
   if (ctx.isDestroyed) {
     return denied('Dashboard is no longer available.', 'app_destroyed', [], { ...action, label });
   }
-  if (request !== latestInvestigationRequest || ctx.activeInvestigationOverlayId !== overlayBefore) {
+  if (request !== latestInvestigationRequest || getInvestigationOpenRequestCount() !== opensBefore) {
     return denied(
       'A newer investigation was opened while this one was loading.',
       'superseded',
