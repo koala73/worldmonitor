@@ -19,6 +19,7 @@ import {
   __setLngCoverageFloorForTests,
   nonReporterCoverage,
   MIRROR_ONLY_REPORTERS,
+  mirrorRecords,
 } from '../scripts/seed-comtrade-bilateral-hs4.mjs';
 
 const META_KEY = 'seed-meta:comtrade:bilateral-hs4';
@@ -1007,4 +1008,18 @@ test('customs-union and non-reporting economies make no request, and mirror-only
   const product = mirror.products[0];
   assert.deepEqual(product.partners.map(p => p.partnerIso2), ['CN', 'DE']);
   assert.equal(product.partners[0].share, 0.75);
+});
+
+test('a mirror exporter filing under reporter 490 keeps its Taiwan identity, not "Other Asia, nes" (#11663)', () => {
+  const rows = mirrorRecords([{ reporterCode: '490', partnerCode: '050', cmdCode: '8542', primaryValue: 1 },
+    { reporterCode: '251', partnerCode: '050', cmdCode: '8542', primaryValue: 1 }]);
+  assert.deepEqual(rows.map(r => r.partnerCode), ['158', '251']);
+});
+
+test('a budget-cut run keeps the previous mirror of an economy it never reached (#11663)', async () => {
+  countriesWithData = 197;
+  existingKeys.add('comtrade:bilateral-hs4-mirror:VU:v1');
+  await main({ requestBudget: RESERVED_REQUESTS + 4 });
+  assert.equal(writtenMeta().countryCoverage.VU.state, 'not_attempted');
+  assert.ok(redisCommands.some(c => c[0] === 'EXPIRE' && c[1] === 'comtrade:bilateral-hs4-mirror:VU:v1'));
 });

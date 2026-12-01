@@ -594,9 +594,10 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
   // lifetime decision below — TTL extension, preservation, expiry — covers the
   // pair; a sibling left behind would outlive the payload it details.
   const allKeys = countries.flatMap(([iso2]) => [canonicalKey(iso2), partnersKey(iso2)]);
+  const mirrorKeys = countries.filter(([iso2]) => MIRROR_ONLY_REPORTERS.has(iso2)).map(([iso2]) => mirrorKey(iso2));
 
   if (lock.skipped) {
-    await extendExistingTtl([...allKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
+    await extendExistingTtl([...allKeys, ...mirrorKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
       .catch(e => console.warn('[bilateral-hs4] TTL extension (skipped) failed:', e.message));
     return;
   }
@@ -978,10 +979,10 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
       preservedKeys.push(canonicalKey(iso2));
       if (Number(existing[c * 2 + 1]?.result) === 1) preservedKeys.push(partnersKey(iso2));
     }
-    // A failed mirror request keeps the previous mirror under the same
-    // bounded streak; an answered request with no rows lets it expire.
-    const staleMirrors = [...mirrorAttempted].filter(iso2 =>
-      !writtenKeys.has(mirrorKey(iso2)) && !REFRESHED_STATES.has(countryCoverage[iso2]?.state));
+    // A failed or unreached mirror request keeps the previous mirror under the
+    // same bounded streak; an answered request with no rows lets it expire.
+    const staleMirrors = countries.map(([iso2]) => iso2).filter(iso2 => MIRROR_ONLY_REPORTERS.has(iso2)
+      && !writtenKeys.has(mirrorKey(iso2)) && !REFRESHED_STATES.has(countryCoverage[iso2]?.state));
     const mirrorExists = staleMirrors.length > 0
       ? await redisPipeline(staleMirrors.map(iso2 => ['EXISTS', mirrorKey(iso2)]))
           .catch(e => {
@@ -1025,7 +1026,7 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     console.log(`[bilateral-hs4] Seeded ${writtenCount} country keys (${failedCount} failed, ${preservedKeys.length} preserved)`);
   } catch (err) {
     console.error('[bilateral-hs4] Seed failed:', err.message || err);
-    await extendExistingTtl([...allKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
+    await extendExistingTtl([...allKeys, ...mirrorKeys, WORLD_EXPORTS_KEY, LNG_KEY, META_KEY], TTL_SECONDS)
       .catch(e => console.warn('[bilateral-hs4] TTL extension failed:', e.message));
     await writeMeta(0, 'error');
     throw err;
