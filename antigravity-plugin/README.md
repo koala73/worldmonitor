@@ -67,7 +67,7 @@ A free account can use the cached-data tools within a small daily allowance. The
 - No hooks, scripts, local servers or executables. The plugin contains only `plugin.json`, `mcp_config.json`, this README, the license, the logo and the skill files.
 - Antigravity sends tool calls, with the arguments shown in each skill (country codes, chokepoint names, coordinates, filters), to `https://worldmonitor.app/mcp` over HTTPS.
 - Sign-in uses WorldMonitor's OAuth flow. The plugin never asks for, stores or reads an API key or any other credential from your machine.
-- Nearly every tool only reads. A few write to your WorldMonitor account, and only when you ask: pinning, following or voting on an investigation, and filing an issue report for the maintainers. These writes need the `mcp:write` scope. The plugin does not trade, publish, send messages or change account settings.
+- Nearly every tool only reads. Three investigation actions write to your WorldMonitor account, and only when you ask: pinning, following and voting. They need the `mcp:write` scope. `report_issue` sends a bug or data report to the WorldMonitor maintainers when you ask; it needs no sign-in or `mcp:write` scope and changes nothing on your account. The plugin does not trade, publish, send messages or change account settings.
 
 ## Limits of the data
 
