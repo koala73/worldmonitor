@@ -144,12 +144,19 @@ export function evaluateWmAnalystAdoption(
   ];
 
   let verdict: ReadoutVerdict;
-  const phase: ReadoutPhase = isFinal ? "final" : "running";
+  let phase: ReadoutPhase = isFinal ? "final" : "running";
   let needsAction = false;
   let nextAction: string | undefined;
   let cause: string | undefined;
 
-  if (dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS || lockedGateSharePct === null) {
+  if (!umamiResult.coverage.complete) {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    const note = umamiResult.coverage.notes.join("; ") || "Umami /dashboard path coverage incomplete/truncated";
+    cause = `Incomplete Umami path coverage (${note}); refusing to score #11508 adoption on a partial denominator`;
+    nextAction = "Inspect Umami /dashboard path pagination coverage for #11508";
+  } else if (dashboardVisits < ANALYST_MIN_DASHBOARD_VISITS || lockedGateSharePct === null) {
     verdict = "INCONCLUSIVE";
     needsAction = isFinal;
     cause = `Insufficient /dashboard sample (${dashboardVisits} visits < ${ANALYST_MIN_DASHBOARD_VISITS})`;

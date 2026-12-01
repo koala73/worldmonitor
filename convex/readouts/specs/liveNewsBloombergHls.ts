@@ -111,7 +111,14 @@ export function evaluateLiveNewsBloombergHls(
   let nextAction: string | undefined;
   let cause: string | undefined;
 
-  if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || boundedRatePct === null || lowerBoundRatePct === null) {
+  if (!umamiResult.coverage.complete) {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = true;
+    const note = umamiResult.coverage.notes.join("; ") || "Umami /dashboard path coverage incomplete/truncated";
+    cause = `Incomplete Umami path coverage (${note}); refusing to evaluate Bloomberg HLS rate bounds on a partial denominator`;
+    nextAction = "Inspect Umami /dashboard path pagination coverage for #10455";
+  } else if (dashboardVisits < BLOOMBERG_HLS_MIN_DASHBOARD_VISITS || boundedRatePct === null || lowerBoundRatePct === null) {
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = false;

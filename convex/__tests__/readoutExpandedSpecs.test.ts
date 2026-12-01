@@ -617,6 +617,27 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystZeroQ.verdict).toBe("INCONCLUSIVE");
     expect(analystZeroQ.cause).toContain("0 analyst-question-sent");
 
+    // Incomplete path coverage MUST block PASS/KILL and return INCONCLUSIVE running
+    const incompleteAnalystUmami = makeUmamiResult(
+      { "analyst-question-sent": 50, "analyst-entry-click": 200, "gate-hit": 150 },
+      { "gate-hit": { feature: { "panel:chat-analyst": 150 } } },
+      { "/dashboard": { visits: 1200, visitors: 900, pageviews: 2000 } },
+    );
+    incompleteAnalystUmami.coverage = {
+      complete: false,
+      partial: true,
+      truncated: true,
+      notes: ["umami path (2026-12-10) hit 5000-row cap without finding: /dashboard"],
+    };
+    const analystIncomplete = evaluateWmAnalystAdoption(
+      incompleteAnalystUmami,
+      subsRes,
+      { period: "2026-W51", now: ANALYST_ADOPTION_FINAL_MS + 1000 },
+    );
+    expect(analystIncomplete.verdict).toBe("INCONCLUSIVE");
+    expect(analystIncomplete.phase).toBe("running");
+    expect(analystIncomplete.needsAction).toBe(true);
+
     // Repeat dock opens (e.g. 50 sessions * 4 opens = 200 entry clicks) MUST NOT inflate
     // session share to PASS when once-per-session locked gate-hits are only 50/2000 (2.5%)
     const analystNoInflation = evaluateWmAnalystAdoption(
@@ -754,6 +775,28 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     );
     expect(bbgDrifted.verdict).toBe("INCONCLUSIVE");
     expect(bbgDrifted.phase).toBe("running");
+
+    // Incomplete path coverage MUST block PASS/KILL on Bloomberg HLS too
+    const incompleteBbgUmami = makeUmamiResult(
+      { "live-video-attempt-failed": 13 },
+      {
+        "live-video-attempt-failed": {
+          slot: { "live-news/bloomberg": 13 },
+          outcome: { "hls-fatal": 13 },
+        },
+      },
+      { "/dashboard": { visits: 1200, visitors: 900, pageviews: 2000 } },
+    );
+    incompleteBbgUmami.coverage = {
+      complete: false,
+      partial: true,
+      truncated: true,
+      notes: ["umami path (2026-12-10) hit 5000-row cap without finding: /dashboard"],
+    };
+    const bbgIncomplete = evaluateLiveNewsBloombergHls(incompleteBbgUmami, { period: "2026-W49", now });
+    expect(bbgIncomplete.verdict).toBe("INCONCLUSIVE");
+    expect(bbgIncomplete.phase).toBe("running");
+    expect(bbgIncomplete.needsAction).toBe(true);
 
     // Proven breach: 150 bloomberg + 120 hls-fatal out of 180 total -> lower bound 90/2000 = 4.5% >= 1% -> KILL
     const bbgKill = evaluateLiveNewsBloombergHls(
