@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { recordAuthenticatedToolAudit } from '../server/_shared/internal-mcp/audit.ts';
 import { handleInternalMcpRequest } from '../server/_shared/internal-mcp/handler.ts';
 import { parseSentryNextLink } from '../server/_shared/internal-mcp/readers/sentry.ts';
-import { resolveHealthVerdictKey } from '../server/_shared/internal-mcp/readers/seedHealth.ts';
+import {
+  deriveDataStatus,
+  READOUT_DIGEST_MAX_STALE_MS,
+  resolveHealthVerdictKey,
+} from '../server/_shared/internal-mcp/readers/seedHealth.ts';
 
 const OWNER_TOKEN = 'owner-secret-token-readers-123';
 
@@ -278,5 +283,106 @@ describe('/api/internal/mcp typed admin tool readers', () => {
     );
     assert.equal(limited.body.result?.isError, true);
     assert.match(limited.body.result?.content?.[0]?.text ?? '', /rate_limited/);
+  });
+
+  it('get_seed_health flags stale (>26h) readoutDigest metadata unhealthy and derives dataStatus from summary', async () => {
+    assert.equal(deriveDataStatus({ summary: { ok: 10, warn: 0, crit: 0 } }), 'OK');
+    assert.equal(deriveDataStatus({ summary: { ok: 10, warn: 2, crit: 0 } }), 'DEGRADED');
+    assert.equal(deriveDataStatus({ summary: { ok: 10, warn: 1, crit: 1 } }), 'CRITICAL');
+
+    const now = Date.parse('2026-12-08T16:00:00Z');
+    const thirtyHoursAgo = now - (READOUT_DIGEST_MAX_STALE_MS + 4 * 60 * 60 * 1000);
+    const res = await callTool(
+      'get_seed_health',
+      {},
+      {
+        now,
+        env: { UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'rtok' },
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify([
+              {
+                result: [
+                  JSON.stringify({
+                    // Matches actual health:verdict:v2 persisted shape (no dataStatus field)
+                    status: 'HEALTHY',
+                    checkedAt: '2026-12-08T15:59:00Z',
+                    summary: { ok: 50, warn: 2, crit: 0, total: 52 },
+                    checks: {},
+                  }),
+                  null,
+                  JSON.stringify({
+                    fetchedAt: thirtyHoursAgo,
+                    recordCount: 1,
+                    status: 'ok',
+                  }),
+                ],
+              },
+            ]),
+            { status: 200 },
+          ),
+      },
+    );
+    const data = res.body.result?.structuredContent as {
+      dataStatus: string | null;
+      readoutDigest: { healthy: boolean; stale: boolean };
+    };
+    assert.equal(data.dataStatus, 'DEGRADED');
+    assert.equal(data.readoutDigest.healthy, false);
+    assert.equal(data.readoutDigest.stale, true);
+  });
+
+  it('list_sentry_issues preserves hasMore=true when a full page hits limit and Sentry returns a next link', async () => {
+    const res = await callTool(
+      'list_sentry_issues',
+      { statsPeriod: '14d', limit: 2 },
+      {
+        env: { SENTRY_READ_TOKEN: 'sntryu_valid_token' },
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify([
+              { id: '1', shortId: 'WM-1', title: 'Issue 1', count: 5, userCount: 2 },
+              { id: '2', shortId: 'WM-2', title: 'Issue 2', count: 3, userCount: 1 },
+            ]),
+            {
+              status: 200,
+              headers: {
+                Link: '<https://us.sentry.io/api/0/projects/elie-habib/worldmonitor/issues/?cursor=0:2:0>; rel="next"; results="true"',
+              },
+            },
+          ),
+      },
+    );
+    const data = res.body.result?.structuredContent as { count: number; hasMore: boolean };
+    assert.equal(data.count, 2);
+    assert.equal(data.hasMore, true);
+  });
+
+  it('recordAuthenticatedToolAudit logs warning on non-OK Convex audit HTTP status without throwing', async () => {
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    const origLog = console.log;
+    console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+    console.log = () => {};
+    try {
+      await recordAuthenticatedToolAudit({
+        tool: 'get_digest',
+        outcome: 'ok',
+        durationMs: 12,
+        requestId: 'req_audit_500',
+        rawArgs: { date: '2026-12-08' },
+        convexSiteUrl: 'https://convex.test',
+        convexInternalSecret: 'sec',
+        fetchImpl: async () => new Response('Internal error', { status: 500 }),
+      });
+    } finally {
+      console.warn = origWarn;
+      console.log = origLog;
+    }
+    assert.equal(warnings.length, 1);
+    const parsed = JSON.parse(warnings[0] ?? '{}') as { event?: string; requestId?: string; status?: number };
+    assert.equal(parsed.event, 'internal_mcp_audit_write_failed');
+    assert.equal(parsed.requestId, 'req_audit_500');
+    assert.equal(parsed.status, 500);
   });
 });

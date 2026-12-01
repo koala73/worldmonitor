@@ -1,9 +1,10 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { internalMutation, internalQuery } from "../_generated/server";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const MCP_AUDIT_RETENTION_DAYS = 90;
-const PRUNE_BATCH_SIZE = 500;
+export const MCP_AUDIT_PRUNE_BATCH_SIZE = 500;
 
 /**
  * Allowlisted, read-only admin summary of an account's entitlements,
@@ -57,17 +58,27 @@ export const getAdminEntitlementsSummary = internalQuery({
           .first()
       : null;
 
-    const enterpriseMembers = resolvedUserId
-      ? await ctx.db
-          .query("enterpriseMembers")
-          .withIndex("by_userId", (q) => q.eq("userId", resolvedUserId))
-          .take(10)
-      : resolvedEmail
-        ? await ctx.db
+    const [membersByUserId, membersByEmail] = await Promise.all([
+      resolvedUserId
+        ? ctx.db
+            .query("enterpriseMembers")
+            .withIndex("by_userId", (q) => q.eq("userId", resolvedUserId))
+            .take(10)
+        : Promise.resolve([]),
+      resolvedEmail
+        ? ctx.db
             .query("enterpriseMembers")
             .withIndex("by_email", (q) => q.eq("email", resolvedEmail))
             .take(10)
-        : [];
+        : Promise.resolve([]),
+    ]);
+    const seenMemberIds = new Set<string>();
+    const enterpriseMembers = [...membersByUserId, ...membersByEmail].filter((m) => {
+      const id = String(m._id);
+      if (seenMemberIds.has(id)) return false;
+      seenMemberIds.add(id);
+      return true;
+    });
 
     const suppressions = resolvedEmail
       ? await ctx.db
@@ -176,11 +187,15 @@ export const pruneOldMcpAuditLogs = internalMutation({
     const old = await ctx.db
       .query("internalMcpAuditLogs")
       .withIndex("by_calledAt", (q) => q.lt("calledAt", cutoff))
-      .take(PRUNE_BATCH_SIZE);
+      .take(MCP_AUDIT_PRUNE_BATCH_SIZE);
 
     for (const row of old) {
       await ctx.db.delete(row._id);
     }
-    return { deleted: old.length };
+    const hasMore = old.length === MCP_AUDIT_PRUNE_BATCH_SIZE;
+    if (hasMore) {
+      await ctx.scheduler.runAfter(0, internal.admin.mcpReads.pruneOldMcpAuditLogs, { now });
+    }
+    return { deleted: old.length, hasMore };
   },
 });

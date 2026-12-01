@@ -111,7 +111,7 @@ export async function recordAuthenticatedToolAudit(opts: {
     opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
 
   try {
-    await fetchImpl(`${convexSiteUrl}/api/internal-mcp-audit`, {
+    const res = await fetchImpl(`${convexSiteUrl}/api/internal-mcp-audit`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${secret}`,
@@ -129,6 +129,15 @@ export async function recordAuthenticatedToolAudit(opts: {
       }),
       signal: AbortSignal.timeout(5_000),
     });
+    if (!res.ok) {
+      console.warn(
+        JSON.stringify({
+          event: 'internal_mcp_audit_write_failed',
+          requestId: opts.requestId,
+          status: res.status,
+        }),
+      );
+    }
   } catch (err) {
     // sentry-coverage-ok best-effort Convex audit write; structured Edge console telemetry above already recorded the call
     console.warn(

@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
-import { MCP_AUDIT_RETENTION_DAYS } from "../admin/mcpReads";
+import { MCP_AUDIT_PRUNE_BATCH_SIZE, MCP_AUDIT_RETENTION_DAYS } from "../admin/mcpReads";
 import { getEntitlementFeatures } from "../config/productCatalog";
 import { validateClosedMetricArgs } from "../readouts/mcpQueries";
 import { DIGEST_EXPERIMENT_ID } from "../readouts/types";
@@ -295,5 +295,109 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     const remaining = await t.run(async (ctx) => ctx.db.query("internalMcpAuditLogs").collect());
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.requestId).toBe("req_new");
+  });
+
+  test("getAdminEntitlementsSummary includes pending email-only enterprise invites for existing users and deduplicates overlapping rows", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user_ent_1",
+        email: "Bob@Corp.io",
+        normalizedEmail: "bob@corp.io",
+        firstSeenAt: BASE_NOW - 10 * DAY_MS,
+        lastSeenAt: BASE_NOW,
+      });
+      const baseAcct = {
+        contractStart: BASE_NOW - 30 * DAY_MS,
+        contractEnd: BASE_NOW + 300 * DAY_MS,
+        dailyRequestAllowance: 10000,
+        perMinuteBurst: 100,
+        monthlyInputTokens: 1_000_000,
+        monthlyOutputTokens: 500_000,
+        overagePerThousandRequestsUsd: 1,
+        overagePerMillionInputTokensUsd: 1,
+        overagePerMillionOutputTokensUsd: 1,
+        breakerMultiple: 2,
+        seatCap: 10,
+        allowedProviders: ["openai"],
+        createdAt: BASE_NOW - 30 * DAY_MS,
+        updatedAt: BASE_NOW - 30 * DAY_MS,
+      };
+      const acctActive = await ctx.db.insert("enterpriseAccounts", { ...baseAcct, name: "Active Corp" });
+      const acctPending = await ctx.db.insert("enterpriseAccounts", { ...baseAcct, name: "Pending Corp" });
+
+      // Active row has both userId and email (must be deduplicated)
+      await ctx.db.insert("enterpriseMembers", {
+        accountId: acctActive,
+        userId: "user_ent_1",
+        email: "bob@corp.io",
+        status: "active",
+        role: "member",
+        joinedAt: BASE_NOW - 5 * DAY_MS,
+        updatedAt: BASE_NOW - 5 * DAY_MS,
+      });
+      // Pending email-only invite created by inviteMembers (no userId yet)
+      await ctx.db.insert("enterpriseMembers", {
+        accountId: acctPending,
+        email: "bob@corp.io",
+        status: "pending",
+        role: "admin",
+        invitedAt: BASE_NOW - DAY_MS,
+        updatedAt: BASE_NOW - DAY_MS,
+      });
+    });
+
+    const res = await t.fetch("/api/internal-admin-entitlements", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ email: "bob@corp.io" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      enterpriseMemberships: Array<{ status: string; role: string }>;
+    };
+    expect(body.enterpriseMemberships).toHaveLength(2);
+    expect(body.enterpriseMemberships.map((m) => m.status).sort()).toEqual(["active", "pending"]);
+  });
+
+  test("pruneOldMcpAuditLogs schedules continuation batches to drain >500 expired rows", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const oldAt = BASE_NOW - (MCP_AUDIT_RETENTION_DAYS + 10) * DAY_MS;
+
+      await t.run(async (ctx) => {
+        for (let i = 0; i < MCP_AUDIT_PRUNE_BATCH_SIZE + 5; i++) {
+          await ctx.db.insert("internalMcpAuditLogs", {
+            calledAt: oldAt - i,
+            tool: "get_digest",
+            outcome: "ok",
+            durationMs: 5,
+            requestId: `req_old_${i}`,
+          });
+        }
+        await ctx.db.insert("internalMcpAuditLogs", {
+          calledAt: BASE_NOW - DAY_MS,
+          tool: "get_digest",
+          outcome: "ok",
+          durationMs: 5,
+          requestId: "req_keep",
+        });
+      });
+
+      const first = await t.mutation(internal.admin.mcpReads.pruneOldMcpAuditLogs, { now: BASE_NOW });
+      expect(first.deleted).toBe(MCP_AUDIT_PRUNE_BATCH_SIZE);
+      expect(first.hasMore).toBe(true);
+
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      const remaining = await t.run(async (ctx) => ctx.db.query("internalMcpAuditLogs").collect());
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]?.requestId).toBe("req_keep");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

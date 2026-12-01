@@ -3,6 +3,22 @@ import { InternalMcpToolError, type ReaderDeps } from './readouts';
 const REDIS_UA = 'worldmonitor-edge/1.0 (internal-mcp-seed-health)';
 const HEALTH_VERDICT_BASE = 'health:verdict:v2';
 const READOUT_DIGEST_META_KEY = 'seed-meta:readout:digest';
+/** Mirrors `SEED_META.readoutDigest.maxStaleMin` (`26 * 60`) in `api/health.js`. */
+export const READOUT_DIGEST_MAX_STALE_MS = 26 * 60 * 60 * 1000;
+
+/** Mirrors `dataStatusFromSummary` in `api/health.js` because `health:verdict:v2` persists `summary` rather than `dataStatus`. */
+export function deriveDataStatus(verdict: Record<string, unknown> | null): string | null {
+  if (!verdict) return null;
+  if (typeof verdict.dataStatus === 'string') return verdict.dataStatus;
+  const summary =
+    verdict.summary && typeof verdict.summary === 'object' && !Array.isArray(verdict.summary)
+      ? (verdict.summary as Record<string, unknown>)
+      : null;
+  if (!summary) return null;
+  if (typeof summary.crit === 'number' && summary.crit > 0) return 'CRITICAL';
+  if (typeof summary.warn === 'number' && summary.warn > 0) return 'DEGRADED';
+  return 'OK';
+}
 
 /** Mirrors `healthVerdictRedisKey` in `api/health.js` so preview/dev deployments read their scoped key. */
 export function resolveHealthVerdictKey(
@@ -97,23 +113,33 @@ export async function readGetSeedHealth(
     checks[name] = entry;
   }
 
+  const now = deps.now ?? Date.now();
+  const digestFetchedAt =
+    typeof readoutDigestMeta?.fetchedAt === 'number' && Number.isFinite(readoutDigestMeta.fetchedAt)
+      ? readoutDigestMeta.fetchedAt
+      : null;
+  const digestAgeMs = digestFetchedAt !== null ? now - digestFetchedAt : null;
+  const readoutDigestStale = digestAgeMs !== null && digestAgeMs > READOUT_DIGEST_MAX_STALE_MS;
   const readoutDigestHealthy =
     readoutDigestMeta !== null &&
     readoutDigestMeta.status !== 'error' &&
-    typeof readoutDigestMeta.fetchedAt === 'number';
+    digestAgeMs !== null &&
+    !readoutDigestStale;
 
   return {
     ok: true,
     source,
     cold_cache: source === 'cold_cache',
     status: verdict?.status ?? null,
-    dataStatus: verdict?.dataStatus ?? null,
+    dataStatus: deriveDataStatus(verdict),
     checkedAt: verdict?.checkedAt ?? null,
     summary: verdict?.summary ?? null,
     checks,
     readoutDigest: {
       key: READOUT_DIGEST_META_KEY,
       healthy: readoutDigestHealthy,
+      stale: readoutDigestStale,
+      ageMinutes: digestAgeMs !== null ? Math.round(digestAgeMs / 60_000) : null,
       meta: readoutDigestMeta,
     },
   };

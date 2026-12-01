@@ -174,20 +174,27 @@ export async function readListSentryIssues(
 
   const collected: Record<string, unknown>[] = [];
   let nextUrl: string | null = `${SENTRY_PROJECT_BASE}/issues/?${qs.toString()}`;
+  let hasMore = false;
   let pages = 0;
 
   while (nextUrl && collected.length < limit && pages < 3) {
     pages++;
     const page = await sentryFetchJson(nextUrl, token, fetchImpl);
+    let truncatedPage = false;
     if (Array.isArray(page.data)) {
       for (const item of page.data) {
         if (item && typeof item === 'object' && !Array.isArray(item)) {
+          if (collected.length >= limit) {
+            truncatedPage = true;
+            break;
+          }
           collected.push(scrubIssue(item as Record<string, unknown>));
-          if (collected.length >= limit) break;
         }
       }
     }
-    nextUrl = collected.length < limit ? parseSentryNextLink(page.link) : null;
+    const parsedNext = parseSentryNextLink(page.link);
+    hasMore = truncatedPage || parsedNext !== null;
+    nextUrl = collected.length < limit ? parsedNext : null;
   }
 
   return {
@@ -195,7 +202,7 @@ export async function readListSentryIssues(
     statsPeriod,
     status,
     count: collected.length,
-    hasMore: nextUrl !== null,
+    hasMore,
     issues: collected,
   };
 }
