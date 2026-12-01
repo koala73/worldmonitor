@@ -182,6 +182,8 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
 
   it('emits Tier 3 handoff open_billing and canonical product-help facts for plan/upgrade questions', () => {
     const upgradeQueries = [
+      'How can I upgrade?',
+      'How do I upgrade?',
       'How can I upgrade to a different plan?',
       'How do I upgrade to Pro Business?',
       'What World Monitor plans are available?',

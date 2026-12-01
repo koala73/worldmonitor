@@ -685,6 +685,7 @@ export async function applyAnalystActionWithUndo(
   let prevMapCenter: { lat: number; lon: number } | null = null;
   let prevTimeRange: string | undefined;
   let prevMapMode: '2d' | '3d' | undefined;
+  let prevResilienceScore = false;
   let prevLayers: Record<string, boolean> | null = null;
   let prevScrollY: number | null = null;
   let prevPanelHidden = false;
@@ -701,6 +702,7 @@ export async function applyAnalystActionWithUndo(
     prevTimeRange = ctx.map.getTimeRange?.();
   } else if (action.type === 'set_map_mode' && ctx.map) {
     prevMapMode = ctx.map.isGlobeMode?.() ? '3d' : '2d';
+    prevResilienceScore = ctx.mapLayers?.resilienceScore === true;
   } else if (action.type === 'set_layers' && ctx.mapLayers) {
     prevLayers = {};
     const snapshotKeys = new Set(Object.keys(action.layers));
@@ -819,10 +821,15 @@ export async function applyAnalystActionWithUndo(
     };
   } else if (action.type === 'set_map_mode' && prevMapMode) {
     const modeToRestore = prevMapMode;
+    const restoreResilienceScore = prevResilienceScore;
     undo = async () => {
       if (ctx.isDestroyed) return false;
       const res = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: modeToRestore }, options);
-      return res.ok;
+      if (!res.ok) return false;
+      if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
+        await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
+      }
+      return true;
     };
   } else if (action.type === 'open_investigation') {
     const prior = prevInvestigation;
