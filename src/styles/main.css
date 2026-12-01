@@ -27014,7 +27014,7 @@ body.map-width-resizing {
   font-variant-numeric: tabular-nums;
 }
 .cp-badge--green { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, var(--green)); }
-.cp-badge--red   { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
+.cp-badge--red   { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 .cp-badge--neutral { background: var(--overlay-subtle); color: var(--text-dim); }
 
 .cp-pressure {
@@ -27025,7 +27025,7 @@ body.map-width-resizing {
 }
 .cp-pressure--steady  { background: var(--overlay-medium); color: var(--text-secondary); }
 .cp-pressure--watch   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent);  color: var(--yellow-text, var(--yellow)); }
-.cp-pressure--stress  { background: color-mix(in srgb, var(--red) var(--tint), transparent);   color: var(--red-text, var(--red)); }
+.cp-pressure--stress  { background: color-mix(in srgb, var(--red) var(--tint), transparent);   color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 .cp-pressure--green   { background: color-mix(in srgb, var(--green) var(--tint), transparent);   color: var(--green-text, var(--green)); }
 
 .cp-col-header { cursor: pointer; }
@@ -27068,7 +27068,7 @@ body.map-width-resizing {
 .cp-mover-meta  { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .cp-mover-cat, .cp-mover-retailer { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); }
 .cp-mover-pct   { font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
-.cp-mover-row--up   .cp-mover-pct { color: var(--red-text, var(--red)); }
+.cp-mover-row--up   .cp-mover-pct { color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 .cp-mover-row--down .cp-mover-pct { color: var(--green-text, var(--green)); }
 
 .cp-spread-list { display: flex; flex-direction: column; gap: 4px; }
@@ -27128,7 +27128,7 @@ body.map-width-resizing {
 .cp-health-status { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); padding: 1px 5px; border-radius: var(--radius-sm); }
 .cp-health-status--ok      { background: color-mix(in srgb, var(--green) var(--tint), transparent);  color: var(--green-text, var(--green)); }
 .cp-health-status--stale   { background: color-mix(in srgb, var(--semantic-elevated) var(--tint), transparent); color: var(--yellow-text, var(--yellow)); }
-.cp-health-status--missing { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
+.cp-health-status--missing { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 
 .cp-market-bar {
   display: flex;
@@ -27211,7 +27211,7 @@ body.map-width-resizing {
 
 .cp-fresh--ok      { color: var(--green-text, var(--green)); }
 .cp-fresh--warn    { color: var(--yellow-text, var(--yellow)); }
-.cp-fresh--stale   { color: var(--red-text, var(--red)); }
+.cp-fresh--stale   { color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 .cp-fresh--unknown { color: var(--text-muted); }
 
 /* ── Grocery Basket Panel ──────────────────────────────────────────────── */
@@ -27264,7 +27264,7 @@ body.map-width-resizing {
 .gb-na { text-align: center; color: var(--text-dim); }
 
 .gb-cheapest { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, var(--green)); }
-.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, var(--red)); }
+.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent);  color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 /* Muted grey drops below 4.5:1 on the green tint in dark; the local price takes the cell's colour. */
 .gb-cheapest .gb-local, .gb-priciest .gb-local { color: inherit; }
 
@@ -27292,7 +27292,7 @@ body.map-width-resizing {
   flex-shrink: 0;
 }
 
-.bm-wow-up   { color: var(--red-text, var(--red)); } /* red = more expensive */
+.bm-wow-up   { color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); } /* red = more expensive */
 .bm-wow-down { color: var(--green-text, var(--green)); } /* green = cheaper */
 .bm-wow-summary {
   font-size: calc(0.75rem * var(--wm-panel-effective-scale, 1));

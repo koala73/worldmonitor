@@ -3235,7 +3235,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .gb-unit { display: block; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .gb-na { text-align: center; }
 .gb-cheapest { background: color-mix(in srgb, var(--green) var(--tint), transparent); color: var(--green-text, var(--green)); }
-.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent); color: var(--red-text, var(--red)); }
+.gb-priciest { background: color-mix(in srgb, var(--red) var(--tint), transparent); color: var(--red-text, color-mix(in srgb, var(--red) 75%, white)); }
 .gb-total-row td { border-top: 2px solid var(--border); }
 .gb-wow { display: block; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); opacity: 0.85; margin-top: 1px; }
 .gb-updated { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); opacity: 0.4; text-align: right; padding: 4px 6px; }
