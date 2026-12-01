@@ -13596,7 +13596,7 @@ button.popup-link {
   font-size: calc(9px * var(--wm-panel-effective-scale, 1));
   padding: 1px 5px;
   background: color-mix(in srgb, var(--green) var(--tint), transparent);
-  color: var(--text-dim);
+  color: var(--text-secondary);
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }
@@ -23353,7 +23353,7 @@ body.has-breaking-alert .panels-grid {
 
 .posture-chip.air {
   background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
-  color: var(--semantic-low-text, var(--semantic-low));
+  color: var(--semantic-low-text, color-mix(in srgb, var(--semantic-low) 70%, white));
 }
 
 .posture-chip.naval {
