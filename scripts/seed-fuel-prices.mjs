@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { unzipSync, strFromU8 } from 'fflate';
 import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -611,7 +612,8 @@ export function parseNzComComFuel(rows, nowMs = Date.now()) {
   for (const [date, fuel, , retail] of rows.slice(1)) {
     const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(date ?? '').trim());
     if (!m) continue;
-    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const iso = calendarIsoDate(`${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`);
+    if (!iso) continue;
     const day = byDay.get(iso) ?? {};
     // Blank cells read as '' and must stay missing, not become 0.
     day[String(fuel).trim()] = String(retail ?? '').trim() === '' ? NaN : Number(retail);
@@ -995,7 +997,7 @@ export function regionalFuelEntries(snapshots, nowMs = Date.now()) {
       if (!fuel) return null;
       const newest = record.observations
         .filter(p => p?.metric === metric && p.area === fuel.area && p.unit === fuel.unit
-          && Number.isFinite(p.value) && p.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.period ?? ''))
+          && Number.isFinite(p.value) && p.value > 0 && calendarIsoDate(p.period))
         .sort((a, b) => b.period.localeCompare(a.period))[0];
       if (!newest || nowMs - Date.parse(`${newest.period}T00:00:00Z`) > src.maxAgeDays * 86400000) return null;
       return { localPrice: +(newest.value * (fuel.perLitre ?? 1)).toFixed(4), grade: fuel.grade, source: src.source, observedAt: newest.period };
