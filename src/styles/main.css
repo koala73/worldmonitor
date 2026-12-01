@@ -10858,6 +10858,12 @@ a.prediction-link:hover {
   text-transform: uppercase;
 }
 
+/* Map popups share this label but are outside the panel type scale. */
+.map-popup .stat-label {
+  font-size: calc(8px * var(--wm-panel-effective-scale, 1));
+  letter-spacing: 0.7px;
+}
+
 .stat-value {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   color: var(--green-text, var(--green));

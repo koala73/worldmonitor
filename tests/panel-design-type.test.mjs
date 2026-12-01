@@ -134,6 +134,7 @@ const ALLOWED = {
     'src/styles/main.css .popup-section details summary': POPUP,
     'src/styles/main.css .popup-section details summary::before': POPUP,
     'src/styles/main.css .section-label': POPUP,
+    'src/styles/main.css .map-popup .stat-label': POPUP,
     'src/styles/main.css .panel-toggle-pro-badge': OVERLAY,
     'src/styles/main.css .search-mobile-ident': OVERLAY,
     'src/styles/main.css .search-result-type': OVERLAY,
