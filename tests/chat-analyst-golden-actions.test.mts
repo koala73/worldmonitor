@@ -436,6 +436,7 @@ describe('WM Analyst golden query suite — command recall after the #11635 guar
     ['Zoom the map to Europe, then summarize flights from Asia to Africa', ['set_view:eu']],
     ['Show the U.S. West Coast on the map', ['set_view:america']],
     ['Show the map. Pan the map to Europe', ['set_view:eu']],
+    ['Show the map and zoom to Asia', ['set_view:asia']],
     ['Show the map of Europe from 2020 to 2024', ['set_view:eu']],
     ['Chart oil prices?', ['suggest-widget']],
     ['What are your pricing plans?', ['open_billing:upgrade']],

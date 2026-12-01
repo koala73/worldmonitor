@@ -135,12 +135,17 @@ const PREPOSITION_TARGET_RE =
 const MOVEMENT_VERB_RE = /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
 
 function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
-  // Use the clause that carries the movement verb, so a follow-up such as
-  // ", then summarize flights from Asia to Africa" cannot supply the route.
+  // Check clauses with a movement verb in order so "Show the map and zoom to Asia"
+  // advances past "Show the map", while a follow-up without a movement verb
+  // (", then summarize flights from Asia to Africa") cannot supply the route.
   const parts = clause.split(CLAUSE_BREAK_RE);
-  const command = parts.find((part) => MOVEMENT_VERB_RE.test(part)) ?? parts[0] ?? clause;
-  const target = (FROM_TO_TARGET_RE.exec(command) ?? PREPOSITION_TARGET_RE.exec(command))?.[1];
-  return (target ? firstNamedView(target) : undefined) ?? firstNamedView(command);
+  for (const part of parts) {
+    if (!MOVEMENT_VERB_RE.test(part)) continue;
+    const target = (FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part))?.[1];
+    const intent = (target ? firstNamedView(target) : undefined) ?? firstNamedView(part);
+    if (intent) return intent;
+  }
+  return firstNamedView(parts[0] ?? clause);
 }
 
 // Sentences end at . ? ! before a capital letter, except after letter
