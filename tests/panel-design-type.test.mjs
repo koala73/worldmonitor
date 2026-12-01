@@ -41,15 +41,29 @@ function sizePx(value) {
   return m[2] === 'rem' ? Number(m[1]) * 16 : Number(m[1]);
 }
 
+const SCRIPT_NAMES = { fontSize: 'font-size', fontWeight: 'font-weight', letterSpacing: 'letter-spacing' };
+
+/** The size and weight inside a `font` shorthand: `[weight] size[/line-height] family`. */
+function shorthand(value) {
+  const size = /(?:^|\s)((?:calc\()?-?\d*\.?\d+(?:px|rem)\b[^/\s]*(?:\s\*\s[^/\s]+)?)/.exec(value);
+  if (!size) return [];
+  const weight = value.slice(0, size.index).split(/\s+/).find((t) => /^(bolder|[1-9]00)$/.test(t));
+  return [['font-size', size[1]], ...(weight ? [['font-weight', weight]] : [])];
+}
+
 /**
  * Each font-size, font-weight and letter-spacing declaration with the selector
- * of the rule it sits in, or 'inline' for a style attribute, and the text of
- * that rule (for text-transform).
+ * of the rule it sits in, or 'inline' for a style attribute or script style,
+ * and the text of that rule (for text-transform). The `font` shorthand and
+ * script names (`fontSize: '8px'`, `el.style.fontWeight = 900`) count too.
  */
 function declarations(source, isCss) {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
   const out = [];
-  for (const m of text.matchAll(/(font-size|font-weight|letter-spacing)\s*:\s*([^;"'`}\n]+)/g)) {
+  const found = /(?<![-\w])(font-size|font-weight|letter-spacing|font)\s*:\s*([^;"'`}\n]+)|\b(fontSize|fontWeight|letterSpacing|font)\s*[:=]\s*['"`]?([^;"'`}\n,]+)/g;
+  for (const m of text.matchAll(found)) {
+    // `font` alone as a script name is only a canvas or element style when assigned.
+    if (m[3] === 'font' && !/^\s*=/.test(text.slice(m.index + 4))) continue;
     const open = text.lastIndexOf('{', m.index);
     const close = text.lastIndexOf('}', m.index);
     const lineStart = text.lastIndexOf('\n', m.index) + 1;
@@ -65,7 +79,10 @@ function declarations(source, isCss) {
         rule = text.slice(open, text.indexOf('}', m.index));
       }
     }
-    out.push({ selector, prop: m[1], value: m[2].trim(), rule });
+    const prop = m[1] ?? SCRIPT_NAMES[m[3]] ?? 'font';
+    const value = (m[2] ?? m[4]).trim();
+    if (prop === 'font') for (const [p, v] of shorthand(value)) out.push({ selector, prop: p, value: v, rule });
+    else out.push({ selector, prop, value, rule });
   }
   return out;
 }
@@ -119,6 +136,8 @@ const ALLOWED = {
     'src/styles/main.css .section-label': POPUP,
     'src/styles/main.css .panel-toggle-pro-badge': OVERLAY,
     'src/styles/main.css .search-mobile-ident': OVERLAY,
+    'src/styles/main.css .search-result-type': OVERLAY,
+    'src/styles/main.css .search-footer kbd': OVERLAY,
     'src/styles/main.css .search-overlay.search-mobile .search-scope': OVERLAY,
     'src/styles/main.css .breaking-tag': UNUSED,
     'src/styles/main.css .insights-provider': UNUSED,
@@ -186,6 +205,13 @@ describe('panel type scale', () => {
     assert.ok(isStrayCapsTracking({ ...css[2], file: 'x' }));
     const ts = declarations("const s = `<span style=\"font-size:calc(7px * var(--s, 1))\">${x}</span>`;\nconst css = `\n  .fc-x { font-size: 0.65rem; }`;", false);
     assert.deepEqual(ts.map((d) => [d.selector, sizePx(d.value)]), [['inline', 7], ['.fc-x', 10.4]]);
+  });
+
+  it('reads the font shorthand and script style names', () => {
+    const css = declarations('.x { font: 900 calc(8px * var(--s, 1))/1 var(--font-mono, monospace); }\n.y { font: italic 600 0.6rem system-ui, sans-serif; }\n.z { font: inherit; --font: 7px; font-family: a; }', true);
+    assert.deepEqual(css.map((d) => [d.selector, d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['.x', 'font-size', 8], ['.x', 'font-weight', '900'], ['.y', 'font-size', 9.6], ['.y', 'font-weight', '600']]);
+    const ts = declarations("Object.assign(el.style, { fontSize: 'calc(8px * var(--s, 1))', fontWeight: 900, letterSpacing: '0.08em' });\nel.style.fontSize = '7px';\nlabel.style.font = '800 8px monospace';", false);
+    assert.deepEqual(ts.map((d) => [d.selector, d.prop, d.prop === 'font-size' ? sizePx(d.value) : d.value]), [['inline', 'font-size', 8], ['inline', 'font-weight', '900'], ['inline', 'letter-spacing', '0.08em'], ['inline', 'font-size', 7], ['inline', 'font-size', 8], ['inline', 'font-weight', '800']]);
   });
 
   for (const [dim, test, label] of [['small', isSmall, 'text under 9px'], ['fraction', isFraction, 'fractional pixel size'], ['heavy', isHeavy, 'weight above 700']]) {
