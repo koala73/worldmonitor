@@ -167,6 +167,9 @@ describe('WM Analyst golden query suite — explicit tiered dashboard, settings,
       ['Pan the map to the Middle East', 'mena'],
       ['Center the U.S. map', 'america'],
       ['Can you fly the globe to Asia?', 'asia'],
+      ['Show me the global map', 'global'],
+      ['Show the map of Europe', 'eu'],
+      ['Show me the map of Asia', 'asia'],
     ];
     for (const [query, expectedView] of cases) {
       const actions = buildActionEvents(query);
