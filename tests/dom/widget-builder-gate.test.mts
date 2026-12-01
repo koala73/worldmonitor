@@ -344,6 +344,25 @@ describe('launchWidgetBuilder', () => {
     expect(openWidgetChatModal).not.toHaveBeenCalled();
   });
 
+  it('runs the upgrade gate action when the same user plan resolves to free while the chunk is loading', async () => {
+    session = signedIn();
+    entitlement = null;
+
+    let resolveLoad!: (val: unknown) => void;
+    chunkLoadOverride = () => new Promise((res) => { resolveLoad = res; });
+
+    const onBeforeOpen = vi.fn();
+    const pending = launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    entitlement = FREE_SNAPSHOT;
+    resolveLoad({ openWidgetChatModal });
+    await pending;
+
+    expect(onBeforeOpen).toHaveBeenCalledOnce();
+    expect(openUpgradePlans).toHaveBeenCalledWith({ panelKey: 'widget-builder' });
+    expect(trackGateHit).toHaveBeenCalledWith('widget-builder');
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+  });
+
   it('suppresses the failure toast when the chunk-reload guard already started unloading the page', async () => {
     session = signedIn();
     entitlement = PRO_SNAPSHOT;

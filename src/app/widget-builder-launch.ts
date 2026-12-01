@@ -25,7 +25,8 @@ export async function launchWidgetBuilder(
   hooks: LaunchWidgetBuilderHooks = {},
 ): Promise<void> {
   const seq = ++launchSeq;
-  const reason = evaluateWidgetBuilderGate(getAuthState());
+  const initialAuth = getAuthState();
+  const reason = evaluateWidgetBuilderGate(initialAuth);
   if (reason !== PanelGateReason.NONE) {
     trackGateHit('widget-builder');
     hooks.onBeforeOpen?.();
@@ -38,7 +39,15 @@ export async function launchWidgetBuilder(
     if (typeof openWidgetChatModal !== 'function') {
       throw new Error('WidgetChatModal missing openWidgetChatModal export');
     }
-    if (evaluateWidgetBuilderGate(getAuthState()) !== PanelGateReason.NONE) return;
+    const postAuth = getAuthState();
+    if (initialAuth.user && postAuth.user?.id !== initialAuth.user.id) return;
+    const postReason = evaluateWidgetBuilderGate(postAuth);
+    if (postReason !== PanelGateReason.NONE) {
+      trackGateHit('widget-builder');
+      hooks.onBeforeOpen?.();
+      resolveGateAction(postReason, { panelKey: 'widget-builder', openAuthModal })();
+      return;
+    }
     hooks.onBeforeOpen?.();
     openWidgetChatModal(options);
   } catch (err) {
