@@ -36,12 +36,12 @@
   "feed geopolitical and market data into applications through REST APIs, SDKs or an MCP server"
  ],
  "differentiators": [
-  "Free core dashboard with no signup required.",
+  "Free core dashboard with no signup required, plus free-account email and browser-push alerts (up to 3 countries) and 5 cached-data MCP calls/day.",
   "Open-source platform licensed AGPL-3.0-only, with official thin clients under MIT.",
-  "Combines 460 news and OSINT feeds from 762 attributed providers on one map.",
-  "Includes 58 map layer types across geopolitics, markets, shipping, aviation, infrastructure, cyber and natural events.",
-  "Provides REST API, MCP server, CLI and SDKs for npm, Python, Ruby and Go.",
-  "Publishes country instability and resilience scoring, including resilience rankings for 170 countries."
+  "Combines 1,350 news and OSINT feeds from 1,364 attributed providers on one map.",
+  "Includes 61 map layer types across geopolitics, markets, shipping, aviation, infrastructure, cyber and natural events.",
+  "Provides REST API, hosted MCP server (108 tools), CLI and SDKs for npm, Python, Ruby, Go and Rust.",
+  "Publishes country instability and resilience scoring, including resilience rankings for 170 countries, plus 13 US and Canadian sanctions and export-control lists."
  ],
  "signature_terms": [
   "By the time it's news, you already knew",
@@ -52,9 +52,9 @@
   "WorldMonitor CLI",
   "worldmonitor get",
   "worldmonitor list",
-  "58 map layer types",
-  "460 News & OSINT feeds",
-  "762 Attributed providers",
+  "61 map layer types",
+  "1,350 News & OSINT feeds",
+  "1,364 Attributed providers",
   "13 critical maritime passages",
   "AI agents can drive the dashboard",
   "MCP server",

@@ -406,6 +406,107 @@ describe('weekly baseline: Umami referrals', () => {
       assert.deepEqual(window.metrics, Object.fromEntries(REFERRAL_METRICS.map((metric) => [metric, null])));
     }
   });
+
+  it('propagates landing-page attribution, pricing views, and AI segments into the weekly baseline and scorecard', async () => {
+    const snapshots = await allSnapshots();
+    snapshots.umami = {
+      ...snapshots.umami,
+      events: {
+        endpoint: 'metrics?type=event',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        outcomeMetrics: { signUps: 42, proConversions: 7, apiActions: 5, mcpActions: 3 },
+        top: [],
+      },
+      entryPages: {
+        endpoint: 'metrics/expanded?type=entry',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        visits: 20_000,
+        visitorDays: 18_000,
+        pageviews: 20_000,
+        paths: 50,
+        dashboardLaunches: 18_500,
+        byFamily: { homepage: { visits: 9_500, visitorDays: 8_800, pageviews: 9_500, paths: 1, top: [] } },
+        top: [],
+      },
+      pathPages: {
+        endpoint: 'metrics/expanded?type=path',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        paths: 80,
+        pricingViews: 1_250,
+        top: [],
+      },
+      aiAttribution: {
+        chatgpt: {
+          signal: 'utmSource=chatgpt.com',
+          entryPages: {
+            endpoint: 'metrics/expanded?type=entry&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            visits: 165,
+            visitorDays: 150,
+            pageviews: 165,
+            paths: 4,
+            dashboardLaunches: 140,
+            byFamily: {
+              homepage: { visits: 110, visitorDays: 100, pageviews: 110, paths: 1, top: [] },
+              dashboard: { visits: 30, visitorDays: 28, pageviews: 30, paths: 1, top: [] },
+              tools: { visits: 25, visitorDays: 22, pageviews: 25, paths: 2, top: [] },
+            },
+            top: [],
+          },
+          pathPages: {
+            endpoint: 'metrics/expanded?type=path&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            paths: 6,
+            pricingViews: 12,
+            top: [],
+          },
+          events: {
+            endpoint: 'metrics?type=event&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            outcomeMetrics: { signUps: 4, proConversions: 1, apiActions: 0, mcpActions: 1 },
+            top: [],
+          },
+        },
+      },
+    };
+    const { baseline, markdown } = build(snapshots);
+    const w28 = windowOf(baseline.referrals, '28d');
+    assert.deepEqual(w28.metrics, {
+      sessions: snapshots.umami.totals.visits,
+      dashboardLaunches: 18_500,
+      pricingViews: 1_250,
+      signUps: 42,
+      proConversions: 7,
+      activations: null,
+      apiActions: 5,
+      mcpActions: 3,
+    });
+    assert.equal(baseline.referrals.segments.length, 3);
+    assert.equal(
+      baseline.referrals.segments.find((s) => s.referrerFamily === 'chatgpt' && s.landingPageFamily === 'tools').metrics.sessions,
+      25,
+    );
+    assert.match(markdown, /\| ChatGPT \| 165 \| 140 \|/);
+    assert.match(markdown, /\| Tools \| 25 \|/);
+  });
 });
 
 describe('weekly baseline: AI surfaces and context', () => {
