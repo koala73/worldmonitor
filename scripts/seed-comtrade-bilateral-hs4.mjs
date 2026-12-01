@@ -211,7 +211,7 @@ export const MIRROR_KEY_PREFIX = 'comtrade:bilateral-hs4-mirror:';
 export function mirrorRecords(records) {
   return records
     .filter(r => r.reporterCode && Number(r.reporterCode) !== 0)
-    .map(({ reporterCode, ...r }) => ({ ...r, partnerCode: reporterCode }));
+    .map(({ reporterCode, ...r }) => ({ ...r, partnerCode: PARTNER_CODE_BY_REPORTER[reporterCode] ?? reporterCode }));
 }
 
 const ISO2_TO_UN = Object.fromEntries(
@@ -221,6 +221,14 @@ const ISO2_TO_UN = Object.fromEntries(
 // reporter, "Other Asia, nes" as a partner).
 const ISO2_BY_REPORTER_OVERRIDE = Object.fromEntries(
   Object.entries(COMTRADE_REPORTER_OVERRIDES).map(([iso2, un]) => [un, iso2]),
+);
+// A reporter code whose partner reading names a different economy (490 files
+// Taiwan's returns but reads as "Other Asia, nes"), mapped to the economy's
+// standard partner code so a mirror exporter keeps its identity.
+const PARTNER_CODE_BY_REPORTER = Object.fromEntries(
+  Object.entries(COMTRADE_REPORTER_OVERRIDES)
+    .filter(([iso2, un]) => normalizeComtradePartner(un).iso2 !== iso2 && ISO2_TO_UN[iso2])
+    .map(([iso2, un]) => [un, ISO2_TO_UN[iso2]]),
 );
 /** @param {string} code */
 const lngReporterIso2 = (code) => ISO2_BY_REPORTER_OVERRIDE[code] ?? normalizeComtradePartner(code).iso2;
