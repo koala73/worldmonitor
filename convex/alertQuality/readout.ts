@@ -811,6 +811,8 @@ export const sendWeeklyAlertQualityReadout = internalAction({
     to: v.optional(v.string()),
     force: v.optional(v.boolean()),
     attempt: v.optional(v.number()),
+    /** Set only by scheduled retries, so one that crosses midnight Sunday stays in its own week. */
+    weekKey: v.optional(v.string()),
   },
   handler: async (
     ctx,
@@ -823,7 +825,7 @@ export const sendWeeklyAlertQualityReadout = internalAction({
     readout?: AlertQualityReadout;
   }> => {
     const now = Date.now();
-    const weekKey = isoWeekKey(now);
+    const weekKey = args.weekKey ?? isoWeekKey(now);
 
     const to = (args.to ?? ADMIN_EMAIL).trim();
     if (!to.includes("@")) {
@@ -914,6 +916,7 @@ export const sendWeeklyAlertQualityReadout = internalAction({
         await ctx.scheduler.runAfter(SEND_RETRY_DELAY_MS, internal.alertQuality.readout.sendWeeklyAlertQualityReadout, {
           ...(args.to ? { to: args.to } : {}),
           attempt: attempt + 1,
+          weekKey,
         });
       }
       throw new Error(`[alertQuality/readout] Resend failed (${status}, attempt ${attempt}/${MAX_SEND_ATTEMPTS})`);

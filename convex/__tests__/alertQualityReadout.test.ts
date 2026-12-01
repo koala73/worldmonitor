@@ -346,4 +346,29 @@ describe("weekly realtime alert quality readout", () => {
     });
     expect(bothComplete.text).toContain("Alerts queued:    2 (+1)");
   });
+
+  test("a retry scheduled across an ISO week boundary keeps its originating week", async () => {
+    const t = convexTest(schema, modules);
+    vi.setSystemTime(Date.parse("2026-12-06T23:45:00Z")); // Sunday, 2026-W49
+    let resendCalls = 0;
+    const headers: Array<Record<string, string>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith(REDIS_URL)) return new Response(JSON.stringify([{ result: [] }]), { status: 200 });
+      resendCalls += 1;
+      headers.push((init as RequestInit).headers as Record<string, string>);
+      return resendCalls === 1
+        ? new Response("unavailable", { status: 503 })
+        : new Response(JSON.stringify({ id: "re_w49" }), { status: 200 });
+    });
+    await expect(t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, {})).rejects.toThrow(/Resend failed/);
+    const [job] = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(job.args[0]).toMatchObject({ attempt: 2, weekKey: "2026-W49" });
+
+    vi.setSystemTime(Date.parse("2026-12-07T00:15:00Z")); // Monday, 2026-W50
+    const retry = await t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, job.args[0]);
+    expect(retry.sent).toBe(true);
+    expect(headers[1]["Idempotency-Key"]).toBe("alert-quality-readout/2026-W49");
+    const rows = await t.run(async (ctx) => ctx.db.query("alertQualityReadoutRuns").collect());
+    expect(rows.map((r) => `${r.weekKey}:${r.status}`)).toEqual(["2026-W49:sent"]);
+  });
 });
