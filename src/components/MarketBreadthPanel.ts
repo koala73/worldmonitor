@@ -3,6 +3,7 @@ import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { axisTicks } from '@/utils/chart-axis-ticks';
 import { getHydratedData } from '@/services/bootstrap';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
@@ -64,8 +65,9 @@ function normalizeBreadthData(raw: RawSeedPayload): BreadthData {
   };
 }
 
-const SVG_W = 480;
-const SVG_H = 160;
+// The viewBox is about as wide as the panel draws it, so 10px labels render at 9px or more.
+const SVG_W = 280;
+const SVG_H = 93;
 const ML = 32;
 const MR = 12;
 const MT = 10;
@@ -136,15 +138,17 @@ function buildChart(points: BreadthSnapshot[]): string {
     const y = yPos(v);
     return `
       <line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
-      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(8px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
+      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" fill="rgba(255,255,255,0.35)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
   }).join('');
 
-  const step = Math.max(1, Math.floor(points.length / 6));
+  // Five dates fit at 10px. The end labels anchor inward so they don't clip.
+  const last = points.length - 1;
+  const ticks = axisTicks(points.length, 5);
   const xAxis = points.map((p, i) => {
-    if (i % step !== 0 && i !== points.length - 1) return '';
+    if (!ticks.has(i)) return '';
     const x = xPos(i, points.length);
     const label = p.date.slice(5);
-    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="middle" fill="rgba(255,255,255,0.4)" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" fill="rgba(255,255,255,0.4)" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
   }).join('');
 
   // Render each contiguous run separately so null/missing days leave visible

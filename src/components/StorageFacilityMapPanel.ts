@@ -463,7 +463,7 @@ export class StorageFacilityMapPanel extends Panel {
         }
         .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
         .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
         .sf-drawer .sf-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
         .sf-ev-age { margin-top: 2px; }

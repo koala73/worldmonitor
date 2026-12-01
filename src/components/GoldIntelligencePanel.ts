@@ -215,7 +215,7 @@ export class GoldIntelligencePanel extends Panel {
       <div class="energy-tape-section">
         <div class="energy-section-title">Price &amp; Performance</div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-          <span style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">$${escapeHtml(fmtPrice(d.goldPrice))}</span>
+          <span style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">$${escapeHtml(fmtPrice(d.goldPrice))}</span>
           <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(changeColor)};padding:1px 6px;border-radius:var(--radius-sm);background:color-mix(in srgb, ${changeFill} var(--tint), transparent)">${fmtPct(changePct)}</span>
           ${spark}
         </div>

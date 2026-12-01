@@ -1408,7 +1408,7 @@ input.panel-input {
 .giving-benchmark-value {
   display: block;
   color: var(--text-secondary);
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
 }
@@ -1912,7 +1912,7 @@ input.panel-input {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-dim);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -2253,7 +2253,7 @@ input.panel-input {
 }
 
 .wc-time {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -2872,7 +2872,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .deduction-input {
   width: 100%;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1)); resize: vertical; min-height: 68px;
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); resize: vertical; min-height: 68px;
 }
 
 .deduction-form-row { display: flex; gap: 6px; align-items: center; }
@@ -2914,7 +2914,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* Result base */
 .deduction-result {
   flex: 1; font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text-secondary);
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text-secondary);
 }
 .deduction-result.error { color: var(--red-text, var(--red)); padding: 12px 0; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); }
 
@@ -2923,7 +2923,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   background: var(--overlay-subtle);
   border-left: 2px solid var(--yellow);
   padding: 10px 12px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-bottom: 12px;
-  color: var(--text, #fff); font-size: calc(13px * var(--wm-panel-effective-scale, 1)); line-height: 1.6;
+  color: var(--text, #fff); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6;
 }
 .ds-section-label {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps);
@@ -2959,7 +2959,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
   letter-spacing: 0.04em; white-space: nowrap;
 }
-.ds-primary-body { font-size: calc(13px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text, #fff); }
+.ds-primary-body { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text, #fff); }
 
 /* Section: Alternative paths */
 .ds-alt { margin-bottom: 12px; }
@@ -3151,7 +3151,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .te-frp {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -3520,7 +3520,7 @@ a.hub-top-story {
 }
 .latest-brief-cover-title {
   font-family: 'Playfair Display', Georgia, serif;
-  font-size: calc(26px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(24px * var(--wm-panel-effective-scale, 1));
   font-weight: 900;
   line-height: 0.95;
   letter-spacing: -0.02em;
@@ -3615,7 +3615,7 @@ a.hub-top-story {
 }
 .latest-brief-empty-title {
   font-weight: var(--fw-strong);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   margin-bottom: 4px;
   color: var(--text-primary, #eee);
 }
@@ -4260,7 +4260,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .days-until {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   line-height: 1.1;
   color: var(--text);
@@ -4578,7 +4578,69 @@ td.fx-inverse {
   margin-bottom: 8px;
 }
 
-/* No stylesheet sets these headings, so they fell back to the browser's 1.17em (14.04px). */
+/* NQ Catalysts: two dated lists (macro releases, earnings) with a freshness line each. */
+.nq-catalysts-section + .nq-catalysts-section {
+  margin-top: 12px;
+}
+
 .nq-catalysts-section h3 {
-  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  margin: 0 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.nq-catalysts-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.nq-catalysts-date,
+.nq-catalysts-time {
+  color: var(--text-dim);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nq-catalysts-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nq-catalysts-empty {
+  padding: 8px 0;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+/* NQ Pulse uses the same status line under its market rows. */
+.nq-catalysts-freshness,
+.nq-pulse-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.nq-pulse-disclosure {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
 }

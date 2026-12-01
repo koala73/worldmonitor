@@ -4635,7 +4635,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .webcam-preview-title {
   color: #fff;
   font-family: var(--font-mono);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: 0;
   text-transform: uppercase;
@@ -6002,7 +6002,7 @@ a.item-title:hover {
 
 .signal-title {
   font-weight: var(--fw-strong);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   margin-bottom: 6px;
 }
@@ -8485,7 +8485,7 @@ body.playback-mode .status-dot {
 
 .market-chart-price {
   font-variant-numeric: tabular-nums;
-  font-size: calc(15px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
 }
 
 .market-chart-canvas {
@@ -8912,7 +8912,7 @@ body.playback-mode .status-dot {
 
 .news-market-correlation__stats strong {
   color: var(--text);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
 
 .news-market-correlation__result--neutral strong { color: #a3a3a3; }
@@ -9128,7 +9128,7 @@ body.playback-mode .status-dot {
 }
 
 .prediction-question {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
   line-height: 1.35;
@@ -9139,7 +9139,7 @@ body.playback-mode .status-dot {
 a.prediction-link {
   text-decoration: none;
   color: var(--text);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
   flex: 1;
@@ -12776,7 +12776,7 @@ button.popup-link {
 }
 
 .macro-pressure-value {
-  font-size: calc(20px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--accent);
 }
@@ -13885,7 +13885,7 @@ button.popup-link {
 
 .trade-tariff-value {
   margin-top: 4px;
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -17709,7 +17709,7 @@ button.popup-link {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
 }
 
@@ -17796,7 +17796,7 @@ button.popup-link {
 }
 
 .risk-country-score {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   min-width: 28px;
   text-align: right;
@@ -19256,7 +19256,7 @@ button.popup-link {
 }
 
 .event-day {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   color: var(--text);
   line-height: 1;
@@ -22893,7 +22893,7 @@ button.popup-link {
 }
 
 .insights-disabled-title {
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   margin-bottom: 4px;
 }
@@ -23288,7 +23288,7 @@ body.has-breaking-alert .panels-grid {
 
 .posture-name {
   font-weight: var(--fw-strong);
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
 
 .posture-badge {
@@ -23939,7 +23939,7 @@ body.has-breaking-alert .panels-grid {
 }
 
 .verdict-value {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: 1px;
 }
@@ -24088,7 +24088,7 @@ body.has-breaking-alert .panels-grid {
 
 .etf-summary-value {
   display: block;
-  font-size: calc(13px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--accent);
 }

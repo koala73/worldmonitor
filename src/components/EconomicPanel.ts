@@ -536,7 +536,7 @@ export class EconomicPanel extends Panel {
     return `<div style="padding:12px 0">
       <div style="text-align:center;margin-bottom:12px">
         <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">Composite Score</div>
-        <div style="font-size:calc(38px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(color)};line-height:1">${d.compositeScore.toFixed(1)}</div>
+        <div style="font-size:calc(32px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(color)};line-height:1">${d.compositeScore.toFixed(1)}</div>
         <div style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:var(--radius-sm);background:color-mix(in srgb, ${color} var(--tint), transparent);border:1px solid color-mix(in srgb, ${color} var(--tint-line), transparent);font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(color)}">${escapeHtml(d.label)}</div>
       </div>
       <div style="margin-bottom:16px">

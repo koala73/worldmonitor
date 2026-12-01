@@ -94,6 +94,25 @@ describe('buildNewsMarketChart', () => {
     expect(newsTicks[newsTicks.length - 1]).toBe('0.00');
     expect(newsTicks.some((tick) => tick.startsWith('-'))).toBe(false);
   });
+
+  it('sizes the viewBox to the drawn width so 10px labels stay near 10px on a phone', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const start = Date.parse('2026-11-18T00:00:00.000Z');
+    const at = (i: number, value: number) => ({ timestamp: new Date(start + i * day).toISOString(), value });
+    const news = [1, 12, 38, 20, 5, 9, 14, 3].map((value, i) => at(i, value));
+    const market = [100, 101, 99, 102, 103, 101, 104, 105].map((value, i) => at(i, value));
+    const viewBox = (width?: number) => {
+      const host = document.createElement('div');
+      host.innerHTML = buildNewsMarketChart(news, market, 168, width);
+      return host.querySelector('svg')?.getAttribute('viewBox');
+    };
+
+    expect(viewBox()).toBe('0 0 560 210');
+    expect(viewBox(358)).toBe('0 0 358 134');
+    expect(viewBox(900)).toBe('0 0 560 210');
+    expect(viewBox(120)).toBe('0 0 280 105');
+    expect(viewBox(0)).toBe('0 0 560 210');
+  });
 });
 
 describe('PositioningPanel', () => {

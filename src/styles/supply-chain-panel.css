@@ -68,7 +68,7 @@
 .sc-scenario-countries { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .sc-scenario-country { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sc-scenario-country-code { padding: 5px 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); font-weight: var(--fw-strong); }
-.sc-scenario-country strong { color: var(--text); font-size: calc(13px * var(--wm-panel-effective-scale, 1)); font-variant-numeric: tabular-nums; }
+.sc-scenario-country strong { color: var(--text); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-variant-numeric: tabular-nums; }
 .sc-scenario-relative { display: block; color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
 .sc-scenario-partial { color: var(--semantic-elevated-text, var(--semantic-elevated)); font-style: normal; }
 .sc-scenario-coverage-block { padding: 12px 16px; }
@@ -118,7 +118,7 @@
   .sc-scenario-actions, .sc-scenario-footer { flex-direction: column; align-items: stretch; }
   .sc-scenario-actions .sc-scenario-hint, .sc-scenario-footer .sc-scenario-hint { flex-basis: auto; }
   .sc-scenario-metrics > div { padding: 10px; }
-  .sc-scenario-metrics dd { font-size: calc(15px * var(--wm-panel-effective-scale, 1)); }
+  .sc-scenario-metrics dd { font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
 }
 @container (max-width: 260px) {
   .sc-scenario-metrics { grid-template-columns: minmax(0, 1fr); }

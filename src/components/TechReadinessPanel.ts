@@ -151,7 +151,7 @@ export class TechReadinessPanel extends Panel {
     this.hideCountBadge();
     this.setSafeContent(unsafeRawHtml(`
       <div class="panel-error-state" style="padding:24px 16px;text-align:center">
-        <div class="panel-error-msg" style="color:var(--danger,#e0654b);font-size:calc(13px * var(--wm-panel-effective-scale, 1))">
+        <div class="panel-error-msg" style="color:var(--danger,#e0654b);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">
           ${escapeHtml(t('common.failedTechReadiness'))}
         </div>
       </div>

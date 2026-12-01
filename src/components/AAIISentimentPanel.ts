@@ -107,7 +107,7 @@ function renderSparkChart(weeks: WeekData[]): string {
   const zeroLine = `<line x1="${PAD}" y1="${midY}" x2="${W - PAD}" y2="${midY}" style="stroke:var(--overlay-heavy)" stroke-width="0.5" stroke-dasharray="3,3"/>`;
   const contrarian = midY + 20 * scaleY;
   const contrarianLine = `<line x1="${PAD}" y1="${contrarian.toFixed(1)}" x2="${W - PAD}" y2="${contrarian.toFixed(1)}" style="stroke:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" stroke-width="0.5" stroke-dasharray="2,4"/>`;
-  const contrarianLabel = `<text x="${W - PAD}" y="${(contrarian - 2).toFixed(1)}" text-anchor="end" style="font-size:calc(7px * var(--wm-panel-effective-scale, 1));fill:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" font-family="system-ui,sans-serif">-20 buy signal</text>`;
+  const contrarianLabel = `<text x="${W - PAD}" y="${(contrarian - 2).toFixed(1)}" text-anchor="end" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));fill:color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent)" font-family="system-ui,sans-serif">-20 buy signal</text>`;
 
   return `<div style="margin:8px 0">
     <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">52-Week Spread History</div>
@@ -222,17 +222,17 @@ export class AAIISentimentPanel extends Panel {
 
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;padding:8px;background:var(--overlay-subtle);border-radius:var(--radius-sm);margin-bottom:8px">
           <div>
-            <div style="font-size:calc(22px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--semantic-positive-text, var(--semantic-positive))">${latest.bullish.toFixed(1)}%</div>
+            <div style="font-size:calc(24px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--semantic-positive-text, var(--semantic-positive))">${latest.bullish.toFixed(1)}%</div>
             <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Bullish</div>
             <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">avg ${historicalAvg.bullish}%</div>
           </div>
           <div>
-            <div style="font-size:calc(22px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--text-dim)">${latest.neutral.toFixed(1)}%</div>
+            <div style="font-size:calc(24px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--text-dim)">${latest.neutral.toFixed(1)}%</div>
             <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Neutral</div>
             <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">avg ${historicalAvg.neutral}%</div>
           </div>
           <div>
-            <div style="font-size:calc(22px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--semantic-critical-text, var(--semantic-critical))">${latest.bearish.toFixed(1)}%</div>
+            <div style="font-size:calc(24px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:var(--semantic-critical-text, var(--semantic-critical))">${latest.bearish.toFixed(1)}%</div>
             <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Bearish</div>
             <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">avg ${historicalAvg.bearish}%</div>
           </div>

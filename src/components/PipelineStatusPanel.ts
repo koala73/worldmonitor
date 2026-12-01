@@ -466,7 +466,7 @@ export class PipelineStatusPanel extends Panel {
         }
         .pp-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
         .pp-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .pp-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .pp-drawer h3 { margin: 0 0 6px 0; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         .pp-drawer .pp-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
         .pp-drawer .pp-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
         .pp-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
