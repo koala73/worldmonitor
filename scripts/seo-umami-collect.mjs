@@ -1225,9 +1225,6 @@ function renderEntryPages(entryPages, pathPages, lines) {
     } else {
       if (entryPages.reason) lines.push(`Partial: ${entryPages.reason}`);
       lines.push(`Site-wide entry pages summed over ${entryPages.daysReported} daily queries: ${entryPages.visits} visits across ${entryPages.paths} paths (dashboardLaunches: ${entryPages.dashboardLaunches}).`);
-      if (pathPages?.availability === 'available') {
-        lines.push(`Site-wide pricing views (\`/pro\` path pageviews): ${pathPages.pricingViews}.`);
-      }
       lines.push('');
       lines.push('| Page family | Visits | Visitor-days | Pageviews | Top paths |');
       lines.push('|---|---:|---:|---:|---|');
@@ -1235,6 +1232,16 @@ function renderEntryPages(entryPages, pathPages, lines) {
         const topPaths = row.top.map(({ path, visits }) => `${markdownCell(path)} (${visits})`).join(', ') || 'none';
         lines.push(`| ${family} | ${row.visits} | ${row.visitorDays} | ${row.pageviews} | ${topPaths} |`);
       }
+      lines.push('');
+    }
+  }
+  if (pathPages) {
+    if (pathPages.availability === 'unavailable') {
+      lines.push(`Site-wide pricing views (\`/pro\`): ${unavailableLine(pathPages)}`);
+      lines.push('');
+    } else {
+      if (pathPages.reason) lines.push(`Partial (pricing views): ${pathPages.reason}`);
+      lines.push(`Site-wide pricing views (\`/pro\` path pageviews, ${pathPages.daysReported}d): ${pathPages.pricingViews}.`);
       lines.push('');
     }
   }
@@ -1277,15 +1284,22 @@ function renderAiAttribution(aiAttribution, lines) {
         lines.push('');
       }
     }
-    if (slice.pathPages && slice.pathPages.availability !== 'unavailable') {
-      lines.push(`Pricing pageviews (\`/pro\`): ${slice.pathPages.pricingViews}.`);
-      lines.push('');
+    if (slice.pathPages) {
+      if (slice.pathPages.availability === 'unavailable') {
+        lines.push(`Pricing pageviews (\`/pro\`): ${unavailableLine(slice.pathPages)}`);
+        lines.push('');
+      } else {
+        if (slice.pathPages.reason) lines.push(`Partial (pricing views): ${slice.pathPages.reason}`);
+        lines.push(`Pricing pageviews (\`/pro\`, ${slice.pathPages.daysReported}d): ${slice.pathPages.pricingViews}.`);
+        lines.push('');
+      }
     }
     if (slice.events) {
       if (slice.events.availability === 'unavailable') {
         lines.push(`Conversion events: ${unavailableLine(slice.events)}`);
         lines.push('');
       } else {
+        if (slice.events.reason) lines.push(`Partial (conversion events): ${slice.events.reason}`);
         const outcomePairs = Object.entries(slice.events.outcomeMetrics ?? {})
           .map(([metric, total]) => `${metric}: ${total}`)
           .join(', ');

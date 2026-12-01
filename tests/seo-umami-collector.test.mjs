@@ -547,8 +547,29 @@ describe('Umami referral collector', () => {
     assert.match(md, /## AI landing pages and conversions/);
     assert.match(md, /### chatgpt \(`utmSource=chatgpt\.com`\)/);
     assert.match(md, /\/tools\/fear-and-greed-index\//);
-    assert.match(md, /Pricing pageviews \(`\/pro`\): 2\./);
+    assert.match(md, /Pricing pageviews \(`\/pro`, 28d\): 2\./);
     assert.match(md, /signUps: 2, proConversions: 1, apiActions: 0, mcpActions: 1/);
+  });
+
+  it('surfaces partial warnings when AI path or event days fail independently of entry pages', async () => {
+    const downPath = new Error('[seo-umami] metrics/expanded?type=path&utmSource=chatgpt.com failed with HTTP 524');
+    const downEvents = new Error('[seo-umami] metrics?type=event&utmSource=chatgpt.com failed with HTTP 503');
+    const snapshot = await collectUmamiSnapshot({
+      transport: memoryTransport(responses(), {
+        [ENDPOINTS.utmSources]: { 1: UTM_SOURCES },
+        [ENDPOINTS.aiChatgptPath]: { 1: downPath },
+        [ENDPOINTS.aiChatgptEvents]: { 1: downEvents },
+      }),
+      observedAt: OBSERVED_AT,
+    });
+    assert.equal(snapshot.aiAttribution.chatgpt.entryPages.availability, 'available');
+    assert.equal(snapshot.aiAttribution.chatgpt.pathPages.availability, 'partial');
+    assert.equal(snapshot.aiAttribution.chatgpt.events.availability, 'partial');
+    const md = renderUmamiMarkdown(snapshot);
+    assert.match(md, /Partial \(pricing views\): missing 1 of 28 days: 2026-10-06/);
+    assert.match(md, /Pricing pageviews \(`\/pro`, 27d\): 2\./);
+    assert.match(md, /Partial \(conversion events\): missing 1 of 28 days: 2026-10-06/);
+    assert.match(md, /Conversion outcomes \(27d\): signUps: 2/);
   });
 
   it('wires dashboardLaunches, pricingViews, and AI landing-page segments into toScorecardReferralExport without substituting AI totals for missing site-wide metrics', async () => {
