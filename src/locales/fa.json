@@ -66,7 +66,8 @@
       "sortableTable": "جدول قابل مرتب‌سازی قیمت رمزارزها با فیلتر جست‌وجو",
       "animatedCounters": "شمارنده‌های متحرک برای شاخص‌های کلیدی اقتصادی",
       "tabbedComparison": "مقایسه زبانه‌ای رویدادهای درگیری به تفکیک منطقه"
-    }
+    },
+    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
   },
   "countryBrief": {
     "identifying": "در حال شناسایی کشور...",

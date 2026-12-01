@@ -4752,7 +4752,8 @@
       "sortableTable": "Sortbar kryptopristabll med sökfilter",
       "animatedCounters": "Animerade räknare för viktiga ekonomiska indikatorer",
       "tabbedComparison": "Tabbad jämförelse av konflikthändelser efter region"
-    }
+    },
+    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
   },
   "connectivity": {
     "offlineCached": "Offline — visar cachad data från {{freshness}}.",

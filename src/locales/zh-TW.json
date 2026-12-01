@@ -4729,7 +4729,8 @@
       "sortableTable": "具有搜尋篩選功能的可排序加密貨幣價格表",
       "animatedCounters": "主要經濟指標的動畫計數器",
       "tabbedComparison": "按地區分類的衝突事件選項卡式對比"
-    }
+    },
+    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
   },
   "connectivity": {
     "offlineCached": "離線——顯示來自 {{freshness}} 的快取資料。",

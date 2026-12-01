@@ -4798,7 +4798,8 @@
       "sortableTable": "Tabela cen kryptowalut z sortowaniem i filtrem wyszukiwania",
       "animatedCounters": "Liczniki animowane dla kluczowych wskaźników gospodarczych",
       "tabbedComparison": "Porównanie wydarzeń konfliktowych w kartach według regionów"
-    }
+    },
+    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
   },
   "connectivity": {
     "offlineCached": "Offline — wyświetlanie danych z pamięci podręcznej z {{freshness}}.",

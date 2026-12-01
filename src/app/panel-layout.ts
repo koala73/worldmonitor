@@ -5038,9 +5038,10 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private openProWidgetCreator(initialMessage?: string): void {
-    // Close an open analyst sheet so WidgetChatModal (.modal-overlay, z-index 9999)
-    // is never occluded beneath the mobile sheet layer (10004).
-    this.analystFloatingHud?.close('control');
+    // Close an open analyst sheet only once WidgetChatModal (or the sign-in/
+    // upgrade action) is ready to open, so .modal-overlay (z-index 9999) is
+    // never occluded beneath the mobile sheet layer (10004) and a chunk-load
+    // failure does not yank the analyst shut with nothing to show.
     void launchWidgetBuilder({
       mode: 'create',
       tier: 'pro',
@@ -5051,7 +5052,9 @@ export class PanelLayoutManager implements AppModule {
           showToast(t('widgets.saveFailed'));
         });
       },
-    }, () => this.ctx.authModal?.open());
+    }, () => this.ctx.authModal?.open(), {
+      onBeforeOpen: () => this.analystFloatingHud?.close('control'),
+    });
   }
 
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {

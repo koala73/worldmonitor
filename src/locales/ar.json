@@ -4844,7 +4844,8 @@
       "sortableTable": "جدول أسعار العملات المشفرة القابل للفرز مع مرشح البحث",
       "animatedCounters": "عدادات متحركة للمؤشرات الاقتصادية الرئيسية",
       "tabbedComparison": "مقارنة بتبويبات لأحداث النزاع حسب المنطقة"
-    }
+    },
+    "loadFailed": "Could not open Widget Builder. Reload the page and try again."
   },
   "connectivity": {
     "offlineCached": "بلا اتصال — يتم عرض البيانات المخزنة مؤقتاً من {{freshness}}.",

@@ -15,6 +15,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { _resetPageUnloadSignalForTests, markPageUnloading } from '@/bootstrap/page-unload-signal';
 import { initTestI18n } from './helpers/i18n.mts';
 
 type Session = import('@/services/auth-state').AuthSession;
@@ -22,6 +23,21 @@ type Entitlement = import('@/services/entitlements').EntitlementState | null;
 
 let session: Session = { user: null, isPending: true };
 let entitlement: Entitlement = null;
+let chunkLoadFailure: Error | null = null;
+
+vi.mock('@/bootstrap/chunk-reload', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/bootstrap/chunk-reload')>();
+  return {
+    ...actual,
+    readChunkModule: <T,>(load: Promise<T>) =>
+      chunkLoadFailure ? actual.readChunkModule(Promise.reject(chunkLoadFailure)) : actual.readChunkModule(load),
+  };
+});
+
+const showToast = vi.fn<(msg: string, durationMs?: number) => void>();
+vi.mock('@/utils/toast', () => ({
+  showToast: (msg: string, durationMs?: number) => showToast(msg, durationMs),
+}));
 
 vi.mock('@/services/auth-state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/auth-state')>()),
@@ -100,10 +116,13 @@ beforeEach(() => {
   session = { user: null, isPending: true };
   entitlement = null;
   subscription = null;
+  chunkLoadFailure = null;
+  _resetPageUnloadSignalForTests();
   openExternalUrl.mockClear();
   openWidgetChatModal.mockClear();
   openUpgradePlans.mockClear();
   trackGateHit.mockClear();
+  showToast.mockClear();
   openAuthModal = vi.fn<() => void>();
 });
 
@@ -173,5 +192,66 @@ describe('launchWidgetBuilder', () => {
 
     expect(openWidgetChatModal).toHaveBeenCalledWith(options);
     expect(openAuthModal).not.toHaveBeenCalled();
+  });
+
+  it('runs onBeforeOpen only when the modal or gate action is ready to open', async () => {
+    const order: string[] = [];
+    const onBeforeOpen = vi.fn(() => { order.push('before-open'); });
+    openWidgetChatModal.mockImplementationOnce(() => { order.push('modal'); });
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+
+    await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+
+    expect(order).toEqual(['before-open', 'modal']);
+
+    order.length = 0;
+    session = { user: null, isPending: false };
+    entitlement = null;
+    openAuthModal.mockImplementationOnce(() => { order.push('auth'); });
+
+    await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+
+    expect(order).toEqual(['before-open', 'auth']);
+  });
+
+  it('keeps the caller open and shows a toast when WidgetChatModal fails to lazy-load', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    chunkLoadFailure = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/WidgetChatModal-Cj01IpjG.js',
+    );
+    const onBeforeOpen = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(showToast.mock.calls[0]![0]).toMatch(/Widget Builder/i);
+  });
+
+  it('suppresses the failure toast when the chunk-reload guard already started unloading the page', async () => {
+    session = signedIn();
+    entitlement = PRO_SNAPSHOT;
+    chunkLoadFailure = new TypeError('Failed to fetch dynamically imported module');
+    markPageUnloading();
+    const onBeforeOpen = vi.fn();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await launchWidgetBuilder(options, openAuthModal, { onBeforeOpen });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(onBeforeOpen).not.toHaveBeenCalled();
+    expect(openWidgetChatModal).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
