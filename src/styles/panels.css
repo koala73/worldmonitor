@@ -4018,7 +4018,7 @@ td.fx-inverse {
   padding: 8px;
   border-radius: var(--radius-sm);
   border: 0 solid var(--border);
-  border-inline-start-width: 3px;
+  border-inline-start-width: 2px;
   background: var(--overlay-subtle);
   overflow-wrap: anywhere;
 }
@@ -4135,7 +4135,7 @@ td.fx-inverse {
 .regulation-panel .regulation-card {
   padding: 8px;
   border-radius: var(--radius-sm);
-  border-inline-start: 3px solid var(--border);
+  border-inline-start: 2px solid var(--border);
   background: var(--overlay-subtle);
   overflow-wrap: anywhere;
 }
@@ -4464,7 +4464,7 @@ td.fx-inverse {
 
 .regulation-panel .country-card-header {
   padding: 8px 8px 0;
-  border-inline-start: 4px solid var(--stance-color, var(--text-muted));
+  border-inline-start: 2px solid var(--stance-color, var(--text-muted));
 }
 
 .regulation-panel .country-summary {

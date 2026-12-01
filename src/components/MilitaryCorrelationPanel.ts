@@ -132,7 +132,7 @@ export class MilitaryCorrelationPanel extends CorrelationPanel {
 
     return h('section', {
       className: 'cross-strait-official-activity',
-      style: 'padding:8px;margin-bottom:8px;border:1px solid rgba(100,150,255,0.2);border-radius:var(--radius-sm);background:rgba(100,150,255,0.05);',
+      style: 'padding:8px;margin-bottom:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle);',
     }, ...children);
   }
 

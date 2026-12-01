@@ -183,7 +183,7 @@ export class CrossSourceSignalsPanel extends Panel {
       : '';
 
     const compositeNote = this.compositeCount > 0
-      ? `<div style="display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--semantic-critical-text, var(--semantic-critical));padding:7px 10px;border:1px solid var(--border);border-left:2px solid var(--semantic-critical);background:var(--overlay-subtle);margin-bottom:8px"><div style="width:7px;height:7px;border-radius:50%;background:var(--semantic-critical);flex-shrink:0;animation:cross-source-pulse-dot 2s ease-in-out infinite"></div>${this.compositeCount} composite escalation zone${this.compositeCount > 1 ? 's' : ''} detected</div>`
+      ? `<div style="display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--semantic-critical-text, var(--semantic-critical));padding:7px 10px;border-left:2px solid var(--semantic-critical);background:var(--overlay-subtle);margin-bottom:8px"><div style="width:7px;height:7px;border-radius:50%;background:var(--semantic-critical);flex-shrink:0;animation:cross-source-pulse-dot 2s ease-in-out infinite"></div>${this.compositeCount} composite escalation zone${this.compositeCount > 1 ? 's' : ''} detected</div>`
       : '';
 
     const signalRows = this.signals.map((s, i) => this.renderSignal(s, i)).join('');

@@ -101,7 +101,7 @@ const LITERAL_CORNER = {
 /** Side borders over 2px left per file: overlays, the map, its popups and the webcam play icon. */
 const WIDE_BAR = {
   'src/components/GlobeMap.ts': 2,
-  'src/styles/main.css': 7,
+  'src/styles/main.css': 8,
   'src/styles/route-explorer.css': 1,
   'src/styles/rtl-overrides.css': 3,
   'src/styles/settings-window.css': 4,
@@ -138,6 +138,8 @@ describe('panel shapes', () => {
     const found = counts(FILES.flatMap(({ path, source }) => [
       ...values(source, 'border-left', 'borderLeft'), ...values(source, 'border-right', 'borderRight'),
       ...values(source, 'border-left-width', 'borderLeftWidth'), ...values(source, 'border-right-width', 'borderRightWidth'),
+      ...values(source, 'border-inline-start', 'borderInlineStart'), ...values(source, 'border-inline-end', 'borderInlineEnd'),
+      ...values(source, 'border-inline-start-width', 'borderInlineStartWidth'), ...values(source, 'border-inline-end-width', 'borderInlineEndWidth'),
     ].filter(isWideBar).map(() => path)));
     assert.deepEqual(found, WIDE_BAR, 'a tone bar is 2px; lower the count when one is fixed');
   });

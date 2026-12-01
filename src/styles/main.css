@@ -9250,9 +9250,10 @@ a.prediction-link:hover {
 .monitor-add-btn {
   width: 100%;
   padding: 6px;
-  background: var(--green);
-  border: none;
-  color: #0a0a0a;
+  background: var(--overlay-medium);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
   font-family: inherit;
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
@@ -9261,7 +9262,7 @@ a.prediction-link:hover {
 }
 
 .monitor-add-btn:hover {
-  opacity: 0.9;
+  background: var(--overlay-heavy);
 }
 
 .monitor-tag {
@@ -12752,14 +12753,17 @@ button.popup-link {
 }
 
 .macro-pressure-stress {
+  border: 0;
   border-left: 2px solid var(--semantic-critical);
 }
 
 .macro-pressure-watch {
+  border: 0;
   border-left: 2px solid var(--semantic-high);
 }
 
 .macro-pressure-steady {
+  border: 0;
   border-left: 2px solid var(--semantic-normal);
 }
 
@@ -17518,7 +17522,6 @@ button.popup-link {
   gap: 8px;
   padding: 10px;
   background: var(--overlay-subtle);
-  border: 1px solid var(--border);
   border-left: 2px solid var(--green);
   border-radius: var(--radius-sm);
 }
