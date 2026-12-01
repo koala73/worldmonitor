@@ -929,4 +929,104 @@ describe('agent bus applier', () => {
       globalThis.CustomEvent = origCustomEvent;
     }
   });
+  describe('Undo only reverts state its action still owns', () => {
+    function makeViewportCtx() {
+      let token = 0;
+      let view = 'global';
+      let center = { lat: 0, lon: 0 };
+      let globe = false;
+      let timeRange = '7d';
+      const setCenterCalls: Array<[number, number, number | undefined]> = [];
+      const ctx = makeCtx();
+      Object.assign(ctx.map as object, {
+        setView: (next: string) => { view = next; return ++token; },
+        setCenter: (lat: number, lon: number, zoom?: number) => {
+          setCenterCalls.push([lat, lon, zoom]);
+          center = { lat, lon };
+          return ++token;
+        },
+        isViewportActionCurrent: (t: number) => t === token,
+        getState: () => ({ view, zoom: 2 }),
+        getCenter: () => center,
+        setTimeRange: (range: string) => { timeRange = range; },
+        getTimeRange: () => timeRange,
+        isGlobeMode: () => globe,
+        switchToGlobe: () => { globe = true; center = { lat: 0, lon: -4.7082 }; },
+        switchToFlat: () => { globe = false; },
+      });
+      return {
+        ctx,
+        get view() { return view; },
+        get timeRange() { return timeRange; },
+        setCenterCalls,
+      };
+    }
+
+    it('refuses an older set_view Undo after a newer action moved the map', async () => {
+      const harness = makeViewportCtx();
+      const europe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'eu' });
+      const asia = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'asia' });
+
+      assert.equal(await europe.undo!(), 'superseded');
+      assert.equal(harness.view, 'asia', 'the newer Asia change survives the older Undo');
+
+      assert.equal(await asia.undo!(), 'undone');
+      assert.equal(harness.view, 'eu');
+    });
+
+    it('refuses set_view Undo after the user changed the region by hand', async () => {
+      const harness = makeViewportCtx();
+      const africa = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_view', view: 'africa' });
+      harness.ctx.map!.setView('latam' as never);
+
+      assert.equal(await africa.undo!(), 'superseded');
+      assert.equal(harness.view, 'latam');
+    });
+
+    it('refuses set_time_range Undo after the range changed again', async () => {
+      const harness = makeViewportCtx();
+      const range = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_time_range', timeRange: '24h' });
+      harness.ctx.map!.setTimeRange('48h' as never);
+
+      assert.equal(await range.undo!(), 'superseded');
+      assert.equal(harness.timeRange, '48h');
+    });
+
+    it('restores the pre-action centre when undoing set_map_mode', async () => {
+      const harness = makeViewportCtx();
+      const toGlobe = await applyAnalystActionWithUndo(harness.ctx, { type: 'set_map_mode', mode: '3d' });
+      assert.equal(toGlobe.ok, true);
+
+      assert.equal(await toGlobe.undo!(), 'undone');
+      assert.deepEqual(harness.setCenterCalls.at(-1), [0, 0, 2]);
+    });
+  });
+
+  it('denies open_investigation for an id that does not exist', async () => {
+    const dispatched: string[] = [];
+    const origWindow = globalThis.window;
+    globalThis.window = { dispatchEvent: (ev: { type: string }) => { dispatched.push(ev.type); return true; } } as never;
+    try {
+      const result = await applyAnalystActionWithUndo(
+        makeCtx(),
+        { type: 'open_investigation', investigationId: 'inv_does-not-exist-42' },
+        { lookupInvestigation: async () => 'missing' },
+      );
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'investigation_not_found');
+      assert.deepEqual(dispatched, []);
+    } finally {
+      globalThis.window = origWindow;
+    }
+  });
+
+  it('waits for country geometry before denying focus_country', async () => {
+    let loaded = false;
+    const result = await applyAgentBusAction(makeCtx(), { type: 'focus_country', iso2: 'FR' }, {
+      isCountryGeometryLoaded: () => loaded,
+      loadCountryGeometry: async () => { loaded = true; },
+      getCountryMapFocus: (iso2) => ({ iso2, lat: 46, lon: 2, zoom: 5 }),
+    });
+    assert.equal(result.ok, true);
+  });
 });
