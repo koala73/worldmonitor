@@ -145,6 +145,12 @@ describe('quiet hours with the same start and end hour', () => {
     change(end);
     expect(error(container)?.getAttribute('role')).toBe('alert');
     expect(error(container)?.textContent).toBe("Choose a different end hour. Quiet hours can't start and end at the same time.");
+    for (const id of ['#usQhStart', '#usQhEnd']) {
+      const select = q<HTMLSelectElement>(container, id);
+      expect(select.getAttribute('aria-invalid')).toBe('true');
+      expect(select.getAttribute('aria-describedby')).toBe(error(container)?.id);
+    }
+    expect(error(container)?.id).toBe('usQhError');
     await vi.advanceTimersByTimeAsync(1000);
     expect(channelMocks.setQuietHours).not.toHaveBeenCalled();
     vi.useRealTimers();
@@ -171,6 +177,11 @@ describe('quiet hours with the same start and end hour', () => {
     end.value = '6';
     change(end);
     expect(error(container)).toBeNull();
+    for (const id of ['#usQhStart', '#usQhEnd']) {
+      const select = q<HTMLSelectElement>(container, id);
+      expect(select.hasAttribute('aria-invalid')).toBe(false);
+      expect(select.hasAttribute('aria-describedby')).toBe(false);
+    }
     await vi.advanceTimersByTimeAsync(1000);
     expect(channelMocks.setQuietHours).toHaveBeenCalledTimes(1);
     expect(channelMocks.setQuietHours.mock.calls[0]?.[0]).toMatchObject({ quietHoursEnabled: true, quietHoursStart: 22, quietHoursEnd: 6 });

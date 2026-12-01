@@ -1692,8 +1692,20 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const same = enabled && !!start && !!end && start.value === end.value;
         if (same && row) {
           appendNotificationError(row, "Choose a different end hour. Quiet hours can't start and end at the same time.");
+          const error = row.querySelector('.us-notif-error');
+          if (error) error.id = 'usQhError';
         } else {
           row?.querySelector('.us-notif-error')?.remove();
+        }
+        for (const select of [start, end]) {
+          if (!select) continue;
+          if (same) {
+            select.setAttribute('aria-invalid', 'true');
+            select.setAttribute('aria-describedby', 'usQhError');
+          } else {
+            select.removeAttribute('aria-invalid');
+            select.removeAttribute('aria-describedby');
+          }
         }
         return same;
       };
