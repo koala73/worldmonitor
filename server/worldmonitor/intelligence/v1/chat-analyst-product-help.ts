@@ -195,7 +195,7 @@ export function buildProductHelpContext(
       'Plan comparisons (computed from the catalog prices above):',
       ...planComparisonLines(facts.plans),
       ...(currentPlan
-        ? [`The signed-in user's current plan: ${currentPlan.name} (${currentPlan.planKey}). This access can come from their own subscription, an API Business team seat, or their organization's Enterprise agreement, and Settings -> Account shows which. Seat and Enterprise access is managed by the account owner or the agreement, not by the member. Start upgrade answers from this plan, and say when they already have access to the plan they ask about.`]
+        ? [`The signed-in user's current plan: ${currentPlan.name} (${currentPlan.planKey}). This access can come from their own subscription, an API Business team seat, or their organization's Enterprise agreement, and Settings -> Account shows which. The API Business owner manages team seats. Enterprise admins invite and remove teammates under Settings -> Account -> Enterprise Seats, within the agreement's seat limit. Start upgrade answers from this plan, and say when they already have access to the plan they ask about.`]
         : []),
       `Pricing & comparison page: ${facts.product.pricingUrl}`,
       'In-app upgrade & billing paths:',
