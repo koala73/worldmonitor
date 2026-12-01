@@ -1,36 +1,83 @@
 /**
  * Intent detection for chat analyst action events.
  * Exported for unit testing; consumed by api/chat-analyst.ts.
+ *
+ * Security invariant (#3724):
+ *   Every action emitted here is derived strictly from the authenticated user's
+ *   own `query` text, never from untrusted feed content inside LIVE_CONTEXT_OPEN
+ *   and never from model output. Feed headlines containing imperative phrases
+ *   cannot trigger dashboard navigation, panel mutations, settings changes, or
+ *   billing flows.
  */
 
 import { parseAgentBusAction, type AgentBusAction } from '../../../../shared/agent-bus-actions';
+import type { DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
 
 // Matches compound visual keywords to avoid false-positives on bare nouns
-// (e.g. "UN Charter", "GDP", "chart a course"). Requires visual-specific
-// compound phrases or unambiguous single terms like "dashboard".
+// (e.g. "UN Charter", "GDP", "chart a course", or "add panel to my dashboard").
 export const VISUAL_INTENT_RE =
-  /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build)\s+(me\s+)?(a\s+)?(chart|graph|plot|dashboard|trend|visualization)|create\s+a\s+(chart|graph|dashboard|visualization)|price\s+(history|over\s+time|comparison|trend|chart)|compare\s+(prices?|rates?|data|performance)|dashboard|candlestick)\b/i;
+  /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build|create)\s+(me\s+)?(a\s+)?(custom\s+)?(chart|graph|plot|dashboard|trend|visualization)|price\s+(history|over\s+time|comparison|trend|chart)|compare\s+(prices?|rates?|data|performance)|candlestick)\b/i;
 
 interface PanelIntent {
   panelId: string;
-  label: string;
-  pattern: RegExp;
+  name: string;
+  /** Exact regex source for the panel noun phrase (no outer slashes). */
+  nounSource: string;
 }
 
-const OPEN_PANEL_RE = /\b(open|show|focus|pull\s+up|go\s+to|bring\s+up)\b/i;
+/**
+ * Canonical panel catalog allowlist for WM Analyst navigation & enablement.
+ * Every panelId must exist in ALL_PANELS (verified by tests).
+ */
+export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = [
+  { panelId: 'strategic-risk', name: 'Strategic Risk', nounSource: '(?:strategic\\s+risk|risk\\s+panel)' },
+  { panelId: 'forecast', name: 'Forecasts', nounSource: '(?:forecasts?|prediction\\s+markets?)(?:\\s+panel)?' },
+  { panelId: 'cii', name: 'CII', nounSource: '(?:cii|country\\s+instability(?:\\s+index)?|instability\\s+index)(?:\\s+panel)?' },
+  { panelId: 'markets', name: 'Markets', nounSource: '(?:markets?(?:\\s+panel)?|macro\\s+panel|finance\\s+panel)' },
+  { panelId: 'commodities', name: 'Commodities', nounSource: '(?:commodit(?:y|ies)(?:\\s+panel)?)' },
+  { panelId: 'macro-signals', name: 'Macro Signals', nounSource: '(?:macro\\s+signals?(?:\\s+panel)?)' },
+  { panelId: 'polymarket', name: 'Predictions', nounSource: '(?:polymarket(?:\\s+panel)?)' },
+  { panelId: 'economic', name: 'Economic Indicators', nounSource: '(?:economic\\s+indicators?(?:\\s+panel)?)' },
+  { panelId: 'deduction', name: 'Deduction', nounSource: '(?:deduction(?:\\s+panel)?|reasoning\\s+panel|hypothesis\\s+panel)' },
+  { panelId: 'regional-intelligence', name: 'Regional Intelligence', nounSource: '(?:regional\\s+intelligence|regional\\s+brief)(?:\\s+panel)?' },
+  { panelId: 'investigation-war-room', name: 'Investigation War Room', nounSource: '(?:war\\s+room|living\\s+investigations?|investigation\\s+panel)' },
+  { panelId: 'live-news', name: 'Live News', nounSource: '(?:live\\s+news(?:\\s+panel)?)' },
+  { panelId: 'crypto', name: 'Crypto', nounSource: '(?:crypto(?:\\s+panel)?)' },
+  { panelId: 'intel', name: 'Intel Feed', nounSource: '(?:intel(?:\\s+feed)?\\s+panel)' },
+] as const;
 
-const PANEL_INTENTS: PanelIntent[] = [
-  { panelId: 'strategic-risk', label: 'Open Strategic Risk', pattern: /\b(strategic\s+risk|risk\s+panel)\b/i },
-  { panelId: 'forecast', label: 'Open Forecasts', pattern: /\b(forecasts?|prediction\s+markets?|outlook)\b/i },
-  { panelId: 'cii', label: 'Open CII', pattern: /\b(cii|country\s+instability|instability\s+index)\b/i },
-  { panelId: 'markets', label: 'Open Markets', pattern: /\b(markets?|commodit(?:y|ies)|macro|finance)\b/i },
-  { panelId: 'deduction', label: 'Open Deduction', pattern: /\b(deduction|reasoning|hypothesis)\b/i },
-  { panelId: 'regional-intelligence', label: 'Open Regional Intelligence', pattern: /\b(regional\s+intelligence|regional\s+brief)\b/i },
-  { panelId: 'investigation-war-room', label: 'Open Investigation War Room', pattern: /\b(war\s+room|living\s+investigations?|investigation\s+panel)\b/i },
-];
+// Analytical questions frequently contain "show" / "open" / "focus" alongside
+// domain nouns ("What do prediction markets show for Iran?", "Show me how
+// European markets reacted to rate cuts", "How does an open conflict affect
+// markets?"). Require imperative UI phrasing directly targeting the panel.
+const ANALYTICAL_SHOW_CLAUSE_RE =
+  /\bshow\s+(?:me\s+)?(?:how|why|what|whether|if|which|when|where)\b|\b(?:how\s+to|where\s+(?:do|can)\s+i)\b/i;
+
+const INTERROGATIVE_ANALYTICS_RE =
+  /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did|will|would|could|should)\b/i;
+
+const POLITE_COMMAND_PREFIX_RE =
+  /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:open|show|pull\s+up|bring\s+up|go\s+to|switch\s+to|focus|add|enable|turn\s+on|activate|restore|pan|zoom|fly|move|center)\b/i;
+
+function isAnalyticalQuestion(query: string): boolean {
+  // Check explanatory/how-to clauses BEFORE polite command prefixes so
+  // "Can you show me how to open notification settings?" explains how rather
+  // than popping Settings over the conversation.
+  if (ANALYTICAL_SHOW_CLAUSE_RE.test(query)) return true;
+  if (POLITE_COMMAND_PREFIX_RE.test(query)) return false;
+  if (INTERROGATIVE_ANALYTICS_RE.test(query)) return true;
+  return false;
+}
+
+const ENABLE_PANEL_VERB_SOURCE =
+  '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
+
+const OPEN_PANEL_VERB_SOURCE =
+  '(?:open|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|focus(?:\\s+on)?|show(?:\\s+me)?)';
 
 const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
 const PIN_INVESTIGATION_RE = /\b(pin|save|keep)\b/i;
+const OPEN_INVESTIGATION_RE = /\b(open|show|focus|pull\s+up|go\s+to|bring\s+up)\b/i;
 
 const VIEW_INTENTS = [
   { view: 'global', label: 'Show global map', pattern: /\b(global|world(?:wide)?)\b/i },
@@ -43,26 +90,139 @@ const VIEW_INTENTS = [
   { view: 'oceania', label: 'Show Oceania', pattern: /\b(oceania|australia|new\s+zealand|pacific)\b/i },
 ] as const;
 
-const MAP_VIEW_RE = /\b(show|fly|zoom|pan|move|focus|center)\b.*\b(map|view|globe|region|area)\b|\b(map|view|globe)\b.*\b(show|fly|zoom|pan|move|focus|center)\b/i;
+const MAP_VIEW_RE =
+  /\b(show|fly|zoom|pan|move|focus|center)\b.*\b(map|view|globe)\b|\b(map|view|globe)\b.*\b(show|fly|zoom|pan|move|focus|center)\b/i;
+
+interface SettingsSectionIntent {
+  section?: DashboardSettingsSection;
+  label: string;
+  pattern: RegExp;
+}
+
+const SETTINGS_SECTION_INTENTS: readonly SettingsSectionIntent[] = [
+  {
+    section: 'notifications',
+    label: 'Open Notification settings',
+    pattern: /\b(notifications?|alert\s+(?:settings?|preferences?|rules?)|digest\s+settings?)\b/i,
+  },
+  {
+    section: 'display',
+    label: 'Open Display settings',
+    pattern: /\b(display|theme|dark\s+mode|light\s+mode|font\s+(?:size|scale)|appearance)\b/i,
+  },
+  {
+    section: 'panels',
+    label: 'Open Panel settings',
+    pattern: /\b(panel\s+settings?|configure\s+panels?|manage\s+panels?|dashboard\s+panels?\s+settings?)\b/i,
+  },
+  {
+    section: 'sources',
+    label: 'Open Sources settings',
+    pattern: /\b((?:news\s+)?sources?\s+settings?|manage\s+(?:news\s+)?sources?|rss\s+sources?)\b/i,
+  },
+  {
+    section: 'map',
+    label: 'Open Map settings',
+    pattern: /\b(map\s+settings?|map\s+preferences?)\b/i,
+  },
+  {
+    section: 'ai',
+    label: 'Open AI settings',
+    pattern: /\b(ai\s+settings?|analyst\s+settings?|model\s+settings?)\b/i,
+  },
+  {
+    section: 'api-keys',
+    label: 'Open API Keys settings',
+    pattern: /\b(api\s+keys?|desktop\s+keys?)\b/i,
+  },
+  {
+    section: 'mcp-clients',
+    label: 'Open AI Agents settings',
+    pattern: /\b(mcp\s+clients?|ai\s+agents?\s+settings?|connect\s+(?:claude|chatgpt))\b/i,
+  },
+  {
+    section: 'account',
+    label: 'Open Account settings',
+    pattern: /\b(account\s+settings?|billing\s+settings?|subscription\s+settings?)\b/i,
+  },
+  {
+    section: 'sync',
+    label: 'Open Sync settings',
+    pattern: /\b(sync\s+settings?|cloud\s+sync)\b/i,
+  },
+];
+
+// Explicit imperative command to open Settings (Tier 1 auto_undo).
+const OPEN_SETTINGS_COMMAND_RE =
+  /\b(?:open|go\s+to|pull\s+up|bring\s+up|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(?:(?:account|billing|subscription|notifications?|alert|digest|display|theme|panel|panels|news\s+sources?|sources?|map|ai|analyst|api\s+keys?|mcp\s+clients?|ai\s+agents?|sync)\s+)?(?:settings?|preferences?)\b|\b(?:open|go\s+to|show(?:\s+me)?)\s+(?:my\s+)?(?:api\s+keys?|notification\s+preferences?)\b/i;
+
+// Plan / upgrade / billing help question (Tier 3 handoff — clickable chip, never auto-opens modal).
+// Require plan/account/subscription context for upgrade/downgrade so financial
+// queries like "What does Moody's downgrade of France mean for bond pricing?"
+// never trigger billing handoffs.
+const BILLING_UPGRADE_QUESTION_RE =
+  /\b(?:(?:upgrade|downgrade)\s+(?:to\s+|from\s+)?(?:my\s+|a\s+|another\s+|different\s+)?(?:plan|tier|subscription|account|pro|business|api|enterprise|annual|monthly)\b|(?:plan|subscription|account|billing)\s+(?:upgrade|downgrade)\b|how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)|switch\s+(?:to\s+)?(?:a\s+different\s+plan|another\s+plan|pro\s+business|pro\s+annual|annual|yearly|api\s+starter|api\s+business|enterprise)\b|different\s+plan\b|higher\s+plan\b|pro\s+business\b|api\s+starter\b|api\s+business\b|enterprise\s+plan\b|world\s*monitor\s+(?:plans?|pricing|tiers?)\b|pricing\s+(?:plans?|tiers?)\b)/i;
+
+const BILLING_MANAGE_QUESTION_RE =
+  /\b(manage\s+(?:my\s+)?(?:billing|subscription|plan)|cancel\s+(?:my\s+)?(?:subscription|plan)|billing\s+portal|change\s+(?:my\s+)?(?:payment|card|billing\s+email)|invoices?|receipts?)\b/i;
 
 function validatedAction(input: unknown): AgentBusAction | null {
   const parsed = parseAgentBusAction(input);
   return parsed.ok ? parsed.action : null;
 }
 
+function buildEnablePanelAction(query: string): AgentBusAction | null {
+  for (const candidate of ANALYST_PANEL_INTENTS) {
+    // Direct imperative: "add the Forecasts panel", "enable Strategic Risk",
+    // "turn on Markets panel", "can you add CII to my dashboard"
+    const directRe = new RegExp(
+      `\\b${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
+      'i',
+    );
+    if (directRe.test(query)) {
+      return validatedAction({
+        type: 'enable_panel',
+        label: `Enable & open ${candidate.name}`,
+        panelId: candidate.panelId,
+        openAfter: true,
+        reason: 'Click to enable and open this panel on your dashboard.',
+      });
+    }
+  }
+  return null;
+}
+
 function buildOpenPanelAction(query: string): AgentBusAction | null {
-  if (!OPEN_PANEL_RE.test(query)) return null;
-  const intent = PANEL_INTENTS.find((candidate) => candidate.pattern.test(query));
-  if (!intent) return null;
-  return validatedAction({
-    type: 'open_panel',
-    label: intent.label,
-    panelId: intent.panelId,
-    reason: 'Analyst inferred an explicit panel focus request.',
-  });
+  if (isAnalyticalQuestion(query)) return null;
+  for (const candidate of ANALYST_PANEL_INTENTS) {
+    const directRe = new RegExp(
+      `\\b${OPEN_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+)?${candidate.nounSource}\\b`,
+      'i',
+    );
+    if (directRe.test(query)) {
+      // Guard bare "markets" / "forecasts" inside analytical phrases such as
+      // "show markets reacting to..." or "focus on markets impact" unless
+      // paired with an explicit non-analytical verb or "panel".
+      if (
+        /\b(?:markets?|forecasts?|commodities|crypto)\b/i.test(query)
+        && !/\bpanel\b/i.test(query)
+        && /\b(?:show(?:\s+me)?|focus(?:\s+on)?)\s+(?:the\s+|my\s+)?(?:markets?|forecasts?|commodities|crypto)\s+(?:react\w*|impact\w*|mov\w*|out\w*|risk\w*|trend\w*|data|pric\w*|after|since|for|in|on|during)\b/i.test(query)
+      ) {
+        continue;
+      }
+      return validatedAction({
+        type: 'open_panel',
+        label: `Open ${candidate.name}`,
+        panelId: candidate.panelId,
+        reason: 'Analyst inferred an explicit panel focus request.',
+      });
+    }
+  }
+  return null;
 }
 
 function buildSetViewAction(query: string): AgentBusAction | null {
+  if (isAnalyticalQuestion(query)) return null;
   if (!MAP_VIEW_RE.test(query)) return null;
   const intent = VIEW_INTENTS.find((candidate) => candidate.pattern.test(query));
   if (!intent) return null;
@@ -72,6 +232,43 @@ function buildSetViewAction(query: string): AgentBusAction | null {
     view: intent.view,
     reason: 'Analyst inferred an explicit map view request.',
   });
+}
+
+function buildOpenSettingsAction(query: string): AgentBusAction | null {
+  if (isAnalyticalQuestion(query)) return null;
+  if (!OPEN_SETTINGS_COMMAND_RE.test(query)) return null;
+  const matched = SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(query));
+  return validatedAction({
+    type: 'open_settings',
+    label: matched?.label ?? 'Open Settings',
+    ...(matched?.section ? { section: matched.section } : {}),
+    reason: 'Analyst inferred an explicit Settings navigation request.',
+  });
+}
+
+function buildOpenBillingAction(query: string): AgentBusAction | null {
+  // If user gave a direct imperative "open account/billing settings", let
+  // open_settings (Tier 1 auto_undo) handle it rather than emitting duplicates.
+  if (!isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(query)) {
+    return null;
+  }
+  if (BILLING_MANAGE_QUESTION_RE.test(query)) {
+    return validatedAction({
+      type: 'open_billing',
+      label: 'Open Account & Billing',
+      intent: 'manage',
+      reason: 'Click to open Account & Billing in Settings.',
+    });
+  }
+  if (BILLING_UPGRADE_QUESTION_RE.test(query)) {
+    return validatedAction({
+      type: 'open_billing',
+      label: 'Open Account & Plans',
+      intent: 'upgrade',
+      reason: 'Click to compare plans or upgrade in Settings -> Account.',
+    });
+  }
+  return null;
 }
 
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
@@ -91,7 +288,7 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
       reason: 'Click to pin this investigation to your War Room workspace.',
     });
   }
-  if (OPEN_PANEL_RE.test(query)) {
+  if (OPEN_INVESTIGATION_RE.test(query)) {
     return validatedAction({
       type: 'open_investigation',
       label: `Open ${investigationId}`,
@@ -103,10 +300,18 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
 }
 
 export function buildActionEvents(query: string): AgentBusAction[] {
+  const enablePanel = buildEnablePanelAction(query);
+  const openPanel = enablePanel ? null : buildOpenPanelAction(query);
+  const openSettings = buildOpenSettingsAction(query);
+  const openBilling = buildOpenBillingAction(query);
+
   return [
     buildInvestigationAction(query),
-    buildOpenPanelAction(query),
+    enablePanel,
+    openPanel,
     buildSetViewAction(query),
+    openSettings,
+    openBilling,
     buildSuggestWidgetAction(query),
   ].filter((action): action is AgentBusAction => action !== null);
 }

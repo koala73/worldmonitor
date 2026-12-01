@@ -1910,6 +1910,7 @@ export class App {
       loadSecurityAdvisories: () => this.dataLoader.loadSecurityAdvisories(),
       loadTelegramIntel: () => this.dataLoader.loadTelegramIntel(),
       applyMapLayerChange: (layer, enabled, source) => this.eventHandlers.applyMapLayerChange(layer, enabled, source),
+      setPanelEnabled: (panelId, enabled) => this.eventHandlers.setPanelEnabledById(panelId, enabled),
       syncUrlState: () => this.eventHandlers.syncUrlStateIfStarted(),
       syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,

@@ -439,6 +439,10 @@ export interface PanelLayoutManagerCallbacks {
   loadSecurityAdvisories?: () => Promise<void>;
   loadTelegramIntel?: () => Promise<void>;
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
+  setPanelEnabled?: (
+    panelId: string,
+    enabled: boolean,
+  ) => import('@/config/panel-enablement').SetPanelEnabledResult | Promise<import('@/config/panel-enablement').SetPanelEnabledResult>;
   isFreeTierFallbackActive?: () => boolean;
   syncUrlState?: () => void;
   syncUrlStateNow?: () => void;
@@ -4341,15 +4345,43 @@ export class PanelLayoutManager implements AppModule {
       // on the optional dashboard-control chunk being available.
       const panel = new ChatAnalystPanel();
       void import('@/app/agent-bus-applier')
-        .then(({ applyAgentBusAction }) => {
-          panel.setDashboardActionHandler((action) => applyAgentBusAction(this.ctx, action, {
+        .then(({ applyAnalystActionWithUndo }) => {
+          panel.setDashboardActionHandler((action) => applyAnalystActionWithUndo(this.ctx, action, {
             getPanelConfig: (panelId) => getEffectivePanelConfig(panelId, SITE_VARIANT),
             isPanelAllowed: (panelId, config) => isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState())),
             hasPremiumAccess: () => hasPremiumAccess(getAuthState()),
             applyViewChange: (viewAction) => {
               if (viewAction.view) trackMapViewChange(viewAction.view);
+              this.callbacks.syncUrlStateNow?.();
             },
             applyLayerChange: this.callbacks.applyMapLayerChange,
+            setPanelEnabled: this.callbacks.setPanelEnabled,
+            waitForPanelLive: (panelId) => waitUntilPanelLive({
+              isLive: () => isCatalogPanelLive(panelId, this.ctx.panels),
+            }),
+            openSettings: (section) => {
+              if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
+                this.analystFloatingHud?.close('control');
+              }
+              return this.ctx.unifiedSettings?.open(section);
+            },
+            closeSettings: () => this.ctx.unifiedSettings?.close(),
+            openBilling: () => {
+              if (this.ctx.unifiedSettings && getAuthState().user) {
+                if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
+                  this.analystFloatingHud?.close('control');
+                }
+                return this.ctx.unifiedSettings.open('account');
+              }
+              if (typeof window !== 'undefined') {
+                window.open('https://www.worldmonitor.app/pro#pricing', '_blank', 'noopener,noreferrer');
+                return true;
+              }
+              return false;
+            },
+            getActiveTabId: () => this.getActiveTabId(),
+            exitInvestigationOverlay: () => this.exitInvestigationOverlay(),
+            syncUrlStateNow: this.callbacks.syncUrlStateNow,
           }));
         })
         .catch((err) => {

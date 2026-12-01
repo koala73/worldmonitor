@@ -25,6 +25,10 @@ import {
 import { isCountryGeometryLoaded } from '@/services/country-geometry';
 import { getCountryMapFocus, type CountryMapFocus } from './country-map-focus';
 import { applyVisibleMapDimension } from './map-dimension-control';
+import type { SettingsSectionId } from '@/config/settings-sections';
+import type { SetPanelEnabledResult } from '@/config/panel-enablement';
+import { getActiveInvestigationSnapshot } from '@/services/investigation-state';
+import type { DashboardBillingIntent } from '../../shared/agent-bus-contract';
 
 export type AgentBusApplyStatus = 'applied' | 'denied' | 'invalid' | 'skipped';
 
@@ -83,6 +87,22 @@ export interface AgentBusApplierOptions {
   getCountryMapFocus?: (iso2: string) => CountryMapFocus | null;
   isCountryGeometryLoaded?: () => boolean;
   requireMapModePersistence?: boolean;
+  setPanelEnabled?: (
+    panelId: string,
+    enabled: boolean,
+  ) => SetPanelEnabledResult | Promise<SetPanelEnabledResult>;
+  waitForPanelLive?: (panelId: string) => Promise<unknown>;
+  openSettings?: (section?: SettingsSectionId) => boolean | void | Promise<boolean | void>;
+  closeSettings?: () => void;
+  openBilling?: (intent?: DashboardBillingIntent) => boolean | void | Promise<boolean | void>;
+  getActiveTabId?: () => string | null;
+  getActiveInvestigation?: () => { investigationId: string; transient: boolean } | null;
+  exitInvestigationOverlay?: () => void;
+  syncUrlStateNow?: () => void;
+}
+
+export interface AnalystActionApplyResult extends AgentBusApplyResult {
+  undo?: () => boolean | Promise<boolean>;
 }
 
 const DEFAULT_LAYER_RESULT: AgentBusApplyTargetResult[] = [];
@@ -470,6 +490,116 @@ async function applySetMapMode(
   });
 }
 
+async function applyEnablePanel(
+  ctx: AppContext,
+  action: Extract<AgentBusAction, { type: 'enable_panel' }>,
+  options: AgentBusApplierOptions,
+): Promise<AgentBusApplyResult> {
+  if (ctx.isDestroyed) {
+    return denied('Dashboard is no longer available.', 'app_destroyed', [], action);
+  }
+  if (!options.setPanelEnabled) {
+    return denied('Panel enablement controls are unavailable.', 'panel_enable_unavailable', [
+      { target: action.panelId, status: 'denied', reason: 'panel_enable_unavailable' },
+    ], action);
+  }
+
+  const originatingTabId = options.getActiveTabId?.() ?? null;
+  const enableResult = await options.setPanelEnabled(action.panelId, true);
+  if (!enableResult.ok) {
+    return denied(
+      enableResult.message || `Could not enable panel: ${action.panelId}.`,
+      enableResult.reason || 'panel_enable_denied',
+      [{ target: action.panelId, status: 'denied', reason: enableResult.reason || 'panel_enable_denied' }],
+      action,
+    );
+  }
+
+  let didOpen = false;
+  if (action.openAfter !== false) {
+    if (options.waitForPanelLive) {
+      try {
+        await options.waitForPanelLive(action.panelId);
+      } catch {
+        // Panel was persisted enabled; report enablement accurately without claiming it opened.
+      }
+    }
+    const stillOnOriginatingTab = originatingTabId === null
+      || !options.getActiveTabId
+      || options.getActiveTabId() === originatingTabId;
+    const stillEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
+    const panel = (!ctx.isDestroyed && stillOnOriginatingTab && stillEnabled)
+      ? ctx.panels[action.panelId]
+      : undefined;
+    if (panel) {
+      panel.show();
+      const element = panel.getElement();
+      if (typeof element.scrollIntoView === 'function') {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      didOpen = true;
+    }
+  }
+
+  const panelName = ctx.panelSettings[action.panelId]?.name
+    || options.getPanelConfig?.(action.panelId)?.name
+    || action.panelId;
+  return applied(
+    action,
+    didOpen ? `Enabled and opened ${panelName}.` : `Enabled ${panelName}.`,
+    [{ target: action.panelId, status: 'applied' }],
+  );
+}
+
+async function applyOpenSettings(
+  ctx: AppContext,
+  action: Extract<AgentBusAction, { type: 'open_settings' }>,
+  options: AgentBusApplierOptions,
+): Promise<AgentBusApplyResult> {
+  if (ctx.isDestroyed) {
+    return denied('Dashboard is no longer available.', 'app_destroyed', [], action);
+  }
+  const opener = options.openSettings
+    ?? (ctx.unifiedSettings ? (section?: SettingsSectionId) => ctx.unifiedSettings?.open(section) : undefined);
+  if (!opener) {
+    return denied('Settings are not available on this dashboard.', 'settings_unavailable', [], action);
+  }
+  const opened = await opener(action.section);
+  if (opened === false) {
+    return denied('Settings could not be opened.', 'settings_unavailable', [], action);
+  }
+  const target = action.section ?? 'settings';
+  return applied(
+    action,
+    action.section ? `Opened ${action.section} settings.` : 'Opened Settings.',
+    [{ target, status: 'applied' }],
+  );
+}
+
+async function applyOpenBilling(
+  ctx: AppContext,
+  action: Extract<AgentBusAction, { type: 'open_billing' }>,
+  options: AgentBusApplierOptions,
+): Promise<AgentBusApplyResult> {
+  if (ctx.isDestroyed) {
+    return denied('Dashboard is no longer available.', 'app_destroyed', [], action);
+  }
+  const opener = options.openBilling
+    ?? (ctx.unifiedSettings ? () => ctx.unifiedSettings?.open('account') : undefined);
+  if (!opener) {
+    return denied('Account & Plans settings are not available on this dashboard.', 'billing_unavailable', [], action);
+  }
+  const opened = await opener(action.intent);
+  if (opened === false) {
+    return denied('Account & Plans could not be opened.', 'billing_unavailable', [], action);
+  }
+  return applied(
+    action,
+    action.intent === 'manage' ? 'Opened Account & Billing.' : 'Opened Account & Plans.',
+    [{ target: action.intent ?? 'upgrade', status: 'applied' }],
+  );
+}
+
 export function applyAgentBusAction(
   ctx: AppContext,
   input: unknown,
@@ -492,6 +622,8 @@ export function applyAgentBusAction(
   switch (parsed.action.type) {
     case 'open_panel':
       return applyOpenPanel(ctx, parsed.action, options);
+    case 'enable_panel':
+      return applyEnablePanel(ctx, parsed.action, options);
     case 'set_view':
       return applySetView(ctx, parsed.action, options);
     case 'set_layers':
@@ -502,6 +634,10 @@ export function applyAgentBusAction(
       return applyFocusCountry(ctx, parsed.action, options);
     case 'set_map_mode':
       return applySetMapMode(ctx, parsed.action, options);
+    case 'open_settings':
+      return applyOpenSettings(ctx, parsed.action, options);
+    case 'open_billing':
+      return applyOpenBilling(ctx, parsed.action, options);
     case 'open_investigation': {
       if (ctx.isDestroyed) {
         return {
@@ -527,4 +663,196 @@ export function applyAgentBusAction(
       };
     }
   }
+}
+
+/**
+ * Execute a WM Analyst dashboard action and attach a deterministic Undo
+ * callback that restores the pre-action dashboard snapshot when reversible.
+ * Keeps `applyAgentBusAction` plain JSON-serializable for WebMCP callers.
+ */
+export async function applyAnalystActionWithUndo(
+  ctx: AppContext,
+  input: unknown,
+  options: AgentBusApplierOptions = {},
+): Promise<AnalystActionApplyResult> {
+  const parsed = parseAgentBusAction(input);
+  if (!parsed.ok) return invalid(parsed.issues);
+  const action = parsed.action;
+
+  // Capture pre-action snapshots before mutating view or workspace state.
+  let prevMapView: string | undefined;
+  let prevMapZoom: number | undefined;
+  let prevMapCenter: { lat: number; lon: number } | null = null;
+  let prevTimeRange: string | undefined;
+  let prevMapMode: '2d' | '3d' | undefined;
+  let prevResilienceScore = false;
+  let prevLayers: Record<string, boolean> | null = null;
+  let prevScrollY: number | null = null;
+  let prevPanelHidden = false;
+  let prevPanelEnabled = false;
+  let prevPanelTabId: string | null = null;
+  let prevInvestigation: { investigationId: string; transient: boolean } | null = null;
+
+  if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
+    const state = ctx.map.getState?.();
+    prevMapView = state?.view;
+    prevMapZoom = state?.zoom;
+    prevMapCenter = ctx.map.getCenter?.() ?? null;
+  } else if (action.type === 'set_time_range' && ctx.map) {
+    prevTimeRange = ctx.map.getTimeRange?.();
+  } else if (action.type === 'set_map_mode' && ctx.map) {
+    prevMapMode = ctx.map.isGlobeMode?.() ? '3d' : '2d';
+    prevResilienceScore = ctx.mapLayers?.resilienceScore === true;
+  } else if (action.type === 'set_layers' && ctx.mapLayers) {
+    prevLayers = {};
+    const snapshotKeys = new Set(Object.keys(action.layers));
+    // Exclusive choropleth normalization can disable the paired choropleth layer.
+    if (snapshotKeys.has('resilienceScore') || snapshotKeys.has('ciiChoropleth')) {
+      snapshotKeys.add('ciiChoropleth');
+      snapshotKeys.add('resilienceScore');
+    }
+    for (const key of snapshotKeys) {
+      if (isMapLayerKey(key)) {
+        prevLayers[key] = ctx.mapLayers[key] === true;
+      }
+    }
+  } else if (action.type === 'open_panel') {
+    prevScrollY = typeof window !== 'undefined' && typeof window.scrollY === 'number' ? window.scrollY : null;
+    const panel = ctx.panels[action.panelId];
+    const el = panel?.getElement?.();
+    prevPanelHidden = Boolean(el && (el.classList?.contains('hidden') || el.style?.display === 'none'));
+  } else if (action.type === 'enable_panel') {
+    prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
+    prevPanelTabId = options.getActiveTabId?.() ?? null;
+  } else if (action.type === 'open_investigation') {
+    const active = options.getActiveInvestigation
+      ? options.getActiveInvestigation()
+      : (ctx.activeInvestigationOverlayId
+        ? { investigationId: ctx.activeInvestigationOverlayId, transient: true }
+        : getActiveInvestigationSnapshot());
+    if (active) {
+      prevInvestigation = {
+        investigationId: active.investigationId,
+        transient: active.transient,
+      };
+    }
+  }
+
+  const result = await applyAgentBusAction(ctx, action, options);
+  if (!result.ok) return result;
+
+  let undo: (() => boolean | Promise<boolean>) | undefined;
+
+  if ((action.type === 'set_view' || action.type === 'focus_country') && ctx.map) {
+    const view = prevMapView;
+    const zoom = prevMapZoom;
+    const center = prevMapCenter && Number.isFinite(prevMapCenter.lat) && Number.isFinite(prevMapCenter.lon)
+      ? prevMapCenter
+      : null;
+    if (view || center) {
+      undo = () => {
+        if (ctx.isDestroyed || !ctx.map) return false;
+        if (view) {
+          ctx.map.setView(view as never, zoom);
+        }
+        if (center) {
+          ctx.map.setCenter(center.lat, center.lon, zoom);
+        }
+        options.syncUrlStateNow?.();
+        return true;
+      };
+    }
+  } else if (action.type === 'set_time_range' && prevTimeRange && ctx.map) {
+    const timeRange = prevTimeRange;
+    undo = () => {
+      if (ctx.isDestroyed || !ctx.map) return false;
+      ctx.map.setTimeRange(timeRange as never);
+      options.syncUrlStateNow?.();
+      return true;
+    };
+  } else if (action.type === 'open_panel') {
+    const panelId = action.panelId;
+    const scrollY = prevScrollY;
+    const wasHidden = prevPanelHidden;
+    undo = () => {
+      if (ctx.isDestroyed) return false;
+      const panel = ctx.panels[panelId];
+      if (wasHidden && panel && typeof panel.hide === 'function') {
+        panel.hide();
+      }
+      if (scrollY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: scrollY, behavior: 'smooth' });
+      }
+      return true;
+    };
+  } else if (action.type === 'enable_panel' && !prevPanelEnabled && options.setPanelEnabled) {
+    const panelId = action.panelId;
+    const setEnabled = options.setPanelEnabled;
+    const enabledOnTabId = prevPanelTabId;
+    const getActiveTabId = options.getActiveTabId;
+    undo = async () => {
+      if (ctx.isDestroyed) return false;
+      if (enabledOnTabId !== null && getActiveTabId && getActiveTabId() !== enabledOnTabId) {
+        return false;
+      }
+      const res = await setEnabled(panelId, false);
+      return res.ok;
+    };
+  } else if (action.type === 'open_settings') {
+    const closeSettings = options.closeSettings
+      ?? (ctx.unifiedSettings ? () => ctx.unifiedSettings?.close() : undefined);
+    if (closeSettings) {
+      undo = () => {
+        if (ctx.isDestroyed) return false;
+        closeSettings();
+        return true;
+      };
+    }
+  } else if (action.type === 'set_layers' && prevLayers && Object.keys(prevLayers).length > 0) {
+    const entries = Object.entries(prevLayers);
+    undo = async () => {
+      if (ctx.isDestroyed) return false;
+      for (let i = 0; i < entries.length; i += 10) {
+        const chunk = Object.fromEntries(entries.slice(i, i + 10));
+        const res = await applyAgentBusAction(ctx, { type: 'set_layers', layers: chunk }, options);
+        if (!res.ok) return false;
+      }
+      return true;
+    };
+  } else if (action.type === 'set_map_mode' && prevMapMode) {
+    const modeToRestore = prevMapMode;
+    const restoreResilienceScore = prevResilienceScore;
+    undo = async () => {
+      if (ctx.isDestroyed) return false;
+      const res = await applyAgentBusAction(ctx, { type: 'set_map_mode', mode: modeToRestore }, options);
+      if (!res.ok) return false;
+      if (restoreResilienceScore && modeToRestore === '2d' && ctx.map?.isDeckGLActive?.()) {
+        await applyAgentBusAction(ctx, { type: 'set_layers', layers: { resilienceScore: true } }, options);
+      }
+      return true;
+    };
+  } else if (action.type === 'open_investigation') {
+    const prior = prevInvestigation;
+    const exitOverlay = options.exitInvestigationOverlay;
+    if (prior) {
+      undo = () => {
+        if (ctx.isDestroyed) return false;
+        if (!prior.transient) {
+          exitOverlay?.();
+        }
+        window.dispatchEvent(new CustomEvent('wm:open-investigation', {
+          detail: { investigationId: prior.investigationId, transient: prior.transient },
+        }));
+        return true;
+      };
+    } else if (exitOverlay) {
+      undo = () => {
+        if (ctx.isDestroyed) return false;
+        exitOverlay();
+        return true;
+      };
+    }
+  }
+
+  return undo ? { ...result, undo } : result;
 }

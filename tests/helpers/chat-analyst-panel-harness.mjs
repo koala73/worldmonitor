@@ -66,11 +66,12 @@ async function loadChatAnalystPanel() {
       export function trackAnalystQuestionSent(tier) {
         globalThis.__wmAnalystQuestionTelemetry?.push(tier);
       }
-      export function trackAnalystControlAction(actionType, status, reason) {
+      export function trackAnalystControlAction(actionType, status, reason, tier) {
         globalThis.__wmAnalystControlTelemetry?.push({
           actionType,
           status,
           ...(reason ? { reason } : {}),
+          ...(tier ? { tier } : {}),
         });
       }
     `],
