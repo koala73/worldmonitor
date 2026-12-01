@@ -2,6 +2,8 @@
  * Enterprise account seats in Settings: the account admin invites people by
  * email, sees every seat and removes members or pending invites. Other
  * members see the account name and seat count. Hidden for everyone else.
+ * The admin also manages Enterprise Managed Auth (sign in from Claude): the
+ * on/off switch, the trusted Claude issuer URLs and the tenant ID.
  * Server side: convex/enterpriseSeats.ts.
  */
 
@@ -9,9 +11,14 @@ import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { showToast } from '@/utils/toast';
 import {
+  addEnterpriseEmaIssuer,
+  getEnterpriseEmaSettings,
   inviteEnterpriseMembers,
   listEnterpriseSeats,
+  removeEnterpriseEmaIssuer,
   removeEnterpriseMember,
+  setEnterpriseEmaEnabled,
+  type EnterpriseEmaSettings,
   type EnterpriseSeat,
   type EnterpriseSeatsView,
 } from '@/services/billing';
@@ -28,7 +35,12 @@ const ERROR_COPY: Record<string, string> = {
   CANNOT_REMOVE_SELF: 'settings.account.enterpriseSeats.errors.removeSelf',
   TOO_MANY_EMAILS: 'settings.account.enterpriseSeats.errors.tooMany',
   INVITE_RATE_LIMITED: 'settings.account.enterpriseSeats.errors.rateLimited',
+  EMA_ISSUER_INVALID: 'settings.account.enterpriseSeats.ema.errors.invalid',
+  EMA_ISSUER_IN_USE: 'settings.account.enterpriseSeats.ema.errors.inUse',
+  EMA_ISSUER_LIMIT: 'settings.account.enterpriseSeats.ema.errors.limit',
 };
+
+const EMA_GUIDE_URL = 'https://www.worldmonitor.app/docs/enterprise-managed-auth';
 
 function errorMessage(err: unknown, fallbackKey: string): string {
   const kind = businessInviteErrorKind(err);
@@ -47,6 +59,12 @@ export class EnterpriseSeatsSection {
   private error = '';
   private accountGeneration = 0;
   private readonly removingIds = new Set<string>();
+  // Enterprise Managed Auth, loaded for the admin only.
+  private ema: EnterpriseEmaSettings | null | undefined;
+  private emaBusy = false;
+  private emaError = '';
+  // The issuer being added, kept so a refused add does not clear the input.
+  private emaDraft = '';
 
   /** `overlay` is the settings modal root; content renders into `#usEnterpriseSeats`. */
   constructor(private readonly overlay: HTMLElement) {}
@@ -58,6 +76,10 @@ export class EnterpriseSeatsSection {
     this.reloadQueued = false;
     this.error = '';
     this.removingIds.clear();
+    this.ema = undefined;
+    this.emaBusy = false;
+    this.emaError = '';
+    this.emaDraft = '';
     this.renderInPlace();
   }
 
@@ -73,6 +95,8 @@ export class EnterpriseSeatsSection {
       const view = await listEnterpriseSeats();
       if (generation !== this.accountGeneration) return;
       this.view = view;
+      if (view?.isAdmin) await this.loadEma(generation);
+      else this.ema = null;
     } catch (err) {
       if (generation !== this.accountGeneration) return;
       // Keep a confirmed view on a failed refresh; the error shows inside it.
@@ -86,6 +110,17 @@ export class EnterpriseSeatsSection {
           void this.load();
         }
       }
+    }
+  }
+
+  private async loadEma(generation: number): Promise<void> {
+    try {
+      const ema = await getEnterpriseEmaSettings();
+      if (generation !== this.accountGeneration) return;
+      this.ema = ema;
+    } catch (err) {
+      if (generation !== this.accountGeneration) return;
+      this.emaError = errorMessage(err, 'settings.account.enterpriseSeats.ema.errors.loadFailed');
     }
   }
 
@@ -135,7 +170,106 @@ export class EnterpriseSeatsSection {
         </div>
         ${errorLine}
         <div>${view.seats.map((seat) => this.renderSeat(seat)).join('')}</div>
+        ${this.renderEma()}
       </div>`;
+  }
+
+  private renderEma(): string {
+    const ema = this.ema;
+    const errorLine = this.emaError
+      ? `<div style="font-size:calc(12px * ${SCALE});color:#ef4444;margin-top:8px;">${escapeHtml(this.emaError)}</div>`
+      : '';
+    if (!ema) return errorLine ? `<div class="enterprise-ema-section" style="margin-top:16px;">${errorLine}</div>` : '';
+    const busy = this.emaBusy ? 'disabled' : '';
+    const status = ema.enabled
+      ? `<span style="font-size:calc(11px * ${SCALE});color:#22c55e;">${escapeHtml(t('settings.account.enterpriseSeats.ema.statusOn'))}</span>`
+      : `<span style="font-size:calc(11px * ${SCALE});color:#888;">${escapeHtml(t('settings.account.enterpriseSeats.ema.statusOff'))}</span>`;
+    const issuers = ema.issuers.length
+      ? ema.issuers.map((row) => `
+        <div class="enterprise-ema-issuer" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid #1a1a1a;border-radius:6px;margin-bottom:6px;">
+          <code style="font-size:calc(12px * ${SCALE});color:#ddd;overflow-wrap:anywhere;min-width:0;">${escapeHtml(row.issuer)}</code>
+          <button class="btn btn-ghost enterprise-ema-remove-btn" data-issuer="${escapeHtml(row.issuer)}" style="font-size:calc(12px * ${SCALE});" ${busy}>${escapeHtml(t('settings.account.seats.remove'))}</button>
+        </div>`).join('')
+      : `<div style="font-size:calc(12px * ${SCALE});color:#888;margin-bottom:6px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.noIssuers'))}</div>`;
+    return `
+      <div class="enterprise-ema-section" style="margin-top:16px;padding-top:14px;border-top:1px solid #1a1a1a;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:calc(13px * ${SCALE});font-weight:600;color:#fff;">${escapeHtml(t('settings.account.enterpriseSeats.ema.heading'))}</div>
+            ${status}
+          </div>
+          <button class="btn ${ema.enabled ? 'btn-ghost' : 'btn-primary'} enterprise-ema-toggle-btn" style="font-size:calc(12px * ${SCALE});" ${busy}>${escapeHtml(t(ema.enabled ? 'settings.account.enterpriseSeats.ema.turnOff' : 'settings.account.enterpriseSeats.ema.turnOn'))}</button>
+        </div>
+        <div style="font-size:calc(12px * ${SCALE});color:#999;margin-bottom:10px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.description'))} <a href="${EMA_GUIDE_URL}" target="_blank" rel="noopener" style="color:#2d8a6e;">${escapeHtml(t('settings.account.enterpriseSeats.ema.setupGuide'))}</a></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <span style="font-size:calc(11px * ${SCALE});color:#888;">${escapeHtml(t('settings.account.enterpriseSeats.ema.tenantId'))}</span>
+          <code style="font-size:calc(12px * ${SCALE});color:#ddd;overflow-wrap:anywhere;">${escapeHtml(ema.tenantId)}</code>
+          <button class="btn btn-ghost enterprise-ema-copy-btn" style="font-size:calc(12px * ${SCALE});">${escapeHtml(t('settings.account.enterpriseSeats.ema.copy'))}</button>
+        </div>
+        <div style="font-size:calc(11px * ${SCALE});color:#888;margin-bottom:6px;">${escapeHtml(t('settings.account.enterpriseSeats.ema.issuersLabel'))}</div>
+        ${issuers}
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input type="url" class="enterprise-ema-issuer-input" aria-label="${escapeHtml(t('settings.account.enterpriseSeats.ema.issuerLabel'))}" value="${escapeHtml(this.emaDraft)}" placeholder="https://identity.anthropic.com/issuers/…" style="flex:1;min-width:0;padding:8px 10px;background:#111;border:1px solid #1a1a1a;border-radius:4px;color:#fff;font-size:calc(13px * ${SCALE});" ${busy} />
+          <button class="btn btn-primary enterprise-ema-add-btn" ${busy}>${escapeHtml(t('settings.account.enterpriseSeats.ema.add'))}</button>
+        </div>
+        ${errorLine}
+      </div>`;
+  }
+
+  /** Runs one admin change, then reloads the settings it changed. */
+  private async runEmaChange(change: () => Promise<unknown>, success?: string): Promise<void> {
+    const generation = this.accountGeneration;
+    if (this.emaBusy) return;
+    this.emaBusy = true;
+    this.emaError = '';
+    this.renderInPlace();
+    try {
+      await change();
+      if (generation !== this.accountGeneration) return;
+      if (success) showToast(t(success));
+      await this.loadEma(generation);
+    } catch (err) {
+      if (generation !== this.accountGeneration) return;
+      this.emaError = errorMessage(err, 'settings.account.enterpriseSeats.ema.errors.failed');
+    } finally {
+      if (generation === this.accountGeneration) {
+        this.emaBusy = false;
+        this.renderInPlace();
+      }
+    }
+  }
+
+  async handleEmaToggle(): Promise<void> {
+    const enabled = this.ema?.enabled === true;
+    if (enabled && !confirm(t('settings.account.enterpriseSeats.ema.confirmTurnOff'))) return;
+    await this.runEmaChange(() => setEnterpriseEmaEnabled(!enabled));
+  }
+
+  async handleEmaAdd(): Promise<void> {
+    const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+    const issuer = input?.value.trim();
+    if (!issuer) return;
+    this.emaDraft = issuer;
+    await this.runEmaChange(async () => {
+      await addEnterpriseEmaIssuer(issuer);
+      this.emaDraft = '';
+    }, 'settings.account.enterpriseSeats.ema.added');
+  }
+
+  async handleEmaRemove(issuer: string): Promise<void> {
+    if (!confirm(t('settings.account.enterpriseSeats.ema.confirmRemove', { issuer }))) return;
+    await this.runEmaChange(() => removeEnterpriseEmaIssuer(issuer), 'settings.account.enterpriseSeats.ema.removed');
+  }
+
+  async handleEmaCopyTenant(): Promise<void> {
+    const tenantId = this.ema?.tenantId;
+    if (!tenantId) return;
+    try {
+      await navigator.clipboard.writeText(tenantId);
+      showToast(t('settings.account.enterpriseSeats.ema.copied'));
+    } catch {
+      showToast(t('settings.account.enterpriseSeats.ema.copyFailed'));
+    }
   }
 
   private renderSeat(seat: EnterpriseSeat): string {

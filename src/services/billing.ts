@@ -777,6 +777,70 @@ export async function removeEnterpriseMember(
   );
 }
 
+/** Enterprise Managed Auth settings, shown to the Enterprise account admin only. */
+export interface EnterpriseEmaSettings {
+  /** The tenant ID Claude puts in assertions (`aud_tenant`): the account id. */
+  tenantId: string;
+  enabled: boolean;
+  issuers: Array<{ issuer: string; createdAt: number }>;
+}
+
+/** The admin's Enterprise Managed Auth settings, or null for anyone else. */
+export async function getEnterpriseEmaSettings(): Promise<EnterpriseEmaSettings | null> {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId) return null;
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) return null;
+  if (!await waitForConvexAuthForUser(userId)) {
+    assertAccountStillCurrent(userId, 'loading Enterprise Managed Auth settings');
+    throw new Error('Authentication unavailable while loading Enterprise Managed Auth settings. Try again.');
+  }
+  return settleAccountOperation(
+    userId,
+    'loading Enterprise Managed Auth settings',
+    () => client.query(api.enterpriseSeats.getMyEmaSettings, {}),
+  );
+}
+
+/** Admin-only: turn Enterprise Managed Auth on or off for the account. */
+export async function setEnterpriseEmaEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
+  const userId = requireSignedInUserId('change Enterprise Managed Auth');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'changing Enterprise Managed Auth');
+  return settleAccountOperation(
+    userId,
+    'changing Enterprise Managed Auth',
+    () => client.mutation(api.enterpriseSeats.setEmaEnabled, { enabled }),
+  );
+}
+
+/** Admin-only: trust a Claude issuer URL for Enterprise Managed Auth. */
+export async function addEnterpriseEmaIssuer(issuer: string): Promise<{ status: 'added' | 'already_added' }> {
+  const userId = requireSignedInUserId('add a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'adding a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'adding a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.addEmaIssuer, { issuer }),
+  );
+}
+
+/** Admin-only: stop trusting a Claude issuer URL. */
+export async function removeEnterpriseEmaIssuer(issuer: string): Promise<{ removed: boolean }> {
+  const userId = requireSignedInUserId('remove a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'removing a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'removing a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.removeEmaIssuer, { issuer }),
+  );
+}
+
 /** Accept a Business Pro seat invite using the token from the email link. */
 export async function acceptBusinessInvite(grantId: string, token: string): Promise<void> {
   const userId = requireSignedInUserId('accept a Business Pro seat invite');

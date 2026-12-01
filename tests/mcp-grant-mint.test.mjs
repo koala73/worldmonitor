@@ -14,6 +14,7 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 
 import { signGrant, verifyGrant, readGrantSecret, GrantConfigError } from '../api/_mcp-grant-hmac.ts';
@@ -1053,5 +1054,125 @@ describe('mintGrantHandler live-session gate', () => {
     assert.equal(res.status, 200);
     assert.equal(checks, 1);
     assert.equal(setNxExCalls.length, 1);
+  });
+});
+
+// =========================================================================
+// Enterprise Managed Auth express setup (`ema_issuer:manage`)
+// =========================================================================
+
+describe('Enterprise Managed Auth setup grant', () => {
+  const CLAUDE_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const CLAUDE_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+  const SECRET = 'test-secret-32bytes-1234567890ab';
+  const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/oauth-cimd/live-documents.json', import.meta.url), 'utf8'));
+  const claudeFetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url !== CLAUDE_CLIENT) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify(FIXTURE.documents[CLAUDE_CLIENT].body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const EMA_NONCE = {
+    ...BASE_NONCE_DATA,
+    client_id: CLAUDE_CLIENT,
+    redirect_uri: CLAUDE_REDIRECT,
+    requested_scope: 'ema_issuer:manage',
+  };
+  const ADMIN = async () => ({ kind: 'admin', accountId: 'acct_1', accountName: 'Acme Corp' });
+
+  function emaRedis(nonce = EMA_NONCE) {
+    const redis = new Map();
+    redis.set('oauth:nonce:nonce_xyz', nonce);
+    return redis;
+  }
+
+  function emaMintDeps(overrides = {}) {
+    const redis = overrides.redis ?? emaRedis();
+    const contextCalls = [];
+    const made = makeMintDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+      redisSetEx: async (k, v) => { redis.set(k, v); return true; },
+      redisSetNxEx: async (k, v) => { if (redis.has(k)) return false; redis.set(k, v); return true; },
+      fetchClientMetadata: claudeFetch,
+      signGrant: (payload) => signGrant(payload, SECRET),
+      getEmaSetupContext: async (userId) => { contextCalls.push(userId); return (overrides.context ?? ADMIN)(userId); },
+      ...overrides.deps,
+    });
+    return { ...made, redis, contextCalls };
+  }
+
+  it('mints a grant naming the administered account only with explicit approval', async () => {
+    const { deps, redis, contextCalls } = emaMintDeps();
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+    const grant = new URL((await res.json()).redirect).searchParams.get('grant');
+    const ver = await verifyGrant(grant, SECRET, FIXED_NOW);
+    assert.equal(ver.ok, true);
+    assert.equal(ver.payload.emaAccountId, 'acct_1');
+    assert.equal(ver.payload.approvedWriteScope, undefined);
+    assert.equal(redis.get('mcp-grant:nonce_xyz').emaAccountId, 'acct_1');
+    assert.deepEqual(contextCalls, ['user_pro_123']);
+  });
+
+  it('refuses without approve_ema_setup: true', async () => {
+    for (const body of [{ nonce: 'nonce_xyz' }, { nonce: 'nonce_xyz', approve_ema_setup: 'true' }]) {
+      const { deps, redis } = emaMintDeps();
+      const res = await mintGrantHandler(makePostReq(body), deps);
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, 'EMA_SETUP_NOT_APPROVED');
+      assert.equal(redis.has('mcp-grant:nonce_xyz'), false);
+    }
+  });
+
+  it('refuses a user who administers no live Enterprise account', async () => {
+    const { deps, redis } = emaMintDeps({ context: async () => ({ kind: 'not_admin' }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).error, 'NOT_WORKSPACE_ADMIN');
+    assert.equal(redis.has('mcp-grant:nonce_xyz'), false);
+  });
+
+  it('answers 503 when the account lookup is unavailable', async () => {
+    const { deps } = emaMintDeps({ context: async () => ({ kind: 'transient' }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 503);
+  });
+
+  it('refuses a setup nonce for any client or redirect but Claude\'s', async () => {
+    const redis = emaRedis({ ...EMA_NONCE, client_id: 'client_abc' });
+    redis.set('oauth:client:client_abc', BASE_CLIENT_DATA);
+    const { deps, contextCalls } = emaMintDeps({ redis });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, 'INVALID_REQUEST');
+    assert.equal(contextCalls.length, 0);
+  });
+
+  it('an ordinary nonce ignores approve_ema_setup and never looks up the account', async () => {
+    const { deps, contextCalls } = emaMintDeps({ redis: emaRedis({ ...EMA_NONCE, requested_scope: undefined }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 200);
+    const ver = await verifyGrant(new URL((await res.json()).redirect).searchParams.get('grant'), SECRET, FIXED_NOW);
+    assert.equal(ver.payload.emaAccountId, undefined);
+    assert.equal(contextCalls.length, 0);
+  });
+
+  it('context names the workspace for its admin and refuses anyone else', async () => {
+    const redis = emaRedis();
+    const base = {
+      redisGet: async (k) => redis.get(k) ?? null,
+      fetchClientMetadata: claudeFetch,
+    };
+    const ok = await grantContextHandler(makeGetReq('nonce_xyz'), makeContextDeps({ ...base, getEmaSetupContext: ADMIN }).deps);
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.requests_ema_setup, true);
+    assert.equal(body.workspace_name, 'Acme Corp');
+
+    const denied = await grantContextHandler(
+      makeGetReq('nonce_xyz'),
+      makeContextDeps({ ...base, getEmaSetupContext: async () => ({ kind: 'not_admin' }) }).deps,
+    );
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).error, 'NOT_WORKSPACE_ADMIN');
   });
 });

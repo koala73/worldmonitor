@@ -5955,6 +5955,34 @@
           "removeSelf": "Ne možete ukloniti vlastito mjesto. Obratite se podršci za promjenu administratora.",
           "tooMany": "Pozovite do 10 osoba odjednom.",
           "rateLimited": "Poslali ste najveći dopušteni broj poziva u jednom danu. Pokušajte ponovno sutra."
+        },
+        "ema": {
+          "heading": "Prijava iz Claude-a",
+          "statusOn": "Uključeno",
+          "statusOff": "Isključeno",
+          "turnOn": "Uključi",
+          "turnOff": "Isključi",
+          "description": "S Enterprise Managed Auth sustavom, članovi vaše Claude organizacije povezuju World Monitor u Claude-u bez zasebne prijave. Samo prijave izdane od Claude-a; članovi dobivaju pristup samo za čitanje.",
+          "setupGuide": "Vodič za postavljanje",
+          "tenantId": "ID najmoprimca",
+          "copy": "Kopiraj",
+          "copied": "ID najmoprimca kopiran",
+          "copyFailed": "Nije bilo moguće kopirati ID najmoprimca",
+          "issuersLabel": "Pouzdani Claude izdavači",
+          "noIssuers": "Još nema izdavača. Kliknite „Connect” u postavkama automatskog povezivanja u Claude-u ili ovdje zalijepite URL Claude-ovog izdavača.",
+          "issuerLabel": "URL Claude-ovog izdavača",
+          "add": "Dodaj",
+          "added": "Izdavač dodan",
+          "removed": "Izdavač uklonjen",
+          "confirmRemove": "Prestati vjerovati izdavaču {{issuer}}? Članovi koji su se njime prijavili zadržavaju pristup do sat vremena.",
+          "confirmTurnOff": "Isključiti prijavu iz Claude-a? Članovi koji su se već prijavili zadržavaju pristup do sat vremena.",
+          "errors": {
+            "invalid": "Unesite URL Claude-ovog izdavača u obliku https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Drugi World Monitor račun već vjeruje ovom izdavaču. Kontaktirajte podršku.",
+            "limit": "Ovaj račun već vjeruje najvećem dopuštenom broju od 10 izdavača. Prvo uklonite jednog.",
+            "failed": "Nije bilo moguće ažurirati prijavu iz Claude-a. Pokušajte ponovno.",
+            "loadFailed": "Nije bilo moguće učitati postavke prijave iz Claude-a."
+          }
         }
       },
       "switchYearly": {

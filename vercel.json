@@ -175,6 +175,7 @@
     { "source": "/oauth/register", "destination": "/api/oauth/register" },
     { "source": "/oauth/authorize", "destination": "/api/oauth/authorize" },
     { "source": "/oauth/authorize-pro", "destination": "/api/oauth/authorize-pro" },
+    { "source": "/oauth/ema/trusted-issuer", "destination": "/api/oauth/ema-trusted-issuer" },
     { "source": "/.well-known/oauth-protected-resource", "destination": "/api/oauth-protected-resource" },
     { "source": "/.well-known/oauth-protected-resource/:resource*", "destination": "/api/oauth-protected-resource?resource=:resource*" },
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth-authorization-server" },
@@ -256,7 +257,7 @@
       "source": "/oauth/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "GET, POST, OPTIONS" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, POST, PUT, OPTIONS" },
         { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization" }
       ]
     },

@@ -87,6 +87,8 @@ import {
 // @ts-expect-error — JS module, no declaration file
 import { isAllowedRedirectUri } from '../oauth/_redirect-uri.js';
 import { GrantConfigError, signGrant } from '../_mcp-grant-hmac';
+import { getEmaSetupContext } from '../../server/_shared/ema-convex';
+import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 // @ts-expect-error — JS module, no declaration file
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
@@ -222,7 +224,9 @@ export interface MintDeps {
   /** Same allowlist DCR uses. */
   isAllowedRedirectUri: (uri: string) => boolean;
   /** Signs the wire-format grant token. Throws GrantConfigError if env unset. */
-  signGrant: (payload: { userId: string; nonce: string; exp: number; approvedWriteScope?: boolean }) => Promise<string>;
+  signGrant: (payload: { userId: string; nonce: string; exp: number; approvedWriteScope?: boolean; emaAccountId?: string }) => Promise<string>;
+  /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
+  getEmaSetupContext?: typeof getEmaSetupContext;
   /** Injectable for deterministic tests. */
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
@@ -339,6 +343,29 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   // during an entitlement outage.
   if (gate && gate.kind !== 'free_account') return proMcpGateDenialResponse(gate);
 
+  // Enterprise Managed Auth express setup (`ema_issuer:manage`, set only for
+  // Claude's client and exact redirect by /oauth/authorize). The grant names
+  // the account the approving admin administers; authorize-pro and the setup
+  // endpoint re-check that role. The explicit flag keeps a consent card that
+  // does not describe setup (a stale bundle) from approving it.
+  let emaAccountId: string | undefined;
+  if (nonceData.requested_scope === EMA_SETUP_SCOPE) {
+    if (nonceData.client_id !== CLAUDE_MCP_CLIENT_ID || nonceData.redirect_uri !== CLAUDE_MCP_REDIRECT_URI) {
+      return jsonError('INVALID_REQUEST', 'This client may not request Enterprise Managed Auth setup.', 400);
+    }
+    if ((body as { approve_ema_setup?: unknown })?.approve_ema_setup !== true) {
+      return jsonError('EMA_SETUP_NOT_APPROVED', 'Enterprise Managed Auth setup was not approved.', 400);
+    }
+    const ema = await (deps.getEmaSetupContext ?? getEmaSetupContext)(userId);
+    if (ema.kind === 'transient') {
+      return jsonError('SERVICE_UNAVAILABLE', 'Account lookup is temporarily unavailable.', 503);
+    }
+    if (ema.kind === 'not_admin') {
+      return jsonError('NOT_WORKSPACE_ADMIN', 'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth.', 403);
+    }
+    emaAccountId = ema.accountId;
+  }
+
   // Mint the signed grant first (cheaper to fail before the Redis write).
   const requestsWriteScope = typeof nonceData.requested_scope === 'string'
     && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
@@ -352,6 +379,7 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
       nonce,
       exp,
       ...(approvedWriteScope ? { approvedWriteScope: true } : {}),
+      ...(emaAccountId ? { emaAccountId } : {}),
     });
   } catch (err) {
     if (err instanceof GrantConfigError) {
@@ -380,13 +408,18 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   // different users for the same nonce can't both win. The loser's GET
   // sees the winner's record and either succeeds (same userId) or 403s.
   const grantKey = `mcp-grant:${nonce}`;
-  const claim = approvedWriteScope ? { userId, exp, approvedWriteScope: true } : { userId, exp };
+  const claim = {
+    userId,
+    exp,
+    ...(approvedWriteScope ? { approvedWriteScope: true } : {}),
+    ...(emaAccountId ? { emaAccountId } : {}),
+  };
   const claimed = await deps.redisSetNxEx(grantKey, claim, GRANT_TTL_SECONDS);
   if (!claimed) {
     // Either NX collision or transport failure. Disambiguate via GET.
-    let existing: { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown } | null;
+    let existing: { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown; emaAccountId?: unknown } | null;
     try {
-      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown } | null;
+      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown; emaAccountId?: unknown } | null;
     } catch {
       return jsonError('SERVICE_UNAVAILABLE', 'Could not persist the authorization grant.', 503);
     }
@@ -413,6 +446,7 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
         nonce,
         exp: existing.exp as number,
         ...(existing.approvedWriteScope === true ? { approvedWriteScope: true } : {}),
+        ...(typeof existing.emaAccountId === 'string' ? { emaAccountId: existing.emaAccountId } : {}),
       });
     } catch (err) {
       if (err instanceof GrantConfigError) {

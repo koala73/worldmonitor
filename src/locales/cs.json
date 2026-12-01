@@ -5982,6 +5982,34 @@
           "removeSelf": "Nemůžete odebrat své vlastní místo. Kontaktujte podporu pro změnu správce.",
           "tooMany": "Najednou můžete pozvat nejvýše 10 lidí.",
           "rateLimited": "Odeslali jste maximální povolený počet pozvání za den. Zkuste to zítra."
+        },
+        "ema": {
+          "heading": "Přihlášení z Claude",
+          "statusOn": "Zapnuto",
+          "statusOff": "Vypnuto",
+          "turnOn": "Zapnout",
+          "turnOff": "Vypnout",
+          "description": "S Enterprise Managed Auth se členové vaší organizace Claude připojují k World Monitor v Claude bez samostatného přihlášení. Pouze přihlášení vydaná Claude; členové získají přístup jen pro čtení.",
+          "setupGuide": "Průvodce nastavením",
+          "tenantId": "ID tenanta",
+          "copy": "Kopírovat",
+          "copied": "ID tenanta zkopírováno",
+          "copyFailed": "Nepodařilo se zkopírovat ID tenanta",
+          "issuersLabel": "Důvěryhodní vydavatelé Claude",
+          "noIssuers": "Zatím žádní vydavatelé. Klikněte na „Connect“ v nastavení automatického připojení v Claude, nebo sem vložte URL vydavatele Claude.",
+          "issuerLabel": "URL vydavatele Claude",
+          "add": "Přidat",
+          "added": "Vydavatel přidán",
+          "removed": "Vydavatel odebrán",
+          "confirmRemove": "Přestat důvěřovat vydavateli {{issuer}}? Členové, kteří se přihlásili přes něj, si ponechají přístup až jednu hodinu.",
+          "confirmTurnOff": "Vypnout přihlášení z Claude? Členové, kteří se již přihlásili, si ponechají přístup až jednu hodinu.",
+          "errors": {
+            "invalid": "Zadejte URL vydavatele Claude ve formátu https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Jiný účet World Monitor již důvěřuje tomuto vydavateli. Kontaktujte podporu.",
+            "limit": "Tento účet již důvěřuje maximálnímu počtu 10 vydavatelů. Nejdřív jednoho odeberte.",
+            "failed": "Nepodařilo se aktualizovat přihlášení z Claude. Zkuste to znovu.",
+            "loadFailed": "Nepodařilo se načíst nastavení přihlášení z Claude."
+          }
         }
       },
       "switchYearly": {

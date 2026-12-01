@@ -4161,4 +4161,94 @@ http.route({
   }),
 });
 
+// Enterprise Managed Auth (convex/enterpriseSeats.ts). Edge-only, shared
+// secret. Bodies are bounded strings; every refusal is a 200 with a reason so
+// the edge alone maps it to an OAuth error, and only a thrown failure is a 5xx.
+function emaString(value: unknown, max = 2048): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
+}
+
+http.route({
+  path: "/api/internal-ema-resolve",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!(await requireConvexSharedSecret(request))) {
+      return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const issuer = emaString(body?.issuer);
+    if (!body || !issuer || (body.audTenant !== undefined && !emaString(body.audTenant, 256))) {
+      return Response.json({ error: "INVALID_REQUEST" }, { status: 400 });
+    }
+    const result = await ctx.runQuery(internal.enterpriseSeats.resolveEmaWorkspace, {
+      issuer,
+      audTenant: emaString(body.audTenant, 256),
+    });
+    return Response.json({ accountId: result?.accountId ?? null });
+  }),
+});
+
+http.route({
+  path: "/api/internal-ema-exchange",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!(await requireConvexSharedSecret(request))) {
+      return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const issuer = emaString(body?.issuer);
+    const email = emaString(body?.email, 320);
+    const clientId = emaString(body?.clientId);
+    if (!body || !issuer || !email || !clientId
+      || (body.audTenant !== undefined && !emaString(body.audTenant, 256))
+      || (body.name !== undefined && !emaString(body.name, 200))) {
+      return Response.json({ error: "INVALID_REQUEST" }, { status: 400 });
+    }
+    const result = await ctx.runAction(internal.enterpriseSeats.exchangeEmaAssertion, {
+      issuer,
+      audTenant: emaString(body.audTenant, 256),
+      email,
+      clientId,
+      name: emaString(body.name, 200),
+    });
+    return Response.json(result);
+  }),
+});
+
+http.route({
+  path: "/api/internal-ema-setup-context",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!(await requireConvexSharedSecret(request))) {
+      return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const userId = emaString(body?.userId, 256);
+    if (!userId) return Response.json({ error: "MISSING_USER_ID" }, { status: 400 });
+    const context = await ctx.runQuery(internal.enterpriseSeats.emaSetupContext, { userId });
+    return Response.json({ context });
+  }),
+});
+
+http.route({
+  path: "/api/internal-ema-apply-setup",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!(await requireConvexSharedSecret(request))) {
+      return Response.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    const userId = emaString(body?.userId, 256);
+    const accountIdRaw = emaString(body?.accountId, 256);
+    const issuer = emaString(body?.issuer);
+    if (!userId || !accountIdRaw || !issuer) {
+      return Response.json({ error: "INVALID_REQUEST" }, { status: 400 });
+    }
+    const accountId = await ctx.runQuery(internal.enterpriseSeats.normalizeEmaAccountId, { accountId: accountIdRaw });
+    if (!accountId) return Response.json({ ok: false, error: "access_denied" });
+    const result = await ctx.runMutation(internal.enterpriseSeats.applyEmaSetup, { userId, accountId, issuer });
+    return Response.json(result);
+  }),
+});
+
 export default http;
