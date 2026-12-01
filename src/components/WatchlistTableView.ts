@@ -292,14 +292,14 @@ export class WatchlistTableView<T> {
     return `
       <div class="watchlist-controls">
         <input
-          class="watchlist-search"
+          class="watchlist-search panel-input"
           type="text"
           placeholder="${escapeHtml(placeholder)}"
           value="${escapeHtml(this.state.search)}"
           data-watchlist-search="1">
         <div class="watchlist-control-row">
           <div class="panel-filters watchlist-pills">${pills}</div>
-          <select class="watchlist-sort" data-watchlist-sort="1" aria-label="Sort watchlist">${sortOpts}</select>
+          <select class="watchlist-sort panel-select" data-watchlist-sort="1" aria-label="Sort watchlist">${sortOpts}</select>
         </div>
       </div>
     `;

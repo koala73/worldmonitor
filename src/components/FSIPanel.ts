@@ -63,9 +63,9 @@ function cissIsStale(latestDate: string): boolean {
 }
 
 function metricCard(label: string, value: string): string {
-  return `<div style="background:var(--overlay-light);border-radius:6px;padding:8px 10px;border:1px solid var(--overlay-medium)">
-    <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:4px">${escapeHtml(label)}</div>
-    <div style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(value)}</div>
+  return `<div class="panel-stat">
+    <div class="panel-stat-label">${escapeHtml(label)}</div>
+    <div class="panel-stat-value">${escapeHtml(value)}</div>
   </div>`;
 }
 

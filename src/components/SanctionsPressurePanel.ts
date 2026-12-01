@@ -3,6 +3,9 @@ import { t } from '@/services/i18n';
 import type { CountrySanctionsPressure, FlagRegistrySanctionsPressure, ProgramSanctionsPressure, SanctionsEntry, SanctionsPressureResult } from '@/services/sanctions-pressure';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
+/** Summary card tones, as .panel-stat tone modifiers. */
+const SUMMARY_TONES = { highlight: 'caution' } as const;
+
 export class SanctionsPressurePanel extends Panel {
   private data: SanctionsPressureResult | null = null;
 
@@ -113,11 +116,11 @@ export class SanctionsPressurePanel extends Panel {
     `, 'legacy Panel.setContent() migration'));
   }
 
-  private renderSummaryCard(label: string, value: string | number, tone = ''): string {
+  private renderSummaryCard(label: string, value: string | number, tone: '' | keyof typeof SUMMARY_TONES = ''): string {
     return `
-      <div class="sanctions-summary-card ${tone ? `sanctions-summary-card-${tone}` : ''}">
-        <span class="sanctions-summary-label">${escapeHtml(label)}</span>
-        <span class="sanctions-summary-value">${escapeHtml(String(value))}</span>
+      <div class="sanctions-summary-card panel-stat${tone ? ` panel-stat--${SUMMARY_TONES[tone]}` : ''}">
+        <span class="sanctions-summary-label panel-stat-label">${escapeHtml(label)}</span>
+        <span class="sanctions-summary-value panel-stat-value">${escapeHtml(String(value))}</span>
       </div>
     `;
   }

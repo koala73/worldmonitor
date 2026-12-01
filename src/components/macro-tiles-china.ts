@@ -87,12 +87,12 @@ export function chinaTileHtml(indicator: ChinaMacroIndicator): string {
   const stateTone = chinaStateTone(state, available, indicator.stale);
   const valueClass = available ? '' : ' macro-summary-value--unavailable';
 
-  return `<div class="macro-summary-card">
+  return `<div class="macro-summary-card panel-stat">
     <div class="macro-summary-head">
-      <span class="indicator-name">${escapeHtml(formatChinaSignalText(indicator.label))}</span>
+      <span class="indicator-name panel-stat-label">${escapeHtml(formatChinaSignalText(indicator.label))}</span>
       <span class="macro-summary-state macro-summary-state--${stateTone}" data-state="${escapeHtml(state)}">${escapeHtml(stateLabel)}</span>
     </div>
-    <div class="macro-summary-value${valueClass}">${value}</div>
+    <div class="macro-summary-value panel-stat-value${valueClass}">${value}</div>
     <div class="macro-summary-meta">
       <span>Period ${escapeHtml(observed)} · ${escapeHtml(indicator.periodKind || 'period unknown').replace(/_/g, ' ')}</span>
       <span>Released ${escapeHtml(released)} · ${escapeHtml(revision).replace(/_/g, ' ')}</span>

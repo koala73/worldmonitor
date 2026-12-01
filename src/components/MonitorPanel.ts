@@ -29,7 +29,7 @@ export class MonitorPanel extends Panel {
   private onMonitorsChange?: (monitors: Monitor[]) => void;
   private readonly input = h('input', {
     type: 'text',
-    className: 'monitor-input',
+    className: 'monitor-input panel-input',
     id: 'monitorKeywords',
     placeholder: t('components.monitor.placeholder'),
     onKeypress: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') this.addMonitor(); },

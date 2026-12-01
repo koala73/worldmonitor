@@ -258,9 +258,9 @@ export class NewsMarketCorrelationPanel extends Panel {
 
     const html = `<div class="news-market-correlation">
       <div class="news-market-correlation__controls">
-        <label>News topic<select data-role="news-topic">${topicOptions}</select></label>
-        <label>Market<select data-role="market-symbol">${marketOptions}</select></label>
-        <label>Window<select data-role="window-hours">${windowOptions}</select></label>
+        <label>News topic<select class="panel-select" data-role="news-topic">${topicOptions}</select></label>
+        <label>Market<select class="panel-select" data-role="market-symbol">${marketOptions}</select></label>
+        <label>Window<select class="panel-select" data-role="window-hours">${windowOptions}</select></label>
       </div>
       <div class="news-market-correlation__legend"><span><i class="news-market-correlation__dot news-market-correlation__dot--news"></i>GDELT news volume</span><span><i class="news-market-correlation__dot news-market-correlation__dot--market"></i>${escapeHtml(market.label)} price</span></div>
       ${buildNewsMarketChart(newsPoints, market.points, windowHours)}

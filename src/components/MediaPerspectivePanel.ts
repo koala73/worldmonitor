@@ -236,7 +236,7 @@ export class MediaPerspectivePanel extends Panel {
 
   private renderCountryPicker(): HTMLElement {
     const selected = this.country.kind === 'idle' ? '' : this.country.country;
-    const select = h('select', { className: 'media-perspective-select', 'aria-label': t('components.mediaPerspective.countryCovered') },
+    const select = h('select', { className: 'media-perspective-select panel-select', 'aria-label': t('components.mediaPerspective.countryCovered') },
       h('option', { value: '' }, t('components.mediaPerspective.chooseCountry')),
       ...listSubjectCountries().map(({ code, name }) => h('option', { value: code }, name)),
     ) as HTMLSelectElement;
@@ -252,7 +252,7 @@ export class MediaPerspectivePanel extends Panel {
   }
 
   private renderRegionPicker(): HTMLElement {
-    const select = h('select', { className: 'media-perspective-select', 'aria-label': t('components.mediaPerspective.outletsFrom') },
+    const select = h('select', { className: 'media-perspective-select panel-select', 'aria-label': t('components.mediaPerspective.outletsFrom') },
       h('option', { value: '' }, t('components.mediaPerspective.allCountries')),
       ...OUTLET_REGIONS.map(({ id, name }) => h('option', { value: id }, name)),
     ) as HTMLSelectElement;

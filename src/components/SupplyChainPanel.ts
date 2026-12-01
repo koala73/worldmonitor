@@ -606,13 +606,13 @@ export class SupplyChainPanel extends Panel {
             <div class="sc-scenario-section-label">Scenario settings</div>
             <div class="sc-scenario-controls">
               <label class="sc-scenario-control sc-scenario-control--country">Country
-                <select class="sc-scenario-country-select" aria-label="Scenario country">
+                <select class="sc-scenario-country-select panel-select" aria-label="Scenario country">
                   <option value="">All seeded countries</option>
                   ${SCENARIO_COUNTRY_OPTIONS.map(c => `<option value="${c.iso2}"${c.seeded ? '' : ' disabled'}>${escapeHtml(c.label)}</option>`).join('')}
                 </select>
               </label>
               <label class="sc-scenario-control">Closure severity (%)
-                <input class="sc-scenario-severity" type="number" min="0" max="100" step="1" value="${controls.disruptionPct}" aria-label="Closure severity (%)">
+                <input class="sc-scenario-severity panel-input" type="number" min="0" max="100" step="1" value="${controls.disruptionPct}" aria-label="Closure severity (%)">
               </label>
             </div>
             <div class="sc-scenario-actions"><p class="sc-scenario-hint">${template.durationDays} days is descriptive only. Coverage is checked when the run completes.</p>

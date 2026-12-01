@@ -111,7 +111,7 @@ describe('select-name — #regionSelect is labelled', () => {
   it('cascade-select carries an aria-label', () => {
     const line = cascadePanel
       .split('\n')
-      .find((l) => l.includes('class="cascade-select"'));
+      .find((l) => /class="[^"]*\bcascade-select\b/.test(l));
     assert.ok(line, '.cascade-select must exist');
     assert.match(line, /aria-label=/, '.cascade-select must have an aria-label');
   });

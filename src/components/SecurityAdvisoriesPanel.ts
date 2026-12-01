@@ -165,17 +165,17 @@ export class SecurityAdvisoriesPanel extends Panel {
 
     const summaryHtml = `
       <div class="sa-summary">
-        <div class="sa-summary-item sa-level-dnt">
-          <span class="sa-summary-count">${dntCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.doNotTravel')}</span>
+        <div class="sa-summary-item panel-stat sa-level-dnt">
+          <span class="sa-summary-count panel-stat-value">${dntCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.doNotTravel')}</span>
         </div>
-        <div class="sa-summary-item sa-level-reconsider">
-          <span class="sa-summary-count">${reconsiderCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.reconsider')}</span>
+        <div class="sa-summary-item panel-stat sa-level-reconsider">
+          <span class="sa-summary-count panel-stat-value">${reconsiderCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.reconsider')}</span>
         </div>
-        <div class="sa-summary-item sa-level-caution">
-          <span class="sa-summary-count">${cautionCount}</span>
-          <span class="sa-summary-label">${t('components.securityAdvisories.levels.caution')}</span>
+        <div class="sa-summary-item panel-stat sa-level-caution">
+          <span class="sa-summary-count panel-stat-value">${cautionCount}</span>
+          <span class="sa-summary-label panel-stat-label">${t('components.securityAdvisories.levels.caution')}</span>
         </div>
       </div>
     `;

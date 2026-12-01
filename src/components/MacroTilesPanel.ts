@@ -95,11 +95,11 @@ function tileHtml(tile: MacroTile): string {
   const delta = change?.rounded ?? null;
   const deltaStr = change ? `${change.text} vs prior` : '';
   const changeClass = delta !== null ? deltaClass(delta, tile.lowerIsBetter, tile.neutral ?? false) : 'neutral';
-  return `<div class="macro-summary-card">
+  return `<div class="macro-summary-card panel-stat">
     <div class="macro-summary-head">
-      <span class="indicator-name">${escapeHtml(tile.label)}</span>
+      <span class="indicator-name panel-stat-label">${escapeHtml(tile.label)}</span>
     </div>
-    <div class="macro-summary-value">${val}</div>
+    <div class="macro-summary-value panel-stat-value">${val}</div>
     ${deltaStr ? `<div class="macro-summary-change ${changeClass}">${escapeHtml(deltaStr)}</div>` : ''}
     <div class="indicator-date">${escapeHtml(tile.date)}</div>
   </div>`;

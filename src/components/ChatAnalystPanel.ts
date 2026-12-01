@@ -292,7 +292,7 @@ export class ChatAnalystPanel extends Panel {
     // Input row (just the composer + Send button)
     const inputRow = h('div', { className: 'chat-analyst-input-row' });
     const textarea = document.createElement('textarea');
-    textarea.className = 'chat-analyst-input';
+    textarea.className = 'chat-analyst-input panel-input';
     textarea.placeholder = 'Ask the analyst...';
     textarea.rows = 2;
     textarea.setAttribute('aria-label', 'Ask WM Analyst');

@@ -372,21 +372,21 @@ export class StrategicRiskPanel extends Panel {
 
     return `
       <div class="risk-metrics">
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.convergenceAlerts}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.convergenceMetric')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.convergenceAlerts}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.convergenceMetric')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.topCIIScore.toFixed(1)}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.topCiiScore')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.topCIIScore.toFixed(1)}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.topCiiScore')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.infrastructureIncidents}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.infraEvents')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.infrastructureIncidents}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.infraEvents')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${alertCounts.critical + alertCounts.high}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.highAlerts')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${alertCounts.critical + alertCounts.high}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.highAlerts')}</span>
         </div>
       </div>
     `;
