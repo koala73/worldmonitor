@@ -58,7 +58,7 @@ export interface PublicProductFactsShape {
 // A World Monitor plan named as the subject of a price question. The trailing
 // lookahead ends the name at the clause, so "pro bono" and "pro-Russian" are
 // not the Pro plan and bare "enterprise" is never a plan.
-const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
+const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan|subscription)(?:\s+(?:plan|tier|subscription))?`;
 const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead)\b)`;
 
 // Billing help needs a World Monitor plan, account, or first-person purchase
