@@ -102,12 +102,76 @@ export function auditSummary(
   };
 }
 
+const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCountMap = (v: unknown): v is Record<string, number> =>
+  isPlainObj(v) && Object.values(v).every((n) => isFiniteNum(n));
+
 export function validateSummaryForDay(raw: unknown, day: string): ReadoutSummary | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const candidate = raw as Partial<ReadoutSummary>;
-  if (candidate.v !== 1 || candidate.day !== day) return null;
-  if (typeof candidate.generatedAt !== 'number' || !Number.isFinite(candidate.generatedAt)) return null;
-  if (!candidate.referenceStories || !candidate.lost || !candidate.coverage || !candidate.classifier) return null;
-  if (!Array.isArray(candidate.lostCritical) || !Array.isArray(candidate.capNeed)) return null;
-  return candidate as ReadoutSummary;
+  if (!isPlainObj(raw)) return null;
+  if (raw.v !== 1 || raw.day !== day) return null;
+  if (!isFiniteNum(raw.generatedAt)) return null;
+  if (typeof raw.settled !== 'boolean') return null;
+  if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
+  if (!isCountMap(raw.gates) || !isCountMap(raw.notAlertGates)) return null;
+
+  if (!isPlainObj(raw.referenceStories)) return null;
+  if (!isFiniteNum(raw.referenceStories.alertable) || !isFiniteNum(raw.referenceStories.all)) return null;
+
+  if (!isPlainObj(raw.lost)) return null;
+  if (!isFiniteNum(raw.lost.stories) || !isFiniteNum(raw.lost.critical) || !isFiniteNum(raw.lost.high)) return null;
+
+  if (!isPlainObj(raw.classifier)) return null;
+  if (
+    typeof raw.classifier.llm !== 'boolean' ||
+    typeof raw.classifier.ready !== 'boolean' ||
+    !isFiniteNum(raw.classifier.verdicts) ||
+    !isFiniteNum(raw.classifier.wanted) ||
+    !isFiniteNum(raw.classifier.fallbacks)
+  ) {
+    return null;
+  }
+
+  if (!isPlainObj(raw.coverage)) return null;
+  if (
+    !isFiniteNum(raw.coverage.runs) ||
+    !isFiniteNum(raw.coverage.largestGapMs) ||
+    typeof raw.coverage.partial !== 'boolean' ||
+    !isFiniteNum(raw.coverage.googleRuns) ||
+    !isFiniteNum(raw.coverage.googleLargestGapMs) ||
+    !isFiniteNum(raw.coverage.feedFailures)
+  ) {
+    return null;
+  }
+
+  if (!Array.isArray(raw.lostCritical)) return null;
+  for (const item of raw.lostCritical) {
+    if (!isPlainObj(item)) return null;
+    if (
+      typeof item.title !== 'string' ||
+      typeof item.gate !== 'string' ||
+      !Array.isArray(item.feeds) ||
+      !item.feeds.every((f) => typeof f === 'string') ||
+      (item.rank !== null && !isFiniteNum(item.rank)) ||
+      !isFiniteNum(item.firstSeenAt)
+    ) {
+      return null;
+    }
+  }
+
+  if (!Array.isArray(raw.capNeed)) return null;
+  for (const entry of raw.capNeed) {
+    if (!isPlainObj(entry)) return null;
+    if (
+      typeof entry.feed !== 'string' ||
+      (entry.cap !== null && !isFiniteNum(entry.cap)) ||
+      !isFiniteNum(entry.stories) ||
+      !isFiniteNum(entry.unranked)
+    ) {
+      return null;
+    }
+  }
+
+  return raw as unknown as ReadoutSummary;
 }

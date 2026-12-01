@@ -155,6 +155,48 @@ test('persistPreclassifierSummary writes failure sentinel without overwriting su
     });
     assert.equal(resMismatch.stored, 'failure_sentinel');
     assert.equal(sent[1][0][1], failureStatusKey('2026-11-30'));
+
+    // Malformed same-day summary (empty nested objects, omitted settled/counters) must write ONLY the failure sentinel
+    const malformedFile = join(dir, 'malformed.json');
+    writeFileSync(
+      malformedFile,
+      JSON.stringify({
+        v: 1,
+        day: '2026-11-30',
+        generatedAt: 1_796_120_000_000,
+        referenceStories: {},
+        lost: {},
+        coverage: {},
+        classifier: {},
+        lostCritical: [],
+        capNeed: [],
+      }),
+    );
+    const resMalformed = await persistPreclassifierSummary({
+      day: '2026-11-30',
+      summaryPath: malformedFile,
+      redisUrl: 'https://redis.example.test',
+      redisToken: 'tok',
+      fetchImpl: fetchStub,
+    });
+    assert.equal(resMalformed.stored, 'failure_sentinel');
+    assert.equal(sent[2].length, 1);
+    assert.equal(sent[2][0][0], 'SET');
+    assert.equal(sent[2][0][1], failureStatusKey('2026-11-30'));
+
+    // Valid summary with rank: null and cap: null is still accepted
+    const nullableSummary = auditSummary(
+      '2026-11-30',
+      {
+        ...sampleAudit,
+        lostCritical: [{ ...sampleAudit.lostCritical[0], rank: null }],
+        capNeed: [{ feed: 'Reuters World', cap: null, stories: 1, unranked: 1 }],
+      },
+      { llm: true, ready: true, verdicts: 10, wanted: 10, fallbacks: 0 },
+      true,
+      1_796_120_000_000,
+    );
+    assert.deepEqual(validateSummaryForDay(nullableSummary, '2026-11-30'), nullableSummary);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
