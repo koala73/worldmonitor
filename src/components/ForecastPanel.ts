@@ -320,7 +320,7 @@ function injectStyles(): void {
     .fc-horizons { margin-top: 2px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
     .fc-horizons > summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style: none; text-decoration: underline dotted; text-underline-offset: 2px; }
     .fc-horizons > summary::-webkit-details-marker { display: none; }
-    .fc-horizons-hint { margin: 2px 0 0; white-space: normal; line-height: 1.4; }
+    .fc-horizons-hint { margin: 2px 0 0; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); white-space: normal; line-height: 1.4; }
     .fc-reliability:hover { color: var(--semantic-low-text, var(--semantic-info)); }
     .fc-record-link { margin-left: auto; color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; white-space: nowrap; }
     .fc-record-link:hover, .fc-record-link:focus-visible { text-decoration: underline; }

@@ -100,19 +100,20 @@ const EXEMPT = {
 };
 
 /** Every rule with a font-size whose selector part ends in a class of the given role. */
-function roleRules(role) {
+const STYLE_SOURCES = ['src/styles', 'src/components'].flatMap((d) => walk(join(ROOT, d)))
+  .map((p) => ({ file: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
+
+function roleRules(role, { sized = true, sources = STYLE_SOURCES } = {}) {
   const out = [];
-  const files = ['src/styles', 'src/components'].flatMap((d) => walk(join(ROOT, d)));
-  for (const p of files) {
-    const file = relative(ROOT, p);
+  for (const { file, text: raw } of sources) {
     if (OTHER_FILES.test(file)) continue;
-    const text = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const text = raw.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of text.matchAll(/([^{}`;]+)\{([^{}`]*)\}/g)) {
       const selector = m[1].trim().replace(/\s+/g, ' ');
       if (!/^[.#\w[:*&>]/.test(selector)) continue;
       if (/[()=]/.test(selector.replace(/:(not|is|where|has)\([^)]*\)/g, ''))) continue;
-      const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim();
-      if (!size) continue;
+      const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim() ?? null;
+      if (sized && !size) continue;
       for (const part of selector.split(',').map((s) => s.trim())) {
         const last = part.split(/[\s>+~]+/).pop().replace(/::?[\w-]+(\([^)]*\))?/g, '');
         const cls = last.split('.').filter(Boolean).pop() ?? '';
@@ -133,6 +134,9 @@ const NOTE_EXEMPT = {
   '.focus-editor-hint': OUTSIDE,
   '.framework-settings-note': OUTSIDE,
   '.signal-context-item.confidence-note': OUTSIDE,
+  '.readiness-coverage': 'component count (3/4), not a note',
+  '.runtime-secret-hint': OUTSIDE,
+  '.us-notif-country-hint': OUTSIDE,
 };
 const CSS = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
 
@@ -184,8 +188,23 @@ describe('panel reading text has one size', () => {
     assert.deepEqual(offenders, [], 'A note, hint, caveat or coverage line takes calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); anything else goes in NOTE_EXEMPT with its role');
   });
 
+  it('sees a note rule that sets no size', () => {
+    const sources = [{ file: 'src/styles/x.css', text: '.x-note { color: red; }\n.y-hint { font-size: calc(var(--fs-xs) * 1); }' }];
+    assert.deepEqual(roleRules(NOTE, { sized: false, sources }).map((r) => [r.selector, r.size]), [['.x-note', null], ['.y-hint', 'calc(var(--fs-xs) * 1)']]);
+  });
+
+  it('gives every note-role class a size of its own', () => {
+    // A note that sets no size inherits its container's (12px reading text, or the
+    // 14px phone base), so the guard above would never see it.
+    const sizedClasses = new Set(NOTE_RULES.map((r) => r.selector.split(/[\s>+~]+/).pop()));
+    const unsized = roleRules(NOTE, { sized: false })
+      .filter((r) => !r.size && !NOTE_EXEMPT[r.selector] && !sizedClasses.has(r.selector.split(/[\s>+~]+/).pop()))
+      .map((r) => `${r.file} ${r.selector}`);
+    assert.deepEqual([...new Set(unsized)], [], 'Give each note a font-size of calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))');
+  });
+
   it('lists only note exemptions that still apply', () => {
-    const live = new Set(NOTE_RULES.filter((r) => !/--fs-xs/.test(r.size)).map((r) => r.selector));
+    const live = new Set(roleRules(NOTE, { sized: false }).filter((r) => !r.size || !/--fs-xs/.test(r.size)).map((r) => r.selector));
     assert.deepEqual(Object.keys(NOTE_EXEMPT).filter((s) => !live.has(s)), []);
   });
 

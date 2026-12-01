@@ -21075,6 +21075,7 @@ button.popup-link {
 
 .brief-sources-note {
   margin-top: 6px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -30302,6 +30303,7 @@ body.map-width-resizing {
 
 .panel-scope-strip-count,
 .panel-scope-strip-note {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -32008,7 +32010,8 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
 .media-perspective-divergent-item { display: flex; flex-direction: column; gap: 1px; }
 .media-perspective-terms { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-muted); }
 .media-perspective-framing { color: var(--text-dim); }
-.media-perspective-empty, .media-perspective-note { color: var(--text-dim); padding: 4px 0; }
+.media-perspective-empty { color: var(--text-dim); padding: 4px 0; }
+.media-perspective-note { color: var(--text-dim); padding: 4px 0; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .media-perspective-notice { padding: 6px 8px; border: 1px solid var(--border); border-left: 2px solid var(--accent); color: var(--text); border-radius: var(--radius-sm); }
 .media-perspective-picker { display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
 .media-perspective-select { flex: 1; min-width: 0; }

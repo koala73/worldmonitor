@@ -1486,6 +1486,7 @@ input.panel-input {
 }
 
 .giving-methodology {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
