@@ -36,7 +36,7 @@ agy plugin install worldmonitor@antigravity-plugins-partners
 From GitHub:
 
 ```
-agy plugin install https://github.com/koala73/worldmonitor/tree/main/antigravity-plugin
+agy plugin install https://github.com/koala73/worldmonitor-antigravity
 ```
 
 Then sign in: open `/plugin`, expand worldmonitor under Installed, and choose Sign in. Antigravity runs WorldMonitor's OAuth flow in your browser.
@@ -47,7 +47,7 @@ A free account can use the cached-data tools within a small daily allowance. The
 
 ## What the plugin runs and sends
 
-- No hooks, scripts, local servers or executables. The plugin contains only `plugin.json`, `mcp_config.json`, this README, the logo and the skill files.
+- No hooks, scripts, local servers or executables. The plugin contains only `plugin.json`, `mcp_config.json`, this README, the license, the logo and the skill files.
 - Antigravity sends tool calls, with the arguments shown in each skill (country codes, chokepoint names, coordinates, filters), to `https://worldmonitor.app/mcp` over HTTPS.
 - Sign-in uses WorldMonitor's OAuth flow. The plugin never asks for, stores or reads an API key or any other credential from your machine.
 - The plugin does not trade, publish, send messages or change account settings.
@@ -65,4 +65,4 @@ Sources can be partial, delayed or temporarily unavailable, and the tools report
 
 ## License
 
-AGPL-3.0-only, the same license as the WorldMonitor repository: https://github.com/koala73/worldmonitor
+MIT. See [LICENSE](LICENSE). The license covers the files in this plugin. The WorldMonitor service and its source code, at https://github.com/koala73/worldmonitor, are licensed separately under AGPL-3.0-only. The license does not grant rights to use the WorldMonitor name or logo except to identify this plugin.

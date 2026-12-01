@@ -1,8 +1,8 @@
 // Guards the Antigravity Marketplace bundle in antigravity-plugin/.
 //
-// The Marketplace installs that folder from
-// https://github.com/koala73/worldmonitor/tree/main/antigravity-plugin, so it
-// must stay a standalone plugin: only Antigravity files, the fields the
+// .github/workflows/mirror-antigravity-plugin.yml copies that folder to the
+// root of koala73/worldmonitor-antigravity, the MIT repository the Marketplace
+// installs from (its policy rejects AGPL), so it must stay a standalone plugin: only Antigravity files, the fields the
 // Marketplace requires, and the same MCP-tool skills as claude-plugin/
 // (whose test pins every skill's Tools table to the live tool registry).
 // `agy plugin validate --strict antigravity-plugin` is the authoritative
@@ -37,7 +37,11 @@ describe('antigravity-plugin bundle', () => {
     assert.ok(manifest.description.length >= 80 && manifest.description.length <= 160, 'description is 1-2 short sentences');
     assert.ok(Array.isArray(manifest.suggestedPrompts) && manifest.suggestedPrompts.length >= 1 && manifest.suggestedPrompts.length <= 3);
     assert.match(manifest.author.url, /^https:\/\//);
-    assert.equal(manifest.license, 'AGPL-3.0-only');
+    // The Marketplace rejects copyleft licenses; the plugin repo is MIT, unlike this one.
+    assert.equal(manifest.license, 'MIT');
+    assert.match(readFileSync(join(PLUGIN, 'LICENSE'), 'utf8'), /^MIT License\n/);
+    assert.match(readFileSync(join(PLUGIN, 'README.md'), 'utf8'), /## License\n\nMIT\./);
+    assert.equal(manifest.repository, 'https://github.com/koala73/worldmonitor-antigravity');
   });
 
   it('logo is a bundled square PNG with a transparent border', () => {
@@ -53,7 +57,7 @@ describe('antigravity-plugin bundle', () => {
   it('ships only Antigravity plugin files, none executable', () => {
     const files = walk(PLUGIN).map((file) => relative(PLUGIN, file).replaceAll('\\', '/')).sort();
     for (const file of files) {
-      assert.match(file, /^(plugin\.json|mcp_config\.json|README\.md|assets\/logo\.png|skills\/[a-z0-9-]+\/SKILL\.md)$/, `unexpected file ${file}`);
+      assert.match(file, /^(plugin\.json|mcp_config\.json|README\.md|LICENSE|assets\/logo\.png|skills\/[a-z0-9-]+\/SKILL\.md)$/, `unexpected file ${file}`);
       assert.equal(lstatSync(join(PLUGIN, file)).mode & 0o111, 0, `${file} must not be executable`);
     }
   });

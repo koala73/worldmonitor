@@ -9,14 +9,14 @@ WorldMonitor exposes its hosted MCP server at `https://worldmonitor.app/mcp` ove
 
 ### Install the plugin
 
-The repository ships a standalone Antigravity plugin in `antigravity-plugin/`. It bundles the two MCP servers in `mcp_config.json` and skills that call the WorldMonitor MCP tools: `world-brief`, `country-briefing`, `conflict-pulse`, `chokepoint-check`, `hazard-watch` and `market-snapshot`. In the Antigravity App, the `worldmonitor` server also renders all 12 interactive [MCP Apps](/mcp-apps) (`io.modelcontextprotocol/ui`), opening `open_news_dashboard` (live news and 2D/3D map) and `open_country_brief` (country deep dive) in the right-hand side panel (`aux_pane`) or full-page **Plugins** view (`global`).
+The Antigravity plugin is published under the MIT license from [koala73/worldmonitor-antigravity](https://github.com/koala73/worldmonitor-antigravity), a copy of the `antigravity-plugin/` folder in this repository. It bundles the two MCP servers in `mcp_config.json` and skills that call the WorldMonitor MCP tools: `world-brief`, `country-briefing`, `conflict-pulse`, `chokepoint-check`, `hazard-watch` and `market-snapshot`. In the Antigravity App, the `worldmonitor` server also renders all 12 interactive [MCP Apps](/mcp-apps) (`io.modelcontextprotocol/ui`), opening `open_news_dashboard` (live news and 2D/3D map) and `open_country_brief` (country deep dive) in the right-hand side panel (`aux_pane`) or full-page **Plugins** view (`global`).
 
 ```bash
-agy plugin install https://github.com/koala73/worldmonitor/tree/main/antigravity-plugin
+agy plugin install https://github.com/koala73/worldmonitor-antigravity
 agy plugin list
 ```
 
-After installing, open `/plugin`, expand worldmonitor under Installed, and choose Sign in to run WorldMonitor's OAuth flow. Install from the `antigravity-plugin` folder, not the repository root: the root is the development repository and other clients' package.
+After installing, open `/plugin`, expand worldmonitor under Installed, and choose Sign in to run WorldMonitor's OAuth flow. Install from the plugin repository, not the main WorldMonitor repository: the main repository is the AGPL-licensed development repository and other clients' package.
 
 To check the bundle from a checkout, run `agy plugin validate --strict antigravity-plugin`. It must report zero errors and warnings.
 
