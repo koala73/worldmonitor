@@ -550,6 +550,66 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     expect(explicitRes.status).toBe(200);
     expect(((await explicitRes.json()) as { digest: { status: string } | null }).digest?.status).toBe("pending");
 
+    // Older sent digest is still found even when >14 newer pending/abandoned attempts exist
+    await t.mutation(internal.readouts.ledger.claimSendPayload, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-11-01",
+      kind: "digest",
+      now: BASE_NOW - 40 * DAY_MS,
+      payload: {
+        to: "elie@worldmonitor.app",
+        subject: "[WM] Daily readout 2026-11-01",
+        html: "<html>old-sent</html>",
+        text: "old-sent",
+      },
+      renderedData: {
+        date: "2026-11-01",
+        subject: "[WM] Daily readout 2026-11-01",
+        needsYou: [],
+        activeRows: [],
+        finalReadouts: [],
+        detailSections: [],
+      },
+    });
+    await t.mutation(internal.readouts.ledger.markSendDelivered, {
+      experimentId: DIGEST_EXPERIMENT_ID,
+      period: "2026-11-01",
+      now: BASE_NOW - 40 * DAY_MS + 1000,
+      resendId: "re_old_sent",
+      keepPayload: true,
+    });
+    for (let i = 10; i <= 24; i++) {
+      await t.mutation(internal.readouts.ledger.claimSendPayload, {
+        experimentId: DIGEST_EXPERIMENT_ID,
+        period: `2026-12-${String(i).padStart(2, "0")}`,
+        kind: "digest",
+        now: BASE_NOW + i * 1000,
+        payload: {
+          to: "elie@worldmonitor.app",
+          subject: `[WM] Daily readout 2026-12-${String(i).padStart(2, "0")}`,
+          html: "<html>pending</html>",
+          text: "pending",
+        },
+        renderedData: {
+          date: `2026-12-${String(i).padStart(2, "0")}`,
+          subject: `[WM] Daily readout 2026-12-${String(i).padStart(2, "0")}`,
+          needsYou: [],
+          activeRows: [],
+          finalReadouts: [],
+          detailSections: [],
+        },
+      });
+    }
+    const foundOldSentRes = await t.fetch("/api/internal-mcp-readouts", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ action: "get_digest" }),
+    });
+    expect(foundOldSentRes.status).toBe(200);
+    const foundOldSent = (await foundOldSentRes.json()) as { digest: { date: string; resendId: string } | null };
+    expect(foundOldSent.digest?.date).toBe("2026-11-01");
+    expect(foundOldSent.digest?.resendId).toBe("re_old_sent");
+
     // preclassifier_audit_days with missing days -> complete: false, partial: true
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "rtok");

@@ -147,16 +147,14 @@ export const getDigestForMcp = internalQuery({
             q.eq("experimentId", DIGEST_EXPERIMENT_ID).eq("period", args.date!),
           )
           .first()
-      : await (async () => {
-          const rows = await ctx.db
-            .query("readoutRuns")
-            .withIndex("by_experiment_evaluatedAt", (q) =>
-              q.eq("experimentId", DIGEST_EXPERIMENT_ID),
-            )
-            .order("desc")
-            .take(14);
-          return rows.find((r) => r.status === "sent") ?? null;
-        })();
+      : await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_evaluatedAt", (q) =>
+            q.eq("experimentId", DIGEST_EXPERIMENT_ID),
+          )
+          .order("desc")
+          .filter((q) => q.eq(q.field("status"), "sent"))
+          .first();
 
     if (!row) {
       return { ok: true as const, digest: null };

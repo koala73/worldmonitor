@@ -256,10 +256,11 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
   });
 
   it('hashes domain, guards Object.prototype keys & broken toString in audit, rejects null arguments, negotiates protocolVersion, and canonicalizes uniqueItems', async () => {
-    // domain is hashed as PII, constructor does not hit Object.prototype, broken toString does not throw
+    // domain and experimentId are hashed as PII, constructor does not hit Object.prototype, broken toString does not throw
     const safeDomain = await sanitizeAuditArgs(
       {
         domain: 'customer-corp.example',
+        experimentId: 'jane-smith',
         constructor: 'should-not-pass-verbatim',
         broken: Object.assign(Object.create(null), { toString: null }),
       },
@@ -268,8 +269,11 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
     );
     assert.equal(Object.prototype.hasOwnProperty.call(safeDomain, 'domain'), false);
     assert.match(String(safeDomain.domainHash), /^sha256:[0-9a-f]{16}$/);
+    assert.equal(Object.prototype.hasOwnProperty.call(safeDomain, 'experimentId'), false);
+    assert.match(String(safeDomain.experimentIdHash), /^sha256:[0-9a-f]{16}$/);
     assert.equal(Object.prototype.hasOwnProperty.call(safeDomain, 'constructor'), false);
     assert.equal(JSON.stringify(safeDomain).includes('customer-corp.example'), false);
+    assert.equal(JSON.stringify(safeDomain).includes('jane-smith'), false);
 
     const pending: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
@@ -321,6 +325,24 @@ describe('/api/internal/mcp auth, body limit, strict schema validation, and zero
     );
     assert.equal(batchRes.status, 200);
     assert.equal(((await batchRes.json()) as { error?: { code: number } }).error?.code, -32600);
+
+    // Unsupported MCP-Protocol-Version header rejected with HTTP 400 before dispatch; supported headers accepted
+    const badProtoHeaderRes = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 9, method: 'ping' },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}`, 'MCP-Protocol-Version': '2024-11-05' } },
+      ),
+    );
+    assert.equal(badProtoHeaderRes.status, 400);
+    assert.equal(badProtoHeaderRes.headers.get('cache-control'), 'no-store, no-transform');
+
+    const okProtoHeaderRes = await handleInternalMcpRequest(
+      makeReq(
+        { jsonrpc: '2.0', id: 10, method: 'ping' },
+        { headers: { Authorization: `Bearer ${OWNER_TOKEN}`, 'MCP-Protocol-Version': '2025-06-18' } },
+      ),
+    );
+    assert.equal(okProtoHeaderRes.status, 200);
 
     // uniqueItems detects duplicate objects regardless of key insertion order
     const dupViolations = violationsFor(

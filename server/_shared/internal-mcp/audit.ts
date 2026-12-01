@@ -27,7 +27,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const DIGITS_RE = /^[0-9]{1,20}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_RE = /^\d{4}-\d{2}-\d{2}$|^\d{4}-W\d{2}$/;
-const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
 const SAFE_STATUS_VALUES = new Set<string>([...EXPERIMENT_STATUS_ENUM, ...SENTRY_STATUS_ENUM]);
 const SAFE_CADENCE_VALUES = new Set<string>(EXPERIMENT_CADENCE_ENUM);
@@ -38,7 +37,6 @@ const SAFE_METRICS = new Set<string>(CLOSED_METRIC_ENUM);
 const SAFE_KEY_VALIDATORS: Record<string, (val: unknown) => boolean> = {
   status: (v) => typeof v === 'string' && SAFE_STATUS_VALUES.has(v),
   cadence: (v) => typeof v === 'string' && SAFE_CADENCE_VALUES.has(v),
-  experimentId: (v) => typeof v === 'string' && SLUG_RE.test(v),
   period: (v) => typeof v === 'string' && PERIOD_RE.test(v),
   date: (v) => typeof v === 'string' && ISO_DATE_RE.test(v),
   includeHtml: (v) => typeof v === 'boolean',
@@ -54,7 +52,7 @@ const SAFE_KEY_VALIDATORS: Record<string, (val: unknown) => boolean> = {
   recipientFilter: (v) => typeof v === 'string' && SAFE_RECIPIENT_FILTERS.has(v),
 };
 
-const HASHED_PII_KEYS = new Set(['email', 'userId', 'query', 'subjectContains', 'domain']);
+const HASHED_PII_KEYS = new Set(['email', 'userId', 'query', 'subjectContains', 'domain', 'experimentId']);
 
 function toSafeAuditScalar(val: unknown): string {
   if (typeof val === 'string') return val;

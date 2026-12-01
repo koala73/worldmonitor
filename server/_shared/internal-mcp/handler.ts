@@ -147,6 +147,21 @@ export async function handleInternalMcpRequest(
     return jsonResponse({ error: 'Method Not Allowed' }, 405);
   }
 
+  // Validate MCP-Protocol-Version header before dispatch when supplied.
+  const rawProtocolVersionHeader = req.headers.get('mcp-protocol-version');
+  if (
+    rawProtocolVersionHeader !== null &&
+    !INTERNAL_MCP_SUPPORTED_PROTOCOL_VERSIONS.has(rawProtocolVersionHeader.trim())
+  ) {
+    return jsonResponse(
+      {
+        error: 'Bad Request',
+        message: `Unsupported MCP-Protocol-Version header. Supported versions: ${[...INTERNAL_MCP_SUPPORTED_PROTOCOL_VERSIONS].join(', ')}`,
+      },
+      400,
+    );
+  }
+
   // 2. Bounded post-auth request body read (16 KB max).
   const bodyRes = await readBoundedText(req, INTERNAL_MCP_MAX_BODY_BYTES);
   if (!bodyRes.ok) {
