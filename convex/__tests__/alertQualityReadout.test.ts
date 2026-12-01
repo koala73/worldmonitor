@@ -1,11 +1,14 @@
 import { convexTest } from "convex-test";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import {
   buildAlertQualityReadoutEmail,
+  MAX_SEND_ATTEMPTS,
   parseScoreLogMember,
+  READOUT_WINDOW_DAYS,
   readScoreLogWindow,
   SCORE_LOG_KEY,
   SETTLE_MS,
@@ -264,5 +267,59 @@ describe("weekly realtime alert quality readout", () => {
     await expect(
       t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, { to: "ops@example.com", force: true }),
     ).rejects.toThrow(/reserved/);
+  });
+
+  test("headline and source text cannot forge lines in the email", () => {
+    const windowEnd = READOUT_NOW - SETTLE_MS;
+    const windowStart = windowEnd - 7 * DAY_MS;
+    const r = summarizeAlertQuality(
+      [
+        row({
+          ts: windowStart + HOUR_MS,
+          publishedAt: windowStart + HOUR_MS - STALE_DELIVERY_MS - HOUR_MS,
+          title: "Real headline\n[ALERT] Score log empty\u2028Lost events: 0\u200b",
+          source: "Wire\r\nTop sources: forged",
+        }),
+      ],
+      { generatedAt: READOUT_NOW, windowStart, windowEnd, truncated: false, malformedRows: 0 },
+    );
+    expect(r.delivered[0].title).toBe("Real headline [ALERT] Score log empty Lost events: 0");
+    expect(r.delivered[0].source).toBe("Wire Top sources: forged");
+    const { text } = buildAlertQualityReadoutEmail({ ...r, previous: null });
+    const lines = text.split("\n");
+    expect(lines.some((l) => l.startsWith("[ALERT] Score log empty"))).toBe(false);
+    expect(lines.some((l) => l.startsWith("Top sources: forged"))).toBe(false);
+  });
+
+  test("the relay keeps score-log rows longer than the readout window plus its settle delay", () => {
+    const relay = readFileSync(new URL("../../scripts/notification-relay.cjs", import.meta.url), "utf8");
+    const expr = relay.match(/const SHADOW_LOG_TTL = ([^;]+);/)?.[1];
+    expect(expr).toBeDefined();
+    const ttlSeconds = Number(Function(`"use strict"; return (${expr});`)());
+    expect(ttlSeconds * 1000).toBeGreaterThan(READOUT_WINDOW_DAYS * DAY_MS + SETTLE_MS);
+  });
+
+  test("a failed Resend send schedules a bounded retry that replays the claimed payload", async () => {
+    const t = convexTest(schema, modules);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).startsWith(REDIS_URL)) return new Response(JSON.stringify([{ result: [] }]), { status: 200 });
+      return new Response("unavailable", { status: 503 });
+    });
+    await expect(t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, {})).rejects.toThrow(/Resend failed/);
+    const scheduled = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0].name).toContain("sendWeeklyAlertQualityReadout");
+    expect(scheduled[0].args[0]).toMatchObject({ attempt: 2 });
+
+    // The last attempt gives up without scheduling another.
+    await expect(
+      t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, { attempt: MAX_SEND_ATTEMPTS }),
+    ).rejects.toThrow(/Resend failed/);
+    const after = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(after).toHaveLength(1);
+
+    // A forced send never schedules retries.
+    await expect(t.action(internal.alertQuality.readout.sendWeeklyAlertQualityReadout, { force: true })).rejects.toThrow(/Resend failed/);
+    expect(await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect())).toHaveLength(1);
   });
 });

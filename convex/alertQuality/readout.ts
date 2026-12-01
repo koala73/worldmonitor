@@ -55,6 +55,9 @@ export const FUTURE_SKEW_MS = HOUR_MS;
 export const HEADLINE_LIMIT = 30;
 /** Bound retries inside Resend's 24h idempotency-key retention window. */
 export const WEEKLY_READOUT_RETRY_MAX_AGE_MS = 20 * HOUR_MS;
+/** A failed send retries itself this many times in all, this far apart, inside the window above. */
+export const MAX_SEND_ATTEMPTS = 4;
+export const SEND_RETRY_DELAY_MS = 30 * MINUTE_MS;
 
 const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
 // Stops that lost the event (scripts/lib/alert-miss-audit.mjs FAILED_STOPS).
@@ -135,6 +138,22 @@ export interface ReadoutEmailPayload {
   text: string;
 }
 
+/**
+ * Headlines and sources reach the score log as the publisher wrote them.
+ * Same rules as the notification sinks (scripts/shared/notify-fields.cjs):
+ * NFKC, format and control characters (incl. U+2028/9) to spaces, collapsed
+ * whitespace, so feed text cannot start its own line in the text email.
+ * Inlined because convex/ must not import server/_shared.
+ */
+export function normalizeFeedText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/\p{Cf}+/gu, " ")
+    .replace(/[\u0000-\u001F\u007F\u0080-\u009F\u2028\u2029]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
 /** Parses one score-log member; null when it is not a usable row. */
@@ -153,8 +172,8 @@ export function parseScoreLogMember(member: string): ScoreLogRow | null {
     ts: r.ts,
     importanceScore: num(r.importanceScore),
     severity: typeof r.severity === "string" ? r.severity : "high",
-    title: typeof r.title === "string" ? r.title : "",
-    source: typeof r.source === "string" ? r.source : "",
+    title: typeof r.title === "string" ? normalizeFeedText(r.title) : "",
+    source: typeof r.source === "string" ? normalizeFeedText(r.source) : "",
     publishedAt,
     variant: typeof r.variant === "string" ? r.variant : "",
     outcome: r.outcome && typeof r.outcome === "object" ? (r.outcome as Record<string, unknown>) : {},
@@ -228,7 +247,7 @@ export function summarizeAlertQuality(
     if (users <= 0) continue;
     stats.deliveredAlerts += 1;
     stats.deliveries += users;
-    const source = row.source.trim() || "(unknown)";
+    const source = normalizeFeedText(row.source) || "(unknown)";
     sources[source] = (sources[source] ?? 0) + 1;
 
     let ageMs: number | null = null;
@@ -244,7 +263,7 @@ export function summarizeAlertQuality(
     }
     delivered.push({
       ts: row.ts,
-      title: row.title,
+      title: normalizeFeedText(row.title),
       source,
       score: row.importanceScore,
       variant: row.variant || "full",
@@ -769,12 +788,15 @@ export const getAlertQualityReadout = internalAction({
  * idempotency window; persists the exact first payload per ISO week so
  * retries replay byte-identical requests. An empty score log still sends,
  * as an alert. Pass `force: true` to bypass weekly idempotency for ad-hoc
- * sends (a forced send writes no ledger row and no snapshot).
+ * sends (a forced send writes no ledger row and no snapshot, and never
+ * retries). A failed Resend send schedules up to MAX_SEND_ATTEMPTS - 1
+ * retries, SEND_RETRY_DELAY_MS apart.
  */
 export const sendWeeklyAlertQualityReadout = internalAction({
   args: {
     to: v.optional(v.string()),
     force: v.optional(v.boolean()),
+    attempt: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -870,7 +892,17 @@ export const sendWeeklyAlertQualityReadout = internalAction({
       });
     } catch (err) {
       const status = err instanceof ResendSendError ? err.status : "request error";
-      throw new Error(`[alertQuality/readout] Resend failed (${status})`);
+      // The cron runs weekly and next Monday has a new weekKey, so a failed
+      // send must retry itself. The retry finds the pending ledger row and
+      // replays its stored payload under the same idempotency key.
+      const attempt = args.attempt ?? 1;
+      if (!args.force && attempt < MAX_SEND_ATTEMPTS) {
+        await ctx.scheduler.runAfter(SEND_RETRY_DELAY_MS, internal.alertQuality.readout.sendWeeklyAlertQualityReadout, {
+          ...(args.to ? { to: args.to } : {}),
+          attempt: attempt + 1,
+        });
+      }
+      throw new Error(`[alertQuality/readout] Resend failed (${status}, attempt ${attempt}/${MAX_SEND_ATTEMPTS})`);
     }
 
     if (!result.sent) {
