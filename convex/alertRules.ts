@@ -702,12 +702,16 @@ export const setQuietHoursForUser = internalMutation({
         effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
+    // Only quietHoursEnabled is required. db.patch deletes a field passed as
+    // undefined, so an omitted window/timezone/override must stay out of the
+    // patch: a partial save keeps the stored value, as the start/end check
+    // above already assumes.
     const patch = {
       quietHoursEnabled: rest.quietHoursEnabled,
-      quietHoursStart: rest.quietHoursStart,
-      quietHoursEnd: rest.quietHoursEnd,
-      quietHoursTimezone: rest.quietHoursTimezone,
-      quietHoursOverride: rest.quietHoursOverride,
+      ...(rest.quietHoursStart !== undefined ? { quietHoursStart: rest.quietHoursStart } : {}),
+      ...(rest.quietHoursEnd !== undefined ? { quietHoursEnd: rest.quietHoursEnd } : {}),
+      ...(rest.quietHoursTimezone !== undefined ? { quietHoursTimezone: rest.quietHoursTimezone } : {}),
+      ...(rest.quietHoursOverride !== undefined ? { quietHoursOverride: rest.quietHoursOverride } : {}),
       updatedAt: now,
       ...(normalizedCountries !== undefined ? { countries: normalizedCountries } : {}),
     };

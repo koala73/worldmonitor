@@ -150,3 +150,57 @@ describe("settings saves on an existing rule keep its enabled state", () => {
     });
   }
 });
+
+describe("a partial quiet-hours save keeps the fields it omits", () => {
+  // set-quiet-hours requires only variant + quietHoursEnabled. Convex db.patch
+  // deletes a field passed as undefined, so an omitted field must stay out of
+  // the patch rather than erase the stored value.
+  const fullSave = {
+    action: "set-quiet-hours", quietHoursEnabled: true, quietHoursStart: 23, quietHoursEnd: 6,
+    quietHoursTimezone: "America/Los_Angeles", quietHoursOverride: "batch_on_wake",
+  };
+
+  test("changing only the override keeps the window and timezone", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    expect((await t.fetch("/relay/notification-channels", gatewayPost(fullSave))).status).toBe(200);
+    const res = await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: true, quietHoursOverride: "silence_all",
+    }));
+    expect(res.status).toBe(200);
+    expect(await storedRule(t)).toMatchObject({
+      quietHoursEnabled: true, quietHoursStart: 23, quietHoursEnd: 6,
+      quietHoursTimezone: "America/Los_Angeles", quietHoursOverride: "silence_all",
+    });
+  });
+
+  test("turning quiet hours off and on again keeps the saved window", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    expect((await t.fetch("/relay/notification-channels", gatewayPost(fullSave))).status).toBe(200);
+    for (const quietHoursEnabled of [false, true]) {
+      const res = await t.fetch("/relay/notification-channels", gatewayPost({
+        action: "set-quiet-hours", quietHoursEnabled,
+      }));
+      expect(res.status).toBe(200);
+    }
+    expect(await storedRule(t)).toMatchObject({
+      quietHoursEnabled: true, quietHoursStart: 23, quietHoursEnd: 6,
+      quietHoursTimezone: "America/Los_Angeles", quietHoursOverride: "batch_on_wake",
+    });
+  });
+
+  test("a full save still replaces every quiet-hours field", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    expect((await t.fetch("/relay/notification-channels", gatewayPost(fullSave))).status).toBe(200);
+    expect((await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: false, quietHoursStart: 21, quietHoursEnd: 8,
+      quietHoursTimezone: "Europe/London", quietHoursOverride: "critical_only",
+    }))).status).toBe(200);
+    expect(await storedRule(t)).toMatchObject({
+      quietHoursEnabled: false, quietHoursStart: 21, quietHoursEnd: 8,
+      quietHoursTimezone: "Europe/London", quietHoursOverride: "critical_only",
+    });
+  });
+});
