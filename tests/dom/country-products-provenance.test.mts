@@ -122,3 +122,13 @@ it('keeps current, fully measured low scores safe and offers a measured alternat
   await vi.waitFor(() => expect(riskBadges(alt)).toEqual(['Critical', 'Safe']));
   expect(alt.textContent).toContain('QA supplies 40% via routes avoiding this chokepoint.');
 });
+it('partner-mirror evidence is labelled as partner-reported FOB, never as observed imports (#11663)', () => {
+  const { panel, body } = fixture(), value = response();
+  value.evidence!.state = 'partner_mirror'; value.evidence!.source = 'Partner-reported (mirror) · FOB · UN Comtrade data API (partner-reported exports)';
+  panel.updateProductImports(value);
+  const badge = body.querySelector('.partner-mirror');
+  expect(badge?.textContent).toBe('Partner-reported (mirror) · FOB');
+  expect(body.textContent).toContain('not observed imports');
+  panel.updateProductImports(response());
+  expect(body.querySelector('.partner-mirror')).toBeNull();
+});

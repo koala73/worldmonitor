@@ -179,6 +179,40 @@ const COUNTRY_PORT_CLUSTERS = require('./shared/country-port-clusters.json');
 const UN_TO_ISO2 = require('./shared/un-to-iso2.json');
 /** @type {Record<string, string>} */
 const COMTRADE_REPORTER_OVERRIDES = require('./shared/comtrade-reporter-overrides.json');
+const REPORTER_COVERAGE = require('./shared/comtrade-reporter-coverage.json');
+
+/**
+ * Coverage for a registry economy no reporter request can answer (#11663): a
+ * customs-union member whose trade the union partner files, or an economy
+ * Comtrade does not list. Either way the request is guaranteed `no_records`,
+ * so the seeders record why and spend no call on it.
+ * @param {string} iso2
+ * @returns {{state: 'customs_union', unionWith: string} | {state: 'not_reported'} | null}
+ */
+export function nonReporterCoverage(iso2) {
+  const unionWith = REPORTER_COVERAGE.customsUnion[iso2];
+  if (unionWith) return { state: 'customs_union', unionWith };
+  if (REPORTER_COVERAGE.notReporter.includes(iso2)) return { state: 'not_reported' };
+  return null;
+}
+
+/** Listed reporters that file nothing: their imports come only from the mirror. */
+export const MIRROR_ONLY_REPORTERS = new Set(REPORTER_COVERAGE.mirrorOnly);
+export const MIRROR_KEY_PREFIX = 'comtrade:bilateral-hs4-mirror:';
+
+/**
+ * Partner-reported exports to one economy, re-keyed as that economy's imports:
+ * each row's exporter becomes the partner. Values stay FOB as the exporter
+ * declared them, and the origin is the exporter's attribution, so a
+ * transshipment hub can appear where the reporter would have named the
+ * producer.
+ * @param {Array<{reporterCode?: string, partnerCode: string}>} records
+ */
+export function mirrorRecords(records) {
+  return records
+    .filter(r => r.reporterCode && Number(r.reporterCode) !== 0)
+    .map(({ reporterCode, ...r }) => ({ ...r, partnerCode: reporterCode }));
+}
 
 const ISO2_TO_UN = Object.fromEntries(
   Object.entries(UN_TO_ISO2).map(([un, iso2]) => [iso2, un]),
@@ -279,7 +313,7 @@ export async function readPriorRun() {
 
 // Coverage states that mean the previous run refreshed the country: it wrote a
 // payload, or Comtrade validly answered that the reporter filed nothing.
-const REFRESHED_STATES = new Set(['observed', 'no_records']);
+const REFRESHED_STATES = new Set(['observed', 'no_records', 'mirror_observed', 'customs_union', 'not_reported']);
 
 /**
  * The order this run fetches reporters in.
@@ -392,14 +426,15 @@ async function fetchBilateralOnce(url, timeoutMs, reserveRequest) {
  * @param {'M' | 'X'} [flowCode] 'M' is the per-reporter import pull; 'X' with
  *   partnerCode=0 is each reporter's exports of the heading to the World.
  */
-function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', frequency = 'A') {
+function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', frequency = 'A', partnerCode = '0') {
   const url = new URL(frequency === 'M' ? COMTRADE_FETCH_URL.replace('/C/A/', '/C/M/') : COMTRADE_FETCH_URL);
   if (reporterCode) url.searchParams.set('reporterCode', reporterCode);
   url.searchParams.set('cmdCode', hs4Batch.join(','));
   url.searchParams.set('flowCode', flowCode);
   // Pinning the partner to World is what turns an all-reporter export request
   // into one row per reporter instead of one row per corridor.
-  if (flowCode === 'X') url.searchParams.set('partnerCode', '0');
+  // A mirror request pins the partner to the importer instead.
+  if (flowCode === 'X') url.searchParams.set('partnerCode', partnerCode);
   url.searchParams.set('period', period);
   // Aggregate-only rows, mirroring seed-recovery-import-hhi.mjs. Without these
   // Comtrade returns one row per partner x second partner x transport mode x
@@ -433,7 +468,7 @@ function buildFetchUrl(reporterCode, hs4Batch, key, period, flowCode = 'M', freq
  *   LNG origin requests use the monthly route and their own HS6 row parser.
  * @returns {Promise<Array<any>>}
  */
-export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequest, onRawRowCount, flowCode = 'M', { frequency = 'A', parse = parseRecords } = {}) {
+export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequest, onRawRowCount, flowCode = 'M', { frequency = 'A', parse = parseRecords, partnerCode = '0' } = {}) {
   period = period ?? recentPeriod();
   let rateLimitedOnce = false;
   let transientRetries = 0;
@@ -449,7 +484,7 @@ export async function fetchBilateral(reporterCode, hs4Batch, period, reserveRequ
   while (true) {
     try {
       resp = await fetchBilateralOnce(
-        buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency),
+        buildFetchUrl(reporterCode, hs4Batch, getNextKey(), period, flowCode, frequency, partnerCode),
         FETCH_TIMEOUT_MS,
         reserveRequest,
       );
@@ -546,6 +581,7 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
   );
   const canonicalKey = (iso2) => `${KEY_PREFIX}${iso2}:v1`;
   const partnersKey = (iso2) => `${PARTNERS_KEY_PREFIX}${iso2}:v1`;
+  const mirrorKey = (iso2) => `${MIRROR_KEY_PREFIX}${iso2}:v1`;
   // Both keys of every country. They describe one observation, so every
   // lifetime decision below — TTL extension, preservation, expiry — covers the
   // pair; a sibling left behind would outlive the payload it details.
@@ -586,6 +622,9 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     const writtenKeys = new Set();
     let writtenCount = 0;
     let failedCount = 0;
+    let mirroredCount = 0;
+    /** Economies whose mirror was requested this run, for TTL preservation. */
+    const mirrorAttempted = new Set();
     let requestCount = 0;
     let requestBudgetExhausted = false;
     const reserveRequest = () => {
@@ -700,8 +739,55 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
       lngOrigin = { state: comtradeFailureState(err), attemptedAt: new Date().toISOString() };
     }
 
+    // Mirror imports (#11663): every partner's exports to a registered
+    // mirror-only economy, in one all-reporter request per catalogue batch.
+    // Only the registry list is mirrored, so an empty spell across direct
+    // reporters cannot double the run's request count. They go
+    // to their own key, never the canonical one, so the derived scorers keep
+    // reading reporter-declared imports only. A provider failure throws to the
+    // reporter's catch, which preserves the previous mirror.
+    const seedMirror = async (iso2, unCode, recordRowCount) => {
+      const batches = routeUsePublicApi ? HS4_BATCHES : [HS4_CODES];
+      if (requestCount + batches.length > effectiveRequestBudget) {
+        requestBudgetExhausted = true;
+        return { state: 'not_attempted', attemptedAt: new Date().toISOString() };
+      }
+      mirrorAttempted.add(iso2);
+      const period = PERIODS[0];
+      const rows = [];
+      for (const batch of batches) {
+        if (requestCount > 0) await _paceSleep(INTER_REQUEST_DELAY_MS);
+        rows.push(...await fetchBilateral('', batch, period, reserveRequest, recordRowCount, 'X', { partnerCode: unCode }));
+      }
+      const products = groupByProduct(mirrorRecords(rows), Number(String(period).split(',')[0]));
+      const attemptedAt = new Date().toISOString();
+      const missingHs4s = HS4_CODES.filter(code => !products.some(p => p.hs4 === code));
+      if (products.length === 0) {
+        console.warn(`    ${iso2}: no partner-reported exports either, skipping write`);
+        return { state: 'no_records', basis: 'partner_mirror', attemptedAt, missingHs4s };
+      }
+      queueWrite(mirrorKey(iso2), JSON.stringify({
+        iso2,
+        fetchedAt: attemptedAt,
+        source: `${usePublicApi ? 'UN Comtrade public preview' : 'UN Comtrade data API'} (partner-reported exports)`,
+        basis: 'partner_mirror',
+        valuation: 'FOB',
+        requestedHs4s: HS4_CODES,
+        products: products.map(toPartnersProduct),
+      }));
+      mirroredCount++;
+      console.log(`    ${iso2}: ${products.length} mirror products from ${rows.length} partner-reported records`);
+      return { state: 'mirror_observed', basis: 'partner_mirror', attemptedAt, missingHs4s };
+    };
+
     for (let i = 0; i < countries.length; i++) {
       const [iso2] = countries[i];
+      const nonReporter = nonReporterCoverage(iso2);
+      if (nonReporter) {
+        countryCoverage[iso2] = { ...nonReporter, attemptedAt: new Date().toISOString() };
+        console.log(`  ${iso2}: ${nonReporter.state}${nonReporter.unionWith ? ` (reported by ${nonReporter.unionWith})` : ''}, no request`);
+        continue;
+      }
       const unCode = COMTRADE_REPORTER_OVERRIDES[iso2] ?? ISO2_TO_UN[iso2];
       if (!unCode) {
         console.warn(`  ${iso2}: no UN code, skipping`);
@@ -726,6 +812,19 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
       // empty counts of the period it replaced.
       let rowCounts = [];
       const recordRowCount = n => rowCounts.push(n);
+
+      if (MIRROR_ONLY_REPORTERS.has(iso2)) {
+        try {
+          countryCoverage[iso2] = { ...await seedMirror(iso2, unCode, recordRowCount), rowCounts };
+        } catch (err) {
+          console.warn(`  [bilateral-hs4] ${iso2}: mirror fetch failed, preserving existing data: ${err.message}`);
+          countryCoverage[iso2] = { state: comtradeFailureState(err), basis: 'partner_mirror', attemptedAt: new Date().toISOString(), rowCounts };
+          failedCount++;
+        }
+        await flushIfFull();
+        if (consecutiveRateLimited >= MAX_CONSECUTIVE_RATE_LIMITED_FETCHES || requestBudgetExhausted) break;
+        continue;
+      }
 
       try {
         let batch1 = [];
@@ -871,6 +970,25 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
       preservedKeys.push(canonicalKey(iso2));
       if (Number(existing[c * 2 + 1]?.result) === 1) preservedKeys.push(partnersKey(iso2));
     }
+    // A failed mirror request keeps the previous mirror under the same
+    // bounded streak; an answered request with no rows lets it expire.
+    const staleMirrors = [...mirrorAttempted].filter(iso2 =>
+      !writtenKeys.has(mirrorKey(iso2)) && !REFRESHED_STATES.has(countryCoverage[iso2]?.state));
+    const mirrorExists = staleMirrors.length > 0
+      ? await redisPipeline(staleMirrors.map(iso2 => ['EXISTS', mirrorKey(iso2)]))
+          .catch(e => {
+            console.warn('[bilateral-hs4] preserved-mirror EXISTS probe failed:', e.message);
+            return null;
+          })
+      : null;
+    for (let c = 0; c < staleMirrors.length; c++) {
+      if (!mirrorExists || Number(mirrorExists[c]?.result) !== 1) continue;
+      const iso2 = staleMirrors[c];
+      const streak = preserveStreaks[iso2] ?? (priorStreaks[iso2] ?? 0) + 1;
+      if (streak > MAX_PRESERVE_RUNS) continue;
+      preserveStreaks[iso2] = streak;
+      preservedKeys.push(mirrorKey(iso2));
+    }
     // A run that could not rewrite the world-exports snapshot keeps the previous
     // one alive, exactly as a failed reporter keeps its previous shard.
     if (worldExports?.state !== 'observed') preservedKeys.push(WORLD_EXPORTS_KEY);
@@ -886,6 +1004,7 @@ export async function main({ requestBudget = REQUEST_BUDGET, usePublicApi: route
     logSeedResult('comtrade:bilateral-hs4', writtenCount, Date.now() - startedAt, {
       countries: countries.length,
       failed: failedCount,
+      mirrored: mirroredCount,
       hs4Codes: HS4_CODES.length,
       requests: requestCount,
       ttlH: TTL_SECONDS / 3600,

@@ -606,3 +606,16 @@ describe('commodity capture mineral leg', () => {
     expect(capture.production).toBeNull();
   });
 });
+
+it('a partner-mirror capture carries the mirror label and its FOB and transshipment caveat (#11663)', () => {
+  const data = buildCommodityBrief({ countryCode: 'BD', countryName: 'Bangladesh', commodityId: 'helium', chokepointId: 'hormuz_strait' }, {
+    retrievedAt: '2026-09-10', products: { iso2: 'BD', fetchedAt: '2026-09-01T00:00:00Z', products: [{ hs4: '2804', description: '', totalValue: 100, year: 2024,
+      topExporters: [{ partnerCode: 634, partnerIso2: 'QA', share: 0.5, value: 50 }] }],
+      evidence: { state: 'partner_mirror', source: 'Partner-reported (mirror) · FOB · UN Comtrade data API (partner-reported exports)', requestedHs4s: ['2804'], missingHs4s: [], recoveredHs4s: [], lastAttemptAt: '', lastAttemptState: 'mirror_observed' } },
+    vulnerabilities: { iso2: 'BD', country: '', vulnerabilities: [], generatedAt: '', methodologyVersion: '', upstreamUnavailable: true },
+    production: null,
+  });
+  const text = JSON.stringify(data);
+  expect(text).toContain('Cache state: partner_mirror. Source: Partner-reported (mirror) · FOB');
+  expect(data.caveats.some(c => c.startsWith('Partner-reported (mirror) · FOB:') && c.includes('transshipment') && c.includes('CIF'))).toBe(true);
+});

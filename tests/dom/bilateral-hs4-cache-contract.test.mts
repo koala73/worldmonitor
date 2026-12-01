@@ -711,3 +711,40 @@ it('an extended-heading request with no core payload makes no upstream catalogue
   expect(upstreamCalls).toBe(0);
   expect(result.products.map(p => p.hs4)).toEqual(['4001']);
 });
+
+const MIRROR = (iso2: string) => `comtrade:bilateral-hs4-mirror:${iso2}:v1`;
+const mirrorPayload = (iso2: string) => ({
+  iso2, fetchedAt: new Date().toISOString(), source: 'UN Comtrade data API (partner-reported exports)',
+  basis: 'partner_mirror', valuation: 'FOB', requestedHs4s: ['2709'],
+  products: [{ hs4: '2709', totalValue: 4000, year: 2024, denominatorBasis: 'observed_partners', omittedCount: 0, omittedShare: 0,
+    partners: [{ partnerCode: 156, partnerIso2: 'CN', value: 3000, share: 0.75 }, { partnerCode: 276, partnerIso2: 'DE', value: 1000, share: 0.25 }] }],
+});
+
+it('a mirror-only economy is served partner-reported rows under their own state and never probes the reporter route (#11663)', async () => {
+  upstream(() => { throw new Error('a mirror-only economy must not reach the provider'); });
+  redis.store.set(MIRROR('BD'), mirrorPayload('BD'));
+  const response = await read({ iso2: 'BD', hs4: '2709' });
+  expect(upstreamCalls).toBe(0);
+  expect(response.evidence).toMatchObject({ state: 'partner_mirror', requestedHs4s: ['2709'] });
+  expect(response.evidence?.source).toMatch(/^Partner-reported \(mirror\) · FOB · /);
+  expect(response.products[0]?.topExporters.map(e => e.partnerIso2)).toEqual(['CN', 'DE']);
+  expect(redis.store.has(CANONICAL('BD'))).toBe(false);
+});
+
+it('a mirror key for an economy outside the mirror registry is never read', async () => {
+  upstream(url => rows(url, []));
+  redis.store.set(MIRROR('DE'), mirrorPayload('DE'));
+  await read({ iso2: 'DE' });
+  expect(redis.reads).not.toContain(MIRROR('DE'));
+});
+
+for (const [iso2, state, note] of [['LI', 'customs_union', /CH customs union/], ['XK', 'not_reported', /Not a UN Comtrade reporter/]] as const) {
+  it(`${iso2} reports ${state} with a provenance note and makes no provider request`, async () => {
+    upstream(() => { throw new Error('a registered non-reporter must not reach the provider'); });
+    const response = await read({ iso2, hs4: '2709' });
+    expect(upstreamCalls).toBe(0);
+    expect(response.products).toEqual([]);
+    expect(response.evidence).toMatchObject({ state, lastAttemptState: state });
+    expect(response.evidence?.source).toMatch(note);
+  });
+}
