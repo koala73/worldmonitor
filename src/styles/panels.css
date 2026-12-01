@@ -4000,7 +4000,7 @@ td.fx-inverse {
 .toronto-safety-panel .empty-state,
 .regulation-panel .empty-state {
   padding: 24px 12px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-align: center;
 }
@@ -4652,4 +4652,21 @@ td.fx-inverse {
   color: var(--text-dim);
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
+}
+
+/* ----------------------------------------------------------
+   Sized by role so a phone does not hand them the 14px base.
+   ---------------------------------------------------------- */
+.capacity-header,
+.bis-section-title {
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+}
+
+.capacity-legend {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.sc-mineral-caption,
+.trade-comtrade-scope {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

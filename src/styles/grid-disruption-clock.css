@@ -1,5 +1,8 @@
 .grid-clock {
   color: var(--text);
+  /* Unclassed warning titles and recovery lines are reading text; without this they
+     took the 14px phone base and outgrew everything else in the panel. */
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   --clock-tone: var(--text-dim);
 }

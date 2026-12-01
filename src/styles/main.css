@@ -9364,6 +9364,14 @@ a.prediction-link:hover {
   justify-content: center;
   padding: 32px 16px;
   min-height: 120px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+}
+
+/* Empty and no-data messages are sentences: reading text, one size on every
+   viewport. Unsized, they took the 14px phone base and outgrew the rows. */
+.empty-state,
+.no-data {
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .panel-loading-radar {
@@ -9410,7 +9418,7 @@ a.prediction-link:hover {
 }
 
 .panel-loading-text {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--accent);
   letter-spacing: 0.5px;
 }
@@ -9476,7 +9484,7 @@ a.prediction-link:hover {
   justify-content: center;
   padding: 24px 12px;
   min-height: 100px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-align: center;
   opacity: 0.6;
@@ -13110,6 +13118,7 @@ button.popup-link {
 .economic-footer {
   padding: 6px 12px;
   border-top: 1px solid var(--border);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   text-align: right;
 }
 
@@ -17748,7 +17757,7 @@ button.popup-link {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
 }
 
@@ -31751,7 +31760,8 @@ body.map-width-resizing {
 .food-prices-table th, .food-prices-table td { vertical-align: top; overflow-wrap: anywhere; }
 .food-prices-table th:first-child { width: 42%; }
 .food-prices-card small { display: block; margin-top: 3px; color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
-.food-prices-context { margin-top: 14px; }
+.food-prices-context { margin-top: 14px; font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
+.food-prices-context h4 { margin: 0 0 6px; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .food-prices-context summary { cursor: pointer; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
 .fao-monthly-context { border-top: 1px solid var(--border); }
 

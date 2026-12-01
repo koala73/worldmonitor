@@ -70,6 +70,7 @@ const EXEMPT = {
   '.fc-signals-title': LABEL,
   '.fc-footer-title': LABEL,
   '.threat-timeline-groups-title': LABEL,
+  '.bis-section-title': LABEL,
   '.ed-summary': LABEL,
   '.fs-summary': LABEL,
   '.global-procurement-summary': COUNT,
@@ -198,6 +199,15 @@ describe('panel reading text has one size', () => {
     assert.match(rule(main, '.sc-mineral-residual,\n.sc-mineral-vintage'), /font-size:\s*calc\(var\(--fs-xs\)/);
     // Buttons don't inherit font size; the airline Track and Search buttons rendered at the browser's 13.33px.
     assert.match(rule(css('src/styles/panels.css'), '.airline-intel-content .icon-btn'), /font-size:\s*calc\(var\(--fs-sm\)/);
+  });
+
+  it('gives empty, loading and no-data messages the reading size on every viewport', () => {
+    // Unsized, they inherited the 14px phone .panel-content base and outgrew 12px titles.
+    const main = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
+    for (const sel of ['.panel-empty', '.panel-loading', '.panel-loading-text', '.empty-state,\n.no-data']) {
+      const body = new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(main)?.[2] ?? '';
+      assert.match(body, /font-size:\s*calc\(var\(--fs-body\)/, `${sel} uses --fs-body`);
+    }
   });
 
   it('sizes correlation and stress readouts by role, not literal px', () => {
