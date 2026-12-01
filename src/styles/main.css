@@ -21494,6 +21494,13 @@ button.popup-link {
   border-color: color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);
 }
 
+/* Inside a critical focal point the card's red fill sits under the badge tint, and
+   --semantic-critical text drops to 4.37:1 there. Lighten it in the dark theme;
+   the light theme keeps --semantic-critical-text. */
+.focal-point.critical .focal-point-urgency.critical {
+  color: var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));
+}
+
 .focal-point-urgency.elevated {
   color: var(--semantic-high-text, var(--semantic-high));
   background: color-mix(in srgb, var(--semantic-high) var(--tint), transparent);
