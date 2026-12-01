@@ -161,6 +161,15 @@ function defaultActionLabel(action: AgentBusAction): string {
   }
 }
 
+/** Status text after a handoff opens: names the destination, whatever label the chip carried. */
+function handoffOpenedText(action: AgentBusAction | undefined, label: string): string {
+  if (action?.type === 'suggest-widget') return 'Opened the widget creator';
+  if (action?.type === 'open_billing') {
+    return action.intent === 'manage' ? 'Opened Account & Billing' : 'Opened Account & Plans';
+  }
+  return `Opened ${label.replace(/^Open\s+/i, '')}`;
+}
+
 function enablePanelLabelFromOpenAction(label: string | undefined, panelId: string): string {
   const cleaned = label?.replace(/^Open\s+/i, '').trim();
   return `Enable & open ${cleaned || panelId}`;
@@ -749,7 +758,7 @@ export class ChatAnalystPanel extends Panel {
         if (!result.ok && (result.reason === 'action_error' || result.reason === 'stale' || result.reason === 'gated')) {
           btn.disabled = false;
           btn.textContent = result.reason === 'gated'
-            ? `Sign in or upgrade, then retry ${label} \u2192`
+            ? 'Sign in or upgrade \u2192'
             : `Retry ${label} \u2192`;
           btn.title = result.message;
           return;
@@ -784,7 +793,7 @@ export class ChatAnalystPanel extends Panel {
     const chip = document.createElement('span');
     chip.className = `chat-action-chip chat-action-chip--control chat-action-chip--${result.ok ? 'applied' : result.status}`;
     chip.textContent = result.ok
-      ? (tier === 'handoff' ? `Opened: ${label.replace(/^Open\s+/i, '')}` : `Applied: ${label}`)
+      ? (tier === 'handoff' ? handoffOpenedText(action, label) : `Applied: ${label}`)
       : `${label} not applied`;
     chip.title = result.message;
 

@@ -308,7 +308,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'open_billing', status: 'applied', tier: 'handoff' },
     ]);
     assert.equal(bubble.querySelector('.chat-action-chip--handoff'), null, 'handoff button replaced after click');
-    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened: Account & Plans');
+    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened Account & Plans');
   });
 
   it('tracks the suggest-widget handoff once and shows that the widget creator opened', async () => {
@@ -346,7 +346,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'suggest-widget', status: 'applied', tier: 'handoff' },
     ]);
     assert.equal(bubble.querySelector('.chat-action-chip--handoff'), null);
-    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened: Create chart widget');
+    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened the widget creator');
   });
 
   it('tracks pin_investigation as a confirm action with one terminal status per click', async () => {
@@ -459,7 +459,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(handoffBtn.disabled, false);
-    assert.equal(handoffBtn.textContent, 'Sign in or upgrade, then retry Create chart widget →');
+    assert.equal(handoffBtn.textContent, 'Sign in or upgrade →');
     assert.equal(handoffBtn.title, 'Sign in or upgrade to open the widget creator.');
     assert.equal(bubble.querySelector('.chat-action-chip--applied'), null);
     handoffBtn.click();
@@ -472,7 +472,7 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'suggest-widget', status: 'skipped', reason: 'gated', tier: 'handoff' },
       { actionType: 'suggest-widget', status: 'applied', tier: 'handoff' },
     ]);
-    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened: Create chart widget');
+    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened the widget creator');
   });
 
   it('tracks panel_not_entitled denials and offers an upgrade handoff chip', async () => {
@@ -482,15 +482,24 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     globals.__wmAnalystControlTelemetry = [];
 
     const panel = harness.createPanel();
-    panel.setDashboardActionHandler((action: { type: string }) => ({
-      ok: false,
-      status: 'denied',
-      actionType: action.type,
-      label: 'Open Forecasts',
-      reason: 'panel_not_entitled',
-      message: 'Panel is not available on this plan: Forecasts.',
-      targets: [{ target: action.type, status: 'denied', reason: 'panel_not_entitled' }],
-    }));
+    panel.setDashboardActionHandler((action: { type: string; label?: string }) => (action.type === 'open_billing'
+      ? {
+        ok: true,
+        status: 'applied',
+        actionType: action.type,
+        label: action.label,
+        message: 'Opened Account & Plans.',
+        targets: [],
+      }
+      : {
+        ok: false,
+        status: 'denied',
+        actionType: action.type,
+        label: 'Open Forecasts',
+        reason: 'panel_not_entitled',
+        message: 'Panel is not available on this plan: Forecasts.',
+        targets: [{ target: action.type, status: 'denied', reason: 'panel_not_entitled' }],
+      }));
 
     const bubble = await feedAction(panel, {
       type: 'open_panel',
@@ -506,6 +515,14 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
       { actionType: 'open_panel', status: 'denied', reason: 'panel_not_entitled', tier: 'auto_undo' },
       { actionType: 'open_billing', status: 'proposed', reason: 'panel_not_entitled_recovery', tier: 'handoff' },
     ]);
+
+    handoffBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(
+      bubble.querySelector('.chat-action-chip--applied')?.textContent,
+      'Opened Account & Plans',
+      'the status names the destination, not the chip label',
+    );
   });
 
   it('recovers cleanly when a confirm action rejects or an Undo callback throws synchronously', async () => {
