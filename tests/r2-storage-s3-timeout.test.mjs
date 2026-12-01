@@ -237,4 +237,44 @@ describe('SigV4 S3 fetch transport', () => {
     assert.match(seenUrls[0], /delimiter=%2F&list-type=2&prefix=traces%2F2026%2F12%2F01%2F/);
     assert.match(seenUrls[1], /continuation-token=tok%2B1%2F2%3D/);
   });
+
+  it('retries undici UND_ERR_SOCKET failures during both fetch request and body read', async (t) => {
+    const timer = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => (
+      ms <= 1_000 ? timer(callback, 0, ...args) : timer(callback, ms, ...args)
+    ));
+
+    // Request-phase failure: TypeError('fetch failed', { cause: UND_ERR_SOCKET })
+    let putCalls = 0;
+    __setS3FetchForTests(async () => {
+      if (++putCalls === 1) {
+        throw new TypeError('fetch failed', {
+          cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+        });
+      }
+      return new Response('', { status: 200 });
+    });
+    const putRes = await putR2JsonObject(S3_CONFIG, 'retry-put.json', { ok: 1 });
+    assert.equal(putCalls, 2);
+    assert.equal(putRes.bucket, 'test-bucket');
+
+    // Body-read failure: TypeError('terminated', { cause: UND_ERR_SOCKET })
+    let getCalls = 0;
+    __setS3FetchForTests(async () => {
+      if (++getCalls === 1) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => {
+            throw new TypeError('terminated', {
+              cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+            });
+          },
+        };
+      }
+      return new Response(JSON.stringify({ recovered: true }), { status: 200 });
+    });
+    assert.deepEqual(await getR2JsonObject(S3_CONFIG, 'retry-get.json'), { recovered: true });
+    assert.equal(getCalls, 2);
+  });
 });

@@ -83,7 +83,19 @@ function isRetryableApiStatus(status) {
 
 function isRetryableR2Error(err, depth = 0) {
   if (depth > 4) return false;
-  if (['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'ENETUNREACH', 'EAI_AGAIN'].includes(err?.code)) return true;
+  if ([
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'EPIPE',
+    'ETIMEDOUT',
+    'ENETUNREACH',
+    'EAI_AGAIN',
+    'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT',
+    'UND_ERR_ABORTED',
+  ].includes(err?.code)) return true;
   const status = err?.status;
   if (typeof status === 'number') return isRetryableApiStatus(status);
 
@@ -93,6 +105,7 @@ function isRetryableR2Error(err, depth = 0) {
     message.includes('timeout') ||
     message.includes('econnreset') ||
     message.includes('socket hang up') ||
+    message.includes('other side closed') ||
     message.includes('temporarily unavailable') ||
     message.includes('internalerror') ||
     message.includes('service unavailable') ||
