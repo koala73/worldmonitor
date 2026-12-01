@@ -61,9 +61,9 @@ export interface PublicProductFactsShape {
 const WM_PLAN = String.raw`(?:world\s*monitor(?:'s)?\s+)?(?:pro(?:\s+(?:monthly|annual|business(?:\s+(?:monthly|annual))?))?|api\s+(?:starter|business)(?:\s+(?:monthly|annual))?|enterprise\s+plan)(?:\s+(?:plan|tier|subscription))?`;
 const CLAUSE_END = String.raw`(?=\s*(?:[?.!,;:)]|$)|\s+(?:cost|costs|per|vs\.?|versus|compared|and|or|include|includes|available|option|instead)\b)`;
 
-// "How much is a subscription?" names no product, so it is World Monitor
-// billing unless the previous turn set up another subscription.
-const BARE_SUBSCRIPTION_PRICE = String.raw`^(?:how\s+much\s+(?:is|does|do|would|will)|what\s+(?:does|would|will)|what(?:'s|\s+is)\s+the\s+(?:price|cost)\s+(?:of|for))\s+(?:a\s+|the\s+)?subscription(?:\s+(?:cost|per\s+(?:month|year)|a\s+(?:month|year)|monthly|annually|yearly))*\s*[?!.]*$`;
+// "How much is a subscription?" and "How do I subscribe?" name no product, so
+// they are World Monitor billing unless the previous turn set up another one.
+const BARE_SUBSCRIPTION_PRICE = String.raw`^(?:how\s+(?:do|can)\s+(?:i|we)\s+subscribe|(?:how\s+much\s+(?:is|does|do|would|will)|what\s+(?:does|would|will)|what(?:'s|\s+is)\s+the\s+(?:price|cost)\s+(?:of|for))\s+(?:a\s+|the\s+)?subscription(?:\s+(?:cost|per\s+(?:month|year)|a\s+(?:month|year)|monthly|annually|yearly))*)\s*[?!.]*$`;
 const BARE_SUBSCRIPTION_PRICE_RE = new RegExp(BARE_SUBSCRIPTION_PRICE, 'i');
 
 // Billing help needs a World Monitor plan, account, or first-person purchase
@@ -76,8 +76,7 @@ const BILLING_TOPIC_RE = new RegExp(
     String.raw`how\s+(?:can|do)\s+i\s+(?:upgrade|downgrade)(?:\s*[?!.]*\s*$|\s+(?:to|from)\b|\s+my\s+(?:plan|account|subscription|tier)\b|\s+world\s*monitor\b)`,
     String.raw`(?:billing|pro\s+business|pro\s+annual|api\s+starter|api\s+business|enterprise\s+plan|my\s+plan|different\s+plan|higher\s+plan|commercial\s+licen[cs]e)\b`,
     String.raw`(?:my|our)\s+subscriptions?\b`,
-    String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+world\s*monitor\b`,
-    String.raw`^how\s+(?:do|can)\s+(?:i|we)\s+subscribe\s*[?!.]*$`,
+    String.raw`(?:subscribe|sign\s+up|pay)\s+(?:to|for)\s+(?:world\s*monitor|${WM_PLAN})${CLAUSE_END}`,
     BARE_SUBSCRIPTION_PRICE,
     String.raw`switch\s+(?:to\s+)?(?:annual|yearly|monthly|pro|business|api)\b`,
     String.raw`cancel\s+(?:my\s+)?(?:plan|subscription)\b`,
