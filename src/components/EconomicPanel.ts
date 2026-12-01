@@ -325,12 +325,12 @@ export class EconomicPanel extends Panel {
         </div>
         <div class="macro-summary-grid">
           ${summarySeries.map((series) => `
-            <div class="macro-summary-card">
+            <div class="macro-summary-card panel-stat">
               <div class="macro-summary-head">
-                <span class="indicator-name">${escapeHtml(series.name)}</span>
+                <span class="indicator-name panel-stat-label">${escapeHtml(series.name)}</span>
                 <span class="indicator-id">${escapeHtml(series.id)}</span>
               </div>
-              <div class="macro-summary-value">${escapeHtml(formatSeriesValue(series))}</div>
+              <div class="macro-summary-value panel-stat-value">${escapeHtml(formatSeriesValue(series))}</div>
               <div class="macro-summary-change ${getSeriesChangeClass(series.change)}">${escapeHtml(formatSeriesChange(series))}</div>
             </div>
           `).join('')}

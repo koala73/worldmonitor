@@ -141,6 +141,122 @@
 }
 
 /* ----------------------------------------------------------
+   Panel form controls
+   Selects and text fields in panels share one shape. A panel's own
+   class keeps only layout (width, flex, grid placement).
+   `background-color`, not `background`, so a select that draws its
+   own arrow keeps its background image.
+   ---------------------------------------------------------- */
+.panel-select,
+.panel-input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+}
+
+/* Selects ignore line-height, so single-line controls share an explicit
+   height and line up in one row. Touch overrides raise min-height. */
+.panel-select,
+input.panel-input {
+  height: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1) * 1.4 + 10px);
+}
+
+/* One chevron for every select, not each platform's native arrow. */
+.panel-select {
+  padding-right: 24px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23888' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: pointer;
+}
+
+.panel-input::placeholder {
+  color: var(--text-dim);
+}
+
+.panel-select:focus,
+.panel-input:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
+.panel-select:focus-visible,
+.panel-input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.panel-select:disabled,
+.panel-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ----------------------------------------------------------
+   Panel stat tiles
+   A repeated cell of one figure and its label that sums up a panel.
+   The tile itself is quiet; a tone colours the figure only. Panels
+   keep their own grid, alignment and label order.
+   The figure's colour sits in :where() so each panel's state rules
+   (severity levels, alert counts) still win. Its size, and the label,
+   are scoped to the tile so a shared label class such as
+   .indicator-name can't override them.
+   ---------------------------------------------------------- */
+.panel-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
+}
+
+:where(.panel-stat-value) {
+  color: var(--text);
+}
+
+.panel-stat .panel-stat-value {
+  font-size: calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-numeral);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.panel-stat .panel-stat-label {
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-regular);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.panel-stat--positive .panel-stat-value {
+  color: var(--semantic-positive-text, var(--semantic-positive));
+}
+
+.panel-stat--info .panel-stat-value {
+  color: var(--semantic-low-text, var(--semantic-info));
+}
+
+.panel-stat--caution .panel-stat-value {
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+}
+
+.panel-stat--critical .panel-stat-value {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+/* ----------------------------------------------------------
    Panel tables
    A panel is narrow on a phone and in the desktop sidebar, whose
    columns can be 214px wide, so table rules key on the panel's
@@ -1021,28 +1137,15 @@
 }
 
 .disp-stat-box {
-  min-width: 0;
-  background: var(--overlay-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 8px 6px;
   text-align: center;
 }
 
 .disp-stat-value {
   display: block;
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .disp-stat-label {
   display: block;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
@@ -1354,15 +1457,9 @@
 }
 
 .giving-stat-box {
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--overlay-subtle);
   text-align: left;
 }
 
-.giving-stat-value,
 .giving-benchmark-value {
   display: block;
   color: var(--text-secondary);
@@ -1373,10 +1470,8 @@
 
 .giving-stat-headline .giving-stat-value {
   color: var(--accent);
-  font-size: calc(20px * var(--wm-panel-effective-scale, 1));
 }
 
-.giving-stat-label,
 .giving-benchmark-kind {
   display: block;
   margin-top: 2px;
@@ -1517,26 +1612,15 @@
 }
 
 .sa-summary-item {
-  background: var(--overlay-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 8px 6px;
   text-align: center;
 }
 
 .sa-summary-count {
   display: block;
-  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 .sa-summary-label {
   display: block;
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-caps);
   margin-top: 2px;
 }
 
@@ -1882,22 +1966,6 @@
 .fdi-search {
   flex: 1;
   min-width: 0;
-  background: var(--overlay-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  padding: 6px 8px;
-  outline: none;
-  transition: border-color 0.15s;
-}
-
-.fdi-search::placeholder {
-  color: var(--text-faint);
-}
-
-.fdi-search:focus {
-  border-color: var(--accent);
 }
 
 .fdi-filter-toggle {
@@ -1939,19 +2007,8 @@
 }
 
 .fdi-filter {
-  background: var(--overlay-subtle);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  padding: 3px 6px;
-  outline: none;
   cursor: pointer;
   max-width: 140px;
-}
-
-.fdi-filter:focus {
-  border-color: var(--accent);
 }
 
 .fdi-sort-pills {
@@ -2608,19 +2665,7 @@
 }
 
 .price-input {
-  background: var(--overlay-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  padding: 5px 6px;
-  outline: none;
-  font-family: inherit;
   text-transform: uppercase;
-}
-
-.price-input:focus {
-  border-color: var(--accent);
 }
 
 .price-mode-toggle {
@@ -2890,27 +2935,18 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* Form */
 .deduction-form { display: flex; flex-direction: column; gap: 6px; }
 .deduction-input {
-  width: 100%; padding: 9px 11px; box-sizing: border-box;
-  background: var(--bg-secondary); border: 1px solid var(--border-strong);
-  border-radius: 6px; color: var(--text-secondary);
+  width: 100%;
   font-family: var(--font-body-base, system-ui, sans-serif);
   font-size: calc(13px * var(--wm-panel-effective-scale, 1)); resize: vertical; min-height: 68px;
-  transition: border-color 0.15s, box-shadow 0.15s; outline: none;
 }
-.deduction-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--text, #fff);
-}
+
 .deduction-form-row { display: flex; gap: 6px; align-items: center; }
 .deduction-geo-input {
-  flex: 1; min-width: 0; resize: vertical; padding: 7px 10px; box-sizing: border-box;
-  background: transparent; border: 1px solid var(--border);
-  border-radius: 5px; color: var(--text-dim);
+  flex: 1; min-width: 0; resize: vertical;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); transition: border-color 0.15s; outline: none;
+  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
-.deduction-geo-input:focus { border-color: var(--border-strong); color: var(--text-secondary); }
+
 .deduction-submit-btn {
   padding: 7px 16px; flex-shrink: 0;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -3702,17 +3738,6 @@ a.hub-top-story {
 
 .watchlist-search {
   width: 100%;
-  background: var(--input-bg, #1a1a1a);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 5px 8px;
-  font-family: inherit;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  border-radius: 3px;
-}
-.watchlist-search:focus {
-  outline: none;
-  border-color: var(--border-strong);
 }
 
 .watchlist-control-row {
@@ -3725,13 +3750,6 @@ a.hub-top-story {
 
 .watchlist-sort {
   margin-left: auto;
-  background: var(--input-bg, #1a1a1a);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 3px 6px;
-  font-family: inherit;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-  border-radius: 3px;
 }
 
 .watchlist-table-scroll {
@@ -3925,7 +3943,6 @@ td.fx-inverse {
 }
 
 /* Focus ring for search inputs whose base rules suppress the outline (#6573). */
-.watchlist-search:focus-visible,
 .wl-search input:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 1px;

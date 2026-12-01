@@ -230,9 +230,9 @@ export class DisplacementPanel extends Panel {
       { label: t('components.displacement.total'), value: formatPopulation(g.total), cls: 'disp-stat-total' },
     ];
     return stats.map(s =>
-      `<div class="disp-stat-box ${s.cls}">
-        <span class="disp-stat-value">${s.value}</span>
-        <span class="disp-stat-label">${s.label}</span>
+      `<div class="disp-stat-box panel-stat ${s.cls}">
+        <span class="disp-stat-value panel-stat-value">${s.value}</span>
+        <span class="disp-stat-label panel-stat-label">${s.label}</span>
       </div>`
     ).join('');
   }

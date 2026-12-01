@@ -199,13 +199,13 @@ export class EnergyComplexPanel extends Panel {
                   ].filter(Boolean).join(' · ')
                 : date;
               return `
-                <div class="energy-summary-card">
+                <div class="energy-summary-card panel-stat">
                   <div class="energy-summary-head">
-                    <span class="energy-summary-name">${escapeHtml(metric.name)}</span>
+                    <span class="energy-summary-name panel-stat-label">${escapeHtml(metric.name)}</span>
                     <span class="energy-summary-trend" style="color:${escapeHtml(trendColor)}">${escapeHtml(getTrendIndicator(metric.trend))}</span>
                   </div>
                   ${isOilPrice ? `<div class="indicator-date">${escapeHtml(t('components.energyComplex.eiaWeeklySpot'))}</div>` : ''}
-                  <div class="energy-summary-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
+                  <div class="energy-summary-value panel-stat-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
                   <div class="energy-summary-change" style="color:${escapeHtml(trendColor)}">${escapeHtml(change)}</div>
                   <div class="indicator-date">${escapeHtml(priceDate)}</div>
                 </div>

@@ -126,17 +126,17 @@ export class EnergyCrisisPanel extends Panel {
 
     const summaryHtml = `
       <div class="ecp-summary">
-        <div class="ecp-summary-card">
-          <span class="ecp-summary-value">${summary.countryCount}</span>
-          <span class="ecp-summary-label">Countries</span>
+        <div class="ecp-summary-card panel-stat">
+          <span class="ecp-summary-value panel-stat-value">${summary.countryCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Countries</span>
         </div>
-        <div class="ecp-summary-card ecp-summary-conservation">
-          <span class="ecp-summary-value">${summary.conservationCount}</span>
-          <span class="ecp-summary-label">Conservation</span>
+        <div class="ecp-summary-card panel-stat panel-stat--positive">
+          <span class="ecp-summary-value panel-stat-value">${summary.conservationCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Conservation</span>
         </div>
-        <div class="ecp-summary-card ecp-summary-support">
-          <span class="ecp-summary-value">${summary.supportCount}</span>
-          <span class="ecp-summary-label">Consumer Support</span>
+        <div class="ecp-summary-card panel-stat panel-stat--info">
+          <span class="ecp-summary-value panel-stat-value">${summary.supportCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Consumer Support</span>
         </div>
       </div>
     `;

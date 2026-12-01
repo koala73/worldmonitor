@@ -234,9 +234,9 @@ export class EnergyRiskOverviewPanel extends Panel {
 function tileHtml(label: string, value: string, color: string, attrs = '', sub = '', observation = ''): string {
   const subHtml = sub ? `<div class="ero-tile__sub" style="color:${semanticText(color)}">${escapeHtml(sub)}</div>` : '';
   return `
-    <div class="ero-tile" ${attrs}>
-      <div class="ero-tile__label">${escapeHtml(label)}</div>
-      <div class="ero-tile__value" style="color:${semanticText(color)}">${escapeHtml(value)}</div>
+    <div class="ero-tile panel-stat" ${attrs}>
+      <div class="ero-tile__label panel-stat-label">${escapeHtml(label)}</div>
+      <div class="ero-tile__value panel-stat-value" style="color:${semanticText(color)}">${escapeHtml(value)}</div>
       ${subHtml}
       ${observation ? `<div class="indicator-date">${escapeHtml(observation)}</div>` : ''}
     </div>
@@ -266,26 +266,11 @@ const RISK_OVERVIEW_CSS = `
     padding: 8px 0;
   }
   .ero-tile {
-    background: var(--overlay-light);
-    border: 1px solid var(--overlay-medium);
-    border-radius: 6px;
-    padding: 10px 12px;
     min-height: 64px;
-    display: flex;
-    flex-direction: column;
     justify-content: center;
   }
   .ero-tile__label {
-    font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-caps);
-    color: var(--text-dim);
     margin-bottom: 4px;
-  }
-  .ero-tile__value {
-    font-size: calc(18px * var(--wm-panel-effective-scale, 1));
-    font-weight: 600;
-    line-height: 1.1;
   }
   .ero-tile__sub {
     font-size: calc(12px * var(--wm-panel-effective-scale, 1));

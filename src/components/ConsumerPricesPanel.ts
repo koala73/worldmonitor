@@ -509,7 +509,7 @@ export class ConsumerPricesPanel extends Panel {
 
     return `
       <div class="cp-world-controls">
-        <input type="search" class="cp-world-filter" data-inflation-filter
+        <input type="search" class="cp-world-filter panel-input" data-inflation-filter
           placeholder="${escapeHtml(t('components.consumerPrices.world.filterPlaceholder'))}"
           value="${escapeHtml(this.inflationFilter)}" />
         <span class="cp-world-count">${escapeHtml(this.inflationCountText(visible))}</span>
