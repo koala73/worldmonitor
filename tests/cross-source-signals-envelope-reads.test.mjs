@@ -1093,6 +1093,20 @@ describe('IDMC internal displacement surges', () => {
     assert.deepEqual(extractInternalDisplacementSurge({}), []);
   });
 
+  it('stamps detectedAt at UTC midnight of a real latest date, including a leap day', () => {
+    for (const latestDisplacementDate of ['2026-02-28', '2024-02-29']) {
+      const [signal] = read([country({ latestDisplacementDate })]);
+      assert.equal(signal.detectedAt, Date.parse(`${latestDisplacementDate}T00:00:00.000Z`));
+      assert.match(signal.summary, new RegExp(`latest ${latestDisplacementDate} \\(IDMC`));
+    }
+  });
+
+  it('stays silent when the latest date is not a real calendar day', () => {
+    for (const latestDisplacementDate of ['2026-02-30', '2025-02-29', '2026-04-31', '2026-13-01']) {
+      assert.deepEqual(read([country({ latestDisplacementDate })]), [], latestDisplacementDate);
+    }
+  });
+
   it('keeps the five largest surges', () => {
     const codes = ['PHL', 'ETH', 'VNM', 'CMR', 'THA', 'GHA'];
     const signals = read(codes.map((code, i) => country({ countryCode: code, countryName: code, displaced30d: 10_000 * (i + 1) })));
