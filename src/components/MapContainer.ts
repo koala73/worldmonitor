@@ -2012,6 +2012,7 @@ export class MapContainer {
   }
 
   public fitCountry(code: string): void {
+    ++this.viewportActionToken;
     if (this.useGlobe) { this.globeMap?.fitCountry(code); return; }
     if (this.useDeckGL) {
       this.deckGLMap?.fitCountry(code);
