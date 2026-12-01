@@ -11,6 +11,7 @@
 
 import Papa from 'papaparse';
 
+import { calendarIsoDate } from './_calendar-date.mjs';
 import { loadEnvFile, runSeed, withRetry } from './_seed-utils.mjs';
 import { DAY_MIN, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
@@ -140,7 +141,7 @@ export function parseIduCsv(text) {
   return parsed.data;
 }
 
-const isoDate = (value) => (/^\d{4}-\d{2}-\d{2}/.test(value ?? '') ? value.slice(0, 10) : '');
+const isoDate = (value) => calendarIsoDate(String(value ?? '').slice(0, 10));
 const daysAgo = (nowMs, days) => new Date(nowMs - days * DAY_MS).toISOString().slice(0, 10);
 // First date of the last `days` calendar dates, today included.
 const windowStart = (nowMs, days) => daysAgo(nowMs, days - 1);

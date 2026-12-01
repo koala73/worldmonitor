@@ -109,7 +109,6 @@ describe('buildEvents', () => {
 });
 
 describe('calendar displacement dates', () => {
-  // nowMs sits after the date so a shape-only check would still count the figure.
   function dated(displacementDate, nowMs) {
     const events = normalizeEvents([
       row({
