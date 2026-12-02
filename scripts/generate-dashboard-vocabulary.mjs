@@ -12,25 +12,32 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from './lib/main-module.mjs';
 import { LAYER_REGISTRY, resolveLayerLabel } from '../src/config/map-layer-definitions.ts';
-import { ALL_PANELS, getEffectivePanelConfig } from '../src/config/panels.ts';
+import { ALL_PANELS, getEffectivePanelConfig, resolvePanelDisplayName } from '../src/config/panels.ts';
 import { SITE_VARIANTS } from '../src/config/variant.ts';
 
 const OUTPUT = fileURLToPath(new URL('../shared/dashboard-vocabulary.generated.ts', import.meta.url));
 const REL = 'shared/dashboard-vocabulary.generated.ts';
-
-/** Panel id -> its distinct names, the first variant's (full) first. */
-export function buildPanelNames() {
-  return Object.fromEntries(Object.keys(ALL_PANELS).sort().map((id) => [
-    id,
-    [...new Set(SITE_VARIANTS.map((variant) => getEffectivePanelConfig(id, variant).name.trim()))],
-  ]));
-}
 
 const EN_LOCALE = JSON.parse(readFileSync(new URL('../src/locales/en.json', import.meta.url), 'utf8'));
 
 function translateEnglish(key) {
   const value = key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), EN_LOCALE);
   return typeof value === 'string' ? value : key;
+}
+
+/**
+ * Panel id -> its distinct names, the first variant's (full) first. Each
+ * variant gives the English name its header shows, then its config name,
+ * which differs for some panels ("Foreign exchange rates" for FX Rates).
+ */
+export function buildPanelNames() {
+  return Object.fromEntries(Object.keys(ALL_PANELS).sort().map((id) => [
+    id,
+    [...new Set(SITE_VARIANTS.flatMap((variant) => {
+      const configName = getEffectivePanelConfig(id, variant).name.trim();
+      return [resolvePanelDisplayName(id, variant, translateEnglish, configName).trim(), configName];
+    }))],
+  ]));
 }
 
 /** Layer key -> its registry label, then its English UI label when that differs. */
@@ -52,7 +59,7 @@ export function renderVocabulary() {
     '// src/config/map-layer-definitions.ts and src/locales/en.json.',
     '// Do not edit; run `npm run generate`.',
     '',
-    '/** Panel id -> every name the site variants show for it, the full variant\'s first. */',
+    '/** Panel id -> every English display and config name across the site variants, the full variant\'s first. */',
     `export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> = ${renderRecord(buildPanelNames())};`,
     '',
     '/** Map layer key -> its registry label, then its English UI label when that differs. */',
