@@ -36,7 +36,7 @@
  * research and welcome CTAs use.
  */
 
-import { haversineKm } from '../shared/geo-distance.ts';
+import { haversineKm } from '../shared/geo-distance.js';
 
 export const MIN_RELATED_COUNTRIES = 3;
 export const MAX_RELATED_COUNTRIES = 5;

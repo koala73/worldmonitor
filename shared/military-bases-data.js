@@ -12,31 +12,7 @@
 // browser bundle does. `src/config/bases-expanded.ts` re-exports this as
 // `MilitaryBase[]`, which is what pins MilitaryBaseRecord to that contract.
 
-export type MilitaryBaseRecordType =
-  | 'us-nato'
-  | 'china'
-  | 'russia'
-  | 'uk'
-  | 'france'
-  | 'india'
-  | 'italy'
-  | 'uae'
-  | 'japan';
-
-export interface MilitaryBaseRecord {
-  id: string;
-  name: string;
-  lat: number;
-  lon: number;
-  type: MilitaryBaseRecordType;
-  description?: string;
-  country?: string;
-  arm?: string;
-  status?: 'active' | 'planned' | 'controversial' | 'closed';
-  source?: string;
-}
-
-export const MILITARY_BASES_EXPANDED: MilitaryBaseRecord[] = [
+export const MILITARY_BASES_EXPANDED = [
   { id: 'ream_naval_base', name: 'Ream Naval Base', lat: 10.50340, lon: 103.60900, type: 'china', country: 'Cambodia', arm: 'PLA Navy(Access Right)', status: 'controversial', description: 'PLA Navy(Access Right). Host: Cambodia. Status disputed.' },
   { id: 'chinese_pla_support_base', name: 'Chinese PLA Support Base', lat: 11.59150, lon: 43.06020, type: 'china', country: 'Djibouti', arm: 'Navy', status: 'active', description: 'Navy. Host: Djibouti.' },
   { id: 'chinese_naval_intelligence_base', name: 'Chinese Naval Intelligence Base', lat: 14.14630, lon: 93.35880, type: 'china', country: 'Myanmar', arm: 'Army', status: 'controversial', description: 'Army. Host: Myanmar. Status disputed.' },
