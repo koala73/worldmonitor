@@ -37,16 +37,20 @@ export function xlsxSheetBounds(sheet) {
  * Extract 0-indexed row arrays from a sparse SheetJS worksheet without
  * densifying far-right columns (CWE-770).
  *
- * - `maxRows` / `maxCols`: reject sheets whose declared bounds exceed the cap.
+ * - `maxRows` / `maxCols`: reject sheets whose declared bounds or merges exceed the cap.
  * - `clipCols`: ignore cells at 0-based column index >= `clipCols`.
  * - `includeEmptyRows`: emit empty `[]` rows for gaps from row 0 to the last
  *   populated row (matching ExcelJS `eachRow({ includeEmpty: true })`).
+ * - `expandMerges`: replicate each merge's top-left value across its spanned
+ *   cells within bounds (matching ExcelJS merged-cell semantics).
  */
 export function xlsxSheetRows(sheet, {
   maxRows = null,
   maxCols = null,
   clipCols = null,
   includeEmptyRows = false,
+  expandMerges = true,
+  maxMergedCells = 100_000,
   sizeLimitError = 'workbook sheet exceeds size limit',
 } = {}) {
   if (!sheet) return [];
@@ -73,6 +77,40 @@ export function xlsxSheetRows(sheet, {
     }
     row[c] = value;
     if (r > maxPopulatedRow) maxPopulatedRow = r;
+  }
+
+  if (expandMerges && Array.isArray(sheet['!merges'])) {
+    let expandedCells = 0;
+    for (const merge of sheet['!merges']) {
+      if (!merge?.s || !merge?.e) continue;
+      const startR = merge.s.r;
+      const endR = merge.e.r;
+      const startC = merge.s.c;
+      const endC = merge.e.c;
+      if (startR < 0 || startC < 0 || endR < startR || endC < startC) continue;
+      if (maxRows != null && endR >= maxRows) throw new Error(sizeLimitError);
+      if (maxCols != null && endC >= maxCols) throw new Error(sizeLimitError);
+      if (clipCols != null && startC >= clipCols) continue;
+      const effectiveEndC = clipCols != null ? Math.min(endC, clipCols - 1) : endC;
+      const master = rowMap.get(startR)?.[startC];
+      if (master === undefined) continue;
+      const area = (endR - startR + 1) * (effectiveEndC - startC + 1) - 1;
+      if (area <= 0) continue;
+      expandedCells += area;
+      if (expandedCells > maxMergedCells) throw new Error(sizeLimitError);
+      for (let r = startR; r <= endR; r += 1) {
+        let row = rowMap.get(r);
+        if (!row) {
+          row = [];
+          rowMap.set(r, row);
+        }
+        for (let c = startC; c <= effectiveEndC; c += 1) {
+          if (r === startR && c === startC) continue;
+          if (row[c] === undefined) row[c] = master;
+        }
+        if (r > maxPopulatedRow) maxPopulatedRow = r;
+      }
+    }
   }
 
   if (maxPopulatedRow < 0) return [];

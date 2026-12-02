@@ -249,10 +249,12 @@ describe('Guatemala MEM fuel prices', () => {
   // SheetJS reads date cells as Date objects; the fixture stores them as { date }.
   const sheetRows = () => capture.rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
   const city = label => `${label}; Guatemala City`;
-  const workbook = async (rows = sheetRows()) => {
+  const workbook = async (rows = sheetRows(), merges = []) => {
     const XLSX = await import('@e965/xlsx');
     const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), capture.sheet);
+    const sheet = XLSX.utils.aoa_to_sheet(rows, { UTC: true });
+    if (merges.length > 0) sheet['!merges'] = merges;
+    XLSX.utils.book_append_sheet(book, sheet, capture.sheet);
     return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   };
   // Serves the upload folder: listed files answer HEAD and GET, anything else is 404.
@@ -331,6 +333,17 @@ describe('Guatemala MEM fuel prices', () => {
     const { fetchFn } = uploads({}, { [memWorkbookUrl(2026, 11, 2026, 0)]: new Response('', { status: 403 }), [oct]: new Response(null) });
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /mem provider HTTP 403/);
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn: uploads({}).fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /Missing MEM daily price workbook/);
+  });
+
+  it('preserves horizontally merged GLP header cells when reading MEM workbooks', async () => {
+    const rows = sheetRows();
+    rows[6][7] = null;
+    const bytes = await workbook(rows, [{ s: { r: 6, c: 6 }, e: { r: 6, c: 7 } }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    const data = await fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') });
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP 25 lb cylinder')), 126);
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP')), 5.04);
   });
 });
 

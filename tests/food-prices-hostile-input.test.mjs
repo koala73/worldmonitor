@@ -86,6 +86,13 @@ test('workbooks with a cell far beyond any real sheet are refused before rows ar
   const normal = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(normal, XLSX.utils.aoa_to_sheet([['a', 1], ['b', 2]], { UTC: true }), 's');
   assert.deepEqual(await readWorkbook(Buffer.from(XLSX.write(normal, { type: 'buffer', bookType: 'xlsx', UTC: true }))), [[['a', 1], ['b', 2]]]);
+  const hugeMerge = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(hugeMerge, {
+    A1: { t: 's', v: 'x' },
+    '!ref': 'A1:A1',
+    '!merges': [{ s: { r: 0, c: 0 }, e: { r: 500_000, c: 0 } }],
+  }, 's');
+  await assert.rejects(readWorkbook(Buffer.from(XLSX.write(hugeMerge, { type: 'buffer', bookType: 'xlsx', UTC: true }))), /sheet exceeds size limit/);
 });
 
 test('NABC payload references nested past any real page are refused, not a stack overflow', () => {

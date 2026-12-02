@@ -100,4 +100,44 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.equal(rows.get(2), undefined);
     assert.equal(rows.get(3)?.get(3), 42);
   });
+
+  it('expands merged-cell top-left values across spanned cells within size and clip limits', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Header', null, 'Unit', 'Items'],
+      [null, null, null, null],
+      ['Row', 1, null, null],
+    ], { UTC: true });
+    sheet['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+      { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+      { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
+    ];
+    const wb = readXlsxWorkbook(buildXlsx([['Merged', sheet]]));
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Merged), [
+      ['Header', 'Header', 'Unit', 'Items'],
+      [undefined, undefined, 'Unit', 'Items'],
+      ['Row', 1],
+    ]);
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Merged, { clipCols: 3 }), [
+      ['Header', 'Header', 'Unit'],
+      [undefined, undefined, 'Unit'],
+      ['Row', 1],
+    ]);
+  });
+
+  it('rejects hostile oversized merge ranges before materializing cells', () => {
+    const hostile = {
+      A1: { t: 's', v: 'x' },
+      '!ref': 'A1:A1',
+      '!merges': [{ s: { r: 0, c: 0 }, e: { r: 500_000, c: 0 } }],
+    };
+    assert.throws(
+      () => xlsxSheetRows(hostile, { maxRows: 100, sizeLimitError: 'merge too tall' }),
+      /merge too tall/,
+    );
+    assert.throws(
+      () => xlsxSheetRows(hostile, { maxMergedCells: 1000, sizeLimitError: 'merge budget exceeded' }),
+      /merge budget exceeded/,
+    );
+  });
 });
