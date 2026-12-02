@@ -513,7 +513,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(smallSampleFailFinal.verdict).toBe("INCONCLUSIVE");
     expect(smallSampleFailFinal.phase).toBe("final");
 
-    // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate
+    // Final read on Dec 19 with heavy dashboard checkout-start traffic MUST NOT dilute /pro proceed rate,
+    // and return-URL checkout-success / checkout-failed (which emit without surface="pro-page") MUST NOT read as 0.
     const finalEv = evaluateProCheckoutChooser(
       makeUmamiResult(
         {
@@ -524,19 +525,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           "checkout-auth-dismissed": 12,
           "checkout-auth-open-failed": 1,
           "checkout-success": 20,
+          "checkout-failed": 3,
         },
         {
+          "checkout-start": { surface: { "pro-page": 110, "pro-resume": 30, dashboard: 360 } },
           "checkout-auth-choice": { choice: { "sign-up": 45, "sign-in": 30, cancel: 15, dismiss: 5 } },
-        },
-        {},
-        {
-          "checkout-start": { dashboard: 360, proPage: 140 },
-          "checkout-chooser-shown": { dashboard: 0, proPage: 100 },
-          "checkout-auth-choice": { dashboard: 0, proPage: 95 },
-          "checkout-auth-shown": { dashboard: 0, proPage: 70 },
-          "checkout-auth-dismissed": { dashboard: 0, proPage: 12 },
-          "checkout-auth-open-failed": { dashboard: 0, proPage: 1 },
-          "checkout-success": { dashboard: 5, proPage: 15 },
         },
       ),
       subsResult,
@@ -546,6 +539,14 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(finalEv.phase).toBe("final");
     expect(finalEv.needsAction).toBe(true);
     expect(finalEv.primaryNumeric).toBeCloseTo(75.0, 1);
+    expect(finalEv.snapshot?.startsProPage).toBe(110);
+    const factsSlot = finalEv.detailSlots.find((s) => s.kind === "facts");
+    expect(factsSlot?.kind === "facts" ? factsSlot.rows.find((r) => r.label === "checkout-start")?.value : "").toContain(
+      "pro-page=110 · pro-resume=30 · dashboard=360",
+    );
+    expect(factsSlot?.kind === "facts" ? factsSlot.rows.find((r) => r.label === "Paid conversions")?.value : "").toContain(
+      "Umami return-URL success=20 / failed=3",
+    );
 
     // Convex bounded by_creation_time query
     const t = convexTest(schema, modules);
@@ -867,5 +868,159 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
       visitors: 900,
       pageviews: 5002,
     });
+  });
+
+  test("fetchUmamiDailyEvents preserves chronological day order and bounded concurrency across multi-day slices", async () => {
+    const startMs = Date.parse("2026-11-30T00:00:00Z");
+    const endMs = Date.parse("2026-12-03T00:00:00Z"); // 3 UTC days
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const requestedUrls: string[] = [];
+
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: endMs,
+      eventNames: ["checkout-start", "checkout-auth-choice"],
+      propertySplits: [
+        { event: "checkout-start", propertyName: "surface" },
+        { event: "checkout-auth-choice", propertyName: "choice" },
+      ],
+      username: "u",
+      password: "p",
+      now: endMs,
+      fetchImpl: async (url) => {
+        requestedUrls.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        // Deliberately invert response latency so day 1 finishes after day 2 to verify deterministic ordering
+        const isDay1 = url.includes(`startAt=${startMs}`);
+        await new Promise((r) => setTimeout(r, isDay1 ? 25 : 5));
+        inFlight--;
+
+        if (url.includes("/event-data/values") && url.includes("propertyName=surface")) {
+          return new Response(
+            JSON.stringify([
+              { value: "pro-page", total: isDay1 ? 10 : 5 },
+              { value: "dashboard", total: 2 },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/event-data/values") && url.includes("propertyName=choice")) {
+          return new Response(JSON.stringify([{ value: "sign-up", total: 3 }]), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify([
+            { x: "checkout-start", y: isDay1 ? 12 : 7 },
+            { x: "checkout-auth-choice", y: 3 },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+
+    expect(res.error).toBeNull();
+    expect(res.value?.days.map((d) => d.day)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02"]);
+    expect(res.value?.totals["checkout-start"]).toBe(12 + 7 + 7);
+    expect(res.value?.totalsByProperty?.["checkout-start"]?.surface).toEqual({
+      "pro-page": 20,
+      dashboard: 6,
+    });
+    expect(res.value?.totalsByProperty?.["checkout-auth-choice"]?.choice).toEqual({ "sign-up": 9 });
+    // Bounded concurrency: runs >1 request concurrently, never exceeds SLICE_CONCURRENCY * SUBQUERY_CONCURRENCY (4)
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    // Targeted propertySplit only queries surface for checkout-start (not checkout-auth-choice)
+    expect(requestedUrls.some((u) => u.includes("event=checkout-auth-choice") && u.includes("propertyName=surface"))).toBe(false);
+  });
+
+  test("fetchUmamiDailyEvents fails fast on subquery error, aborts slow siblings, and stops later days", async () => {
+    const startMs = Date.parse("2026-11-30T00:00:00Z");
+    const day2Ms = startMs + DAY_MS;
+    const day3Ms = startMs + 2 * DAY_MS;
+    const day4Ms = startMs + 3 * DAY_MS;
+    const endMs = startMs + 4 * DAY_MS; // 4 UTC days
+    const requestedUrls: string[] = [];
+    let slowSiblingAborted = false;
+
+    const t0 = Date.now();
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: endMs,
+      eventNames: ["checkout-start", "checkout-auth-choice"],
+      propertySplits: [
+        { event: "checkout-start", propertyName: "surface" },
+        { event: "checkout-auth-choice", propertyName: "choice" },
+      ],
+      username: "u",
+      password: "p",
+      budgetMs: 5_000,
+      perRequestTimeoutMs: 5_000,
+      now: endMs,
+      fetchImpl: async (url, init) => {
+        requestedUrls.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        // Day 1: surface split fails immediately with 403; sibling choice split is slow (2s)
+        if (url.includes(`startAt=${startMs}`) && url.includes("propertyName=surface")) {
+          return new Response("forbidden", { status: 403 });
+        }
+        if (url.includes(`startAt=${startMs}`) && url.includes("propertyName=choice")) {
+          return await new Promise<Response>((resolve, reject) => {
+            const timer = setTimeout(
+              () => resolve(new Response(JSON.stringify([{ value: "sign-up", total: 1 }]), { status: 200 })),
+              2_000,
+            );
+            const onAbort = () => {
+              slowSiblingAborted = true;
+              clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted) {
+              onAbort();
+            } else {
+              init?.signal?.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+        }
+        // Day 2 metrics rejects with AbortError on signal abort, reproducing the cross-slice race
+        // where a sibling abort must not overwrite day 1's original http_403 error
+        if (url.includes(`startAt=${day2Ms}`) && url.includes("/metrics")) {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, 40);
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted) {
+              onAbort();
+            } else {
+              init?.signal?.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+        }
+        return new Response(
+          JSON.stringify([
+            { x: "checkout-start", y: 5 },
+            { x: "checkout-auth-choice", y: 3 },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+    const elapsedMs = Date.now() - t0;
+
+    expect(res.value).toBeNull();
+    expect(res.error).toMatchObject({ code: "http_403", status: 403, retryable: false });
+    expect(elapsedMs).toBeLessThan(500);
+    expect(slowSiblingAborted).toBe(true);
+    // Day 2 property splits and days 3 & 4 must never have started
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day2Ms}`) && u.includes("/event-data/values"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day3Ms}`))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day4Ms}`))).toBe(false);
   });
 });
