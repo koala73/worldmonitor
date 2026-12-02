@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const OUTPUTS = [
   new URL('../shared/country-names-ar.json', import.meta.url),
 ];
-const ISO3_TO_ISO2 = JSON.parse(readFileSync(new URL('../shared/iso3-to-iso2.json', import.meta.url), 'utf8'));
+const ISO3_TO_ISO2 = JSON.parse(readFileSync(new URL('./shared/iso3-to-iso2.json', import.meta.url), 'utf8'));
 
 // Mirrors ASSIGNED_ISO2_OUTSIDE_GEOJSON in shared/country-code-resolve.ts. The
 // test asserts this file covers exactly the codes isAssignedCountryCode accepts.

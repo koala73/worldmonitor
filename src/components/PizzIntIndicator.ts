@@ -1,7 +1,7 @@
 import type { PizzIntLocation, PizzIntStatus, GdeltTensionPair, TensionEvidence } from '@/types';
 import { getCurrentLanguageTag, t } from '@/services/i18n';
 import { h, replaceChildren } from '@/utils/dom-utils';
-import tensionPairs from '../../shared/gdelt-tension-pairs.json';
+import tensionPairs from '../../scripts/shared/gdelt-tension-pairs.json';
 
 const DEFCON_COLORS: Record<number, string> = {
   1: '#ff0040',

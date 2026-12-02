@@ -13,7 +13,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import wgiIndicatorKeys from '../shared/wgi-indicator-keys.json' with { type: 'json' };
+import wgiIndicatorKeys from '../scripts/shared/wgi-indicator-keys.json' with { type: 'json' };
 
 const scriptMod = await import('../scripts/compare-resilience-current-vs-proposed.mjs');
 const registryMod = await import('../server/worldmonitor/resilience/v1/_indicator-registry.ts');

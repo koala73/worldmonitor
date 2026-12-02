@@ -44,7 +44,7 @@ const telegramRegions = new Map(
     .map((channel) => [channel.handle, channel.region]),
 );
 const telegramByName = new Map(TELEGRAM_CHANNEL_TRUST.map((entry) => [entry.name, entry]));
-const profiles = JSON.parse(readFileSync(join(repoRoot, 'shared/outlet-profile.json'), 'utf8'));
+const profiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8'));
 const geography = loadSourceGeography(repoRoot);
 const catalog = await loadOutletCatalog(repoRoot);
 

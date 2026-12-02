@@ -1122,7 +1122,7 @@ describe('OpenAPI curated example values', () => {
   // with HTTP 400. The injector must pin the sample to a supported symbol.
   it('uses only supported commodity symbols in ListCommodityQuotes examples', () => {
     const supported = new Set(
-      JSON.parse(readFileSync(resolve(root, 'shared/commodities.json'), 'utf8'))
+      JSON.parse(readFileSync(resolve(root, 'scripts/shared/commodities.json'), 'utf8'))
         .commodities.map((c) => c.symbol),
     );
     assert.ok(supported.has('BZ=F'), 'expected Brent futures BZ=F in the configured commodity set');

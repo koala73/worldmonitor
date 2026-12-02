@@ -19,7 +19,7 @@ import { AMBIGUOUS_COUNTRY_TERMS as AMBIGUOUS, countryMentionTerms } from '../sh
 import { normalizeSubjectText as normalize } from './_forecast-subject.mjs';
 
 const OUTPUT = fileURLToPath(new URL('./shared/judged-subject-terms.json', import.meta.url));
-const COUNTRY_NAMES = JSON.parse(readFileSync(new URL('../shared/country-names.json', import.meta.url), 'utf8'));
+const COUNTRY_NAMES = JSON.parse(readFileSync(new URL('./shared/country-names.json', import.meta.url), 'utf8'));
 const COUNTRY_CODES = JSON.parse(readFileSync(new URL('./data/country-codes.json', import.meta.url), 'utf8'));
 
 // Further exclusions on top of country-mention's.

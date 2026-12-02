@@ -14,7 +14,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import en from '@/locales/en.json';
 
 import { useChineseCatalogue } from './helpers/i18n.mts';
@@ -83,7 +83,7 @@ let NewsPanel: typeof import('@/components/NewsPanel')['NewsPanel'];
 
 beforeAll(async () => {
   await useChineseCatalogue('zh-TW');
-  i18next.addResourceBundle('en', 'translation', en);
+  i18nEngine.addResourceBundle('en', en);
   ({ NewsPanel } = await import('@/components/NewsPanel'));
 });
 

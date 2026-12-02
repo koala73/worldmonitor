@@ -32,8 +32,8 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
-const NEWS_CATALOG = resolve(ROOT, 'shared/news-catalog.json');
-const SOURCE_TIERS = resolve(ROOT, 'shared/source-tiers.json');
+const NEWS_CATALOG = resolve(ROOT, 'scripts/shared/news-catalog.json');
+const SOURCE_TIERS = resolve(ROOT, 'scripts/shared/source-tiers.json');
 
 /**
  * Hosts that carry someone else's journalism. Two labels sharing one of these

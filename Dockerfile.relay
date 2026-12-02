@@ -72,6 +72,7 @@ COPY scripts/lib/headline-language.cjs ./scripts/lib/headline-language.cjs
 COPY scripts/lib/news-story-key.cjs ./scripts/lib/news-story-key.cjs
 # news-story-key.cjs loads this copy, not /app/shared/: it imports
 # @noble/hashes, which resolves from scripts/node_modules only.
+COPY scripts/shared/package.json ./scripts/shared/package.json
 COPY scripts/shared/story-identity.js ./scripts/shared/story-identity.js
 # The one theater posture rule; the relay is its only publisher and the
 # military-flights seeder imports the same file from its scripts/ container.
@@ -185,7 +186,17 @@ COPY scripts/shared/exposure-location-key.mjs ./scripts/shared/exposure-location
 # in _seed-utils.mjs and the AIS relay. Missing it = ERR_MODULE_NOT_FOUND when
 # any COPY'd seeder loads _seed-utils.mjs (guarded by dockerfile-relay-imports).
 COPY scripts/shared/compare-and-delete-script.cjs ./scripts/shared/compare-and-delete-script.cjs
-# Edition list for the classify loop, generated from shared/news-catalog.json.
+COPY scripts/shared/stablecoin-classifier.cjs ./scripts/shared/stablecoin-classifier.cjs
+COPY scripts/shared/commodities.json ./scripts/shared/commodities.json
+COPY scripts/shared/crypto.json ./scripts/shared/crypto.json
+COPY scripts/shared/stablecoins.json ./scripts/shared/stablecoins.json
+COPY scripts/shared/ai-tokens.json ./scripts/shared/ai-tokens.json
+COPY scripts/shared/defi-tokens.json ./scripts/shared/defi-tokens.json
+COPY scripts/shared/other-tokens.json ./scripts/shared/other-tokens.json
+COPY scripts/shared/rss-allowed-domains.json ./scripts/shared/rss-allowed-domains.json
+COPY scripts/shared/source-tiers.json ./scripts/shared/source-tiers.json
+COPY scripts/shared/news-catalog.json ./scripts/shared/news-catalog.json
+# Edition list for the classify loop, generated from scripts/shared/news-catalog.json.
 COPY scripts/shared/news-digest-editions.json ./scripts/shared/news-digest-editions.json
 COPY scripts/shared/news-digest-warm-cells.json ./scripts/shared/news-digest-warm-cells.json
 # A missing inventory artifact fails the image build before relay startup.

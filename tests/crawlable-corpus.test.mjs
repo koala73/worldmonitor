@@ -2395,10 +2395,10 @@ describe('crawlable corpus generator', () => {
       'scripts/crawlable-sources-search.mjs',
       'scripts/source-catalog-identity.mjs',
       'shared/source-geography.json',
-      'shared/publisher-families.js',
-      'shared/publisher-name.js',
-      'shared/crawlable-crises.json',
-      'shared/news-catalog.json',
+      'scripts/shared/publisher-families.js',
+      'scripts/shared/publisher-name.js',
+      'scripts/shared/crawlable-crises.json',
+      'scripts/shared/news-catalog.json',
     ]);
     for (let index = 0; index < SOURCE_CATALOG_LASTMOD_PATHS.length; index += 1) {
       const catalogInputLastmods = SOURCE_CATALOG_LASTMOD_PATHS.map(() => '2026-08-10');
@@ -2630,7 +2630,7 @@ describe('crawlable corpus generator', () => {
       // the seeder, where a hand-maintained copy of this registry silently diverged.
       assert.equal(
         manifest.sections.crises.count,
-        JSON.parse(read(repoRoot, 'shared/crawlable-crises.json')).length,
+        JSON.parse(read(repoRoot, 'scripts/shared/crawlable-crises.json')).length,
       );
       // The three live tools, the two answer pages (military flights, free
       // OSINT tool) and the topic pages.
@@ -5494,7 +5494,7 @@ describe('crawlable corpus generator', () => {
         assert.deepEqual(warRows.map(([, , rank]) => Number(rank)), wars.conflicts.map((_, index) => index + 1));
         // A row links a tracker only when exactly one tracker covers its country;
         // UCDP files Gaza under Israel, which three trackers cover.
-        const registry = JSON.parse(read(repoRoot, 'shared/crawlable-crises.json'));
+        const registry = JSON.parse(read(repoRoot, 'scripts/shared/crawlable-crises.json'));
         for (const [[, code, , cells], row] of warRows.map((match, index) => [match, wars.conflicts[index]])) {
           const trackers = registry.filter((crisis) => crisis.coverage.some((country) => country.code === code));
           const tracker = cells.match(/<a href="\/crises\/([^/]+)\/">/)?.[1] ?? null;
@@ -6096,7 +6096,7 @@ describe('crawlable corpus generator', () => {
     );
     assert.equal(data.sources.liveToolsScript, 'scripts/crawlable-live-tools.mjs');
     assert.equal(data.sources.countryBboxes, 'shared/country-bboxes.js');
-    assert.equal(data.sources.crisisRegistry, 'shared/crawlable-crises.json');
+    assert.equal(data.sources.crisisRegistry, 'scripts/shared/crawlable-crises.json');
     assert.equal(data.sources.sourcePageRenderer, 'scripts/crawlable-sources-page.mjs');
     assert.equal(data.sources.sourceOrigin, 'scripts/source-origin.mjs');
     assert.deepEqual(data.sources.sourceCatalogInputs, SOURCE_CATALOG_LASTMOD_PATHS);
@@ -6172,7 +6172,7 @@ describe('crawlable corpus generator', () => {
     );
     assert.equal(
       data.crises.length,
-      JSON.parse(read(repoRoot, 'shared/crawlable-crises.json')).length,
+      JSON.parse(read(repoRoot, 'scripts/shared/crawlable-crises.json')).length,
       'the loaded crisis set must match the registry, never a frozen count',
     );
     assert.ok(data.crises.some((crisis) => crisis.slug === 'ukraine-war' && crisis.coverage.some((country) => country.code === 'UA')));
@@ -6422,7 +6422,7 @@ describe('live-pulse snapshot injection (#7533)', () => {
     // registry change pass its own PR and fail the next weekly refresh:
     // #10180 added four crises and the 2026-11-09 refresh PR (#10331) failed.
     const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
-    const crisisSlugs = JSON.parse(read(repoRoot, 'shared/crawlable-crises.json'))
+    const crisisSlugs = JSON.parse(read(repoRoot, 'scripts/shared/crawlable-crises.json'))
       .map((crisis) => crisis.slug);
     assert.deepEqual(
       Object.keys(fixture.crises).sort(),
@@ -8411,7 +8411,7 @@ describe('GEO residue #7616 (U2a citations and prose)', () => {
     );
     assert.match(
       generator,
-      /github\.com\/koala73\/worldmonitor\/blob\/main\/shared\/crawlable-crises\.json/,
+      /github\.com\/koala73\/worldmonitor\/blob\/main\/scripts\/shared\/crawlable-crises\.json/,
       'crisis scope citations must point at the versioned registry location',
     );
   });
@@ -8927,7 +8927,7 @@ it('retains API country-name aliases through the final country page renderer', a
 });
 
 describe('crisis tracker editorial (#8605)', () => {
-  const registry = JSON.parse(readFileSync(join(repoRoot, 'shared/crawlable-crises.json'), 'utf8'));
+  const registry = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/crawlable-crises.json'), 'utf8'));
   const editorial = JSON.parse(readFileSync(join(repoRoot, 'scripts/data/crisis-editorial.json'), 'utf8'));
   const crises = registry.map((crisis) => ({ slug: crisis.slug }));
   const withEntry = (slug, patch) => editorial.map((entry) => (entry.slug === slug ? patch(structuredClone(entry)) : entry));

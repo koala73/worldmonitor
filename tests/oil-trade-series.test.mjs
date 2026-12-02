@@ -315,9 +315,9 @@ describe('storage form', () => {
 describe('mirrored module', () => {
   // Railway builds the energy bundle from scripts/ only, so the seeder imports
   // the scripts/shared copy and the MCP tool the root copy. They must not drift.
-  it('shared/oil-trade-windows is byte-identical to its scripts/shared mirror', () => {
+  it('shared/oil-trade-windows.js delegates to scripts/shared/oil-trade-windows.js', () => {
     const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-    assert.equal(read('shared/oil-trade-windows.js'), read('scripts/shared/oil-trade-windows.js'));
+    assert.equal(read('shared/oil-trade-windows.js').trim(), "export * from '../scripts/shared/oil-trade-windows.js';");
   });
 });
 

@@ -36,7 +36,7 @@ const bundle = loadUnifiedOpenApiSpec();
 const deliverSrc = readFileSync(deliverPath, 'utf8');
 
 const webhook = bundle.webhooks?.[WEBHOOK_EVENT]?.post;
-const registry = JSON.parse(readFileSync(resolve(root, 'shared/event-triggers.json'), 'utf8'));
+const registry = JSON.parse(readFileSync(resolve(root, 'scripts/shared/event-triggers.json'), 'utf8'));
 const EVENT_BLOCKS = [[WEBHOOK_EVENT, webhook, 'ChokepointDisruptionWebhook', 'WebhookDeliveryPayload']];
 
 function interfaceFields(name) {

@@ -935,7 +935,7 @@ it('loads the environment salt after import and freezes it on first use', async 
   const previous = process.env.STORY_FEATURE_HASH_SALT;
   delete process.env.STORY_FEATURE_HASH_SALT;
   try {
-    const fresh = await import(`../shared/story-identity.js?lazy-env=${Date.now()}`);
+    const fresh = await import(`../scripts/shared/story-identity.js?lazy-env=${Date.now()}`);
     process.env.STORY_FEATURE_HASH_SALT = 'loaded-by-loadEnvFile';
     fresh.storyVector('A headline after environment loading');
     assert.equal(fresh.activeFeatureHashSalt(), fresh.deriveFeatureHashSalt('loaded-by-loadEnvFile'));

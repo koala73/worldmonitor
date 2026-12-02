@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { GetChokepointStatusResponse } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
@@ -8,12 +8,11 @@ import enShell from '@/locales/en.shell.json';
 // English first paint loads only en.shell.json; the full catalogue arrives
 // later. The raw-key healer cannot repair an interpolated string, so the
 // partial-coverage banner must read correctly from the shell alone.
-beforeAll(async () => {
-  await i18next.init({
+beforeAll(() => {
+  i18nEngine.init({
     lng: 'en',
     fallbackLng: 'en',
-    resources: { en: { translation: enShell as Record<string, unknown> } },
-    interpolation: { escapeValue: false },
+    resources: { en: enShell as Record<string, unknown> },
   });
 });
 

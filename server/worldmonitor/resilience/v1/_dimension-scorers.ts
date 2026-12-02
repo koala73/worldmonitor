@@ -1,6 +1,6 @@
-import countryNames from '../../../../shared/country-names.json';
-import iso2ToIso3Json from '../../../../shared/iso2-to-iso3.json';
-import wgiIndicatorKeys from '../../../../shared/wgi-indicator-keys.json';
+import countryNames from '../../../../scripts/shared/country-names.json';
+import iso2ToIso3Json from '../../../../scripts/shared/iso2-to-iso3.json';
+import wgiIndicatorKeys from '../../../../scripts/shared/wgi-indicator-keys.json';
 import { wgiObservationSource } from '../../../../shared/wgi-source-provenance.js';
 import {
   RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS,

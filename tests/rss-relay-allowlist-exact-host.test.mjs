@@ -12,8 +12,8 @@ import { describe, it } from 'node:test';
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (path) => JSON.parse(readFileSync(join(repoRoot, path), 'utf8'));
 
-const RELAY_ALLOWED = new Set(readJson('shared/rss-allowed-domains.json'));
-const catalog = readJson('shared/news-catalog.json');
+const RELAY_ALLOWED = new Set(readJson('scripts/shared/rss-allowed-domains.json'));
+const catalog = readJson('scripts/shared/news-catalog.json');
 
 function urlsOf(value) {
   if (!value) return [];

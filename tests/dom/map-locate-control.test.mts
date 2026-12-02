@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -111,7 +111,7 @@ describe('map locate control', () => {
   });
 
   it('reads the recovery line before the lazy dictionary has loaded', async () => {
-    const components = i18next.store.data.en!.translation as { components: Record<string, unknown> };
+    const components = i18nEngine.getResourceBundle('en') as { components: Record<string, unknown> };
     const lazy = components.components.mapLocate;
     delete components.components.mapLocate;
     try {

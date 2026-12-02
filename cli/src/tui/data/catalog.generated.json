@@ -5,7 +5,7 @@
     "src/components/LiveWebcamsPanel.ts",
     "src/config/geo-map.ts, geo.ts, airports.ts, ports.ts, military-bases.ts, ai-datacenters.ts, irradiators.ts, trade-routes.ts, chokepoint-registry.ts, finance-geo.ts, tech-geo.ts, commodity-geo.ts, gulf-fdi.ts, ai-research-labs.ts, startup-ecosystems.ts, tech-companies.ts, commodity-miners.ts",
     "shared/pipelines-data.ts",
-    "shared/un-to-iso2.json",
+    "scripts/shared/un-to-iso2.json",
     "public/data/countries-110m.json",
     "public/data/countries-50m.json"
   ],
