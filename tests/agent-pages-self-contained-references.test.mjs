@@ -17,10 +17,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const POSITIONAL = /\b(above|below)\b(?![ \t]+(?:the\b(?![ \t]+(?:following|preceding|next|previous)\b)|(?:a|an|its|their|that|this|zero)\b|\$|`|\d))/gi;
+const POSITIONAL = /\b(above|below)\b(?![ \t]+(?:the\b(?![ \t]+(?:following|preceding)\b)|(?:a|an|its|their|that|this|zero)\b|\$|`|\d))/gi;
 
 function findPositionalReferences(text) {
-  const prose = text.replace(/```[\s\S]*?```/g, '');
+  const prose = text.replace(/```[\s\S]*?```/g, '').replace(/~~~[\s\S]*?~~~/g, '');
   const hits = [];
   for (const match of prose.matchAll(POSITIONAL)) {
     const start = Math.max(0, match.index - 50);
@@ -57,6 +57,8 @@ describe('agent-facing copy names its referents instead of pointing above or bel
     assert.equal(findPositionalReferences('Use the endpoints listed below and retry.').length, 1);
     assert.equal(findPositionalReferences('Use the links above\nThe dashboard is free.').length, 1);
     assert.equal(findPositionalReferences('The endpoints above the following table accept requests.').length, 1);
+    assert.equal(findPositionalReferences('Usage above the previous quota incurs a fee.').length, 0);
+    assert.equal(findPositionalReferences('~~~\nSee the endpoints above the following table.\n~~~').length, 0);
   });
 
   for (const file of agentMarkdownPages()) {
