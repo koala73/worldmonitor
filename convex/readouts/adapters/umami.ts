@@ -133,7 +133,7 @@ async function runWithConcurrency<T, R>(
       }
       if (!settled) {
         settled = true;
-        reject(err);
+        reject(abortController.signal.reason ?? err);
       }
     };
 

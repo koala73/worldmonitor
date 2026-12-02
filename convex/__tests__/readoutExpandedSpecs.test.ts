@@ -987,14 +987,20 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
             }
           });
         }
-        // Day 2 metrics is slightly slower than day 1's 403 so its property subqueries should never start
+        // Day 2 metrics rejects with AbortError on signal abort, reproducing the cross-slice race
+        // where a sibling abort must not overwrite day 1's original http_403 error
         if (url.includes(`startAt=${day2Ms}`) && url.includes("/metrics")) {
-          await new Promise<void>((resolve) => {
+          await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(resolve, 40);
-            init?.signal?.addEventListener("abort", () => {
+            const onAbort = () => {
               clearTimeout(timer);
-              resolve();
-            }, { once: true });
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted) {
+              onAbort();
+            } else {
+              init?.signal?.addEventListener("abort", onAbort, { once: true });
+            }
           });
         }
         return new Response(
