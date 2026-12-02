@@ -215,20 +215,27 @@ describe('scripts/_xlsx-utils.mjs', () => {
 
   it('rejects ZIP64 extra fields, ZIP64 locators, and bad local-header signatures', () => {
     // Zip with a 4-byte-longer name, then turn the name's last 4 bytes into a ZIP64 (0x0001) extra
-    // field in both the local header and the central directory.
-    const withZip64Extra = Buffer.from(zipSync({ 'xl/workbook.xmlXXXX': new Uint8Array(10) }));
-    const [entry] = zipEntries(withZip64Extra);
-    for (const [nameAt, nameLengthAt, extraLengthAt] of [
-      [entry.local + 30, entry.local + 26, entry.local + 28],
-      [entry.cd + 46, entry.cd + 28, entry.cd + 30],
-    ]) {
-      const nameLength = withZip64Extra.readUInt16LE(nameLengthAt) - 4;
-      withZip64Extra.writeUInt16LE(nameLength, nameLengthAt);
-      withZip64Extra.writeUInt16LE(4, extraLengthAt);
-      withZip64Extra.writeUInt16LE(0x0001, nameAt + nameLength);
-      withZip64Extra.writeUInt16LE(0, nameAt + nameLength + 2);
+    // field in the local header, the central directory, or both, so each check is reached on its own.
+    const withZip64Extra = (headers) => {
+      const buf = Buffer.from(zipSync({ 'xl/workbook.xmlXXXX': new Uint8Array(10) }));
+      const [entry] = zipEntries(buf);
+      const at = {
+        local: [entry.local + 30, entry.local + 26, entry.local + 28],
+        central: [entry.cd + 46, entry.cd + 28, entry.cd + 30],
+      };
+      for (const header of headers) {
+        const [nameAt, nameLengthAt, extraLengthAt] = at[header];
+        const nameLength = buf.readUInt16LE(nameLengthAt) - 4;
+        buf.writeUInt16LE(nameLength, nameLengthAt);
+        buf.writeUInt16LE(4, extraLengthAt);
+        buf.writeUInt16LE(0x0001, nameAt + nameLength);
+        buf.writeUInt16LE(0, nameAt + nameLength + 2);
+      }
+      return buf;
+    };
+    for (const headers of [['local'], ['central'], ['local', 'central']]) {
+      assert.throws(() => readXlsxWorkbook(withZip64Extra(headers)), /not a readable XLSX ZIP \(ZIP64\)/, headers.join('+'));
     }
-    assert.throws(() => readXlsxWorkbook(withZip64Extra), /not a readable XLSX ZIP \(ZIP64\)/);
 
     const valid = buildXlsx([['Data', [['a', 1]]]]);
     const eocd = valid.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
