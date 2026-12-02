@@ -189,8 +189,11 @@ const VIEW_INTENTS = [
   { view: 'oceania', label: 'Show Oceania', pattern: /\b(oceania|australia|new\s+zealand|pacific)\b/i },
 ] as const;
 
+// "Show me the global map" moves the map, but "Show me the Global Map panel"
+// and "Show Global Map reacting to the news" name a panel or ask for analysis,
+// so the show/switch form needs the map noun to end the phrase.
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
 // Map destination, in order of precedence:
 //   "from X to Y"             -> Y ("Zoom the map from the U.S. to Asia")
@@ -431,15 +434,17 @@ const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/
 // us a chart?" is analysis. Other visual phrases only count outside questions,
 // so "What does the oil price chart indicate about demand?" stays analysis.
 const EXPLICIT_CHART_REQUEST_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?<subject>(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard))\b/i;
 
 // "Chart oil prices?" — a chart verb opening the message is a command.
 const CHART_VERB_COMMAND_RE = /^\s*(?:please\s+)?(?:chart|graph|plot|visuali[sz]e)\b/i;
 
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   const stripped = stripLeadingInterjection(query);
+  // "Show me the AI Regulation Dashboard" names a panel, not a new chart.
+  const explicitSubject = EXPLICIT_CHART_REQUEST_RE.exec(stripped)?.groups?.subject;
   const wantsChart =
-    (EXPLICIT_CHART_REQUEST_RE.test(stripped) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
+    (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
     || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(query))
     || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
