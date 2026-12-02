@@ -50,6 +50,7 @@ import {
   RESERVOIR_ALERT_BELOW_PERCENT_MAX,
   RESERVOIR_ALERT_BELOW_PERCENT_MIN,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
   RESERVOIR_ALERT_RESERVOIRS_MAX,
   type ReservoirAlertSettings,
   type RuleEnabledIntent,
@@ -768,7 +769,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const aiDigestEnabled = alertRule?.aiDigestEnabled ?? true;
         const chokepointAlertsOn = alertRule?.eventTypes?.includes(CHOKEPOINT_DISRUPTION_EVENT_TYPE) ?? false;
         const chokepointScope = alertRule?.chokepoints ?? [];
-        // #4273: watched-site and reservoir alerts are Pro-only; free renders
+        // #4273: watched-site, reservoir and finding alerts are Pro-only; free renders
         // their toggles off and disabled whatever a downgraded row stores.
         const proOnlyLock = isPro ? '' : ' disabled';
         const proOnlyMark = isPro ? '' : ' (Pro)';
@@ -776,6 +777,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalChangesOn = isPro && (alertRule?.eventTypes?.includes(ORBITAL_CHANGE_EVENT_TYPE) ?? false);
         const orbitalSites = alertRule?.orbitalSites ?? [];
         const reservoirAlertOn = isPro && (alertRule?.eventTypes?.includes(RESERVOIR_ALERT_EVENT_TYPE) ?? false);
+        const findingAlertsOn = isPro && (alertRule?.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE) ?? false);
         const reservoirSettings: ReservoirAlertSettings = alertRule?.reservoirAlert ?? { reservoirs: [] };
 
         const hourOptions = Array.from({ length: 24 }, (_, h) => {
@@ -920,6 +922,16 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 `<button type="button" class="us-notif-country-chip us-notif-country-chip-on" data-orbital-site-id="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(id)}">${escapeHtml(id)} ×</button>`).join('')}</div>
               <input type="search" id="usOrbitalSiteSearch" class="us-notif-country-add-input" list="usOrbitalSiteOptions" placeholder="Add a site by name" aria-label="Add a watched site" autocomplete="off" style="margin-top:6px;width:100%;box-sizing:border-box"${orbitalSites.length >= ORBITAL_ALERT_SITES_MAX ? ' disabled' : ''}>
               <datalist id="usOrbitalSiteOptions"></datalist>
+            </div>
+            <div class="ai-flow-toggle-row">
+              <div class="ai-flow-toggle-label-wrap">
+                <div class="ai-flow-toggle-label">Intelligence findings${proOnlyMark}</div>
+                <div class="ai-flow-toggle-desc">Alert when several kinds of sources report the same story, or coverage of a topic surges, even when no dashboard tab is open. Follows your sensitivity and quiet hours.</div>
+              </div>
+              <label class="ai-flow-switch">
+                <input type="checkbox" id="usFindingAlerts" aria-label="Intelligence findings"${findingAlertsOn ? ' checked' : ''}${proOnlyLock}>
+                <span class="ai-flow-slider"></span>
+              </label>
             </div>
             <div class="ai-flow-toggle-row">
               <div class="ai-flow-toggle-label-wrap">
@@ -1371,6 +1383,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalWindowsEl = container.querySelector<HTMLInputElement>('#usOrbitalWindowAlerts');
         const orbitalChangesEl = container.querySelector<HTMLInputElement>('#usOrbitalChangeAlerts');
         const reservoirEl = container.querySelector<HTMLInputElement>('#usReservoirAlerts');
+        const findingEl = container.querySelector<HTMLInputElement>('#usFindingAlerts');
         const connectedChannelTypes = Array.from(
           container.querySelectorAll<HTMLElement>('[data-channel-type]'),
         )
@@ -1404,8 +1417,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const orbitalChangesOn = isPro && (orbitalChangesEl?.checked ?? false);
         // Reservoir level alert: the toggle is the opt-in; OFF clears the reservoir list.
         const reservoirOn = isPro && (reservoirEl?.checked ?? false);
+        const findingsOn = isPro && (findingEl?.checked ?? false);
         const eventTypes = [
           ...(reservoirOn ? [RESERVOIR_ALERT_EVENT_TYPE] : []),
+          ...(findingsOn ? [INTELLIGENCE_FINDING_EVENT_TYPE] : []),
           ...(watchlistOn ? [WATCHLIST_STORY_EVENT_TYPE] : []),
           ...(chokepointOn ? [CHOKEPOINT_DISRUPTION_EVENT_TYPE] : []),
           ...(orbitalWindowsOn ? [ORBITAL_WINDOW_EVENT_TYPE] : []),
@@ -1978,7 +1993,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           target.dataset.userSet = '';
           container.querySelector<HTMLElement>('#usNotifEnabledNote')?.toggleAttribute('hidden', true);
         }
-        if (target.id === 'usNotifEnabled' || target.id === 'usNotifSensitivity' || target.id === 'usWatchlistAlerts' || target.id === 'usChokepointAlerts' || target.id === 'usOrbitalWindowAlerts' || target.id === 'usOrbitalChangeAlerts' || target.id === 'usReservoirAlerts' || target.id === 'usReservoirBelowPercent' || target.id === 'usReservoirSeasonal') {
+        if (target.id === 'usNotifEnabled' || target.id === 'usNotifSensitivity' || target.id === 'usWatchlistAlerts' || target.id === 'usChokepointAlerts' || target.id === 'usOrbitalWindowAlerts' || target.id === 'usOrbitalChangeAlerts' || target.id === 'usReservoirAlerts' || target.id === 'usFindingAlerts' || target.id === 'usReservoirBelowPercent' || target.id === 'usReservoirSeasonal') {
           if (alertRuleDebounceTimer) clearTimeout(alertRuleDebounceTimer);
           alertRuleDebounceTimer = setTimeout(() => {
             alertRuleDebounceTimer = null;
