@@ -50,7 +50,7 @@ const titleOf = (n) => reservoirEvent(n).payload.title;
 
 /** Runs one drain. `failTelegramSend` lists 1-based send numbers that Telegram rejects. */
 /** `lremFails(raw)` answers 'status' (the command errors), 'throw' (its request rejects), 'body-timeout' (its body read times out), 'bad-json' (its body is not JSON), 'short' (its response lacks a result), 'non-numeric' (its result is not a count) or 'http' (its request is non-OK). */
-async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTelegramSend = null, lremFails = null, logs = null, removals = null, entitlement = 1 } = {}) {
+async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTelegramSend = null, lremFails = null, logs = null, removals = null, entitlement = 1, findings = [], channelReads = null } = {}) {
   const sent = [];
   const silence = [console.log, console.warn, console.error];
   console.log = console.warn = console.error = (...args) => { logs?.push(args.join(' ')); };
@@ -63,6 +63,7 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
       return { ok: true, json: async () => [{ userId: 'user-1', digestMode: 'realtime', eventTypes: [], sensitivity: 'critical', channels: ['telegram'], variant: 'full', quietHoursEnabled: true, quietHoursOverride: 'batch_on_wake' }] };
     }
     if (path.includes('/relay/channels')) {
+      channelReads?.push(body.deliveryChannels);
       return { ok: true, json: async () => [{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: 'chat-1' }] };
     }
     // Reservoir alerts are Pro-only, so the drains here run as a Pro user
@@ -85,8 +86,10 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
       return { status: 200, ok: true, json: async () => ({ ok: true }) };
     }
     if (path.startsWith('/RPUSH/')) { held.push(decodeURIComponent(path.split('/')[3])); return { ok: true, json: async () => ({ result: held.length }) }; }
-    if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: held.length }) };
-    if (path.startsWith('/LRANGE/')) return { ok: true, json: async () => ({ result: [...held] }) };
+    const queueFor = key => key.endsWith(':telegram-findings') ? findings : held;
+    const queue = queueFor(decodeURIComponent(path.split('/')[2] ?? ''));
+    if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: queue.length }) };
+    if (path.startsWith('/LRANGE/')) return { ok: true, json: async () => ({ result: [...queue] }) };
     if (path.startsWith('/LREM/')) throw new Error('held alerts are removed through /pipeline, not one request per alert');
     if (path.endsWith('/pipeline') && Array.isArray(body) && body.length > 0 && body.every((cmd) => cmd[0] === 'LREM')) {
       removals?.push(body.map((cmd) => cmd[3]));
@@ -96,11 +99,12 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
       if (modes.includes('body-timeout')) return { ok: true, json: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); } };
       if (modes.includes('bad-json')) return { ok: true, json: async () => { throw new SyntaxError('Unexpected token'); } };
       if (modes.includes('short')) return { ok: true, json: async () => body.slice(1).map(() => ({ result: 1 })) };
-      return { ok: true, json: async () => body.map(([, , , raw], i) => {
+      return { ok: true, json: async () => body.map(([, key, , raw], i) => {
         if (modes[i] === 'status') return { error: 'ERR stub' };
         if (modes[i] === 'non-numeric') return { result: 'OK' };
-        const at = held.indexOf(raw);
-        if (at >= 0) held.splice(at, 1);
+        const matchingQueue = queueFor(key);
+        const at = matchingQueue.indexOf(raw);
+        if (at >= 0) matchingQueue.splice(at, 1);
         return { result: at >= 0 ? 1 : 0 };
       }) };
     }
@@ -119,6 +123,21 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
 const safeJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const asHeld = (events) => events.map((e) => JSON.stringify(e));
 const countOf = (texts, title) => texts.filter((t) => t.includes(title)).length;
+
+it('drains quiet-hours findings separately with their descriptions and only Telegram requested', async () => {
+  const findings = asHeld([{
+    eventType: 'intelligence_finding',
+    userId: 'user-1',
+    severity: 'high',
+    payload: { title: 'Market divergence detected', description: 'Price moved sharply. · Confidence 80%' },
+  }]);
+  const channelReads = [];
+  const sent = await drain([], { findings, channelReads });
+  assert.deepEqual(channelReads, [['telegram']]);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /INTELLIGENCE FINDING\n.*Market divergence detected\nPrice moved sharply\. · Confidence 80%/u);
+  assert.deepEqual(findings, []);
+});
 
 describe('quiet-hours drain with a long held batch', () => {
   it('splits 60 held reservoir alerts into Telegram messages of at most 4096 characters and delivers every alert once', async () => {

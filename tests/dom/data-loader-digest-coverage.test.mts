@@ -6,6 +6,7 @@ import type { ClusteredEvent } from '@/types';
 
 const mocks = vi.hoisted(() => ({
   checkBatchForBreakingAlerts: vi.fn(),
+  queueTelegramFindings: vi.fn(),
   clusterNews: vi.fn(),
   analyzeCorrelations: vi.fn(),
   enqueueSentryCall: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@/services/analytics', async (importOriginal) => ({
 vi.mock('@/services/breaking-news-alerts', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/breaking-news-alerts')>(),
   checkBatchForBreakingAlerts: mocks.checkBatchForBreakingAlerts,
+  queueTelegramFindings: mocks.queueTelegramFindings,
 }));
 
 vi.mock('@/services/analysis-worker', () => ({
@@ -151,6 +153,7 @@ async function makeLoader() {
 describe('digest coverage follows the selected browser response', () => {
   beforeEach(() => {
     mocks.checkBatchForBreakingAlerts.mockReset();
+    mocks.queueTelegramFindings.mockReset();
     mocks.clusterNews.mockReset();
     mocks.analyzeCorrelations.mockReset();
     mocks.enqueueSentryCall.mockReset();
@@ -1033,6 +1036,30 @@ describe('digest coverage follows the selected browser response', () => {
     expect(selected?.servedStale).toBe(true);
     expect(internal.commitNewsFreshness(obsoleteGeneration, selected?.servedStale ?? false)).toBe(false);
     expect(internal.canNotifyForCommittedNews(freshGeneration, false)).toBe(true);
+  });
+
+  it.each([false, true])('only mirrors the automatic correlation popup for fresh news (stale: %s)', async (stale) => {
+    const { loader, internal } = await makeLoader();
+    const ctx = (loader as unknown as { ctx: AppContext }).ctx;
+    const show = vi.fn();
+    ctx.ensureSignalModal = vi.fn().mockResolvedValue({ show });
+    ctx.findingsBadge = { isPopupEnabled: () => true } as AppContext['findingsBadge'];
+    const signal = {
+      id: 'finding-1', type: 'silent_divergence', title: 'Market divergence',
+      description: 'Price moved sharply', confidence: 0.8, timestamp: new Date(), data: {},
+    };
+    mocks.analyzeCorrelations.mockResolvedValueOnce([signal]);
+    expect(internal.commitNewsFreshness(internal.beginNewsLoad(), stale)).toBe(true);
+
+    await internal.runCorrelationAnalysis();
+
+    if (stale) {
+      expect(show).not.toHaveBeenCalled();
+      expect(mocks.queueTelegramFindings).not.toHaveBeenCalled();
+    } else {
+      expect(show).toHaveBeenCalledExactlyOnceWith([signal]);
+      expect(mocks.queueTelegramFindings).toHaveBeenCalledExactlyOnceWith([signal]);
+    }
   });
 
   it('a superseded correlation clustering pass cannot replace current clusters (#7782)', async () => {

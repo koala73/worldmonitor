@@ -136,7 +136,7 @@ describe('processEvent — an alert delivered to a channel', () => {
         return Response.json([{ channelType: 'telegram', chatId: '12345', verified: true, telegramOwnership: 'verified_callback' }]);
       }
       if (url.includes('relay%3Aentitlement')) return Response.json({ result: '1' });
-      if (url.includes('/LLEN/')) return Response.json({ result: held.length });
+      if (url.includes('/LLEN/')) return Response.json({ result: decodeURIComponent(url).endsWith(':telegram-findings') ? 0 : held.length });
       if (url.includes('/LRANGE/')) return Response.json({ result: held });
       if (url.startsWith('https://api.telegram.org/')) {
         sends.push(JSON.parse(String(init?.body)).text);

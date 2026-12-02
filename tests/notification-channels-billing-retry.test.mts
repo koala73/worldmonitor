@@ -22,6 +22,7 @@ import {
   setEmailChannel,
   startSlackOAuth,
   getChannelsData,
+  publishIntelligenceFinding,
   __setNotificationChannelsClientDepsForTests,
   saveAlertRules,
   IncompatibleDeliveryError,
@@ -99,6 +100,26 @@ function installAbortableRetryTransport(controller: AbortController) {
 
 afterEach(() => {
   __setNotificationChannelsClientDepsForTests(null);
+});
+
+it('queues the finding title and confidence with authentication for the right account', async () => {
+  const { calls } = installTransport([Response.json({ ok: true })]);
+  await publishIntelligenceFinding({
+    id: 'finding-1',
+    type: 'silent_divergence',
+    title: 'Market divergence detected',
+    description: 'Price moved sharply.',
+    confidence: 0.8,
+    timestamp: new Date(),
+    data: {},
+  }, 'user_1');
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, '/api/notify');
+  assert.equal(new Headers(calls[0].init?.headers).get('authorization'), 'Bearer token-abc');
+  const body = JSON.parse(String(calls[0].init?.body));
+  assert.equal(body.eventType, 'intelligence_finding');
+  assert.deepEqual(body.payload, { title: 'Market divergence detected', description: 'Confidence 80% · Price moved sharply.' });
 });
 
 describe('legacy alert-rule delivery errors', () => {

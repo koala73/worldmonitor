@@ -9,7 +9,9 @@ import type { NewsItem } from '@/types';
 import type { OrefAlert } from '@/services/oref-alerts';
 import { getSourceTier } from '@/config/feeds';
 import { isDesktopRuntime, getRemoteApiBaseUrl } from '@/services/runtime';
-import { getClerkToken } from '@/services/clerk';
+import { getClerkToken, getCurrentClerkUser } from '@/services/clerk';
+import { hasTier } from '@/services/entitlements';
+import type { CorrelationSignal } from './correlation';
 import { SITE_VARIANT } from '@/config/variant';
 import { effectivePubDateMs } from '@/services/feed-date';
 import { isRunningTally } from '../../shared/running-tally.js';
@@ -219,6 +221,21 @@ function isGlobalCooldown(candidateLevel: 'critical' | 'high'): boolean {
   if ((Date.now() - lastGlobalAlertMs) >= GLOBAL_COOLDOWN_MS) return false;
   if (candidateLevel === 'critical' && lastGlobalAlertLevel !== 'critical') return false;
   return true;
+}
+
+export function queueTelegramFindings(signals: CorrelationSignal[]): void {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId || !hasTier(1) || isDesktopRuntime()) return;
+  void import('./notification-channels')
+    .then(({ publishIntelligenceFinding }) => Promise.allSettled(
+      signals.map(signal => publishIntelligenceFinding(signal, userId)),
+    ))
+    .then(results => {
+      if (results.some(result => result.status === 'rejected')) {
+        console.warn('[intelligence-findings] Some Telegram findings could not be queued');
+      }
+    })
+    .catch(() => { console.warn('[intelligence-findings] Could not load the notification client'); });
 }
 
 function dispatchAlert(alert: BreakingAlert): void {

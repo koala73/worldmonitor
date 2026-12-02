@@ -466,10 +466,14 @@ const QUIET_HELD_TTL = 86400; // 24h — held events expire if never drained
 // and make the wake-up drain fetch and parse all of it in the shared relay.
 // The newest events win; a batch message never lists more than this anyway.
 const QUIET_HELD_MAX = 100;
+const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
+const TELEGRAM_FINDINGS_QUEUE_SUFFIX = ':telegram-findings';
 
 // False when Upstash refused the push, so nothing was held.
-async function holdEvent(userId, variant, eventJson) {
-  const key = `digest:quiet-held:${userId}:${variant}`;
+async function holdEvent(userId, variant, event) {
+  const suffix = event.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? TELEGRAM_FINDINGS_QUEUE_SUFFIX : '';
+  const key = `digest:quiet-held:${userId}:${variant}${suffix}`;
+  const eventJson = JSON.stringify(event);
   if ((await upstashRest('RPUSH', key, eventJson)) === null) return false;
   await upstashRest('LTRIM', key, String(-QUIET_HELD_MAX), '-1');
   await upstashRest('EXPIRE', key, String(QUIET_HELD_TTL));
@@ -485,6 +489,7 @@ async function holdEvent(userId, variant, eventJson) {
  */
 function formatHeldAlertLines(events) {
   return events.map((ev) => {
+    if (ev.eventType === INTELLIGENCE_FINDING_EVENT_TYPE) return formatMessage(ev, 'telegram');
     const coverage = formatEventCoverage(ev);
     return `[${String(ev.severity ?? 'high').toUpperCase()}] ${formatEventTitle(ev)}${coverage ? ` · ${coverage}` : ''}`;
   });
@@ -614,6 +619,13 @@ async function removeHeldItems(key, rawItems) {
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
 async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries) {
   const key = `digest:quiet-held:${userId}:${variant}`;
+  await drainHeldQueue(key, userId, variant, allowedChannelTypes, ruleCountries);
+  if (allowedChannelTypes?.includes('telegram')) {
+    await drainHeldQueue(`${key}${TELEGRAM_FINDINGS_QUEUE_SUFFIX}`, userId, variant, ['telegram'], ruleCountries);
+  }
+}
+
+async function drainHeldQueue(key, userId, variant, allowedChannelTypes, ruleCountries) {
   const len = await upstashRest('LLEN', key);
   if (!len || len === 0) return;
 
@@ -1647,6 +1659,8 @@ function shouldNotify(rule, event) {
 // Why a rule's sensitivity refuses the event: its severity, or its score under
 // the rule's bar while IMPORTANCE_SCORE_LIVE is on. null when the rule accepts it.
 function notifyBlockReason(rule, event) {
+  // The dashboard popup is a separate opt-in from critical breaking news.
+  if (event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE) return null;
   // Reservoir level alerts are scoped by the rule's own reservoir list, threshold and event-type
   // opt-in, so the realtime critical-only gate does not apply. They are not critical, so quiet
   // hours still silence them, or hold them under Batch (resolveQuietAction).
@@ -1733,6 +1747,9 @@ function formatMessage(event, channel) {
   // too, since the edge validates its type/length but not control characters,
   // and a bare fallback would reintroduce newlines into subject and body.
   const title = formatEventTitle(event);
+  if (event.eventType === INTELLIGENCE_FINDING_EVENT_TYPE) {
+    return ['🎯 INTELLIGENCE FINDING', title, formatEventDescription(event)].filter(Boolean).join('\n');
+  }
   const parts = [`[${String(event.severity ?? 'high').toUpperCase()}] ${title}`];
   if (NOTIFY_RELAY_INCLUDE_SNIPPET && typeof event.payload?.description === 'string' && event.payload.description.length > 0) {
     const snippet = formatEventDescription(event);
@@ -2338,6 +2355,8 @@ const gate = (reason, passes) => (rule, event) => (passes(rule, event) ? null : 
 const RULE_GATES = [
   gate('digest_mode', (rule) => !rule.digestMode || rule.digestMode === 'realtime'),
   gate('other_user', (rule, event) => !event.userId || rule.userId === event.userId),
+  gate('finding_channel', (rule, event) => event.eventType !== INTELLIGENCE_FINDING_EVENT_TYPE
+    || (Boolean(event.userId) && rule.channels?.includes('telegram'))),
   gate('edition', (rule, event) => !event.variant || !rule.variant || rule.variant === event.variant),
   gate('event_type', ruleMatchesEventType),
   notifyBlockReason,
@@ -2777,7 +2796,7 @@ async function deliverToRules(event, outcome) {
         continue;
       }
       console.log(`[relay] Quiet hours hold for ${rule.userId} — queuing for batch_on_wake`);
-      if (!(await holdEvent(rule.userId, rule.variant ?? 'full', JSON.stringify(event)))) {
+      if (!(await holdEvent(rule.userId, rule.variant ?? 'full', event))) {
         console.warn(`[relay] Quiet hours hold failed for ${rule.userId}: the held queue refused the event`);
         bump('holdFailed');
         continue;
@@ -2808,6 +2827,7 @@ async function deliverToRules(event, outcome) {
     }
 
     let channels = [];
+    const deliveryChannels = event.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? ['telegram'] : rule.channels ?? [];
     try {
       const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
         method: 'POST',
@@ -2816,7 +2836,7 @@ async function deliverToRules(event, outcome) {
           'Authorization': `Bearer ${RELAY_SECRET}`,
           'User-Agent': 'worldmonitor-relay/1.0',
         },
-        body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
+        body: JSON.stringify({ userId: rule.userId, deliveryChannels }),
         signal: AbortSignal.timeout(10000),
       });
       if (!chRes.ok) throw new Error(`HTTP ${chRes.status}`);
@@ -2841,7 +2861,7 @@ async function deliverToRules(event, outcome) {
       freeTierAllowsChannel(userTier, c.channelType) &&
       (c.channelType !== 'email' || c.emailOwnership === 'verified_account') &&
       (c.channelType !== 'telegram' || c.telegramOwnership === 'verified_callback') &&
-      rule.channels.includes(c.channelType));
+      deliveryChannels.includes(c.channelType));
     if (verifiedChannels.length === 0) {
       bump(rule.channels.length === 0 ? 'noChannelListed' : 'noChannelVerified');
       continue;
@@ -2851,7 +2871,7 @@ async function deliverToRules(event, outcome) {
     // #4273: the AI-composed impact block is paid output — the free catalog
     // grants no AI allowance, so tier-0 delivery must not trigger LLM
     // inference now that free rules reach this loop (Strix review 6).
-    if (AI_IMPACT_ENABLED && userTier >= 1) {
+    if (AI_IMPACT_ENABLED && userTier >= 1 && event.eventType !== INTELLIGENCE_FINDING_EVENT_TYPE) {
       impactText = sanitizeImpactText(await generateEventImpact(event, rule));
     }
     // One text per channel: the article link names the channel in its

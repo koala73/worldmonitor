@@ -4,6 +4,7 @@ import {
   readBillingVerificationCode,
 } from '@/services/billing-retry';
 import { SITE_VARIANT } from '@/config/variant';
+import type { CorrelationSignal } from './correlation';
 import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
 export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'webhook' | 'web_push';
@@ -218,6 +219,24 @@ async function authFetch(
 
   await clientDeps.sleep(delayMs, waitSignal ?? init?.signal ?? null);
   return sendOnce(path, init, pinnedUserId);
+}
+
+export async function publishIntelligenceFinding(signal: CorrelationSignal, userId: string): Promise<void> {
+  const data = signal.data as Record<string, unknown>;
+  const countryCode = typeof data.countryCode === 'string' ? data.countryCode : undefined;
+  const description = `Confidence ${Math.round(signal.confidence * 100)}% · ${signal.description}`;
+  const res = await authFetch('/api/notify', {
+    method: 'POST',
+    signal: AbortSignal.timeout(15_000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      eventType: 'intelligence_finding',
+      variant: SITE_VARIANT,
+      severity: 'high',
+      payload: { title: signal.title, description, countryCode },
+    }),
+  }, userId);
+  if (!res.ok) throw new Error(`Finding notification queue returned ${res.status}`);
 }
 
 export async function getChannelsData(

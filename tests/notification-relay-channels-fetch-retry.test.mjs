@@ -81,7 +81,7 @@ const telegramChannel = (chatId) => [{ channelType: 'telegram', verified: true, 
  * `channels(userId)` returns a Response-like object, or throws to model a
  * network error or timeout. `telegram(chatId)` does the same for sends.
  */
-function harness({ users = ['user-1'], channels, telegram, dedupDown = () => false, dedupLostResponse = () => false } = {}) {
+function harness({ users = ['user-1'], channels, telegram, enabledRule = rule, dedupDown = () => false, dedupLostResponse = () => false } = {}) {
   const redis = new Map();
   const queue = [];
   const sent = [];
@@ -129,16 +129,16 @@ function harness({ users = ['user-1'], channels, telegram, dedupDown = () => fal
       return { ok: true, status: 200, json: async () => ({ result: upstash(parts) }) };
     }
     if (parsed.pathname.includes('/relay/enabled-rules')) {
-      return { ok: true, status: 200, json: async () => users.map(rule) };
+      return { ok: true, status: 200, json: async () => users.map(enabledRule) };
     }
     if (parsed.pathname.includes('/relay/entitlement')) return { ok: true, status: 200, json: async () => ({ tier: 1 }) };
     if (parsed.pathname.includes('/relay/channels')) {
-      const { userId } = JSON.parse(init.body);
-      return channels(userId, { redis });
+      const { userId, deliveryChannels } = JSON.parse(init.body);
+      return channels(userId, { redis, deliveryChannels });
     }
     if (parsed.hostname === 'api.telegram.org') {
-      const { chat_id: chatId } = JSON.parse(init.body);
-      const res = await telegram(chatId);
+      const { chat_id: chatId, text } = JSON.parse(init.body);
+      const res = await telegram(chatId, text);
       if (res.ok) sent.push(chatId);
       return res;
     }
@@ -166,6 +166,38 @@ function harness({ users = ['user-1'], channels, telegram, dedupDown = () => fal
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const httpError = (status) => ({ ok: false, status, json: async () => ({}) });
 const telegramOk = async () => ok({ ok: true });
+
+it('sends a new intelligence finding once, to the submitting user’s Telegram only', async () => {
+  const channelReads = [];
+  const messages = [];
+  const h = harness({
+    users: ['user-1', 'user-2'],
+    enabledRule: userId => ({ ...rule(userId), channels: ['telegram', 'email'] }),
+    channels: (userId, { deliveryChannels }) => {
+      channelReads.push({ userId, deliveryChannels });
+      return ok(telegramChannel(`chat-${userId}`));
+    },
+    telegram: async (chatId, text) => {
+      messages.push({ chatId, text });
+      return telegramOk();
+    },
+  });
+  const event = {
+    eventType: 'intelligence_finding',
+    severity: 'high',
+    variant: 'full',
+    userId: 'user-1',
+    payload: { title: 'Market divergence detected', description: 'Price moved sharply. · Confidence 80%' },
+  };
+  await h.deliver(event);
+  await h.deliver(event);
+  await h.deliver({ ...event, userId: undefined });
+
+  assert.deepEqual(channelReads, [{ userId: 'user-1', deliveryChannels: ['telegram'] }]);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].chatId, 'chat-user-1');
+  assert.match(messages[0].text, /^🎯 INTELLIGENCE FINDING\n.*Market divergence detected\nPrice moved sharply\. · Confidence 80%$/u);
+});
 
 describe('relay releases the dedup claim when the channel read fails (SM-115)', () => {
   for (const [label, failure] of [

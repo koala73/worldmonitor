@@ -149,7 +149,7 @@ function installHarness({ smembers = [], smembersOk = true, pipelineOk = true, p
     // Upstash generic REST (GET/SET for entitlement cache, dedup SET NX).
     // Dedup MUST report "new" (Upstash "OK") — the relay's fail-open
     // fallback treats anything else as a duplicate on the second call.
-    if (held && path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: held.length }) };
+    if (held && path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: decodeURIComponent(path).endsWith(':telegram-findings') ? 0 : held.length }) };
     if (held && path.startsWith('/LRANGE/')) return { ok: true, json: async () => ({ result: held }) };
     if (path.startsWith('/DEL/')) {
       calls.del.push(decodeURIComponent(path.slice('/DEL/'.length)));

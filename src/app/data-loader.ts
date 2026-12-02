@@ -111,7 +111,7 @@ import {
   mergeStockAnalysisHistory,
   type StockAnalysisHistory,
 } from '@/services/stock-analysis-history';
-import { checkBatchForBreakingAlerts, dispatchOrefBreakingAlert } from '@/services/breaking-news-alerts';
+import { checkBatchForBreakingAlerts, dispatchOrefBreakingAlert, queueTelegramFindings } from '@/services/breaking-news-alerts';
 import { displayPubDateMs, effectivePubDateMs } from '@/services/feed-date';
 import { mlWorker } from '@/services/ml-worker';
 import { clusterNewsHybrid, clusterNewsWithWorkerFallback } from '@/services/clustering';
@@ -1164,6 +1164,9 @@ export class DataLoaderManager implements AppModule {
   }
 
   private showSignalNotification(signals: CorrelationSignal[], context: string): void {
+    if (!this.ctx.isDestroyed && !document.fullscreenElement) {
+      queueTelegramFindings(signals);
+    }
     void this.ctx.ensureSignalModal()
       .then((signalModal) => {
         if (!this.ctx.isDestroyed) signalModal.show(signals);
