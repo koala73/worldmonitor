@@ -235,7 +235,7 @@ export function buildProductHelpContext(
       '- WM Analyst can open Settings -> Account via a handoff button when you click it, and never modifies billing or subscriptions automatically.',
       'API access: the REST API, official SDKs, and an API key come with API Starter, API Business, and Enterprise. Pro and Pro Business connect AI clients over MCP only, with no REST API key.',
       'Seats: every self-serve plan except API Business is one named user, and shared logins are not allowed. Enterprise seats are set by the signed agreement. API Business includes five Pro licenses (the owner plus four invited teammates), managed on monthly API Business under Avatar -> Plan & billing -> Business Seats; API Business Annual seat changes go through support. More seats, SSO, or central administration need an Enterprise agreement via the pricing page.',
-      `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (refund of the unused prepaid period, after 30 days' notice), when you object to a material change to the Terms and cancel before it takes effect (pro-rata refund of the remaining prepaid term), or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. A signed Enterprise agreement controls over these rules for that customer. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
+      `Refunds: Dodo Payments is the merchant of record and handles payments and refunds. Fees are non-refundable except when World Monitor discontinues or materially and permanently degrades a feature that was part of the paid plan at purchase (World Monitor gives at least 30 days' notice, and you can choose a refund of the unused prepaid period), when you object to a material change to the Terms and cancel before it takes effect (World Monitor gives at least 30 days' notice; pro-rata refund of the remaining prepaid term), or where consumer-protection law requires it. Beta, preview, and experimental features are excluded and can change or be withdrawn without refund. Cancelling in the Billing Portal stops renewal, and access continues to the paid-through date. A signed Enterprise agreement controls over these rules for that customer. Terms: ${new URL(TERMS_PATH, facts.product.pricingUrl).href}`,
     ].join('\n');
   }
 
@@ -251,6 +251,6 @@ export function buildProductHelpContext(
   return [
     'WORLD MONITOR SETTINGS GUIDE:',
     '- Available Settings sections: Account (plan & billing), Panels, Sources, Notifications (alerts & digests), Display (theme & appearance), Map, AI, Video, API Keys, AI Agents (MCP clients), Sync, and About.',
-    '- WM Analyst can open Settings directly to the relevant section (with an inline Undo button to close it). Persistent preference changes are made inside Settings.',
+    '- WM Analyst can offer a 1-click button below your reply that opens Settings to the relevant section; it never opens Settings on its own. Persistent preference changes are made inside Settings.',
   ].join('\n');
 }

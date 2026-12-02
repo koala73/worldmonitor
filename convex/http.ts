@@ -1540,6 +1540,12 @@ http.route({
         if (body.quietHoursOverride !== undefined && !VALID_OVERRIDE.has(body.quietHoursOverride)) {
           return new Response(JSON.stringify({ error: "invalid quietHoursOverride" }), { status: 400, headers: { "Content-Type": "application/json" } });
         }
+        // Refused here, before the mutation: Convex reports a mutation's
+        // throw to Sentry even when this action maps it to a 400. The
+        // mutation still checks a window completed from the stored row.
+        if (body.quietHoursEnabled && body.quietHoursStart !== undefined && body.quietHoursStart === body.quietHoursEnd) {
+          return new Response(JSON.stringify({ error: "QUIET_HOURS_SAME_HOUR", message: "Quiet hours need different start and end hours." }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
         try {
           await ctx.runMutation((internal as any).alertRules.setQuietHoursForUser, {
             userId,
@@ -1555,7 +1561,7 @@ http.route({
         } catch (err: unknown) {
           const capability = alertCapabilityDenialResponse(err);
           if (capability) return capability;
-          const validation = alertRuleValidationResponse(err, ["COUNTRIES_LIMIT_EXCEEDED"]);
+          const validation = alertRuleValidationResponse(err, ["COUNTRIES_LIMIT_EXCEEDED", "QUIET_HOURS_SAME_HOUR"]);
           if (validation) return validation;
           throw err;
         }

@@ -311,7 +311,7 @@ export class HeatmapPanel extends Panel {
       .filter((e) => e.forwardPE !== null || e.trailingPE !== null);
 
     if (entries.length === 0) {
-      return '<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">No valuation data available</div>';
+      return '<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">No valuation data available</div>';
     }
 
     const sorted = [...entries].sort((a, b) => (a.forwardPE ?? a.trailingPE ?? 999) - (b.forwardPE ?? b.trailingPE ?? 999));
@@ -359,7 +359,7 @@ export class HeatmapPanel extends Panel {
         // snapshot, so it must not read as current data.
         const isStale = this._staleValuationSymbols.has(e.symbol.toUpperCase());
         const staleMark = isStale
-          ? ` <span title="Last known value; not refreshed this cycle" style="color:var(--text-dim);font-size:calc(9px * var(--wm-panel-effective-scale, 1))">(stale)</span>`
+          ? ` <span title="Last known value; not refreshed this cycle" style="color:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))">(stale)</span>`
           : '';
         return `<tr${isStale ? ' style="opacity:0.65"' : ''}>
   <td style="white-space:nowrap">${escapeHtml(name)}${staleMark}</td>
@@ -660,7 +660,7 @@ export class CommoditiesPanel extends Panel {
         <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.paper'))}:</span> <span class="physical-premium-value">$${escapeHtml(paperPrice)}/oz</span></div>
         <div class="physical-premium-leg"><span class="physical-premium-label">${escapeHtml(t('components.commodities.premium'))}:</span> <span class="physical-premium-value ${getChangeClass(premium.premiumPct)}">${escapeHtml(premiumUsd)}/oz (${escapeHtml(premiumPct)})</span></div>
         ${divergenceStatus}
-        <div style="margin-top:4px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)" title="${escapeHtml(premium.physical.source)}">${escapeHtml(premium.physical.source)}<br>${escapeHtml(t('components.commodities.asOf', { date: premium.physical.asOf }))}</div>
+        <div style="margin-top:4px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)" title="${escapeHtml(premium.physical.source)}">${escapeHtml(premium.physical.source)}<br>${escapeHtml(t('components.commodities.asOf', { date: premium.physical.asOf }))}</div>
       </div>`;
     });
     const composite = this._renderPhysicalDivergenceComposite();
@@ -675,7 +675,7 @@ export class CommoditiesPanel extends Panel {
     const color = physicalRegimeColor(reading.regime);
     const arrow5d = physicalTrendArrow(reading.trend5d);
     const arrow20d = physicalTrendArrow(reading.trend20d);
-    return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1))">
+    return `<div class="physical-divergence-state" style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">
       <span style="border:1px solid ${color};color:${semanticText(color)};border-radius:var(--radius-sm);padding:1px 6px">${escapeHtml(label)}</span>
       <span title="${escapeHtml(t('components.commodities.divergence.fiveDayTrend'))}">${escapeHtml(arrow5d)} 5d</span>
       <span title="${escapeHtml(t('components.commodities.divergence.twentyDayTrend'))}">${escapeHtml(arrow20d)} 20d</span>
@@ -687,12 +687,12 @@ export class CommoditiesPanel extends Panel {
     historyPoints: number,
     reason = '',
   ): string {
-    return `<div class="physical-divergence-state" style="margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(physicalDivergenceStateCopy(state, historyPoints, reason))}</div>`;
+    return `<div class="physical-divergence-state" style="margin-top:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(physicalDivergenceStateCopy(state, historyPoints, reason))}</div>`;
   }
 
   private _renderPhysicalDivergenceComposite(): string {
     if (this._physicalDivergenceUnavailable) {
-      return `<div class="physical-divergence-transport-error" style="margin-bottom:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('common.failedMarketData'))}</div>`;
+      return `<div class="physical-divergence-transport-error" style="margin-bottom:8px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('common.failedMarketData'))}</div>`;
     }
     const composite = this._physicalDivergence?.composite;
     if (!composite) return '';
@@ -715,7 +715,7 @@ export class CommoditiesPanel extends Panel {
         nonOkMember?.reason ?? composite.reason,
       );
     }
-    return `<div class="physical-divergence-composite" style="margin-bottom:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>`;
+    return `<div class="physical-divergence-composite" style="margin-bottom:8px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(label)}</div>`;
   }
 
   private _physicalDivergenceCohortMatches(
@@ -729,7 +729,7 @@ export class CommoditiesPanel extends Panel {
 
   private _renderXau(): string {
     const gcf = this._commodityData.find(d => d.symbol === 'GC=F' && d.price !== null);
-    if (!gcf?.price) return `<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">Gold price unavailable</div>`;
+    if (!gcf?.price) return `<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">Gold price unavailable</div>`;
 
     const goldUsd = gcf.price;
     const fxMap = new Map(this._commodityData.filter(d => d.symbol?.endsWith('=X')).map(d => [d.symbol!, d]));
@@ -742,7 +742,7 @@ export class CommoditiesPanel extends Panel {
       const formatted = Math.round(xauPrice).toLocaleString();
       return `<div class="commodity-item">
         <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-        <div class="commodity-price" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatted)}</div>
+        <div class="commodity-price" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatted)}</div>
       </div>`;
     }).filter(Boolean);
 
@@ -750,12 +750,12 @@ export class CommoditiesPanel extends Panel {
       const placeholders = XAU_CURRENCY_CONFIG.map(cfg =>
         `<div class="commodity-item">
           <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-          <div class="commodity-price" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">--</div>
+          <div class="commodity-price" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">--</div>
         </div>`
       ).join('');
-      return `<div class="commodities-grid">${placeholders}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">FX rates unavailable</div>`;
+      return `<div class="commodities-grid">${placeholders}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">FX rates unavailable</div>`;
     }
-    return `<div class="commodities-grid">${rows.join('')}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Computed from GC=F + Yahoo FX</div>`;
+    return `<div class="commodities-grid">${rows.join('')}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Computed from GC=F + Yahoo FX</div>`;
   }
 
   private _render(): void {
@@ -787,7 +787,7 @@ export class CommoditiesPanel extends Panel {
           ${changeStr ? `<div class="commodity-change ${escapeHtml(changeClass)}">${escapeHtml(changeStr)}</div>` : ''}
         </div>`;
       }).join('');
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div class="commodities-grid">${items}</div><div style="margin-top:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
+      this.setSafeContent(unsafeRawHtml(tabBar + `<div class="commodities-grid">${items}</div><div style="margin-top:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
       return;
     }
 
@@ -809,7 +809,7 @@ export class CommoditiesPanel extends Panel {
         this.showRetrying(t('common.failedCommodities'));
         return;
       }
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div style="padding:8px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">${t('common.failedCommodities')}</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
+      this.setSafeContent(unsafeRawHtml(tabBar + `<div style="padding:8px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${t('common.failedCommodities')}</div>`, 'legacy Panel.setContent() migration'), this.revealActiveTab);
       return;
     }
 

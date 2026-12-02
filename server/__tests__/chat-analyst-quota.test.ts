@@ -32,16 +32,18 @@ vi.mock("../worldmonitor/intelligence/v1/chat-analyst-context", () => ({
   assembleAnalystContext: (...args: unknown[]) => assembleAnalystContext(...args),
 }));
 
+const buildAnalystMessages = vi.fn(({ query }: { query: string }) => [
+  { role: "system", content: "system prompt" },
+  { role: "user", content: query },
+]);
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-prompt", () => ({
-  buildAnalystMessages: ({ query }: { query: string }) => [
-    { role: "system", content: "system prompt" },
-    { role: "user", content: query },
-  ],
+  buildAnalystMessages: (...args: unknown[]) => buildAnalystMessages(...args),
   buildAnalystPriceGroundText: ({ query }: { query: string }) => query,
 }));
 
+const buildActionEvents = vi.fn(() => []);
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-actions", () => ({
-  buildActionEvents: () => [],
+  buildActionEvents: (...args: unknown[]) => buildActionEvents(...args),
 }));
 
 const callLlmReasoningStream = vi.fn();
@@ -407,5 +409,23 @@ describe("api/chat-analyst desktop-key meter", () => {
     });
     await handler(analystRequest(JSON.stringify({ query: "What changed?" })));
     expect(runRedisPipeline).not.toHaveBeenCalled();
+  });
+
+  test("passes emitted dashboard actions into buildAnalystMessages before streaming", async () => {
+    const emitted = [{ type: "set_view", label: "Show Europe", view: "eu" }];
+    buildActionEvents.mockReturnValueOnce(emitted);
+    buildAnalystMessages.mockClear();
+
+    const response = await handler(analystRequest(JSON.stringify({ query: "Zoom the map to Europe" })));
+    expect(response.status).toBe(200);
+    expect(buildActionEvents).toHaveBeenCalledWith("Zoom the map to Europe");
+    expect(buildAnalystMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "Zoom the map to Europe",
+        actions: emitted,
+      }),
+    );
+    const body = await response.text();
+    expect(body).toContain(JSON.stringify({ action: emitted[0] }));
   });
 });

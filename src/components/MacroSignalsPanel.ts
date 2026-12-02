@@ -105,7 +105,7 @@ function donutGaugeSvg(value: number | null, size = 48): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="fg-donut" role="img" aria-label="Fear and greed index: ${v}">
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" style="stroke:var(--overlay-medium)" stroke-width="5"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" style="stroke:${color}" stroke-width="5" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 ${size / 2} ${size / 2})"/>
-    <text x="${size / 2}" y="${size / 2 + 4}" text-anchor="middle" style="fill:${semanticText(color)};font-size:calc(12px * var(--wm-panel-effective-scale, 1))" font-weight="bold">${v}</text>
+    <text x="${size / 2}" y="${size / 2 + 4}" text-anchor="middle" style="fill:${semanticText(color)};font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1))" font-weight="bold">${v}</text>
   </svg>`;
 }
 
@@ -202,7 +202,7 @@ export class MacroSignalsPanel extends Panel {
       <div class="macro-signals-container">
         <div class="macro-verdict ${verdictClass}">
           <span class="verdict-label">${t('components.macroSignals.overall')}</span>
-          <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));border:1px solid color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);padding:1px 5px;border-radius:var(--radius-sm);font-weight:var(--fw-strong);letter-spacing:0.04em;vertical-align:middle">&#x20bf; BTC</span>
+          <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);color:var(--semantic-high-text, var(--semantic-high));border:1px solid color-mix(in srgb, var(--semantic-high) var(--tint-line), transparent);padding:1px 5px;border-radius:var(--radius-sm);font-weight:var(--fw-strong);letter-spacing:0.04em;vertical-align:middle">&#x20bf; BTC</span>
           <span class="verdict-value">${d.verdict === 'BUY' ? t('components.macroSignals.verdict.buy') : d.verdict === 'CASH' ? t('components.macroSignals.verdict.cash') : escapeHtml(d.verdict)}</span>
           <span class="verdict-detail">${t('components.macroSignals.bullish', { count: String(d.bullishCount), total: String(d.totalCount) })}</span>
         </div>

@@ -193,6 +193,8 @@ export class ChatAnalystPanel extends Panel {
   private clearBtnEl: HTMLButtonElement | null = null;
   private exportBtnEl: HTMLButtonElement | null = null;
   private contentDelegationAttached = false;
+  private scrollToBottomRaf: number | null = null;
+  private readonly actionFooters = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
     super({
@@ -531,9 +533,30 @@ export class ChatAnalystPanel extends Panel {
   }
 
   private insertActionNode(bubble: HTMLElement, node: HTMLElement): void {
-    const body = bubble.querySelector('.chat-msg-body');
-    if (body) bubble.insertBefore(node, body);
-    else bubble.appendChild(node);
+    let footer = this.actionFooters.get(bubble);
+    if (!footer || footer.parentNode !== bubble) {
+      footer = h('div', { className: 'chat-action-chips' });
+      bubble.appendChild(footer);
+      this.actionFooters.set(bubble, footer);
+    }
+    footer.appendChild(node);
+    this.keepActionNodeInView(node);
+  }
+
+  private keepActionNodeInView(node: HTMLElement): void {
+    if (this.messagesEl.lastElementChild?.contains(node)) {
+      this.scrollToBottom();
+      return;
+    }
+    this.cancelPendingScrollToBottom();
+    const containerRect = this.messagesEl.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    if (containerRect.height <= 0 || nodeRect.height <= 0) return;
+    if (nodeRect.top < containerRect.top) {
+      this.messagesEl.scrollTop += nodeRect.top - containerRect.top;
+    } else if (nodeRect.bottom > containerRect.bottom) {
+      this.messagesEl.scrollTop += nodeRect.bottom - containerRect.bottom;
+    }
   }
 
   private renderActionChip(bubble: HTMLElement, action: unknown): void {
@@ -798,7 +821,7 @@ export class ChatAnalystPanel extends Panel {
     chip.title = result.message;
 
     const nodes: HTMLElement[] = [chip];
-    if (result.ok && typeof result.undo === 'function') {
+    if (tier !== 'handoff' && result.ok && typeof result.undo === 'function') {
       const undoFn = result.undo;
       const undoBtn = document.createElement('button');
       undoBtn.type = 'button';
@@ -824,6 +847,9 @@ export class ChatAnalystPanel extends Panel {
             chip.className = 'chat-action-chip chat-action-chip--control chat-action-chip--undone';
             chip.textContent = `Undone: ${label}`;
             replaceChildren(row, chip);
+          } else if (outcome === 'wrong_tab') {
+            undoBtn.disabled = false;
+            undoBtn.title = 'Switch back to the tab where this was done, then Undo.';
           } else if (outcome === 'superseded') {
             undoBtn.textContent = 'Can\u2019t undo';
             undoBtn.title = 'The dashboard changed after this action. Undo would discard that change.';
@@ -836,6 +862,9 @@ export class ChatAnalystPanel extends Panel {
     }
 
     replaceChildren(row, ...nodes);
+    if (row.parentNode) {
+      this.keepActionNodeInView(row);
+    }
   }
 
   private renderDashboardControlStatus(
@@ -849,8 +878,18 @@ export class ChatAnalystPanel extends Panel {
     this.insertActionNode(bubble, row);
   }
 
+  private cancelPendingScrollToBottom(): void {
+    if (this.scrollToBottomRaf !== null) {
+      cancelAnimationFrame(this.scrollToBottomRaf);
+      this.scrollToBottomRaf = null;
+    }
+  }
+
   private scrollToBottom(): void {
-    requestAnimationFrame(() => {
+    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+    this.cancelPendingScrollToBottom();
+    this.scrollToBottomRaf = requestAnimationFrame(() => {
+      this.scrollToBottomRaf = null;
       this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
     });
   }
@@ -1136,6 +1175,7 @@ export class ChatAnalystPanel extends Panel {
   }
 
   override destroy(): void {
+    this.cancelPendingScrollToBottom();
     this.streamGuard.begin();
     this.streamAbort?.abort();
     this.streamAbort = null;

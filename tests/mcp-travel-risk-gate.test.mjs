@@ -248,13 +248,19 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
     }
   }
 
+  // Log lines and usage events carry today's date, so a trip date equal to
+  // today would read as a leak. Trip dates sit 399 or more days after the
+  // run's clock, so none of them can be today's or tomorrow's date.
+  const daysFromNow = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
   const PRIVATE_TRIP = {
-    countries: [{ country_code: 'TH', cities: ['Chiang Mai'], arrive: '2026-12-03', depart: '2026-12-04' }],
-    date_from: '2026-12-02',
-    date_to: '2026-12-06',
+    countries: [{ country_code: 'TH', cities: ['Chiang Mai'], arrive: daysFromNow(401), depart: daysFromNow(402) }],
+    date_from: daysFromNow(400),
+    date_to: daysFromNow(404),
     task_label: 'Project Larkspur',
   };
-  const PRIVATE_VALUES = ['Chiang Mai', '2026-12-03', '2026-12-04', '2026-12-02', '2026-12-06', 'Larkspur'];
+  const BEFORE_TRIP = daysFromNow(399);
+  const [privateStop] = PRIVATE_TRIP.countries;
+  const PRIVATE_VALUES = ['Chiang Mai', privateStop.arrive, privateStop.depart, PRIVATE_TRIP.date_from, PRIVATE_TRIP.date_to, 'Larkspur'];
 
   it('sends no part of the trip to logs, tool-call telemetry or usage events', async () => {
     stubSourceReads();
@@ -292,13 +298,13 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
     const { deps, pipe } = makeProDeps({ getEntitlements: async () => catalogEntitlement('pro_business_monthly') });
     const attempts = [
       { ...PRIVATE_TRIP, traveller_name: 'Jane Doe', countries: [{ ...PRIVATE_TRIP.countries[0], address: '12 Sukhumvit Soi 4' }] },
-      { ...PRIVATE_TRIP, date_to: '2026-12-01' },
+      { ...PRIVATE_TRIP, date_to: BEFORE_TRIP },
     ];
     for (const args of attempts) {
       const { result, logged } = await captureConsole(() => call(mcpHandler, proReq('POST', callBody(TOOL, args)), deps));
       assert.equal(result.body.error?.code, -32602, JSON.stringify(result.body));
       const echoed = JSON.stringify(result.body);
-      for (const value of [...PRIVATE_VALUES, 'Jane Doe', 'Sukhumvit', '2026-12-01']) {
+      for (const value of [...PRIVATE_VALUES, 'Jane Doe', 'Sukhumvit', BEFORE_TRIP]) {
         assert.ok(!echoed.includes(value), `${value} must not be echoed`);
         assert.ok(!logged.includes(value), `${value} must not be logged`);
       }

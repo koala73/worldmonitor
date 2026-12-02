@@ -1382,6 +1382,18 @@
     {
       "source": "/contact",
       "destination": "/support"
+    },
+    {
+      "source": "/terminal-dashboard",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/desktop",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/oauth-server",
+      "destination": "/api-oauth"
     }
   ]
 }

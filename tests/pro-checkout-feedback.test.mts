@@ -187,8 +187,9 @@ it('asks a signed-out buyer to create an account or sign in before Clerk opens',
   assert.equal(await attempt, false);
   assert.equal(chooser(), null);
   assert.deepEqual([f.signUps.length, f.signIns.length], [0, 0]);
-  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
-  assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'cancel' });
+  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice']);
+  assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page' });
+  assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'cancel' });
   assert.equal(f.phases.at(-1)?.kind, 'idle');
   assert.equal(document.querySelector('[role="alert"]'), null);
 });
@@ -227,9 +228,10 @@ for (const [label, form] of [[/create account/i, 'sign-up'], [/sign in/i, 'sign-
     // The sign-up code card's Sign in escape reopens sign-in with these URLs.
     assert.deepEqual(f.authReturnUrls, [{ afterSignInUrl, afterSignUpUrl }]);
     assert.deepEqual(f.returnUrlsAtOpen, [1], 'recorded before the form opens');
-    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice', 'checkout-auth-shown']);
-    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: form });
-    assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', form });
+    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice', 'checkout-auth-shown']);
+    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page' });
+    assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', choice: form });
+    assert.deepEqual(f.analyticsEvents[3]?.data, { productId: 'unknown', surface: 'pro-page', form });
   });
 }
 
@@ -247,8 +249,9 @@ for (const [how, close] of [
     assert.equal(await attempt, false);
     assert.equal(chooser(), null);
     assert.deepEqual([f.signUps.length, f.signIns.length], [0, 0]);
-    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
-    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'dismiss' });
+    assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice']);
+    assert.deepEqual(f.analyticsEvents[1]?.data, { productId: 'unknown', surface: 'pro-page' });
+    assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', choice: 'dismiss' });
   });
 }
 
@@ -338,15 +341,16 @@ it('records that the auth modal opened for a signed-out checkout click', async (
   const f = await fixture({ signedOut: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   const names = f.analyticsEvents.map(item => item.event);
-  assert.deepEqual(names, ['checkout-start', 'checkout-auth-choice', 'checkout-auth-shown']);
+  assert.deepEqual(names, ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice', 'checkout-auth-shown']);
   assert.equal(f.analyticsEvents[0]?.data?.authed, false);
-  assert.deepEqual(f.analyticsEvents[2]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
+  assert.deepEqual(f.analyticsEvents[3]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
 });
 
-it('does not record the auth modal as shown when it fails to open', async () => {
+it('records auth-open-failed instead of auth-shown when the auth modal fails to open', async () => {
   const f = await fixture({ signedOut: true, signUpError: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
-  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-auth-choice']);
+  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice', 'checkout-auth-open-failed']);
+  assert.deepEqual(f.analyticsEvents[3]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
 });
 
 it('counts an account as new only within the window after creation', async () => {

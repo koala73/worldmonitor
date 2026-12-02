@@ -136,7 +136,7 @@ export class AirlineIntelPanel extends Panel {
         this.liveIndicator = document.createElement('span');
         this.liveIndicator.className = 'live-badge';
         this.liveIndicator.textContent = '\u25CF LIVE';
-        this.liveIndicator.style.cssText = 'display:none;color:var(--semantic-positive-text, var(--semantic-positive));font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:0.5px;white-space:nowrap;';
+        this.liveIndicator.style.cssText = 'display:none;color:var(--semantic-positive-text, var(--semantic-positive));font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:0.5px;white-space:nowrap;';
         this.header.querySelector('.panel-title')?.after(this.liveIndicator);
 
         // Insert tab bar between header and content
@@ -537,13 +537,13 @@ export class AirlineIntelPanel extends Panel {
           <div class="track-flight-card" style="padding:8px 0;border-bottom:1px solid var(--border)">
             <div style="display:flex;gap:8px;align-items:baseline">
               <strong>${escapeHtml(f.flightNumber)}</strong>
-              <span style="color:var(--text-dim);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(f.carrier.name || f.carrier.iata)}</span>
-              <span style="color:${semanticText(color)};font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-left:auto">${escapeHtml(f.status)}</span>
+              <span style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(f.carrier.name || f.carrier.iata)}</span>
+              <span style="color:${semanticText(color)};font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));margin-left:auto">${escapeHtml(f.status)}</span>
             </div>
-            <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)}${depStr ? ` · ${depStr}` : ''}${arrStr}</div>
-            ${f.aircraftType ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${escapeHtml(f.aircraftType)}</div>` : ''}
-            ${(f.gate || f.terminal) ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${f.gate ? `Gate ${escapeHtml(f.gate)}` : ''}${f.terminal ? `${f.gate ? ' · ' : ''}T${escapeHtml(f.terminal)}` : ''}</div>` : ''}
-            ${f.delayMinutes > 0 ? `<div style="color:var(--semantic-high-text, var(--semantic-high));font-size:calc(12px * var(--wm-panel-effective-scale, 1))">+${f.delayMinutes}m delay</div>` : ''}
+            <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(f.origin.iata)} → ${escapeHtml(f.destination.iata)}${depStr ? ` · ${depStr}` : ''}${arrStr}</div>
+            ${f.aircraftType ? `<div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${escapeHtml(f.aircraftType)}</div>` : ''}
+            ${(f.gate || f.terminal) ? `<div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${f.gate ? `Gate ${escapeHtml(f.gate)}` : ''}${f.terminal ? `${f.gate ? ' · ' : ''}T${escapeHtml(f.terminal)}` : ''}</div>` : ''}
+            ${f.delayMinutes > 0 ? `<div style="color:var(--semantic-high-text, var(--semantic-high));font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">+${f.delayMinutes}m delay</div>` : ''}
           </div>`;
             }).join('');
             setTrustedHtml(this.content, trustedHtml(`${searchBar}<div>${rows}</div>`, "legacy direct innerHTML migration"));
@@ -586,7 +586,7 @@ export class AirlineIntelPanel extends Panel {
         const items = view.rows.map(({ item: n, ...row }) => `
       <div class="news-item" style="padding:8px 0;border-bottom:1px solid var(--border)">
         <a href="${sanitizeUrl(n.url)}" target="_blank" rel="noopener" class="news-link">${escapeHtml(n.title)}</a>
-        <div class="news-meta" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(n.sourceName)} · ${n.publishedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${scopeTagHtml(row)}</div>
+        <div class="news-meta" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(n.sourceName)} · ${n.publishedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${scopeTagHtml(row)}</div>
       </div>`).join('');
         setTrustedHtml(this.content, trustedHtml(`<div class="news-list" style="padding:0 4px">${items}</div>`, "legacy direct innerHTML migration"));
     }
@@ -620,7 +620,7 @@ export class AirlineIntelPanel extends Panel {
           </select>
           <button id="priceSearchBtn" class="icon-btn" style="padding:4px 10px">${t('header.search')}</button>
         </div>
-        <div id="priceInlineErr" style="color:var(--semantic-critical-text, var(--semantic-critical));font-size:calc(11px * var(--wm-panel-effective-scale, 1));min-height:14px"></div>`;
+        <div id="priceInlineErr" style="color:var(--semantic-critical-text, var(--semantic-critical));font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));min-height:14px"></div>`;
 
             let body: string;
             if (this.googleFlightsData.length) {
@@ -661,10 +661,10 @@ export class AirlineIntelPanel extends Panel {
           <input id="datesToInput" class="price-input panel-input" placeholder="To" maxlength="3" value="${escapeHtml(this.pricesDest)}" style="width:54px">
           <input id="datesStartInput" class="price-input panel-input" type="date" value="${escapeHtml(this.datesStart || localDateStr())}" style="width:128px">
           <input id="datesEndInput" class="price-input panel-input" type="date" value="${escapeHtml(this.datesEnd)}" style="width:128px">
-          <label style="display:flex;align-items:center;gap:4px;font-size:calc(12px * var(--wm-panel-effective-scale, 1))">
+          <label style="display:flex;align-items:center;gap:4px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
             <input id="datesRoundTripCheck" type="checkbox" ${this.datesRoundTrip ? 'checked' : ''}>${escapeHtml(t('components.airlineIntel.roundTrip'))}
           </label>
-          <label style="display:flex;align-items:center;gap:4px;font-size:calc(12px * var(--wm-panel-effective-scale, 1))">
+          <label style="display:flex;align-items:center;gap:4px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
             ${escapeHtml(t('components.airlineIntel.tripDays'))}:
             <input id="datesTripDurInput" class="price-input panel-input" type="number" min="1" value="${this.datesTripDuration}" style="width:44px">
           </label>
@@ -676,7 +676,7 @@ export class AirlineIntelPanel extends Panel {
           </select>
           <button id="datesSearchBtn" class="icon-btn" style="padding:4px 10px">${t('header.search')}</button>
         </div>
-        <div id="datesInlineErr" style="color:var(--semantic-critical-text, var(--semantic-critical));font-size:calc(11px * var(--wm-panel-effective-scale, 1));min-height:14px"></div>`;
+        <div id="datesInlineErr" style="color:var(--semantic-critical-text, var(--semantic-critical));font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));min-height:14px"></div>`;
 
             let body: string;
             if (this.datesData.length) {

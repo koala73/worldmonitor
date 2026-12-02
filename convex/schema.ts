@@ -2631,6 +2631,7 @@ export default defineSchema({
     nullHypothesisSummary: v.string(),
     status: investigationStatusValidator,
     shadowOnly: v.optional(v.boolean()),
+    shadowEnteredAt: v.optional(v.number()),
     isPublic: v.optional(v.boolean()),
     gateVerdicts: gateVerdictsValidator,
     evidenceItems: v.array(evidenceItemValidator),

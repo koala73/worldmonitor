@@ -202,14 +202,14 @@ export type AgentBusActionParseResult =
 /**
  * Execution trust tier for WM Analyst dashboard actions, aligned with
  * WEBMCP_TOOL_CANCELLATION_POLICY (src/services/webmcp.ts):
- *   - 'auto_undo': ephemeral view-state navigation — executes automatically
- *     with an inline 1-click Undo button to restore the prior state.
+ *   - 'auto_undo': ephemeral non-modal view-state navigation — executes
+ *     automatically with an inline 1-click Undo button to restore the prior state.
  *   - 'confirm': persistent workspace mutation (enabling panels, toggling
  *     layers, changing map mode, pinning investigations) — always proposed
  *     as a 1-click confirmable chip, never auto-applied.
- *   - 'handoff': external/modal product flow (billing/plans, widget creator) —
- *     always click-initiated by the user, never auto-opened over streaming text
- *     and never mutates account/billing state.
+ *   - 'handoff': external/modal product flow (Settings, billing/plans, widget
+ *     creator) — always click-initiated by the user, never auto-opened over
+ *     streaming text and never mutates account/billing state.
  *
  * Keyed exhaustively by AgentBusAction['type'] so adding a new action without
  * classifying its blast radius is a TypeScript error. The analyst server's
@@ -218,8 +218,11 @@ export type AgentBusActionParseResult =
  */
 export type AnalystActionExecutionTier = 'auto_undo' | 'confirm' | 'handoff';
 
-/** `superseded`: the dashboard no longer shows what the action produced, so reverting would discard a later change. */
-export type AnalystUndoOutcome = 'undone' | 'superseded' | 'failed';
+/**
+ * `superseded`: the dashboard no longer shows what the action produced, so reverting would discard a later change.
+ * `wrong_tab`: the action belongs to another workspace tab; Undo works again once the user is back on it.
+ */
+export type AnalystUndoOutcome = 'undone' | 'superseded' | 'wrong_tab' | 'failed';
 
 export const ANALYST_ACTION_EXECUTION_TIER: Readonly<
   Record<AgentBusAction['type'], AnalystActionExecutionTier>
@@ -228,12 +231,12 @@ export const ANALYST_ACTION_EXECUTION_TIER: Readonly<
   set_view: 'auto_undo',
   focus_country: 'auto_undo',
   set_time_range: 'auto_undo',
-  open_settings: 'auto_undo',
   open_investigation: 'auto_undo',
   enable_panel: 'confirm',
   set_layers: 'confirm',
   set_map_mode: 'confirm',
   pin_investigation: 'confirm',
+  open_settings: 'handoff',
   'suggest-widget': 'handoff',
   open_billing: 'handoff',
 });
