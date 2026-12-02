@@ -321,7 +321,7 @@ export function renderComparisons() {
   return [
     COMPARISONS_HEADING,
     '',
-    `A comparison hub plus ${pages.length} head-to-head and category pages. Each comparison matrix starts with ${common.length} common columns (${common.join(', ')}).${shortlistSummary} The pages explain where competitors excel and answer common questions. Prices were checked at publication and can change.`,
+    `A comparison hub plus ${pages.length} pages. Each comparison matrix starts with ${common.length} common columns (${common.join(', ')}).${shortlistSummary}`,
     '',
     ...entries.map((entry) => `- [${entry.title}](${entry.url}): ${entry.description}`),
   ].join('\n');
