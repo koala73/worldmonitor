@@ -3,7 +3,9 @@
  * Intelligence findings (#11687): runs the dashboard's source convergence,
  * intel triangulation and news velocity spike detectors
  * (shared/correlation-findings-core.js) over each edition's server news
- * digest, and queues one `intelligence_finding` event per new finding on
+ * digest, and its military surge and foreign presence detectors
+ * (shared/military-surge-core.js) over the seeded military flight snapshot,
+ * and queues one `intelligence_finding` event per new finding on
  * wm:events:queue. The notification relay delivers it to every rule that
  * opted in, on every channel the rule lists, whether or not a dashboard tab
  * is open.
@@ -12,7 +14,8 @@
  * topic) and a 6-hour bucket. A story keeps that id for as long as its articles
  * stay in the digest, and a velocity spike keeps it while the topic keeps
  * spiking, so neither is announced again when the bucket rolls over; the seen
- * claim per id makes a rerun publish nothing.
+ * claim per id makes a rerun publish nothing. A military surge or foreign
+ * presence keeps its id the same way while its theater or region stays active.
  */
 
 import { createHash } from 'node:crypto';
@@ -28,6 +31,15 @@ import {
   updateTopicVelocityHistory,
 } from './shared/correlation-findings-core.js';
 import { extractTopics } from './shared/market-alert-core.js';
+import {
+  MilitarySurgeEngine,
+  foreignPresenceToSignal,
+  operatorCountryCode,
+  surgeAlertToSignal,
+  THEATERS,
+  BASELINE_MIN_SAMPLES,
+  BASELINE_WINDOW_HOURS,
+} from './shared/military-surge-core.js';
 import { clusterNewsCore, effectivePubDateMs } from './shared/news-clustering-core.js';
 
 loadEnvFile(import.meta.url);
@@ -65,14 +77,42 @@ const FINDINGS_TTL_SECONDS = 60 * 60;
 const DIGEST_MAX_AGE_MS = 60 * 60 * 1000;
 const FINDING_SOURCE = 'WorldMonitor correlation engine';
 
+export const MILITARY_FLIGHTS_KEY = 'military:flights:v1';
+export const MILITARY_HISTORY_KEY = 'correlation:findings:military-history:v1';
+// Military activity is a geopolitics finding, so it goes to rules for the
+// full edition, the one whose map shows the military layer.
+export const MILITARY_EDITION = 'full';
+// The flights seeder rewrites its snapshot every few minutes (10-minute TTL).
+const FLIGHTS_MAX_AGE_MS = 15 * 60 * 1000;
+export const MILITARY_CONTINUITY_KEY = 'correlation:findings:military-active:v1';
+// A surge or concentration keeps its finding id until checks have seen it gone
+// this long: the dashboard engine's two-hour window for both. Only time
+// between checks that could see it counts, and at most one snapshot's
+// lifetime per check, so a stale or regional feed, or a stopped bundle, does
+// not make standing activity look new when it is seen again.
+const MILITARY_LAPSE_MS = 2 * 60 * 60 * 1000;
+const MILITARY_ABSENCE_STEP_MAX_MS = FLIGHTS_MAX_AGE_MS;
+// The stored activity is a baseline once its counted snapshots span a day as
+// well as reaching BASELINE_MIN_SAMPLES, so a baseline built in the quiet
+// half-hour after a deploy does not read the next routine ramp as a surge.
+const MILITARY_BASELINE_MIN_SPAN_MS = 24 * 60 * 60 * 1000;
+const MILITARY_HISTORY_TTL_SECONDS = 3 * 24 * 60 * 60;
+
 const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_TYPES, source) ? SOURCE_TYPES[source] : 'unknown');
 
 const digestKeyFor = (edition) => `news:digest:v1:${edition}:en`;
 const topicHistoryKeyFor = (edition) => `${TOPIC_HISTORY_KEY_PREFIX}:${edition}`;
 // The seen claim includes severity so a finding that strengthens to critical
-// inside its bucket reaches critical-only rules; the relay's per-user
-// coalesceKey dedup stops a second send to anyone who already got it.
+// inside its bucket reaches critical-only rules. A finding is only queued
+// again at a severity above every one it was already queued at: a finding
+// that weakens, or flips back, stays quiet, since the relay's per-user
+// coalesceKey dedup only lasts 30 minutes.
 export const seenKeyFor = (edition, findingId, severity) => `${SEEN_KEY_PREFIX}:${edition}:${findingId}:${severity}`;
+const SEVERITY_RANK = ['medium', 'high', 'critical'];
+const severityAndAbove = (severity) => {
+  const i = SEVERITY_RANK.indexOf(severity);
+  return i < 0 ? [severity] : SEVERITY_RANK.slice(i);
+};
 const shortHash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 24);
 // Maps one article of a story to the finding already raised for it, so the
 // story keeps its finding when the digest drops its oldest article (which
@@ -136,7 +176,8 @@ function finding(signal, subject, edition, nowMs, link, memberLinks = [], topic 
     title: signal.title,
     description: signal.description,
     confidence: Math.round(signal.confidence * 100) / 100,
-    severity: severityForConfidence(signal.confidence),
+    // Military signals rate their own severity, as the dashboard shows it.
+    severity: signal.severity ?? severityForConfidence(signal.confidence),
     relatedTopics: signal.data?.relatedTopics ?? [],
     ...(link ? { link } : {}),
     memberLinks,
@@ -189,6 +230,7 @@ export function findingEvent(f) {
       findingType: f.findingType,
       confidence: f.confidence,
       coalesceKey: f.findingId,
+      ...(f.countryCode ? { countryCode: f.countryCode } : {}),
       ...(f.link ? { link: f.link } : {}),
     },
   };
@@ -205,6 +247,7 @@ export function findingEvent(f) {
  *
  * Velocity spikes: a topic keeps its id while it keeps spiking; the key is
  * refreshed on every spiking tick and lapses once the topic has calmed down.
+ * Military findings carry their ids in MILITARY_CONTINUITY_KEY instead.
  */
 async function assignFindingIds(findings, redis) {
   const stories = findings.filter((f) => f.memberLinks?.length);
@@ -269,13 +312,20 @@ export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
   await assignFindingIds(findings, redis);
   if (findings.length === 0) return 0;
-  const seenKeys = findings.map((f) => seenKeyFor(f.edition, f.findingId, f.severity));
-  const seen = await redis(['MGET', ...seenKeys]);
+  // Each finding's claim at its own severity, then its claims above it.
+  const keysFor = findings.map((f) => severityAndAbove(f.severity).map((sev) => seenKeyFor(f.edition, f.findingId, sev)));
+  const flat = keysFor.flat();
+  const seen = await redis(['MGET', ...flat]);
+  const seenValue = new Map(flat.map((key, i) => [key, Array.isArray(seen) ? seen[i] : null]));
   for (const [i, f] of findings.entries()) {
-    const seenKey = seenKeys[i];
-    const prior = Array.isArray(seen) ? seen[i] : null;
-    if (prior != null) {
-      if (Number(prior) <= f.detectedAt - SEEN_REFRESH_MS) await redis(['SET', seenKey, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
+    const [seenKey] = keysFor[i];
+    // Already queued at this severity or a higher one. The claim that covers
+    // it is kept alive, so a finding that stays weaker does not outlive it.
+    const covering = keysFor[i].filter((key) => seenValue.get(key) != null);
+    if (covering.length) {
+      for (const key of covering) {
+        if (Number(seenValue.get(key)) <= f.detectedAt - SEEN_REFRESH_MS) await redis(['SET', key, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
+      }
       continue;
     }
     const claimed = await redis(['SET', seenKey, 'pending', 'NX', 'EX', CLAIM_PENDING_TTL_SECONDS]);
@@ -298,6 +348,256 @@ export async function publishNewFindings(findings, redis, failed = []) {
     }
   }
   return published;
+}
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+// A callsign is broadcaster-chosen text that reaches alert titles, so keep only
+// what ADS-B can carry: eight letters or digits.
+const adsbCallsign = (value) => text(value).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+const isOpenSky = (source) => /^opensky(?:$|[\s\-_:])/i.test(source);
+
+/**
+ * The seeded flights in the shape the surge engine reads. A flight must name
+ * a provider other than OpenSky, the rule that gates the same snapshot for the
+ * MCP surge tool, since an alert carries the flights past WorldMonitor.
+ */
+export function surgeFlights(payload) {
+  const flights = [];
+  for (const raw of Array.isArray(payload?.flights) ? payload.flights : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const source = text(raw.sourceMeta?.source) || text(raw.source);
+    if (!source || isOpenSky(source)) continue;
+    const lat = Number(raw.lat);
+    const lon = Number(raw.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) continue;
+    const model = text(raw.aircraftModel);
+    flights.push({
+      id: text(raw.id) || text(raw.hexCode) || `flight-${flights.length}`,
+      callsign: adsbCallsign(raw.callsign),
+      aircraftType: text(raw.aircraftType) || 'unknown',
+      operator: text(raw.operator) || 'unknown',
+      lat,
+      lon,
+      ...(model ? { aircraftModel: model } : {}),
+    });
+  }
+  return flights;
+}
+
+/** Stored as `{ fetchedAt, recordedAt, theaters: { id: [[timestamp, transport, fighter, recon, total], ...] } }`. */
+export function parseMilitaryHistory(raw) {
+  const history = new Map();
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return { fetchedAt: null, recordedAt: null, history }; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { fetchedAt: null, recordedAt: null, history };
+  const theaters = value.theaters && typeof value.theaters === 'object' ? value.theaters : {};
+  for (const [theaterId, rows] of Object.entries(theaters)) {
+    if (!Array.isArray(rows)) continue;
+    history.set(theaterId, rows
+      .filter((row) => Array.isArray(row) && row.length === 5 && row.every(Number.isFinite))
+      .map(([timestamp, transportCount, fighterCount, reconCount, totalMilitary]) => ({
+        theaterId, timestamp, transportCount, fighterCount, reconCount, totalMilitary, flightIds: [],
+      })));
+  }
+  const finiteOrNull = (n) => (Number.isFinite(n) ? n : null);
+  return { fetchedAt: finiteOrNull(value.fetchedAt), recordedAt: finiteOrNull(value.recordedAt), history };
+}
+
+/** Keeps the baseline window; older samples no longer count. */
+export function serializeMilitaryHistory(history, fetchedAt, nowMs) {
+  const cutoff = nowMs - BASELINE_WINDOW_HOURS * 60 * 60 * 1000;
+  const theaters = {};
+  for (const [theaterId, samples] of history) {
+    const rows = samples
+      .filter((s) => s.timestamp >= cutoff)
+      .map((s) => [s.timestamp, s.transportCount, s.fighterCount, s.reconCount, s.totalMilitary]);
+    if (rows.length) theaters[theaterId] = rows;
+  }
+  return { fetchedAt, recordedAt: nowMs, theaters };
+}
+
+// A surge or concentration that lapsed and came back is a new finding, even
+// inside the 6-hour bucket its first one was raised in, so its id also names
+// the tick that first saw it; the continuity state carries it from then on.
+function militaryFinding(signal, findingType, subject, nowMs, countryCode) {
+  const f = finding({ ...signal, type: findingType }, `${subject}|${nowMs}`, MILITARY_EDITION, nowMs, null, []);
+  f.continuitySubject = subject;
+  if (countryCode) f.countryCode = countryCode;
+  return f;
+}
+
+/** Stored as `{ military_surge: { evaluatedAt, subjects: { subject: { id, absentMs } } }, foreign_presence: {...} }`. */
+export function parseMilitaryContinuity(raw) {
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { value = null; }
+  }
+  const state = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return state;
+  for (const kind of ['military_surge', 'foreign_presence']) {
+    const k = value[kind];
+    if (!k || typeof k !== 'object' || !Number.isFinite(k.evaluatedAt)) continue;
+    const subjects = {};
+    for (const [subject, entry] of Object.entries(k.subjects && typeof k.subjects === 'object' ? k.subjects : {})) {
+      if (typeof entry?.id === 'string' && entry.id && Number.isFinite(entry.absentMs)) subjects[subject] = { id: entry.id, absentMs: entry.absentMs };
+    }
+    state[kind] = { evaluatedAt: k.evaluatedAt, subjects };
+  }
+  return state;
+}
+
+/**
+ * Gives each raised finding of `kind` the id its subject already has, and
+ * ages the subjects this check did not raise. Called only for a check that
+ * could have raised them, so absence accrues only while it is being looked
+ * for. A check that saw only part of the world (`ageAbsent: false`) keeps the
+ * ids but ages nothing, since it cannot tell a subject that left from one it
+ * could not see. Mutates the findings and returns the next state.
+ */
+export function applyMilitaryContinuity(state, kind, findings, evaluatedAt, { ageAbsent = true } = {}) {
+  const prev = state[kind] ?? { evaluatedAt: null, subjects: {} };
+  const step = !ageAbsent || prev.evaluatedAt == null ? 0 : Math.min(Math.max(evaluatedAt - prev.evaluatedAt, 0), MILITARY_ABSENCE_STEP_MAX_MS);
+  const raised = new Map(findings.filter((f) => f.findingType === kind).map((f) => [f.continuitySubject, f]));
+  const subjects = {};
+  for (const [subject, entry] of Object.entries(prev.subjects)) {
+    if (raised.has(subject)) continue;
+    const absentMs = entry.absentMs + step;
+    if (absentMs <= MILITARY_LAPSE_MS) subjects[subject] = { id: entry.id, absentMs };
+  }
+  for (const [subject, f] of raised) {
+    const earlier = prev.subjects[subject];
+    if (earlier) f.findingId = earlier.id;
+    subjects[subject] = { id: f.findingId, absentMs: 0 };
+  }
+  return { ...state, [kind]: { evaluatedAt: Math.max(evaluatedAt, prev.evaluatedAt ?? evaluatedAt), subjects } };
+}
+
+/**
+ * Whether the stored activity is a baseline yet: the producer has counted at
+ * least BASELINE_MIN_SAMPLES snapshots inside the window, and they span
+ * MILITARY_BASELINE_MIN_SPAN_MS between the first and last. Snapshots are
+ * counted across all theaters, since a theater only gets a sample when it has
+ * flights, and a theater that is usually empty must still be able to surge.
+ */
+export function militaryBaselineReady(previousHistory, nowMs) {
+  const cutoff = nowMs - BASELINE_WINDOW_HOURS * 60 * 60 * 1000;
+  const snapshots = new Set();
+  for (const samples of previousHistory.values()) {
+    for (const s of samples) if (s.timestamp >= cutoff && s.timestamp < nowMs) snapshots.add(s.timestamp);
+  }
+  if (snapshots.size < BASELINE_MIN_SAMPLES) return false;
+  // Span between counted snapshots, not up to now: a coverage gap after a
+  // short burst of snapshots is not observed time.
+  return Math.max(...snapshots) - Math.min(...snapshots) >= MILITARY_BASELINE_MIN_SPAN_MS;
+}
+
+/**
+ * The stored activity with a zero sample for each theater in each counted
+ * snapshot it had no flights in. The engine only records a theater that has
+ * flights, so without these a theater busy in a few snapshots would average
+ * only those, or fall back to the engine's fixed default.
+ */
+export function withEmptyTheaters(previousHistory) {
+  const snapshots = new Set();
+  for (const samples of previousHistory.values()) for (const s of samples) snapshots.add(s.timestamp);
+  const padded = new Map(previousHistory);
+  for (const { id: theaterId } of THEATERS) {
+    const samples = previousHistory.get(theaterId) ?? [];
+    const have = new Set(samples.map((s) => s.timestamp));
+    const empty = [...snapshots].filter((t) => !have.has(t)).map((timestamp) => ({
+      theaterId, timestamp, transportCount: 0, fighterCount: 0, reconCount: 0, totalMilitary: 0, flightIds: [],
+    }));
+    if (empty.length) padded.set(theaterId, [...samples, ...empty].sort((a, b) => a.timestamp - b.timestamp));
+  }
+  return padded;
+}
+
+/**
+ * The military findings one flight snapshot raises, and the theater activity
+ * to store for the next. The engine starts from the stored activity, so a
+ * theater's baseline spans runs the way it spans fetches in a dashboard tab.
+ * Until the stored activity is a baseline (first deploy, or the history key
+ * lost), the engine compares against a fixed default, so no surge is raised;
+ * the snapshot still counts toward the warm-up. Foreign presence compares
+ * against fixed thresholds, not the baseline, so it is raised throughout.
+ * `surges: false` checks foreign presence only.
+ */
+export function detectMilitaryFindings({ flights, previousHistory, nowMs, surges = true }) {
+  const baselineReady = surges && militaryBaselineReady(previousHistory, nowMs);
+  // The stored history is pruned to the baseline window on write, so the
+  // engine keeps every sample in it rather than its dashboard cap of 200.
+  const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: withEmptyTheaters(previousHistory), maxSamples: Infinity });
+  const findings = [];
+  for (const surge of engine.analyzeFlightsForSurge(flights)) {
+    if (baselineReady) findings.push(militaryFinding(surgeAlertToSignal(surge), 'military_surge', surge.id, nowMs));
+  }
+  for (const alert of engine.detectForeignMilitaryPresence(flights)) {
+    findings.push(militaryFinding(foreignPresenceToSignal(alert), 'foreign_presence', alert.id, nowMs, operatorCountryCode(alert.operator)));
+  }
+  // The engine only records a theater that has flights; every theater gets
+  // this snapshot, as zero activity if it had none, so a snapshot with no
+  // flights in any theater still counts toward the warm-up and the baselines.
+  const history = engine.activityHistory;
+  for (const { id: theaterId } of THEATERS) {
+    const samples = history.get(theaterId) ?? [];
+    if (samples.some((s) => s.timestamp === nowMs)) continue;
+    history.set(theaterId, [...samples, { theaterId, timestamp: nowMs, transportCount: 0, fighterCount: 0, reconCount: 0, totalMilitary: 0, flightIds: [] }]);
+  }
+  return { findings, history, surgesChecked: baselineReady };
+}
+
+/**
+ * Checks the current flight snapshot. Its activity joins the stored baseline
+ * once per snapshot, so a snapshot that outlives one tick is not counted
+ * twice, and not at all while one of its findings failed to queue. A snapshot
+ * already counted is checked again as of the tick that counted it, against
+ * the baseline it had then, so its findings keep the severity they were
+ * raised with.
+ */
+export async function runMilitaryTick(redis, nowMs) {
+  const skipped = { evaluated: false, published: 0, findings: [] };
+  const [rawFlights, rawHistory, rawContinuity] = await Promise.all([
+    redis(['GET', MILITARY_FLIGHTS_KEY]),
+    redis(['GET', MILITARY_HISTORY_KEY]),
+    redis(['GET', MILITARY_CONTINUITY_KEY]),
+  ]);
+  const { data } = unwrapEnvelope(rawFlights);
+  const fetchedAt = Number(data?.fetchedAt);
+  if (!Number.isFinite(fetchedAt) || nowMs - fetchedAt > FLIGHTS_MAX_AGE_MS) {
+    console.log('  [Findings] military: no fresh flight snapshot, skipped');
+    return skipped;
+  }
+  const flights = surgeFlights(data);
+  if (flights.length === 0) {
+    console.log('  [Findings] military: snapshot has no usable flights, skipped');
+    return skipped;
+  }
+  const stored = parseMilitaryHistory(rawHistory);
+  const counted = stored.fetchedAt === fetchedAt && stored.recordedAt !== null;
+  const evaluatedAt = counted ? stored.recordedAt : nowMs;
+  const previousHistory = counted
+    ? new Map([...stored.history].map(([id, samples]) => [id, samples.filter((s) => s.timestamp < evaluatedAt)]))
+    : stored.history;
+  // A regional snapshot (adsb.lol down, regional sources only) misses whole
+  // theaters, so it neither joins the baseline nor raises surges; the
+  // concentrations it does see are still real.
+  // Anything not marked global is treated as regional, so a snapshot that
+  // does not say stays out of the baseline.
+  const regional = data.coverage !== 'global';
+  const { findings, history, surgesChecked } = detectMilitaryFindings({ flights, previousHistory, nowMs: evaluatedAt, surges: !regional });
+  let continuity = parseMilitaryContinuity(rawContinuity);
+  continuity = applyMilitaryContinuity(continuity, 'foreign_presence', findings, evaluatedAt, { ageAbsent: !regional });
+  if (surgesChecked) continuity = applyMilitaryContinuity(continuity, 'military_surge', findings, evaluatedAt);
+  await redis(['SET', MILITARY_CONTINUITY_KEY, JSON.stringify(continuity), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
+  const failed = [];
+  const published = await publishNewFindings(findings, redis, failed);
+  if (!counted && !regional && failed.length === 0) {
+    await redis(['SET', MILITARY_HISTORY_KEY, JSON.stringify(serializeMilitaryHistory(history, fetchedAt, nowMs)), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
+  }
+  console.log(`  [Findings] military: ${flights.length} flights, ${findings.length} findings, ${published} new`);
+  return { evaluated: true, published, findings };
 }
 
 export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, deadlineAtMs = Infinity } = {}) {
@@ -344,7 +644,29 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
     published += queued;
     all.push(...findings);
   }
-  return { generatedAt: nowMs, published, editionsEvaluated, findings: all.map(({ memberLinks: _members, topic: _topic, ...f }) => f) };
+  let militaryEvaluated = false;
+  if (Date.now() > deadlineAtMs - EDITION_MIN_BUDGET_MS) {
+    console.warn('  [Findings] fetch deadline near, military findings left for the next tick');
+  } else {
+    // A failure here must not fail the tick: the news findings above are
+    // already queued and their baselines saved, and a retried tick would add
+    // a second velocity sample to every topic.
+    try {
+      const military = await runMilitaryTick(redis, nowMs);
+      militaryEvaluated = military.evaluated;
+      published += military.published;
+      all.push(...military.findings);
+    } catch (err) {
+      console.warn(`  [Findings] military check failed, left for the next tick: ${err?.message || err}`);
+    }
+  }
+  return {
+    generatedAt: nowMs,
+    published,
+    editionsEvaluated,
+    militaryEvaluated,
+    findings: all.map(({ memberLinks: _members, topic: _topic, continuitySubject: _subject, ...f }) => f),
+  };
 }
 
 function liveRedis() {

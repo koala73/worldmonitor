@@ -1568,7 +1568,7 @@ export default defineConfig(({ mode, command }) => {
             // barrel. Co-chunk both files so the merged list and its raw data
             // ship together off the entry chunk. (#4478)
             if (id.endsWith('/src/config/military-bases.ts') || id.endsWith('/src/config/bases-expanded.ts')
-                || id.endsWith('/shared/military-bases-data.ts')) {
+                || id.endsWith('/shared/military-bases-data.js')) {
               return 'military-bases-data';
             }
             // Correlation engine (engine + 4 adapters) is dynamic-imported at its
