@@ -174,18 +174,45 @@ export function findingEvent(f) {
 }
 
 /**
- * Reuses the finding id an earlier tick gave any article of this story. An id
- * another story holds this tick (its own or adopted) is left alone, so a story
+ * Gives each story the finding id an earlier tick gave most of its articles,
+ * so regrouped clusters keep their alerts. Each earlier id goes to one story,
+ * the one sharing the most articles with it (its own id wins a tie). A story
+ * whose own id went to another story is new and gets a fresh id, so a story
  * that split in two keeps one alert per half.
  */
-async function adoptStoryFindingId(f, redis, taken) {
-  const keys = f.memberLinks.map((link) => memberKeyFor(f.edition, f.findingType, link, f.detectedAt));
-  for (const key of keys) {
-    const earlier = await redis(['GET', key]);
-    if (typeof earlier === 'string' && earlier && !taken.has(earlier)) { f.findingId = earlier; break; }
+async function assignStoryFindingIds(findings, redis) {
+  const stories = findings.filter((f) => f.memberLinks?.length);
+  const scope = (f, id) => `${f.edition}|${f.findingType}|${id}`;
+  const votes = [];
+  for (const f of stories) {
+    const counts = new Map();
+    for (const link of f.memberLinks) {
+      const earlier = await redis(['GET', memberKeyFor(f.edition, f.findingType, link, f.detectedAt)]);
+      if (typeof earlier === 'string' && earlier) counts.set(earlier, (counts.get(earlier) ?? 0) + 1);
+    }
+    for (const [id, count] of counts) votes.push({ f, id, count, own: id === f.findingId });
   }
-  taken.add(f.findingId);
-  for (const key of keys) await redis(['SET', key, f.findingId, 'EX', SEEN_TTL_SECONDS]);
+  votes.sort((a, b) => b.count - a.count || Number(b.own) - Number(a.own));
+  const assigned = new Set();
+  const settled = new Set();
+  for (const { f, id } of votes) {
+    if (settled.has(f) || assigned.has(scope(f, id))) continue;
+    f.findingId = id;
+    assigned.add(scope(f, id));
+    settled.add(f);
+  }
+  for (const f of stories) {
+    if (settled.has(f)) continue;
+    if (assigned.has(scope(f, f.findingId))) {
+      f.findingId = createHash('sha256').update(`${f.findingId}|split|${f.memberLinks[0]}`).digest('hex').slice(0, 24);
+    }
+    assigned.add(scope(f, f.findingId));
+  }
+  for (const f of stories) {
+    for (const link of f.memberLinks) {
+      await redis(['SET', memberKeyFor(f.edition, f.findingType, link, f.detectedAt), f.findingId, 'EX', SEEN_TTL_SECONDS]);
+    }
+  }
 }
 
 /**
@@ -194,9 +221,8 @@ async function adoptStoryFindingId(f, redis, taken) {
  */
 export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
-  const taken = new Set(findings.map((f) => f.findingId));
+  await assignStoryFindingIds(findings, redis);
   for (const f of findings) {
-    if (f.memberLinks?.length) await adoptStoryFindingId(f, redis, taken);
     const seenKey = seenKeyFor(f.edition, f.findingId, f.severity);
     const claimed = await redis(['SET', seenKey, '1', 'NX', 'EX', SEEN_TTL_SECONDS]);
     if (claimed !== 'OK') continue;
