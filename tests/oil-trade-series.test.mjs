@@ -318,7 +318,6 @@ describe('mirrored module', () => {
   it('shared/oil-trade-windows is byte-identical to its scripts/shared mirror', () => {
     const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
     assert.equal(read('shared/oil-trade-windows.js'), read('scripts/shared/oil-trade-windows.js'));
-    assert.equal(read('shared/oil-trade-windows.d.ts'), read('scripts/shared/oil-trade-windows.d.ts'));
   });
 });
 

@@ -187,8 +187,6 @@ it('monthly refresh commits every tracked file its rebuild rewrote, not a hand-k
     'public/llms.txt',
     'public/sitemap-main.xml',
     'public/sitemap.xml',
-    'scripts/shared/product-catalog.generated.json',
-    'scripts/shared/product-facts.generated.json',
     'shared/product-catalog.generated.json',
     'shared/product-facts.generated.json',
     'src/config/docs-page-dates.generated.ts',

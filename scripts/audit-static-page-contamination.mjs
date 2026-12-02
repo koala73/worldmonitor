@@ -50,7 +50,7 @@
 // test for the side-effecting --apply path (would require a Redis double;
 // out of scope for this one-shot script).
 
-import { isInstitutionalStaticPage } from './shared/url-classifier.js';
+import { isInstitutionalStaticPage } from '../shared/url-classifier.js';
 import { getRedisCredentials } from './_seed-utils.mjs';
 import { HASH_FIELDS_WITH_LENGTH_SCRIPT } from './lib/story-track-batch-reader.mjs';
 

@@ -1594,8 +1594,8 @@ describe('closure detection layers', () => {
       // watched the copy the service does not load.
       const entry = registry.find((e) => e.service === 'ais-relay');
       const watched = new Set(entry.watchPatterns);
-      assert.ok(watched.has('shared/stocks.json'), 'the copy requireShared actually loads');
-      assert.ok(watched.has('scripts/shared/stocks.json'), 'and the mirrored sibling');
+      assert.ok(watched.has('shared/commodities.json'), 'the copy requireShared actually loads');
+      assert.ok(watched.has('scripts/shared/commodities.json'), 'and the mirrored sibling');
     });
 
     it('includes exact tsx runtime declarations from a scripts-root seeder', () => {

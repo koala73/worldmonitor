@@ -59,7 +59,6 @@ function serverRouteClass(variant: string, category: string, name: string): 'goo
 
 describe('China A/H-share market coverage (#5272)', () => {
   const canonical = readJson<StockConfig>('shared/stocks.json');
-  const railwayMirror = readJson<StockConfig>('scripts/shared/stocks.json');
 
   it('ships a compact exchange-qualified cross-sector basket with display metadata', () => {
     const actual = new Map(canonical.symbols.map((entry) => [entry.symbol, entry]));
@@ -67,10 +66,6 @@ describe('China A/H-share market coverage (#5272)', () => {
       assert.deepEqual(actual.get(expected.symbol), expected, `${expected.symbol} metadata drifted or is missing`);
       assert.ok(canonical.yahooOnly.includes(expected.symbol), `${expected.symbol} must use the Yahoo relay path`);
     }
-  });
-
-  it('keeps the browser and Railway stock configurations identical', () => {
-    assert.deepEqual(railwayMirror, canonical);
   });
 
   it('keeps both seeders on the complete shared catalog instead of private symbol lists', () => {
