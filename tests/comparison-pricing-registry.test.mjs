@@ -149,6 +149,10 @@ describe('comparison pricing registry', () => {
   it('rejects a competitor price that disagrees with the registry', () => {
     const wrong = prosePricingViolations('fixture', 'OrreryX costs $1.99/month.');
     assert.ok(wrong.some((line) => line.includes('$1.99')));
+    assert.deepEqual(
+      prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month; $1.99/month buys The World Now Pro.'),
+      [],
+    );
     assert.deepEqual(prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month.'), []);
     const catalogOnCompetitor = prosePricingViolations('fixture', 'OrreryX Analyst costs $39.99/month.');
     assert.ok(catalogOnCompetitor.some((line) => line.includes('$39.99')));

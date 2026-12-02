@@ -455,7 +455,6 @@ export function matrixPricingViolations(rows) {
 }
 
 export const STALE_PRICING_PATTERNS = [
-  { re: /OrreryX(?:(?!the-world-now|The World Now)[\s\S]){0,180}\$1\.99/g, label: 'OrreryX must not be given the $1.99 price' },
   { re: /Sentinel \(Axonia\)[\s\S]{0,220}\$3\.99|\$3\.99[\s\S]{0,120}Sentinel \(Axonia\)/g, label: 'Sentinel (Axonia) has no public $3.99 price' },
   { re: /Team Plus|\$499(?![\d,])/g, label: 'Off-Nadir Team Plus at $499/mo is no longer on the pricing page' },
   { re: /\$899,99\.99/g, label: 'World Monitor API annual price is $899.99, not $899,99.99' },
