@@ -78,7 +78,7 @@ function sourceFetch(url, options) {
 }
 
 // ZIP headers are not trusted: inflate each entry with a bounded output
-// before ExcelJS inflates the same bytes without one.
+// before the XLSX parser inflates the same bytes without one.
 function assertWorkbookWithinBudget(bytes, source) {
   try {
     assertZipExpansionWithin(bytes, 50_000_000);
@@ -93,7 +93,7 @@ async function readSheetRows(bytes, sheetName, source) {
   const book = readXlsxWorkbook(bytes, { sheets: [sheetName] });
   const sheet = book.Sheets[sheetName];
   if (!sheet) throw new Error(`Missing ${source} price sheet`);
-  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS });
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
 // Parses only the first worksheet (`sheets: 0`). The NPA ex-pump workbook keeps
@@ -106,7 +106,7 @@ async function readFirstSheetRows(bytes, source) {
   const firstName = book.SheetNames[0];
   const sheet = firstName ? book.Sheets[firstName] : null;
   if (!sheet) throw new Error(`Missing ${source} worksheet`);
-  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS });
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded

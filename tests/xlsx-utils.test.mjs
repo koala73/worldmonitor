@@ -132,6 +132,7 @@ describe('scripts/_xlsx-utils.mjs', () => {
       XFD1: { t: 'n', v: 1 },
     };
     assert.throws(() => xlsxSheetRows(forgedWide), /exceeds size limit/);
+    assert.throws(() => xlsxIndexedRows(forgedWide), /exceeds size limit/);
 
     const forgedTall = {
       '!ref': 'A1:B2',
@@ -139,6 +140,17 @@ describe('scripts/_xlsx-utils.mjs', () => {
       A60000: { t: 'n', v: 1 },
     };
     assert.throws(() => xlsxSheetRows(forgedTall), /exceeds size limit/);
+    assert.throws(() => xlsxIndexedRows(forgedTall), /exceeds size limit/);
+  });
+
+  it('preserves Excel error cells when preserveErrors is enabled', () => {
+    const sheet = {
+      '!ref': 'A1:B1',
+      A1: { t: 'n', v: 10 },
+      B1: { t: 'e', v: 0x07, w: '#DIV/0!' },
+    };
+    assert.deepEqual(xlsxSheetRows(sheet), [[10]]);
+    assert.deepEqual(xlsxSheetRows(sheet, { preserveErrors: true }), [[10, '#DIV/0!']]);
   });
 
   it('rejects hostile oversized merge ranges before materializing cells', () => {

@@ -141,7 +141,7 @@ function buildZip(data, { declaredSize = data.length, method = 0, entryCount = 1
 }
 
 describe('seed-gold-etf-flows: archive size limits', () => {
-  it('rejects an archive whose entries declare more than the expansion cap, before ExcelJS inflates it', async () => {
+  it('rejects an archive whose entries declare more than the expansion cap, before the XLSX parser inflates it', async () => {
     const started = performance.now();
     await assert.rejects(
       parseGldArchiveXlsx(buildZip(Buffer.from('<x/>'), { declaredSize: 1_000_000_000 })),

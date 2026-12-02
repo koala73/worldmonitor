@@ -142,7 +142,11 @@ export async function parseGldArchiveXlsx(xlsxBuffer) {
   assertXlsxExpansionWithin(xlsxBuffer);
   const wb = readXlsxWorkbook(xlsxBuffer);
   const wsName = wb.SheetNames.find(n => n !== 'Disclaimer') || wb.SheetNames[1] || wb.SheetNames[0];
-  const { rowCount, rows } = xlsxIndexedRows(wsName ? wb.Sheets[wsName] : null);
+  const { rowCount, rows } = xlsxIndexedRows(wsName ? wb.Sheets[wsName] : null, {
+    maxRows: 25_000,
+    maxCols: 64,
+    sizeLimitError: 'GLD workbook sheet exceeds size limit',
+  });
   if (!wsName || rowCount < 10) return [];
 
   // Column layout (header row 1; observed 2026-04):

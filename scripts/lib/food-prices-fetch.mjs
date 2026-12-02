@@ -60,7 +60,7 @@ export async function readWorkbook(bytes) {
     return false;
   } });
   const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
-  const book = readXlsxWorkbook(bytes, { sheetRows: MAX_SHEET_ROWS + 1 });
+  const book = readXlsxWorkbook(bytes);
   return book.SheetNames.map(name => xlsxSheetRows(book.Sheets[name], {
     maxRows: MAX_SHEET_ROWS,
     maxCols: MAX_SHEET_COLUMNS,

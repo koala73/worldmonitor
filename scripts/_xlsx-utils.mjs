@@ -17,8 +17,9 @@ export function readXlsxWorkbook(bytes, options = {}) {
   });
 }
 
-export function xlsxCellValue(cell) {
-  if (!cell || cell.t === 'z' || cell.t === 'e') return undefined;
+export function xlsxCellValue(cell, { preserveErrors = false } = {}) {
+  if (!cell || cell.t === 'z') return undefined;
+  if (cell.t === 'e') return preserveErrors ? (cell.w ?? '#ERROR!') : undefined;
   return cell.v;
 }
 
@@ -50,6 +51,7 @@ export function xlsxSheetRows(sheet, {
   clipCols = null,
   includeEmptyRows = false,
   expandMerges = true,
+  preserveErrors = false,
   maxMergedCells = 100_000,
   sizeLimitError = 'workbook sheet exceeds size limit',
 } = {}) {
@@ -69,7 +71,7 @@ export function xlsxSheetRows(sheet, {
     if (clipCols != null && c >= clipCols) continue;
     if (maxRows != null && r >= maxRows) throw new Error(sizeLimitError);
     if (effectiveMaxCols != null && c >= effectiveMaxCols) throw new Error(sizeLimitError);
-    const value = xlsxCellValue(sheet[key]);
+    const value = xlsxCellValue(sheet[key], { preserveErrors });
     if (value === undefined) continue;
     let row = rowMap.get(r);
     if (!row) {
@@ -132,17 +134,29 @@ export function xlsxSheetRows(sheet, {
 
 /**
  * Extract a 1-indexed Map<rowNumber, Map<colNumber, value>> for row/column
- * lookups (matching ExcelJS 1-based getRow/getCell indexing).
+ * lookups (matching 1-based getRow/getCell indexing) with bounded dimensions.
  */
-export function xlsxIndexedRows(sheet) {
+export function xlsxIndexedRows(sheet, {
+  maxRows = 50_000,
+  maxCols = 1_024,
+  preserveErrors = false,
+  sizeLimitError = 'workbook sheet exceeds size limit',
+} = {}) {
   const rows = new Map();
   let rowCount = 0;
   if (!sheet) return { rowCount, rows };
 
+  const bounds = xlsxSheetBounds(sheet);
+  if ((maxRows != null && bounds.rowCount > maxRows) || (maxCols != null && bounds.colCount > maxCols)) {
+    throw new Error(sizeLimitError);
+  }
+
   for (const key of Object.keys(sheet)) {
     if (key.startsWith('!')) continue;
     const { r, c } = XLSX.utils.decode_cell(key);
-    const value = xlsxCellValue(sheet[key]);
+    if (maxRows != null && r >= maxRows) throw new Error(sizeLimitError);
+    if (maxCols != null && c >= maxCols) throw new Error(sizeLimitError);
+    const value = xlsxCellValue(sheet[key], { preserveErrors });
     if (value === undefined) continue;
     const rowNumber = r + 1;
     const colNumber = c + 1;
