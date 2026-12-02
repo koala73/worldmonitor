@@ -12,6 +12,7 @@ Source: [CONTRIBUTING.md#adding-data-sources](../../../CONTRIBUTING.md#adding-da
 ## Requirements
 
 - Freely accessible (no paid-only API for core functionality), permissive license or public government data, updates at least daily, geo-locatable.
+- Verify the upstream contract before building on it: confirm what the source actually records, its update cadence, sampling windows, pagination/result caps, quality flags, and filtering so the seeder and UI do not surface artifacts or silent blind spots.
 
 ## Steps
 
