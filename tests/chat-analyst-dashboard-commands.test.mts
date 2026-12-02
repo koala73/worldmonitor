@@ -1,0 +1,411 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+
+import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
+import { buildAnalystMessages } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
+import type { AnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
+import { ALL_PANELS, getEffectivePanelConfig } from '../src/config/panels.ts';
+import { LAYER_REGISTRY, resolveLayerLabel } from '../src/config/map-layer-definitions.ts';
+import { SITE_VARIANTS } from '../src/config/variant.ts';
+
+// Expectations come from the live catalogs, not from the analyst's own
+// vocabulary, so a panel or layer added to src/config without reaching the
+// analyst fails here.
+
+const EN_LOCALE = JSON.parse(readFileSync(new URL('../src/locales/en.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+
+function translateEnglish(key: string): string {
+  const value = key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+    EN_LOCALE,
+  );
+  return typeof value === 'string' ? value : key;
+}
+
+const PANEL_NAMES: ReadonlyArray<readonly [string, string]> = [
+  ...new Map(
+    Object.keys(ALL_PANELS).flatMap((id) =>
+      SITE_VARIANTS.map((variant) => [getEffectivePanelConfig(id, variant).name.trim(), id] as const)),
+  ),
+];
+
+// The English UI shows the locale label, which differs from the registry
+// label for some layers ("Navigation Interference" for GPS Jamming).
+const LAYER_LABELS: ReadonlyArray<readonly [string, string]> = Object.values(LAYER_REGISTRY).flatMap((def) =>
+  [...new Set([def.fallbackLabel, resolveLayerLabel(def, translateEnglish)])].map((label) => [label, def.key] as const));
+
+const COUNTRIES: ReadonlyArray<readonly [string, string]> = [
+  ['Ukraine', 'UA'], ['Iran', 'IR'], ['Taiwan', 'TW'], ['Germany', 'DE'], ['Brazil', 'BR'],
+  ['Saudi Arabia', 'SA'], ['South Korea', 'KR'], ['North Korea', 'KP'], ['Nigeria', 'NG'], ['India', 'IN'],
+  ['Japan', 'JP'], ['China', 'CN'], ['Israel', 'IL'], ['Venezuela', 'VE'], ['Türkiye', 'TR'],
+  ['Turkey', 'TR'], ['United Kingdom', 'GB'], ['Egypt', 'EG'], ['Australia', 'AU'], ['Mexico', 'MX'],
+  ['Bosnia and Herzegovina', 'BA'], ["Côte d'Ivoire", 'CI'], ['Chad', 'TD'], ['Iraq', 'IQ'], ['Poland', 'PL'],
+];
+
+function summarize(query: string): string[] {
+  return buildActionEvents(query).map((action) => {
+    switch (action.type) {
+      case 'open_panel':
+      case 'enable_panel':
+        return `${action.type}:${action.panelId}`;
+      case 'set_view':
+        return `set_view:${action.view}`;
+      case 'focus_country':
+        return `focus_country:${action.iso2}`;
+      case 'set_layers':
+        return `set_layers:${Object.entries(action.layers).map(([key, on]) => `${key}=${on}`).join(',')}`;
+      case 'open_settings':
+        return `open_settings:${action.section ?? ''}`;
+      default:
+        return action.type;
+    }
+  });
+}
+
+function mismatches(cases: ReadonlyArray<readonly [string, readonly string[]]>): string[] {
+  return cases.flatMap(([query, expected]) => {
+    const actual = summarize(query);
+    return JSON.stringify(actual) === JSON.stringify(expected)
+      ? []
+      : [`${JSON.stringify(query)} -> ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`];
+  });
+}
+
+type Template = readonly [label: string, build: (name: string) => string];
+
+function expectEach(
+  names: ReadonlyArray<readonly [string, string]>,
+  template: Template,
+  expected: (target: string) => readonly string[],
+  overrides: ReadonlyMap<string, readonly string[]> = new Map(),
+): void {
+  const [, build] = template;
+  const cases = names.map(([name, target]) => {
+    const query = build(name);
+    return [query, overrides.get(query) ?? expected(target)] as const;
+  });
+  assert.deepEqual(mismatches(cases), []);
+}
+
+describe('WM Analyst dashboard commands — every displayed panel name', () => {
+  it('covers the whole catalog', () => {
+    assert.ok(PANEL_NAMES.length >= 200, `expected the full multi-variant catalog, got ${PANEL_NAMES.length} names`);
+  });
+
+  const OPEN: Template[] = [
+    ['Open <name>', (n) => `Open ${n}`],
+    ['Open the <name> panel', (n) => `Open the ${n} panel`],
+    ['Pull up <name>', (n) => `Pull up ${n}`],
+    ['Can you open the <name> panel?', (n) => `Can you open the ${n} panel?`],
+    ['Open <name>. What changed today?', (n) => `Open ${n}. What changed today?`],
+    ['Please bring up <name>', (n) => `Please bring up ${n}`],
+    ['Show me the <name> panel', (n) => `Show me the ${n} panel`],
+  ];
+  for (const template of OPEN) {
+    it(`opens the named panel: ${template[0]}`, () => {
+      expectEach(PANEL_NAMES, template, (id) => [`open_panel:${id}`]);
+    });
+  }
+
+  const ENABLE: Template[] = [
+    ['Add the <name> panel', (n) => `Add the ${n} panel`],
+    ['Enable <name>', (n) => `Enable ${n}`],
+    ['Add <name> to my dashboard', (n) => `Add ${n} to my dashboard`],
+  ];
+  for (const template of ENABLE) {
+    it(`offers to enable the named panel: ${template[0]}`, () => {
+      expectEach(PANEL_NAMES, template, (id) => [`enable_panel:${id}`]);
+    });
+  }
+
+  // Rows the matcher answers differently on purpose. "Focus on the global map"
+  // is a map command whose adjective names the world view ("Center the U.S.
+  // map" is pinned the same way), and a question after a map command does not
+  // cancel it ("Zoom the map to Europe — what are the hotspots?").
+  const PANEL_PRECISION_OVERRIDES = new Map<string, readonly string[]>([
+    ['Focus on Global Map: how did it react?', ['set_view:global']],
+    ['Focus on Global Map for a moment', ['set_view:global']],
+  ]);
+
+  const MENTIONS: Template[] = [
+    ['What does <name> show for Iran?', (n) => `What does ${n} show for Iran?`],
+    ['Show me <name> disruptions in Asia', (n) => `Show me ${n} disruptions in Asia`],
+    ['How did <name> change this week?', (n) => `How did ${n} change this week?`],
+    ['Summarize <name> for Europe', (n) => `Summarize ${n} for Europe`],
+    ['Focus on <name>: how did it react?', (n) => `Focus on ${n}: how did it react?`],
+    ['Why does <name> matter for oil prices?', (n) => `Why does ${n} matter for oil prices?`],
+    ['<name> outlook for next week', (n) => `${n} outlook for next week`],
+    ['Show me how <name> reacted to the rate cut', (n) => `Show me how ${n} reacted to the rate cut`],
+    ['Explain what <name> means for shipping', (n) => `Explain what ${n} means for shipping`],
+    ['Is there an open question about <name>?', (n) => `Is there an open question about ${n}?`],
+    ['Show <name> reacting to the news', (n) => `Show ${n} reacting to the news`],
+    ['Open <name>: what does it mean for trade?', (n) => `Open ${n}: what does it mean for trade?`],
+    ['Open questions about <name> remain', (n) => `Open questions about ${n} remain`],
+    ['Add <name> to the list of risks', (n) => `Add ${n} to the list of risks`],
+    ['Add <name> and Asia to the comparison', (n) => `Add ${n} and Asia to the comparison`],
+    ['Focus on <name> for a moment', (n) => `Focus on ${n} for a moment`],
+    ['How do I open <name>?', (n) => `How do I open ${n}?`],
+  ];
+  for (const template of MENTIONS) {
+    it(`takes no action when analysis mentions a panel name: ${template[0]}`, () => {
+      expectEach(PANEL_NAMES, template, () => [], PANEL_PRECISION_OVERRIDES);
+    });
+  }
+});
+
+describe('WM Analyst dashboard commands — every map layer label', () => {
+  it('covers the whole registry, including English UI labels', () => {
+    assert.ok(LAYER_LABELS.length > Object.keys(LAYER_REGISTRY).length);
+  });
+
+  const ON: Template[] = [
+    ['Turn on the <label> layer', (n) => `Turn on the ${n} layer`],
+    ['Show the <label> layer', (n) => `Show the ${n} layer`],
+    ['Show <label> on the map', (n) => `Show ${n} on the map`],
+    ['Enable the <label> overlay', (n) => `Enable the ${n} overlay`],
+    ['Turn on the <label> layer. What changed?', (n) => `Turn on the ${n} layer. What changed?`],
+    ['Can you add <label> to the map?', (n) => `Can you add ${n} to the map?`],
+  ];
+  for (const template of ON) {
+    it(`turns the named layer on: ${template[0]}`, () => {
+      expectEach(LAYER_LABELS, template, (key) => [`set_layers:${key}=true`]);
+    });
+  }
+
+  const OFF: Template[] = [
+    ['Hide the <label> layer', (n) => `Hide the ${n} layer`],
+    ['Turn off <label> on the map', (n) => `Turn off ${n} on the map`],
+    ['Can you hide the <label> layer?', (n) => `Can you hide the ${n} layer?`],
+    ['Remove <label> from the map', (n) => `Remove ${n} from the map`],
+  ];
+  for (const template of OFF) {
+    it(`turns the named layer off: ${template[0]}`, () => {
+      expectEach(LAYER_LABELS, template, (key) => [`set_layers:${key}=false`]);
+    });
+  }
+
+  const MENTIONS: Template[] = [
+    ['What do <label> show about Iran?', (n) => `What do ${n} show about Iran?`],
+    ['Show me <label> news in Europe', (n) => `Show me ${n} news in Europe`],
+    ['How are <label> affecting markets?', (n) => `How are ${n} affecting markets?`],
+    ['Turn to <label> for context on the war', (n) => `Turn to ${n} for context on the war`],
+    ['Hide nothing: explain <label> risk', (n) => `Hide nothing: explain ${n} risk`],
+    // No direction: the server cannot see whether the layer is on.
+    ['Toggle the <label> layer', (n) => `Toggle the ${n} layer`],
+    ["Don't show the <label> layer", (n) => `Don't show the ${n} layer`],
+    ['What does the <label> layer show?', (n) => `What does the ${n} layer show?`],
+    ['Why is the <label> layer empty?', (n) => `Why is the ${n} layer empty?`],
+  ];
+  for (const template of MENTIONS) {
+    it(`takes no action when analysis mentions a layer label: ${template[0]}`, () => {
+      expectEach(LAYER_LABELS, template, () => []);
+    });
+  }
+});
+
+describe('WM Analyst dashboard commands — country focus inside a map command', () => {
+  const FOCUS: Template[] = [
+    ['Zoom the map to <country>', (n) => `Zoom the map to ${n}`],
+    ['Focus the map on <country>', (n) => `Focus the map on ${n}`],
+    ['Center the map on <country>', (n) => `Center the map on ${n}`],
+    ['Show <country> on the map', (n) => `Show ${n} on the map`],
+    ['Can you fly the globe to <country>?', (n) => `Can you fly the globe to ${n}?`],
+    ['Pan the map to <country>, then summarize the risks', (n) => `Pan the map to ${n}, then summarize the risks`],
+    ['Zoom the map to <country>. What changed there?', (n) => `Zoom the map to ${n}. What changed there?`],
+  ];
+  for (const template of FOCUS) {
+    it(`focuses the named country: ${template[0]}`, () => {
+      expectEach(COUNTRIES, template, (iso2) => [`focus_country:${iso2}`]);
+    });
+  }
+
+  const MENTIONS: Template[] = [
+    ['Zoom in on what <country> wants from the talks', (n) => `Zoom in on what ${n} wants from the talks`],
+    ['Focus on <country>: what changed?', (n) => `Focus on ${n}: what changed?`],
+    ['What does the map of <country> alliances show?', (n) => `What does the map of ${n} alliances show?`],
+    ["Show me <country>'s view on trade", (n) => `Show me ${n}'s view on trade`],
+    ['Using the map, explain why airlines avoid <country>', (n) => `Using the map, explain why airlines avoid ${n}`],
+    ['Focus on <country>', (n) => `Focus on ${n}`],
+    ['Go to <country>', (n) => `Go to ${n}`],
+  ];
+  for (const template of MENTIONS) {
+    it(`takes no action without a map command: ${template[0]}`, () => {
+      expectEach(COUNTRIES, template, () => []);
+    });
+  }
+
+  it('keeps the U.S. on the Americas view and region words as a fallback', () => {
+    assert.deepEqual(mismatches([
+      ['Zoom the map to the United States', ['set_view:america']],
+      ['Zoom the map to the U.S.', ['set_view:america']],
+      ['Zoom the map to US', ['set_view:america']],
+      ['Show the United States on the map', ['set_view:america']],
+      ['Center the U.S. map', ['set_view:america']],
+      ['Zoom the map to Korea', ['set_view:asia']],
+      ['Zoom the map to the Taiwan Strait', ['set_view:asia']],
+      ['Zoom the map to the Gulf of Mexico', ['set_view:america']],
+      ['Zoom the map from Ukraine to Poland', ['focus_country:PL']],
+      ['Zoom the map to the United Kingdom', ['focus_country:GB']],
+      ['Zoom the map to the UK', ['focus_country:GB']],
+    ]), []);
+  });
+
+  it('never reads a short word as a country code', () => {
+    assert.deepEqual(mismatches([
+      ['Zoom the map to it', []],
+      ['Zoom the map to me', []],
+      ['Center the map on us', []],
+      ["Zoom the map to Peru's coast", []],
+    ]), []);
+  });
+});
+
+describe('WM Analyst dashboard commands — precedence and adversarial phrasing', () => {
+  it('opens the most specific name, never a shorter name it starts with', () => {
+    assert.deepEqual(mismatches([
+      ['Open Market Implications', ['open_panel:market-implications']],
+      ['Open Commodity News', ['open_panel:commodity-news']],
+      ['Open Markets News', ['open_panel:markets-news']],
+      ['Open Crypto News', ['open_panel:crypto-news']],
+      ['Open Crypto Sectors', ['open_panel:crypto-heatmap']],
+      ['Open Market Breadth', ['open_panel:market-breadth']],
+      ['Open Market Analysis', ['open_panel:analysis']],
+      ['Open Market Regime', ['open_panel:macro-signals']],
+      ['Open Markets', ['open_panel:markets']],
+    ]), []);
+  });
+
+  it('normalizes punctuation in names', () => {
+    assert.deepEqual(mismatches([
+      ['Open IPOs, Earnings and M&A', ['open_panel:ipo']],
+      ['open ipos earnings & m&a', ['open_panel:ipo']],
+      ['Open Energy Commodities', ['open_panel:commodities']],
+      ['Open Today’s Hero', ['open_panel:spotlight']],
+      ['Open News <-> Markets', ['open_panel:news-market-correlation']],
+      ['Open Asia Pacific', ['open_panel:asia']],
+    ]), []);
+  });
+
+  it('keeps the curated aliases', () => {
+    assert.deepEqual(mismatches([
+      ['Open the risk panel', ['open_panel:strategic-risk']],
+      ['Open the Strategic Risk panel', ['open_panel:strategic-risk']],
+      ['Open the war room', ['open_panel:investigation-war-room']],
+      ['Show me prediction markets', ['open_panel:forecast']],
+      ['Open the macro panel', ['open_panel:markets']],
+      ['Open the reasoning panel', ['open_panel:deduction']],
+      ['Open the Macro Signals panel', ['open_panel:macro-signals']],
+      ['Open the Economic Indicators panel', ['open_panel:economic']],
+      ['Open the regional brief', ['open_panel:regional-intelligence']],
+      ['Open the intel panel', ['open_panel:intel']],
+      ['Open Polymarket', ['open_panel:polymarket']],
+      ['Add the crypto prices to my dashboard', ['enable_panel:crypto']],
+    ]), []);
+  });
+
+  it('chains commands in one message and lets the map command own the map panel', () => {
+    assert.deepEqual(mismatches([
+      ['Open the Markets panel and zoom the map to Asia', ['open_panel:markets', 'set_view:asia']],
+      ['Zoom the map to Asia and open the Markets panel', ['open_panel:markets', 'set_view:asia']],
+      ['Show me the global map', ['set_view:global']],
+      ['Open Global Map', ['open_panel:map']],
+      ['Show me the AI Regulation Dashboard', ['open_panel:ai-regulation']],
+      ['Turn on Fires', ['enable_panel:satellite-fires']],
+      ['Open Fires', ['open_panel:satellite-fires']],
+      ['Zoom the map to Ukraine and turn on the Fires layer', ['focus_country:UA', 'set_layers:fires=true']],
+      ['Turn on the Fires layer and zoom the map to Europe', ['set_view:eu', 'set_layers:fires=true']],
+    ]), []);
+  });
+
+  it('reads a layer name as a layer even when it names a place', () => {
+    assert.deepEqual(mismatches([
+      ['Show Middle East Strikes on the map', ['set_layers:iranAttacks=true']],
+      ['Show World Happiness on the map', ['set_layers:happiness=true']],
+      ['Show Canada Roads on the map', ['set_layers:canadaRoads=true']],
+      ['Show Gulf Cooperation Council Investments on the map', ['set_layers:gulfInvestments=true']],
+      ['Show the Fires layer', ['set_layers:fires=true']],
+    ]), []);
+  });
+
+  it('sets several layers in one message', () => {
+    assert.deepEqual(mismatches([
+      ['Turn on the Fires and Aviation layers', ['set_layers:fires=true,flights=true']],
+      ['Turn on Fires, Aviation and Protests on the map', ['set_layers:fires=true,flights=true,protests=true']],
+      ['Turn on the Fires layer and hide the Aviation layer', ['set_layers:fires=true,flights=false']],
+      ['Turn on the Fires layer and turn off the Fires layer', []],
+    ]), []);
+  });
+
+  it('sets at most ten layers and declines a longer list instead of truncating it', () => {
+    const labels = LAYER_LABELS.filter(([, key], index, all) => all.findIndex(([, other]) => other === key) === index);
+    const ten = labels.slice(0, 10);
+    const eleven = labels.slice(0, 11);
+    assert.deepEqual(
+      summarize(`Turn on the ${ten.map(([label]) => label).join(', ')} layers`),
+      [`set_layers:${ten.map(([, key]) => `${key}=true`).join(',')}`],
+    );
+    assert.deepEqual(summarize(`Turn on the ${eleven.map(([label]) => label).join(', ')} layers`), []);
+  });
+
+  it('takes no action on sentences that only resemble commands', () => {
+    assert.deepEqual(mismatches([
+      ['Open markets and free trade are under pressure', []],
+      ['Open markets, closed borders: what does that mean?', []],
+      ['Add Europe and Asia to the comparison', []],
+      ['Show me Europe and its debt problem', []],
+      ['How do I open the Markets panel and add Crypto?', []],
+      ['Restore markets confidence', []],
+      ['Go to war over Taiwan', []],
+      ['Show the Fires layer for Ukraine', []],
+      ['Turn on the Fires layer in Ukraine', []],
+    ]), []);
+  });
+});
+
+describe('WM Analyst dashboard commands — chip labels and the reply prompt', () => {
+  function baseCtx(): AnalystContext {
+    return {
+      timestamp: 'Tue, 01 Dec 2026 04:00:00 GMT',
+      worldBrief: '',
+      riskScores: '',
+      marketImplications: '',
+      forecasts: '',
+      marketData: '',
+      macroSignals: '',
+      predictionMarkets: '',
+      countryBrief: '',
+      liveHeadlines: '',
+      relevantArticles: '',
+      energyExposure: '',
+      coalSpotPrice: '',
+      gasSpotTtf: '',
+      activeSources: ['Brief'],
+      degraded: false,
+    };
+  }
+
+  it('labels chips from the catalog, not from the user text', () => {
+    const [panel] = buildActionEvents('open market breadth');
+    assert.equal(panel?.label, 'Open Market Breadth');
+    const [country] = buildActionEvents('zoom the map to saudi arabia');
+    assert.equal(country?.type, 'focus_country');
+    assert.match(country?.label ?? '', /Saudi Arabia/);
+    const [layers] = buildActionEvents('turn on the fires and aviation layers');
+    assert.equal(layers?.type, 'set_layers');
+    assert.match(layers?.label ?? '', /Fires/);
+    assert.match(layers?.label ?? '', /Aviation/);
+  });
+
+  it('names a newly reachable panel in the reply prompt', () => {
+    const query = 'Open Market Breadth';
+    const system = buildAnalystMessages({
+      context: baseCtx(),
+      domainFocus: 'all',
+      history: [],
+      query,
+      actions: buildActionEvents(query),
+    })[0]?.content ?? '';
+    assert.match(system, /the Market Breadth panel/);
+  });
+});
