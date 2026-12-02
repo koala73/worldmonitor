@@ -452,11 +452,13 @@ export function parseMilitaryContinuity(raw) {
  * Gives each raised finding of `kind` the id its subject already has, and
  * ages the subjects this check did not raise. Called only for a check that
  * could have raised them, so absence accrues only while it is being looked
- * for. Mutates the findings and returns the next state.
+ * for. A check that saw only part of the world (`ageAbsent: false`) keeps the
+ * ids but ages nothing, since it cannot tell a subject that left from one it
+ * could not see. Mutates the findings and returns the next state.
  */
-export function applyMilitaryContinuity(state, kind, findings, evaluatedAt) {
+export function applyMilitaryContinuity(state, kind, findings, evaluatedAt, { ageAbsent = true } = {}) {
   const prev = state[kind] ?? { evaluatedAt: null, subjects: {} };
-  const step = prev.evaluatedAt == null ? 0 : Math.min(Math.max(evaluatedAt - prev.evaluatedAt, 0), MILITARY_ABSENCE_STEP_MAX_MS);
+  const step = !ageAbsent || prev.evaluatedAt == null ? 0 : Math.min(Math.max(evaluatedAt - prev.evaluatedAt, 0), MILITARY_ABSENCE_STEP_MAX_MS);
   const raised = new Map(findings.filter((f) => f.findingType === kind).map((f) => [f.continuitySubject, f]));
   const subjects = {};
   for (const [subject, entry] of Object.entries(prev.subjects)) {
@@ -475,7 +477,7 @@ export function applyMilitaryContinuity(state, kind, findings, evaluatedAt) {
 /**
  * Whether the stored activity is a baseline yet: the producer has counted at
  * least BASELINE_MIN_SAMPLES snapshots inside the window, and they span
- * MILITARY_BASELINE_MIN_SPAN_MS. Snapshots are
+ * MILITARY_BASELINE_MIN_SPAN_MS between the first and last. Snapshots are
  * counted across all theaters, since a theater only gets a sample when it has
  * flights, and a theater that is usually empty must still be able to surge.
  */
@@ -486,7 +488,9 @@ export function militaryBaselineReady(previousHistory, nowMs) {
     for (const s of samples) if (s.timestamp >= cutoff && s.timestamp < nowMs) snapshots.add(s.timestamp);
   }
   if (snapshots.size < BASELINE_MIN_SAMPLES) return false;
-  return nowMs - Math.min(...snapshots) >= MILITARY_BASELINE_MIN_SPAN_MS;
+  // Span between counted snapshots, not up to now: a coverage gap after a
+  // short burst of snapshots is not observed time.
+  return Math.max(...snapshots) - Math.min(...snapshots) >= MILITARY_BASELINE_MIN_SPAN_MS;
 }
 
 /**
@@ -584,7 +588,7 @@ export async function runMilitaryTick(redis, nowMs) {
   const regional = data.coverage !== 'global';
   const { findings, history, surgesChecked } = detectMilitaryFindings({ flights, previousHistory, nowMs: evaluatedAt, surges: !regional });
   let continuity = parseMilitaryContinuity(rawContinuity);
-  continuity = applyMilitaryContinuity(continuity, 'foreign_presence', findings, evaluatedAt);
+  continuity = applyMilitaryContinuity(continuity, 'foreign_presence', findings, evaluatedAt, { ageAbsent: !regional });
   if (surgesChecked) continuity = applyMilitaryContinuity(continuity, 'military_surge', findings, evaluatedAt);
   await redis(['SET', MILITARY_CONTINUITY_KEY, JSON.stringify(continuity), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
   const failed = [];

@@ -651,6 +651,34 @@ describe('seed-intelligence-findings military', () => {
     }
   });
 
+  it('a concentration a regional feed cannot see is not counted as gone, and is not announced again', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    const tick = async (t, flights) => {
+      clock.nowMs = t;
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flights));
+      await runTick(redis, { nowMs: t, editions: [] });
+    };
+    await tick(NOW, flightsAt(NOW - 60_000));
+    // Regional-only snapshots for 2 h 15 min, with aircraft elsewhere only.
+    const end = NOW + 2 * HOUR + 15 * 60_000;
+    for (let t = NOW + 5 * 60_000; t < end; t += 5 * 60_000) {
+      await tick(t, flightsAt(t - 60_000, { count: 1, aircraftType: 'other', at: RAMSTEIN, coverage: 'regional' }));
+    }
+    await tick(end, flightsAt(end - 60_000));
+    assert.equal(queue.filter((e) => e.payload.findingType === 'foreign_presence' && /Persian Gulf/.test(e.payload.title)).length, 1);
+  });
+
+  it('a day-old cluster of quiet snapshots is not a day of baseline after a coverage gap', async () => {
+    // Six counted snapshots over 25 minutes, a day before global coverage returns.
+    const rows = Array.from({ length: 6 }, (_, i) => [NOW - 24 * HOUR - 25 * 60_000 + i * 5 * 60_000, 1, 0, 0, 1]);
+    const { redis, queue } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 6, at: RAMSTEIN, operator: 'luftwaffe' }))],
+      [MILITARY_HISTORY_KEY, JSON.stringify({ fetchedAt: NOW - 24 * HOUR, recordedAt: NOW - 24 * HOUR, theaters: { 'europe-west': rows } })],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.equal(queue.filter((e) => e.payload.findingType === 'military_surge').length, 0);
+  });
+
   it('checks nothing on a stale snapshot or on flights only OpenSky reported', async () => {
     const stale = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 20 * 60_000))]]), { nowMs: NOW });
     assert.equal((await runTick(stale.redis, { nowMs: NOW, editions: [] })).militaryEvaluated, false);
