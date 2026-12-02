@@ -12,7 +12,7 @@ One published binary serves every in-app variant. `variant` is an identity hint,
 
 ## Query parameters
 
-- **`platform`** (required for a binary): one of the platform ids below.
+- **`platform`** (required for a binary): one of the platform ids in the Platforms table.
 - **`variant`** (optional): `full`, `world`, `tech`, `finance`, `commodity`, `energy`, or `happy`. Every supported value resolves to the same World Monitor artifact.
 
 ## Platforms
