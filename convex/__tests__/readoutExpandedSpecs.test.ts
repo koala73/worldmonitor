@@ -936,4 +936,85 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     // Targeted propertySplit only queries surface for checkout-start (not checkout-auth-choice)
     expect(requestedUrls.some((u) => u.includes("event=checkout-auth-choice") && u.includes("propertyName=surface"))).toBe(false);
   });
+
+  test("fetchUmamiDailyEvents fails fast on subquery error, aborts slow siblings, and stops later days", async () => {
+    const startMs = Date.parse("2026-11-30T00:00:00Z");
+    const day2Ms = startMs + DAY_MS;
+    const day3Ms = startMs + 2 * DAY_MS;
+    const day4Ms = startMs + 3 * DAY_MS;
+    const endMs = startMs + 4 * DAY_MS; // 4 UTC days
+    const requestedUrls: string[] = [];
+    let slowSiblingAborted = false;
+
+    const t0 = Date.now();
+    const res = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: endMs,
+      eventNames: ["checkout-start", "checkout-auth-choice"],
+      propertySplits: [
+        { event: "checkout-start", propertyName: "surface" },
+        { event: "checkout-auth-choice", propertyName: "choice" },
+      ],
+      username: "u",
+      password: "p",
+      budgetMs: 5_000,
+      perRequestTimeoutMs: 5_000,
+      now: endMs,
+      fetchImpl: async (url, init) => {
+        requestedUrls.push(url);
+        if (url.endsWith("/api/auth/login")) {
+          return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        }
+        // Day 1: surface split fails immediately with 403; sibling choice split is slow (2s)
+        if (url.includes(`startAt=${startMs}`) && url.includes("propertyName=surface")) {
+          return new Response("forbidden", { status: 403 });
+        }
+        if (url.includes(`startAt=${startMs}`) && url.includes("propertyName=choice")) {
+          return await new Promise<Response>((resolve, reject) => {
+            const timer = setTimeout(
+              () => resolve(new Response(JSON.stringify([{ value: "sign-up", total: 1 }]), { status: 200 })),
+              2_000,
+            );
+            const onAbort = () => {
+              slowSiblingAborted = true;
+              clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted) {
+              onAbort();
+            } else {
+              init?.signal?.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+        }
+        // Day 2 metrics is slightly slower than day 1's 403 so its property subqueries should never start
+        if (url.includes(`startAt=${day2Ms}`) && url.includes("/metrics")) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 40);
+            init?.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              resolve();
+            }, { once: true });
+          });
+        }
+        return new Response(
+          JSON.stringify([
+            { x: "checkout-start", y: 5 },
+            { x: "checkout-auth-choice", y: 3 },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+    const elapsedMs = Date.now() - t0;
+
+    expect(res.value).toBeNull();
+    expect(res.error).toMatchObject({ code: "http_403", status: 403, retryable: false });
+    expect(elapsedMs).toBeLessThan(500);
+    expect(slowSiblingAborted).toBe(true);
+    // Day 2 property splits and days 3 & 4 must never have started
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day2Ms}`) && u.includes("/event-data/values"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day3Ms}`))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes(`startAt=${day4Ms}`))).toBe(false);
+  });
 });

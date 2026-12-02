@@ -112,29 +112,63 @@ const SUBQUERY_CONCURRENCY = 2;
 async function runWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
+  abortController: AbortController,
   fn: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
+  if (abortController.signal.aborted) {
+    throw abortController.signal.reason ?? new AdapterFetchError("aborted", "umami batch aborted", false);
+  }
   if (items.length === 0) return [];
   const results = new Array<R>(items.length);
   let nextIdx = 0;
-  let firstError: unknown = null;
   const workerCount = Math.min(Math.max(1, concurrency), items.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (firstError === null) {
-        const idx = nextIdx++;
-        if (idx >= items.length) return;
-        try {
-          results[idx] = await fn(items[idx]!, idx);
-        } catch (err) {
-          if (firstError === null) firstError = err;
-          return;
+
+  return new Promise<R[]>((resolve, reject) => {
+    let settled = false;
+    let activeWorkers = workerCount;
+
+    const fail = (err: unknown) => {
+      if (!abortController.signal.aborted) {
+        abortController.abort(err);
+      }
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    };
+
+    const runWorker = async () => {
+      try {
+        while (!abortController.signal.aborted) {
+          const idx = nextIdx++;
+          if (idx >= items.length) break;
+          const value = await fn(items[idx]!, idx);
+          if (abortController.signal.aborted) break;
+          results[idx] = value;
+        }
+      } catch (err) {
+        fail(err);
+      } finally {
+        activeWorkers--;
+        if (activeWorkers === 0 && !settled) {
+          if (abortController.signal.aborted) {
+            settled = true;
+            reject(
+              abortController.signal.reason ??
+                new AdapterFetchError("aborted", "umami batch aborted", false),
+            );
+          } else {
+            settled = true;
+            resolve(results);
+          }
         }
       }
-    }),
-  );
-  if (firstError !== null) throw firstError;
-  return results;
+    };
+
+    for (let w = 0; w < workerCount; w++) {
+      void runWorker();
+    }
+  });
 }
 
 /**
@@ -206,7 +240,8 @@ export async function fetchUmamiDailyEvents(
     const PATH_PAGE_LIMIT = 500;
     const MAX_PATH_PAGES = 10;
 
-    const sliceResults = await runWithConcurrency(slices, SLICE_CONCURRENCY, async (slice) => {
+    const batchAbort = new AbortController();
+    const sliceResults = await runWithConcurrency(slices, SLICE_CONCURRENCY, batchAbort, async (slice) => {
       const startAt = slice.startMs;
       const endAt = Math.max(slice.startMs, slice.endMs - 1);
       const metricsUrl =
@@ -220,6 +255,7 @@ export async function fetchUmamiDailyEvents(
         deadlineMs,
         perRequestTimeoutMs: perReqTimeoutMs,
         userAgent: UMAMI_UA,
+        signal: batchAbort.signal,
       });
 
       if (!Array.isArray(rows)) {
@@ -266,6 +302,7 @@ export async function fetchUmamiDailyEvents(
               deadlineMs,
               perRequestTimeoutMs: perReqTimeoutMs,
               userAgent: UMAMI_UA,
+              signal: batchAbort.signal,
             });
             if (!Array.isArray(surfRows)) {
               throw new AdapterFetchError(
@@ -304,6 +341,7 @@ export async function fetchUmamiDailyEvents(
             deadlineMs,
             perRequestTimeoutMs: perReqTimeoutMs,
             userAgent: UMAMI_UA,
+            signal: batchAbort.signal,
           });
           if (!Array.isArray(propRows)) {
             throw new AdapterFetchError(
@@ -330,7 +368,7 @@ export async function fetchUmamiDailyEvents(
           const foundPaths = new Set<string>();
           let page = 0;
           let lastPageFull = false;
-          while (page < MAX_PATH_PAGES && foundPaths.size < wantedPathSet.size) {
+          while (!batchAbort.signal.aborted && page < MAX_PATH_PAGES && foundPaths.size < wantedPathSet.size) {
             const offset = page * PATH_PAGE_LIMIT;
             const offsetParam = offset > 0 ? `&offset=${offset}` : "";
             const pathUrl =
@@ -344,6 +382,7 @@ export async function fetchUmamiDailyEvents(
               deadlineMs,
               perRequestTimeoutMs: perReqTimeoutMs,
               userAgent: UMAMI_UA,
+              signal: batchAbort.signal,
             });
             if (!Array.isArray(pathRows)) {
               throw new AdapterFetchError(
@@ -377,7 +416,7 @@ export async function fetchUmamiDailyEvents(
         });
       }
 
-      await runWithConcurrency(subTasks, SUBQUERY_CONCURRENCY, (task) => task());
+      await runWithConcurrency(subTasks, SUBQUERY_CONCURRENCY, batchAbort, (task) => task());
 
       return {
         row: {
