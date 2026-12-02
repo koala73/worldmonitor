@@ -4059,13 +4059,16 @@ async function buildDigest(
         : []),
     ])];
     const prefetched = await getCachedJsonBatchWithStatus(uniqueFeedKeys);
-    const inFlightByCacheKey = new Map<string, Promise<ParseResult>>();
+    const inFlightByFeedKey = new Map<string, Promise<ParseResult>>();
     const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
-      const cacheKey = rssFeedCacheKey(variant, feed.url);
-      let pending = inFlightByCacheKey.get(cacheKey);
+      // Key coalescing by cache key AND parse-shaping feed metadata so two
+      // distinct catalog entries sharing a URL (e.g. different display names
+      // or path filters) never stamp one entry's source name onto the other.
+      const dedupKey = `${rssFeedCacheKey(variant, feed.url)}\0${feed.name}\0${feed.lang ?? ''}\0${feed.channelDated ? '1' : '0'}\0${feed.excludePathSegments?.join(',') ?? ''}`;
+      let pending = inFlightByFeedKey.get(dedupKey);
       if (!pending) {
         pending = fetchAndParseRss(feed, variant, deadlineController.signal, prefetched);
-        inFlightByCacheKey.set(cacheKey, pending);
+        inFlightByFeedKey.set(dedupKey, pending);
       }
       return pending;
     };
