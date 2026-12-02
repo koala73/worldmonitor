@@ -674,9 +674,10 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
       }).then(async (res) => {
         if (res.status === 429) throw new Error('rate-limit');
         if (!res.ok) throw new Error('network');
-        return res.json() as Promise<{ name?: string; description?: string; instructions?: string }>;
-      }).then((data) => {
-        if (!data.instructions) {
+        return res.json() as Promise<unknown>;
+      }).then((body) => {
+        const data = readSkillDefinition(body);
+        if (!data) {
           showImportError(errEl, 'This skill has no instructions — it may use tools only (not supported).');
           return;
         }
@@ -688,7 +689,7 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
           preview.style.display = 'block';
           (preview as HTMLElement & { _fwData?: { name: string; description: string; instructions: string } })._fwData = {
             name: data.name ?? 'Unnamed skill',
-            description: data.description ?? '',
+            description: data.description,
             instructions: data.instructions,
           };
         }
@@ -725,14 +726,19 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
       const errEl = container.querySelector<HTMLElement>('#fwJsonError');
       if (!textarea) return;
       hideImportError(errEl);
-      let parsed: { name?: string; description?: string; instructions?: string };
+      let value: unknown;
       try {
-        parsed = JSON.parse(textarea.value) as typeof parsed;
+        value = JSON.parse(textarea.value);
       } catch {
         showImportError(errEl, 'Could not parse skill definition. Paste valid JSON.');
         return;
       }
-      if (!parsed.instructions) {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        showImportError(errEl, 'Paste one skill as a JSON object, like { "name": "...", "instructions": "..." }.');
+        return;
+      }
+      const parsed = readSkillDefinition(value);
+      if (!parsed) {
         showImportError(errEl, 'This skill has no instructions — it may use tools only (not supported).');
         return;
       }
@@ -740,7 +746,7 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
         saveImportedFramework({
           id: crypto.randomUUID(),
           name: parsed.name ?? 'Imported skill',
-          description: parsed.description ?? '',
+          description: parsed.description,
           systemPromptAppend: parsed.instructions,
         });
         textarea.value = '';
@@ -791,6 +797,22 @@ function renderFrameworkLibraryHtml(): string {
       ` : ''}
     </div>
   `).join('');
+}
+
+/**
+ * Reads a pasted or fetched skill. Returns null unless it is an object with
+ * non-blank text instructions; a name or description that is not text is
+ * dropped so the caller's default applies.
+ */
+function readSkillDefinition(value: unknown): { name?: string; description: string; instructions: string } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { name, description, instructions } = value as Record<string, unknown>;
+  if (typeof instructions !== 'string' || !instructions.trim()) return null;
+  return {
+    name: typeof name === 'string' && name.trim() ? name : undefined,
+    description: typeof description === 'string' ? description : '',
+    instructions,
+  };
 }
 
 function refreshFrameworkLibrary(container: HTMLElement): void {

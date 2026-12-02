@@ -7,23 +7,23 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 473632
+    "raw": 475419
   },
   "chunks": {
     "analytics": {
-      "raw": 57477,
+      "raw": 57496,
       "files": 1
     },
     "auth-state": {
-      "raw": 615,
+      "raw": 645,
       "files": 1
     },
     "clerk": {
-      "raw": 28164,
+      "raw": 29113,
       "files": 1
     },
     "convex-client": {
-      "raw": 6934,
+      "raw": 7436,
       "files": 1
     },
     "debugbear-rum": {
@@ -55,7 +55,7 @@
       "files": 1
     },
     "main": {
-      "raw": 151407,
+      "raw": 151558,
       "files": 1
     },
     "map-layer-definitions": {
@@ -87,7 +87,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 73590,
+      "raw": 73726,
       "files": 1
     },
     "theme-manager": {
@@ -101,11 +101,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1960230
+      "raw": 1980826
     },
     "chunks": {
       "App": {
-        "raw": 1115249,
+        "raw": 1135845,
         "files": 1
       },
       "ai-flow-settings": {

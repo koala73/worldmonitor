@@ -2,8 +2,12 @@ import { type ReadoutSpecDefinition, type SpecMetadata, isReservedExperimentId }
 import { alertPreclassifierLossSpec } from "./alertPreclassifierLoss";
 import { alertQualitySpec } from "./alertQuality";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
+import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
+import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
+import { proCheckoutChooserSpec } from "./proCheckoutChooser";
 import { seoAnswerPagesSpec } from "./seoAnswerPages";
 import { signUpEscapeSpec } from "./signUpEscape";
+import { wmAnalystAdoptionSpec } from "./wmAnalystAdoption";
 
 /**
  * Validates a spec registry list: rejects duplicate IDs, empty IDs, and
@@ -37,6 +41,10 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   lifecycleExperimentSpec,
   alertQualitySpec,
   seoAnswerPagesSpec,
+  livingInvestigationsShadowSpec,
+  proCheckoutChooserSpec,
+  wmAnalystAdoptionSpec,
+  liveNewsBloombergHlsSpec,
 ]);
 
 export const REGISTERED_SPEC_IDS: ReadonlySet<string> = new Set(READOUT_SPECS.map((s) => s.id));

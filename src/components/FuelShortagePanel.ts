@@ -393,13 +393,13 @@ export class FuelShortagePanel extends Panel {
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .fs-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: fs-wrap / inline-size; }
-        .fs-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
+        .fs-wrap { position: relative; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: fs-wrap / inline-size; }
+        .fs-summary { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
         .fs-table tr.fs-row { cursor: pointer; }
         .fs-table tr.fs-row:hover td { background: var(--overlay-subtle); }
         .fs-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .fs-table .fs-val { white-space: nowrap; }
-        .fs-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
+        .fs-sub  { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -417,14 +417,14 @@ export class FuelShortagePanel extends Panel {
         }
         .fs-stale { color: var(--text-dim); font-style: italic; white-space: normal; }
         .fs-stale > span { white-space: nowrap; }
-        .fs-quality { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); }
+        .fs-quality { font-family: monospace; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); }
         .fs-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
-        .fs-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .fs-drawer h3 { margin: 0 0 6px 0; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
-        .fs-drawer .fs-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .fs-drawer .fs-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .fs-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1)); }
+        .fs-drawer h3 { margin: 0 0 6px 0; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .fs-drawer .fs-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
+        .fs-drawer .fs-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
         .fs-source-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
-        .fs-src-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .fs-src-item { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
         .fs-src-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .fs-src-item a:hover { text-decoration: underline; }
         .fs-src-type { margin-right: 4px; }

@@ -73,7 +73,7 @@ function buildYAxisLabels(yMin: number, yMax: number): string {
     const val = yMin + step * i;
     const y = yPos(val, yMin, yMax);
     labels.push(
-      `<text x="${(MARGIN_L - 4).toFixed(0)}" y="${y.toFixed(2)}" text-anchor="end" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));fill:var(--text-muted)" alignment-baseline="middle">${val.toFixed(1)}%</text>`
+      `<text x="${(MARGIN_L - 4).toFixed(0)}" y="${y.toFixed(2)}" text-anchor="end" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));fill:var(--text-muted)" alignment-baseline="middle">${val.toFixed(1)}%</text>`
     );
     labels.push(
       `<line x1="${MARGIN_L}" y1="${y.toFixed(2)}" x2="${SVG_W - MARGIN_R}" y2="${y.toFixed(2)}" style="stroke:var(--overlay-light)" stroke-width="1"/>`
@@ -86,7 +86,7 @@ function buildXAxisLabels(count: number): string {
   return TENOR_LABELS.slice(0, count).map((label, i) => {
     const x = xPos(i, count);
     const y = SVG_H - MARGIN_B + 12;
-    return `<text x="${x.toFixed(2)}" y="${y}" text-anchor="middle" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));fill:var(--text-dim)">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(2)}" y="${y}" text-anchor="middle" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));fill:var(--text-dim)">${escapeHtml(label)}</text>`;
   }).join('');
 }
 
@@ -141,7 +141,7 @@ function renderChart(current: YieldPoint[], prior: YieldPoint[], ecbRates: Recor
   const priorValues = prior.map(p => p.value).filter((v): v is number => v !== null);
   const ecbValues = ecbRates ? Object.values(ecbRates) : [];
   const allValues = [...usValues, ...priorValues, ...ecbValues];
-  if (allValues.length === 0) return '<div style="padding:16px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">No yield data available.</div>';
+  if (allValues.length === 0) return '<div style="padding:16px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">No yield data available.</div>';
 
   const yMin = Math.max(0, Math.min(...allValues) - 0.25);
   const yMax = Math.max(...allValues) + 0.5;
@@ -206,7 +206,7 @@ function miniRateSparkline(obs: RateObs[], color: string, w = 80, h = 22): strin
 
 function renderRatesTab(rows: RateRow[]): string {
   const hasAny = rows.some(r => r.obs.length > 0);
-  if (!hasAny) return '<div style="padding:16px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1))">ECB rate data unavailable</div>';
+  if (!hasAny) return '<div style="padding:16px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">ECB rate data unavailable</div>';
 
   const items = rows.map(row => {
     const latest = row.obs[row.obs.length - 1];
@@ -218,16 +218,16 @@ function renderRatesTab(rows: RateRow[]): string {
     const changeStr = changeBps === null ? '' : `${changeBps > 0 ? '+' : ''}${changeBps}bps`;
     const changeColor = changeBps === null || changeBps === 0 ? 'var(--text-dim)' : changeBps > 0 ? 'var(--semantic-critical-text, var(--semantic-critical))' : 'var(--semantic-positive-text, var(--semantic-positive))';
     return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
-      <div style="width:90px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(row.label)}</div>
+      <div style="width:90px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(row.label)}</div>
       ${miniRateSparkline(row.obs.slice(-24), row.color)}
-      <div style="min-width:44px;text-align:right;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);font-variant-numeric:tabular-nums">${escapeHtml(latest.value.toFixed(2))}%</div>
-      ${changeStr ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${semanticText(changeColor)}">${escapeHtml(changeStr)}</div>` : ''}
-      <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:auto">${escapeHtml(latest.date)}</div>
+      <div style="min-width:44px;text-align:right;font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);font-variant-numeric:tabular-nums">${escapeHtml(latest.value.toFixed(2))}%</div>
+      ${changeStr ? `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(changeColor)}">${escapeHtml(changeStr)}</div>` : ''}
+      <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:auto">${escapeHtml(latest.date)}</div>
     </div>`;
   }).join('');
 
   return `<div style="padding:4px 0">${items}</div>
-    <div style="margin-top:8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`;
+    <div style="margin-top:8px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Source: ECB</div>`;
 }
 
 export class YieldCurvePanel extends Panel {
@@ -320,7 +320,7 @@ export class YieldCurvePanel extends Panel {
       : `<span class="wm-badge wm-badge--positive">NORMAL</span>`;
 
     const spreadHtml = spreadBps !== null
-      ? `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:10px">2Y-10Y Spread: <span style="color:${semanticText(isInverted ? 'var(--semantic-critical)' : 'var(--semantic-normal)')}">${escapeHtml(spreadSign + spreadBps)}bps</span></span>`
+      ? `<span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-left:10px">2Y-10Y Spread: <span style="color:${semanticText(isInverted ? 'var(--semantic-critical)' : 'var(--semantic-normal)')}">${escapeHtml(spreadSign + spreadBps)}bps</span></span>`
       : '';
 
     const legendLabel = (series: string, points: YieldPoint[]): string => {
@@ -340,7 +340,7 @@ export class YieldCurvePanel extends Panel {
         </div>
         <div style="margin:0 -4px">${renderChart(this._current, this._prior, this._ecbRates)}</div>
         ${renderTable(this._current, `${this.panelId}Title`)}
-        <div style="margin-top:8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div style="margin-top:8px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);display:flex;gap:12px;align-items:center;flex-wrap:wrap">
           <span><svg width="20" height="4" style="vertical-align:middle"><line x1="0" y1="2" x2="20" y2="2" style="stroke:var(--semantic-info)" stroke-width="2"/></svg> ${legendLabel('Current', this._current)}</span>
           <span><svg width="20" height="4" style="vertical-align:middle"><line x1="0" y1="2" x2="20" y2="2" style="stroke:var(--border-strong)" stroke-width="1.5" stroke-dasharray="4,3"/></svg> ${legendLabel('Prior', this._prior)}</span>
           ${ecbLegend}

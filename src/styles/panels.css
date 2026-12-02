@@ -475,7 +475,7 @@ input.panel-input {
   max-width: 72ch;
   margin: 4px 0 0;
   color: var(--text-dim);
-  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -554,7 +554,7 @@ input.panel-input {
 
 .china-corridor-source__summary {
   color: var(--text-secondary);
-  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -646,7 +646,7 @@ input.panel-input {
 .china-nowcast-summary h3 {
   margin: 3px 0 0;
   color: var(--text);
-  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.2;
 }
@@ -734,7 +734,7 @@ input.panel-input {
 .china-nowcast-contribution dd {
   margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -812,7 +812,7 @@ input.panel-input {
   margin: 6px 0 0;
   padding-left: 16px;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .china-nowcast-method li {
@@ -986,7 +986,7 @@ input.panel-input {
 .popexp-coverage {
   padding: 8px 10px;
   color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -1247,7 +1247,7 @@ input.panel-input {
 }
 
 .disp-source-note {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   padding: 6px 8px 2px;
 }
@@ -1486,6 +1486,7 @@ input.panel-input {
 }
 
 .giving-methodology {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
@@ -1525,7 +1526,7 @@ input.panel-input {
 
 .giving-methodology-note {
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -1667,7 +1668,7 @@ input.panel-input {
   min-width: 0;
   color: var(--text-secondary);
   text-decoration: none;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
 }
 
@@ -1814,7 +1815,7 @@ input.panel-input {
 }
 
 .oref-alert-title {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
 }
@@ -1873,7 +1874,7 @@ input.panel-input {
 }
 
 .oref-wave-summary {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-secondary);
   line-height: 1.3;
 }
@@ -2366,6 +2367,13 @@ input.panel-input {
   font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
 
+/* Buttons do not inherit font size: without this the Track and Search buttons
+   render at the browser default (13.33px), off the scale. They are controls. */
+.airline-intel-content .icon-btn {
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
 /* ---- Ops tab ---- */
 .ops-grid {
   display: flex;
@@ -2753,7 +2761,7 @@ input.panel-input {
 .news-link {
   color: var(--text-secondary);
   text-decoration: none;
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -3364,7 +3372,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 a.hub-top-story {
   display: block;
   padding: 4px 10px 7px 30px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   color: var(--semantic-low-text, var(--semantic-low));
   text-decoration: none;
@@ -3461,7 +3469,7 @@ a.hub-top-story {
 }
 
 .climate-news-card__title {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
@@ -3469,7 +3477,7 @@ a.hub-top-story {
 }
 
 .climate-news-card__summary {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   color: var(--text-muted);
   opacity: 0.7;
@@ -3646,7 +3654,7 @@ a.hub-top-story {
 }
 
 .watchlist-intro {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   line-height: 1.5;
   padding: 4px 0;
@@ -3961,7 +3969,7 @@ td.fx-inverse {
 }
 
 .defense-patents-panel .patent-title {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
@@ -3993,7 +4001,7 @@ td.fx-inverse {
 .toronto-safety-panel .empty-state,
 .regulation-panel .empty-state {
   padding: 24px 12px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-align: center;
 }
@@ -4024,7 +4032,7 @@ td.fx-inverse {
 }
 
 .toronto-safety-panel .intel-item-title {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
@@ -4039,7 +4047,7 @@ td.fx-inverse {
 
 .toronto-safety-panel .intel-item-summary {
   margin-top: 2px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   color: var(--text-dim);
 }
@@ -4092,7 +4100,7 @@ td.fx-inverse {
 
 .regulation-panel h5 {
   margin: 0;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
   color: var(--text);
@@ -4167,7 +4175,7 @@ td.fx-inverse {
 
 .regulation-panel .regulation-note {
   margin: 0;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -4229,7 +4237,7 @@ td.fx-inverse {
 .regulation-panel .regulation-full-name,
 .regulation-panel .country-summary {
   margin: 3px 0 0;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-dim);
 }
@@ -4287,7 +4295,7 @@ td.fx-inverse {
 
 .regulation-panel .regulation-description {
   margin: 4px 0 0;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-secondary);
 }
@@ -4399,6 +4407,8 @@ td.fx-inverse {
   margin: 3px 0 0;
   padding-left: 16px;
   line-height: 1.4;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  color: var(--text);
 }
 
 .regulation-panel .more-provisions {
@@ -4643,4 +4653,21 @@ td.fx-inverse {
   color: var(--text-dim);
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
+}
+
+/* ----------------------------------------------------------
+   Sized by role so a phone does not hand them the 14px base.
+   ---------------------------------------------------------- */
+.capacity-header,
+.bis-section-title {
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+}
+
+.capacity-legend {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.sc-mineral-caption,
+.trade-comtrade-scope {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

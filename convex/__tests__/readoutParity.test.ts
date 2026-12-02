@@ -580,8 +580,8 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(zeroQualifying.vsPassKill).toContain("0/5 orig Qs >=2/5");
   });
 
-  test("registry validation rejects duplicate or __-prefixed IDs, and adding a 6th synthetic spec renders with zero cron/schema edits", async () => {
-    expect(READOUT_SPECS).toHaveLength(5);
+  test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
+    expect(READOUT_SPECS).toHaveLength(9);
 
     const syntheticSpec: ReadoutSpecDefinition = {
       id: "pricing-banner-test",
@@ -627,7 +627,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     };
 
     const extended = validateSpecRegistry([...READOUT_SPECS, syntheticSpec]);
-    expect(extended).toHaveLength(6);
+    expect(extended).toHaveLength(READOUT_SPECS.length + 1);
 
     // Reject duplicate ID
     expect(() => validateSpecRegistry([...READOUT_SPECS, READOUT_SPECS[0]!])).toThrow(/Duplicate/);

@@ -43,7 +43,7 @@
   margin: 0;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.5;
 }
 .wl-summary-part { white-space: nowrap; }
@@ -226,7 +226,7 @@
   grid-area: headline;
   min-width: 0;
   color: var(--wl-tone-text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
 }
@@ -447,5 +447,5 @@
 .wl-water-note {
   margin: 6px 0 0;
   color: var(--text-muted);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

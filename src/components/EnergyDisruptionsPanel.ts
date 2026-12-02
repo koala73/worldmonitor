@@ -291,21 +291,21 @@ export class EnergyDisruptionsPanel extends Panel {
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .ed-wrap { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
-        .ed-summary { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
+        .ed-wrap { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: ed-wrap / inline-size; }
+        .ed-summary { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); margin: 4px 0 6px 0; }
         .ed-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
         .ed-table td { vertical-align: top; }
         .ed-row { cursor: pointer; }
         .ed-row:hover td { background: var(--overlay-subtle); }
         .ed-event { font-weight: var(--fw-strong); color: var(--text); }
-        .ed-sub { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: break-word; }
-        .ed-desc { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
+        .ed-sub { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: break-word; }
+        .ed-desc { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); text-transform: none; letter-spacing: normal; margin: 2px 0; }
         .ed-asset-id { overflow-wrap: break-word; }
         .ed-table .ed-val { white-space: nowrap; }
         /* Shape from the badge primitive (.ed-asset-type is listed in main.css). */
         .ed-asset-type { background: var(--overlay-medium); color: var(--text-secondary); margin-right: 4px; }
         .ed-empty { text-align: center; color: var(--text-dim); padding: 20px; font-style: italic; }
-        .ed-offline { font-family: monospace; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .ed-offline { font-family: monospace; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
         /* Five columns cannot fit a narrow column without splitting values, so
            each row stacks: the event and the asset take the full width, and the
            window, offline capacity and status share a line below. The

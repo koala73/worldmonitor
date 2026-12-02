@@ -73,6 +73,11 @@ export interface AgentBusApplyResult {
   compatibility?: AgentBusActionCompatibility;
 }
 
+export type PanelRevealResult =
+  | { peeked?: boolean; restore?: () => void }
+  | (() => void)
+  | void;
+
 export interface AgentBusApplierOptions {
   getPanelConfig?: (panelId: string) => PanelConfig;
   isPanelAllowed?: (panelId: string, config: PanelConfig) => boolean;
@@ -104,6 +109,10 @@ export interface AgentBusApplierOptions {
   syncUrlStateNow?: () => void;
   /** focus_country only: runs after geometry loads, right before the camera moves, so Undo snapshots the camera it replaces. */
   onBeforeViewportChange?: () => void;
+  /** Called right before scrolling a panel into view so floating overlays (e.g. WM Analyst) can move out of the way. */
+  onRevealPanel?: (element: HTMLElement, panelId: string) => PanelRevealResult;
+  /** Called after a map action applies so a full-screen mobile overlay can peek and show the live map. */
+  onRevealMap?: () => (() => void) | void;
 }
 
 export type InvestigationLookup = 'found' | 'missing' | 'unknown';
@@ -113,6 +122,8 @@ export interface AnalystActionApplyResult extends AgentBusApplyResult {
 }
 
 interface UndoPlan {
+  /** False while the user is on a different tab from the action's; unlike isCurrent, this can become true again. */
+  isOnActionTab?: () => boolean;
   isCurrent: () => boolean;
   restore: () => boolean | Promise<boolean>;
 }
@@ -209,6 +220,84 @@ function isMapLayerKey(key: string): key is keyof MapLayers {
   return Object.prototype.hasOwnProperty.call(LAYER_REGISTRY, key);
 }
 
+interface ScrollSnapshot {
+  windowY: number | null;
+  containers: Array<{
+    el: { scrollTop: number; scrollTo?: (opts: ScrollToOptions) => void };
+    scrollTop: number;
+  }>;
+}
+
+function captureScrollPositions(targetEl: unknown): ScrollSnapshot {
+  const windowY = typeof window !== 'undefined' && typeof window.scrollY === 'number'
+    ? window.scrollY
+    : null;
+  const containers: ScrollSnapshot['containers'] = [];
+  let parent = (targetEl as { parentElement?: unknown } | null | undefined)?.parentElement ?? null;
+  while (parent && typeof parent === 'object') {
+    const node = parent as {
+      scrollTop?: number;
+      scrollHeight?: number;
+      clientHeight?: number;
+      parentElement?: unknown;
+      scrollTo?: (opts: ScrollToOptions) => void;
+    };
+    const top = typeof node.scrollTop === 'number' ? node.scrollTop : 0;
+    const scrollableBySize = typeof node.scrollHeight === 'number'
+      && typeof node.clientHeight === 'number'
+      && node.scrollHeight > node.clientHeight;
+    let scrollableByStyle = false;
+    if (!scrollableBySize && typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && parent instanceof Element) {
+      const overflowY = getComputedStyle(parent).overflowY;
+      scrollableByStyle = overflowY === 'auto' || overflowY === 'scroll';
+    }
+    if (scrollableBySize || scrollableByStyle || top > 0) {
+      containers.push({
+        el: node as { scrollTop: number; scrollTo?: (opts: ScrollToOptions) => void },
+        scrollTop: top,
+      });
+    }
+    parent = node.parentElement ?? null;
+  }
+  return { windowY, containers };
+}
+
+function restoreScrollPositions(snapshot: ScrollSnapshot | null): void {
+  if (!snapshot) return;
+  for (const { el, scrollTop } of snapshot.containers) {
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: scrollTop, behavior: 'smooth' });
+    } else {
+      el.scrollTop = scrollTop;
+    }
+  }
+  if (snapshot.windowY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: snapshot.windowY, behavior: 'smooth' });
+  }
+}
+
+function normalizePanelReveal(result: PanelRevealResult): { peeked: boolean; restore?: () => void } {
+  if (typeof result === 'function') return { peeked: false, restore: result };
+  if (result && typeof result === 'object') {
+    return { peeked: Boolean(result.peeked), restore: result.restore };
+  }
+  return { peeked: false };
+}
+
+function revealPanelElement(
+  element: HTMLElement,
+  panelId: string,
+  options: AgentBusApplierOptions,
+): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId } }));
+  }
+  const { peeked } = normalizePanelReveal(options.onRevealPanel?.(element, panelId));
+  if (typeof element.scrollIntoView === 'function') {
+    element.scrollIntoView({ behavior: 'smooth', block: peeked ? 'start' : 'center' });
+  }
+}
+
 function applyOpenPanel(ctx: AppContext, action: Extract<AgentBusAction, { type: 'open_panel' }>, options: AgentBusApplierOptions): AgentBusApplyResult {
   const hasSavedConfig = Object.prototype.hasOwnProperty.call(ctx.panelSettings, action.panelId);
   const savedConfig = hasSavedConfig ? ctx.panelSettings[action.panelId] : undefined;
@@ -237,10 +326,7 @@ function applyOpenPanel(ctx: AppContext, action: Extract<AgentBusAction, { type:
   }
 
   panel.show();
-  const element = panel.getElement();
-  if (typeof element.scrollIntoView === 'function') {
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  revealPanelElement(panel.getElement(), action.panelId, options);
   return applied(action, `Opened ${config.name || action.panelId}.`, [
     { target: action.panelId, status: 'applied' },
   ]);
@@ -552,10 +638,7 @@ async function applyEnablePanel(
       : undefined;
     if (panel) {
       panel.show();
-      const element = panel.getElement();
-      if (typeof element.scrollIntoView === 'function') {
-        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+      revealPanelElement(panel.getElement(), action.panelId, options);
       didOpen = true;
     }
   }
@@ -776,11 +859,12 @@ export async function applyAnalystActionWithUndo(
   let prevMapMode: '2d' | '3d' | undefined;
   let prevResilienceScore = false;
   let prevLayers: Record<string, boolean> | null = null;
-  let prevScrollY: number | null = null;
+  let prevScroll: ScrollSnapshot | null = null;
   let prevPanelHidden = false;
   let prevPanelEnabled = false;
   let prevPanelTabId: string | null = null;
   let prevInvestigation: { investigationId: string; transient: boolean } | null = null;
+  let restorePanelPlacement: (() => void) | undefined;
 
   const captureViewport = () => {
     const state = ctx.map?.getState?.();
@@ -812,9 +896,9 @@ export async function applyAnalystActionWithUndo(
       }
     }
   } else if (action.type === 'open_panel') {
-    prevScrollY = typeof window !== 'undefined' && typeof window.scrollY === 'number' ? window.scrollY : null;
     const panel = ctx.panels[action.panelId];
     const el = panel?.getElement?.();
+    prevScroll = captureScrollPositions(el);
     prevPanelHidden = Boolean(el && (el.classList?.contains('hidden') || el.style?.display === 'none'));
   } else if (action.type === 'enable_panel') {
     prevPanelEnabled = ctx.panelSettings[action.panelId]?.enabled === true;
@@ -829,12 +913,37 @@ export async function applyAnalystActionWithUndo(
     }
   }
 
-  const result = await applyAgentBusAction(
-    ctx,
-    action,
-    action.type === 'focus_country' ? { ...options, onBeforeViewportChange: captureViewport } : options,
-  );
+  // enable_panel can create the panel element during apply, so its scroll
+  // snapshot is taken here, right before revealPanelElement scrolls it into view.
+  const wrappedRevealPanel = options.onRevealPanel || action.type === 'enable_panel'
+    ? (element: HTMLElement, panelId: string): PanelRevealResult => {
+        if (action.type === 'enable_panel' && !prevScroll) prevScroll = captureScrollPositions(element);
+        const revealed = normalizePanelReveal(options.onRevealPanel?.(element, panelId));
+        if (revealed.restore) restorePanelPlacement = revealed.restore;
+        return revealed;
+      }
+    : undefined;
+
+  const effectiveOptions: AgentBusApplierOptions = {
+    ...options,
+    ...(wrappedRevealPanel ? { onRevealPanel: wrappedRevealPanel } : {}),
+    ...(action.type === 'focus_country' ? { onBeforeViewportChange: captureViewport } : {}),
+  };
+
+  const result = await applyAgentBusAction(ctx, action, effectiveOptions);
   if (!result.ok) return result;
+
+  let restoreMapPlacement: (() => void) | undefined;
+  if (
+    action.type === 'set_view'
+    || action.type === 'focus_country'
+    || action.type === 'set_time_range'
+    || action.type === 'set_layers'
+    || action.type === 'set_map_mode'
+  ) {
+    const restore = options.onRevealMap?.();
+    if (typeof restore === 'function') restoreMapPlacement = restore;
+  }
 
   const isFiniteCenter = (c: { lat: number; lon: number } | null): c is { lat: number; lon: number } =>
     c !== null && Number.isFinite(c.lat) && Number.isFinite(c.lon);
@@ -895,7 +1004,7 @@ export async function applyAnalystActionWithUndo(
     };
   } else if (action.type === 'open_panel') {
     const panelId = action.panelId;
-    const scrollY = prevScrollY;
+    const scrollSnapshot = prevScroll;
     const wasHidden = prevPanelHidden;
     plan = {
       isCurrent: alwaysCurrent,
@@ -904,9 +1013,7 @@ export async function applyAnalystActionWithUndo(
         if (wasHidden && panel && typeof panel.hide === 'function') {
           panel.hide();
         }
-        if (scrollY !== null && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-          window.scrollTo({ top: scrollY, behavior: 'smooth' });
-        }
+        restoreScrollPositions(scrollSnapshot);
         return true;
       },
     };
@@ -915,9 +1022,15 @@ export async function applyAnalystActionWithUndo(
     const setEnabled = options.setPanelEnabled;
     const enabledOnTabId = prevPanelTabId;
     const getActiveTabId = options.getActiveTabId;
+    const scrollSnapshot = prevScroll;
     plan = {
-      isCurrent: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
-      restore: async () => (await setEnabled(panelId, false)).ok,
+      isOnActionTab: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
+      isCurrent: alwaysCurrent,
+      restore: async () => {
+        if (!(await setEnabled(panelId, false)).ok) return false;
+        restoreScrollPositions(scrollSnapshot);
+        return true;
+      },
     };
   } else if (action.type === 'open_settings') {
     const closeSettings = options.closeSettings
@@ -1000,10 +1113,15 @@ export async function applyAnalystActionWithUndo(
 
   if (!plan) return result;
   const undoPlan = plan;
+  const restoreHudPlacement = restorePanelPlacement ?? restoreMapPlacement;
   const undo = async (): Promise<AnalystUndoOutcome> => {
     if (ctx.isDestroyed) return 'failed';
+    if (undoPlan.isOnActionTab && !undoPlan.isOnActionTab()) return 'wrong_tab';
     if (!undoPlan.isCurrent()) return 'superseded';
-    return (await undoPlan.restore()) ? 'undone' : 'failed';
+    const restored = await undoPlan.restore();
+    if (!restored) return 'failed';
+    restoreHudPlacement?.();
+    return 'undone';
   };
   return { ...result, undo };
 }
