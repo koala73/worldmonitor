@@ -45,8 +45,8 @@ export function xlsxSheetBounds(sheet) {
  *   cells within bounds (matching ExcelJS merged-cell semantics).
  */
 export function xlsxSheetRows(sheet, {
-  maxRows = null,
-  maxCols = null,
+  maxRows = 50_000,
+  maxCols,
   clipCols = null,
   includeEmptyRows = false,
   expandMerges = true,
@@ -54,8 +54,9 @@ export function xlsxSheetRows(sheet, {
   sizeLimitError = 'workbook sheet exceeds size limit',
 } = {}) {
   if (!sheet) return [];
+  const effectiveMaxCols = maxCols !== undefined ? maxCols : clipCols == null ? 1_024 : null;
   const { rowCount, colCount } = xlsxSheetBounds(sheet);
-  if ((maxRows != null && rowCount > maxRows) || (maxCols != null && colCount > maxCols)) {
+  if ((maxRows != null && rowCount > maxRows) || (effectiveMaxCols != null && colCount > effectiveMaxCols)) {
     throw new Error(sizeLimitError);
   }
 
@@ -67,7 +68,7 @@ export function xlsxSheetRows(sheet, {
     const { r, c } = XLSX.utils.decode_cell(key);
     if (clipCols != null && c >= clipCols) continue;
     if (maxRows != null && r >= maxRows) throw new Error(sizeLimitError);
-    if (maxCols != null && c >= maxCols) throw new Error(sizeLimitError);
+    if (effectiveMaxCols != null && c >= effectiveMaxCols) throw new Error(sizeLimitError);
     const value = xlsxCellValue(sheet[key]);
     if (value === undefined) continue;
     let row = rowMap.get(r);
@@ -89,7 +90,7 @@ export function xlsxSheetRows(sheet, {
       const endC = merge.e.c;
       if (startR < 0 || startC < 0 || endR < startR || endC < startC) continue;
       if (maxRows != null && endR >= maxRows) throw new Error(sizeLimitError);
-      if (maxCols != null && endC >= maxCols) throw new Error(sizeLimitError);
+      if (effectiveMaxCols != null && endC >= effectiveMaxCols) throw new Error(sizeLimitError);
       if (clipCols != null && startC >= clipCols) continue;
       const effectiveEndC = clipCols != null ? Math.min(endC, clipCols - 1) : endC;
       const master = rowMap.get(startR)?.[startC];

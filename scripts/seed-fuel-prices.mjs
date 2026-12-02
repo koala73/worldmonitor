@@ -363,7 +363,7 @@ async function fetchEU_CSV() {
     const sheet = workbook.Sheets[sheetName];
 
     // Convert to array-of-arrays (like xlsx's header:1 mode)
-    const rows = xlsxSheetRows(sheet, { includeEmptyRows: true }).map((row) =>
+    const rows = xlsxSheetRows(sheet, { maxRows: 20_000, maxCols: 512, includeEmptyRows: true }).map((row) =>
       row.map(v => {
         if (v == null) return '';
         if (v instanceof Date) {

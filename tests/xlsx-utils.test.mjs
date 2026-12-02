@@ -125,6 +125,22 @@ describe('scripts/_xlsx-utils.mjs', () => {
     ]);
   });
 
+  it('rejects forged small !ref sheets containing far-right or far-down cells by default', () => {
+    const forgedWide = {
+      '!ref': 'A1:B2',
+      A1: { t: 's', v: 'ok' },
+      XFD1: { t: 'n', v: 1 },
+    };
+    assert.throws(() => xlsxSheetRows(forgedWide), /exceeds size limit/);
+
+    const forgedTall = {
+      '!ref': 'A1:B2',
+      A1: { t: 's', v: 'ok' },
+      A60000: { t: 'n', v: 1 },
+    };
+    assert.throws(() => xlsxSheetRows(forgedTall), /exceeds size limit/);
+  });
+
   it('rejects hostile oversized merge ranges before materializing cells', () => {
     const hostile = {
       A1: { t: 's', v: 'x' },

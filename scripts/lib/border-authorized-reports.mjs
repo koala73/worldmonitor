@@ -33,7 +33,7 @@ export async function parseFrontex(bytes) {
   const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
   const book = readXlsxWorkbook(bytes, { sheets: ['Detections_of_IBC'] });
   const sheet = book.Sheets.Detections_of_IBC;
-  const rows = xlsxSheetRows(sheet);
+  const rows = xlsxSheetRows(sheet, { maxRows: 20_000, maxCols: 512 });
   const headerIndex = rows.findIndex(values => values?.[0] === 'Route' && values?.[1] === 'Border type or inland' && values?.[2] === 'Nationality');
   const headers = headerIndex >= 0 ? rows[headerIndex] : null;
   if (!headers) throw new Error('invalid Frontex headers');
