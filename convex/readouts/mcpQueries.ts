@@ -407,7 +407,6 @@ export const runClosedMetricQuery = internalAction({
             windowStartMs: startMs,
             windowEndMs: endMs,
             eventNames: CHECKOUT_FUNNEL_EVENTS,
-            includeSurfaceSplit: true,
             propertySplits: CHECKOUT_FUNNEL_PROPERTY_SPLITS,
             budgetMs,
             now,

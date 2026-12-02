@@ -32,7 +32,13 @@ export const CHECKOUT_FUNNEL_EVENTS = [
   "checkout-failed",
 ] as const;
 
+// Only `checkout-start` needs a `surface` split (`pro-page` vs `dashboard` vs
+// `pro-resume`): the 5 chooser/auth events emit exclusively from `/pro`, and
+// `checkout-success`/`checkout-failed` fire on return-URL reconciliation without
+// `surface: "pro-page"`. Avoiding `includeSurfaceSplit: true` halves per-day
+// Umami queries so multi-day MCP reads stay well inside the interactive budget.
 export const CHECKOUT_FUNNEL_PROPERTY_SPLITS = [
+  { event: "checkout-start", propertyName: "surface" },
   { event: "checkout-auth-choice", propertyName: "choice" },
   { event: "checkout-auth-open-failed", propertyName: "form" },
 ] as const;
@@ -43,10 +49,6 @@ export const CHECKOUT_MIN_CHOICES_FOR_ALERT = 10;
 function fmtPct(num: number, denom: number): string {
   if (denom <= 0) return "n/a";
   return `${((num / denom) * 100).toFixed(1)}%`;
-}
-
-function readProSurfaceCount(umami: UmamiEventsSnapshot, eventName: string): number {
-  return umami.totalsBySurface[eventName]?.proPage ?? 0;
 }
 
 export function evaluateProCheckoutChooser(
@@ -74,7 +76,7 @@ export function evaluateProCheckoutChooser(
   const guardrailProceeded =
     (guardrailChoiceSplit["sign-up"] ?? 0) + (guardrailChoiceSplit["sign-in"] ?? 0);
   const guardrailOpenFailed = umamiForGuardrail
-    ? readProSurfaceCount(umamiForGuardrail, "checkout-auth-open-failed")
+    ? (umamiForGuardrail.totals["checkout-auth-open-failed"] ?? 0)
     : 0;
   const guardrailOpenFailRatePct =
     guardrailProceeded > 0 ? (guardrailOpenFailed / guardrailProceeded) * 100 : 0;
@@ -148,27 +150,34 @@ export function evaluateProCheckoutChooser(
 
   const umami = umamiResult.value!;
   const subs = subsResult.value!;
+  const totals = umami.totals;
   const props = umami.totalsByProperty ?? {};
 
-  // Strictly scope all /pro checkout metrics to `surface: "pro-page"` so dashboard
-  // checkout-start/success/failed clicks never inflate /pro funnel denominators.
-  const startsProPage = readProSurfaceCount(umami, "checkout-start");
-  const chooserShown = readProSurfaceCount(umami, "checkout-chooser-shown");
+  // Scope `checkout-start` to `surface: "pro-page"` via its targeted property split
+  // (dashboard clicks and `pro-resume` are reported separately and excluded from the
+  // chooser denominator). The 5 chooser/auth events emit exclusively from `/pro`,
+  // while `checkout-success` / `checkout-failed` emit on return-URL reconciliation
+  // without a `pro-page` surface property.
+  const startSurface = props["checkout-start"]?.surface ?? {};
+  const startsProPage = startSurface["pro-page"] ?? umami.totalsBySurface["checkout-start"]?.proPage ?? 0;
+  const startsProResume = startSurface["pro-resume"] ?? 0;
+  const startsDashboard = startSurface.dashboard ?? umami.totalsBySurface["checkout-start"]?.dashboard ?? 0;
+  const chooserShown = totals["checkout-chooser-shown"] ?? 0;
   const choiceSplit = props["checkout-auth-choice"]?.choice ?? {};
   const choiceSignUp = choiceSplit["sign-up"] ?? 0;
   const choiceSignIn = choiceSplit["sign-in"] ?? 0;
   const choiceCancel = choiceSplit.cancel ?? 0;
   const choiceDismiss = choiceSplit.dismiss ?? 0;
   const choiceTotal = Math.max(
-    readProSurfaceCount(umami, "checkout-auth-choice"),
+    totals["checkout-auth-choice"] ?? 0,
     choiceSignUp + choiceSignIn + choiceCancel + choiceDismiss,
   );
 
-  const authShown = readProSurfaceCount(umami, "checkout-auth-shown");
-  const authDismissed = readProSurfaceCount(umami, "checkout-auth-dismissed");
-  const authOpenFailed = readProSurfaceCount(umami, "checkout-auth-open-failed");
-  const checkoutSuccessProPage = readProSurfaceCount(umami, "checkout-success");
-  const checkoutFailedProPage = readProSurfaceCount(umami, "checkout-failed");
+  const authShown = totals["checkout-auth-shown"] ?? 0;
+  const authDismissed = totals["checkout-auth-dismissed"] ?? 0;
+  const authOpenFailed = totals["checkout-auth-open-failed"] ?? 0;
+  const checkoutSuccess = totals["checkout-success"] ?? 0;
+  const checkoutFailed = totals["checkout-failed"] ?? 0;
 
   const proceededChoices = choiceSignUp + choiceSignIn;
   const cancelledChoices = choiceCancel + choiceDismiss;
@@ -253,7 +262,10 @@ export function evaluateProCheckoutChooser(
       title: "/pro checkout chooser & conversion split (#11507)",
       accent: verdict === "PASS" ? "green" : openFailElevated ? "red" : "amber",
       rows: [
-        { label: "checkout-start (pro-page)", value: `${startsProPage}` },
+        {
+          label: "checkout-start",
+          value: `pro-page=${startsProPage} · pro-resume=${startsProResume} · dashboard=${startsDashboard}`,
+        },
         { label: "chooser-shown (pro-page)", value: String(chooserShown) },
         {
           label: "chooser choices",
@@ -269,7 +281,7 @@ export function evaluateProCheckoutChooser(
         },
         {
           label: "Paid conversions",
-          value: `Convex new subs=${subs.newSubscriptionsTotal} (${subs.distinctUsers} users) · Umami pro-page success=${checkoutSuccessProPage} / failed=${checkoutFailedProPage}`,
+          value: `Convex new subs=${subs.newSubscriptionsTotal} (${subs.distinctUsers} users) · Umami return-URL success=${checkoutSuccess} / failed=${checkoutFailed}`,
         },
       ],
       note: subs.truncated ? "Subscriptions query hit bounded cap." : undefined,
@@ -352,7 +364,6 @@ export const proCheckoutChooserSpec: ReadoutSpecDefinition = {
       windowStartMs,
       windowEndMs,
       eventNames: CHECKOUT_FUNNEL_EVENTS,
-      includeSurfaceSplit: true,
       propertySplits: CHECKOUT_FUNNEL_PROPERTY_SPLITS,
       username: ctx.env?.UMAMI_API_USERNAME,
       password: ctx.env?.UMAMI_API_PASSWORD,
