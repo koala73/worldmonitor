@@ -10,7 +10,7 @@
 // are tonnes ("Ham Petrol" column), so shares from them are volume shares.
 
 import { createRequire } from 'node:module';
-import JSZip from 'jszip';
+import { unzipSync, strFromU8 } from 'fflate';
 import { assertZipExpansionWithin } from './_zip-expansion.mjs';
 
 export { assertZipExpansionWithin };
@@ -158,17 +158,17 @@ function cellValue(attrs, body, sharedStrings) {
  * a 514 KB annex with ~2,100 merged ranges.
  */
 async function xlsxSheetRows(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const read = (path) => zip.file(path)?.async('string') ?? Promise.resolve(null);
-  const sstXml = await read('xl/sharedStrings.xml');
+  const files = unzipSync(new Uint8Array(buffer));
+  const read = (path) => (files[path] ? strFromU8(files[path]) : null);
+  const sstXml = read('xl/sharedStrings.xml');
   const sharedStrings = sstXml ? [...xmlElements(sstXml, 'si')].map((si) => runText(si.body ?? '')) : [];
-  const relsXml = await read('xl/_rels/workbook.xml.rels') ?? '';
+  const relsXml = read('xl/_rels/workbook.xml.rels') ?? '';
   const targets = new Map([...xmlElements(relsXml, 'Relationship')].map((r) => [xmlAttr(r.attrs, 'Id'), xmlAttr(r.attrs, 'Target')]));
   const sheets = [];
-  for (const sheet of xmlElements(await read('xl/workbook.xml') ?? '', 'sheet')) {
+  for (const sheet of xmlElements(read('xl/workbook.xml') ?? '', 'sheet')) {
     const target = targets.get(xmlAttr(sheet.attrs, 'r:id'));
     if (!target) continue;
-    const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+    const xml = read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
     if (!xml) continue;
     const rows = new Map();
     for (const row of xmlElements(xml, 'row')) {
@@ -246,10 +246,12 @@ function elementSpans(xml, open, close) {
 
 /** Tables of a .docx, each titled by the last paragraph before it. */
 export async function tablesFromDocx(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const file = zip.file('word/document.xml');
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter: (file) => file.name === 'word/document.xml',
+  });
+  const file = files['word/document.xml'];
   if (!file) return [];
-  const xml = await file.async('string');
+  const xml = strFromU8(file);
   const tables = [];
   let cursor = 0;
   let lastParagraph = '';
@@ -481,8 +483,14 @@ export async function fetchEpdkCrudeImports({ wantedMonths, fetchText, fetchBuff
         const buf = await fetchBuffer(doc.url);
         if (!isZip(buf)) continue;
         assertZipExpansionWithin(buf, maxInflatedBytes);
-        const zip = await JSZip.loadAsync(buf);
-        const tables = zip.file('word/document.xml') ? await tablesFromDocx(buf) : zip.file('xl/workbook.xml') ? await tablesFromXlsx(buf) : [];
+        const probe = unzipSync(new Uint8Array(buf), {
+          filter: (file) => file.name === 'word/document.xml' || file.name === 'xl/workbook.xml',
+        });
+        const tables = probe['word/document.xml']
+          ? await tablesFromDocx(buf)
+          : probe['xl/workbook.xml']
+            ? await tablesFromXlsx(buf)
+            : [];
         const entries = tables.map(crudeImportsFromTable).filter((e) => e && e.month === report.month);
         // A Word report has both the month and January-to-month tables; keep the month's.
         found = entries.find((e) => !e.cumulative) ?? entries[0] ?? null;

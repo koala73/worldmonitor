@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { deflateRawSync } from 'node:zlib';
+import * as XLSX from '@e965/xlsx';
 
 import {
   MAX_GLD_ARCHIVE_BYTES,
@@ -12,27 +12,26 @@ import {
   readGldArchive,
 } from '../scripts/seed-gold-etf-flows.mjs';
 
-// exceljs lives in scripts/node_modules (not the repo root) — resolve from
-// the scripts package the seeder itself ships from.
-const require = createRequire(new URL('../scripts/package.json', import.meta.url));
-
 // Build a synthetic XLSX in memory that mirrors the real SPDR layout:
 //   sheet "US GLD Historical Archive"
 //   row 1 = headers; col 1=Date, 2=Close, 10=Tonnes, 11=AUM
 async function buildSyntheticXlsx(rows, sheetName = 'US GLD Historical Archive') {
-  const ExcelJS = require('exceljs');
-  const wb = new ExcelJS.Workbook();
-  wb.addWorksheet('Disclaimer').addRow(['SPDR GOLD SHARES DISCLAIMER — synthetic test data']);
-  const ws = wb.addWorksheet(sheetName);
-  ws.addRow([
-    'Date', 'Closing Price', 'Ounces of Gold per Share', 'NAV/Share',
-    'IOPV', 'Mid', 'Premium/Discount', 'Volume',
-    'Total Ounces', 'Tonnes of Gold', 'Total Net Asset Value',
-  ]);
-  for (const r of rows) {
-    ws.addRow([r.date, r.nav ?? 0, 0, 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]);
-  }
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.aoa_to_sheet([['SPDR GOLD SHARES DISCLAIMER — synthetic test data']], { UTC: true }),
+    'Disclaimer',
+  );
+  const aoa = [
+    [
+      'Date', 'Closing Price', 'Ounces of Gold per Share', 'NAV/Share',
+      'IOPV', 'Mid', 'Premium/Discount', 'Volume',
+      'Total Ounces', 'Tonnes of Gold', 'Total Net Asset Value',
+    ],
+    ...rows.map((r) => [r.date, r.nav ?? 0, 0, 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa, { UTC: true }), sheetName);
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
 // Parser guards on rowCount < 10 to reject nearly-empty sheets; tests that

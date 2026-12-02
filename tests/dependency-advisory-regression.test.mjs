@@ -104,7 +104,7 @@ it('deepmerge preserves nested objects, arrays, symbols, and custom merge behavi
 });
 
 it('uuid consumers retain v4 generation and reject undersized v3/v5 output buffers', () => {
-  for (const name of ['jayson', 'exceljs']) {
+  for (const name of ['jayson']) {
     const consumer = createRequire(require.resolve(name));
     const uuid = consumer('uuid');
     assert.ok(uuid.validate(uuid.v4()));

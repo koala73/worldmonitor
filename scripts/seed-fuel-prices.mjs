@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import ExcelJS from 'exceljs';
 import { unzipSync, strFromU8 } from 'fflate';
+import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
 import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
@@ -352,33 +352,28 @@ async function fetchEU_CSV() {
     });
 
     const buf = Buffer.from(await resp.arrayBuffer());
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buf);
-    const sheetNames = workbook.worksheets.map(ws => ws.name);
+    const workbook = readXlsxWorkbook(buf);
+    const sheetNames = workbook.SheetNames;
     console.log(`  [EU] XLSX sheets: ${sheetNames.join(', ')}`);
 
     // Find the "with taxes" sheet, or fall back to first sheet
     const sheetName = sheetNames.find(n => /with.tax/i.test(n))
       ?? sheetNames.find(n => /price/i.test(n))
       ?? sheetNames[0];
-    const sheet = workbook.getWorksheet(sheetName);
+    const sheet = workbook.Sheets[sheetName];
 
     // Convert to array-of-arrays (like xlsx's header:1 mode)
-    const rows = [];
-    sheet.eachRow({ includeEmpty: true }, (row) => {
-      rows.push(row.values.slice(1).map(v => {
+    const rows = xlsxSheetRows(sheet, { includeEmptyRows: true }).map((row) =>
+      row.map(v => {
         if (v == null) return '';
         if (v instanceof Date) {
           const d = v.getUTCDate().toString().padStart(2, '0');
           const m = (v.getUTCMonth() + 1).toString().padStart(2, '0');
           return `${d}/${m}/${v.getUTCFullYear()}`;
         }
-        if (typeof v === 'object' && Array.isArray(v.richText)) {
-          return v.richText.map(rt => rt.text ?? '').join('');
-        }
         return String(v);
-      }));
-    });
+      }),
+    );
 
     // EU Oil Bulletin XLSX format (confirmed from live file):
     // Row 0: "in EUR" | "Euro-super 95 (I)" | "Gas oil automobile..." | ...  ← column headers

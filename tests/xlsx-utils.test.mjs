@@ -1,0 +1,103 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import * as XLSX from '@e965/xlsx';
+import {
+  readXlsxWorkbook,
+  xlsxCellValue,
+  xlsxIndexedRows,
+  xlsxSheetBounds,
+  xlsxSheetRows,
+} from '../scripts/_xlsx-utils.mjs';
+
+function buildXlsx(sheets) {
+  const wb = XLSX.utils.book_new();
+  for (const [name, sheet] of sheets) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      Array.isArray(sheet) ? XLSX.utils.aoa_to_sheet(sheet, { UTC: true }) : sheet,
+      name,
+    );
+  }
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', UTC: true }));
+}
+
+describe('scripts/_xlsx-utils.mjs', () => {
+  it('preserves UTC midnight dates and cached formula values', () => {
+    const sheet = {
+      A1: { t: 'd', v: new Date('2026-03-16T00:00:00Z') },
+      B1: { t: 'n', f: 'SUM(1,2)', v: 246.9 },
+      C1: { t: 'e', v: 0x07 },
+      D1: { t: 'z' },
+      '!ref': 'A1:D1',
+    };
+    const wb = readXlsxWorkbook(buildXlsx([['Data', sheet]]));
+    const parsed = wb.Sheets.Data;
+    assert.ok(parsed.A1.v instanceof Date);
+    assert.equal(parsed.A1.v.toISOString(), '2026-03-16T00:00:00.000Z');
+    assert.equal(xlsxCellValue(parsed.B1), 246.9);
+    assert.equal(xlsxCellValue(parsed.C1), undefined);
+    assert.equal(xlsxCellValue(parsed.D1), undefined);
+  });
+
+  it('supports single-sheet selective reads (sheets: 0) without loading later sheets', () => {
+    const buf = buildXlsx([
+      ['First', [['a', 1]]],
+      ['Second', [['b', 2]]],
+    ]);
+    const wb = readXlsxWorkbook(buf, { sheets: 0 });
+    assert.deepEqual(wb.SheetNames, ['First', 'Second']);
+    assert.ok(wb.Sheets.First);
+    assert.equal(wb.Sheets.Second, undefined);
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.First), [['a', 1]]);
+  });
+
+  it('clips far-right columns without densifying intermediate empty cells', () => {
+    const sheet = {
+      A1: { t: 's', v: 'keep' },
+      XFD1: { t: 'n', v: 99 },
+      XFD2: { t: 'n', v: 100 },
+      '!ref': 'A1:XFD2',
+    };
+    const wb = readXlsxWorkbook(buildXlsx([['Wide', sheet]]));
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Wide, { clipCols: 10 }), [['keep']]);
+  });
+
+  it('rejects sheets whose bounds exceed maxRows or maxCols before materializing rows', () => {
+    const tall = buildXlsx([['Tall', { A1048576: { t: 'n', v: 1 }, '!ref': 'A1048576:A1048576' }]]);
+    const wbTall = readXlsxWorkbook(tall, { sheetRows: 101 });
+    assert.equal(xlsxSheetBounds(wbTall.Sheets.Tall).rowCount, 1048576);
+    assert.throws(
+      () => xlsxSheetRows(wbTall.Sheets.Tall, { maxRows: 100, sizeLimitError: 'too tall' }),
+      /too tall/,
+    );
+
+    const wideCol = XLSX.utils.encode_cell({ r: 0, c: 500 });
+    const wide = buildXlsx([['Wide', { [wideCol]: { t: 'n', v: 1 }, '!ref': `${wideCol}:${wideCol}` }]]);
+    const wbWide = readXlsxWorkbook(wide);
+    assert.throws(
+      () => xlsxSheetRows(wbWide.Sheets.Wide, { maxCols: 200, sizeLimitError: 'too wide' }),
+      /too wide/,
+    );
+  });
+
+  it('handles includeEmptyRows and 1-based xlsxIndexedRows lookups', () => {
+    const sheet = {
+      A1: { t: 's', v: 'row1' },
+      C3: { t: 'n', v: 42 },
+      '!ref': 'A1:C3',
+    };
+    const wb = readXlsxWorkbook(buildXlsx([['Sparse', sheet]]));
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Sparse), [['row1'], [undefined, undefined, 42]]);
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Sparse, { includeEmptyRows: true }), [
+      ['row1'],
+      [],
+      [undefined, undefined, 42],
+    ]);
+
+    const { rowCount, rows } = xlsxIndexedRows(wb.Sheets.Sparse);
+    assert.equal(rowCount, 3);
+    assert.equal(rows.get(1)?.get(1), 'row1');
+    assert.equal(rows.get(2), undefined);
+    assert.equal(rows.get(3)?.get(3), 42);
+  });
+});

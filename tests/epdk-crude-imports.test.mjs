@@ -9,8 +9,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import ExcelJS from 'exceljs';
-import JSZip from 'jszip';
+import * as XLSX from '@e965/xlsx';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 import {
   assertZipExpansionWithin,
@@ -35,28 +35,30 @@ const run = (text) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 const para = (...runs) => `<w:p>${runs.map(run).join('')}</w:p>`;
 const wordTable = (rows) => `<w:tbl>${rows.map((r) => `<w:tr>${r.map((c) => `<w:tc>${para(c)}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`;
 async function docx(body) {
-  const zip = new JSZip();
-  zip.file('word/document.xml', `<?xml version="1.0"?><w:document><w:body>${body}</w:body></w:document>`);
-  return zip.generateAsync({ type: 'nodebuffer' });
+  return Buffer.from(zipSync({
+    'word/document.xml': strToU8(`<?xml version="1.0"?><w:document><w:body>${body}</w:body></w:document>`),
+  }));
 }
 async function xlsx(sheets) {
-  const wb = new ExcelJS.Workbook();
+  const wb = XLSX.utils.book_new();
   for (const [name, rows] of Object.entries(sheets)) {
-    const ws = wb.addWorksheet(name);
-    for (const r of rows) ws.addRow(r);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), name);
   }
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
-// Hand-written SpreadsheetML, for the parts of the format ExcelJS never
-// writes on its own (inline strings, merges, self-closing rows, sheet order).
+// Hand-written SpreadsheetML, for the parts of the format standard writers
+// rarely emit on their own (inline strings, merges, self-closing rows, sheet order).
 async function rawXlsx({ sheets, sharedStrings = [] }) {
-  const zip = new JSZip();
-  zip.file('xl/workbook.xml', `<?xml version="1.0"?><workbook xmlns:r="r"><sheets>${sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
-  zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0"?><Relationships>${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="worksheet" Target="${s.target}"/>`).join('')}</Relationships>`);
-  zip.file('xl/sharedStrings.xml', `<?xml version="1.0"?><sst>${sharedStrings.map((s) => `<si>${s}</si>`).join('')}</sst>`);
-  for (const s of sheets) zip.file(`xl/${s.target.replace(/^\/?xl\//, '')}`, `<?xml version="1.0"?><worksheet><sheetData>${s.rows}</sheetData>${s.tail ?? ''}</worksheet>`);
-  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  const files = {
+    'xl/workbook.xml': strToU8(`<?xml version="1.0"?><workbook xmlns:r="r"><sheets>${sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0"?><Relationships>${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="worksheet" Target="${s.target}"/>`).join('')}</Relationships>`),
+    'xl/sharedStrings.xml': strToU8(`<?xml version="1.0"?><sst>${sharedStrings.map((s) => `<si>${s}</si>`).join('')}</sst>`),
+  };
+  for (const s of sheets) {
+    files[`xl/${s.target.replace(/^\/?xl\//, '')}`] = strToU8(`<?xml version="1.0"?><worksheet><sheetData>${s.rows}</sheetData>${s.tail ?? ''}</worksheet>`);
+  }
+  return Buffer.from(zipSync(files, { level: 6 }));
 }
 
 const DEC_2025_DOCX = () => docx([
@@ -183,12 +185,10 @@ describe('epdkFetch', () => {
 });
 
 describe('assertZipExpansionWithin', () => {
-  const padded = async (bytes) => {
-    const zip = new JSZip();
-    zip.file('word/document.xml', '<w:document/>');
-    zip.file('word/media/pad.bin', Buffer.alloc(bytes));
-    return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  };
+  const padded = async (bytes) => Buffer.from(zipSync({
+    'word/document.xml': strToU8('<w:document/>'),
+    'word/media/pad.bin': new Uint8Array(bytes),
+  }, { level: 6 }));
 
   it('passes an archive under the cap and refuses one that inflates past it', async () => {
     const buf = await padded(2_000_000);
@@ -447,9 +447,9 @@ describe('EPDK fetch', () => {
   });
 
   it('a document that inflates past the cap is a failure, never parsed', async () => {
-    const zip = await JSZip.loadAsync(await DEC_2025_DOCX());
-    zip.file('word/media/pad.bin', Buffer.alloc(2_000_000));
-    const bomb = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const entries = unzipSync(new Uint8Array(await DEC_2025_DOCX()));
+    entries['word/media/pad.bin'] = new Uint8Array(2_000_000);
+    const bomb = Buffer.from(zipSync(entries, { level: 6 }));
     const logs = [];
     const { months, failedMonths } = await fetchEpdkCrudeImports({
       wantedMonths: ['2025-12'],

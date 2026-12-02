@@ -35,24 +35,16 @@ const assertUnique = points => {
   const keys = points.map(p => `${p.metric}|${p.area}|${p.period}`);
   assert.equal(new Set(keys).size, keys.length, 'duplicate metric|area|period');
 };
-// ExcelJS reads date cells as Date objects; the fixtures store them as { date }.
+// SheetJS reads date cells as Date objects; the fixtures store them as { date }.
 const sheetRows = name => json(name).rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
 // Each sheet is [name, rows]; the first argument's sheet comes first in the file.
-// Excel writes xl/workbook.xml before the sheet parts and the ExcelJS stream
-// reader depends on that order; the ExcelJS writer puts the sheets first, so
-// the archive is rewritten in Excel's order.
 async function workbook(...sheets) {
-  const { default: ExcelJS } = await import('exceljs');
-  const { unzipSync, zipSync } = await import('fflate');
-  const book = new ExcelJS.Workbook();
+  const XLSX = await import('@e965/xlsx');
+  const book = XLSX.utils.book_new();
   for (const [name, rows] of sheets) {
-    const sheet = book.addWorksheet(name);
-    rows.forEach(row => sheet.addRow(row));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), name);
   }
-  const entries = unzipSync(new Uint8Array(await book.xlsx.writeBuffer()));
-  const first = name => (/^\[Content_Types\]\.xml$|^_rels\/|^xl\/_rels\/|^xl\/workbook\.xml$|sharedStrings|styles/.test(name) ? 0 : 1);
-  const ordered = Object.fromEntries(Object.keys(entries).sort((a, b) => first(a) - first(b)).map(name => [name, entries[name]]));
-  return Buffer.from(zipSync(ordered));
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 const captured = name => [json(name).sheet, sheetRows(name)];
 // Serves fixture responses by URL and records each request.

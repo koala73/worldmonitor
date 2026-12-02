@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { discoverReports, giewsCountries, htmlElements, parseSniim, pdfRows } from '../scripts/lib/food-prices.mjs';
 import { pdfPages, readWorkbook, selectOptions } from '../scripts/lib/food-prices-fetch.mjs';
 import { ammanFormState } from '../scripts/lib/food-prices-adapters/amman.mjs';
@@ -73,18 +73,19 @@ test('UCDA title search stays linear when a page repeats an incomplete title pre
 });
 
 test('workbooks with a cell far beyond any real sheet are refused before rows are materialised', async () => {
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet('s').getCell('A1048576').value = 1;
-  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, { A1048576: { t: 'n', v: 1 }, '!ref': 'A1048576:A1048576' }, 's');
+  const bytes = Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   const started = performance.now();
   await assert.rejects(readWorkbook(bytes), /sheet exceeds size limit/);
   assert.ok(performance.now() - started < 3000);
-  const wide = new ExcelJS.Workbook();
-  wide.addWorksheet('s').getCell(1, 16000).value = 1;
-  await assert.rejects(readWorkbook(Buffer.from(await wide.xlsx.writeBuffer())), /sheet exceeds size limit/);
-  const normal = new ExcelJS.Workbook();
-  normal.addWorksheet('s').addRows([['a', 1], ['b', 2]]);
-  assert.deepEqual(await readWorkbook(Buffer.from(await normal.xlsx.writeBuffer())), [[['a', 1], ['b', 2]]]);
+  const wide = XLSX.utils.book_new();
+  const wideCol = XLSX.utils.encode_cell({ r: 0, c: 15999 });
+  XLSX.utils.book_append_sheet(wide, { [wideCol]: { t: 'n', v: 1 }, '!ref': `${wideCol}:${wideCol}` }, 's');
+  await assert.rejects(readWorkbook(Buffer.from(XLSX.write(wide, { type: 'buffer', bookType: 'xlsx', UTC: true }))), /sheet exceeds size limit/);
+  const normal = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(normal, XLSX.utils.aoa_to_sheet([['a', 1], ['b', 2]], { UTC: true }), 's');
+  assert.deepEqual(await readWorkbook(Buffer.from(XLSX.write(normal, { type: 'buffer', bookType: 'xlsx', UTC: true }))), [[['a', 1], ['b', 2]]]);
 });
 
 test('NABC payload references nested past any real page are refused, not a stack overflow', () => {

@@ -274,7 +274,6 @@
     "cross-env": "^10.1.0",
     "deepmerge": "file:scripts/vendor/deepmerge",
     "esbuild": "0.28.1",
-    "exceljs": "^4.4.0",
     "fengari": "^0.1.5",
     "happy-dom": "^21.0.4",
     "js-yaml": "^4.3.2",

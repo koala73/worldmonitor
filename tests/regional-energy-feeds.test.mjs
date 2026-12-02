@@ -354,15 +354,16 @@ describe('ANP workbook bounds', () => {
   });
 
   it('reads sheet rows by their cells, not up to their last column', async () => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet('BRASIL');
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
     // Every row's only cell sits in column XFD (16,384). Densifying 3,000 such
     // rows needs about 400 MB, far beyond the child's heap.
-    for (let r = 1; r <= 3000; r++) sheet.getCell(r, 16384).value = r;
+    const sheet = { '!ref': 'XFD1:XFD3000' };
+    for (let r = 1; r <= 3000; r++) sheet[`XFD${r}`] = { t: 'n', v: r };
+    XLSX.utils.book_append_sheet(book, sheet, 'BRASIL');
     const dir = mkdtempSync(join(tmpdir(), 'anp-wide-'));
     const workbook = join(dir, 'wide.xlsx');
-    writeFileSync(workbook, Buffer.from(await book.xlsx.writeBuffer()));
+    writeFileSync(workbook, Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true })));
     const child = spawnSync(process.execPath, ['--max-old-space-size=160', '--input-type=module', '-e', `
       import { readFileSync } from 'node:fs';
       import { fetchRegionalEnergyFeed } from './scripts/_regional-energy-source.mjs';

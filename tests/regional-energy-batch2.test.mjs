@@ -246,15 +246,14 @@ describe('Fiji FCCC fuel prices', () => {
 
 describe('Guatemala MEM fuel prices', () => {
   const capture = json('mem-daily.json');
-  // ExcelJS reads date cells as Date objects; the fixture stores them as { date }.
+  // SheetJS reads date cells as Date objects; the fixture stores them as { date }.
   const sheetRows = () => capture.rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
   const city = label => `${label}; Guatemala City`;
   const workbook = async (rows = sheetRows()) => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet(capture.sheet);
-    rows.forEach(row => sheet.addRow(row));
-    return Buffer.from(await book.xlsx.writeBuffer());
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), capture.sheet);
+    return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   };
   // Serves the upload folder: listed files answer HEAD and GET, anything else is 404.
   function uploads(files, overrides = {}) {

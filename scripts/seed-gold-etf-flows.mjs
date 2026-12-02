@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
-import { createRequire } from 'node:module';
 import { inflateRawSync } from 'node:zlib';
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { readBoundedResponseBytes } from './_china-exchange-transport.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
+import { readXlsxWorkbook, xlsxIndexedRows } from './_xlsx-utils.mjs';
 
 loadEnvFile(import.meta.url);
-
-const require = createRequire(import.meta.url);
 
 const GLD_KEY = 'market:gold-etf-flows:v1';
 const GLD_TTL = 86400;
@@ -142,11 +140,10 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
 
 export async function parseGldArchiveXlsx(xlsxBuffer) {
   assertXlsxExpansionWithin(xlsxBuffer);
-  const ExcelJS = require('exceljs');
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(xlsxBuffer);
-  const ws = wb.worksheets.find(w => w.name !== 'Disclaimer') || wb.worksheets[1] || wb.worksheets[0];
-  if (!ws || ws.rowCount < 10) return [];
+  const wb = readXlsxWorkbook(xlsxBuffer);
+  const wsName = wb.SheetNames.find(n => n !== 'Disclaimer') || wb.SheetNames[1] || wb.SheetNames[0];
+  const { rowCount, rows } = xlsxIndexedRows(wsName ? wb.Sheets[wsName] : null);
+  if (!wsName || rowCount < 10) return [];
 
   // Column layout (header row 1; observed 2026-04):
   //   1 Date | 2 Closing Price | 3 Ounces/Share | 4 NAV/Share | 5 IOPV | 6 Mid
@@ -154,14 +151,15 @@ export async function parseGldArchiveXlsx(xlsxBuffer) {
   const COL_DATE = 1, COL_NAV = 2, COL_TONNES = 10, COL_AUM = 11;
 
   const out = [];
-  for (let r = 2; r <= ws.rowCount; r++) {
-    const row = ws.getRow(r);
-    const date = parseSpdrDate(row.getCell(COL_DATE).value);
+  for (let r = 2; r <= rowCount; r++) {
+    const row = rows.get(r);
+    if (!row) continue;
+    const date = parseSpdrDate(row.get(COL_DATE));
     if (!date) continue;
-    const tonnes = parseSpdrNumber(row.getCell(COL_TONNES).value);
+    const tonnes = parseSpdrNumber(row.get(COL_TONNES));
     if (!Number.isFinite(tonnes) || tonnes <= 0) continue;
-    const aum = parseSpdrNumber(row.getCell(COL_AUM).value);
-    const nav = parseSpdrNumber(row.getCell(COL_NAV).value);
+    const aum = parseSpdrNumber(row.get(COL_AUM));
+    const nav = parseSpdrNumber(row.get(COL_NAV));
     out.push({
       date,
       tonnes,

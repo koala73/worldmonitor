@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { collect, parseGastat, workbookUrl } from '../scripts/lib/food-prices-adapters/gastat.mjs';
 import { collectFoodSource } from '../scripts/lib/food-prices-fetch.mjs';
 import { mergeFoodSnapshot } from '../scripts/lib/food-prices-seed.mjs';
@@ -14,11 +14,10 @@ const edit = (pick, change) => [rows.map((row, i) => (pick(row, i) ? change([...
 const named = name => row => String(row[9] ?? '').trim() === name;
 
 async function workbook(sheet = rows) {
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet('Contents').addRow(['Average prices of goods and services, Oct 2026']);
-  const table = book.addWorksheet('1');
-  for (const row of sheet) table.addRow(row);
-  return Buffer.from(await book.xlsx.writeBuffer());
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Average prices of goods and services, Oct 2026']], { UTC: true }), 'Contents');
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet, { UTC: true }), '1');
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
 test('GASTAT keeps the kingdom-wide food and beverage prices of the newest month', () => {

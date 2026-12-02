@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { zipSync, strToU8 } from 'fflate';
 import { parseCREStationPrices, validateFuel, withFuelRetry, fetchUS_EIA, regionalFuelEntries, FUEL_FX_CURRENCIES, latestComComFuelDataUrl, readXlsxFirstSheet, parseNzComComFuel } from '../scripts/seed-fuel-prices.mjs';
 import { SHARED_FX_FALLBACKS } from '../scripts/_seed-utils.mjs';
@@ -14,16 +14,18 @@ const fuelFixture = name => JSON.parse(readFileSync(new URL(`./fixtures/fuel-pri
 const FUEL_NOW = Date.parse('2026-11-05T00:00:00Z');
 
 async function fuelDateBulletin() {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('With taxes');
-  sheet.addRow(['in EUR', 'Euro-super 95 (I)', 'Gas oil automobile']);
-  sheet.addRow(['24/11/2026', '1000 l', '1000 l']);
   const countries = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia',
     'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Ireland',
     'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland',
     'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden'];
-  for (const country of countries) sheet.addRow([country, 1500, 1400]);
-  return Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64');
+  const rows = [
+    ['in EUR', 'Euro-super 95 (I)', 'Gas oil automobile'],
+    ['24/11/2026', '1000 l', '1000 l'],
+    ...countries.map(country => [country, 1500, 1400]),
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), 'With taxes');
+  return Buffer.from(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', UTC: true })).toString('base64');
 }
 
 function runFuelDateSeed({ now, bulletin, spain, previous = null, previousWeek = null, regular = 24, diesel = 26, mxn = 0.05, lockBusy = false, previousWeekReadFails = false, expectedFailure }) {
