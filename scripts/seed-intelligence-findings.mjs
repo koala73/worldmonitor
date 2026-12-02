@@ -46,6 +46,9 @@ export const FINDING_BUCKET_MS = 6 * 60 * 60 * 1000;
 // Outlives the digest's 96-hour article window, so a story is never announced
 // twice while its articles can still be in the digest.
 const SEEN_TTL_SECONDS = 5 * 24 * 60 * 60;
+// The seen marker holds when it was last written. A finding still raised a day
+// later rewrites it, so a story that keeps qualifying stays seen past the TTL.
+const SEEN_REFRESH_MS = 24 * 60 * 60 * 1000;
 // A claim is pending until its event is queued. Shorter than the 5-minute
 // tick, so a claim left by a run that died before queueing has lapsed by the
 // next tick, which queues the finding then.
@@ -269,8 +272,12 @@ export async function publishNewFindings(findings, redis, failed = []) {
   const seenKeys = findings.map((f) => seenKeyFor(f.edition, f.findingId, f.severity));
   const seen = await redis(['MGET', ...seenKeys]);
   for (const [i, f] of findings.entries()) {
-    if (Array.isArray(seen) && seen[i] != null) continue;
     const seenKey = seenKeys[i];
+    const prior = Array.isArray(seen) ? seen[i] : null;
+    if (prior != null) {
+      if (Number(prior) <= f.detectedAt - SEEN_REFRESH_MS) await redis(['SET', seenKey, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
+      continue;
+    }
     const claimed = await redis(['SET', seenKey, 'pending', 'NX', 'EX', CLAIM_PENDING_TTL_SECONDS]);
     if (claimed !== 'OK') continue;
     try {
@@ -283,7 +290,7 @@ export async function publishNewFindings(findings, redis, failed = []) {
     }
     published += 1;
     try {
-      await redis(['SET', seenKey, '1', 'EX', SEEN_TTL_SECONDS]);
+      await redis(['SET', seenKey, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
     } catch (err) {
       // The pending claim lapses and a later tick queues the finding again;
       // the relay's per-user coalesceKey dedup drops the repeat.
