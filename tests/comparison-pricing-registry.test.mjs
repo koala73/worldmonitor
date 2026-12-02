@@ -56,7 +56,11 @@ function proseFields() {
     }
     if (Array.isArray(value)) {
       value.forEach((item, index) => {
-        if (Array.isArray(item)) addJoined(`${label}[${index}]`, item);
+        if (Array.isArray(item) && item.length >= 4) {
+          fields.push([`${label}[${index}]`, `${item[1]}\n${item[2]}`]);
+          fields.push([`${label}[${index}]:title`, String(item[0])]);
+          fields.push([`${label}[${index}]:other`, String(item[3])]);
+        } else if (Array.isArray(item)) addJoined(`${label}[${index}]`, item);
         else addValue(`${label}[${index}]`, item);
       });
       return;
@@ -126,6 +130,12 @@ describe('comparison pricing registry', () => {
     }
   });
 
+  it('rejects an unreadable price spelling in a matrix cell', () => {
+    const violations = matrixPricingViolations([['World Monitor', 'Pro USD 1.99/month']]);
+    assert.ok(violations.length > 0);
+    assert.deepEqual(matrixPricingViolations([['World Monitor', 'Pro $39.99/month']]), []);
+  });
+
   it('keeps matrix price cells on the registry or the product catalog', () => {
     const rows = [
       ...COMPARISON_HUB_MATRIX_ROWS,
@@ -153,6 +163,8 @@ describe('comparison pricing registry', () => {
       prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month; $1.99/month buys The World Now Pro.'),
       [],
     );
+    const reversed = prosePricingViolations('fixture', 'The World Now Pro costs $1.99/month; $1.99/month buys OrreryX Analyst.');
+    assert.ok(reversed.some((line) => line.includes('OrreryX')));
     assert.deepEqual(prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month.'), []);
     const catalogOnCompetitor = prosePricingViolations('fixture', 'OrreryX Analyst costs $39.99/month.');
     assert.ok(catalogOnCompetitor.some((line) => line.includes('$39.99')));

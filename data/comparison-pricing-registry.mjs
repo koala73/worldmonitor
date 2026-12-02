@@ -381,20 +381,40 @@ function namesIn(text, names) {
   return names.filter((name) => text.includes(name));
 }
 
-function nearestProduct(text, index, amountLength) {
-  let best = null;
+function productOccurrences(text) {
+  const found = [];
   for (const name of PRODUCT_NAMES) {
     let from = 0;
     while (from < text.length) {
       const at = text.indexOf(name, from);
       if (at < 0) break;
+      found.push({ name, at, end: at + name.length });
       from = at + name.length;
-      if (at < index + amountLength && at + name.length > index) continue;
-      const gap = at + name.length <= index ? index - (at + name.length) : at - (index + amountLength);
-      if (!best || gap < best.gap || (gap === best.gap && name.length > best.name.length)) best = { name, gap };
     }
   }
-  return best?.name;
+  return found.filter((item) => !found.some((other) => other.at === item.at && other.name.length > item.name.length));
+}
+
+function ownerOf(sentence, index, amountLength) {
+  const products = productOccurrences(sentence);
+  const amounts = [...sentence.matchAll(AMOUNT_RE)].map((match) => ({ index: match.index, length: match[0].length }));
+  const ranked = products
+    .map((product) => ({
+      ...product,
+      gap: product.end <= index ? index - product.end : product.at - (index + amountLength),
+    }))
+    .filter((product) => product.gap >= 0)
+    .sort((left, right) => left.gap - right.gap || right.name.length - left.name.length);
+  for (const candidate of ranked) {
+    if (candidate.at > index) {
+      const between = sentence.slice(index + amountLength, candidate.at);
+      if (/[;,]|\bvs\.?\b|\bversus\b/i.test(between)) continue;
+      const later = amounts.find((amount) => amount.index > candidate.at);
+      if (later && later.index - candidate.end < candidate.gap) continue;
+    }
+    return candidate.name;
+  }
+  return undefined;
 }
 
 export function prosePricingViolations(label, text) {
@@ -407,18 +427,13 @@ export function prosePricingViolations(label, text) {
     for (const sentence of paragraph.split(/(?<=[.!?])\s+/)) {
       for (const match of sentence.matchAll(AMOUNT_RE)) {
         const amount = match[0];
-        const before = sentence.slice(0, match.index);
-        const earlier = nearestProduct(before, before.length, 0);
-        if (earlier && byName.has(earlier) && byName.get(earlier).amounts.includes(amount)) continue;
-        if (earlier && isWorldMonitorProduct(earlier) && isCatalogAmount(amount)) continue;
-        const owner = nearestProduct(sentence, match.index, amount.length);
+        const owner = ownerOf(sentence, match.index, amount.length);
         if (owner && isWorldMonitorProduct(owner)) {
           if (!isCatalogAmount(amount)) violations.push(`${label} amount ${amount} is not a World Monitor catalog price`);
           continue;
         }
         if (owner && byName.has(owner)) {
           if (byName.get(owner).amounts.includes(amount)) continue;
-          if (isCatalogAmount(amount) && earlier && isWorldMonitorProduct(earlier)) continue;
           violations.push(`${label} amount ${amount} for ${owner} is not in the pricing registry`);
           continue;
         }
@@ -436,6 +451,10 @@ export function matrixPricingViolations(rows) {
   for (const row of rows) {
     const product = row[0];
     const price = row[1];
+    if (UNSUPPORTED_AMOUNT_RE.test(String(price))) {
+      violations.push(`${product} matrix price has an unreadable spelling`);
+      continue;
+    }
     if (isWorldMonitorProduct(product)) {
       for (const amount of currencyAmounts(price)) {
         if (!isCatalogAmount(amount)) violations.push(`${product} matrix price ${amount} is not a catalog price`);
