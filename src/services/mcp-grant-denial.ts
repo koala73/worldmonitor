@@ -69,6 +69,9 @@ const MESSAGES: Record<string, string> = {
   SERVICE_UNAVAILABLE: 'The authorization service is temporarily unavailable. Please try again in a moment.',
   TIER_VERIFICATION_UNAVAILABLE:
     'We could not confirm your Pro subscription just now. This is temporary — try again in a moment.',
+  NOT_WORKSPACE_ADMIN:
+    'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth. Ask your account admin to run setup from Claude.',
+  EMA_SETUP_NOT_APPROVED: 'Enterprise Managed Auth setup was not approved. Start setup again from Claude.',
 };
 
 const FALLBACK_MESSAGE =
@@ -88,6 +91,8 @@ const TITLES: Record<string, string> = {
   CONFIGURATION_ERROR: 'Authorization temporarily unavailable',
   SERVICE_UNAVAILABLE: 'Authorization temporarily unavailable',
   TIER_VERIFICATION_UNAVAILABLE: 'Verifying your subscription',
+  NOT_WORKSPACE_ADMIN: 'Enterprise admin required',
+  EMA_SETUP_NOT_APPROVED: 'Setup not approved',
 };
 
 const FALLBACK_TITLE = 'Authorization failed';
@@ -213,6 +218,10 @@ export interface GrantClientContext {
   localhost_redirect?: boolean;
   /** True when the OAuth client requested the opt-in `mcp:write` scope. */
   requests_write_scope?: boolean;
+  /** Claude's Enterprise Managed Auth express setup (`ema_issuer:manage`). */
+  requests_ema_setup?: boolean;
+  /** With `requests_ema_setup`: the Enterprise account the admin is approving for. */
+  workspace_name?: string;
 }
 
 /**

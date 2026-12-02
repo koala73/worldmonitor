@@ -7,6 +7,7 @@ WorldMonitor 运行一个最小化的 OAuth 2.1 授权服务器,目前其面向�
 
 - [RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591) — 动态客户端注册
 - [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) — PKCE(必需,仅 S256)
+- [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523) — JWT bearer grant,用于 [Enterprise Managed Auth](#enterprise-managed-auth)
 - [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) — 授权服务器元数据
 - [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) — 受保护资源元数据
 - [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) — 授权服务器颁发者标识
@@ -118,6 +119,38 @@ client_id=<from DCR>
 - Refresh token:30 天，每次刷新时续期。每次刷新都会签发拥有完整 30 天期限的新 refresh token，因此 30 天内至少刷新一次的客户端会保持登录。
 
 Access 与 refresh 令牌为不透明 UUID。所有令牌端点响应均包含 `Cache-Control: no-store, Pragma: no-cache`。
+
+## Enterprise Managed Auth
+
+[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) 让 Claude 无需浏览器即可为 World Monitor 企业账户成员登录。仅接受 Claude 颁发的断言。管理员指南见[从 Claude 登录（Enterprise Managed Auth）](/zh/enterprise-managed-auth)。
+
+**Grant 类型:`urn:ietf:params:oauth:grant-type:jwt-bearer`**([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)):
+```
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+assertion=<身份断言,typ 为 oauth-id-jag+jwt>
+client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
+resource=<可选:MCP 服务器 URL>
+```
+
+断言必须使用 ES256 或 RS256 签名,密钥发布于 `<iss>/.well-known/openid-configuration` → `jwks_uri`;`iss` 形如 `https://identity.anthropic.com/issuers/<issuer-id>`,且必须注册于唯一一个启用了 EMA 的有效企业账户(若提供 `aud_tenant`,则必须与该账户匹配)。`aud` 必须等于本服务器的 `issuer`,`client_id` 必须与请求一致,`exp`/`iat` 允许 60 秒时钟偏差。每个 `jti` 只接受一次。成员为已验证主邮箱与断言 `email` 相同的有效账户席位。
+
+响应为 1 小时有效、scope 为 `mcp_pro` 的访问令牌,不含刷新令牌;过期后 Claude 会交换新的断言。这些令牌为只读:写入工具需要 `mcp:write`。断言失败返回 `invalid_grant`,未知 `resource` 返回 `invalid_target`,查询服务中断返回带 `Retry-After` 的 `503`。
+
+**速率限制**:每个 IP 每分钟 120 次 jwt-bearer 请求;签名验证通过后,每位成员每分钟 10 次。
+
+### 快速设置
+
+`/.well-known/oauth-authorization-server` 在 `scopes_supported` 中声明 `ema_issuer:manage`。由 Claude 的客户端和重定向 URI 单独请求 `scope=ema_issuer:manage` 即开始管理员设置(与其他 scope 混用时会回退为普通登录)。有效企业账户的管理员在登录时批准后,授权码交换会返回一个 5 分钟有效、只能使用一次的设置令牌以及 `ema_setup_endpoint`:
+
+```http
+PUT /oauth/ema/trusted-issuer
+Authorization: Bearer <设置令牌>
+Content-Type: application/json
+
+{ "ema_issuer": "https://identity.anthropic.com/issuers/<issuer-id>" }
+```
+
+`200` 返回 `{ "aud_tenant": "<租户 ID>" }`。该颁发者会替换账户信任的颁发者并开启从 Claude 登录。拒绝情况:`403 access_denied`(不是有效账户的管理员)、`409 issuer_in_use`(其他账户已信任该颁发者)、`400 invalid_request`(不是 Claude 颁发者 URL)、`401 invalid_token`(设置令牌已过期或已使用)。
 
 ## 使用令牌
 

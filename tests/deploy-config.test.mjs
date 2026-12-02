@@ -1551,7 +1551,8 @@ describe('deploy/cache configuration guardrails', () => {
   }
 
   function assertPwaPrecache(manifest) {
-    const urls = Array.from(manifest, ({ url }) => url);
+    // Skew-protected builds precache shell assets as `assets/<file>?dpl=<id>`.
+    const urls = Array.from(manifest, ({ url }) => url.replace(/\?dpl=[A-Za-z0-9_-]+$/, ''));
     assert.ok(urls.length <= 32, `PWA precache has ${urls.length} entries; budget is 32`);
     let totalBytes = 0;
     const dist = dirname(swPath);
@@ -1604,7 +1605,7 @@ describe('deploy/cache configuration guardrails', () => {
       assert.ok(asset, `missing built chunk for negative test: ${prefix}`);
       const polluted = [...manifest, { url: `assets/${asset}`, revision: null }];
       assert.ok(polluted.length <= 32, 'negative test must stay within the entry budget');
-      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url)).size, 0);
+      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url.split('?', 1)[0])).size, 0);
       assert.ok(bytes <= 2 * 1024 * 1024, 'negative test must stay within the byte budget');
       assert.throws(() => assertPwaPrecache(polluted), /Optional chunk must stay out of precache/);
     }
@@ -4346,10 +4347,12 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.registration_endpoint, `https://${host}/oauth/register`);
       assert.deepEqual(json.code_challenge_methods_supported, ['S256']);
       assert.deepEqual(json.token_endpoint_auth_methods_supported, ['none']);
-      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write', 'ema_issuer:manage']);
+      // Enterprise Managed Auth: Claude exchanges an identity assertion here.
+      assert.ok(json.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:jwt-bearer'));
 
       // WorkOS auth.md agent_auth discovery block (only `anonymous` is honest —
-      // WM has no ID-JAG identity endpoint, so identity_assertion is not advertised).
+      // WM has no auth.md identity endpoint, so identity_assertion is not advertised).
       assert.ok(json.agent_auth, `agent_auth block present for ${host}`);
       // ora.ai compares skill with the /auth.md published on the scanned domain,
       // so every host names the apex copy. The apex serves it because /auth.md

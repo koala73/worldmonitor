@@ -103,6 +103,7 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Contract account (customer company terms); holds no userId, so a member's deletion leaves it",
   },
   { target: "enterpriseAccountLocks", action: "skip", notes: "Per-account OCC locks; no userId" },
+  { target: "enterpriseEmaIssuers", action: "skip", notes: "Account's trusted Claude issuer URLs; no userId" },
   { target: "apiUsageRollups", action: "delete", notes: "Usage windows" },
   { target: "apiPlanLimitNotices", action: "delete", notes: "Plan-limit notices" },
   { target: "userDashboardTabs", action: "delete", notes: "Synced dashboard tabs and their delete markers (#11141)" },

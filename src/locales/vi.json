@@ -5871,6 +5871,34 @@
           "removeSelf": "Bạn không thể xóa chỗ của chính mình. Liên hệ hỗ trợ để thay đổi quản trị viên.",
           "tooMany": "Mời tối đa 10 người cùng một lúc.",
           "rateLimited": "Bạn đã gửi số lượng lời mời tối đa trong một ngày. Hãy thử lại vào ngày mai."
+        },
+        "ema": {
+          "heading": "Đăng nhập từ Claude",
+          "statusOn": "Bật",
+          "statusOff": "Tắt",
+          "turnOn": "Bật",
+          "turnOff": "Tắt",
+          "description": "Với Enterprise Managed Auth, các thành viên của tổ chức Claude của bạn kết nối World Monitor trong Claude mà không cần đăng nhập riêng. Chỉ sử dụng đăng nhập do Claude cấp; các thành viên có quyền truy cập chỉ đọc.",
+          "setupGuide": "Hướng dẫn thiết lập",
+          "tenantId": "ID Tenant",
+          "copy": "Sao chép",
+          "copied": "ID Tenant đã được sao chép",
+          "copyFailed": "Không thể sao chép ID Tenant",
+          "issuersLabel": "Các nhà phát hành Claude đáng tin cậy",
+          "noIssuers": "Chưa có nhà phát hành nào. Nhấp vào \"Connect\" trong thiết lập tự động kết nối của Claude hoặc dán URL nhà phát hành Claude vào đây.",
+          "issuerLabel": "URL nhà phát hành Claude",
+          "add": "Thêm",
+          "added": "Nhà phát hành đã được thêm",
+          "removed": "Nhà phát hành đã được xóa",
+          "confirmRemove": "Dừng tin tưởng {{issuer}}? Các thành viên đã đăng nhập thông qua nó sẽ giữ quyền truy cập tối đa một giờ.",
+          "confirmTurnOff": "Tắt đăng nhập từ Claude? Các thành viên đã đăng nhập sẽ giữ quyền truy cập tối đa một giờ.",
+          "errors": {
+            "invalid": "Nhập URL nhà phát hành Claude dưới dạng https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Tài khoản World Monitor khác đã tin tưởng nhà phát hành này. Liên hệ hỗ trợ.",
+            "limit": "Tài khoản này đã tin tưởng tối đa 10 nhà phát hành. Hãy xóa một cái trước.",
+            "failed": "Không thể cập nhật đăng nhập từ Claude. Hãy thử lại.",
+            "loadFailed": "Không thể tải cài đặt đăng nhập từ Claude."
+          }
         }
       },
       "switchYearly": {

@@ -5871,6 +5871,34 @@
           "removeSelf": "自分のシートは削除できません。管理者を変更するにはサポートに連絡してください。",
           "tooMany": "1度に最大10人まで招待できます。",
           "rateLimited": "1日の招待数上限に達しました。明日もう一度お試しください。"
+        },
+        "ema": {
+          "heading": "Claudeからサインイン",
+          "statusOn": "オン",
+          "statusOff": "オフ",
+          "turnOn": "オンにする",
+          "turnOff": "オフにする",
+          "description": "Enterprise Managed Authを使用すると、Claudeの組織メンバーは個別のサインインなしでClaude内からWorld Monitorに接続できます。Claudeが発行したサインインのみ対応しており、メンバーには読み取り専用アクセスが付与されます。",
+          "setupGuide": "セットアップガイド",
+          "tenantId": "テナントID",
+          "copy": "コピー",
+          "copied": "テナントIDがコピーされました",
+          "copyFailed": "テナントIDをコピーできませんでした",
+          "issuersLabel": "信頼できるClaudeの発行者",
+          "noIssuers": "発行者はまだありません。Claudeの自動接続セットアップで「Connect」をクリックするか、Claudeの発行者URLをここに貼り付けてください。",
+          "issuerLabel": "Claude発行者URL",
+          "add": "追加",
+          "added": "発行者が追加されました",
+          "removed": "発行者が削除されました",
+          "confirmRemove": "{{issuer}} の信頼を停止しますか？この発行者経由でサインインしたメンバーは、最大1時間アクセスを維持します。",
+          "confirmTurnOff": "Claudeからのサインインをオフにしますか？すでにサインインしているメンバーは、最大1時間アクセスを維持します。",
+          "errors": {
+            "invalid": "https://identity.anthropic.com/issuers/<issuer-id> の形式でClaude発行者URLを入力してください。",
+            "inUse": "別のWorld Monitorアカウントが既にこの発行者を信頼しています。サポートにお問い合わせください。",
+            "limit": "このアカウントは既に最大10個の発行者を信頼しています。先に1つ削除してください。",
+            "failed": "Claudeからのサインイン設定を更新できませんでした。もう一度試してください。",
+            "loadFailed": "Claudeからのサインイン設定を読み込めませんでした。"
+          }
         }
       },
       "switchYearly": {

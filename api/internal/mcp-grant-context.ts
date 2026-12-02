@@ -51,6 +51,8 @@ import {
 } from '../../server/_shared/pro-mcp-gate';
 // @ts-expect-error — JS module, no declaration file
 import { redirectDisplayHost } from '../oauth/_redirect-uri.js';
+import { getEmaSetupContext } from '../../server/_shared/ema-convex';
+import { EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 // @ts-expect-error — JS module, no declaration file
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
@@ -101,6 +103,8 @@ export interface ContextDeps {
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
   fetchClientMetadata?: typeof fetch;
+  /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
+  getEmaSetupContext?: typeof getEmaSetupContext;
 }
 
 export async function grantContextHandler(req: Request, deps: ContextDeps): Promise<Response> {
@@ -223,6 +227,24 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
   const display = clientDisplayInfo(clientData, nonceData.redirect_uri);
   const requestsWriteScope = typeof nonceData.requested_scope === 'string'
     && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+
+  // Enterprise Managed Auth express setup: the card names the workspace, and
+  // only its admin sees an Approve button (mcp-grant-mint enforces the same).
+  let emaSetup: { requests_ema_setup: true; workspace_name: string } | null = null;
+  if (nonceData.requested_scope === EMA_SETUP_SCOPE) {
+    const ema = await (deps.getEmaSetupContext ?? getEmaSetupContext)(userId);
+    if (ema.kind === 'transient') {
+      return jsonError('SERVICE_UNAVAILABLE', 'Account lookup is temporarily unavailable.', 503);
+    }
+    if (ema.kind === 'not_admin') {
+      return jsonError(
+        'NOT_WORKSPACE_ADMIN',
+        'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth.',
+        403,
+      );
+    }
+    emaSetup = { requests_ema_setup: true, workspace_name: ema.accountName };
+  }
   const body = {
     client_name,
     redirect_host: redirectHost,
@@ -230,6 +252,7 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
       ? { client_host: display.client_host, localhost_redirect: display.localhost_redirect }
       : {}),
     ...(requestsWriteScope ? { requests_write_scope: true } : {}),
+    ...(emaSetup ?? {}),
   };
   return new Response(JSON.stringify(body), {
     status: 200, headers: NO_STORE_JSON,

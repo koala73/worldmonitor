@@ -5908,6 +5908,34 @@
           "removeSelf": "Du kan inte ta bort din egen plats. Kontakta support för att byta administratör.",
           "tooMany": "Bjud in högst 10 personer åt gången.",
           "rateLimited": "Du har skickat maximalt antal inbjudningar per dag. Försök igen imorgon."
+        },
+        "ema": {
+          "heading": "Logga in från Claude",
+          "statusOn": "På",
+          "statusOff": "Av",
+          "turnOn": "Slå på",
+          "turnOff": "Slå av",
+          "description": "Med Enterprise Managed Auth kan medlemmar i din Claude-organisation ansluta World Monitor i Claude utan separat inloggning. Endast Claude-utfärdade inloggningar; medlemmar får skrivskyddad åtkomst.",
+          "setupGuide": "Konfigurationsguide",
+          "tenantId": "Klientorganisations-ID",
+          "copy": "Kopiera",
+          "copied": "Klientorganisations-ID kopierat",
+          "copyFailed": "Kunde inte kopiera klientorganisations-ID:t",
+          "issuersLabel": "Betrodda Claude-utfärdare",
+          "noIssuers": "Inga utfärdare än. Klicka på ”Connect” i Claudes inställning för automatisk anslutning, eller klistra in Claude-utfärdar-URL:en här.",
+          "issuerLabel": "Claude-utfärdar-URL",
+          "add": "Lägg till",
+          "added": "Utfärdare tillagd",
+          "removed": "Utfärdare borttagen",
+          "confirmRemove": "Sluta lita på {{issuer}}? Medlemmar som loggade in genom den behåller åtkomst i upp till en timme.",
+          "confirmTurnOff": "Slå av inloggning från Claude? Medlemmar som redan loggat in behåller åtkomst i upp till en timme.",
+          "errors": {
+            "invalid": "Ange en Claude-utfärdar-URL i formatet https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Ett annat World Monitor-konto litar redan på denna utfärdare. Kontakta support.",
+            "limit": "Det här kontot litar redan på maximalt 10 utfärdare. Ta bort en först.",
+            "failed": "Kunde inte uppdatera inloggning från Claude. Försök igen.",
+            "loadFailed": "Kunde inte läsa in inställningarna för inloggning från Claude."
+          }
         }
       },
       "switchYearly": {
