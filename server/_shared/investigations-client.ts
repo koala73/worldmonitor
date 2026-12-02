@@ -249,15 +249,15 @@ export function projectVoteTallies(raw: unknown): InvestigationVoteTallies | und
 }
 
 /**
- * Convex bumps `voteTallies.revision` on every stored tally change. Tallies
- * without a positive integer revision (rows written before the counter
- * existed, or a Convex deploy that lags this one) are not cacheable: equal
- * scores would make the trim keep an arbitrary member.
+ * Convex reports `voteTallies.revision` on every tally read (0 until the first
+ * stored change) and bumps it on each change. Tallies without one come from a
+ * Convex deploy that lags this one and are not cacheable: they cannot be
+ * ordered against cached tallies.
  */
 export function readVoteTalliesRevision(raw: unknown): number | undefined {
   if (!isRecord(raw)) return undefined;
   const revision = raw.revision;
-  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0
+  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
     ? revision
     : undefined;
 }

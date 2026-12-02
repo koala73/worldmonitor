@@ -1016,8 +1016,10 @@ async function computeVoteTallies(
   investigationId: string,
   investigation?: { voteTallies?: InvestigationVoteTallies } | null,
 ): Promise<InvestigationVoteTallies> {
+  // Stored tallies only change through a revision bump, so tallies stored
+  // before the counter existed, and never-voted ones, are revision 0.
   if (investigation?.voteTallies) {
-    return { ...investigation.voteTallies };
+    return { ...investigation.voteTallies, revision: investigation.voteTallies.revision ?? 0 };
   }
   const votes = await ctx.db
     .query("investigationVotes")
@@ -1037,7 +1039,7 @@ async function computeVoteTallies(
       humanSlop += 1;
     }
   }
-  return { humanSignal, humanSlop, agentSignal, agentSlop };
+  return { humanSignal, humanSlop, agentSignal, agentSlop, revision: 0 };
 }
 
 async function syncStoredVoteTallies(

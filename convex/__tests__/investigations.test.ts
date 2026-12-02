@@ -735,6 +735,12 @@ describe("convex/http investigation relay secret separation", () => {
       }),
     );
 
+    // Never-voted tallies report revision 0 so the server can cache them.
+    const unvoted = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_tally_incremental",
+    });
+    expect(unvoted?.voteTallies).toEqual({ humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 0 });
+
     const v1 = await t.mutation(internal.investigations.voteInvestigation, {
       userId: "user_pro_1",
       investigationId: "inv_tally_incremental",

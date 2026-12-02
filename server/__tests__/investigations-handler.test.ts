@@ -603,4 +603,28 @@ describe('InvestigationsService handlers and health contract', () => {
 
     delete process.env.CONVEX_TENANT_RELAY_SECRET;
   });
+  it('caches never-voted tallies (revision 0) and prefers newer live tallies over the cache on a detail miss', async () => {
+    process.env.CONVEX_SITE_URL = 'https://convex.example.cloud';
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'shared-secret';
+    const id = 'inv-red-sea-ais-2026';
+    redisState.rows.set(`investigations:detail:v1:${id}`, { investigation: SAMPLE_INVESTIGATION });
+
+    let liveTallies: Record<string, number> = { humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 0 };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      detail: { investigation: SAMPLE_INVESTIGATION, voteTallies: liveTallies },
+    }), { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const read = () => investigationsHandler.getInvestigation(ctx(), { investigationId: id });
+    expect((await read()).voteTallies).toEqual({ humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await read()).voteTallies).toEqual({ humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(redisState.ttls.get(`investigations:tallies:v2:${id}`)).toBe(900);
+
+    // Detail cache miss: the live Convex read is newer than the cached tallies.
+    redisState.rows.delete(`investigations:detail:v1:${id}`);
+    liveTallies = { humanSignal: 4, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 2 };
+    expect((await read()).voteTallies).toEqual({ humanSignal: 4, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+  });
 });
