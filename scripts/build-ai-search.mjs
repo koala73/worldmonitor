@@ -107,13 +107,13 @@ export function buildCoverageBullets({ stats, resilience }) {
     // Two different "feed" counts exist and the homepage publishes the other
     // one, so this bullet names both rather than leaving an agent to reconcile
     // 724 against a hero stat of 461.
-    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} feed-publishing hosts above, since one host can back several feed definitions`,
+    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} news & OSINT feed hosts among the ${count(attribution.activeHosts)} observed source hosts, since one host can back several feed definitions`,
     // "Freshness-tracked" is a different axis from the source catalog's signal
     // domains, and the two sat adjacent with no definition — an agent could
     // reasonably have collapsed them into one grouping. Name the axis. No
     // example stream names: nothing here derives them, and an unverified list
     // inside the generated block would rot behind every gate that guards it.
-    `- ${count(stats.freshnessSources)} named live data streams whose staleness is tracked and surfaced individually — a different axis from the ${count(SOURCE_DOMAINS.length)} signal domains above, which group the source catalog by subject`,
+    `- ${count(stats.freshnessSources)} named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's ${count(SOURCE_DOMAINS.length)} signal domains, which group the source catalog by subject`,
     mapLayerCoverage(stats),
     `- ${count(stats.panelClasses)} concrete panel implementations across ${count(stats.variantCount)} product variants`,
     `- ${count(stats.mcpToolCount)} MCP tools; use \`tools/list\` for the live inventory`,
@@ -134,7 +134,7 @@ export function buildCoverageSection({ stats, resilience, reconciledAt }) {
     COVERAGE_OPEN,
     COVERAGE_HEADING,
     '',
-    `Coverage reconciled: ${reconciledAt}. Every figure below is generated from this repository's authoritative registries by \`npm run build:ai-search\` — the same registries that produce https://www.worldmonitor.app/sources/.`,
+    `Coverage reconciled: ${reconciledAt}. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by \`npm run build:ai-search\` — the same registries that produce https://www.worldmonitor.app/sources/.`,
     '',
     ...buildCoverageBullets({ stats, resilience }),
     COVERAGE_CLOSE,

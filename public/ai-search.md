@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-12-01 — see Data Coverage below for how each figure is derived.
+Facts reconciled: 2026-12-02 — the Data Coverage section explains how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -55,11 +55,11 @@ World Monitor is useful for investors, portfolio managers, energy and commodity 
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-12-01. Every figure below is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2026-12-02. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
 - 1,364 active data providers across 1,399 observed source hosts (410 structured/API, 974 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — full catalog at https://www.worldmonitor.app/sources/
-- 1,350 feed definitions in the shared feed registry — distinct from the 974 feed-publishing hosts above, since one host can back several feed definitions
-- 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from the 10 signal domains above, which group the source catalog by subject
+- 1,350 feed definitions in the shared feed registry — distinct from the 974 news & OSINT feed hosts among the 1,399 observed source hosts, since one host can back several feed definitions
+- 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's 10 signal domains, which group the source catalog by subject
 - 61 map layer types in the shared registry, 60 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
 - 119 concrete panel implementations across 6 product variants
 - 108 MCP tools; use `tools/list` for the live inventory
@@ -100,7 +100,7 @@ Full entity record, including Wikidata items and official profiles: https://www.
 - Live Country Instability Index rankings: https://www.worldmonitor.app/country-instability-index/
 - Competitor comparisons — Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, Deep State Map, chokepoint tools and MCP servers, with the cells each competitor wins: https://www.worldmonitor.app/compare/
 - World Monitor Pro: https://www.worldmonitor.app/pro
-- Source catalog — the authority behind the Data Coverage figures above: https://www.worldmonitor.app/sources/
+- Source catalog — the authority behind World Monitor's Data Coverage figures: https://www.worldmonitor.app/sources/
 - Agent guide — machine surfaces, auth, crawl policy, rate limits: https://www.worldmonitor.app/agents.md
 - MCP server — endpoint, live tool registry, auth: https://www.worldmonitor.app/mcp-server.md
 - Finance Monitor: https://finance.worldmonitor.app/
