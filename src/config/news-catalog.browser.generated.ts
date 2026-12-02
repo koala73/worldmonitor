@@ -2188,7 +2188,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "TelQuel",
-          "url": "https://telquel.ma/feed",
+          "url": "https://telquel.ma/feed?format=rss",
           "lang": "fr",
           "fetchInAllLanguages": true
         },

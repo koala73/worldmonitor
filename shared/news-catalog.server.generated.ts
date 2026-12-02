@@ -2105,7 +2105,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "TelQuel",
-          "url": "https://telquel.ma/feed",
+          "url": "https://telquel.ma/feed?format=rss",
           "lang": "fr",
           "fetchInAllLanguages": true
         },

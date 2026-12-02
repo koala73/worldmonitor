@@ -392,6 +392,7 @@ export default [
   "techcabal.com",
   "techcrunch.com",
   "telex.hu",
+  "mobile.telquel.ma",
   "telquel.ma",
   "th.usembassy.gov",
   "thanhnien.vn",
