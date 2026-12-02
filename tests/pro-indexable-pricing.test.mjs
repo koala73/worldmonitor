@@ -161,6 +161,17 @@ describe('/pro raw HTML is indexable (#7458)', () => {
     assertIndexableRobots(read('pro-test/index.html'), 'pro-test/index.html');
   });
 
+  it('exposes buying-guide workflow grid, selection criteria, and per-plan Pros/Cons/Fit in #pro-overview', () => {
+    const { visibleRootMarkup } = crawlerDocumentSnapshot(read('pro-test/index.html'));
+    assert.match(visibleRootMarkup, /Which World Monitor plan fits your workflow\?/);
+    assert.match(visibleRootMarkup, /How to choose a World Monitor plan/);
+    assert.match(visibleRootMarkup, /Plan-by-plan evaluation: pros, cons, and who each tier is for/);
+    for (const label of ['Pros:', 'Cons:', "Who it's for:", 'Skip if:']) {
+      const count = visibleRootMarkup.split(label).length - 1;
+      assert.equal(count, 6, `expected 6 "${label}" blocks across all 6 plans, found ${count}`);
+    }
+  });
+
   it('exposes catalog USD prices outside noscript in the built /pro page', {
     skip: shouldSkipProBuiltOutput(),
   }, () => {

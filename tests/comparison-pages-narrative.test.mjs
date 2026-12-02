@@ -426,4 +426,30 @@ describe('comparison page narrative depth (#7743)', () => {
       );
     }
   });
+
+  it('includes workflow grid, numbered buying criteria, and per-profile Pros/Cons/Best-for/Skip-if on non-shortlist pages', () => {
+    for (const page of COMPARISON_PAGES) {
+      if (page.layout === 'shortlist') continue;
+      const main = mainEl(pages.get(page.slug));
+      const workflowGrid = main.querySelector('table[data-workflow-grid]');
+      assert.ok(workflowGrid, `${page.slug} must render a workflow quick-pick grid`);
+      assert.ok(workflowGrid.querySelectorAll('tbody tr').length >= 3, `${page.slug} workflow grid needs >= 3 rows`);
+
+      const criteria = main.querySelectorAll('ol[data-selection-criteria] > li');
+      assert.ok(criteria.length >= 4, `${page.slug} needs >= 4 numbered buying criteria`);
+
+      const evalLists = [...main.querySelectorAll('ul[data-profile-eval]')];
+      assert.equal(
+        evalLists.length,
+        page.competitorProfiles.length,
+        `${page.slug} must render Pros/Cons/Fit/Skip-if for every profile`,
+      );
+      for (const list of evalLists) {
+        const text = normalizeText(list.textContent);
+        for (const label of ['Pros:', 'Cons:', 'Best for:', 'Skip if:']) {
+          assert.ok(text.includes(label), `${page.slug} profile evaluation missing "${label}"`);
+        }
+      }
+    }
+  });
 });

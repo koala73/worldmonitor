@@ -134,6 +134,16 @@ export const COMPARISON_NARRATIVES = {
           'World Monitor is the pick when the reason you searched is coverage: every theatre rather than one, and conflict next to shipping, aviation, markets, cables and seismic signals. The map is free with no signup. Each panel names its source, and news items carry badges for the outlet\'s editorial tier, propaganda risk and state affiliation where they apply, so a reader can check where a marker came from.',
           'It also answers the second reason teams leave a map: they want to be told. On Pro, alert rules filter by country, event type and severity and deliver to Slack, Microsoft Teams, Discord, Telegram, email or a webhook signed with HMAC-SHA256, in real time or as a daily digest. Real-time alerts link to the original report, and email digests link every item. Alerts are scoped by country, not by a radius around a site, and World Monitor aggregates published reports rather than verifying events on the ground.',
         ],
+        pros: [
+          `Fuses conflict with maritime AIS, aviation, markets, cyber and climate across ${PROVIDER_COUNT} active providers on one free, no-signup map.`,
+          'Publishes transparent self-serve pricing (Pro $39.99/mo, API Starter $99.99/mo for 1,000 req/day) plus AGPL-3.0 open-source code and hosted MCP access.',
+        ],
+        cons: [
+          'Alerts are country-scoped rather than facility-radius geofenced, and published reports are aggregated rather than verified on the ground by editors.',
+          'Does not carry ACLED data on worldmonitor.app or match Deep State Map unit-level Ukraine frontline geometry.',
+        ],
+        bestFor: 'Analysts, journalists and developers who outgrew conflict-only maps and want multi-domain context, alerts and a published API/MCP quota.',
+        skipIf: 'You need researcher-coded academic event tables from 1997 (choose ACLED) or granular Ukraine frontline geometry (choose Deep State Map).',
       },
       {
         name: 'Liveuamap',
@@ -141,6 +151,16 @@ export const COMPARISON_NARRATIVES = {
           'Liveuamap is a live news map centered on conflict and security events, with a long public audience and region-specific variants. The free, ad-funded map is the product most people mean by the name. The paid API is a separate SKU: Pro at $150/month for 200 requests/day and Enterprise from $1,000/month for 1,500 requests/day, published at liveuamap.com/promo/api. It is fast at headlines. It is not a multi-domain watch.',
           'Pick Liveuamap when you want a familiar conflict map and you do not need maritime AIS, aviation, markets, cables, or seismic context on the same canvas. Pick something else when the API quota or the missing domains are the reason you searched for alternatives.',
         ],
+        pros: [
+          'Familiar conflict-headline map with region-specific views and an ad-funded free tier with no signup.',
+          'Publishes explicit API list tiers (API Pro $150/mo for 200 req/day; Enterprise from $1,000/mo).',
+        ],
+        cons: [
+          'Does not fuse maritime AIS, aviation, markets, or subsea cables alongside conflict pins.',
+          'Higher API cost per daily request than multi-domain self-serve alternatives; MCP support is unverified.',
+        ],
+        bestFor: 'Readers following conflict and security headlines on regional maps who do not need multi-domain infrastructure or market layers.',
+        skipIf: 'You need shipping, aviation, and markets on one map or more than 200 API calls/day without paying $1,000/month.',
       },
       {
         name: 'Deep State Map',
@@ -148,6 +168,14 @@ export const COMPARISON_NARRATIVES = {
           'Deep State Map is an analyst-maintained Ukraine frontline product. It is free and ad-supported. Updates are manual. The geometry is the point: unit-level lines that a global dashboard will not match. It is not a worldwide conflict map and it does not pretend to be.',
           'Pick it for Ukraine theatre detail. Do not pick it as a Liveuamap alternative for global coverage; that is a category error this page refuses to make.',
         ],
+        pros: [
+          'Analyst-maintained unit-level frontline geometry in the Ukraine theatre, free with no signup.',
+        ],
+        cons: [
+          'Single-theatre scope (Ukraine only); manual update cadence; no public REST API or verified MCP server.',
+        ],
+        bestFor: 'Researchers and observers tracking tactical territorial lines inside the Ukraine theatre.',
+        skipIf: 'You monitor conflicts outside Ukraine or need programmatic API/MCP access.',
       },
       {
         name: 'ACLED',
@@ -155,6 +183,14 @@ export const COMPARISON_NARRATIVES = {
           'ACLED is a coded conflict-event dataset with a public research franchise and a commercial license wall. Open access covers real-time aggregated data without API access. Research, Partner, and Enterprise tiers add API access and more detailed event data. Event coverage runs from 1997. Commercial use requires a license under the ACLED EULA.',
           'Pick ACLED when you need citable, downloadable structured events for research or a model. It is a complement to a live map, not a map alternative. worldmonitor.app holds no ACLED data and uses UCDP and GDELT instead; a self-hosted deployment with its own ACLED credentials can add ACLED events.',
         ],
+        pros: [
+          'Researcher-coded political violence and protest ontology with archive depth from 1997 and academic citability.',
+        ],
+        cons: [
+          'Requires a myACLED account, restricts API access to Research/Partner/Enterprise tiers, and requires a commercial license under the ACLED EULA.',
+        ],
+        bestFor: 'Academic researchers, NGOs and data teams building quantitative models on standardized conflict-event tables.',
+        skipIf: 'You want an instant no-signup live map or multi-domain shipping, flight and market layers.',
       },
       {
         name: 'ConflictZone.io',
@@ -162,6 +198,14 @@ export const COMPARISON_NARRATIVES = {
           'ConflictZone.io is a free conflict-event browser. It publishes enough of a product to put on a matrix: no signup, near-real-time conflict events, no public API we can verify. It is a lightweight watch, not a dataset and not a multi-domain fusion layer.',
           'Pick it when you want a simple conflict feed with no account. It will not give you AIS, aviation, or a documented API quota.',
         ],
+        pros: [
+          'Free, no-signup browser access to near-real-time conflict events.',
+        ],
+        cons: [
+          'No verified public REST API or MCP server, and no maritime, aviation, market, or infrastructure domains.',
+        ],
+        bestFor: 'Casual readers who want a lightweight conflict-only event feed without creating an account.',
+        skipIf: 'You need cross-domain correlation, alert rules, or an API.',
       },
       {
         name: 'ISW',
@@ -169,6 +213,14 @@ export const COMPARISON_NARRATIVES = {
           'The Institute for the Study of War publishes daily campaign assessments, not a live event firehose. The product is expert narrative: what happened, why it matters, what to watch. It is free as publications. There is no API cell we can honestly fill with a yes.',
           'Pick ISW when you need campaign analysis written by people who own a theatre. Do not pick it when you need a streaming map or programmatic access.',
         ],
+        pros: [
+          'Free expert-written daily campaign assessments explaining operational context in covered theatres.',
+        ],
+        cons: [
+          'Not a continuous global event feed; no documented REST API or MCP interface.',
+        ],
+        bestFor: 'Analysts and readers seeking structured daily campaign synthesis for covered theatres.',
+        skipIf: 'You need automated global feeds, multi-domain telemetry, or programmatic endpoints.',
       },
       {
         name: 'UNOSAT',
@@ -176,6 +228,14 @@ export const COMPARISON_NARRATIVES = {
           'UNOSAT is the UN satellite damage-assessment shop. Products are event-triggered, not a continuous map. Access is partial. The output is imagery analysis for humanitarian and disaster operations, which no conflict-headline map on this page reproduces.',
           'Pick UNOSAT for satellite-based damage evidence. It is not a Liveuamap alternative in the map sense; it wins a different job, which is why it is on the list instead of being ignored.',
         ],
+        pros: [
+          'Authoritative UN satellite imagery damage assessments for humanitarian and disaster response.',
+        ],
+        cons: [
+          'Event-triggered updates with partial access rather than a continuous global live map or general API.',
+        ],
+        bestFor: 'Humanitarian teams and researchers needing verified satellite-derived structural damage evidence.',
+        skipIf: 'You need continuous global conflict headlines, maritime/aviation tracking, or real-time alerting.',
       },
       {
         name: 'ICG CrisisWatch',
@@ -183,6 +243,14 @@ export const COMPARISON_NARRATIVES = {
           'International Crisis Group CrisisWatch is a monthly early-warning brief covering 70+ conflicts, with an archive to 2003. It is free, analyst-authored, and slow on purpose. The cadence is the method: a human writes the status, not a scraper.',
           'Pick CrisisWatch when you want two decades of hand-written entries and can wait for the monthly cycle. It will not replace a live map, and it should not be scored as if it were one.',
         ],
+        pros: [
+          'Free analyst-authored monthly conflict briefs covering 70+ crises with an archive back to 2003.',
+        ],
+        cons: [
+          'Monthly publication cadence with no live map, no REST API, and no real-time alerting.',
+        ],
+        bestFor: 'Policy analysts and researchers tracking month-over-month conflict risk trajectories.',
+        skipIf: 'You need daily or minute-level alerts or live spatial telemetry.',
       },
       {
         name: 'ConflictRadar',
@@ -190,13 +258,33 @@ export const COMPARISON_NARRATIVES = {
           'ConflictRadar appears in this category in public search, but the features we would need to score — price, API, cadence, archive — are unverified from public pages. The matrix marks those cells Undisclosed or Unverified rather than inventing a product.',
           'Do not pick it from this page. If you already use it, verify the cells yourself. A comparison that fabricates a competitor is worse than a comparison that admits it could not check.',
         ],
+        pros: [
+          'Appears in public conflict-map discovery queries.',
+        ],
+        cons: [
+          'Pricing, update cadence, API access, MCP support, and archive terms remain unverified on public pages.',
+        ],
+        bestFor: 'Manual evaluation only if you independently verify its current documentation.',
+        skipIf: 'You need verifiable public documentation, SLAs, or published API quotas before adopting.',
       },
+    ],
+    workflowGrid: [
+      ['Global multi-domain awareness (conflict + shipping + flights + markets)', 'World Monitor', `Free no-signup map across ${PROVIDER_COUNT} active providers; Pro ($39.99/mo) adds alerts and MCP`, 'Liveuamap'],
+      ['Citable academic conflict-event dataset (1997+)', 'ACLED', 'Researcher-coded ontology with historical archive from 1997 and structured exports', 'ICG CrisisWatch'],
+      ['Ukraine tactical frontline geometry', 'Deep State Map', 'Analyst-maintained unit-level frontline boundaries', 'Liveuamap'],
+      ['High-volume conflict + multi-domain API', 'World Monitor API Starter', '1,000 requests/day at $99.99/month vs Liveuamap API Pro $150/month for 200/day', 'Liveuamap API Pro'],
     ],
     evaluationHeading: 'What to look for in a Liveuamap alternative',
     evaluationProse: [
       'Start with the job, not the logo. If the job is "see conflict headlines on a map," Liveuamap and ConflictZone.io are in-category. If the job is "cite structured events in a paper," ACLED is the category and the maps are a distraction. If the job is "know when a strait, a cable, and an airspace closure moved together," you are no longer shopping for a Liveuamap alternative; you are shopping for fusion.',
       'Score five axes that survive a sales call. Latency: live and minute-level feeds versus daily, weekly, or monthly publications. Domain coverage: conflict only versus conflict plus maritime, aviation, markets, and infrastructure. Access: signup wall, license, or none. Programmatic surface: a published REST quota, a hosted MCP server, or neither. Archive: a rolling headline window versus a citable dataset with a start year.',
       'Then score honesty. A vendor that publishes API prices can be compared on price. A vendor that does not must be marked undisclosed. A vendor whose MCP status is a community wrapper must be labelled as such. The matrix on this page is the checklist. If a candidate cannot fill a cell from a public page, the cell stays empty of invention.',
+    ],
+    evaluationCriteria: [
+      ['Match category to job', 'Separate live headline maps (Liveuamap, ConflictZone.io), multi-domain fusion dashboards (World Monitor), coded datasets (ACLED), and specialist briefs (ISW, CrisisWatch, UNOSAT).'],
+      ['Compare domain breadth', 'Check whether shipping AIS, aviation, energy infrastructure, and financial markets sit on the same canvas as conflict pins.'],
+      ['Check API quota per dollar', 'Compare published daily call limits (e.g., World Monitor API Starter at $99.99/mo for 1,000 req/day vs Liveuamap API Pro at $150/mo for 200 req/day).'],
+      ['Verify licensing and redistribution', 'Confirm whether open-source AGPL-3.0 code, commercial EULAs (ACLED), or proprietary terms fit your internal or customer use case.'],
     ],
     switchHeading: 'Why teams look for Liveuamap alternatives',
     switchProse: [
@@ -238,13 +326,35 @@ export const COMPARISON_NARRATIVES = {
           'Liveuamap runs a public news map centered on conflict and security events and sells API access as Pro at $150/month for 200 requests/day and Enterprise from $1,000/month for 1,500 requests/day. The free map is ad-funded. Coverage centers on conflict and security news, plus protests, disasters and weather. MCP status is unverified. The company has a decade of audience familiarity and region-specific map variants that a newer multi-domain dashboard will not copy.',
           'It wins on familiarity and on being the default conflict-headline canvas. It loses on API quota-per-dollar and on every domain it does not track. Teams that only need conflict pins should stay. Teams that need AIS, aviation, markets, or five times the daily API quota should not.',
         ],
+        pros: [
+          'Decade of audience familiarity, region-specific map variants, and a no-signup free ad-funded map.',
+          'Published API pricing tiers (Pro $150/mo for 200 req/day; Enterprise from $1,000/mo for 1,500 req/day).',
+        ],
+        cons: [
+          'Does not correlate maritime AIS, aviation, financial markets, or subsea cables alongside conflict events.',
+          'Costs more per API request than World Monitor API Starter ($99.99/mo for 1,000 req/day) and has unverified MCP support.',
+        ],
+        bestFor: 'Readers and regional desks that specifically want Liveuamap regional conflict-headline feeds.',
+        skipIf: 'You need cross-domain shipping/flight/market layers, alert rules to Slack/Teams/Telegram, or 1,000 API calls/day under $100/mo.',
       },
+    ],
+    workflowGrid: [
+      ['Multi-domain monitoring (conflict + shipping + flights + markets)', 'World Monitor', 'Free no-signup map fusing all domains on one canvas', 'Liveuamap'],
+      ['Regional conflict-headline browsing only', 'Liveuamap', 'Familiar regional variants focused on conflict and security news', 'World Monitor'],
+      ['Programmatic REST API under $100/month', 'World Monitor API Starter', '$99.99/month for 1,000 req/day vs Liveuamap API Pro $150/month for 200 req/day', 'Liveuamap API Pro'],
+      ['AI agent / MCP integration (Claude, ChatGPT)', 'World Monitor', '5 cached MCP calls/day free; 50/day on Pro ($39.99/mo); Liveuamap MCP is unverified', 'None (Liveuamap unverified)'],
     ],
     evaluationHeading: 'What to look for in a Liveuamap alternative',
     evaluationProse: [
       'Demand published numbers. A Liveuamap alternative that will not quote an API price is not competing on the axis that makes this page possible. Compare list price, daily quota, and whether the free canvas requires signup. Then compare domain coverage: conflict only, or conflict plus the infrastructure and market layers that turn a headline into a decision.',
       'Score latency honestly. Liveuamap runs a live news feed but publishes no latency figure. World Monitor is source-dependent: live and minute-level feeds plus slower datasets. If your only feed is conflict pins, Liveuamap\'s cadence is enough. If you also watch transits and airspace, a single conflict timer is the wrong SLA.',
       'Keep the concession in view. Region-specific variants and a lighter ad-funded free experience are real Liveuamap wins. An alternative that cannot name them is selling, not comparing. The right alternative is the one that beats Liveuamap on the cell you actually failed — quota, price, or domains — without pretending to beat it on nostalgia.',
+    ],
+    evaluationCriteria: [
+      ['Compare daily API quota per dollar', 'World Monitor API Starter gives 1,000 requests/day at $99.99/month versus Liveuamap API Pro at 200 requests/day for $150/month.'],
+      ['Check domain correlation requirements', 'Decide whether conflict headlines alone suffice or whether shipping AIS, aircraft, cables, and markets belong on the same screen.'],
+      ['Verify AI agent and MCP support', 'World Monitor documents a hosted MCP server from free cached calls up to paid plans; Liveuamap MCP support is unverified.'],
+      ['Weigh regional map familiarity', 'Keep Liveuamap if its dedicated regional conflict views are the core workflow you already rely on.'],
     ],
     switchHeading: 'Why teams switch from Liveuamap',
     switchProse: [
@@ -284,13 +394,34 @@ export const COMPARISON_NARRATIVES = {
           'ACLED wins on three cells World Monitor will not pretend to own: historical depth from 1997, academic citability, and downloadable structured datasets. If your output is a paper, a model, or a licensed commercial product that needs ACLED\'s event ontology, you should buy ACLED. If your output is a no-signup watch across conflict plus maritime, aviation, and markets, you should not uninstall ACLED to get that — you should put World Monitor on top.',
           'Who should pick ACLED: researchers, NGOs, and firms that need citable coded events and can satisfy the EULA. Who should not: teams that only needed a live map and got sent to a dataset. The failure mode is treating ACLED as a dashboard alternative. It is a dataset. This page keeps it in that job.',
         ],
+        pros: [
+          'Researcher-coded political violence and protest ontology with archive depth back to 1997 and high academic citability.',
+          'Downloadable structured event datasets and API access across Research, Partner, and Enterprise tiers.',
+        ],
+        cons: [
+          'Requires a myACLED account, restricts API access to higher tiers, and mandates a commercial license under the ACLED EULA for business use.',
+          'Does not include live maritime AIS, aviation, markets, or infrastructure layers on a real-time multi-domain canvas.',
+        ],
+        bestFor: 'Academic researchers, policy teams and data scientists needing citable coded conflict-event tables.',
+        skipIf: 'You want a no-signup live map across conflict, shipping, aviation and markets, or an AGPL-3.0 self-hostable dashboard.',
       },
+    ],
+    workflowGrid: [
+      ['Peer-reviewed conflict research and 1997+ event tables', 'ACLED', 'Standardized coding, fatality/actor fields, and historical archive from 1997', 'World Monitor (UCDP)'],
+      ['No-signup live multi-domain monitoring', 'World Monitor', 'Immediate free canvas combining UCDP, GDELT, AIS, aviation, markets and cyber', 'ACLED Open Access'],
+      ['Commercial product or internal automation with published prices', 'World Monitor API', 'Published REST ($99.99/mo) and R1–R3 API Business ($299.99/mo) without license negotiation', 'ACLED Enterprise'],
     ],
     evaluationHeading: 'What to look for in an ACLED alternative',
     evaluationProse: [
       'First decide whether you need an alternative at all. ACLED alternatives in search results are often live maps that cannot produce a citable event table. If the job is citation and download, there is no alternative on this page — there is a complement. If the job is live monitoring without a myACLED account, then you are shopping for a different product category that happens to share some upstream events.',
       'Score licensing before features. Open access, research, partner, and enterprise are different products. Commercial use is a license question, not a pricing-page question. An "alternative" that ignores the EULA is not ready for procurement. Then score API access by tier, event ontology, archive start year, and whether you are allowed to redistribute.',
       'Only after that, score the live layer: signup friction, domain coverage beyond conflict, and whether the product sits beside ACLED or tries to re-code the world. Live context next to the ACLED archive is a complement. Re-coding ACLED\'s events without the archive or the license is a downgrade dressed up as a substitute.',
+    ],
+    evaluationCriteria: [
+      ['Separate datasets from live dashboards', 'Use ACLED when you need downloadable, peer-reviewed coded rows; use World Monitor when you need live cross-domain situational awareness.'],
+      ['Verify commercial EULA requirements', 'Confirm whether your organization qualifies for non-commercial Research access or needs a commercial ACLED license versus World Monitor published tiers.'],
+      ['Check update cadence against decision window', 'ACLED disaggregated releases range from real-time aggregated to weekly by tier; World Monitor combines UCDP with 15-minute GDELT and live AIS/aviation feeds.'],
+      ['Evaluate complementary stacking', 'Many research desks keep ACLED for historical event analysis and run World Monitor alongside it for live maritime, airspace and market signals.'],
     ],
     switchHeading: 'Why teams look for an ACLED alternative',
     switchProse: [
@@ -326,6 +457,14 @@ export const COMPARISON_NARRATIVES = {
           'The GDELT Project ingests global news and emits event data. DOC 2.0 REST is free and keyless. BigQuery is the bulk path and needs a Google account. Community MCP implementations exist and are labelled as such. The archive is the headline win: decades of event data, conventionally cited to 1979.',
           'Pick GDELT when you have the engineering time to turn a firehose into meaning — models, counts, your own ontology. Do not pick it when you needed a scored dashboard this morning. The product is the stream. Meaning is your job.',
         ],
+        pros: [
+          'Free keyless DOC 2.0 REST API, bulk BigQuery tables, and global news-event archive dating back to 1979.',
+        ],
+        cons: [
+          'Raw 15-minute firehose requires heavy deduplication, filtering, and engineering; BigQuery incurs Google Cloud query billing at scale.',
+        ],
+        bestFor: 'Data engineers and researchers querying decades of raw global media event records.',
+        skipIf: 'You want scored instability indices, curated multi-domain context, or out-of-the-box alerts without writing ETL pipelines.',
       },
       {
         name: 'GDELT Cloud',
@@ -333,6 +472,14 @@ export const COMPARISON_NARRATIVES = {
           'GDELT Cloud (gdeltcloud.com) is a separate commercial product, not the GDELT Project\'s free REST path. It sells event monitoring built on GDELT: events grouped into stories and connected to entities such as companies and facilities, delivered through an API, an MCP server and saved monitors, with self-serve plans and published prices.',
           'Pick GDELT Cloud when the reason you are leaving raw GDELT is noise and you want cleaner GDELT-derived events and story clusters in one product. Pick World Monitor when you also need non-news signals (ship transits, flights, outages, hazards, markets) on the same map, country and severity alert rules delivered to Slack, Microsoft Teams, Discord, Telegram, email or a signed webhook, and a public source inventory with an editorial tier on each outlet.',
         ],
+        pros: [
+          'Reduces raw GDELT noise by clustering events into stories and linking entities with self-serve API and MCP access.',
+        ],
+        cons: [
+          'Remains centered on GDELT news-event monitoring rather than fusing live maritime AIS, aviation, cyber, and markets.',
+        ],
+        bestFor: 'Teams specifically seeking cleaner, entity-linked GDELT story clusters with commercial API/MCP access.',
+        skipIf: 'You need physical-domain telemetry (AIS, flights, chokepoints, cables) alongside news on one map.',
       },
       {
         name: 'war-dashboard-data and world-intel-mcp',
@@ -340,13 +487,33 @@ export const COMPARISON_NARRATIVES = {
           'These are GDELT-based dashboard and MCP projects. They wrap the firehose in a UI or a tool surface you host. They inherit GDELT\'s cadence (15-minute batches) and GDELT\'s volume. They are not a second event ontology; they are packaging.',
           `Pick them when you want to self-host a GDELT surface. Pick World Monitor when you want ${PROVIDER_COUNT} attributed providers curated into scored indices, including GDELT-derived signals, without running the wrapper yourself.`,
         ],
+        pros: [
+          'Open-source self-hostable packaging over GDELT 15-minute event batches.',
+        ],
+        cons: [
+          'Requires self-hosting and maintenance; limited to GDELT event streams without multi-domain curation or hosted quotas.',
+        ],
+        bestFor: 'Developers who want a local self-hosted wrapper over raw GDELT batches.',
+        skipIf: 'You want managed multi-domain scores, OAuth MCP entitlements, and non-GDELT feeds.',
       },
+    ],
+    workflowGrid: [
+      ['Multi-domain scored dashboard, alerts, and hosted MCP', 'World Monitor', `Curates ${PROVIDER_COUNT} active providers across conflict, AIS, aviation, markets and cyber`, 'GDELT Cloud'],
+      ['Decades-deep bulk news archive (1979+) in SQL', 'GDELT Project (BigQuery)', 'Unmatched raw historical event volume and free keyless DOC 2.0 REST', 'World Monitor (live + snapshots)'],
+      ['Entity-linked GDELT story monitoring', 'GDELT Cloud', 'Hosted story clustering and entity linking over GDELT data', 'World Monitor'],
+      ['Self-hosted GDELT-only MCP wrapper', 'world-intel-mcp', 'Open-source local wrapper over GDELT batches', 'World Monitor MCP'],
     ],
     evaluationHeading: 'What to look for in a GDELT alternative',
     evaluationProse: [
       'Decide whether you need the firehose or the interpretation. GDELT alternatives that only re-skin the same 15-minute news events are not alternatives; they are clients. A real fork in the road is scored, multi-domain context versus raw global news volume. If you cannot say which output you will ship this week — a model on BigQuery or a hotspot on a map — you cannot pick.',
       'Score archive depth, batch cadence, access (keyless REST versus cloud account), and whether someone has already built the meaning layer. Then score cost of ownership: GDELT REST is free; BigQuery is not "free" once query volume shows up; self-hosted MCP packs are free to clone and expensive to keep alive.',
       'Be suspicious of products that claim to replace GDELT\'s archive. Decades of global news events are not a weekend scrape. An honest alternative either uses GDELT or admits it is doing a different job with a shorter memory.',
+    ],
+    evaluationCriteria: [
+      ['Decide between raw archive and scored watch', 'Keep GDELT BigQuery when querying back to 1979; choose World Monitor when you need scored indices and cross-domain context today.'],
+      ['Audit non-news domains', 'Check whether the alternative adds maritime AIS, aviation, energy infrastructure, and markets rather than re-packaging GDELT text.'],
+      ['Calculate total engineering cost', 'Factor in BigQuery query spend, deduplication pipelines, and self-hosted wrapper upkeep versus published SaaS/API plans.'],
+      ['Verify source attribution and quality tiers', 'World Monitor pairs GDELT signals with outlet editorial tiers and propaganda-risk badges across attributed feeds.'],
     ],
     switchHeading: 'Why teams look for a GDELT alternative',
     switchProse: [
@@ -386,13 +553,34 @@ export const COMPARISON_NARRATIVES = {
           'Who should pick Dataminr: organizations that need proprietary social firehoses, contractual SLAs, and a vendor that will sit in the incident channel. Who should pick something else: teams that cannot or will not sign an undisclosed enterprise contract, and teams that need a transparent public-source watch they can open without a salesperson. World Monitor is in the second set. It is not a Dataminr clone at a lower SLA.',
           `The category error is treating "alerting" as one product. Dataminr alerts from a proprietary stack. World Monitor alerts from ${PROVIDER_COUNT} attributed public providers. Speed and exclusivity versus transparency and price is the trade, and both sides of the trade are real.`,
         ],
+        pros: [
+          'Proprietary real-time event detection across public and social data under a contractual 99% monthly availability SLA.',
+          'Enterprise integration support suited for corporate GSOCs and executive-briefing operations.',
+        ],
+        cons: [
+          'Enterprise-negotiated pricing with no published list rates, free tier, or self-serve checkout.',
+          'Proprietary source collection is not itemized for open audit, and MCP support is unverified.',
+        ],
+        bestFor: 'Enterprise GSOCs and newsrooms with procurement budgets requiring proprietary social alerting and a contractual SLA.',
+        skipIf: 'You need published self-serve pricing, a no-signup live map, or open-source AGPL-3.0 code.',
       },
+    ],
+    workflowGrid: [
+      ['Enterprise GSOC alerting with contractual 99% availability SLA', 'Dataminr', 'Proprietary real-time social and public event detection under an enterprise SLA', 'Recorded Future'],
+      ['Self-serve multi-domain monitoring and alerts under $50/mo', 'World Monitor Pro', `Pro ($39.99/mo) delivers alert rules and digests across ${PROVIDER_COUNT} active providers`, 'World Monitor Free'],
+      ['Transparent REST API and MCP integration without a sales call', 'World Monitor API Starter', '$99.99/mo for 1,000 req/day and documented OpenAPI 3.1 / MCP access', 'Dataminr Enterprise API'],
     ],
     evaluationHeading: 'What to look for in a Dataminr alternative',
     evaluationProse: [
       'Ask for the SLA and the source mix in writing. A Dataminr alternative that cannot say whether it ingests proprietary social data is not competing on Dataminr\'s axis. A product that only watches public feeds can still be the right buy, but it is a different buy. Name the difference before you rank.',
       'Then ask for a price you can cite. If the incumbent is undisclosed, the alternative\'s advantage is a public catalog, not a made-up discount to a number neither of you can see. Score signup friction, whether a free canvas exists, REST and MCP availability, and whether sources are attributed. Those are cells a public product can win.',
       'Finally, ask who shows up when the alert is wrong. Enterprise alerting is a service as much as a feed. If you need that service, Dataminr\'s integration and SLA cells matter more than a free map. If you do not, paying for them is how desks overbuy this category.',
+    ],
+    evaluationCriteria: [
+      ['Clarify SLA and facility-geofencing needs', 'Buy Dataminr if your GSOC requires a contractual availability SLA and proprietary social alerting; choose World Monitor for country-scoped public-source rules.'],
+      ['Verify price transparency before scoping', 'World Monitor publishes $0 / $39.99 / $99.99 SKUs online; Dataminr requires enterprise-negotiated quoting.'],
+      ['Compare source attribution and auditability', 'World Monitor names its upstream public providers and outlet tiers inline on alerts and panels.'],
+      ['Check programmatic API and MCP access', 'World Monitor includes MCP from Pro ($39.99/mo) and REST from API Starter ($99.99/mo); Dataminr REST requires enterprise contracts.'],
     ],
     switchHeading: 'Why teams look for Dataminr alternatives',
     switchProse: [
@@ -427,6 +615,16 @@ export const COMPARISON_NARRATIVES = {
           'Recorded Future sells a continuous intelligence platform to enterprises. Coverage includes cyber threat intelligence, physical threat, geopolitical and country risk, and travel safety. Sources are proprietary plus licensed. Integrations and per-indicator risk scoring are the enterprise cells. List pricing is not published; contracts are negotiated.',
           'Pick Recorded Future when you need that platform: indicator scoring, analyst workflow, and a vendor that will contract for it. Pick it for depth, not for a free map. Who should not pick it as a first tool: teams that needed a transparent public-source watch and got sent into an enterprise RFQ by a search result.',
         ],
+        pros: [
+          'Continuous enterprise intelligence spanning cyber threat, physical threat, geopolitical risk, country risk, and travel safety.',
+          'Includes per-indicator risk scoring, enterprise integrations, REST API, and a hosted MCP server for enterprise customers.',
+        ],
+        cons: [
+          'No published self-serve list pricing on its own site; requires enterprise contract negotiation.',
+          'Collection sources are proprietary and not itemized publicly.',
+        ],
+        bestFor: 'Enterprise security and risk programs needing unified cyber and geopolitical threat intelligence.',
+        skipIf: 'You need an open-source self-hostable canvas, no-signup access, or published self-serve pricing.',
       },
       {
         name: 'Flare',
@@ -434,6 +632,14 @@ export const COMPARISON_NARRATIVES = {
           'Flare focuses on cyber exposure and dark-web monitoring. Pricing is an undisclosed subscription. It is not a geopolitical dashboard. It wins the dark-web cell that neither World Monitor nor a general news map is trying to own.',
           'Pick Flare for exposure monitoring. Do not pick it as a Recorded Future geopolitical substitute; that is a different module of a different platform.',
         ],
+        pros: [
+          'Specialized dark-web and cyber-exposure monitoring for credential and leak detection.',
+        ],
+        cons: [
+          'Undisclosed subscription pricing and narrow cyber-exposure scope; does not cover geopolitics, shipping, or aviation.',
+        ],
+        bestFor: 'Security teams specifically monitoring dark-web exposure and leaked credentials.',
+        skipIf: 'You need geopolitical, maritime, or multi-domain situational awareness.',
       },
       {
         name: 'MISP',
@@ -441,13 +647,33 @@ export const COMPARISON_NARRATIVES = {
           'MISP is open-source threat-intel sharing you self-host. It is free as software, costly as operations. The job is structured indicator sharing across communities, not a multi-domain situational picture and not a hosted SaaS SLA.',
           'Pick MISP when you need to share IOCs with a community and can run the stack. It is AGPL-family open source, like World Monitor the software, but the products are not interchangeable.',
         ],
+        pros: [
+          'Open-source, free-to-deploy platform built specifically for structured IOC and threat-intelligence sharing across communities.',
+        ],
+        cons: [
+          'Requires self-hosting and operational maintenance; does not provide a hosted multi-domain geopolitical map or managed SaaS SLA.',
+        ],
+        bestFor: 'SOCs, CERTs, and sharing communities exchanging structured cyber threat indicators.',
+        skipIf: 'You want a hosted multi-domain geopolitical dashboard with curated public feeds and alerts.',
       },
+    ],
+    workflowGrid: [
+      ['Enterprise cyber + geopolitical threat intelligence suite', 'Recorded Future', 'Continuous indicator scoring, enterprise integrations, and customer MCP server', 'Dataminr'],
+      ['Self-serve multi-domain watch with published prices', 'World Monitor', `Free public map ($0), Pro ($39.99/mo), and API Starter ($99.99/mo) across ${PROVIDER_COUNT} active providers`, 'None equivalent listed (Recorded Future, Flare, and MISP are not self-serve multi-domain dashboards)'],
+      ['Dark-web and credential exposure monitoring', 'Flare', 'Dedicated cyber-exposure and dark-web alerting', 'Recorded Future'],
+      ['Self-hosted community IOC sharing', 'MISP', 'Open-source indicator sharing across trusted SOC/CERT groups', 'None equivalent listed (World Monitor is not a self-hosted IOC sharing repository)'],
     ],
     evaluationHeading: 'What to look for in a Recorded Future alternative',
     evaluationProse: [
       'Split the platform before you shop. Recorded Future alternatives might mean cheaper cyber TI, a dark-web scanner, a sharing community, or a public geopolitical dashboard. Those are four buys. A page that ranks them as one ladder is how enterprises overpay and how startups overclaim.',
       'For the intelligence-platform job, score source mix (proprietary and licensed versus public attributed), indicator scoring, integrations, travel and physical coverage, and whether list pricing exists. For the dashboard job, score signup, live domains, REST, MCP, and license. Do not let a strong cyber module win a geopolitical-map query, and do not let a free map win an indicator-scoring query.',
       'Require the vendor to say what they are not. Recorded Future is not a free canvas. World Monitor is not a per-indicator TI platform. Flare is not a country-risk desk. MISP is not hosted alerting. Alternatives that cannot utter a negative sentence are not ready to be compared.',
+    ],
+    evaluationCriteria: [
+      ['Separate TI depth from situational awareness', 'Keep Recorded Future for per-indicator threat scoring; choose World Monitor for transparent multi-domain situational monitoring.'],
+      ['Match the cyber sub-job', 'Pick Flare for dark-web exposure or MISP for community IOC sharing rather than expecting one tool to do all four jobs.'],
+      ['Check pricing and procurement rules', 'Compare published self-serve tiers (World Monitor) against enterprise-negotiated contracts (Recorded Future, Flare).'],
+      ['Verify open-source and hosting requirements', 'Confirm whether you need AGPL-3.0 / open-source code you can inspect (World Monitor, MISP) or a managed enterprise SaaS.'],
     ],
     switchHeading: 'Why teams search for Recorded Future alternatives',
     switchProse: [
@@ -485,13 +711,33 @@ export const COMPARISON_NARRATIVES = {
           'Who should pick it: anyone whose question is where the front is in Ukraine today at a granularity a global dashboard will not match. Who should pick something else: desks that need global conflict plus maritime, aviation, and markets, or that need a published API. Those are different jobs that happen to share a war.',
           'The honest dual-tab desk is common. Keep Deep State Map for the line. Add a global canvas when the whiteboard has more than one theatre. This page exists because the search query uses Deep State Map\'s name even when the new job is the rest of the world. Answering that query by claiming better Ukraine geometry would be the wrong win.',
         ],
+        pros: [
+          'Analyst-maintained unit-level Ukraine frontline geometry with a free, no-signup public canvas.',
+          'Dedicated historical Ukraine frontline archive.',
+        ],
+        cons: [
+          'Single-theatre scope (Ukraine only); manual updates; no verified public REST API or MCP server; ad-supported free view.',
+        ],
+        bestFor: 'Analysts and observers specifically tracking unit-level territorial changes on the Ukraine front.',
+        skipIf: 'You monitor global theatres (Middle East, Indo-Pacific, shipping chokepoints) or need an API and multi-domain market/aviation layers.',
       },
+    ],
+    workflowGrid: [
+      ['Granular Ukraine frontline geometry', 'Deep State Map', 'Analyst-drawn unit-level territorial boundaries for the Ukraine theatre', 'Liveuamap'],
+      ['Global multi-theatre and multi-domain monitoring', 'World Monitor', `Free no-signup canvas across ${PROVIDER_COUNT} active providers covering conflict, AIS, aviation and markets`, 'Deep State Map (Ukraine only)'],
+      ['Programmatic REST API and MCP access', 'World Monitor API Starter', '1,000 req/day at $99.99/mo plus MCP from Pro ($39.99/mo); Deep State Map has no verified API', 'None (Deep State Map unverified)'],
     ],
     evaluationHeading: 'What to look for in a Deep State Map alternative',
     evaluationProse: [
       'If the requirement is Ukraine frontline geometry, score analyst maintenance, update honesty (manual versus automated), and whether the product is actually a theatre map. Most "alternatives" fail that test because they are worldwide canvases. Worldwide is not a superset of theatre granularity; it is a different resolution.',
       'If the requirement is global coverage, score domains, signup, API, and whether Ukraine is one theatre among many rather than the whole product. Then stop trying to make the global canvas win a geometry fight. Concede the line. Win the rest of the world.',
       'Price is the easy cell here — both products have a free canvas — so it should not decide the bake-off. Resolution and scope should. An alternative that only undercuts Deep State Map on ads or branding is not an alternative; it is a reskin that still loses the line.',
+    ],
+    evaluationCriteria: [
+      ['Distinguish theatre geometry from global fusion', 'Deep State Map wins unit-level Ukraine frontline detail; World Monitor wins multi-theatre, multi-domain situational awareness.'],
+      ['Check programmatic API needs', 'If your workflow requires automated REST or MCP queries, only World Monitor publishes documented API and MCP tiers.'],
+      ['Inspect update method', 'Deep State Map updates manually via analysts; World Monitor combines source-dependent live, 15-minute GDELT, and monthly UCDP updates.'],
+      ['Consider running both side by side', 'Both canvases are free without signup, so keeping Deep State Map for Ukraine geometry beside World Monitor for global context costs $0.'],
     ],
     switchHeading: 'Why teams look for a Deep State Map alternative',
     switchProse: [
@@ -531,6 +777,14 @@ export const COMPARISON_NARRATIVES = {
           'world-intel-mcp is a MIT-licensed, self-hosted MCP surface over GDELT-derived events. It is free to clone. You run it, patch it, and absorb upstream rate limits. The win is a broad tool surface — on the order of 120 tools in public materials — and a license you can fork.',
           'Pick it when you want to own the process and you are already in the GDELT universe. Pick a hosted server when you want OAuth, quotas, and someone else to keep the lights on.',
         ],
+        pros: [
+          'MIT-licensed, free to clone, and exposes a broad self-hosted surface (~120 tools) over GDELT-derived events.',
+        ],
+        cons: [
+          'Requires self-hosting and maintenance; inherits GDELT 15-minute batch limits without hosted OAuth or multi-domain AIS/market feeds.',
+        ],
+        bestFor: 'Developers who want a free, forkable MIT MCP wrapper specifically over GDELT events.',
+        skipIf: 'You want managed OAuth, published rate-limit quotas, and curated non-GDELT feeds.',
       },
       {
         name: 'Satellite MCP',
@@ -538,6 +792,14 @@ export const COMPARISON_NARRATIVES = {
           'Satellite MCP is the tool-count winner: on the order of 171 tools for imagery and passes, open source, self-hosted, cadence tied to pass schedules. It is not a multi-domain geopolitical server. It is a satellite workstation that speaks MCP.',
           'Pick it for satellite-only agent workflows. Do not pick it as a hosted conflict-plus-AIS server; that is a different machine.',
         ],
+        pros: [
+          'Largest tool-count breadth (~171 tools) for satellite imagery and pass workflows; open-source and self-hostable.',
+        ],
+        cons: [
+          'Satellite-focused only; requires self-hosting with no hosted OAuth or multi-domain conflict/shipping/market feeds.',
+        ],
+        bestFor: 'Remote-sensing and satellite-imagery agent pipelines run on self-managed infrastructure.',
+        skipIf: 'You need hosted multi-domain geopolitical, maritime, and financial intelligence.',
       },
       {
         name: 'OSINT MCP',
@@ -545,6 +807,14 @@ export const COMPARISON_NARRATIVES = {
           'OSINT MCP exposes a wide OSINT tool surface (on the order of 64 tools) for self-hosters. Upstream dependent, open source, not a governed multi-domain data plane. The win is breadth of tools outside World Monitor\'s scope.',
           'Pick it to give an agent a grab-bag of OSINT utilities. Pick World Monitor to give an agent one authenticated path into live scored feeds.',
         ],
+        pros: [
+          'Open-source collection of ~64 self-hosted OSINT utilities across diverse upstream lookups.',
+        ],
+        cons: [
+          'Self-hosted only; lacks governed quotas, OAuth entitlements, and unified cross-domain scoring.',
+        ],
+        bestFor: 'Individual researchers running local OSINT utility scripts inside an MCP client.',
+        skipIf: 'Your team needs a hosted, OAuth-protected server with documented SLAs/quotas and attributed risk indices.',
       },
       {
         name: 'war-dashboard-data',
@@ -552,6 +822,14 @@ export const COMPARISON_NARRATIVES = {
           'A GDELT-based war dashboard you host, with MCP packaging in the same family as the firehose wrappers. Cadence follows GDELT\'s 15-minute batches. It is a conflict-event surface, not a fusion layer.',
           'Pick it to self-host a GDELT war view. It will not give you entitlements, OAuth, or maritime and aviation in the same governed session.',
         ],
+        pros: [
+          'Open-source self-hosted GDELT war view with basic MCP packaging.',
+        ],
+        cons: [
+          'Single-domain GDELT scope on 15-minute batches with self-managed hosting and no OAuth.',
+        ],
+        bestFor: 'Hobbyists and builders self-hosting a GDELT conflict viewer.',
+        skipIf: 'You need maritime AIS, aviation, markets, or hosted multi-user entitlements.',
       },
       {
         name: 'GDELT MCP (community)',
@@ -559,6 +837,14 @@ export const COMPARISON_NARRATIVES = {
           'Community MCP implementations on top of the GDELT Project. The upstream is the 15-minute global news firehose and the 1979 archive. The MCP is not a GDELT-hosted product with a published enterprise SLA; it is community plumbing, labelled that way in the matrix.',
           'Pick it for raw volume in an agent loop. Pick World Monitor for scored multi-domain access with a server-card you can point an agent at.',
         ],
+        pros: [
+          'Connects agents directly to GDELT raw global news batches and its 1979 archive.',
+        ],
+        cons: [
+          'Community-maintained plumbing rather than an official hosted GDELT service; no multi-domain telemetry.',
+        ],
+        bestFor: 'Agents querying raw historical news volume from the GDELT archive.',
+        skipIf: 'You need pre-scored indices, OAuth entitlements, or live shipping and aviation feeds.',
       },
       {
         name: 'Off-Nadir Delta',
@@ -566,6 +852,15 @@ export const COMPARISON_NARRATIVES = {
           'A hosted event intelligence service from Off-Nadir Lab. It turns news reporting and open data into geolocated events, and each event records whether a satellite could have observed it, using Sentinel-1, Sentinel-2, NISAR and VIIRS. The MCP server is hosted, authenticates with OAuth 2.1 or an API key, and is on every plan, Free included, with calls paid from a token balance. The service is proprietary; its MCP client and Python SDK on GitHub are Apache-2.0 and forward calls to the hosted server.',
           'Pick it when an agent needs event-to-satellite evidence at a published price: free for personal use, $59/month for commercial use. You cannot self-host it.',
         ],
+        pros: [
+          'Hosted MCP server with OAuth 2.1/API key on all plans including Free (200 tokens/mo, non-commercial), linking events to satellite observability.',
+          'Publishes transparent self-serve pricing ($19/mo Starter; $59/mo Pro commercial) and Apache-2.0 client/SDK.',
+        ],
+        cons: [
+          'Proprietary hosted service (cannot self-host the backend); commercial use requires Pro ($59/mo); narrower scope than full market/AIS/aviation dashboards.',
+        ],
+        bestFor: 'AI agents needing satellite-observability metadata attached to geolocated events.',
+        skipIf: 'You need open-source server code, live maritime/aviation/financial markets, or AGPL-3.0 self-hosting.',
       },
       {
         name: 'IMF PortWatch MCP',
@@ -573,7 +868,21 @@ export const COMPARISON_NARRATIVES = {
           'PortWatch is the free, authoritative chokepoint transit source (28 ports and chokepoints, IMF and Oxford). Community MCP implementations exist. The data is the win; hosting is still your problem unless you only consume the public API.',
           'Pick PortWatch MCP for transit counts. Pick World Monitor when those counts have to sit next to conflict, aviation, and markets in one authenticated agent session.',
         ],
+        pros: [
+          'Exposes authoritative free IMF and Oxford transit data across 28 ports and chokepoints.',
+        ],
+        cons: [
+          'Community MCP wrappers must be self-hosted; covers maritime transit only without conflict, cyber, or market layers.',
+        ],
+        bestFor: 'Agents analyzing authoritative historical port and strait transit counts.',
+        skipIf: 'You want a hosted OAuth MCP endpoint or multi-domain geopolitical and market correlation.',
       },
+    ],
+    workflowGrid: [
+      ['Hosted OAuth MCP across conflict, shipping, flights, markets and cyber', 'World Monitor MCP', 'Free account gets 5 cached calls/day; Pro ($39.99/mo) adds paid tools with server-card & JMESPath; Travel Risk Assessment requires Pro Business, API Business or Enterprise', 'Off-Nadir Delta'],
+      ['Hosted event-to-satellite observability MCP', 'Off-Nadir Delta', 'OAuth 2.1 hosted MCP on all plans ($0 personal, $59/mo commercial) with Sentinel/NISAR checks', 'Satellite MCP'],
+      ['Self-hosted satellite pass and imagery tools (171 tools)', 'Satellite MCP', 'Largest open-source tool surface for orbital passes and imagery', 'World Monitor Orbital Watch'],
+      ['Self-hosted MIT GDELT event MCP (120 tools)', 'world-intel-mcp', 'Free forkable local MCP over GDELT-derived events', 'GDELT MCP (community)'],
     ],
     evaluationHeading: 'What to look for in a geopolitical MCP server',
     evaluationProse: [
@@ -581,6 +890,12 @@ export const COMPARISON_NARRATIVES = {
       'Score auth (OAuth versus a local stdio process), entitlements, documented quotas, whether the server-card is published, whether skills are indexed, and whether the upstream is one firehose or many attributed providers. Then score license and who files the bug when the wrapper breaks.',
       'Demand an honest Unverified cell. Most third-party geopolitical MCP mentions are community wrappers. Labelling them "Yes" without "community" or "self-hosted" is how this category lies. World Monitor\'s cell is hosted with entitlements. The others on this page are self-hosted or community except where noted.',
       'Skills and server-cards are not decoration. An agent that cannot discover the server will not use it. World Monitor publishes a server-card and an agent-skills index so discovery is a document, not a Slack message. Self-hosted packs publish READMEs, which is a different discovery path and a valid one if your team reads READMEs. Choose the discovery path you will actually maintain. A tool surface nobody can find is a 171-tool graveyard.',
+    ],
+    evaluationCriteria: [
+      ['Distinguish hosted OAuth from local stdio wrappers', 'Hosted servers (World Monitor, Off-Nadir Delta) provide OAuth, rate-limit quotas, and uptime; self-hosted wrappers require your own runtime and error handling.'],
+      ['Check discovery metadata', 'Look for a published /.well-known/mcp/server-card.json and agent-skills index so clients auto-configure reliably.'],
+      ['Evaluate payload efficiency (JMESPath)', 'World Monitor supports JMESPath projection on tool calls so agents fetch only needed fields and save context tokens.'],
+      ['Match upstream coverage to the task', 'Pick Satellite MCP for imagery passes, PortWatch for 28-port counts, or World Monitor when agents correlate conflict, maritime, aviation, and markets together.'],
     ],
     switchHeading: 'Why teams look for a hosted geopolitical MCP server',
     switchProse: [
@@ -624,6 +939,14 @@ export const COMPARISON_NARRATIVES = {
           'PortWatch publishes chokepoint and port transit indicators with an API, community MCP implementations, and bulk download in multiple formats. Coverage is 28 ports and chokepoints. The authority cell is the point: IMF plus Oxford, open data, zero cost. Event-triggered updates, not a fused world picture.',
           'Pick PortWatch when the question is "how many transits." It wins that question against everyone on this page, including us. Pick World Monitor when the next sentence is "and what else moved." The API and bulk-download cells are PortWatch wins as well; we do not relabel fusion as a download format.',
         ],
+        pros: [
+          'Free, open data backed by IMF and Oxford covering 28 ports and chokepoints with API access and multi-format bulk downloads.',
+        ],
+        cons: [
+          'Event-triggered transit counts only; does not fuse live conflict, aviation, market spreads, or subsea cables.',
+        ],
+        bestFor: 'Researchers and analysts needing authoritative historical and bulk-downloadable port/chokepoint transit time series.',
+        skipIf: 'You need real-time AIS disruption alerts alongside conflict, airspace, and commodity market signals.',
       },
       {
         name: 'MarineTraffic',
@@ -631,6 +954,14 @@ export const COMPARISON_NARRATIVES = {
           'MarineTraffic is vessel-level AIS tracking, with a free tier and enterprise plans under Kpler. The product is ships, not chokepoint indices. Partial API on paid plans. MCP unverified.',
           'Pick it to follow a vessel. Do not pick it as a chokepoint fusion layer; you will rebuild PortWatch and still lack conflict and aviation context.',
         ],
+        pros: [
+          'Deep vessel-level AIS tracking with a free entry tier and global fleet lookup.',
+        ],
+        cons: [
+          'Ship-focused rather than a cross-domain chokepoint risk index; API access is paid/partial and MCP support is unverified.',
+        ],
+        bestFor: 'Tracking individual vessels, port calls, and fleet movements.',
+        skipIf: 'You need chokepoint disruption scoring combined with conflict, aviation, and macro markets.',
       },
       {
         name: 'Kpler',
@@ -638,6 +969,14 @@ export const COMPARISON_NARRATIVES = {
           'Kpler sells cargo and commodity flow analytics on an enterprise-negotiated contract. Near-real-time, proprietary plus AIS. No list price we can cite.',
           'Pick Kpler for commercial flow analytics. It is not a free chokepoint watch and not a multi-domain intelligence canvas.',
         ],
+        pros: [
+          'Commercial-grade cargo and commodity flow analytics combining proprietary intelligence with AIS.',
+        ],
+        cons: [
+          'Enterprise-negotiated undisclosed pricing with no free public canvas.',
+        ],
+        bestFor: 'Commercial commodity trading desks modeling physical cargo flows.',
+        skipIf: 'You want a free or transparent self-serve chokepoint + geopolitical monitor.',
       },
       {
         name: "Lloyd's List Intelligence",
@@ -645,6 +984,14 @@ export const COMPARISON_NARRATIVES = {
           "Lloyd's List Intelligence is editorial maritime risk plus AIS, sold as enterprise. The archive and the byline are the win. List pricing is undisclosed.",
           'Pick it for editorial maritime risk. Pick PortWatch for open transit counts. Pick World Monitor for fusion across domains.',
         ],
+        pros: [
+          'Authoritative editorial maritime risk analysis paired with AIS intelligence and historical archive.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing and maritime-only scope.',
+        ],
+        bestFor: 'Maritime insurers, legal teams, and shipping enterprises needing editorial risk intelligence.',
+        skipIf: 'You need open-source code, self-serve pricing, or cross-domain aviation and macro panels.',
       },
       {
         name: 'Windward',
@@ -652,6 +999,14 @@ export const COMPARISON_NARRATIVES = {
           'Windward applies AI to AIS for vessel behavioral analytics — dark activity, spoofing, risk scores on ships. Enterprise-negotiated. Not a chokepoint index and not a conflict-fusion map.',
           'Pick Windward for behavioral vessel risk. It wins that cell; it does not win "what happened to the strait plus the airspace."',
         ],
+        pros: [
+          'AI behavioral analytics over AIS detecting dark ships, spoofing, and vessel-level compliance risk.',
+        ],
+        cons: [
+          'Enterprise-negotiated undisclosed pricing; focused on vessel behavior rather than multi-domain geopolitical fusion.',
+        ],
+        bestFor: 'Maritime compliance, sanctions screening, and vessel behavioral risk teams.',
+        skipIf: 'You need a self-serve chokepoint dashboard fused with conflict, markets, and cables.',
       },
       {
         name: 'SENTINEL GIP',
@@ -659,6 +1014,14 @@ export const COMPARISON_NARRATIVES = {
           'SENTINEL GIP publishes a price (from $29.99/month) for global infrastructure protection monitoring. MCP unverified. Public evidence for chokepoint methodology is thinner than PortWatch, so this page does not treat it as an IMF substitute.',
           'Pick it if you already evaluated the product. Demand the same cells PortWatch fills for free before you pay.',
         ],
+        pros: [
+          'Published entry pricing (from $29.99/month) for infrastructure protection monitoring.',
+        ],
+        cons: [
+          'Public chokepoint methodology is thinner than IMF PortWatch; MCP status is unverified.',
+        ],
+        bestFor: 'Teams specifically evaluating SENTINEL GIP infrastructure workflows after testing free tools.',
+        skipIf: 'You want free authoritative IMF transit series (PortWatch) or open-source multi-domain monitoring (World Monitor).',
       },
       {
         name: 'straits.live',
@@ -666,7 +1029,21 @@ export const COMPARISON_NARRATIVES = {
           'straits.live is a free, no-signup strait transit watcher on AIS. Simple on purpose. No API we can verify. It is a window, not a platform.',
           'Pick it for a lightweight public strait view. It will not fuse conflict or aviation, and it will not give you PortWatch\'s bulk download.',
         ],
+        pros: [
+          'Free, zero-signup AIS strait transit viewer.',
+        ],
+        cons: [
+          'No verified API, no bulk downloads, and no conflict, aviation, or market correlation.',
+        ],
+        bestFor: 'Quick browser-only checks of live strait traffic.',
+        skipIf: 'You need programmatic APIs, historical bulk data, or multi-domain risk alerts.',
       },
+    ],
+    workflowGrid: [
+      ['Authoritative transit counts & bulk CSV/API downloads (28 chokepoints)', 'IMF PortWatch', 'Free IMF + Oxford open data with multi-format downloads and API', 'World Monitor'],
+      [`Cross-domain chokepoints (${CHOKEPOINT_COUNT} straits) + conflict + aviation + markets`, 'World Monitor', 'Free no-signup map fusing AIS, PortWatch history, NGA warnings, conflict, and markets', 'IMF PortWatch'],
+      ['Individual vessel tracking and fleet lookup', 'MarineTraffic', 'Deep vessel-level AIS directory with free tier', 'Windward'],
+      ['Dark-ship and AIS spoofing behavioral risk', 'Windward', 'Enterprise AI behavioral analytics on ship tracks', "Lloyd's List Intelligence"],
     ],
     evaluationHeading: 'What to look for in a chokepoint monitoring tool',
     evaluationProse: [
@@ -674,6 +1051,12 @@ export const COMPARISON_NARRATIVES = {
       'Score coverage (how many chokepoints, named), cost, bulk download, API, whether AIS is vessel-level or aggregated, and whether conflict, aviation, and markets sit on the same canvas. Then score who stands behind the number. IMF plus Oxford is a citation. A startup dashboard is a dashboard. Both can be useful; they are not equal evidence.',
       'If a vendor will not publish a price, mark it undisclosed. If a vendor has fewer named chokepoints than PortWatch, say so — we do, ' + CHOKEPOINT_COUNT + ' versus 28. A chokepoint tool that cannot survive that sentence should not be in the category.',
       'Name the chokepoints. A coverage number without names is a press release. World Monitor\'s count is the committed registry used elsewhere on this site. PortWatch names ports and chokepoints in public data products. If a vendor says "global infrastructure" without a list you can audit, treat the coverage cell as unverified even if the marketing site is confident. Fusion without a named set is not fusion; it is a vibe.',
+    ],
+    evaluationCriteria: [
+      ['Separate strait counts from vessel tracking and context', 'Use IMF PortWatch for 28-port counts, MarineTraffic/Windward for ship behavior, and World Monitor for cross-domain context.'],
+      ['Audit named chokepoint coverage', `Check the actual list of covered passages (IMF PortWatch names 28; World Monitor names ${CHOKEPOINT_COUNT} in its shared registry).`],
+      ['Verify data freshness and fallback rules', 'World Monitor combines 6-hour PortWatch refreshes, rolling 24-hour AISStream crossings, and NGA navigational warnings on a 5-minute status cache.'],
+      ['Check API and export terms', 'Confirm whether OpenSky or AIS terms restrict customer redistribution in your downstream product.'],
     ],
     switchHeading: 'Why teams look past PortWatch',
     switchProse: [
@@ -717,6 +1100,14 @@ export const COMPARISON_NARRATIVES = {
           'OrreryX publishes tiers from $1.99/month to $34.99/month. That is cheaper than World Monitor Pro and is conceded. It is consultative geopolitical risk with periodic updates, not a no-signup live map. Calling it free because the floor is low is how this category cheats.',
           'Pick OrreryX when you want a published-price analyst product and you can create an account. Do not pick it as a free dashboard. The ladder is the honesty; the word "free" is not.',
         ],
+        pros: [
+          'Transparent entry price ladder starting at $1.99/month up to $34.99/month for consultative geopolitical risk.',
+        ],
+        cons: [
+          'Not a free or no-signup dashboard; periodic analyst cadence and unverified API/MCP support.',
+        ],
+        bestFor: 'Individual readers willing to pay $1.99–$34.99/month for consultative risk summaries.',
+        skipIf: 'You want a genuinely $0, no-signup live map or an API/MCP integration.',
       },
       {
         name: 'the-world-now.com',
@@ -724,6 +1115,14 @@ export const COMPARISON_NARRATIVES = {
           'A free global event browser with no signup. Near-real-time events, no API we can verify, not a scored multi-domain index. It is in the genuine free-canvas set.',
           'Pick it for event browsing without an account. Pick World Monitor when you need fusion, an API, or MCP on top of a free canvas. Both pass the stranger test; only one of them is a multi-domain scored watch with a published programmatic path.',
         ],
+        pros: [
+          'Genuinely free and open without signup for near-real-time global event browsing.',
+        ],
+        cons: [
+          'No verified REST API or MCP server, and lacks multi-domain maritime, aviation, and market layers.',
+        ],
+        bestFor: 'Quick no-signup browsing of near-real-time global news events.',
+        skipIf: 'You need scored country instability, shipping/flight correlation, or an API.',
       },
       {
         name: 'Sentinel (Axonia)',
@@ -731,6 +1130,14 @@ export const COMPARISON_NARRATIVES = {
           'Sentinel (Axonia) starts at $3.99/month. That is a budget paid product, not a free dashboard. Signup required. MCP unverified.',
           'Pick it as a cheap paid monitor if you evaluated the product. It does not belong in a "no signup, $0" bake-off except as a cautionary row.',
         ],
+        pros: [
+          'Low published starting tier ($3.99/month) compared to enterprise risk platforms.',
+        ],
+        cons: [
+          'Paid product requiring signup rather than a $0 dashboard; API and MCP support are unverified.',
+        ],
+        bestFor: 'Buyers specifically testing low-cost paid periodic risk monitors.',
+        skipIf: 'You want a $0 no-signup live dashboard.',
       },
       {
         name: 'ConflictZone.io',
@@ -738,6 +1145,14 @@ export const COMPARISON_NARRATIVES = {
           'Free conflict-event browsing, no signup, no verified API. A genuine free canvas in a narrow domain.',
           'Pick it for conflict headlines without an account. It will not cover maritime, aviation, or markets.',
         ],
+        pros: [
+          'Genuine $0, no-signup live conflict-event map.',
+        ],
+        cons: [
+          'Conflict-only scope with no verified API, MCP, or shipping/aviation/market layers.',
+        ],
+        bestFor: 'Zero-signup conflict headline browsing.',
+        skipIf: 'You need multi-domain infrastructure, markets, alerts, or APIs.',
       },
       {
         name: 'BlackRock GRD',
@@ -745,6 +1160,14 @@ export const COMPARISON_NARRATIVES = {
           'Client-only, monthly or quarterly analyst updates. Not free, not a dashboard you can open from this page, included so "institutional free research" does not sneak onto the list unlabelled.',
           'If you are a client, use it. If you are googling free dashboards, it is not your row.',
         ],
+        pros: [
+          'Institutional macro and asset-allocation geopolitical research for BlackRock clients.',
+        ],
+        cons: [
+          'Client-only gated portal on a monthly/quarterly cadence; not publicly free or a live map.',
+        ],
+        bestFor: 'Institutional asset-allocation teams that already hold BlackRock client access.',
+        skipIf: 'You need public access or live daily situational awareness.',
       },
       {
         name: 'Deep State Map',
@@ -752,6 +1175,14 @@ export const COMPARISON_NARRATIVES = {
           'Free, ad-supported, Ukraine theatre, analyst-maintained geometry. A genuine free canvas with a theatre limit.',
           'Pick it for Ukraine lines. It is free. It is not a global risk dashboard.',
         ],
+        pros: [
+          'Free, no-signup analyst-maintained frontline geometry for the Ukraine theatre.',
+        ],
+        cons: [
+          'Covers Ukraine only; manual updates; no REST API or multi-domain risk layers.',
+        ],
+        bestFor: 'Tracking frontline territorial changes in Ukraine at no cost.',
+        skipIf: 'You need global country risk, chokepoints, or programmatic APIs.',
       },
       {
         name: 'ICG CrisisWatch',
@@ -759,7 +1190,21 @@ export const COMPARISON_NARRATIVES = {
           'Free monthly analyst briefs on 70+ conflicts, archive to 2003. Two decades of hand-written entries, no live map, no signup for the publications.',
           'Pick it as the strongest free analyst read on this list. Do not pick it as a real-time dashboard; the cadence is monthly on purpose.',
         ],
+        pros: [
+          'Free, un-gated monthly analyst early-warning briefs across 70+ conflicts with an archive back to 2003.',
+        ],
+        cons: [
+          'Monthly publication cycle with no live map, real-time feeds, or API.',
+        ],
+        bestFor: 'Monthly country-risk tracking and two-decade conflict reading.',
+        skipIf: 'You need live minute-level or daily operational awareness.',
       },
+    ],
+    workflowGrid: [
+      ['Best $0 no-signup multi-domain live dashboard', 'World Monitor Free', 'Full map across conflict, AIS, aviation, markets, cyber and climate with zero signup', 'the-world-now.com'],
+      ['Best free long-form monthly analyst brief', 'ICG CrisisWatch', 'Hand-written monthly analysis across 70+ conflicts with archive to 2003', 'World Monitor'],
+      ['Best free Ukraine frontline geometry map', 'Deep State Map', 'Analyst-maintained unit-level Ukraine lines without signup', 'ConflictZone.io'],
+      ['Lowest published paid consultative tier', 'OrreryX', 'Published ladder from $1.99/mo to $34.99/mo (requires account)', 'World Monitor Pro ($39.99/mo)'],
     ],
     evaluationHeading: 'What to look for in a free geopolitical risk dashboard',
     evaluationProse: [
@@ -767,6 +1212,12 @@ export const COMPARISON_NARRATIVES = {
       'Watch for category laundering. Monthly briefs, theatre maps, and $1.99 ladders are useful. They are not free live dashboards. A comparison that dumps them in one column labelled Free is how search pages lie. This matrix keeps the price cell honest even when the H1 contains the word.',
       'Then score what you lose by not paying. Free canvases often lack APIs, exports, and SLAs. That is acceptable if the job is a human looking at a map. It is not acceptable if the job was programmatic access all along — in which case you were never shopping for free, you were shopping for a catalog.',
       'Cadence still applies when the price is zero. CrisisWatch is free and monthly. Deep State Map is free and manual. World Monitor is free and source-dependent, including live feeds. the-world-now.com is free and near-real-time for events. Ranking all four as "free dashboards" without cadence is how a monthly brief wins a live-map query on price and loses the user in the first incident. Put cadence next to the stranger test before you declare a winner.',
+    ],
+    evaluationCriteria: [
+      ['Run the no-signup stranger test', 'Open in a private window: World Monitor, the-world-now.com, ConflictZone.io, Deep State Map, and ICG CrisisWatch load with zero account wall.'],
+      ['Separate live maps from monthly briefs', 'Pair live maps (World Monitor) with monthly analyst narratives (ICG CrisisWatch) rather than treating a monthly brief as a live monitor.'],
+      ['Check what stays $0 vs what upgrades', 'World Monitor keeps the map free and adds 5 cached MCP calls/day on a free account, reserving Pro ($39.99/mo) for AI analyst, digests, and higher quotas.'],
+      ['Watch for disguised low-cost paid ladders', 'Tools starting at $1.99/mo or $3.99/mo are paid products, not free dashboards.'],
     ],
     switchHeading: 'Why teams search for a free geopolitical risk dashboard',
     switchProse: [
@@ -810,6 +1261,14 @@ export const COMPARISON_NARRATIVES = {
           'Crisis24 sells travel risk alerts plus assistance coordination: traveler tracking, duty-of-care workflows, a 24/7 analyst desk. Pricing is undisclosed and enterprise-negotiated. It is a response product with an intelligence feed attached, not a public dashboard.',
           'Pick Crisis24 when you need someone to coordinate the human. Do not pick World Monitor as a Crisis24 replacement. The page\'s first FAQ says so because that is the dangerous confusion: a map that cannot dispatch is not cheaper assistance, it is a missing phone tree.',
         ],
+        pros: [
+          'Pairs 24/7 analyst-desk travel risk alerts with full duty-of-care assistance coordination and traveler tracking.',
+        ],
+        cons: [
+          'Undisclosed enterprise-negotiated pricing with no public self-serve canvas or verified MCP documentation.',
+        ],
+        bestFor: 'Corporate travel security programs needing duty-of-care alerting plus emergency assistance.',
+        skipIf: 'You only need an always-on public situational awareness feed alongside an existing assistance retainer.',
       },
       {
         name: 'International SOS',
@@ -817,6 +1276,14 @@ export const COMPARISON_NARRATIVES = {
           'International SOS is assistance delivery: 27 assistance centers, medical evacuation, case response. Pricing undisclosed. There is no public canvas. The cell they win is the one that matters when a person is in trouble.',
           'Pick International SOS to evacuate and treat. World Monitor cannot act on what it detects, and the lede on this page is written to make that impossible to miss.',
         ],
+        pros: [
+          'Global medical and security assistance network with 27 assistance centers, medical evacuation, and case response.',
+        ],
+        cons: [
+          'Enterprise-negotiated pricing with no public live dashboard or self-serve awareness layer.',
+        ],
+        bestFor: 'Organizations needing medical evacuation, emergency case response, and global assistance centers.',
+        skipIf: 'You already have an assistance retainer and only want a public-source monitoring canvas.',
       },
       {
         name: 'Riskline',
@@ -824,6 +1291,14 @@ export const COMPARISON_NARRATIVES = {
           'Riskline sells travel risk reports for travel programs. Analyst-authored, periodic, enterprise-negotiated, MCP unverified. It is a report product, not a 24/7 assistance center and not a live multi-domain map.',
           'Pick Riskline for programmed travel reports. Pick an assistance vendor for response. Pick World Monitor for always-on public-source context.',
         ],
+        pros: [
+          'Analyst-authored travel risk reports tailored for corporate travel programs.',
+        ],
+        cons: [
+          'Periodic report cadence rather than 24/7 assistance response or live cross-domain AIS/aviation correlation.',
+        ],
+        bestFor: 'Travel management teams embedding structured destination risk reports into booking workflows.',
+        skipIf: 'You need emergency evacuation or real-time multi-domain operational monitoring.',
       },
       {
         name: 'Everbridge',
@@ -831,6 +1306,14 @@ export const COMPARISON_NARRATIVES = {
           'Everbridge is mass notification and critical event management for enterprises. Pricing undisclosed. The job is to reach everyone, not to watch a strait.',
           'Pick Everbridge to send the message. It does not replace intelligence or medical evacuation, and this page will not rank it as if it did.',
         ],
+        pros: [
+          'Enterprise-grade mass notification and critical event management orchestration.',
+        ],
+        cons: [
+          'Undisclosed enterprise pricing; built for employee communication rather than open-source multi-domain intelligence.',
+        ],
+        bestFor: 'Enterprises orchestrating employee mass notifications and incident communications.',
+        skipIf: 'You need public-source geopolitical, airspace, or maritime awareness before an incident escalates.',
       },
       {
         name: 'Samdesk',
@@ -838,6 +1321,14 @@ export const COMPARISON_NARRATIVES = {
           'Samdesk detects breaking events from social and public signals for newsrooms and security desks. Subscription pricing, not published as a simple list we can cite as a catalog SKU. Dedicated social-signal detection is the cell.',
           'Pick Samdesk for that desk. It is not assistance and not a fused AIS-plus-aviation travel canvas.',
         ],
+        pros: [
+          'Near-real-time breaking event detection from social and public signals.',
+        ],
+        cons: [
+          'Undisclosed subscription pricing; does not coordinate medical evacuation or fuse maritime/market telemetry.',
+        ],
+        bestFor: 'Newsrooms and security desks prioritizing rapid social-signal breaking alerts.',
+        skipIf: 'You need physical evacuation or published self-serve multi-domain pricing.',
       },
       {
         name: 'Factal',
@@ -845,7 +1336,21 @@ export const COMPARISON_NARRATIVES = {
           'Factal sells incident alerts verified by journalists, for a flat fee per team with a 30-day free trial and REST data back to 2018. The win is verification labor, not evacuation.',
           'Pick Factal to verify a clip. Pick International SOS to move a person. Pick World Monitor to watch public domains continuously.',
         ],
+        pros: [
+          'Journalist-verified incident alerts on a flat fee per team (unlimited users, 30-day trial, free for eligible NGOs).',
+        ],
+        cons: [
+          'List fee is not published on factal.com; provides verified alerts rather than evacuation or assistance.',
+        ],
+        bestFor: 'Teams wanting journalist-verified incident alerts across unlimited users.',
+        skipIf: 'You need medical/security evacuation or published self-serve pricing without a sales call.',
       },
+    ],
+    workflowGrid: [
+      ['Medical evacuation and emergency response centers', 'International SOS', '27 global assistance centers, medical evacuation, and case management', 'Crisis24'],
+      ['Traveler tracking and duty-of-care assistance coordination', 'Crisis24', '24/7 analyst desk paired with response coordination', 'International SOS'],
+      ['Always-on organization-wide awareness layer (airspace, conflict, chokepoints)', 'World Monitor', 'Free no-signup map; Pro Business ($49.99/mo) adds Travel Risk Assessment drafts', 'Factal'],
+      ['Enterprise mass employee notification', 'Everbridge', 'Purpose-built critical event communication and alerting', 'Crisis24'],
     ],
     evaluationHeading: 'What to look for in travel risk intelligence versus assistance',
     evaluationProse: [
@@ -853,6 +1358,12 @@ export const COMPARISON_NARRATIVES = {
       'For assistance, score centers, medical capability, who is on the phone, and contractual duty-of-care. Price will be undisclosed; do not invent one. For intelligence, score cadence, domains, whether the canvas is public, API, and whether the product claims to act. A feed that cannot act should say so in the first paragraph, not in a footnote.',
       'Then score coverage versus enrollment. Assistance retainers often cover enrolled travelers. An always-on public watch covers the world and lets the whole organization look, including people who are not on the trip roster. That is not better than evacuation. It is a different layer that assistance programs usually lack.',
       'Ask who is on the hook when the information is wrong. Assistance vendors sell a phone tree and a contractual duty. Intelligence vendors sell a feed. If the feed is wrong, you still have the phone tree — if you bought one. If you only bought the feed, you have a correction, not a rescue. That is why this page refuses to rank World Monitor against International SOS on a single "travel risk" trophy. The trophy is two trophies.',
+    ],
+    evaluationCriteria: [
+      ['Never substitute an awareness map for an assistance retainer', 'Buy International SOS or Crisis24 when you need medical evacuation, 24/7 case response, and duty-of-care execution.'],
+      ['Pair awareness across the whole organization', 'Add World Monitor ($0 dashboard or Pro Business $49.99/mo with Travel Risk Assessment drafts) so non-enrolled staff also see airspace and country-risk moves.'],
+      ['Separate notification and verification modules', 'Use Everbridge for employee mass notification and Factal or Samdesk when journalist/social verification is the bottleneck.'],
+      ['Write two-line procurement RFPs', 'Score assistance delivery on centers and response SLAs, and score awareness on domain coverage, latency, and price transparency.'],
     ],
     switchHeading: 'Why teams look for travel-risk alternatives',
     switchProse: [
