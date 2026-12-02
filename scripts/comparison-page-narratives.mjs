@@ -1432,17 +1432,17 @@ export const COMPARISON_NARRATIVES = {
         paragraphs: [
           `World Monitor puts conflict, maritime AIS, aviation, markets, cyber, and climate on one map. The dashboard is free with no signup. Conflict evidence on worldmonitor.app comes from UCDP coded events and GDELT reporting, across ${PROVIDER_COUNT} active providers. Maritime monitoring uses AISStream and ${CHOKEPOINT_COUNT} chokepoints from the shared registry. Each panel names its source.`,
           'Pro adds alert rules by country, event type, and severity, delivered to Slack, Microsoft Teams, Discord, Telegram, email, or a webhook signed with HMAC-SHA256. Pro also includes WM Analyst, a scheduled AI digest, and live data in ChatGPT and other MCP clients. Route Explorer plans shipments between countries. The Scenario Engine stress-tests named supply-chain disruptions. Those are paid tools. OSIRIS documents its own directions route and a bring-your-own-key forecast. Those are different tools, and this page does not score them as the same feature.',
-          'The license is AGPL-3.0. Pro Business includes a commercial license. API Starter is $99.99/month. A free account includes a small cached MCP quota, and paid MCP uses OAuth, quotas, and a published server card. OSIRIS is the more permissive license. World Monitor is the product with a published commercial plan and a feed catalog.',
+          'The source license is AGPL-3.0. A Pro Business subscription licenses hosted company and client use of the service and its outputs. It does not change the AGPL terms for the source. API Starter is $99.99/month. A free account includes a small cached MCP quota, and paid MCP uses OAuth, quotas, and a published server card. OSIRIS is the more permissive source license. World Monitor is the product with a published hosted plan and a feed catalog.',
         ],
         pros: [
           `Live AIS via AISStream, ${CHOKEPOINT_COUNT} chokepoints, and UCDP plus GDELT conflict evidence across ${PROVIDER_COUNT} active providers.`,
-          'Outbound alerts, scheduled AI briefs, WM Analyst, and paid REST and MCP plans with OAuth. Pro Business includes a commercial license.',
+          'Outbound alerts, scheduled AI briefs, WM Analyst, and paid REST and MCP plans with OAuth. Pro Business licenses hosted company and client use. It does not replace AGPL-3.0 for the source.',
         ],
         cons: [
           'No public traffic-camera layer comparable to the OSIRIS camera map, and the AGPL-3.0 license is stricter than MIT for network use.',
           'Governed MCP data calls and the REST API are paid. Keyless casual reads of every feed are not the World Monitor API model.',
         ],
-        bestFor: 'Teams that want live maritime and coded conflict context, alerts, and a published API, and who can accept AGPL-3.0 or a paid commercial license.',
+        bestFor: 'Teams that want live maritime and coded conflict context, alerts, and a published API, and who can use the AGPL-3.0 source or a hosted subscription.',
         skipIf: 'You mainly want traffic cameras, an MIT codebase, or keyless MCP calls with your own model key for forecasts.',
       },
     ],
@@ -1455,12 +1455,12 @@ export const COMPARISON_NARRATIVES = {
     evaluationHeading: 'What to compare before you pick a free map',
     evaluationProse: [
       'Start with the picture you need. A traffic camera and a vessel position are not substitutes. If the job is to see a public camera on a 3D map and export the area, OSIRIS is the row. If the job is to see ships at a strait next to a coded conflict event, World Monitor is the row.',
-      'Then read the license and the API. MIT lets you ship a network service without the AGPL source-offer duty. AGPL-3.0 does not. World Monitor sells Pro Business with a commercial license for teams that want the hosted product instead of that duty. OSIRIS publishes no paid plan.',
+      'Then read the license and the API. MIT lets you ship a network service without the AGPL source-offer duty. AGPL-3.0 does not, and a World Monitor subscription does not remove that duty. Pro Business licenses hosted company and client use of the service and its outputs. OSIRIS publishes no paid plan.',
       'Then read what "free API" means. OSIRIS answered a keyless MCP read on the public host. World Monitor meters MCP and sells REST access. A keyless read is the better casual tool. A quota, OAuth, and a server card are the better team tool. The health routes differ too. The OSIRIS health route says it checks the process and does not check upstream feeds. World Monitor publishes a source catalog and feed health.',
     ],
     evaluationCriteria: [
       ['Match the map to the evidence', 'OSIRIS wins public cameras and a 3D view. World Monitor wins live AIS on the public map and UCDP plus GDELT conflict evidence.'],
-      ['Read the license before you embed it', 'OSIRIS is MIT. World Monitor is AGPL-3.0, with a commercial license on Pro Business.'],
+      ['Read the license before you embed it', 'OSIRIS source is MIT. World Monitor source stays AGPL-3.0. Pro Business licenses the hosted service and its outputs. It is not a waiver of that source license.'],
       ['Separate keyless reads from governed access', 'OSIRIS MCP reads answered without a model key. Forecasts need your key. World Monitor paid MCP uses OAuth and quotas.'],
       ['Ask where alerts go', 'OSIRIS shows alerts in the app. World Monitor Pro delivers rules to Slack, Teams, Discord, Telegram, email, or a signed webhook.'],
     ],
@@ -1480,11 +1480,11 @@ export const COMPARISON_NARRATIVES = {
     ],
     whyWeWinBody: [
       `World Monitor wins the public maritime picture and the conflict record it can cite. AISStream positions and ${CHOKEPOINT_COUNT} chokepoints are on the public map. UCDP and GDELT feed the conflict layer across ${PROVIDER_COUNT} active providers. Pro sends filtered alerts to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook, and a scheduled digest goes out on a clock. The API and MCP plans publish quotas and use OAuth.`,
-      'OSIRIS still wins the camera, the MIT license, and the keyless read. If those are the requirements, this page should send you there. The win for World Monitor is the set of cells the camera map does not publish: live ships on the public route, coded conflict, outbound alerts, a commercial license, and a feed-health report.',
+      'OSIRIS still wins the camera, the MIT license, and the keyless read. If those are the requirements, this page should send you there. The win for World Monitor is the set of cells the camera map does not publish: live ships on the public route, coded conflict, outbound alerts, a hosted subscription for company and client use, and a feed-health report.',
     ],
     extraFaqs: [
       ['Does OSIRIS require an account?', 'The public map did not show a sign-in prompt on 2 December 2026, and the map feeds answered without a key. Forecast tools ask for your own model key. The README says the RECON toolkit needs a scanner URL and key.'],
-      ['What license is OSIRIS under?', 'MIT, from the GitHub license API and the LICENSE file. World Monitor is AGPL-3.0. Pro Business adds a commercial license for the hosted World Monitor product.'],
+      ['What license is OSIRIS under?', 'MIT, from the GitHub license API and the LICENSE file. World Monitor source stays AGPL-3.0. Pro Business licenses hosted company and client use of the service and its outputs. It does not change that source license.'],
       ['Does OSIRIS send Slack or email alerts?', 'This check did not find published delivery to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook. OSIRIS does show an in-app live alerts panel. World Monitor Pro delivers alert rules to those channels.'],
       ['Does World Monitor show traffic cameras?', 'No public traffic-camera layer is part of this comparison. That cell belongs to OSIRIS. The README states 17,000+ cameras. This check did not recount them.'],
       ['Does OSIRIS include UCDP?', 'Not in the source tree checked on 2 December 2026. Its public conflicts route returned 15 curated zones and headlines. The README documents a separate GDELT events layer. World Monitor uses UCDP and GDELT on worldmonitor.app and does not hold ACLED data there.'],
