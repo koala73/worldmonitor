@@ -364,24 +364,42 @@ export function currencyAmounts(value) {
   return [...String(value).matchAll(AMOUNT_RE)].map((match) => match[0]);
 }
 
+const WORLD_MONITOR_NAMES = [
+  'World Monitor API Starter',
+  'World Monitor API Business',
+  'World Monitor API',
+  'World Monitor Pro',
+  'World Monitor MCP',
+  'World Monitor Free',
+  'World Monitor (hosted)',
+  'World Monitor',
+];
+
+function namesIn(text, names) {
+  return names.filter((name) => text.includes(name));
+}
+
 export function prosePricingViolations(label, text) {
   const violations = [];
   const source = String(text);
   const unsupported = source.match(UNSUPPORTED_AMOUNT_RE);
   if (unsupported) violations.push(`${label} has an unreadable price spelling "${unsupported[0]}"`);
   for (const paragraph of source.split(/\n\s*\n/)) {
-    const paragraphOwners = [...byName.keys()].filter((name) => paragraph.includes(name));
+    const paragraphCompetitors = namesIn(paragraph, [...byName.keys()]);
     for (const sentence of paragraph.split(/(?<=[.!?])\s+/)) {
-      const sentenceOwners = paragraphOwners.filter((name) => sentence.includes(name));
-      const owners = sentenceOwners.length > 0 ? sentenceOwners : paragraphOwners;
+      const sentenceCompetitors = namesIn(sentence, paragraphCompetitors);
+      const worldMonitorNamed = WORLD_MONITOR_NAMES.some((name) => sentence.includes(name));
       for (const match of sentence.matchAll(AMOUNT_RE)) {
         const amount = match[0];
-        if (isCatalogAmount(amount)) continue;
-        const allowed = owners.some((name) => byName.get(name).amounts.includes(amount));
-        if (!allowed) {
-          const who = owners.length ? owners.join(', ') : 'any named competitor';
-          violations.push(`${label} amount ${amount} is not a catalog price or a cited price for ${who}`);
+        const competitors = sentenceCompetitors.length > 0 ? sentenceCompetitors : paragraphCompetitors;
+        if (isCatalogAmount(amount)) {
+          if (!worldMonitorNamed && sentenceCompetitors.length > 0 && !sentenceCompetitors.some((name) => byName.get(name).amounts.includes(amount))) {
+            violations.push(`${label} amount ${amount} for ${sentenceCompetitors.join(', ')} is not in the pricing registry`);
+          }
+          continue;
         }
+        if (competitors.some((name) => byName.get(name).amounts.includes(amount))) continue;
+        violations.push(`${label} amount ${amount} is not a catalog price or a cited competitor price`);
       }
     }
   }
