@@ -9,7 +9,7 @@ import {
   ANALYST_PANEL_INTENTS,
   CURATED_PANEL_ALIASES,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-vocabulary.ts';
-import { ALL_PANELS, getEffectivePanelConfig } from '../src/config/panels.ts';
+import { ALL_PANELS, getEffectivePanelConfig, resolvePanelDisplayName } from '../src/config/panels.ts';
 import { LAYER_REGISTRY, resolveLayerLabel } from '../src/config/map-layer-definitions.ts';
 import { SITE_VARIANTS } from '../src/config/variant.ts';
 
@@ -27,12 +27,25 @@ function translateEnglish(key: string): string {
   return typeof value === 'string' ? value : key;
 }
 
+// A panel's header, Settings row and search entry show its English display
+// name, which differs from its config name for some panels ("Foreign exchange
+// rates" for FX Rates). Both name the panel.
 const PANEL_NAMES: ReadonlyArray<readonly [string, string]> = [
   ...new Map(
     Object.keys(ALL_PANELS).flatMap((id) =>
-      SITE_VARIANTS.map((variant) => [getEffectivePanelConfig(id, variant).name.trim(), id] as const)),
+      SITE_VARIANTS.flatMap((variant) => {
+        const configName = getEffectivePanelConfig(id, variant).name.trim();
+        return [
+          [resolvePanelDisplayName(id, variant, translateEnglish, configName).trim(), id] as const,
+          [configName, id] as const,
+        ];
+      })),
   ),
 ];
+
+const wordCount = (name: string): number => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
+const ONE_WORD_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) === 1);
+const LONGER_PANEL_NAMES = PANEL_NAMES.filter(([name]) => wordCount(name) > 1);
 
 // The English UI shows the locale label, which differs from the registry
 // label for some layers ("Navigation Interference" for GPS Jamming).
@@ -98,7 +111,6 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
     ['Open the <name> panel', (n) => `Open the ${n} panel`],
     ['Pull up <name>', (n) => `Pull up ${n}`],
     ['Can you open the <name> panel?', (n) => `Can you open the ${n} panel?`],
-    ['Open <name>. What changed today?', (n) => `Open ${n}. What changed today?`],
     ['Please bring up <name>', (n) => `Please bring up ${n}`],
     ['Show me the <name> panel', (n) => `Show me the ${n} panel`],
   ];
@@ -107,6 +119,37 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
       expectEach(PANEL_NAMES, template, (id) => [`open_panel:${id}`]);
     });
   }
+
+  // "Open markets. What do they mean for trade?" is analysis, so a one-word
+  // name beside a question needs the word "panel".
+  const WITH_QUESTION: Template[] = [
+    ['Open <name>. What changed today?', (n) => `Open ${n}. What changed today?`],
+    ['What changed today? Open <name>.', (n) => `What changed today? Open ${n}.`],
+  ];
+  for (const template of WITH_QUESTION) {
+    it(`opens a longer name beside a question: ${template[0]}`, () => {
+      assert.ok(LONGER_PANEL_NAMES.length > 150);
+      expectEach(LONGER_PANEL_NAMES, template, (id) => [`open_panel:${id}`]);
+    });
+    it(`takes no action on a one-word name beside a question: ${template[0]}`, () => {
+      assert.ok(ONE_WORD_PANEL_NAMES.length > 10);
+      expectEach(ONE_WORD_PANEL_NAMES, template, () => []);
+    });
+  }
+
+  it('opens a one-word name beside a question when the command says "panel"', () => {
+    expectEach(ONE_WORD_PANEL_NAMES, ['', (n) => `Open the ${n} panel. What changed today?`], (id) => [`open_panel:${id}`]);
+  });
+
+  it('opens a panel by the English name its header shows', () => {
+    assert.deepEqual(mismatches([
+      ['Open Global Situation', ['open_panel:map']],
+      ['Open Foreign exchange rates', ['open_panel:fx']],
+      ['Open the Food prices panel', ['open_panel:fao-food-price-index']],
+      ['Pull up Armed Conflict Events', ['open_panel:ucdp-events']],
+      ['Open FX Rates', ['open_panel:fx']],
+    ]), []);
+  });
 
   const ENABLE: Template[] = [
     ['Add the <name> panel', (n) => `Add the ${n} panel`],
