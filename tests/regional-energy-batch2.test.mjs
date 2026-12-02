@@ -212,10 +212,21 @@ describe('Fiji FCCC fuel prices', () => {
     const oct = parseFijiFuel(json('fccc-items-2026-10.json'));
     assert.equal(value(oct, 'fuel.retail_price', '2026-10-01', 'Motor Spirit; Schedule 1'), 3.15);
     assert.equal(value(oct, 'fuel.retail_price', '2026-10-01', 'LPG Autogas; LPG Schedule 1'), 2.24);
+    // December's LPG heading reads "DECEMEBER 2026"; the release is still December's.
+    const dec = parseFijiFuel(json('fccc-items-2026-12.json'));
+    assertUnique(dec);
+    assert.equal(dec.length, 6 * 4 + 4 * 4);
+    assert.ok(dec.every(p => p.period === '2026-12-01'));
+    assert.equal(value(dec, 'fuel.retail_price', '2026-12-01', 'Motor Spirit; Schedule 1'), 3.78);
+    assert.equal(value(dec, 'fuel.retail_price', '2026-12-01', 'LPG 12 Kg Cylinder; LPG Schedule 1'), 45.03);
     const items = json('fccc-items-2026-11.json');
     assert.throws(() => parseFijiFuel(items.filter(i => !(i.page === 3 && i.y > 460))), /Changed FCCC schedule layout/);
     assert.throws(() => parseFijiFuel(items.map(i => (i.text === '$3.70 (VIP)' ? { ...i, text: '$3.80 (VIP)' } : i))), /do not reconcile/);
     assert.throws(() => parseFijiFuel(items.map(i => (i.text === '(Effective 1 November 2026)' ? { ...i, text: '(Effective 2 November 2026)' } : i))), /Inconsistent FCCC effective dates/);
+    // A misspelled heading month still names the release; a different month does not.
+    const lpgHeading = 'NEW APPROVED RETAIL LPG PRICES FOR NOVEMBER 2026';
+    assert.throws(() => parseFijiFuel(items.map(i => (i.text === lpgHeading ? { ...i, text: 'NEW APPROVED RETAIL LPG PRICES FOR OCTOBER 2026' } : i))), /heading month does not match/);
+    assert.throws(() => parseFijiFuel(items.map(i => (i.text === lpgHeading ? { ...i, text: 'NEW APPROVED RETAIL LPG PRICES FOR NOV 2026' } : i))), /Unknown FCCC price release/);
     // Released on 31 October for 1 November: not in effect yet, so the snapshot keeps October.
     // Fiji is UTC+12, so 1 November starts at 12:00Z on 31 October.
     const fiji = feeds.find(f => f.id === 'fccc').utcOffsetMin;

@@ -44,6 +44,17 @@ import { getOperatorKeys, keyFingerprint, sha256Hex, timingSafeIncludes, verifyP
 // @ts-expect-error — JS module, no declaration file
 import { isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
 import { validateProMcpToken } from '../../server/_shared/pro-mcp-token';
+import { exchangeEmaAssertion, resolveEmaWorkspace } from '../../server/_shared/ema-convex';
+import { CLAUDE_MCP_CLIENT_ID, EMA_SETUP_SCOPE, EMA_SETUP_TOKEN_PREFIX } from '../../shared/ema-issuer.js';
+import { mcpGrantName } from '../../shared/agent-client-source';
+import { resolveMetadataOrigin } from '../_agent-metadata';
+import {
+  isPublishedMcpResource,
+  loadIssuerKeySet,
+  precheckAssertion,
+  verifyAssertion,
+  CLOCK_SKEW_SECONDS,
+} from './_ema-assertion';
 import type { ProMcpValidateUnion } from '../../server/_shared/pro-mcp-token';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
@@ -78,6 +89,12 @@ import type {
 export const config = { runtime: 'edge' };
 
 const TOKEN_TTL_SECONDS = 3600;
+/** RFC 7523 JWT bearer grant carrying a Claude-issued identity assertion (EMA). */
+export const JWT_BEARER_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+/** Express admin setup token: one PUT to /oauth/ema/trusted-issuer. */
+const EMA_SETUP_TOKEN_TTL_SECONDS = 300;
+const EMA_JTI_PREFIX = 'oauth:ema-jti:';
+const EMA_UNVERIFIED_DESCRIPTION = 'The assertion could not be verified';
 const CLIENT_TTL_SECONDS = 90 * 24 * 3600;
 
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -108,7 +125,7 @@ let _rl: TokenRateLimiter | null = null;
 let _rlOverride: TokenRateLimiter | null | undefined;
 const DEGRADED_CAPTURE_DEDUP_MS = 60_000;
 const lastDegradedCaptureAtByStage = new Map<string, number>();
-const OAUTH_RATE_LIMIT_KEY_PATTERN = /rl:oauth-token:(?:cid|cred|ip):[^"\\]+/g;
+const OAUTH_RATE_LIMIT_KEY_PATTERN = /rl:oauth-token(?:-ema|-ema-sub)?:(?:cid|cred|ip|sub):[^"\\]+/g;
 
 function getRatelimit(): TokenRateLimiter | null {
   if (_rlOverride !== undefined) return _rlOverride;
@@ -125,6 +142,50 @@ function getRatelimit(): TokenRateLimiter | null {
   return _rl;
 }
 
+// Enterprise Managed Auth exchanges arrive from Claude's servers, one per
+// member per hour across every customer, so they get their own per-IP budget
+// (an attacker choosing grant_type gains at most this tier, and every
+// assertion still clears the free claim checks before any Convex call), plus a
+// per-member budget once the signature verifies.
+let _emaRl: TokenRateLimiter | null = null;
+let _emaSubjectRl: TokenRateLimiter | null = null;
+let _emaSubjectRlOverride: TokenRateLimiter | null | undefined;
+
+function getEmaRatelimit(): TokenRateLimiter | null {
+  if (_rlOverride !== undefined) return _rlOverride;
+  if (_emaRl) return _emaRl;
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  _emaRl = new Ratelimit({
+    redis: new Redis(upstashRedisOptions(url, token)),
+    limiter: Ratelimit.slidingWindow(120, '60 s'),
+    prefix: 'rl:oauth-token-ema',
+    analytics: false,
+  });
+  return _emaRl;
+}
+
+function getEmaSubjectRatelimit(): TokenRateLimiter | null {
+  if (_emaSubjectRlOverride !== undefined) return _emaSubjectRlOverride;
+  if (_emaSubjectRl) return _emaSubjectRl;
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  _emaSubjectRl = new Ratelimit({
+    redis: new Redis(upstashRedisOptions(url, token)),
+    limiter: Ratelimit.slidingWindow(10, '60 s'),
+    prefix: 'rl:oauth-token-ema-sub',
+    analytics: false,
+  });
+  return _emaSubjectRl;
+}
+
+/** Test-only: per-member EMA limiter; `null` disables it. */
+export function __setOAuthTokenEmaSubjectRatelimitForTest(rl: TokenRateLimiter | null | undefined): void {
+  _emaSubjectRlOverride = rl;
+}
+
 /**
  * Test-only limiter injection. `null` forces the unconfigured path; omit via
  * `__resetOAuthTokenRateLimitForTest` to restore production construction.
@@ -136,6 +197,9 @@ export function __setOAuthTokenRatelimitForTest(rl: TokenRateLimiter | null): vo
 export function __resetOAuthTokenRateLimitForTest(): void {
   _rl = null;
   _rlOverride = undefined;
+  _emaRl = null;
+  _emaSubjectRl = null;
+  _emaSubjectRlOverride = undefined;
   lastDegradedCaptureAtByStage.clear();
 }
 
@@ -153,6 +217,7 @@ function boundedGrantTag(grantType: string | null): string {
   ) {
     return grantType;
   }
+  if (grantType === JWT_BEARER_GRANT) return 'jwt_bearer';
   return grantType ? 'other' : 'none';
 }
 
@@ -434,6 +499,13 @@ export interface TokenHandlerDeps extends RefreshRecoveryDeps {
   ctx?: WaitUntilCtx;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
   fetchClientMetadata?: typeof fetch;
+  /** Fetch for EMA issuer configuration and key sets; defaults to the global fetch. */
+  fetchIssuerKeys?: typeof fetch;
+  /** EMA Convex lookups; default to server/_shared/ema-convex.ts. */
+  emaResolveWorkspace?: typeof resolveEmaWorkspace;
+  emaExchange?: typeof exchangeEmaAssertion;
+  /** Clock for the EMA grant; defaults to Date.now. */
+  nowMs?: () => number;
 }
 
 interface CodeDataPro {
@@ -444,6 +516,19 @@ interface CodeDataPro {
   redirect_uri: string;
   code_challenge: string;
   scope?: string;
+}
+
+/** Written by authorize-pro for an approved express setup (`ema_issuer:manage`). */
+interface CodeDataEmaSetup {
+  kind: 'ema_setup';
+  userId: string;
+  accountId: string;
+  client_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  scope: string;
+  /** The issuer the client discovered; the setup endpoint shares its origin. */
+  iss: string;
 }
 
 interface CodeDataLegacy {
@@ -523,9 +608,9 @@ async function handleAuthorizationCode(
   }
 
   // Atomically consume the auth code (GETDEL — prevents concurrent exchange race).
-  let codeData: CodeDataPro | CodeDataLegacy | null;
+  let codeData: CodeDataPro | CodeDataEmaSetup | CodeDataLegacy | null;
   try {
-    codeData = (await deps.redisGetDel(`oauth:code:${code}`)) as CodeDataPro | CodeDataLegacy | null;
+    codeData = (await deps.redisGetDel(`oauth:code:${code}`)) as CodeDataPro | CodeDataEmaSetup | CodeDataLegacy | null;
   } catch {
     return jsonResp(
       { error: 'server_error', error_description: 'Auth service temporarily unavailable. Please retry.' },
@@ -563,6 +648,11 @@ async function handleAuthorizationCode(
   }
 
   const accessUuid = deps.randomUuid();
+
+  if (codeData.kind === 'ema_setup') {
+    return issueEmaSetupToken(codeData, accessUuid, deps);
+  }
+
   const refreshUuid = deps.randomUuid();
   const familyId = deps.randomUuid();
 
@@ -951,6 +1041,205 @@ function refreshSuccessorWrite(
   };
 }
 
+/**
+ * Express admin setup: the code an enterprise admin approved for
+ * `ema_issuer:manage` becomes a single-use setup token, stored apart from MCP
+ * access tokens (`oauth:token:*`) so the MCP server never accepts it, and only
+ * api/oauth/ema-trusted-issuer.ts reads it. No refresh token.
+ */
+async function issueEmaSetupToken(
+  codeData: CodeDataEmaSetup,
+  accessUuid: string,
+  deps: TokenHandlerDeps,
+): Promise<Response> {
+  const expiresAt = Math.floor((deps.nowMs ?? Date.now)() / 1000) + EMA_SETUP_TOKEN_TTL_SECONDS;
+  const results = await deps.redisPipeline([
+    [
+      'SET',
+      `${EMA_SETUP_TOKEN_PREFIX}${accessUuid}`,
+      JSON.stringify({ userId: codeData.userId, accountId: codeData.accountId, client_id: codeData.client_id, expiresAt }),
+      'EX',
+      EMA_SETUP_TOKEN_TTL_SECONDS,
+    ],
+  ]);
+  if (!Array.isArray(results) || results[0]?.result !== 'OK') {
+    return jsonResp({ error: 'server_error', error_description: 'Token storage failed' }, 500);
+  }
+  return jsonResp({
+    access_token: accessUuid,
+    token_type: 'Bearer',
+    expires_in: EMA_SETUP_TOKEN_TTL_SECONDS,
+    scope: EMA_SETUP_SCOPE,
+    ema_setup_endpoint: `${codeData.iss}/oauth/ema/trusted-issuer`,
+  });
+}
+
+function emaInvalidGrant(description: string): Response {
+  return jsonResp({ error: 'invalid_grant', error_description: description }, 400);
+}
+
+const EMA_PRECHECK_DESCRIPTIONS: Record<string, string> = {
+  issuer: 'Only Claude-issued assertions are accepted; iss must be https://identity.anthropic.com/issuers/<issuer-id>',
+  audience: 'aud must be this authorization server\'s issuer',
+  client_id: 'The assertion client_id does not match this request',
+  exp: 'The assertion has expired',
+  iat: 'The assertion was issued in the future',
+  email: 'Claude-issued assertions must carry the member email',
+};
+
+async function hashHex(value: string): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Per-member budget; fail-open like the per-IP budget (Redis persistence still fails closed). */
+async function limitEmaSubject(iss: string, sub: string): Promise<boolean> {
+  const rl = getEmaSubjectRatelimit();
+  if (!rl) return true;
+  try {
+    const result = await rl.limit(`sub:${(await hashHex(`${iss}\n${sub}`)).slice(0, 32)}`);
+    return result.success || result.reason === 'timeout';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * RFC 7523 jwt-bearer grant for Enterprise Managed Auth
+ * (https://claude.com/docs/connectors/building/enterprise-managed-auth).
+ * Claude-issued assertions only. Order: free claim checks on the unverified
+ * assertion, workspace resolution (before any key fetch), signature, replay,
+ * resource, then the member lookup in Convex. Returns a one-hour access token
+ * and no refresh token; Claude exchanges a fresh assertion when it expires.
+ */
+async function handleJwtBearer(
+  req: Request,
+  params: URLSearchParams,
+  clientId: string | null,
+  deps: TokenHandlerDeps,
+): Promise<Response> {
+  const assertion = params.get('assertion');
+  if (!assertion || !clientId) {
+    return jsonResp(
+      { error: 'invalid_request', error_description: 'Missing required parameters: assertion, client_id' },
+      400,
+    );
+  }
+  // Claude-issued assertions are always minted for Claude's own client.
+  if (clientId !== CLAUDE_MCP_CLIENT_ID) {
+    return jsonResp(
+      { error: 'unauthorized_client', error_description: 'This client may not use the jwt-bearer grant' },
+      400,
+    );
+  }
+
+  const nowMs = (deps.nowMs ?? Date.now)();
+  const rules = { expectedAudience: resolveMetadataOrigin(req), clientId, nowSeconds: Math.floor(nowMs / 1000) };
+  const pre = precheckAssertion(assertion, rules);
+  if (!pre.ok) return emaInvalidGrant(EMA_PRECHECK_DESCRIPTIONS[pre.reason] ?? 'The assertion is malformed or invalid');
+
+  const resolveWorkspace = deps.emaResolveWorkspace ?? resolveEmaWorkspace;
+  const workspace = await resolveWorkspace(pre.claims.iss, pre.claims.audTenant);
+  if (workspace.kind === 'transient') return temporaryAuthFailure();
+  // One description for an unknown issuer and a bad signature: an unsigned
+  // request must not learn which issuers a World Monitor workspace trusts.
+  if (workspace.kind === 'not_found') return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
+
+  const fetchIssuerKeys = deps.fetchIssuerKeys ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
+  const keys = await loadIssuerKeySet(pre.claims.iss, fetchIssuerKeys, nowMs);
+  if (keys.ok === 'transient') return temporaryAuthFailure();
+  if (!keys.ok) return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
+
+  const verified = await verifyAssertion(assertion, keys.getKey, rules);
+  if (verified.ok === 'transient') return temporaryAuthFailure();
+  if (!verified.ok) return emaInvalidGrant(EMA_UNVERIFIED_DESCRIPTION);
+  const claims = verified.claims;
+
+  if (!(await limitEmaSubject(claims.iss, claims.sub))) {
+    return jsonResp({ error: 'rate_limit_exceeded', error_description: 'Too many token requests. Try again later.' }, 429);
+  }
+
+  const resource = params.get('resource');
+  if (resource !== null && !isPublishedMcpResource(resource)) {
+    return jsonResp(
+      { error: 'invalid_target', error_description: 'resource is not a World Monitor MCP server' },
+      400,
+    );
+  }
+
+  const client = await resolveOAuthClient(clientId, {
+    redisGet: deps.redisGet,
+    redisSetEx: (key: string, value: unknown, ttlSeconds: number) =>
+      deps.redisPipeline([['SET', key, JSON.stringify(value), 'EX', ttlSeconds]]),
+    fetch: deps.fetchClientMetadata,
+  });
+  if (!client.ok) {
+    if (client.transient) return temporaryAuthFailure();
+    return jsonResp({ error: 'invalid_client', error_description: 'Client metadata document is not accepted.' }, 401);
+  }
+
+  // Replay: each jti once per issuer, remembered until exp plus clock skew.
+  // Claimed last, just before the exchange, and released when the exchange
+  // fails transiently, so the retry a 503 invites can succeed. Re-read the
+  // clock here so a slow fetch cannot claim an already-expired assertion with
+  // a short TTL that lets a concurrent replay slip through.
+  const claimNowSeconds = Math.floor((deps.nowMs ?? Date.now)() / 1000);
+  if (claims.exp + CLOCK_SKEW_SECONDS <= claimNowSeconds) {
+    return emaInvalidGrant(EMA_PRECHECK_DESCRIPTIONS.exp ?? 'The assertion has expired');
+  }
+  const ttl = Math.max(1, Math.ceil(claims.exp + CLOCK_SKEW_SECONDS - claimNowSeconds));
+  const jtiKey = `${EMA_JTI_PREFIX}${await hashHex(`${claims.iss}\n${claims.jti}`)}`;
+  const claimed = await deps.redisPipeline([['SET', jtiKey, '1', 'NX', 'EX', ttl]]);
+  if (!Array.isArray(claimed) || !claimed[0] || typeof claimed[0].error === 'string') {
+    return temporaryAuthFailure();
+  }
+  if (claimed[0].result !== 'OK') return emaInvalidGrant('The assertion was already used');
+  const releaseJti = async (): Promise<void> => {
+    await deps.redisPipeline([['DEL', jtiKey]]).catch(() => null);
+  };
+
+  const exchange = await (deps.emaExchange ?? exchangeEmaAssertion)({
+    issuer: claims.iss,
+    ...(claims.audTenant !== undefined ? { audTenant: claims.audTenant } : {}),
+    email: claims.email,
+    clientId,
+    name: mcpGrantName(client.client.client_name),
+  });
+  if (exchange.kind === 'transient') {
+    await releaseJti();
+    return temporaryAuthFailure();
+  }
+  if (exchange.kind === 'refused') {
+    return emaInvalidGrant(
+      exchange.reason === 'not_entitled'
+        ? 'The member\'s World Monitor account has no MCP access'
+        : 'No member of this workspace has a verified World Monitor account with this email',
+    );
+  }
+
+  const accessUuid = deps.randomUuid();
+  const scope = 'mcp_pro';
+  const stored = await deps.redisPipeline([
+    [
+      'SET',
+      `oauth:token:${accessUuid}`,
+      JSON.stringify({ kind: 'pro', userId: exchange.userId, mcpTokenId: exchange.tokenId, scope }),
+      'EX',
+      TOKEN_TTL_SECONDS,
+    ],
+  ]);
+  if (!Array.isArray(stored) || stored[0]?.result !== 'OK') {
+    await releaseJti();
+    return jsonResp({ error: 'server_error', error_description: 'Token storage failed' }, 500);
+  }
+  return jsonResp({
+    access_token: accessUuid,
+    token_type: 'Bearer',
+    expires_in: TOKEN_TTL_SECONDS,
+    scope,
+  });
+}
+
 function temporaryAuthFailure(): Response {
   const response = jsonResp(
     { error: 'server_error', error_description: 'Auth service temporarily unavailable. Please retry.' },
@@ -1033,7 +1322,10 @@ async function applyRateLimit(
   grantType: string | null,
   ctx: WaitUntilCtx | undefined,
 ): Promise<TokenRateLimitDecision> {
-  const rl = getRatelimit();
+  // Two statements, not a ternary: the rate-limit lint resolves a limiter
+  // binding only from direct factory calls.
+  let rl = getRatelimit();
+  if (grantType === JWT_BEARER_GRANT) rl = getEmaRatelimit();
   if (!rl) {
     reportTokenRateLimitDegraded(
       'oauthToken:missing-config',
@@ -1104,6 +1396,8 @@ export async function tokenHandler(req: Request, deps: TokenHandlerDeps): Promis
     response = await handleRefreshToken(params, clientId, deps);
   } else if (grantType === 'client_credentials') {
     response = await handleClientCredentials(clientSecret, deps);
+  } else if (grantType === JWT_BEARER_GRANT) {
+    response = await handleJwtBearer(req, params, clientId, deps);
   } else {
     response = jsonResp({ error: 'unsupported_grant_type' }, 400);
   }

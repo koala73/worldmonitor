@@ -15,6 +15,9 @@
  *    …description, …desc, …story, …text, …question, …measure) takes its size from
  *    --fs-body. The exceptions are listed below, each with its role: caps section
  *    labels, counts, panel chrome, and surfaces outside the dashboard grid.
+ * 3. Notes use --fs-xs (10px, batch 14): a panel rule whose class names a note role
+ *    (…note, …notes, …hint, …caveat, …methodology, …disclaimer, …coverage) takes its
+ *    size from --fs-xs. A census found the same kind of caveat at 9, 10 and 11px.
  *
  * What this cannot see: reading text styled inline in a template string, or a reading
  * class with another name. Those were moved to --fs-body by hand from the production
@@ -40,15 +43,17 @@ function walk(dir, out = []) {
 }
 
 const READING = /(?:^|[-_])(title|headline|summary|description|desc|story|text|question|measure)$/;
+const NOTE = /(?:^|[-_])(note|notes|hint|caveat|methodology|disclaimer|coverage)$/;
 // Not dashboard panels: their own type scale.
 const OTHER_FILES = /happy-theme|country-deep-dive|settings-window|route-explorer|investigation-war-room|orbital-/;
-const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-|mobile-|analyst-|chat-|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|webcam|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
+const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-(?!content|panel|meta|vis)|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-news-manage|live-channels-|mobile-|analyst-hud|analyst-floating|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
 
 const LABEL = 'caps or section label, not a sentence';
 const COUNT = 'count or coverage line (meta)';
 const CHROME = 'panel header chrome';
 const OUTSIDE = 'outside the dashboard grid';
 const EXEMPT = {
+  '.chat-options-summary': 'the current source selection beside the Options toggle, a chip label',
   '.market-disclosure-title': LABEL,
   '.gulf-section-title': LABEL,
   '.us-status-section-title': LABEL,
@@ -66,6 +71,7 @@ const EXEMPT = {
   '.fc-signals-title': LABEL,
   '.fc-footer-title': LABEL,
   '.threat-timeline-groups-title': LABEL,
+  '.bis-section-title': LABEL,
   '.ed-summary': LABEL,
   '.fs-summary': LABEL,
   '.global-procurement-summary': COUNT,
@@ -94,24 +100,25 @@ const EXEMPT = {
   '.market-title': 'country page market card: not a dashboard panel',
 };
 
-/** Every rule with a font-size whose selector part ends in a reading-role class. */
-function readingRules() {
+/** Every rule with a font-size whose selector part ends in a class of the given role. */
+const STYLE_SOURCES = ['src/styles', 'src/components'].flatMap((d) => walk(join(ROOT, d)))
+  .map((p) => ({ file: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
+
+function roleRules(role, { sized = true, sources = STYLE_SOURCES } = {}) {
   const out = [];
-  const files = ['src/styles', 'src/components'].flatMap((d) => walk(join(ROOT, d)));
-  for (const p of files) {
-    const file = relative(ROOT, p);
+  for (const { file, text: raw } of sources) {
     if (OTHER_FILES.test(file)) continue;
-    const text = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const text = raw.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of text.matchAll(/([^{}`;]+)\{([^{}`]*)\}/g)) {
       const selector = m[1].trim().replace(/\s+/g, ' ');
       if (!/^[.#\w[:*&>]/.test(selector)) continue;
       if (/[()=]/.test(selector.replace(/:(not|is|where|has)\([^)]*\)/g, ''))) continue;
-      const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim();
-      if (!size) continue;
+      const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim() ?? null;
+      if (sized && !size) continue;
       for (const part of selector.split(',').map((s) => s.trim())) {
         const last = part.split(/[\s>+~]+/).pop().replace(/::?[\w-]+(\([^)]*\))?/g, '');
         const cls = last.split('.').filter(Boolean).pop() ?? '';
-        if (!last.includes('.') || !READING.test(cls)) continue;
+        if (!last.includes('.') || !role.test(cls)) continue;
         if (OTHER_SELECTORS.test(` ${part}`)) continue;
         out.push({ file, selector: part, size });
       }
@@ -120,7 +127,17 @@ function readingRules() {
   return out;
 }
 
-const RULES = readingRules();
+const RULES = roleRules(READING);
+const NOTE_RULES = roleRules(NOTE);
+
+const NOTE_EXEMPT = {
+  '.cascade-hint': 'empty-state message: reading text at --fs-body',
+  '.focus-editor-hint': OUTSIDE,
+  '.signal-context-item.confidence-note': OUTSIDE,
+  '.readiness-coverage': 'component count (3/4), not a note',
+  '.runtime-secret-hint': OUTSIDE,
+  '.us-notif-country-hint': OUTSIDE,
+};
 const CSS = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
 
 /** Every --fs-body definition in any stylesheet or component, including injected styles and other variants. */
@@ -137,6 +154,19 @@ function bodyDefinitions(sources = SOURCES) {
     for (const m of text.matchAll(/setProperty\(\s*['"`]--fs-body['"`]/g)) out.push(`${path}: setProperty`);
   }
   return out;
+}
+
+/**
+ * Note-role rules that set no size and are not covered by a sized rule that applies
+ * to them: the same selector, or the bare class (which applies in every scope).
+ */
+function unsizedNotes(sources = STYLE_SOURCES) {
+  const all = roleRules(NOTE, { sized: false, sources });
+  const sized = new Set(all.filter((r) => r.size).map((r) => r.selector));
+  const out = all.filter((r) => !r.size && !NOTE_EXEMPT[r.selector] && !sized.has(r.selector)
+    && !sized.has(`.${r.selector.split(/[\s>+~]+/).pop().split('.').filter(Boolean).pop()}`))
+    .map((r) => `${r.file} ${r.selector}`);
+  return [...new Set(out)];
 }
 
 describe('panel reading text has one size', () => {
@@ -163,6 +193,113 @@ describe('panel reading text has one size', () => {
     const live = new Set(RULES.filter((r) => !/--fs-body/.test(r.size)).map((r) => r.selector));
     const stale = Object.keys(EXEMPT).filter((s) => !live.has(s));
     assert.deepEqual(stale, [], 'These EXEMPT selectors no longer match a reading rule off --fs-body; remove them');
+  });
+
+  it('sizes every note-role panel class from --fs-xs', () => {
+    const offenders = NOTE_RULES.filter((r) => !/--fs-xs/.test(r.size) && !NOTE_EXEMPT[r.selector])
+      .map((r) => `${r.file} ${r.selector}: ${r.size}`);
+    assert.deepEqual(offenders, [], 'A note, hint, caveat or coverage line takes calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); anything else goes in NOTE_EXEMPT with its role');
+  });
+
+  it('sees a note rule that sets no size', () => {
+    const sources = [{ file: 'src/styles/x.css', text: '.x-note { color: red; }\n.y-hint { font-size: calc(var(--fs-xs) * 1); }' }];
+    assert.deepEqual(roleRules(NOTE, { sized: false, sources }).map((r) => [r.selector, r.size]), [['.x-note', null], ['.y-hint', 'calc(var(--fs-xs) * 1)']]);
+  });
+
+  it('gives every note-role class a size of its own', () => {
+    // A note that sets no size inherits its container's (12px reading text, or the
+    // 14px phone base), so the guard above would never see it.
+    assert.deepEqual(unsizedNotes(), [], 'Give each note a font-size of calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))');
+  });
+
+  it('does not let a size in one scope excuse a note in another', () => {
+    const fixture = (text) => unsizedNotes([{ file: 'src/styles/x.css', text }]);
+    assert.deepEqual(fixture('.alpha .x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), ['src/styles/x.css .beta .x-note']);
+    // The bare class or the same selector does cover it.
+    assert.deepEqual(fixture('.x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), []);
+    assert.deepEqual(fixture('.beta .x-note { font-size: 10px; }\n.beta .x-note { color: red; }'), []);
+  });
+
+  it('lists only note exemptions that still apply', () => {
+    const live = new Set(roleRules(NOTE, { sized: false }).filter((r) => !r.size || !/--fs-xs/.test(r.size)).map((r) => r.selector));
+    assert.deepEqual(Object.keys(NOTE_EXEMPT).filter((s) => !live.has(s)), []);
+  });
+
+  it('puts the batch 14 stragglers on their role sizes', () => {
+    const css = (p) => readFileSync(join(ROOT, p), 'utf8');
+    const rule = (text, sel) => new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(text)?.[2] ?? '';
+    const main = css('src/styles/main.css');
+    // The source-tier caveat inherited 9px from the news row.
+    assert.match(rule(main, '.tier-legend'), /font-size:\s*calc\(var\(--fs-xs\)/);
+    // 0.9em of an 11px cell rendered 9.9px, off the scale.
+    assert.match(rule(main, '.sc-mineral-residual,\n.sc-mineral-vintage'), /font-size:\s*calc\(var\(--fs-xs\)/);
+    // Buttons don't inherit font size; the airline Track and Search buttons rendered at the browser's 13.33px.
+    assert.match(rule(css('src/styles/panels.css'), '.airline-intel-content .icon-btn'), /font-size:\s*calc\(var\(--fs-sm\)/);
+  });
+
+  it('gives empty, loading and no-data messages the reading size on every viewport', () => {
+    // Unsized, they inherited the 14px phone .panel-content base and outgrew 12px titles.
+    const main = readFileSync(join(ROOT, 'src/styles/main.css'), 'utf8');
+    for (const sel of ['.panel-empty', '.panel-loading', '.panel-loading-text', '.empty-state,\n.no-data']) {
+      const body = new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(main)?.[2] ?? '';
+      assert.match(body, /font-size:\s*calc\(var\(--fs-body\)/, `${sel} uses --fs-body`);
+    }
+  });
+
+  it('sizes inline panel text by role (batch 15)', () => {
+    // Inline styles carry no class for the rules above, so each corrected element is found by what it prints.
+    const cases = [
+      ['src/components/StockAnalysisPanel.ts', '${escapeHtml(item.name || item.symbol)}</strong>', 'md'],
+      ['src/components/StockBacktestPanel.ts', '${escapeHtml(item.name || item.symbol)}</strong>', 'md'],
+      ['src/components/regional-intelligence-board-utils.ts', "${escapeHtml(label.replace(/_/g, ' '))}", 'md'],
+      ['src/components/regional-intelligence-board-utils.ts', '${escapeHtml(brief.riskOutlook)}', 'body'],
+      ['src/components/regional-intelligence-board-utils.ts', '${escapeHtml(d)}</div>`)', 'body'],
+      ['src/components/regional-intelligence-board-utils.ts', 'No regime transitions recorded yet', 'body'],
+      ['src/components/MaterialEventsPanel.ts', '${escapeHtml(primary.description)}', 'body'],
+      ['src/components/MarketBreadthPanel.ts', 'Collecting data. Chart appears after 2+ days.', 'body'],
+      ['src/components/OilInventoriesPanel.ts', 'Insufficient data for chart', 'body'],
+      ['src/components/CotPositioningPanel.ts', '${escapeHtml(smallTraderCaveat)}', 'xs'],
+      ['src/components/HormuzPanel.ts', "t('components.hormuzTracker.indexNote')", 'xs'],
+      ['src/components/ForecastPanel.ts', '.fc-section-copy {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-list-item {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-perspective {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-signal {', 'body'],
+    ];
+    for (const [file, anchor, token] of cases) {
+      const line = readFileSync(join(ROOT, file), 'utf8').split('\n').find((l) => l.includes(anchor));
+      assert.ok(line, `${file} still prints ${anchor}`);
+      // The element's own size is the last one set before its text (or, for a rule, the one in it).
+      const before = line.slice(0, line.indexOf(anchor) + (anchor.endsWith('{') ? line.length : 0));
+      const size = [...before.matchAll(/--fs-(\w+)\)/g)].pop()?.[1];
+      assert.equal(size, token, `${file}: ${anchor} uses --fs-${token}`);
+    }
+  });
+
+  it('puts the batch 16 stylesheet stragglers on their role sizes', () => {
+    // These hid from the role rules: the MCP, Live, Chat and Webcams prefixes were treated as overlays.
+    const css = (p) => readFileSync(join(ROOT, p), 'utf8');
+    const rule = (text, sel) => new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(text)?.[2] ?? '';
+    const main = css('src/styles/main.css');
+    for (const [sel, token] of [
+      ['.mcp-content-text', 'body'], // MCP tool output was 13px, off the scale
+      ['.live-media-shell-title', 'body'], // a title at the 14px number size
+      ['.webcam-preview-title', 'body'],
+      ['.chat-options-hint', 'xs'], // a one-line hint at 11px
+    ]) assert.match(rule(main, sel), new RegExp(`font-size:\\s*calc\\(var\\(--fs-${token}\\)`), `${sel} uses --fs-${token}`);
+    // The scenario name is a word, not a number.
+    assert.match(rule(css('src/styles/supply-chain-panel.css'), '.sc-scenario-banner .sc-scenario-name'), /font-size:\s*calc\(var\(--fs-md\)/);
+  });
+
+  it('keeps the News and Markets axis labels at a fixed size, since the chart margins are fixed', () => {
+    // The chart's gutters and date spacing are sized for 10px labels; scaling the labels with the
+    // text setting overlaps the dates and overflows the value gutter at 200%.
+    const src = readFileSync(join(ROOT, 'src/components/NewsMarketCorrelationPanel.ts'), 'utf8');
+    const labels = src.match(/<text [^`]*?>\$\{/g) ?? [];
+    assert.ok(labels.length >= 2, 'finds the axis labels');
+    for (const l of labels) {
+      assert.match(l, /font-size:var\(--fs-xs\)/, 'axis label uses --fs-xs');
+      assert.doesNotMatch(l, /wm-panel-effective-scale/, 'axis label does not scale with the text setting');
+    }
   });
 
   it('keeps words off the number sizes in the panels fixed by this batch', () => {

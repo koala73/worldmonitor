@@ -110,6 +110,7 @@ const API_REWRITE_PAGE_PATHS = new Set([
   '/oauth/register',
   '/oauth/authorize',
   '/oauth/authorize-pro',
+  '/oauth/ema/trusted-issuer',
   '/.well-known/oauth-protected-resource',
   '/.well-known/oauth-authorization-server',
   '/.well-known/mcp',

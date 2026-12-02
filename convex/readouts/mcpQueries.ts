@@ -1,9 +1,24 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { fetchClerkDailySignups } from "./adapters/clerk";
 import { fetchSeoSnapshots, snapshotTuesdayFor } from "./adapters/gscSnapshot";
+import { errorAdapterResult, okAdapterResult, toAdapterError } from "./adapters/index";
+import { fetchInvestigationsShadowSnapshot } from "./adapters/investigationsShadow";
 import { fetchPreclassifierWindow, fetchScoreLogWindow } from "./adapters/redisShadow";
 import { fetchUmamiDailyEvents } from "./adapters/umami";
+import type {
+  ActivePayingSubscribersSummary,
+  CheckoutSubscriptionsWindowSummary,
+} from "./ledger";
+import {
+  LIVE_VIDEO_FAILURE_EVENTS,
+  LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
+} from "./specs/liveNewsBloombergHls";
+import {
+  CHECKOUT_FUNNEL_EVENTS,
+  CHECKOUT_FUNNEL_PROPERTY_SPLITS,
+} from "./specs/proCheckoutChooser";
 import {
   READOUT_SPECS,
   REGISTERED_SPEC_IDS,
@@ -11,6 +26,10 @@ import {
   toSpecMetadata,
 } from "./specs/registry";
 import { ESCAPE_EVENTS } from "./specs/signUpEscape";
+import {
+  ANALYST_USAGE_EVENTS,
+  ANALYST_USAGE_PROPERTY_SPLITS,
+} from "./specs/wmAnalystAdoption";
 import { DIGEST_EXPERIMENT_ID, addUtcDays } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,6 +47,10 @@ export const CLOSED_METRIC_IDS = [
   "redis_score_log_window",
   "preclassifier_audit_days",
   "seo_weekly_snapshots",
+  "investigations_shadow_status",
+  "pro_checkout_funnel",
+  "analyst_usage_window",
+  "live_video_failures",
 ] as const;
 export type ClosedMetricId = (typeof CLOSED_METRIC_IDS)[number];
 // Leaves 5s of headroom below Edge's QUERY_METRIC_TIMEOUT_MS (20s).
@@ -200,6 +223,16 @@ export function validateClosedMetricArgs(args: {
     return { ok: true, days: 1 };
   }
 
+  if (args.metric === "investigations_shadow_status") {
+    if (args.startDate !== undefined || args.endDate !== undefined || args.snapshotDate !== undefined) {
+      return {
+        ok: false,
+        error: "startDate, endDate, and snapshotDate are not supported for investigations_shadow_status",
+      };
+    }
+    return { ok: true, days: 1 };
+  }
+
   if (args.snapshotDate !== undefined) {
     return { ok: false, error: `snapshotDate is only supported for seo_weekly_snapshots, not ${args.metric}` };
   }
@@ -216,7 +249,11 @@ export function validateClosedMetricArgs(args: {
   }
   const days = Math.floor((endMs - startMs) / DAY_MS) + 1;
   const maxDays =
-    args.metric === "umami_daily_events" || args.metric === "clerk_daily_signups"
+    args.metric === "umami_daily_events" ||
+    args.metric === "clerk_daily_signups" ||
+    args.metric === "pro_checkout_funnel" ||
+    args.metric === "analyst_usage_window" ||
+    args.metric === "live_video_failures"
       ? 7
       : args.metric === "redis_score_log_window"
         ? SCORE_LOG_RETENTION_DAYS
@@ -259,7 +296,7 @@ export const runClosedMetricQuery = internalAction({
     endDate: v.optional(v.string()),
     snapshotDate: v.optional(v.string()),
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args): Promise<Record<string, unknown>> => {
     const check = validateClosedMetricArgs(args);
     if (!check.ok) {
       return { ok: false as const, kind: "invalid_args" as const, error: check.error };
@@ -347,6 +384,135 @@ export const runClosedMetricQuery = internalAction({
       case "seo_weekly_snapshots": {
         const result = await fetchSeoSnapshots({
           snapshotDate: args.snapshotDate ?? snapshotTuesdayFor(now),
+          budgetMs,
+          now,
+        });
+        return wrapMetricAdapterResult(args.metric, result);
+      }
+
+      case "investigations_shadow_status": {
+        const result = await fetchInvestigationsShadowSnapshot({
+          runQuery: (ref, queryArgs) => ctx.runQuery(ref as never, queryArgs as never),
+          budgetMs,
+          now,
+        });
+        return wrapMetricAdapterResult(args.metric, result);
+      }
+
+      case "pro_checkout_funnel": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const [umami, subscriptionsResult] = await Promise.all([
+          fetchUmamiDailyEvents({
+            windowStartMs: startMs,
+            windowEndMs: endMs,
+            eventNames: CHECKOUT_FUNNEL_EVENTS,
+            propertySplits: CHECKOUT_FUNNEL_PROPERTY_SPLITS,
+            budgetMs,
+            now,
+          }),
+          (
+            ctx.runQuery(
+              internal.readouts.ledger.collectCheckoutSubscriptionsWindow as never,
+              { startMs, endMs } as never,
+            ) as Promise<CheckoutSubscriptionsWindowSummary>
+          )
+            .then((val) =>
+              okAdapterResult(
+                "convex-table",
+                val,
+                { complete: !val.truncated, partial: val.truncated, truncated: val.truncated, notes: [] },
+                { asOfMs: now, ageMs: 0, stale: false },
+              ),
+            )
+            .catch((err) =>
+              errorAdapterResult<CheckoutSubscriptionsWindowSummary>(
+                "convex-table",
+                toAdapterError(err, "convex-table"),
+              ),
+            ),
+        ]);
+        if (umami.error || !umami.value) {
+          return wrapMetricAdapterResult(args.metric, umami);
+        }
+        if (subscriptionsResult.error || !subscriptionsResult.value) {
+          return wrapMetricAdapterResult(args.metric, subscriptionsResult);
+        }
+        const subscriptions = subscriptionsResult.value;
+        return wrapMetricAdapterResult(args.metric, {
+          ...umami,
+          coverage: {
+            ...umami.coverage,
+            complete: umami.coverage.complete && !subscriptions.truncated,
+            partial: umami.coverage.partial || subscriptions.truncated,
+            truncated: umami.coverage.truncated || subscriptions.truncated,
+          },
+          value: { umami: umami.value, subscriptions },
+        });
+      }
+
+      case "analyst_usage_window": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const [umami, activePayingSubscribersResult] = await Promise.all([
+          fetchUmamiDailyEvents({
+            windowStartMs: startMs,
+            windowEndMs: endMs,
+            eventNames: ANALYST_USAGE_EVENTS,
+            propertySplits: ANALYST_USAGE_PROPERTY_SPLITS,
+            exactPaths: ["/dashboard"],
+            budgetMs,
+            now,
+          }),
+          (
+            ctx.runQuery(
+              internal.readouts.ledger.collectActivePayingSubscribersCount as never,
+              { now } as never,
+            ) as Promise<ActivePayingSubscribersSummary>
+          )
+            .then((val) =>
+              okAdapterResult(
+                "convex-table",
+                val,
+                { complete: !val.truncated, partial: val.truncated, truncated: val.truncated, notes: [] },
+                { asOfMs: val.asOfMs, ageMs: 0, stale: false },
+              ),
+            )
+            .catch((err) =>
+              errorAdapterResult<ActivePayingSubscribersSummary>(
+                "convex-table",
+                toAdapterError(err, "convex-table"),
+              ),
+            ),
+        ]);
+        if (umami.error || !umami.value) {
+          return wrapMetricAdapterResult(args.metric, umami);
+        }
+        if (activePayingSubscribersResult.error || !activePayingSubscribersResult.value) {
+          return wrapMetricAdapterResult(args.metric, activePayingSubscribersResult);
+        }
+        const activePayingSubscribers = activePayingSubscribersResult.value;
+        return wrapMetricAdapterResult(args.metric, {
+          ...umami,
+          coverage: {
+            ...umami.coverage,
+            complete: umami.coverage.complete && !activePayingSubscribers.truncated,
+            partial: umami.coverage.partial || activePayingSubscribers.truncated,
+            truncated: umami.coverage.truncated || activePayingSubscribers.truncated,
+          },
+          value: { umami: umami.value, activePayingSubscribers },
+        });
+      }
+
+      case "live_video_failures": {
+        const startMs = Date.parse(`${args.startDate!}T00:00:00Z`);
+        const endMs = Date.parse(`${args.endDate!}T00:00:00Z`) + DAY_MS;
+        const result = await fetchUmamiDailyEvents({
+          windowStartMs: startMs,
+          windowEndMs: endMs,
+          eventNames: LIVE_VIDEO_FAILURE_EVENTS,
+          propertySplits: LIVE_VIDEO_FAILURE_PROPERTY_SPLITS,
+          exactPaths: ["/dashboard"],
           budgetMs,
           now,
         });

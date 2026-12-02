@@ -324,6 +324,11 @@ export function evaluateAlertPreclassifierLoss(
     needsAction = true;
     cause = `${redoRows.length} day(s) missing or incomplete (${redoRows.map((r) => r.day).join(", ")})`;
     nextAction = `Redo ${redoRows.length} day(s) via workflow_dispatch before ${redoBy(redoRows[0]!.day)}`;
+  } else if (auditedRows.length === 0) {
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = false;
+    cause = `Awaiting first settled day audit (0/${totalDays}d audited)`;
   } else {
     verdict = "PASS";
     phase = "running";

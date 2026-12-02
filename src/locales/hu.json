@@ -5908,6 +5908,34 @@
           "removeSelf": "Nem távolíthatja el a saját helyét. Forduljon az ügyfélszolgálathoz a rendszergazda megváltoztatásához.",
           "tooMany": "Egyszerre legfeljebb 10 személyt hívhat meg.",
           "rateLimited": "Elérte a napi meghívások maximális számát. Próbálja újra holnap."
+        },
+        "ema": {
+          "heading": "Bejelentkezés a Claude-ból",
+          "statusOn": "Bekapcsolva",
+          "statusOff": "Kikapcsolva",
+          "turnOn": "Bekapcsolás",
+          "turnOff": "Kikapcsolás",
+          "description": "Az Enterprise Managed Auth segítségével a Claude-szervezetének tagjai külön bejelentkezés nélkül csatlakoztathatják a World Monitort a Claude-ban. Csak a Claude által kibocsátott bejelentkezések érvényesek; a tagok csak olvasási hozzáférést kapnak.",
+          "setupGuide": "Beállítási útmutató",
+          "tenantId": "Bérlő azonosítója",
+          "copy": "Másolás",
+          "copied": "Bérlő azonosítója másolva",
+          "copyFailed": "A bérlő azonosítóját nem sikerült másolni",
+          "issuersLabel": "Megbízható Claude kibocsátók",
+          "noIssuers": "Még nincs kibocsátó. Kattintson a „Connect” gombra a Claude automatikus csatlakozási beállításában, vagy illessze be ide a Claude-kibocsátó URL-jét.",
+          "issuerLabel": "Claude kibocsátó URL",
+          "add": "Hozzáadás",
+          "added": "Kibocsátó hozzáadva",
+          "removed": "Kibocsátó eltávolítva",
+          "confirmRemove": "Visszavonja a bizalmat a következő kibocsátótól: {{issuer}}? Az ezen keresztül bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
+          "confirmTurnOff": "Kikapcsolja a Claude-ból való bejelentkezést? A már bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
+          "errors": {
+            "invalid": "Adjon meg egy Claude kibocsátó URL-t az alábbi formában: https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Egy másik World Monitor-fiók már megbízik ebben a kibocsátóban. Forduljon az ügyfélszolgálathoz.",
+            "limit": "Ez a fiók már a megengedett legfeljebb 10 kibocsátóban bízik meg. Előbb távolítson el egyet.",
+            "failed": "Nem sikerült frissíteni a Claude-ból való bejelentkezést. Próbálja újra.",
+            "loadFailed": "Nem sikerült betölteni a Claude-ból való bejelentkezés beállításait."
+          }
         }
       },
       "switchYearly": {

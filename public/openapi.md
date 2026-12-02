@@ -12,7 +12,7 @@ The World Monitor OpenAPI Specification is the machine-readable contract for the
 
 ## The spec
 
-World Monitor publishes a REST API and MCP tools. It does not provide a GraphQL endpoint or GraphQL introspection. Use the OpenAPI documents below for the complete REST contract.
+World Monitor publishes a REST API and MCP tools. It does not provide a GraphQL endpoint or GraphQL introspection. The World Monitor OpenAPI 3.1 documents, in YAML and JSON, hold the REST contract for every endpoint except commerce and pricing, which have a separate spec at https://www.worldmonitor.app/docs/openapi/CommerceService.openapi.yaml.
 
 - **OpenAPI 3.1 (YAML):** https://www.worldmonitor.app/openapi.yaml
 - **OpenAPI 3.1 (JSON):** https://www.worldmonitor.app/openapi.json

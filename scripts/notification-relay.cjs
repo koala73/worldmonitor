@@ -44,6 +44,8 @@ const {
 const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { ORBITAL_SITE_EVENT_TYPES } = require('./lib/orbital-site-alerts.cjs');
 const { RESERVOIR_ALERT_EVENT_TYPE, reservoirAlertDecision } = require('./lib/reservoir-level-alerts.cjs');
+// Mirrors INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts.
+const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
 const { buildTripwireAlertContent, fetchTripwireSubscribers } = require('./lib/investigation-tripwire-relay.cjs');
 const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
 const {
@@ -1384,6 +1386,8 @@ function normalizeEventCountryCode(raw) {
 //    (eventMatchesOrbitalSiteScope) and opt-in only.
 //  - reservoir_level_alert: scoped by the rule's own reservoir list and
 //    threshold (eventMatchesReservoirScope) and opt-in only.
+//  - intelligence_finding: a correlation finding the rule opted into; it is
+//    raised once for everyone, and its country, when known, is metadata only.
 const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'rss_alert',
   'keyword_spike',
@@ -1393,6 +1397,7 @@ const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'chokepoint_disruption',
   ...ORBITAL_SITE_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function isPermissiveUnattributedEvent(event) {
@@ -1548,6 +1553,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   ...ORBITAL_SITE_EVENT_TYPES,
   // Same opt-in contract: the rule lists the type, its reservoirs and its criterion.
   RESERVOIR_ALERT_EVENT_TYPE,
+  // The "Intelligence findings" row: only rules that list the type receive findings.
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1627,7 +1634,8 @@ function webPushTagFor(event, userId) {
   const subject = event?.eventType === CHOKEPOINT_DISRUPTION_EVENT_TYPE ? event?.payload?.chokepointId
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
-        : null;
+        : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
+          : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;

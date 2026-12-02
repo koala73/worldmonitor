@@ -106,6 +106,13 @@ export const upsertCandidate = internalMutation({
     const forecastProbability = clampForecastProbability(args.forecastProbability);
     const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
     const shadowOnly = nextShadowOnlyFlag(existing?.shadowOnly, args.status, args.shadowOnly);
+    const wasAlreadyInShadow =
+      existing !== null && (existing.shadowOnly === true || existing.status === "shadow_only");
+    const shadowEnteredAt = shadowOnly
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
+      : existing?.shadowEnteredAt;
     const isPublic = isPublicInvestigationRecord({ status: args.status, shadowOnly });
     const tripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? "armed";
     const coalesceKey = `tripwire:${args.investigationId}:${args.tripwireDeadline}`;
@@ -133,6 +140,7 @@ export const upsertCandidate = internalMutation({
         nullHypothesisSummary: args.nullHypothesisSummary,
         status: args.status,
         shadowOnly,
+        ...(shadowEnteredAt !== undefined ? { shadowEnteredAt } : {}),
         isPublic,
         gateVerdicts: args.gateVerdicts,
         evidenceItems: args.evidenceItems,
@@ -184,6 +192,7 @@ export const upsertCandidate = internalMutation({
     const id = await ctx.db.insert("investigations", {
       ...args,
       shadowOnly,
+      ...(shadowEnteredAt !== undefined ? { shadowEnteredAt } : {}),
       isPublic,
       forecastProbability,
       baseRateBaseline,
@@ -254,6 +263,12 @@ export const transitionInvestigationStatus = internalMutation({
       args.nextStatus,
       existing.status === "shadow_only" ? true : undefined,
     );
+    const wasAlreadyInShadow = existing.shadowOnly === true || existing.status === "shadow_only";
+    const nextShadowEnteredAt = nextShadowOnly
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
+      : existing.shadowEnteredAt;
     const nextIsPublic = isPublicInvestigationRecord({
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
@@ -263,6 +278,7 @@ export const transitionInvestigationStatus = internalMutation({
     await ctx.db.patch(existing._id, {
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
+      ...(nextShadowEnteredAt !== undefined ? { shadowEnteredAt: nextShadowEnteredAt } : {}),
       isPublic: nextIsPublic,
       updatedAt: args.updatedAt,
       ...(args.retractionReason !== undefined ? { retractionReason: args.retractionReason } : {}),

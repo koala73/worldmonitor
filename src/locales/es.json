@@ -5945,6 +5945,34 @@
           "removeSelf": "No puedes eliminar tu propio puesto. Contacta con soporte para cambiar el administrador.",
           "tooMany": "Invita a un máximo de 10 personas a la vez.",
           "rateLimited": "Has enviado el máximo de invitaciones permitidas en un día. Inténtalo mañana."
+        },
+        "ema": {
+          "heading": "Iniciar sesión desde Claude",
+          "statusOn": "Activado",
+          "statusOff": "Desactivado",
+          "turnOn": "Activar",
+          "turnOff": "Desactivar",
+          "description": "Con Enterprise Managed Auth, los miembros de tu organización de Claude conectan World Monitor en Claude sin un inicio de sesión aparte. Solo se admiten inicios de sesión emitidos por Claude; los miembros obtienen acceso de solo lectura.",
+          "setupGuide": "Guía de configuración",
+          "tenantId": "ID de inquilino",
+          "copy": "Copiar",
+          "copied": "ID de inquilino copiado",
+          "copyFailed": "No se pudo copiar el ID de inquilino",
+          "issuersLabel": "Emisores de Claude de confianza",
+          "noIssuers": "Aún no hay emisores. Haz clic en «Connect» en la configuración de conexión automática de Claude o pega aquí la URL del emisor de Claude.",
+          "issuerLabel": "URL del emisor de Claude",
+          "add": "Añadir",
+          "added": "Emisor añadido",
+          "removed": "Emisor eliminado",
+          "confirmRemove": "¿Dejar de confiar en {{issuer}}? Los miembros que iniciaron sesión a través de él conservan el acceso durante una hora como máximo.",
+          "confirmTurnOff": "¿Desactivar el inicio de sesión desde Claude? Los miembros que ya iniciaron sesión conservan el acceso durante una hora como máximo.",
+          "errors": {
+            "invalid": "Introduce una URL de emisor de Claude en el formato https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Otra cuenta de World Monitor ya confía en este emisor. Contacta con soporte.",
+            "limit": "Esta cuenta ya confía en el máximo de 10 emisores. Elimina uno primero.",
+            "failed": "No se pudo actualizar el inicio de sesión desde Claude. Inténtalo de nuevo.",
+            "loadFailed": "No se pudieron cargar los ajustes de inicio de sesión desde Claude."
+          }
         }
       },
       "switchYearly": {

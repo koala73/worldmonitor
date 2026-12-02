@@ -20,20 +20,18 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/clerk-js": "^5.125.10",
     "@sentry/react": "^10.47.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "braces": "file:../vendor/braces",
-    "hls.js": "^1.6.15",
     "lucide-react": "^0.546.0",
-    "mailcheck": "^1.1.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "stream-json": "file:../vendor/stream-json",
     "vite": "^7.3.7"
   },
   "devDependencies": {
+    "@clerk/clerk-js": "6.13.0",
     "@sentry/vite-plugin": "^5.4.0",
     "@types/node": "^22.14.0",
     "tailwindcss": "^4.1.14",

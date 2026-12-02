@@ -94,6 +94,8 @@ import { checkRateLimit } from '../_rate-limit.js';
 import { clientAllowsRedirectUri, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
 // @ts-expect-error — JS module, no declaration file
 import { isAllowedRedirectUri } from './_redirect-uri.js';
+import { getEmaSetupContext } from '../../server/_shared/ema-convex';
+import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 
 /** OAuth authorization-code TTL — matches `api/oauth/authorize.js:10`. */
 const CODE_TTL_SECONDS = 600;
@@ -284,6 +286,8 @@ export interface GrantRedisData {
   userId: string;
   exp: number;
   approvedWriteScope?: boolean;
+  /** Enterprise Managed Auth express setup: the account the admin approved for. */
+  emaAccountId?: string;
 }
 
 export interface AuthorizeProDeps {
@@ -316,6 +320,8 @@ export interface AuthorizeProDeps {
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
   fetchClientMetadata?: typeof fetch;
+  /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
+  getEmaSetupContext?: typeof getEmaSetupContext;
 }
 
 export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps): Promise<Response> {
@@ -437,7 +443,8 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
   if (
     grantRedis.userId !== grantPayload.userId ||
     grantRedis.exp !== grantPayload.exp ||
-    Boolean(grantRedis.approvedWriteScope) !== Boolean(grantPayload.approvedWriteScope)
+    Boolean(grantRedis.approvedWriteScope) !== Boolean(grantPayload.approvedWriteScope) ||
+    (grantRedis.emaAccountId ?? null) !== (grantPayload.emaAccountId ?? null)
   ) {
     return htmlError(
       'Authorization Mismatch',
@@ -502,6 +509,13 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
       'Redirect URI Mismatch',
       'The redirect_uri does not match any registered redirect URI for this client.',
     );
+  }
+
+  // ----- 6b. Enterprise Managed Auth express setup -----
+  // No MCP grant row: the code becomes a single-use setup token at
+  // /oauth/token (kind 'ema_setup'), which only /oauth/ema/trusted-issuer reads.
+  if (nonceData.requested_scope === EMA_SETUP_SCOPE || grantPayload.emaAccountId !== undefined) {
+    return completeEmaSetup(deps, userId, grantPayload.emaAccountId, nonceData, state);
   }
 
   // ----- 7. Re-fetch entitlement (grant could be up to 5min old; tier may have lapsed) -----
@@ -620,12 +634,16 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
   }
 
   // ----- 11. 302 redirect -----
-  const redirectUrl = new URL(redirect_uri);
+  return codeRedirect(redirect_uri, code, state, nonceData.iss);
+}
+
+function codeRedirect(redirectUri: string, code: string, state: string, iss: string | undefined): Response {
+  const redirectUrl = new URL(redirectUri);
   redirectUrl.searchParams.set('code', code);
   if (state) redirectUrl.searchParams.set('state', state);
   // The issuer the client discovered, not this host (always api.*).
-  if (typeof nonceData.iss === 'string' && nonceData.iss) {
-    redirectUrl.searchParams.set('iss', nonceData.iss);
+  if (typeof iss === 'string' && iss) {
+    redirectUrl.searchParams.set('iss', iss);
   }
 
   return new Response(null, {
@@ -636,6 +654,66 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
       Pragma: 'no-cache',
     },
   });
+}
+
+/**
+ * Express setup's last browser step. The nonce, the signed grant and Claude's
+ * exact client and redirect must all say setup, and the approver must still
+ * administer the account the grant names.
+ */
+async function completeEmaSetup(
+  deps: AuthorizeProDeps,
+  userId: string,
+  grantAccountId: string | undefined,
+  nonceData: NonceData,
+  state: string,
+): Promise<Response> {
+  if (
+    nonceData.requested_scope !== EMA_SETUP_SCOPE
+    || !grantAccountId
+    || nonceData.client_id !== CLAUDE_MCP_CLIENT_ID
+    || nonceData.redirect_uri !== CLAUDE_MCP_REDIRECT_URI
+    || typeof nonceData.iss !== 'string'
+    || !nonceData.iss
+  ) {
+    return htmlError(
+      'Authorization Mismatch',
+      'This authorization link is no longer valid. Start setup again from Claude.',
+    );
+  }
+  const ema = await (deps.getEmaSetupContext ?? getEmaSetupContext)(userId);
+  if (ema.kind === 'transient') {
+    return htmlError('Service Unavailable', 'Account lookup is temporarily unavailable. Start setup again from Claude.', 503);
+  }
+  if (ema.kind === 'not_admin' || ema.accountId !== grantAccountId) {
+    return htmlError(
+      'Admin Required',
+      'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth.',
+      403,
+    );
+  }
+
+  const code = deps.randomCode();
+  const codeData = {
+    kind: 'ema_setup' as const,
+    userId,
+    accountId: ema.accountId,
+    client_id: nonceData.client_id,
+    redirect_uri: nonceData.redirect_uri,
+    code_challenge: nonceData.code_challenge,
+    scope: EMA_SETUP_SCOPE,
+    iss: nonceData.iss,
+  };
+  let stored = false;
+  try {
+    stored = await deps.redisSetEx(`oauth:code:${code}`, codeData, CODE_TTL_SECONDS);
+  } catch {
+    stored = false;
+  }
+  if (!stored) {
+    return htmlError('Server Error', 'Failed to store authorization code. Please try again.', 500);
+  }
+  return codeRedirect(nonceData.redirect_uri, code, state, nonceData.iss);
 }
 
 // ---------------------------------------------------------------------------

@@ -304,6 +304,8 @@ export default defineSchema({
     // Watched-site ids (shared/watched-sites.ts) for the opt-in watched-site
     // alerts. Empty/absent → none: the list is the user's own watch list.
     orbitalSites: v.optional(v.array(v.string())),
+    // `intelligence_finding` (Intelligence findings) is opted into through eventTypes
+    // alone and has no scope field: every correlation finding the server raises.
     // Opt-in `reservoir_level_alert` (Strategic Water Levels): the reservoirs the user
     // follows and when to alert on them, a level below a share of the reservoir's
     // measured range or a drop beyond its seasonal baseline. Empty/absent
@@ -1091,9 +1093,24 @@ export default defineSchema({
     // Pending recomputes at contractStart / contractEnd, replaced on edit.
     contractStartJobId: v.optional(v.id("_scheduled_functions")),
     contractEndJobId: v.optional(v.id("_scheduled_functions")),
+    // Enterprise Managed Auth (convex/enterpriseSeats.ts): set while the admin
+    // has it turned on. Claude-issued assertions from the account's trusted
+    // issuers (enterpriseEmaIssuers) sign members in only while this is set.
+    emaEnabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_name", ["name"]),
+
+  // Trusted Claude issuer URLs for Enterprise Managed Auth, one row per
+  // (account, issuer). `issuer` is the exact canonical URL
+  // (shared/ema-issuer.js); an issuer belongs to at most one account.
+  enterpriseEmaIssuers: defineTable({
+    accountId: v.id("enterpriseAccounts"),
+    issuer: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_issuer", ["issuer"])
+    .index("by_accountId", ["accountId"]),
 
   // Membership of an enterprise account. `userId` is optional because a
   // pending email invite has no account yet; `email` is stored lowercased.
@@ -2331,6 +2348,9 @@ export default defineSchema({
     // from its registered client_name (shared/agent-client-source.js). Set on
     // insert. OPTIONAL and not backfilled.
     clientSource: v.optional(v.string()),
+    // Set on the one grant Enterprise Managed Auth reuses for a member of this
+    // account (convex/enterpriseSeats.ts issueOrReuseEmaMcpToken).
+    emaAccountId: v.optional(v.id("enterpriseAccounts")),
     createdAt: v.number(),
     lastUsedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
@@ -2613,6 +2633,7 @@ export default defineSchema({
     nullHypothesisSummary: v.string(),
     status: investigationStatusValidator,
     shadowOnly: v.optional(v.boolean()),
+    shadowEnteredAt: v.optional(v.number()),
     isPublic: v.optional(v.boolean()),
     gateVerdicts: gateVerdictsValidator,
     evidenceItems: v.array(evidenceItemValidator),

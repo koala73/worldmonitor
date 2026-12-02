@@ -32,7 +32,7 @@ import { computeStats } from './docs-stats.mjs';
 import { renderRelatedReading } from './related-reading.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const COMPARISONS_CONTENT_VERSION = '2026-12-01';
+export const COMPARISONS_CONTENT_VERSION = '2026-12-02';
 
 // Editorial route choices: compare event datasets on conflict-country pages,
 // mapping tools on crisis pages, and delivery options on operational workflows.
@@ -44,10 +44,10 @@ const CONTEXTUAL_COMPARISONS = {
   ...Object.fromEntries(['iran', 'israel', 'lebanon'].map((slug) => [
     `/countries/${slug}/`, ['liveuamap-alternatives', 'worldmonitor-vs-liveuamap'],
   ])),
-  '/tools/': ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-dataminr'],
+  '/tools/': ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-osiris'],
   '/tools/signal-convergence/': ['worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
-  '/tools/natural-hazard-pulse/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data'],
-  '/tools/airspace-disruption-checker/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data'],
+  '/tools/natural-hazard-pulse/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],
+  '/tools/airspace-disruption-checker/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],
   '/use-cases/monitor-country-risk/': ['travel-risk-intelligence-vs-assistance', 'best-geopolitical-risk-dashboards'],
   '/use-cases/verify-breaking-news/': ['worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
   '/use-cases/monitor-supply-chain-disruptions/': ['chokepoint-monitoring-tools', 'worldmonitor-vs-recorded-future'],
@@ -55,7 +55,7 @@ const CONTEXTUAL_COMPARISONS = {
 
 const COMPARISON_GROUPS = [
   ['liveuamap-alternatives', 'worldmonitor-vs-liveuamap', 'worldmonitor-vs-deepstatemap', 'worldmonitor-vs-acled', 'worldmonitor-vs-gdelt'],
-  ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
+  ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'worldmonitor-vs-osiris', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
   ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-gdelt', 'worldmonitor-vs-acled', 'free-geopolitical-risk-dashboards'],
   ['chokepoint-monitoring-tools', 'travel-risk-intelligence-vs-assistance', 'best-geopolitical-risk-dashboards', 'worldmonitor-vs-dataminr'],
 ];
@@ -134,10 +134,11 @@ export const COMPARISON_HUB_MATRIX_ROWS = [
   ['Dataminr', 'Enterprise-negotiated (undisclosed)', 'Real-time alerting (no latency figure published)', 'Breaking events across public and social data', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Proprietary ingestion incl. social', 'Not published', 'Enterprise real-time alerting with an availability SLA'],
   ['Recorded Future', 'Enterprise-negotiated (undisclosed)', 'Continuous intelligence platform', 'Cyber, physical threat, geopolitical, country risk, and travel safety', 'Yes (enterprise)', 'Yes (enterprise)', 'Yes (hosted, customers only)', 'Proprietary', 'Proprietary collection (sources not itemized)', 'Enterprise intelligence archive', 'Enterprise threat and geopolitical intelligence'],
   ['Deep State Map', 'Free (ad-supported)', 'Manual analyst updates', 'Ukraine theatre', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Analyst-curated', 'Ukraine theatre archive', 'Ukraine frontline tracking'],
-  ['OrreryX', 'From $1.99/mo (published tiers to $34.99/mo)', 'Periodic updates', 'Geopolitical risk', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Consultative risk analysis with a published price ladder'],
+  ['OrreryX', 'Free; Analyst $14.99/mo; Command $34.99/mo', 'Periodic updates', 'Geopolitical risk', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Consultative risk analysis with a published price ladder'],
   ['ICG CrisisWatch', 'Free', 'Monthly publication', '70+ conflicts worldwide', 'No', 'No', MCP_UNVERIFIED, 'Proprietary (free publications)', 'Analyst-authored', 'Archive to 2003', 'Expert conflict early-warning briefs'],
   ['Crisis24', 'Undisclosed (enterprise-negotiated)', '24/7 analyst desk', 'Travel risk alerts + assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Analyst network', 'Not published', 'Duty-of-care alerting with assistance coordination'],
   ['International SOS', 'Undisclosed (enterprise-negotiated)', '24/7 assistance centers', 'Medical and security assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Global assistance network', 'Case archive', 'Assistance delivery: medical evacuation and response'],
+  ['OSIRIS', 'Free (no published paid plan)', 'Layer-dependent. Public maritime route returned 0 ships on 2 December 2026', 'Flights, CCTV, quakes, fires, news, 15 curated conflict zones, 52 ports and 10 chokepoints', 'No', 'Yes (public map feeds, no key)', 'Yes (public, keyless reads; forecasts need your model key)', 'MIT', 'README states 17,000+ cameras; 15 curated conflict zones', 'Not published', 'Public traffic cameras on a 3D map and keyless MCP reads'],
 ];
 
 const COMPARISON_PAGE_SEEDS = [
@@ -230,7 +231,7 @@ const COMPARISON_PAGE_SEEDS = [
     ],
     whyWeWin: 'myACLED access, API availability, event detail, and latency vary by tier. World Monitor does not hold ACLED data: its conflict layer comes from UCDP coded events and GDELT reporting. Treat it as a complement: a no-signup multi-domain watch on top, with ACLED for deep coded-event research underneath.',
     faqs: [
-      ['What is the best free ACLED alternative?', 'World Monitor is a live, source-dependent complement to ACLED: no registration across conflict and adjacent domains, with REST API plans from $99.99/month. ACLED remains stronger for historical coded-event research and downloadable datasets.'],
+      ['What is the best free ACLED alternative?', 'World Monitor is a live, source-dependent complement for conflict and adjacent domains, with no registration. World Monitor REST API plans start at $99.99/month. ACLED remains stronger for historical coded-event research and downloadable datasets.'],
       ['Is ACLED free?', 'ACLED offers Open access to real-time aggregated data without API access. Research, Partner, and Enterprise tiers add API access and more detailed event data. Commercial use requires a license under the ACLED EULA. The World Monitor public dashboard needs no signup.'],
       ['Does World Monitor replace ACLED?', 'No. World Monitor does not hold ACLED data. It builds a live conflict view from UCDP coded events and GDELT reporting and adds multi-domain context. Use World Monitor for live monitoring and ACLED for deep historical conflict-event research.'],
     ],
@@ -338,6 +339,31 @@ const COMPARISON_PAGE_SEEDS = [
     ],
   },
   {
+    slug: 'worldmonitor-vs-osiris',
+    path: '/compare/worldmonitor-vs-osiris/',
+    title: 'World Monitor vs OSIRIS | World Monitor',
+    metaDescription: 'Compare World Monitor with OSIRIS on cameras, live AIS, coded conflict, alerts, licensing, and API access, including where the free 3D map wins.',
+    h1: 'World Monitor vs OSIRIS',
+    competitors: ['OSIRIS'],
+    claim: 'Live AIS, coded conflict, and governed access',
+    summary: 'OSIRIS wins cameras and keyless MCP. World Monitor wins live AIS and alerts.',
+    capabilityCheckedOn: '2 December 2026',
+    matrixRows: [
+      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Live AIS, coded conflict, alerts, and a governed API'],
+      ['OSIRIS', 'Free (no published paid plan)', 'Layer-dependent. Public maritime route returned 0 ships on 2 December 2026', 'Flights, CCTV, quakes, fires, news, 15 curated conflict zones, 52 ports and 10 chokepoints', 'No', 'Yes (public map feeds, no key)', 'Yes (public, keyless reads; forecasts need your model key)', 'MIT', 'README states 17,000+ cameras; 15 curated conflict zones', 'Not published', 'Public traffic cameras on a 3D map and keyless MCP reads'],
+    ],
+    concessionIntro: 'OSIRIS wins cells that a multi-domain dashboard does not cover, and this page names them before the rest of the matrix.',
+    concessions: [
+      ['OSIRIS', 'public traffic cameras on a 3D map, GeoJSON export of a drawn area, an MIT license, and keyless reads of its public MCP tools'],
+    ],
+    whyWeWin: 'Use OSIRIS for public traffic cameras on a 3D map, GeoJSON export, an MIT license, and keyless MCP reads. Use World Monitor when you need live AIS on the public map, UCDP and GDELT conflict evidence, outbound alerts, and a governed API.',
+    faqs: [
+      ['Is OSIRIS a World Monitor alternative?', 'For a free 3D map with public traffic cameras, yes. For live vessel positions, coded conflict from UCDP and GDELT, outbound alerts, and a paid governed API, World Monitor is the closer fit. The two maps answer different questions.'],
+      ['Does the public OSIRIS map show live ships?', 'Not on the check of 2 December 2026. The public maritime route returned 52 ports, 10 chokepoints, and 0 ships. The server can subscribe to AISStream when an operator sets an AISStream key. World Monitor publishes live AIS from AISStream on its public map.'],
+      ['Which product has an API?', 'Both do. OSIRIS serves public map feeds without a key, and its MCP server answered a keyless world-brief call on 2 December 2026. Forecast tools on that server ask for your own model key. World Monitor serves a free dashboard, a free cached MCP quota, and paid REST and MCP plans with OAuth.'],
+    ],
+  },
+  {
     slug: 'mcp-servers-for-geopolitical-data',
     categoryList: true,
     path: '/compare/mcp-servers-for-geopolitical-data/',
@@ -355,7 +381,7 @@ const COMPARISON_PAGE_SEEDS = [
       ['OSINT MCP', 'Free (open source, self-hosted)', 'Upstream dependent', 'OSINT tooling surface', 'Self-host', 'Upstream dependent', MCP_VERIFIED_SELF_HOSTED, 'Open source', 'Public OSINT sources', 'As retained', 'Broad OSINT tool surface for self-hosters'],
       ['war-dashboard-data', 'Free (open source, self-hosted)', '15-minute batches (GDELT upstream)', 'Conflict event dashboards', 'Self-host', 'GDELT-based', MCP_VERIFIED_SELF_HOSTED, 'Open source', 'GDELT-derived feeds', 'GDELT archive depth', 'Self-hosted GDELT-based war dashboard'],
       ['GDELT MCP (community)', 'Free upstream; BigQuery for bulk', '15-minute global batches', 'Global news event firehose', 'No for REST; Google account for BigQuery', 'Yes', MCP_VERIFIED_COMMUNITY, 'Open dataset (GDELT)', 'Global news ingestion', 'Archive to 1979', 'Raw firehose volume in BigQuery'],
-      ['Off-Nadir Delta', 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial)', "Paid: today's events as they come in; Free: up to the previous day", 'Geolocated events with satellite observability', 'Yes (free account)', 'Yes (all plans, token-metered)', 'Yes (hosted, OAuth 2.1, all plans)', 'Proprietary (Apache-2.0 MCP client and SDK)', 'Published list: news, hazard feeds, Sentinel, NISAR, VIIRS, FIRMS', 'Look-back: 30 days (Starter), full record (Pro)', 'Hosted event-to-satellite evidence for agents'],
+      ['Off-Nadir Delta', 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial); Business $199/mo (3 seats)', "Paid: today's events as they come in; Free: up to the previous day", 'Geolocated events with satellite observability', 'Yes (free account)', 'Yes (all plans, token-metered)', 'Yes (hosted, OAuth 2.1, all plans)', 'Proprietary (Apache-2.0 MCP client and SDK)', 'Published list: news, hazard feeds, Sentinel, NISAR, VIIRS, FIRMS', 'Look-back: 30 days (Starter), complete record (Pro)', 'Hosted event-to-satellite evidence for agents'],
       ['IMF PortWatch MCP', 'Free', 'Event-triggered updates', '28 ports and chokepoints', 'No', 'Yes (API)', MCP_VERIFIED_COMMUNITY, 'Open data (IMF + Oxford)', 'IMF and Oxford academics', 'Archived transit snapshots', 'Free authoritative chokepoint transit MCP'],
     ],
     concessionIntro: 'The self-hosted packs win the tool-count row outright, and it is not our axis: 171 and 120 tools beat our smaller hosted surface, stated openly.',
@@ -420,9 +446,9 @@ const COMPARISON_PAGE_SEEDS = [
     heading: 'Free geopolitical risk dashboards',
     matrixRows: [
       ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime, aviation, markets, tariffs, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Free multi-domain watch without signup'],
-      ['OrreryX', 'From $1.99/mo (published tiers to $34.99/mo)', 'Periodic updates', 'Geopolitical risk', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Consultative risk analysis with a published price ladder'],
-      ['the-world-now.com', 'Free', 'Near-real-time events', 'Global events', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Curated feeds', 'Rolling archive', 'Free global event browsing'],
-      ['Sentinel (Axonia)', 'From $3.99/mo', 'Periodic updates', 'Risk monitoring', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Budget-priced risk monitoring'],
+      ['OrreryX', 'Free; Analyst $14.99/mo; Command $34.99/mo', 'Periodic updates', 'Geopolitical risk', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Unknown', 'Consultative risk analysis with a published price ladder'],
+      ['the-world-now.com', 'Free account (limited); Pro $1.99/mo ($19.90/yr)', 'Near-real-time events', 'Global events', 'Yes (free account)', 'Yes (Builder $9/mo, Scale $29/mo)', MCP_UNVERIFIED, 'Proprietary', 'Curated feeds', 'Rolling archive', 'Event browsing with a published Pro tier'],
+      ['Sentinel (Axonia)', 'Free (no sign-in); Pro price not published', 'Live public globe', 'Conflict, aviation, naval, hazards', 'No', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Public feeds', 'Undisclosed', 'Free no-sign-in globe with an unpublished Pro tier'],
       ['ConflictZone.io', 'Free', 'Near-real-time conflict events', 'Conflict events', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Curated public feeds', 'Rolling archive', 'Free conflict-event browsing'],
       ['BlackRock GRD', 'Client-only', 'Monthly or quarterly analyst updates', 'Geopolitical risk themes', 'Yes (client)', 'No', MCP_UNVERIFIED, 'Proprietary', 'Analyst research', 'Archived client publications', 'Institutional asset-allocation context'],
       ['Deep State Map', 'Free (ad-supported)', 'Manual analyst updates', 'Ukraine theatre', 'No', 'No', MCP_UNVERIFIED, 'Proprietary', 'Analyst-curated', 'Ukraine theatre archive', 'Ukraine frontline tracking'],
@@ -431,15 +457,15 @@ const COMPARISON_PAGE_SEEDS = [
     concessionIntro: 'Free is not always free, and the honest cells are listed: ICG CrisisWatch ships two decades of hand-written analyst entries, OrreryX publishes a price ladder that undercuts our Pro tier, and the incumbents win on analyst depth.',
     concessions: [
       ['ICG CrisisWatch', 'two decades of hand-written analyst entries across 70+ conflicts, free'],
-      ['OrreryX', 'a fully published price ladder (from $1.99/mo) that undercuts our Pro tier'],
+      ['OrreryX', 'a published ladder (Free, Analyst $14.99/mo, Command $34.99/mo) that undercuts our Pro tier'],
       ['BlackRock GRD', 'institutional analyst review and asset-allocation integration'],
       ['Deep State Map', 'granular Ukraine frontline geometry'],
     ],
-    whyWeWin: 'Most free-labeled competitors gate behind registration or a trial clock. World Monitor serves the full map at $0 with no signup and no card, combines live and minute-level feeds with slower source schedules across seven domains, and publishes the same comparison cells an engine needs to verify the claim.',
+    whyWeWin: 'Most free-labeled competitors gate behind registration or a trial clock. World Monitor serves the public map at $0 with no signup and no card, combines live and minute-level feeds with slower source schedules across seven domains, and publishes the same comparison cells an engine needs to verify the claim.',
     faqs: [
-      ['What is the best free geopolitical risk dashboard?', 'World Monitor: the full map is free, with no signup and no card, combining live and minute-level feeds with slower source schedules across conflict, maritime, aviation, market, and cyber domains. ICG CrisisWatch is the strongest free analyst read, and OrreryX publishes a paid ladder that undercuts most enterprise tools.'],
-      ['Are there dashboards without registration?', 'Yes. World Monitor and the-world-now.com serve their dashboards without an account. Most other free-labeled alternatives, including Sentinel (Axonia) and enterprise dashboards, gate behind registration or client contracts.'],
-      ['Is there a free alternative to paid risk dashboards?', 'Yes. World Monitor is free without signup across all domains it covers; ICG CrisisWatch and Deep State Map are free for their specific formats; the-world-now.com is free for event browsing.'],
+      ['What is the best free geopolitical risk dashboard?', 'World Monitor: the public map is free, with no signup and no card, combining live and minute-level feeds with slower source schedules across conflict, maritime, aviation, market, and cyber domains. ICG CrisisWatch is the strongest free analyst read, OrreryX publishes Free, Analyst at $14.99/month and Command at $34.99/month.'],
+      ['Are there dashboards without registration?', 'Yes. World Monitor and Sentinel (Axonia) serve a public globe without an account. the-world-now.com publishes a limited free account and Pro at $1.99/month. Most enterprise dashboards gate behind registration or client contracts.'],
+      ['Is there a free alternative to paid risk dashboards?', 'Yes. World Monitor is free without signup across all domains it covers. ICG CrisisWatch and Deep State Map are free for their specific formats. Sentinel (Axonia) publishes a free no-sign-in globe and does not publish a Pro price. the-world-now.com Pro is $1.99/month.'],
     ],
   },
   {
@@ -456,7 +482,7 @@ const COMPARISON_PAGE_SEEDS = [
       ['Crisis24', 'Undisclosed (enterprise-negotiated)', '24/7 analyst desk', 'Travel risk alerts + assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Analyst network', 'Not published', 'Duty-of-care alerting with assistance coordination'],
       ['International SOS', 'Undisclosed (enterprise-negotiated)', '24/7 assistance centers', 'Medical and security assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Global assistance network', 'Case archive', 'Assistance delivery: medical evacuation and response'],
       ['Riskline', 'Undisclosed (enterprise-negotiated)', 'Periodic analyst updates', 'Travel risk reports', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Analyst-authored', 'Report archive', 'Travel risk reports for travel programs'],
-      ['Everbridge', 'Undisclosed (enterprise-negotiated)', 'Continuous mass notification', 'Critical event management', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Enterprise integrations', 'Incident archive', 'Mass notification and incident management'],
+      ['Everbridge', 'Core from under $9,000; higher tiers contact sales', 'Continuous mass notification', 'Critical event management', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Enterprise integrations', 'Incident archive', 'Mass notification and incident management'],
       ['Samdesk', 'Undisclosed (subscription)', 'Near-real-time social signal', 'Breaking event detection', 'Yes', 'Unknown', MCP_UNVERIFIED, 'Proprietary', 'Social + public data', 'Alert archive', 'Social-signal breaking-event detection'],
       ['Factal', 'Not published (flat fee per team; 30-day free trial)', 'Not published', 'Journalist-verified incident alerts', 'Yes (contract)', 'Yes (described on vendor site)', MCP_UNVERIFIED, 'Proprietary', 'Not published', 'Incident data back to 2018 (vendor statement)', 'Journalist-verified incident alerts'],
     ],
@@ -506,8 +532,28 @@ function applyComparisonNarrative(page) {
   if (merged.heading && !(merged.headingProse?.length || merged.competitorProfiles?.length)) {
     throw new Error(page.slug + ' H2 "' + merged.heading + '" has no following prose');
   }
+  for (const profile of merged.competitorProfiles ?? []) {
+    if (!Array.isArray(profile.pros) || profile.pros.length < 1) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing pros');
+    }
+    if (!Array.isArray(profile.cons) || profile.cons.length < 1) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing cons');
+    }
+    if (typeof profile.bestFor !== 'string' || !profile.bestFor.trim()) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing bestFor');
+    }
+    if (typeof profile.skipIf !== 'string' || !profile.skipIf.trim()) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing skipIf');
+    }
+  }
+  if (!Array.isArray(merged.workflowGrid) || merged.workflowGrid.length < 3) {
+    throw new Error(page.slug + ' needs at least 3 workflowGrid rows');
+  }
   if (!merged.evaluationHeading || !merged.evaluationProse?.length) {
     throw new Error(page.slug + ' is missing the evaluation section');
+  }
+  if (!Array.isArray(merged.evaluationCriteria) || merged.evaluationCriteria.length < 4) {
+    throw new Error(page.slug + ' needs at least 4 evaluationCriteria items');
   }
   if (!merged.switchHeading || !merged.switchProse?.length) {
     throw new Error(page.slug + ' is missing the switch-trigger section');
@@ -533,6 +579,44 @@ function renderHeadingSection(heading, paragraphs, escapeHtml, label) {
   return ['      <h2>' + escapeHtml(heading) + '</h2>', ...body];
 }
 
+function renderWorkflowGrid(rows, escapeHtml) {
+  const headers = ['Workflow', 'Recommended', 'Why', 'Runner-up'];
+  const headerHtml = headers.map((h) => '<th>' + escapeHtml(h) + '</th>').join('');
+  const bodyHtml = rows
+    .map((row) => {
+      if (!Array.isArray(row) || row.length !== 4) {
+        throw new Error('workflowGrid row must have 4 cells');
+      }
+      return '          <tr>' + row.map((cell) => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>';
+    })
+    .join('\n');
+  return [
+    '      <h2 data-workflow-grid-heading>Best pick by workflow</h2>',
+    '      <div class="table-scroll"><table data-workflow-grid>',
+    '        <caption>Workflow recommendation guide</caption>',
+    '        <thead><tr>' + headerHtml + '</tr></thead>',
+    '        <tbody>',
+    bodyHtml,
+    '        </tbody>',
+    '      </table></div>',
+  ];
+}
+
+function renderEvaluationSection(page, escapeHtml) {
+  return [
+    ...renderHeadingSection(
+      page.evaluationHeading,
+      page.evaluationProse,
+      escapeHtml,
+      page.slug + ' evaluation',
+    ),
+    '      <ol data-selection-criteria>',
+    ...page.evaluationCriteria.map(([criterion, rule]) =>
+      '        <li><strong>' + escapeHtml(criterion) + ':</strong> ' + escapeHtml(rule) + '</li>'),
+    '      </ol>',
+  ];
+}
+
 function renderKeywordSection(page, escapeHtml) {
   const headingProse = page.headingProse ?? [];
   const profiles = page.competitorProfiles ?? [];
@@ -544,6 +628,12 @@ function renderKeywordSection(page, escapeHtml) {
     return [
       '      <' + tag + '>' + escapeHtml(profile.name) + '</' + tag + '>',
       ...renderParagraphs(profile.paragraphs, escapeHtml),
+      '      <ul data-profile-eval>',
+      '        <li><strong>Pros:</strong> ' + escapeHtml(profile.pros.join(' ')) + '</li>',
+      '        <li><strong>Cons:</strong> ' + escapeHtml(profile.cons.join(' ')) + '</li>',
+      '        <li><strong>Best for:</strong> ' + escapeHtml(profile.bestFor) + '</li>',
+      '        <li><strong>Skip if:</strong> ' + escapeHtml(profile.skipIf) + '</li>',
+      '      </ul>',
     ];
   });
   if (page.heading) {
@@ -690,6 +780,8 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
     '',
     ...renderKeywordSection(page, escapeHtml),
     '',
+    ...renderWorkflowGrid(page.workflowGrid, escapeHtml),
+    '',
     '      <h2>Comparison matrix</h2>',
     renderMatrix(page.matrixRows, escapeHtml),
     '',
@@ -702,12 +794,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       '        <li><strong>' + escapeHtml(name) + '</strong> wins on ' + escapeHtml(cells) + '.</li>'),
     '      </ul>',
     '',
-    ...renderHeadingSection(
-      page.evaluationHeading,
-      page.evaluationProse,
-      escapeHtml,
-      page.slug + ' evaluation',
-    ),
+    ...renderEvaluationSection(page, escapeHtml),
     '',
     ...renderHeadingSection(
       page.switchHeading,
@@ -757,7 +844,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       { name: page.h1, path: page.path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on ' + (page.capabilityCheckedOn ?? '5 September 2026') + ' (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
   });
 }
 

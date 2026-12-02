@@ -282,7 +282,7 @@ describe('blog SEO and GEO corpus contract', () => {
     );
     assert.match(
       comparison.source,
-      /\| Price \| \$24K\/yr \(Quartz, 2022\) \| Undisclosed \(enterprise-negotiated\) \| Undisclosed \(enterprise-negotiated\) \| Undisclosed \(enterprise-negotiated\) \| Free \|/,
+      /\| Price \| Bloomberg Terminal \$24,000\/yr \(Quartz, 2022\) \| Undisclosed \(enterprise-negotiated\) \| Undisclosed \(enterprise-negotiated\) \| Undisclosed \(enterprise-negotiated\) \| Free \|/,
       'the price row must not turn negotiated vendor prices into estimates',
     );
     assert.doesNotMatch(comparison.source, DISALLOWED_COMPARISON_PRICE_TERMS);

@@ -85,8 +85,8 @@ describe('pro sign-up code card escape', () => {
       {
         op: 'openSignIn',
         props: {
-          afterSignInUrl: returnUrl,
-          afterSignUpUrl: returnUrl,
+          forceRedirectUrl: returnUrl,
+          signUpForceRedirectUrl: returnUrl,
           initialValues: { emailAddress: 'existing-buyer@example.com' },
         },
       },
@@ -138,8 +138,8 @@ describe('pro sign-in code card escape', () => {
     assert.deepEqual(calls.at(-1), {
       op: 'openSignUp',
       props: {
-        afterSignInUrl: returnUrl,
-        afterSignUpUrl: returnUrl,
+        forceRedirectUrl: returnUrl,
+        signInForceRedirectUrl: returnUrl,
         initialValues: { emailAddress: 'new-buyer@example.com' },
       },
     });

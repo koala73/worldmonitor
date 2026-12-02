@@ -5908,6 +5908,34 @@
           "removeSelf": "Huwezi kuondoa kiti chako mwenyewe. Wasiliana na msaada ili kubadilisha msimamizi.",
           "tooMany": "Alika hadi watu 10 kwa wakati mmoja.",
           "rateLimited": "Umetuma idadi ya juu ya mialiko inayoruhusiwa kwa siku. Jaribu tena kesho."
+        },
+        "ema": {
+          "heading": "Ingia kupitia Claude",
+          "statusOn": "Imewashwa",
+          "statusOff": "Imezimwa",
+          "turnOn": "Washa",
+          "turnOff": "Zima",
+          "description": "Kwa Enterprise Managed Auth, wanachama wa shirika lako la Claude huunganisha World Monitor ndani ya Claude bila kuingia kando. Kuingia kunakotolewa na Claude pekee; wanachama hupata ufikiaji wa kusoma tu.",
+          "setupGuide": "Mwongozo wa usanidi",
+          "tenantId": "Kitambulisho cha mpangaji",
+          "copy": "Nakili",
+          "copied": "Kitambulisho cha mpangaji kimenakiliwa",
+          "copyFailed": "Imeshindwa kunakili kitambulisho cha mpangaji",
+          "issuersLabel": "Watoaji wa Claude wanaoaminika",
+          "noIssuers": "Bado hakuna watoaji. Bofya \"Connect\" katika usanidi wa kuunganisha kiotomatiki wa Claude, au bandika URL ya mtoaji wa Claude hapa.",
+          "issuerLabel": "URL ya mtoaji wa Claude",
+          "add": "Ongeza",
+          "added": "Mtoaji ameongezwa",
+          "removed": "Mtoaji ameondolewa",
+          "confirmRemove": "Uache kumwamini {{issuer}}? Wanachama walioingia kupitia mtoaji huyo wataendelea kuwa na ufikiaji kwa hadi saa moja.",
+          "confirmTurnOff": "Uzime kuingia kupitia Claude? Wanachama ambao tayari wameingia wataendelea kuwa na ufikiaji kwa hadi saa moja.",
+          "errors": {
+            "invalid": "Weka URL ya mtoaji wa Claude katika muundo https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Akaunti nyingine ya World Monitor tayari inamwamini mtoaji huyu. Wasiliana na timu ya usaidizi.",
+            "limit": "Akaunti hii tayari inawaamini watoaji 10, ambayo ndiyo idadi ya juu zaidi. Ondoa mmoja kwanza.",
+            "failed": "Imeshindwa kusasisha kuingia kupitia Claude. Jaribu tena.",
+            "loadFailed": "Imeshindwa kupakia mipangilio ya kuingia kupitia Claude."
+          }
         }
       },
       "switchYearly": {

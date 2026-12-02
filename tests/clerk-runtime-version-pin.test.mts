@@ -77,4 +77,25 @@ describe('Clerk runtime version pin (#7352)', () => {
     // mirroring it here keeps the pairing visible in the test run too.
     assert.equal(declared.split('.')[0], '6');
   });
+
+  it('pro-test pins the exact same @clerk/clerk-js and @clerk/ui runtime versions as root', () => {
+    const proPkg = JSON.parse(readFileSync('pro-test/package.json', 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const proLock = JSON.parse(readFileSync('pro-test/package-lock.json', 'utf8')) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const proClerkSrc = readFileSync('pro-test/src/services/clerk.ts', 'utf8');
+    const proDeclared = proPkg.dependencies?.['@clerk/clerk-js'] ?? proPkg.devDependencies?.['@clerk/clerk-js'] ?? '';
+    const proInstalled = proLock.packages['node_modules/@clerk/clerk-js']?.version ?? '';
+    const rootUiMatch = clerkServiceSrc.match(/const CLERK_UI_VERSION = '([^']*)';/);
+    const proUiMatch = proClerkSrc.match(/const CLERK_UI_VERSION = '([^']*)';/);
+
+    assert.equal(proDeclared, declared, 'pro-test @clerk/clerk-js must match root exact pin');
+    assert.equal(proInstalled, declared, 'pro-test lockfile @clerk/clerk-js must match declared exact pin');
+    assert.ok(rootUiMatch, 'CLERK_UI_VERSION must remain a plain literal in src/services/clerk.ts');
+    assert.ok(proUiMatch, 'CLERK_UI_VERSION must remain a plain literal in pro-test/src/services/clerk.ts');
+    assert.equal(proUiMatch![1], rootUiMatch![1], 'pro-test CLERK_UI_VERSION must match root');
+  });
 });

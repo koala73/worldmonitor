@@ -5945,6 +5945,34 @@
           "removeSelf": "Nu poți elimina propriul tău loc. Contactează suportul pentru a schimba administratorul.",
           "tooMany": "Invită până la 10 persoane odată.",
           "rateLimited": "Ai atins numărul maxim de invitații permise pe zi. Încearcă din nou mâine."
+        },
+        "ema": {
+          "heading": "Conectare din Claude",
+          "statusOn": "Activat",
+          "statusOff": "Dezactivat",
+          "turnOn": "Activează",
+          "turnOff": "Dezactivează",
+          "description": "Cu Enterprise Managed Auth, membrii organizației tale Claude conectează World Monitor în Claude fără o conectare separată. Doar conectări emise de Claude; membrii primesc acces doar pentru citire.",
+          "setupGuide": "Ghid de configurare",
+          "tenantId": "ID Tenant",
+          "copy": "Copiază",
+          "copied": "ID Tenant copiat",
+          "copyFailed": "Nu s-a putut copia ID-ul Tenant",
+          "issuersLabel": "Emitenți Claude de încredere",
+          "noIssuers": "Niciun emitent încă. Fă clic pe „Connect” în configurarea conectării automate din Claude sau lipește aici URL-ul emitentului Claude.",
+          "issuerLabel": "URL-ul emitentului Claude",
+          "add": "Adaugă",
+          "added": "Emitent adăugat",
+          "removed": "Emitent eliminat",
+          "confirmRemove": "Nu mai ai încredere în {{issuer}}? Membrii care s-au conectat prin acesta își păstrează accesul timp de până la o oră.",
+          "confirmTurnOff": "Dezactivezi conectarea din Claude? Membrii deja conectați își păstrează accesul timp de până la o oră.",
+          "errors": {
+            "invalid": "Introdu un URL de emitent Claude în formatul https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Un alt cont World Monitor are deja încredere în acest emitent. Contactează asistența.",
+            "limit": "Acest cont are deja încredere în numărul maxim de 10 emitenți. Elimină mai întâi unul.",
+            "failed": "Nu s-a putut actualiza conectarea din Claude. Încearcă din nou.",
+            "loadFailed": "Nu s-au putut încărca setările de conectare din Claude."
+          }
         }
       },
       "switchYearly": {

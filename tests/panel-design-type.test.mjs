@@ -252,7 +252,7 @@ const LITERAL_WEIGHT = {
 };
 /** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
 const OFF_SCALE = {
-  'src/styles/main.css': 133, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/main.css': 132, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
   'src/styles/happy-theme.css': 25,
   'src/styles/route-explorer.css': 20,
@@ -280,6 +280,56 @@ const OFF_SCALE = {
   'src/utils/desktop-sign-in-waiting.ts': 1,
   'src/utils/export-report.ts': 1,
   'src/utils/widget-sanitizer.ts': 1, // a sandboxed iframe document with its own :root
+};
+/**
+ * Literal px or rem font sizes, per file (batch 15). Panels size text with the role tokens
+ * (--fs-2xs … --fs-3xl, --fs-body), so a size change or a role decision happens in one place.
+ * Every file still listed is outside the panels or not yet migrated; lower its count when one is fixed.
+ */
+const LITERAL_SIZE = {
+  'src/styles/aircraft-emergencies.css': 2,
+  'src/styles/country-deep-dive.css': 203,
+  'src/styles/embed.css': 12,
+  'src/styles/happy-theme.css': 45,
+  'src/styles/investigation-war-room.css': 10,
+  'src/styles/main.css': 737, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
+  'src/styles/map-context-menu.css': 1,
+  'src/styles/orbital-image-viewer.css': 8,
+  'src/styles/orbital-satellite-sites.css': 3,
+  'src/styles/orbital-watch.css': 38,
+  'src/styles/panels.css': 8, // glyphs, the Latest Brief cover (its own typeface), the map overlay caption, the watchlist modal
+  'src/styles/plugin-country.css': 1,
+  'src/styles/plugin-market.css': 6,
+  'src/styles/plugin.css': 2,
+  'src/styles/reservoir-levels.css': 5, // the reservoir map popup
+  'src/styles/route-explorer.css': 44,
+  'src/styles/settings-window.css': 49,
+  'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
+  'src/components/AviationCommandBar.ts': 22, // a command overlay, not a panel
+  'src/components/BusinessSeatsSection.ts': 11,
+  'src/components/CountryBriefOutput.ts': 3, // country page
+  'src/components/CountryDeepDivePanel.ts': 31, // country page
+  'src/components/CountryTimeline.ts': 5, // country page
+  'src/components/DeckGLMap.ts': 5,
+  'src/components/EnterpriseSeatsSection.ts': 12,
+  'src/components/GlobeMap.ts': 76,
+  'src/components/LlmStatusIndicator.ts': 1,
+  'src/components/Map.ts': 9,
+  'src/components/MapPopup.ts': 38,
+  'src/components/ProActivationChip.ts': 3,
+  'src/components/ProgressChartsPanel.ts': 6, // Happy variant
+  'src/components/SignupLifecycleOverlay.ts': 12,
+  'src/components/SpeciesComebackPanel.ts': 3, // Happy variant
+  'src/components/TechReadinessPanel.ts': 1, // the loading hourglass glyph
+  'src/components/WatchlistEditor.ts': 7,
+  'src/components/about-you-card-styles.ts': 7,
+  'src/components/checkout-failure-banner.ts': 3,
+  'src/components/payment-failure-banner.ts': 4,
+  'src/components/watchlist-modal.ts': 1,
+  'src/utils/desktop-sign-in-waiting.ts': 1,
+  'src/utils/export-report.ts': 6,
+  'src/utils/terminal-chart.ts': 1, // chart modal and stock research overlay
+  'src/utils/widget-sanitizer.ts': 6, // a sandboxed iframe document with its own :root
 };
 const SCALE = new Set([9, 10, 11, 12, 14, 18, 24, 32]);
 const isOffScale = (d) => d.prop === 'font-size' && sizePx(d.value) !== null && sizePx(d.value) >= 9 && !SCALE.has(sizePx(d.value));
@@ -342,6 +392,11 @@ describe('panel type scale', () => {
   it('keeps sizes on the type scale, outside the listed files', () => {
     const found = counts(DECLS.filter(isOffScale).map((d) => d.file));
     assert.deepEqual(found, OFF_SCALE, 'use a step of the type scale (--fs-2xs … --fs-3xl), and lower the count when one is fixed');
+  });
+
+  it('sizes text with tokens, outside the listed files', () => {
+    const found = counts(DECLS.filter((d) => d.prop === 'font-size' && sizePx(d.value) !== null).map((d) => d.file));
+    assert.deepEqual(found, LITERAL_SIZE, 'use a role token (calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))), and lower the count when one is fixed');
   });
 
   it('sets panel weights with tokens, outside the listed files', () => {

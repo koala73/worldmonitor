@@ -124,7 +124,7 @@ export function buildNewsMarketChart(
     const y = MARGIN_TOP + ratio * chartHeight;
     const newsValue = newsExtent.max - ratio * (newsExtent.max - newsExtent.min);
     const marketValue = marketExtent.max - ratio * (marketExtent.max - marketExtent.min);
-    return `<line x1="${MARGIN_LEFT}" y1="${y.toFixed(1)}" x2="${width - MARGIN_RIGHT}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)"/><text x="${MARGIN_LEFT - 5}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" style="fill:var(--semantic-elevated-text, var(--semantic-elevated))" font-size="10">${escapeHtml(formatAxisValue(newsValue))}</text><text x="${width - MARGIN_RIGHT + 5}" y="${y.toFixed(1)}" text-anchor="start" dominant-baseline="middle" style="fill:var(--semantic-low-text, var(--semantic-low))" font-size="10">${escapeHtml(formatAxisValue(marketValue))}</text>`;
+    return `<line x1="${MARGIN_LEFT}" y1="${y.toFixed(1)}" x2="${width - MARGIN_RIGHT}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)"/><text x="${MARGIN_LEFT - 5}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" style="fill:var(--semantic-elevated-text, var(--semantic-elevated));font-size:var(--fs-xs)">${escapeHtml(formatAxisValue(newsValue))}</text><text x="${width - MARGIN_RIGHT + 5}" y="${y.toFixed(1)}" text-anchor="start" dominant-baseline="middle" style="fill:var(--semantic-low-text, var(--semantic-low));font-size:var(--fs-xs)">${escapeHtml(formatAxisValue(marketValue))}</text>`;
   }).join('');
   // Three dated labels need about 240 units of plot; a narrower chart keeps the two ends.
   const xLabels = (chartWidth >= 240 ? [0, 0.5, 1] : [0, 1]).map((ratio) => {
@@ -132,7 +132,7 @@ export function buildNewsMarketChart(
     const label = new Date(timestamp).toLocaleString(undefined, {
       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
     });
-    return `<text x="${x(timestamp).toFixed(1)}" y="${height - 7}" text-anchor="${ratio === 0 ? 'start' : ratio === 1 ? 'end' : 'middle'}" style="fill:var(--text-muted)" font-size="10">${escapeHtml(label)}</text>`;
+    return `<text x="${x(timestamp).toFixed(1)}" y="${height - 7}" text-anchor="${ratio === 0 ? 'start' : ratio === 1 ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:var(--fs-xs)">${escapeHtml(label)}</text>`;
   }).join('');
   const newsLines = polylineRuns(news, x, newsY, 3 * 60 * 60 * 1000)
     .filter((run) => run.includes(' '))

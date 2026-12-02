@@ -8,7 +8,7 @@ import {
   freeTierAllowsEvent,
   freeTierAllowsEventType,
 } from '../scripts/lib/free-tier-delivery.cjs';
-import { ORBITAL_SITE_ALERT_EVENT_TYPES, RESERVOIR_ALERT_EVENT_TYPE } from '../shared/alert-rule-shape.ts';
+import { INTELLIGENCE_FINDING_EVENT_TYPE, ORBITAL_SITE_ALERT_EVENT_TYPES, RESERVOIR_ALERT_EVENT_TYPE } from '../shared/alert-rule-shape.ts';
 
 // Delivery-time clamp for the free alert ladder (#4273). These constants
 // mirror shared/alert-capabilities.ts (the relay is CJS); the sets below are
@@ -40,8 +40,9 @@ describe('free-tier delivery clamp (#4273)', () => {
     // (shouldNotify) and carry no country attribution, so this rung is the
     // only thing between a downgraded account's leftover rule and the paid
     // stream. The set mirrors the write-time Pro gates in
-    // convex/alertRules.ts: watched-site orbital alerts + reservoir levels.
-    const proOnlyTypes = [...ORBITAL_SITE_ALERT_EVENT_TYPES, RESERVOIR_ALERT_EVENT_TYPE];
+    // convex/alertRules.ts: watched-site orbital alerts, reservoir levels and
+    // intelligence findings.
+    const proOnlyTypes = [...ORBITAL_SITE_ALERT_EVENT_TYPES, RESERVOIR_ALERT_EVENT_TYPE, INTELLIGENCE_FINDING_EVENT_TYPE];
     assert.deepEqual([...FREE_EXCLUDED_EVENT_TYPES].sort(), [...proOnlyTypes].sort());
     for (const type of proOnlyTypes) {
       assert.equal(freeTierAllowsEventType(0, type), false, type);

@@ -38,7 +38,7 @@ function renderPositionBar(netPct: number, label: string): string {
   const sign = clamped >= 0 ? '+' : '';
   return `
     <div style="margin:3px 0">
-      <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:2px">
+      <div style="display:flex;justify-content:space-between;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:2px">
         <span>${escapeHtml(label)}</span>
         <span style="color:${semanticText(textColor)};font-weight:var(--fw-strong)">${sign}${clamped.toFixed(1)}%</span>
       </div>
@@ -61,8 +61,8 @@ function renderInstrument(item: CotInstrumentData): string {
   return `
     <div style="padding:8px 0;border-bottom:1px solid var(--overlay-light)">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <span style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(item.name)}</span>
-        <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(item.code)}</span>
+        <span style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(item.name)}</span>
+        <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(item.code)}</span>
       </div>
       ${renderPositionBar(amNetPct, item.reportType === 'disaggregated' ? 'Managed Money' : 'Asset Managers')}
       ${item.leveragedFundsAvailable ? renderPositionBar(levNetPct, 'Leveraged Funds') : ''}
@@ -102,12 +102,12 @@ export class CotPositioningPanel extends Panel {
       ? 'Small traders use the CFTC non-reportable residual category. This seed stores the latest weekly snapshot, not historical releases, so a retail trend line is not shown.'
       : 'Small-trader positioning is unavailable until the next CFTC seed refresh. No retail trend line is shown.';
     const dateFooter = reportDate
-      ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:8px;text-align:right">Report date: ${escapeHtml(reportDate)}</div>`
+      ? `<div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:8px;text-align:right">Report date: ${escapeHtml(reportDate)}</div>`
       : '';
     const html = `
       <div style="padding:10px 0">
         ${rows}
-        <div style="margin-top:8px;padding:7px 8px;border:1px solid var(--overlay-medium);border-radius:var(--radius-sm);color:var(--text-dim);font-size:calc(9px * var(--wm-panel-effective-scale, 1));line-height:1.4">${escapeHtml(smallTraderCaveat)}</div>
+        <div style="margin-top:8px;padding:7px 8px;border:1px solid var(--overlay-medium);border-radius:var(--radius-sm);color:var(--text-dim);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));line-height:1.4">${escapeHtml(smallTraderCaveat)}</div>
         ${dateFooter}
       </div>`;
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));

@@ -295,30 +295,32 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-panel { display: grid; gap: 10px; }
         .threat-timeline-summary { display: grid; grid-template-columns: 76px 76px 1fr; gap: 8px; align-items: stretch; }
         .threat-timeline-trend { border: 1px solid var(--border); background: var(--overlay-subtle); border-radius: var(--radius-sm); padding: 8px; min-width: 0; }
-        .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-top: 4px; }
-        .threat-timeline-groups-title { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-secondary); }
+        .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; color: var(--text-secondary); margin-top: 4px; }
+        .threat-timeline-trend-copy { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+        .threat-timeline-footer, .threat-timeline-note { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
+        .threat-timeline-groups-title { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-secondary); }
         .threat-timeline-trend { border: 0; border-left: 2px solid var(--accent); }
         .threat-timeline-trend.worsening { border-left-color: var(--threat-critical); }
         .threat-timeline-trend.easing { border-left-color: var(--semantic-low); }
-        .threat-timeline-trend-label { display: block; color: var(--text-primary); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
+        .threat-timeline-trend-label { display: block; color: var(--text-primary); font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
         .threat-timeline-chart-wrap { border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--overlay-subtle); padding: 6px; }
         .threat-timeline-chart { width: 100%; height: 150px; display: block; overflow: visible; }
         .threat-timeline-grid { stroke: var(--border-color); stroke-dasharray: 3 3; opacity: 0.7; }
         .threat-timeline-axis { stroke: var(--border-color); }
-        .threat-timeline-labels text { fill: var(--text-secondary); font-size: calc(9px * var(--wm-panel-effective-scale, 1)); }
+        .threat-timeline-labels text { fill: var(--text-secondary); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-legend { display: flex; flex-wrap: wrap; gap: 6px; }
-        .threat-timeline-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
+        .threat-timeline-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
         .threat-timeline-swatch { width: 8px; height: 8px; border-radius: 50%; }
         .threat-timeline-groups { display: grid; gap: 8px; }
         .threat-timeline-group { border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; background: var(--overlay-subtle); }
         .threat-timeline-group-header { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px; border-bottom: 1px solid var(--border-color); }
-        .threat-timeline-group-name { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); text-transform: uppercase; letter-spacing: 0; }
-        .threat-timeline-group-count { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
+        .threat-timeline-group-name { font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); color: var(--text-primary); text-transform: uppercase; letter-spacing: 0; }
+        .threat-timeline-group-count { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
         .threat-timeline-item { padding: 8px 9px; display: grid; gap: 4px; }
         .threat-timeline-item + .threat-timeline-item { border-top: 1px solid var(--border-color); }
         .threat-timeline-item-title { color: var(--text-primary); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.35; text-decoration: none; }
         a.threat-timeline-item-title:hover { color: var(--accent); }
-        .threat-timeline-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-secondary); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+        .threat-timeline-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-secondary); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-source, .threat-timeline-source-count { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 1px 6px; color: var(--text-secondary); }
         .threat-critical .threat-timeline-group-header { border-left: 2px solid var(--threat-critical); }
         .threat-high .threat-timeline-group-header { border-left: 2px solid var(--threat-high); }
@@ -327,7 +329,7 @@ export class ThreatTimelinePanel extends Panel {
         .threat-info .threat-timeline-group-header { border-left: 2px solid var(--text-muted); }
         .threat-timeline-empty, .threat-timeline-empty-inline { border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 14px; color: var(--text-secondary); background: var(--bg-secondary); }
         .threat-timeline-empty-title { color: var(--text-primary); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); }
-        .threat-timeline-empty-copy { margin-top: 5px; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
+        .threat-timeline-empty-copy { margin-top: 5px; font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.4; color: var(--text-secondary); }
         @media (max-width: 520px) {
           .threat-timeline-summary { grid-template-columns: 1fr 1fr; }
           .threat-timeline-trend { grid-column: 1 / -1; }

@@ -3258,6 +3258,20 @@
       ]
     },
     {
+      "host": "claude.com",
+      "provider": "Claude link",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: documentation/UI link",
+      "attribution": "Excluded from the provider count: UI link, not an ingested source.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "api/oauth-authorization-server.ts"
+        }
+      ]
+    },
+    {
       "host": "climate.copernicus.eu",
       "provider": "climate.copernicus.eu",
       "kind": "structured",
@@ -22939,6 +22953,9 @@
           "path": "api/oauth-protected-resource.ts"
         },
         {
+          "path": "api/oauth/_ema-assertion.ts"
+        },
+        {
           "path": "api/story.js"
         },
         {
@@ -23081,6 +23098,9 @@
         },
         {
           "path": "src/components/CountryDeepDivePanel.ts"
+        },
+        {
+          "path": "src/components/EnterpriseSeatsSection.ts"
         },
         {
           "path": "src/components/RuntimeConfigPanel.ts"

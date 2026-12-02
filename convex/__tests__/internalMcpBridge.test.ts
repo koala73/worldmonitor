@@ -247,6 +247,43 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
         startDate: "2026-12-01",
       }).ok,
     ).toBe(false);
+    // New closed metrics (#11556, #11507, #11508, #10455)
+    expect(validateClosedMetricArgs({ metric: "investigations_shadow_status" })).toEqual({ ok: true, days: 1 });
+    expect(
+      validateClosedMetricArgs({
+        metric: "investigations_shadow_status",
+        startDate: "2026-12-01",
+        endDate: "2026-12-02",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "pro_checkout_funnel",
+        startDate: "2026-12-05",
+        endDate: "2026-12-11",
+      }),
+    ).toEqual({ ok: true, days: 7 });
+    expect(
+      validateClosedMetricArgs({
+        metric: "pro_checkout_funnel",
+        startDate: "2026-12-05",
+        endDate: "2026-12-12", // 8 days > 7d interactive cap
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClosedMetricArgs({
+        metric: "analyst_usage_window",
+        startDate: "2026-12-01",
+        endDate: "2026-12-07",
+      }),
+    ).toEqual({ ok: true, days: 7 });
+    expect(
+      validateClosedMetricArgs({
+        metric: "live_video_failures",
+        startDate: "2026-12-01",
+        endDate: "2026-12-07",
+      }),
+    ).toEqual({ ok: true, days: 7 });
   });
 
   test("/api/internal-mcp-metric returns HTTP 502 with ok:false when an adapter fails (#6)", async () => {
@@ -692,5 +729,43 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     expect(body.subscriptions).toHaveLength(10);
     expect(body.subscriptionsTruncated).toBe(true);
     expect(body.subscriptions.some((s) => s.dodoSubscriptionId === "sub_active_oldest" && s.status === "active")).toBe(true);
+  });
+
+  test("/api/internal-mcp-metric serves investigations_shadow_status live from Convex shadow tables + Redis index", async () => {
+    const t = convexTest(schema, modules);
+    const auth = { Authorization: "Bearer internal-mcp-dedicated-secret-01" };
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "rtok");
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify([
+            {
+              result: [
+                JSON.stringify({ shadowMode: true, blindSpotCount: 3, noScoredWithinSla: false, fetchedAt: BASE_NOW, sensors: [] }),
+                JSON.stringify({ fetchedAt: BASE_NOW, recordCount: 0, status: "ok", noScoredWithinSla: false }),
+              ],
+            },
+          ]),
+          { status: 200 },
+        ),
+    );
+
+    const res = await t.fetch("/api/internal-mcp-metric", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ metric: "investigations_shadow_status" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      metric: string;
+      result: { value: { convex: { investigations: { total: number } }; redis: { shadowMode: boolean; blindSpotCount: number } } };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.metric).toBe("investigations_shadow_status");
+    expect(body.result.value.convex.investigations.total).toBe(0);
+    expect(body.result.value.redis.shadowMode).toBe(true);
+    expect(body.result.value.redis.blindSpotCount).toBe(3);
   });
 });

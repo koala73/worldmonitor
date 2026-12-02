@@ -52,7 +52,7 @@
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-family: inherit;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -72,7 +72,7 @@
 }
 
 .panel-tab .tab-icon {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .panel-tab .tab-label {
@@ -280,14 +280,14 @@ input.panel-input {
 .wm-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 :where(.wm-table) th {
   padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-align: start;
@@ -734,7 +734,7 @@ input.panel-input {
 .china-nowcast-contribution dd {
   margin: 2px 0 0;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -812,7 +812,7 @@ input.panel-input {
   margin: 6px 0 0;
   padding-left: 16px;
   color: var(--text-secondary);
-  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .china-nowcast-method li {
@@ -863,7 +863,7 @@ input.panel-input {
    Satellite Fires Panel
    ---------------------------------------------------------- */
 .fires-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .fire-row:hover {
@@ -902,7 +902,7 @@ input.panel-input {
   border-radius: var(--radius-sm);
   background: var(--threat-critical);
   color: var(--bg);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.4;
   vertical-align: middle;
@@ -914,14 +914,14 @@ input.panel-input {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--threat-critical) 12%, transparent);
   color: var(--threat-critical);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
 }
 
 .fires-agency-table caption {
   padding: 8px 8px 4px;
   color: var(--text-dim);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   text-align: left;
   text-transform: uppercase;
 }
@@ -929,7 +929,7 @@ input.panel-input {
 .fires-shown-of-total {
   padding: 6px 8px 0;
   color: var(--text-dim);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .fires-footer {
@@ -937,20 +937,20 @@ input.panel-input {
   justify-content: space-between;
   padding: 8px 8px 0;
   color: var(--text-faint);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ----------------------------------------------------------
    Population Exposure Panel
    ---------------------------------------------------------- */
 .popexp-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .popexp-method {
   padding: 8px 10px;
   color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -970,7 +970,7 @@ input.panel-input {
 
 .popexp-card-name {
   color: var(--text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   margin-bottom: 3px;
   word-break: break-word;
@@ -978,7 +978,7 @@ input.panel-input {
 
 .popexp-card-pop {
   color: var(--text-muted);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   font-weight: var(--fw-strong);
 }
@@ -986,7 +986,7 @@ input.panel-input {
 .popexp-coverage {
   padding: 8px 10px;
   color: var(--text-dim);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -995,7 +995,7 @@ input.panel-input {
    Climate Anomaly Panel
    ---------------------------------------------------------- */
 .climate-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .climate-table th:nth-child(2),
@@ -1079,7 +1079,7 @@ input.panel-input {
    Displacement Panel
    ---------------------------------------------------------- */
 .disp-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .disp-stats-grid {
@@ -1235,7 +1235,7 @@ input.panel-input {
 }
 
 .disp-operation {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   margin-top: 1px;
 }
@@ -1247,7 +1247,7 @@ input.panel-input {
 }
 
 .disp-source-note {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   padding: 6px 8px 2px;
 }
@@ -1262,7 +1262,7 @@ input.panel-input {
    UCDP Events Panel
    ---------------------------------------------------------- */
 .ucdp-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .ucdp-header {
@@ -1284,7 +1284,7 @@ input.panel-input {
 
 .ucdp-total-deaths {
   color: var(--threat-critical);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
 }
@@ -1332,7 +1332,7 @@ input.panel-input {
 
 .ucdp-range {
   color: var(--text-faint);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .ucdp-actors {
@@ -1340,7 +1340,7 @@ input.panel-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 .ucdp-country {
@@ -1374,7 +1374,7 @@ input.panel-input {
    Giving Panel (published benchmarks and provenance)
    ---------------------------------------------------------- */
 .giving-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   min-width: 0;
 }
 
@@ -1408,7 +1408,7 @@ input.panel-input {
 .giving-benchmark-value {
   display: block;
   color: var(--text-secondary);
-  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
 }
@@ -1421,7 +1421,7 @@ input.panel-input {
   display: block;
   margin-top: 2px;
   color: var(--text-muted);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -1431,7 +1431,7 @@ input.panel-input {
   display: block;
   margin-top: 4px;
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -1475,7 +1475,7 @@ input.panel-input {
 .giving-unverified {
   display: block;
   color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
 }
 
@@ -1486,6 +1486,7 @@ input.panel-input {
 }
 
 .giving-methodology {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
@@ -1493,7 +1494,7 @@ input.panel-input {
 
 .giving-methodology summary {
   color: var(--text-secondary);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   cursor: pointer;
 }
@@ -1501,7 +1502,7 @@ input.panel-input {
 .giving-methodology p {
   margin: 7px 0;
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -1525,7 +1526,7 @@ input.panel-input {
 
 .giving-methodology-note {
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -1546,7 +1547,7 @@ input.panel-input {
    Security Advisories Panel
    ---------------------------------------------------------- */
 .sa-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .sa-summary {
@@ -1651,7 +1652,7 @@ input.panel-input {
 }
 
 .sa-source {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   margin-left: auto;
 }
@@ -1678,7 +1679,7 @@ input.panel-input {
 
 .sa-time {
   flex-shrink: 0;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -1693,7 +1694,7 @@ input.panel-input {
 }
 
 .sa-footer-source {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1702,7 +1703,7 @@ input.panel-input {
   border: 1px solid var(--border);
   color: var(--text-dim);
   padding: 3px 10px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   cursor: pointer;
   border-radius: var(--radius-sm);
 }
@@ -1716,7 +1717,7 @@ input.panel-input {
    OREF Sirens Panel
    ---------------------------------------------------------- */
 .oref-panel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .oref-status {
@@ -1820,12 +1821,12 @@ input.panel-input {
 }
 
 .oref-alert-time {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
 .oref-alert-areas {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-secondary);
   line-height: 1.35;
 }
@@ -1837,7 +1838,7 @@ input.panel-input {
 }
 
 .oref-history-title {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   margin-bottom: 6px;
   text-align: center;
@@ -1868,7 +1869,7 @@ input.panel-input {
 }
 
 .oref-wave-time {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1912,7 +1913,7 @@ input.panel-input {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-dim);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1960,7 +1961,7 @@ input.panel-input {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--text-dim);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   padding: 2px 7px;
   cursor: pointer;
   transition: all 0.15s;
@@ -2011,7 +2012,7 @@ input.panel-input {
 }
 
 .fdi-asset-name {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
@@ -2022,13 +2023,13 @@ input.panel-input {
 }
 
 .fdi-entity-sub {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .fdi-usd {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
@@ -2047,13 +2048,13 @@ input.panel-input {
 }
 
 .fdi-country {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   white-space: nowrap;
 }
 
 .fdi-sector-badge {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   padding: 1px 5px;
   border-radius: var(--radius-sm);
@@ -2073,13 +2074,13 @@ input.panel-input {
 }
 
 .fdi-status-label {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   white-space: nowrap;
 }
 
 .fdi-year {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   margin-left: auto;
@@ -2089,7 +2090,7 @@ input.panel-input {
   padding: 20px 8px;
   text-align: center;
   color: var(--text-faint);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ----------------------------------------------------------
@@ -2147,7 +2148,7 @@ input.panel-input {
 .wc-drag-handle {
   cursor: grab;
   color: var(--text-faint);
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
   line-height: 1;
   user-select: none;
   flex-shrink: 0;
@@ -2188,7 +2189,7 @@ input.panel-input {
 }
 
 .wc-name {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
@@ -2198,7 +2199,7 @@ input.panel-input {
 
 .wc-home-tag {
   margin-left: 4px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--semantic-positive, #44ff88);
 }
 
@@ -2210,7 +2211,7 @@ input.panel-input {
 }
 
 .wc-exchange {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   font-weight: var(--fw-strong);
 }
@@ -2219,7 +2220,7 @@ input.panel-input {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: 0.5px;
 }
@@ -2253,7 +2254,7 @@ input.panel-input {
 }
 
 .wc-time {
-  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -2266,7 +2267,7 @@ input.panel-input {
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   justify-content: flex-end;
 }
@@ -2298,7 +2299,7 @@ input.panel-input {
   padding: 20px 8px;
   text-align: center;
   color: var(--text-faint);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 /* World Clock Settings View */
@@ -2307,7 +2308,7 @@ input.panel-input {
 }
 
 .wc-region-header {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text-muted);
   text-transform: uppercase;
@@ -2330,7 +2331,7 @@ input.panel-input {
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   transition: background 0.1s;
 }
 
@@ -2354,7 +2355,7 @@ input.panel-input {
 
 .wc-opt-label {
   color: var(--text-faint);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   margin-left: auto;
   flex-shrink: 0;
 }
@@ -2363,7 +2364,14 @@ input.panel-input {
    Airline Intelligence Panel
    ---------------------------------------------------------- */
 .airline-intel-content {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+}
+
+/* Buttons do not inherit font size: without this the Track and Search buttons
+   render at the browser default (13.33px), off the scale. They are controls. */
+.airline-intel-content .icon-btn {
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ---- Ops tab ---- */
@@ -2388,46 +2396,46 @@ input.panel-input {
 .ops-iata {
   font-weight: var(--fw-strong);
   color: var(--text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
 }
 
 .ops-name {
   color: var(--text-secondary);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ops-severity {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
 
 .ops-delay {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   text-align: right;
 }
 
 .ops-cancel {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   text-align: right;
 }
 
 .ops-closed {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--semantic-critical-text, var(--semantic-critical));
   grid-column: 3 / -1;
 }
 
 .ops-notam {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   grid-column: 3 / -1;
 }
 
@@ -2453,12 +2461,12 @@ input.panel-input {
 .flight-num {
   font-weight: var(--fw-strong);
   color: var(--text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
 }
 
 .flight-route {
   color: var(--text-secondary);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2466,7 +2474,7 @@ input.panel-input {
 
 .flight-time {
   width: min-content;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--text-dim);
@@ -2474,19 +2482,19 @@ input.panel-input {
 
 .flight-codeshares {
   grid-column: 2 / -1;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
 .flight-delay {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   text-align: right;
   min-width: 36px;
 }
 
 .flight-status {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
@@ -2516,28 +2524,28 @@ input.panel-input {
 .carrier-name {
   font-weight: var(--fw-strong);
   color: var(--text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .carrier-flights {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   text-align: right;
 }
 
 .carrier-delay {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   text-align: right;
   min-width: 72px;
 }
 
 .carrier-cancel {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   text-align: right;
@@ -2566,25 +2574,25 @@ input.panel-input {
 .track-cs {
   font-weight: var(--fw-strong);
   color: var(--text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
 }
 
 .track-alt {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   text-align: right;
 }
 
 .track-spd {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   text-align: right;
 }
 
 .track-pos {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -2617,7 +2625,7 @@ input.panel-input {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   padding: 5px 12px;
   cursor: pointer;
   font-family: inherit;
@@ -2657,16 +2665,16 @@ input.panel-input {
   font-weight: var(--fw-numeral);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
 }
 
 .gf-total-dur {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
 .gf-stops {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -2674,7 +2682,7 @@ input.panel-input {
   display: flex;
   gap: 6px;
   align-items: center;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-secondary);
   padding: 2px 0;
 }
@@ -2690,7 +2698,7 @@ input.panel-input {
 }
 
 .gf-degraded {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: #92400e;
   background: color-mix(in srgb, #f59e0b 12%, transparent);
   border: 1px solid color-mix(in srgb, #f59e0b 30%, transparent);
@@ -2710,7 +2718,7 @@ input.panel-input {
   gap: 10px;
   align-items: center;
   padding: 5px 8px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -2872,14 +2880,14 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .deduction-input {
   width: 100%;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); resize: vertical; min-height: 68px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); resize: vertical; min-height: 68px;
 }
 
 .deduction-form-row { display: flex; gap: 6px; align-items: center; }
 .deduction-geo-input {
   flex: 1; min-width: 0; resize: vertical;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .deduction-submit-btn {
@@ -2888,7 +2896,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: var(--radius-sm); color: var(--accent); cursor: pointer;
   font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase;
   transition: background 0.15s, border-color 0.15s;
 }
 .deduction-submit-btn:hover:not(:disabled) {
@@ -2900,7 +2908,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* Loading dots */
 .deduction-result.loading {
   display: flex; align-items: center; gap: 8px;
-  padding: 16px 0; color: var(--text-dim); font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  padding: 16px 0; color: var(--text-dim); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 .deduction-loading-dots { display: flex; gap: 4px; }
 .deduction-loading-dots span {
@@ -2914,19 +2922,19 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* Result base */
 .deduction-result {
   flex: 1; font-family: var(--font-body-base, system-ui, sans-serif);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text-secondary);
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text-secondary);
 }
-.deduction-result.error { color: var(--red-text, var(--red)); padding: 12px 0; font-size: calc(12px * var(--wm-panel-effective-scale, 1)); }
+.deduction-result.error { color: var(--red-text, var(--red)); padding: 12px 0; font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
 
 /* Section: Verdict (Bottom line) */
 .ds-verdict {
   background: var(--overlay-subtle);
   border-left: 2px solid var(--yellow);
   padding: 10px 12px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-bottom: 12px;
-  color: var(--text, #fff); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6;
+  color: var(--text, #fff); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.6;
 }
 .ds-section-label {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps);
   text-transform: uppercase; display: flex; align-items: center; gap: 8px;
   margin-bottom: 8px;
 }
@@ -2940,7 +2948,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .ds-evidence ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .ds-evidence li {
   padding: 6px 10px 6px 22px; background: var(--bg-secondary);
-  border-radius: var(--radius-sm); font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.5;
+  border-radius: var(--radius-sm); font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.5;
   color: var(--text-secondary); position: relative;
 }
 .ds-evidence li::before { content: '·'; position: absolute; left: 10px; color: var(--text-dim); font-size: calc(16px * var(--wm-panel-effective-scale, 1)); line-height: 1.3; }
@@ -2956,10 +2964,10 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .ds-prob-badge {
   background: color-mix(in srgb, var(--green) 18%, transparent);
   color: var(--green-text, var(--green)); border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
   letter-spacing: 0.04em; white-space: nowrap;
 }
-.ds-primary-body { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text, #fff); }
+.ds-primary-body { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.6; color: var(--text, #fff); }
 
 /* Section: Alternative paths */
 .ds-alt { margin-bottom: 12px; }
@@ -2968,12 +2976,12 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .ds-alt li {
   padding: 6px 10px 6px 10px; background: transparent;
   border: 1px solid var(--border); border-radius: var(--radius-sm);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1)); line-height: 1.5; color: var(--text-dim); display: flex; gap: 8px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); line-height: 1.5; color: var(--text-dim); display: flex; gap: 8px;
 }
 .ds-alt-prob {
   background: color-mix(in srgb, var(--text-dim) 15%, transparent);
   color: var(--text-secondary); border-radius: var(--radius-sm); padding: 1px 7px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-numeral); font-family: var(--font-mono);
   white-space: nowrap; flex-shrink: 0; align-self: flex-start; margin-top: 1px;
 }
 
@@ -2984,7 +2992,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* ----------------------------------------------------------
    Thermal Escalation Panel (Option A — Dense Intel)
    ---------------------------------------------------------- */
-.te-panel { font-size: calc(12px * var(--wm-panel-effective-scale, 1)); }
+.te-panel { font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1)); }
 
 /* Summary strip */
 .te-summary {
@@ -3007,7 +3015,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 /* P3: no hover — stats are display-only, no click handler */
 
 .te-stat-val {
-  font-size: calc(14px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
@@ -3061,7 +3069,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .te-region {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
   white-space: nowrap;
@@ -3070,12 +3078,12 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .te-coords {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
 .te-meta {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   margin-top: 1px;
 }
@@ -3151,17 +3159,17 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .te-frp {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   color: var(--text);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
-.te-frp-unit { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-muted); font-weight: 400; }
+.te-frp-unit { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-muted); font-weight: 400; }
 
 .te-delta {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -3170,7 +3178,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .te-delta.neg { color: var(--semantic-normal); font-weight: var(--fw-strong); }
 
 .te-persist {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   padding: 1px 5px;
   border-radius: var(--radius-sm);
   background: var(--border);
@@ -3180,7 +3188,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 /* P2: lastDetectedAt age reinstated */
 .te-last {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -3217,7 +3225,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 .te-footer {
   padding: 5px 8px;
   border-top: 1px solid var(--border-subtle);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-faint);
   text-align: right;
 }
@@ -3257,7 +3265,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .hub-rank {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text-muted);
   min-width: 14px;
@@ -3299,7 +3307,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .hub-name {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text-primary, #e8e8e8);
   white-space: nowrap;
@@ -3308,7 +3316,7 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .hub-flag {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   flex-shrink: 0;
 }
 
@@ -3332,12 +3340,12 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 }
 
 .hub-news-count {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
 .hub-trend {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
 }
 .hub-trend.rising { color: var(--semantic-critical-text, var(--semantic-critical)); }
@@ -3345,12 +3353,12 @@ body.panel-drag-active .map-bottom-grid:empty::after {
 
 .geo-hub-type,
 .hub-tier {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
 .hub-score {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   color: var(--text-dim);
   min-width: 26px;
@@ -3412,7 +3420,7 @@ a.hub-top-story {
 }
 
 .climate-news-card__source {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
@@ -3421,7 +3429,7 @@ a.hub-top-story {
 }
 
 .climate-news-card__time {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-faint);
 }
 
@@ -3434,7 +3442,7 @@ a.hub-top-story {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-faint);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   cursor: pointer;
 }
@@ -3457,7 +3465,7 @@ a.hub-top-story {
 .climate-news-card__translation-status:not(:empty) {
   padding: 0 10px 8px;
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .climate-news-card__title {
@@ -3513,7 +3521,7 @@ a.hub-top-story {
 }
 .latest-brief-cover-issue {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   opacity: 0.7;
@@ -3527,7 +3535,7 @@ a.hub-top-story {
 }
 .latest-brief-cover-kicker {
   margin-top: 10px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: #8b3a1f;
@@ -3550,7 +3558,7 @@ a.hub-top-story {
   line-height: 1.3;
 }
 .latest-brief-cta {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: 0.04em;
   color: var(--accent, #4ade80);
@@ -3569,7 +3577,7 @@ a.hub-top-story {
 }
 .latest-brief-share {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   font-weight: var(--fw-strong);
@@ -3591,7 +3599,7 @@ a.hub-top-story {
 }
 .latest-brief-share-status {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   letter-spacing: 0.08em;
   color: var(--text-muted, #888);
   white-space: nowrap;
@@ -3615,12 +3623,12 @@ a.hub-top-story {
 }
 .latest-brief-empty-title {
   font-weight: var(--fw-strong);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
   margin-bottom: 4px;
   color: var(--text-primary, #eee);
 }
 .latest-brief-empty-body {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted, #888);
   line-height: 1.5;
   max-width: 36ch;
@@ -3630,7 +3638,7 @@ a.hub-top-story {
   padding: 24px 16px;
   text-align: center;
   color: var(--text-muted, #888);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 /* ----------------------------------------------------------
@@ -3746,7 +3754,7 @@ a.hub-top-story {
 .ec-date-row td {
   padding-top: 10px;
   color: var(--text-dim);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -3806,7 +3814,7 @@ a.hub-top-story {
 }
 .fx-ccy-country {
   margin-left: 5px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 /* Currencies past the resilience methodology's -15% drawdown threshold. */
@@ -3824,7 +3832,7 @@ a.hub-top-story {
 }
 /* Body cells only: the column headers keep the shared header style. */
 td.fx-window {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 /* Rate above date: the magnitude of the collapse is the point, the window is
@@ -3847,21 +3855,21 @@ td.fx-inverse {
 }
 .fx-section-title {
   padding: 8px 6px 4px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-dim);
 }
 .fx-footer {
   padding: 6px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 /* Names a source that returned nothing, so a missing table reads as an outage
    rather than as a surface that never existed. */
 .fx-degraded {
   padding: 6px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--red-text, var(--red));
   opacity: 0.85;
 }
@@ -3884,7 +3892,7 @@ td.fx-inverse {
   gap: 8px;
   min-height: 100px;
   padding: 24px 12px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -3919,7 +3927,7 @@ td.fx-inverse {
   flex-shrink: 0;
   width: 18px;
   text-align: center;
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -3944,14 +3952,14 @@ td.fx-inverse {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
 }
 
 .defense-patents-panel .patent-link {
   flex-shrink: 0;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-decoration: none;
 }
@@ -3972,7 +3980,7 @@ td.fx-inverse {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -3993,7 +4001,7 @@ td.fx-inverse {
 .toronto-safety-panel .empty-state,
 .regulation-panel .empty-state {
   padding: 24px 12px;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-align: center;
 }
@@ -4032,7 +4040,7 @@ td.fx-inverse {
 
 .toronto-safety-panel .intel-item-meta {
   margin-top: 2px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -4051,7 +4059,7 @@ td.fx-inverse {
   margin: 0 8px;
   padding: 6px 0 8px;
   border-top: 1px solid var(--border-subtle);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -4072,7 +4080,7 @@ td.fx-inverse {
 .regulation-panel .regulation-header h3 {
   margin: 0;
   padding: 8px 10px 0;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text-dim);
 }
@@ -4083,7 +4091,7 @@ td.fx-inverse {
 
 .regulation-panel h4 {
   margin: 0;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -4117,7 +4125,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .count {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -4167,7 +4175,7 @@ td.fx-inverse {
 
 .regulation-panel .regulation-note {
   margin: 0;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -4181,7 +4189,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .timeline-icon {
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
 }
 
@@ -4203,7 +4211,7 @@ td.fx-inverse {
   align-items: baseline;
   gap: 2px 8px;
   margin-bottom: 3px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -4219,7 +4227,7 @@ td.fx-inverse {
 
 .regulation-panel .timeline-impact {
   margin-left: auto;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: 0.5px;
 }
@@ -4237,7 +4245,7 @@ td.fx-inverse {
 .regulation-panel .timeline-source {
   display: block;
   margin-top: 4px;
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -4260,7 +4268,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .days-until {
-  font-size: calc(18px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-numeral);
   line-height: 1.1;
   color: var(--text);
@@ -4281,7 +4289,7 @@ td.fx-inverse {
   align-items: center;
   gap: 2px 10px;
   margin-top: 4px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-muted);
 }
 
@@ -4303,7 +4311,7 @@ td.fx-inverse {
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -4386,7 +4394,7 @@ td.fx-inverse {
 
 .regulation-panel .regulation-provisions {
   margin-top: 6px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -4411,7 +4419,7 @@ td.fx-inverse {
 .regulation-panel .regulation-link {
   display: inline-block;
   margin-top: 6px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
   text-decoration: none;
 }
@@ -4425,7 +4433,7 @@ td.fx-inverse {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 10px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -4489,7 +4497,7 @@ td.fx-inverse {
 }
 
 .regulation-panel .stat-value {
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -4512,7 +4520,7 @@ td.fx-inverse {
 }
 
 .hz-dependencies .hz-dependencies-title {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -4520,7 +4528,7 @@ td.fx-inverse {
 
 .hz-dependencies .hz-dependencies-empty {
   margin-top: 5px;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -4532,7 +4540,7 @@ td.fx-inverse {
 }
 
 .hz-dependencies .hz-dependencies-heading {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text-dim);
 }
@@ -4555,13 +4563,13 @@ td.fx-inverse {
 }
 
 .hz-dependencies .hz-dependency-label {
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   color: var(--text);
 }
 
 .hz-dependencies .hz-dependency-context {
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
 }
 
@@ -4645,4 +4653,21 @@ td.fx-inverse {
   color: var(--text-dim);
   font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.4;
+}
+
+/* ----------------------------------------------------------
+   Sized by role so a phone does not hand them the 14px base.
+   ---------------------------------------------------------- */
+.capacity-header,
+.bis-section-title {
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+}
+
+.capacity-legend {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.sc-mineral-caption,
+.trade-comtrade-scope {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

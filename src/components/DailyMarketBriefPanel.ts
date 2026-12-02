@@ -66,18 +66,18 @@ export class DailyMarketBriefPanel extends Panel {
         <div class="daily-brief-card" style="display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
             <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(brief.title)}</div>
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(formatGeneratedTime(brief.generatedAt, brief.timezone))}</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(formatGeneratedTime(brief.generatedAt, brief.timezone))}</div>
           </div>
           <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.5;color:var(--text)">${escapeHtml(brief.summary)}</div>
         </div>
 
         <div style="display:grid;gap:10px">
           <div style="padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle)">
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Action Plan</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Action Plan</div>
             <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.5">${escapeHtml(brief.actionPlan)}</div>
           </div>
           <div style="padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle)">
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Risk Watch</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim);margin-bottom:4px">Risk Watch</div>
             <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.5">${escapeHtml(brief.riskWatch)}</div>
           </div>
         </div>
@@ -87,17 +87,17 @@ export class DailyMarketBriefPanel extends Panel {
             <div style="display:grid;gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--overlay-subtle)">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
                 <div>
-                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(item.name)}</div>
-                  <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(item.display)}</div>
+                  <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(item.name)}</div>
+                  <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(item.display)}</div>
                 </div>
                 <div style="text-align:right">
-                  <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(formatPrice(item.price))}</div>
-                  <div class="market-change ${getChangeClass(item.change ?? 0)}" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatChange(item.change))}</div>
+                  <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong)">${escapeHtml(formatPrice(item.price))}</div>
+                  <div class="market-change ${getChangeClass(item.change ?? 0)}" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatChange(item.change))}</div>
                 </div>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-                <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim)">${escapeHtml(stanceLabel(item.stance))}</div>
-                ${item.relatedHeadline ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;max-width:55%">Linked headline</div>` : ''}
+                <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text-dim)">${escapeHtml(stanceLabel(item.stance))}</div>
+                ${item.relatedHeadline ? `<div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-align:right;max-width:55%">Linked headline</div>` : ''}
               </div>
               <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.45">${escapeHtml(item.note)}</div>
             </div>

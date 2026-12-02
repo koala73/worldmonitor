@@ -359,16 +359,18 @@ async function startCheckoutInner(
     // Auth has loaded: release the CTA so focus can return to it on cancel.
     // The chooser's backdrop blocks clicks and the entry guard blocks re-entry.
     if (_phase.kind === 'loading_auth') setPhase({ kind: 'idle' });
+    trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page' });
     const form = await askCheckoutAuthForm(trigger);
     trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice: form });
     if (form === 'cancel' || form === 'dismiss') return false;
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
-      if (form === 'sign-up') c.openSignUp({ afterSignUpUrl: returnUrl, afterSignInUrl: returnUrl });
-      else c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
+      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl });
+      else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
+      trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: `checkout-${form}` } });
       showCheckoutErrorToast(`${form === 'sign-up' ? 'Sign-up' : 'Sign-in'} could not open. Please try again.`);
       return false;
@@ -451,7 +453,7 @@ async function confirmDesktopAccount(
       // The callback replaces Clerk's after-sign-out navigation, which would
       // leave /pro before sign-in opens.
       setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
-      await c.signOut(() => c.openSignIn({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl }));
+      await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl }));
     } catch (err) {
       console.error('[checkout] Failed to switch account:', err);
       Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'desktop-account-switch' } });

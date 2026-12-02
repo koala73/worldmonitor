@@ -263,8 +263,6 @@ const mcpOfferPlans = json({
     })),
 });
 emit('shared/mcp-offer-plans.generated.json', mcpOfferPlans);
-emit('scripts/shared/mcp-offer-plans.generated.json', mcpOfferPlans);
-emit('scripts/shared/product-facts.generated.json', json(facts));
 // Slim homepage proof numerals. Hero.tsx imports this file — not the full
 // facts bundle — so the welcome JS payload grows by bytes, not kilobytes.
 emit('pro-test/src/generated/hero-stats.json', json(facts.heroProofStats));
@@ -281,7 +279,6 @@ emit('pro-test/src/generated/copy-stats.json', json({
   resilienceRankedPct: Math.round((resilience.ranked / resilience.universe) * 100),
 }));
 emit('shared/product-catalog.generated.json', json(catalogBundle));
-emit('scripts/shared/product-catalog.generated.json', json(catalogBundle));
 
 const edgeModule = `// AUTO-GENERATED from convex/config/productCatalog.ts.
 // Do not edit manually. Run: npm run product:facts

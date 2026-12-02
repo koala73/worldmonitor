@@ -1087,7 +1087,6 @@ function webMcpDevSecurityHeadersPlugin(): Plugin {
 }
 
 export default defineConfig(({ mode, command }) => {
-  const dashboardPrecache = createDashboardPrecache();
   const env = loadEnv(mode, process.cwd(), '');
   // Inject environment variables from .env files into process.env.
   // This ensures that API keys and other secrets in .env.local are
@@ -1121,6 +1120,7 @@ export default defineConfig(({ mode, command }) => {
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
   const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);
+  const dashboardPrecache = createDashboardPrecache(skewDeploymentId);
 
   return {
     ...(skewDeploymentId
@@ -1148,6 +1148,8 @@ export default defineConfig(({ mode, command }) => {
       // detects the marker and skips the comparison so dev tabs don't
       // reload on every focus.
       __BUILD_HASH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev'),
+      // Strip Sentry's internal debug logger strings; tracing remains active.
+      __SENTRY_DEBUG__: false,
     },
     plugins: [
       // Ship readable dashboard stack traces to Sentry. Without this every

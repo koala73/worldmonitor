@@ -5871,6 +5871,34 @@
           "removeSelf": "您无法移除自己的席位。请联系支持团队更换管理员。",
           "tooMany": "一次最多邀请10个人。",
           "rateLimited": "您今天发送的邀请已达上限。请明天再试。"
+        },
+        "ema": {
+          "heading": "从 Claude 登录",
+          "statusOn": "已启用",
+          "statusOff": "已禁用",
+          "turnOn": "启用",
+          "turnOff": "禁用",
+          "description": "借助 Enterprise Managed Auth，您的 Claude 组织成员无需单独登录即可在 Claude 中连接 World Monitor。仅支持 Claude 颁发的登录；成员获得只读访问权限。",
+          "setupGuide": "设置指南",
+          "tenantId": "租户 ID",
+          "copy": "复制",
+          "copied": "租户 ID 已复制",
+          "copyFailed": "无法复制租户 ID",
+          "issuersLabel": "受信任的 Claude 颁发者",
+          "noIssuers": "暂无颁发者。在 Claude 的自动连接设置中点击“Connect”，或在此粘贴 Claude 颁发者 URL。",
+          "issuerLabel": "Claude 颁发者 URL",
+          "add": "添加",
+          "added": "颁发者已添加",
+          "removed": "颁发者已移除",
+          "confirmRemove": "停止信任 {{issuer}}？通过该颁发者登录的成员可保持访问权限长达一小时。",
+          "confirmTurnOff": "禁用从 Claude 登录？已登录的成员可保持访问权限长达一小时。",
+          "errors": {
+            "invalid": "请输入格式为 https://identity.anthropic.com/issuers/<issuer-id> 的 Claude 颁发者 URL。",
+            "inUse": "另一个 World Monitor 账户已信任此颁发者。请联系支持。",
+            "limit": "此账户已信任最多 10 个颁发者。请先移除一个。",
+            "failed": "无法更新“从 Claude 登录”设置。请重试。",
+            "loadFailed": "无法加载“从 Claude 登录”设置。"
+          }
         }
       },
       "switchYearly": {

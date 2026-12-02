@@ -18,6 +18,7 @@ import {
   type AlertRuleShapeCode,
   ORBITAL_SITE_ALERT_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
   resolveRuleEnabled,
   RULE_ENABLED_INTENTS,
   type ResolvedRuleEnabled,
@@ -321,7 +322,7 @@ function normalizeChokepoints(input: string[]): string[] {
 }
 
 /**
- * Binary Pro gate, kept ONLY for the orbital-site and reservoir rungs below.
+ * Binary Pro gate, kept ONLY for the orbital-site, reservoir and intelligence-finding rungs below.
  * Every other write path validates against the caller's alert-ladder
  * capabilities (#4273, lib/alertCapabilities.ts); orbital watched-site and
  * reservoir level alerts are not on the ladder — they are Pro-only outright,
@@ -391,6 +392,15 @@ async function assertReservoirAlertEntitlement(
   if (wantsEvent || (args.reservoirAlert?.reservoirs.length ?? 0) > 0) await assertProEntitlement(ctx, userId);
 }
 
+/** Intelligence findings are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIntelligenceFindingEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
 async function maybeClearAlertsEmailOptOut(
   ctx: MutationCtx,
   userId: string,
@@ -446,6 +456,7 @@ export const setAlertRulesForUser = internalMutation({
     assertRuleShape(args);
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, ...rest } = args;
     const eventTypes = dedupeStrings(rest.eventTypes);
     const channels = dedupeStrings(rest.channels);
@@ -672,7 +683,10 @@ export const setQuietHoursForUser = internalMutation({
       const effectiveStart = rest.quietHoursStart ?? existing?.quietHoursStart;
       const effectiveEnd = rest.quietHoursEnd ?? existing?.quietHoursEnd;
       if (effectiveStart !== undefined && effectiveEnd !== undefined && effectiveStart === effectiveEnd) {
-        throw new ConvexError("quietHoursStart and quietHoursEnd must differ (same value = no quiet window)");
+        throw new ConvexError({
+          code: "QUIET_HOURS_SAME_HOUR",
+          message: "Quiet hours need different start and end hours.",
+        });
       }
     }
 
@@ -772,6 +786,7 @@ export const setNotificationConfigForUser = internalMutation({
     // needs the same gates the *ForUser paths carry.
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, variant } = args;
     const eventTypes = args.eventTypes !== undefined ? dedupeStrings(args.eventTypes) : undefined;
     const channels = args.channels !== undefined ? dedupeStrings(args.channels) : undefined;

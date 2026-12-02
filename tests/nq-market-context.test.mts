@@ -40,7 +40,6 @@ const {
 
 const AUX_SYMBOLS = ['NQ=F', 'QQQ', '^VXN', '^TNX'] as const;
 const stocks = JSON.parse(readFileSync(resolve(root, 'shared/stocks.json'), 'utf8'));
-const railwayStocks = JSON.parse(readFileSync(resolve(root, 'scripts/shared/stocks.json'), 'utf8'));
 const universe = loadMarketSeedUniverse(stocks);
 
 function quote(
@@ -59,10 +58,6 @@ function quote(
 }
 
 describe('NQ auxiliary quote basket', () => {
-  it('keeps the browser and Railway stock configs identical', () => {
-    assert.deepEqual(railwayStocks, stocks);
-  });
-
   it('labels ^IXIC as NASDAQ Composite / COMP', () => {
     const ixic = STOCK_CATALOG.find((entry) => entry.symbol === '^IXIC');
     assert.ok(ixic);

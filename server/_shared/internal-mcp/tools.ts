@@ -25,6 +25,10 @@ export const CLOSED_METRIC_ENUM = [
   'redis_score_log_window',
   'preclassifier_audit_days',
   'seo_weekly_snapshots',
+  'investigations_shadow_status',
+  'pro_checkout_funnel',
+  'analyst_usage_window',
+  'live_video_failures',
 ] as const;
 export const SENTRY_STATUS_ENUM = ['unresolved', 'resolved', 'ignored'] as const;
 export const SENTRY_STATS_PERIOD_ENUM = ['', '24h', '14d'] as const;
@@ -107,7 +111,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'query_metric',
     description:
-      'Run a bounded, read-only query against one of the five closed metric adapters. Requires startDate and endDate (rejecting snapshotDate) for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), and preclassifier_audit_days (max 16d retention). Use optional snapshotDate (rejecting startDate/endDate) for seo_weekly_snapshots.',
+      'Run a bounded, read-only query against one of the nine closed metric adapters. Requires startDate and endDate (rejecting snapshotDate) for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), preclassifier_audit_days (max 16d retention), pro_checkout_funnel (max 7d, #11507), analyst_usage_window (max 7d, #11508), and live_video_failures (max 7d, #10455). Use optional snapshotDate (rejecting startDate/endDate) for seo_weekly_snapshots. Omit all date arguments for investigations_shadow_status (#11556 live shadow tables + Redis SLA).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -121,12 +125,12 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
         startDate: {
           type: 'string',
           pattern: ISO_DATE_PATTERN,
-          description: 'Inclusive UTC start date (YYYY-MM-DD). Required for all metrics except seo_weekly_snapshots.',
+          description: 'Inclusive UTC start date (YYYY-MM-DD). Required for range metrics; omit for seo_weekly_snapshots and investigations_shadow_status.',
         },
         endDate: {
           type: 'string',
           pattern: ISO_DATE_PATTERN,
-          description: 'Inclusive UTC end date (YYYY-MM-DD, on or after startDate). Required for all metrics except seo_weekly_snapshots.',
+          description: 'Inclusive UTC end date (YYYY-MM-DD, on or after startDate). Required for range metrics; omit for seo_weekly_snapshots and investigations_shadow_status.',
         },
         snapshotDate: {
           type: 'string',
@@ -143,6 +147,9 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
                 'clerk_daily_signups',
                 'redis_score_log_window',
                 'preclassifier_audit_days',
+                'pro_checkout_funnel',
+                'analyst_usage_window',
+                'live_video_failures',
               ],
             },
           },
@@ -150,6 +157,10 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
         },
         {
           properties: { metric: { const: 'seo_weekly_snapshots' } },
+          required: ['metric'],
+        },
+        {
+          properties: { metric: { const: 'investigations_shadow_status' } },
           required: ['metric'],
         },
       ],

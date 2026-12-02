@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { appChunkRuntimeCache, createDashboardPrecache } from '../shared/pwa-precache.ts';
+import { createSkewProtectionRenderBuiltUrl } from '../shared/vercel-skew-protection.ts';
 
 function chunk(fileName, { name = fileName, imports = [], dynamicImports = [], css = [], isEntry = false } = {}) {
   return { type: 'chunk', fileName, name, isEntry, imports, dynamicImports, viteMetadata: { importedCss: new Set(css) } };
@@ -46,6 +47,37 @@ describe('dashboard PWA precache', () => {
     collect(precache, after);
     const result = await precache.manifestTransform(entriesFor({ ...before, ...after }));
     assert.deepEqual(result.manifest.map(({ url }) => url), ['assets/main-new.js']);
+  });
+
+  it('precaches the same ?dpl= URLs the page loads under Vercel Skew Protection', async () => {
+    const deploymentId = 'dpl_test123';
+    const bundle = {
+      'assets/main.js': chunk('assets/main.js', { name: 'main', isEntry: true, imports: ['assets/shared.js'], css: ['assets/main.css'] }),
+      'assets/shared.js': chunk('assets/shared.js'),
+      'assets/main.css': { type: 'asset' },
+    };
+    const precache = createDashboardPrecache(deploymentId);
+    collect(precache, bundle);
+    const entries = [...entriesFor(bundle), { url: 'offline.html', revision: 'abc', size: 100 }];
+
+    const result = await precache.manifestTransform(entries);
+
+    // A bare precache URL misses the HTTP cache entry the page created for the
+    // ?dpl= URL, so the service worker downloads the whole shell a second time.
+    const renderBuiltUrl = createSkewProtectionRenderBuiltUrl(deploymentId);
+    const pageUrl = (file) => renderBuiltUrl(file, { hostId: 'index.html', hostType: 'html', type: 'asset', ssr: false }).slice(1);
+    assert.deepEqual(result.manifest.map(({ url }) => url).sort(), [
+      pageUrl('assets/main.css'), pageUrl('assets/main.js'), pageUrl('assets/shared.js'),
+    ]);
+    assert.ok(result.manifest.every(({ revision }) => revision === null));
+  });
+
+  it('keeps precache URLs bare without a skew deployment id', async () => {
+    const bundle = { 'assets/main.js': chunk('assets/main.js', { name: 'main', isEntry: true }) };
+    const precache = createDashboardPrecache(null);
+    collect(precache, bundle);
+    const result = await precache.manifestTransform([...entriesFor(bundle), { url: 'offline.html', revision: 'abc', size: 100 }]);
+    assert.deepEqual(result.manifest.map(({ url }) => url), ['assets/main.js']);
   });
 
   it('fails closed when the dashboard entry or its required cache files are missing', async () => {

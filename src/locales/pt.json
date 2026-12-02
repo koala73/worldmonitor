@@ -5945,6 +5945,34 @@
           "removeSelf": "Você não pode remover seu próprio assento. Entre em contato com o suporte para alterar o administrador.",
           "tooMany": "Convide até 10 pessoas por vez.",
           "rateLimited": "Você enviou o máximo de convites permitidos por dia. Tente novamente amanhã."
+        },
+        "ema": {
+          "heading": "Iniciar sessão a partir do Claude",
+          "statusOn": "Ativado",
+          "statusOff": "Desativado",
+          "turnOn": "Ativar",
+          "turnOff": "Desativar",
+          "description": "Com o Enterprise Managed Auth, os membros da sua organização Claude ligam o World Monitor no Claude sem um início de sessão separado. Apenas inícios de sessão emitidos pelo Claude; os membros obtêm acesso só de leitura.",
+          "setupGuide": "Guia de configuração",
+          "tenantId": "ID do inquilino",
+          "copy": "Copiar",
+          "copied": "ID do inquilino copiado",
+          "copyFailed": "Não foi possível copiar o ID do inquilino",
+          "issuersLabel": "Emissores Claude confiáveis",
+          "noIssuers": "Ainda não há emissores. Clique em «Connect» na configuração de ligação automática do Claude ou cole aqui o URL do emissor Claude.",
+          "issuerLabel": "URL do emissor Claude",
+          "add": "Adicionar",
+          "added": "Emissor adicionado",
+          "removed": "Emissor removido",
+          "confirmRemove": "Deixar de confiar em {{issuer}}? Os membros que iniciaram sessão através dele mantêm o acesso durante, no máximo, uma hora.",
+          "confirmTurnOff": "Desativar o início de sessão a partir do Claude? Os membros que já iniciaram sessão mantêm o acesso durante, no máximo, uma hora.",
+          "errors": {
+            "invalid": "Introduza um URL de emissor Claude no formato https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Outra conta World Monitor já confia neste emissor. Contacte o suporte.",
+            "limit": "Esta conta já confia no máximo de 10 emissores. Remova um primeiro.",
+            "failed": "Não foi possível atualizar o início de sessão a partir do Claude. Tente novamente.",
+            "loadFailed": "Não foi possível carregar as definições de início de sessão a partir do Claude."
+          }
         }
       },
       "switchYearly": {
