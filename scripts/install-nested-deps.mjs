@@ -48,7 +48,23 @@ export function keyInputs(workspace, root = ROOT) {
   ];
 }
 
-export function installKey(workspace, root = ROOT) {
+// npm settings that only change console output, plus allow_scripts, which the
+// install always forces off. Every other npm_config_* value can change the
+// tree (omit, include, legacy_peer_deps, registry, ...), so it is hashed.
+const OUTPUT_ONLY_NPM_SETTINGS = new Set(['allow_scripts', 'call', 'color', 'loglevel', 'progress', 'yes']);
+
+/** The environment npm reads when it decides what `npm ci` installs. */
+export function npmEnvironment(env = process.env) {
+  const settings = Object.entries(env)
+    .filter(([name]) => /^npm_config_/i.test(name))
+    .map(([name, value]) => [name.slice('npm_config_'.length).toLowerCase().replaceAll('-', '_'), value])
+    .filter(([name]) => !OUTPUT_ONLY_NPM_SETTINGS.has(name))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  // NODE_ENV=production makes npm ci omit devDependencies by default.
+  return { nodeEnv: env.NODE_ENV ?? null, settings };
+}
+
+export function installKey(workspace, root = ROOT, env = process.env) {
   const hash = createHash('sha256');
   hash.update(JSON.stringify({
     node: process.version,
@@ -56,6 +72,7 @@ export function installKey(workspace, root = ROOT) {
     arch: process.arch,
     command: ['npm', ...installArgs(workspace)],
     allowScripts: '',
+    npm: npmEnvironment(env),
   }));
   const files = keyInputs(workspace, root)
     .map((file) => relative(root, file).split('\\').join('/'))
@@ -64,6 +81,12 @@ export function installKey(workspace, root = ROOT) {
     const path = join(root, file);
     hash.update(`\0${file}\0`);
     hash.update(existsSync(path) ? readFileSync(path) : 'missing');
+  }
+  // The user and global npmrc files npm reads alongside the project ones.
+  for (const name of ['userconfig', 'globalconfig']) {
+    const path = env[`npm_config_${name}`];
+    hash.update(`\0${name}\0`);
+    hash.update(path && existsSync(path) ? readFileSync(path) : 'missing');
   }
   return hash.digest('hex');
 }
