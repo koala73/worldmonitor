@@ -505,6 +505,7 @@ export async function startProAnnualSaveSwitch(
   offer: { priceCents: number; listCents: number },
   fallback: () => void,
   onDismiss?: () => void,
+  onUnavailable?: () => void,
 ): Promise<void> {
   const [flowModule, i18n] = await Promise.all([
     import('./pro-business-upgrade-dialog').catch(() => null),
@@ -515,6 +516,7 @@ export async function startProAnnualSaveSwitch(
     return;
   }
   await flowModule.runProAnnualSaveFlow({
+    ...(onUnavailable ? { onUnavailable } : {}),
     offer,
     translate: i18n.t,
     locale: i18n.getLocale(),

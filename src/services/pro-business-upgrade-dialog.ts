@@ -304,9 +304,15 @@ export interface ProAnnualSaveFlowOptions {
   errorKind: (err: unknown) => string | null | undefined;
   reportError: (action: string, err: unknown) => void;
   onDismiss?: () => void;
+  /** The server says the offer is closed: the caller stops showing it. */
+  onUnavailable?: () => void;
   translate: SwitchTranslate;
   locale?: string;
 }
+
+// One save-offer confirm at a time per page: a click while a change is on its
+// way to Dodo starts no second quote or confirm.
+let saveConfirmInFlight = false;
 
 /**
  * The cancel save offer: Pro Monthly with a cancellation scheduled → Pro
@@ -329,8 +335,12 @@ export async function runProAnnualSaveFlow(options: ProAnnualSaveFlowOptions): P
       onDismiss,
     });
   };
-  const showUnavailable = (): void => showResult(save.unavailableTitle, save.unavailableBody);
+  const showUnavailable = (): void => {
+    options.onUnavailable?.();
+    showResult(save.unavailableTitle, save.unavailableBody);
+  };
 
+  if (saveConfirmInFlight) return;
   const previewUserId = options.currentUserId();
   if (!previewUserId) {
     options.fallback();
@@ -370,12 +380,19 @@ export async function runProAnnualSaveFlow(options: ProAnnualSaveFlowOptions): P
             showResult(copy.accountChangedTitle, copy.accountChangedBody);
             return;
           }
+          if (saveConfirmInFlight) return;
+          saveConfirmInFlight = true;
           try {
-            const applied = await options.requestSwitch({
-              confirm: true,
-              acceptedChargeAmount: quote.chargeAmount,
-              acceptedChargeCurrency: quote.currency,
-            });
+            let applied: ProBusinessUpgradeResponse;
+            try {
+              applied = await options.requestSwitch({
+                confirm: true,
+                acceptedChargeAmount: quote.chargeAmount,
+                acceptedChargeCurrency: quote.currency,
+              });
+            } finally {
+              saveConfirmInFlight = false;
+            }
             if (applied.kind !== 'upgraded' || applied.toPlanKey !== 'pro_annual') {
               options.reportError('applyProAnnualSave', new Error(`unexpected switch result: ${applied.kind}`));
               showResult(copy.failedTitle, copy.failedBody);

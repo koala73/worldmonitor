@@ -405,6 +405,11 @@ export class UnifiedSettings {
             offer,
             () => showToast(switchCopy(t).unavailableBody),
             () => this.focusSaveOfferButton(),
+            // The server closed the offer: stop advertising it.
+            () => {
+              this.saveOffer = null;
+              this.replaceUpgradeSection();
+            },
           ))
           .catch(() => showToast(switchCopy(t).unavailableBody));
         return;
@@ -1749,6 +1754,9 @@ export class UnifiedSettings {
     if (sub.cancelAtPeriodEnd) {
       if (this.saveOffer === undefined) this.loadSaveOffer();
       const offer = this.saveOffer;
+      // Until the first lookup answers, show neither: the plain switch would
+      // only answer "resume first" to someone holding an offer.
+      if (offer === undefined) return '';
       if (offer && offer.offerEndsAt > now) {
         const line = buildSaveOfferLine(offer, t, getLocale());
         return `<div class="upgrade-pro-offer-line">${escapeHtml(line)}</div>`
@@ -1781,8 +1789,10 @@ export class UnifiedSettings {
   private saveOfferAttempts = 0;
 
   // A session start or an account change clears saveOfferLoad, so an answer
-  // for an earlier load (another account's offer) is dropped. A failed lookup
-  // shows the plain switch and is tried again a few times, never per render.
+  // for an earlier load (another account's offer) is dropped. Every answer
+  // re-renders, since nothing shows while the first lookup is pending. A
+  // failed lookup shows the plain switch and is tried again in the background
+  // a few times, never per render.
   private loadSaveOffer(): void {
     if (this.saveOfferLoad) return;
     this.saveOfferAttempts += 1;
@@ -1790,17 +1800,18 @@ export class UnifiedSettings {
       (offer) => {
         if (this.saveOfferLoad !== load) return;
         this.saveOffer = offer;
-        if (offer) this.replaceUpgradeSection();
+        this.replaceUpgradeSection();
       },
       () => {
         if (this.saveOfferLoad !== load) return;
+        const firstAnswer = this.saveOffer === undefined;
         this.saveOffer = null;
+        if (firstAnswer) this.replaceUpgradeSection();
         if (this.saveOfferAttempts >= SAVE_OFFER_MAX_ATTEMPTS) return;
         setTimeout(() => {
           if (this.saveOfferLoad !== load) return;
-          this.saveOffer = undefined;
           this.saveOfferLoad = null;
-          this.replaceUpgradeSection();
+          this.loadSaveOffer();
         }, SAVE_OFFER_RETRY_MS);
       },
     );
@@ -1809,7 +1820,9 @@ export class UnifiedSettings {
 
   private focusSaveOfferButton(): void {
     if (!this.overlay.classList.contains('active')) return;
-    const button = this.overlay.querySelector<HTMLButtonElement>('.save-offer-btn');
+    // A closed offer was replaced by the plain switch: focus lands there.
+    const button = this.overlay.querySelector<HTMLButtonElement>('.save-offer-btn')
+      ?? this.overlay.querySelector<HTMLButtonElement>('.switch-to-yearly-btn');
     if (button?.isConnected) button.focus();
   }
 

@@ -43,6 +43,7 @@ import {
   companyMonitoringXStorageStateValidator,
 } from "./companyMonitoring/validators";
 import { entitlementFeaturesValidator } from "./lib/entitlementFeaturesValidator";
+import { cancelSaveOfferPayloadValidator } from "./lib/cancelSaveOfferConfig";
 import { teamDashboardLayoutValidator } from "./lib/teamDashboardLayout";
 import { dashboardTabRecordValidator } from "./lib/dashboardTabRecord";
 
@@ -1825,15 +1826,7 @@ export default defineSchema({
     reason: v.optional(v.string()),
     claimedAt: v.number(),
     // The exact email, kept from the first attempt until Resend accepts it.
-    payload: v.optional(
-      v.object({
-        to: v.string(),
-        subject: v.string(),
-        html: v.string(),
-        text: v.string(),
-        unsubscribeUrl: v.union(v.string(), v.null()),
-      }),
-    ),
+    payload: v.optional(cancelSaveOfferPayloadValidator),
     sentAt: v.optional(v.number()),
     // The offer can be taken until the paid month ends (Dodo next_billing_date).
     offerEndsAt: v.optional(v.number()),

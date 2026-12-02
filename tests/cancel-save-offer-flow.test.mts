@@ -132,6 +132,41 @@ describe('runProAnnualSaveFlow', () => {
     assert.deepEqual(h.calls[3], { confirm: true, acceptedChargeAmount: 17_040, acceptedChargeCurrency: 'USD' });
   });
 
+  it('a closed offer tells Settings to stop showing it, at the quote and at the confirm', async () => {
+    for (const failAt of ['quote', 'confirm'] as const) {
+      let closed = 0;
+      const h = harness(async (call) => {
+        if (failAt === 'quote' || call.confirm) throw refusal('SAVE_OFFER_UNAVAILABLE');
+        return QUOTE;
+      });
+      await runProAnnualSaveFlow({ ...h.options, onUnavailable: () => { closed += 1; } });
+      if (failAt === 'confirm') {
+        h.dialogs[0]!.onConfirm();
+        await settle();
+      }
+      assert.equal(closed, 1, failAt);
+    }
+  });
+
+  it('a second confirm while the first is in flight sends nothing, and a new flow does not open', async () => {
+    let finish: (value: ProBusinessUpgradeResponse) => void = () => {};
+    const h = harness((call) => (call.confirm ? new Promise((r) => { finish = r; }) : Promise.resolve(QUOTE)));
+    await runProAnnualSaveFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.calls.filter((c) => c.confirm).length, 1);
+    const other = harness(async () => QUOTE);
+    await runProAnnualSaveFlow(other.options);
+    assert.equal(other.calls.length, 0);
+    finish(upgraded);
+    await settle();
+    assert.equal(h.dialogs.at(-1)?.title, 'Switched to Pro Yearly');
+    // Released once the confirm settles.
+    await runProAnnualSaveFlow(other.options);
+    assert.equal(other.calls.length, 1);
+  });
+
   it('a failed quote for another reason runs the fallback and is reported', async () => {
     const h = harness(async () => { throw new Error('network'); });
     await runProAnnualSaveFlow(h.options);

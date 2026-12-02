@@ -61,6 +61,7 @@ import { resolveUserId } from "../lib/auth";
 import {
   CANCEL_SAVE_OFFER_PRICE_CENTS,
   cancelSaveOfferCode,
+  cancelSaveOfferPayloadValidator,
   cancelSaveOfferSending,
 } from "../lib/cancelSaveOfferConfig";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
@@ -85,6 +86,19 @@ export const CANCEL_SAVE_OFFER_CLAIM_LEASE_MS = 30 * MINUTE_MS;
 export const CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS = 6 * HOUR_MS;
 /** An accepted switch Dodo still shows as Pro Monthly this long after the offer closed never applied. */
 export const CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS = DAY_MS;
+/**
+ * A withdrawal still blocked this long after the switch (the plan-change
+ * webhook never arrived, or Dodo cannot be read) is settled and reported for
+ * a person to finish, instead of being retried by every scan forever.
+ */
+export const CANCEL_SAVE_OFFER_UNCANCEL_STUCK_MS = DAY_MS;
+/**
+ * For this long after the switch, a withdrawal that has to wait tries again
+ * every SAVE_OFFER_UNCANCEL_FOLLOW_UP_MS rather than at the next scan, so the
+ * dialog's "usually within a minute" holds. Later the 30-minute scan retries.
+ */
+export const SAVE_OFFER_UNCANCEL_FAST_WINDOW_MS = 10 * MINUTE_MS;
+export const SAVE_OFFER_UNCANCEL_FOLLOW_UP_MS = MINUTE_MS;
 export const CANCEL_SAVE_OFFER_SCAN_BATCH = 50;
 /** Dodo's cancellation reason for "too expensive". */
 export const TOO_EXPENSIVE = "too_expensive";
@@ -153,12 +167,13 @@ async function evaluate(
   now: number,
   mode: "scan" | "send",
 ): Promise<{ ok: true; email: string } | { ok: false; reason: DeclineReason }> {
+  // First, so an account being deleted never gets a ledger row written for it.
+  if (await isAccountDeleting(ctx, sub.userId)) return { ok: false, reason: "account_deleting" };
   if (sub.planKey !== "pro_monthly" || sub.dodoProductId !== PRO_MONTHLY.dodoProductId) {
     return { ok: false, reason: "not_pro_monthly" };
   }
   if (!isCancellationScheduled(sub)) return { ok: false, reason: "not_scheduled" };
   if (sub.currentPeriodEnd - now < CANCEL_SAVE_OFFER_MIN_ACCESS_LEFT_MS) return { ok: false, reason: "too_late" };
-  if (await isAccountDeleting(ctx, sub.userId)) return { ok: false, reason: "account_deleting" };
   const ledger = await ctx.db
     .query("cancelSaveOffers")
     .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
@@ -183,6 +198,37 @@ function publicPromoRunning(now: number): boolean {
   return activePromoFor(PRO_ANNUAL.dodoProductId!, now) !== null;
 }
 
+/** New offers go out: configured, switched on, a Resend key, no public promotion. */
+function sendingEnabled(now: number): boolean {
+  return cancelSaveOfferSending() && Boolean(process.env.RESEND_API_KEY) && !publicPromoRunning(now);
+}
+
+/**
+ * Pro Monthly subscriptions whose cancellation was scheduled within the
+ * lookback and at least the quiet hour ago, and that have no ledger row yet.
+ * The scan and its read-only preview walk the same list.
+ */
+async function unseenCandidates(ctx: QueryCtx | MutationCtx, now: number): Promise<Doc<"subscriptions">[]> {
+  const rows = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_status_cancelScheduledAt", (q) =>
+      q.eq("status", "active")
+        .gte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_LOOKBACK_MS)
+        .lte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_QUIET_MS),
+    )
+    .take(500);
+  const unseen: Doc<"subscriptions">[] = [];
+  for (const sub of rows) {
+    if (sub.planKey !== "pro_monthly") continue;
+    const seen = await ctx.db
+      .query("cancelSaveOffers")
+      .withIndex("by_subscription", (q) => q.eq("dodoSubscriptionId", sub.dodoSubscriptionId))
+      .first();
+    if (!seen) unseen.push(sub);
+  }
+  return unseen;
+}
+
 type ScanResult = {
   sending: boolean;
   considered: number;
@@ -202,25 +248,11 @@ export const runCancelSaveOfferScan = internalMutation({
   args: {},
   handler: async (ctx): Promise<ScanResult> => {
     const now = Date.now();
-    const sending = cancelSaveOfferSending() && Boolean(process.env.RESEND_API_KEY) && !publicPromoRunning(now);
+    const sending = sendingEnabled(now);
     const result: ScanResult = { sending, considered: 0, scheduled: 0, declined: {}, retried: 0, abandoned: 0, uncancelRetried: 0 };
 
-    const candidates = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_status_cancelScheduledAt", (q) =>
-        q.eq("status", "active")
-          .gte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_LOOKBACK_MS)
-          .lte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_QUIET_MS),
-      )
-      .take(500);
     let slot = 0;
-    for (const sub of candidates) {
-      if (sub.planKey !== "pro_monthly") continue;
-      const seen = await ctx.db
-        .query("cancelSaveOffers")
-        .withIndex("by_subscription", (q) => q.eq("dodoSubscriptionId", sub.dodoSubscriptionId))
-        .first();
-      if (seen) continue;
+    for (const sub of await unseenCandidates(ctx, now)) {
       result.considered += 1;
       const verdict = await evaluate(ctx, sub, now, "scan");
       if (!verdict.ok) {
@@ -329,18 +361,11 @@ async function openClaim(ctx: MutationCtx, args: SendArgs): Promise<Doc<"cancelS
   return row && row.status === "claimed" && row.userId === args.userId ? row : null;
 }
 
-const payloadValidator = v.object({
-  to: v.string(),
-  subject: v.string(),
-  html: v.string(),
-  text: v.string(),
-  unsubscribeUrl: v.union(v.string(), v.null()),
-});
-type StoredPayload = typeof payloadValidator.type;
+type StoredPayload = typeof cancelSaveOfferPayloadValidator.type;
 
 /** Stores the email once and hands back what the claim holds, so every attempt posts the same request. */
 export const storeCancelSaveOfferPayload = internalMutation({
-  args: { userId: v.string(), dodoSubscriptionId: v.string(), offerEndsAt: v.number(), payload: payloadValidator },
+  args: { userId: v.string(), dodoSubscriptionId: v.string(), offerEndsAt: v.number(), payload: cancelSaveOfferPayloadValidator },
   handler: async (ctx, args): Promise<{ payload: StoredPayload; offerEndsAt: number } | null> => {
     const claim = await openClaim(ctx, args);
     if (!claim) return null;
@@ -387,6 +412,9 @@ type RemoteSubscription = {
   cancellation_feedback?: string | null;
 };
 
+/** Gates that can clear later: the claim is dropped so a later scan looks again. Anything else declines. */
+const RELEASE_REASONS: ReadonlySet<string> = new Set(["disabled", "no_subscription", "no_email"]);
+
 function isoMs(value: string | undefined): number | null {
   if (!value) return null;
   const ms = Date.parse(value);
@@ -411,20 +439,16 @@ export const sendCancelSaveOffer = internalAction({
       return { sent: false, reason };
     };
     const resolve = async (): Promise<SendContext | { ok: false; reason: "disabled" }> => {
-      if (!cancelSaveOfferSending() || !process.env.RESEND_API_KEY || publicPromoRunning(Date.now())) {
-        return { ok: false, reason: "disabled" };
-      }
+      if (!sendingEnabled(Date.now())) return { ok: false, reason: "disabled" };
       return ctx.runQuery(internal.payments.cancelSaveOffer.getCancelSaveOfferSendContext, args);
+    };
+    const settleNotOk = async (reason: string) => {
+      if (reason === "no_claim") return { sent: false, reason };
+      return RELEASE_REASONS.has(reason) ? release(reason) : decline(reason);
     };
 
     const first = await resolve();
-    if (!first.ok) {
-      if (first.reason === "no_claim") return { sent: false, reason: "no_claim" };
-      if (first.reason === "disabled" || first.reason === "no_subscription" || first.reason === "no_email") {
-        return release(first.reason);
-      }
-      return decline(first.reason);
-    }
+    if (!first.ok) return settleNotOk(first.reason);
 
     // The reason and the live plan come from Dodo, never from our copy of it.
     let remote: RemoteSubscription;
@@ -454,13 +478,7 @@ export const sendCancelSaveOffer = internalAction({
     if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
 
     const ready = await resolve();
-    if (!ready.ok) {
-      if (ready.reason === "no_claim") return { sent: false, reason: "no_claim" };
-      if (ready.reason === "disabled" || ready.reason === "no_subscription" || ready.reason === "no_email") {
-        return release(ready.reason);
-      }
-      return decline(ready.reason);
-    }
+    if (!ready.ok) return settleNotOk(ready.reason);
 
     const unsubscribeUrl = await buildUnsubscribeUrl(args.userId, "marketing");
     const built = buildCancelSaveOfferEmail({
@@ -651,17 +669,42 @@ export const completeSaveOfferUncancel = internalAction({
     const accepted = await ctx.runQuery(internal.payments.cancelSaveOffer.getAcceptedSaveOffer, args);
     const row = accepted?.row;
     if (!row || row.uncancelPendingSince === undefined) return { outcome: "nothing_pending" };
-    const client = getDodoClient({ timeout: 15_000, maxRetries: 1 });
-    const remote = (await client.subscriptions.retrieve(args.dodoSubscriptionId)) as unknown as RemoteSubscription;
+    const pendingSince = row.uncancelPendingSince;
+    const now = Date.now();
+    const stuck = now - pendingSince > CANCEL_SAVE_OFFER_UNCANCEL_STUCK_MS;
     const settle = async (outcome: string) => {
       await ctx.runMutation(internal.payments.cancelSaveOffer.settleSaveOfferUncancel, { ...args, outcome });
       logEvent("cancel_save_offer_uncancel", args, { outcome });
       return { outcome };
     };
+    // Settled and reported: a person has to finish this one in the Dodo dashboard.
+    const settleForPerson = async (outcome: string, detail: Record<string, unknown> = {}) => {
+      console.error(JSON.stringify({ event: "cancel_save_offer_uncancel_needs_attention", ...args, outcome, ...detail }));
+      return settle(outcome);
+    };
+    // Waiting: the next attempt comes from a quick follow-up shortly after the
+    // switch (not for the inline call, whose follow-up is already scheduled),
+    // and from the 30-minute scan after that.
+    const wait = async (outcome: string) => {
+      logEvent("cancel_save_offer_uncancel", args, { outcome });
+      if (!inline && now - pendingSince < SAVE_OFFER_UNCANCEL_FAST_WINDOW_MS) {
+        await ctx.scheduler.runAfter(SAVE_OFFER_UNCANCEL_FOLLOW_UP_MS, internal.payments.cancelSaveOffer.completeSaveOfferUncancel, args);
+      }
+      return { outcome };
+    };
+
+    const client = getDodoClient({ timeout: 15_000, maxRetries: 1 });
+    let remote: RemoteSubscription;
+    try {
+      remote = (await client.subscriptions.retrieve(args.dodoSubscriptionId)) as unknown as RemoteSubscription;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (stuck) return settleForPerson("dodo_unreadable", { error: message });
+      throw new Error(`[cancel-save-offer] Dodo retrieve failed: ${message}`);
+    }
     if (remote.product_id === PRO_ANNUAL.dodoProductId) {
       if (remote.cancel_at_next_billing_date === true && !inline && accepted.planKey !== "pro_annual") {
-        logEvent("cancel_save_offer_uncancel", args, { outcome: "waiting_for_sync" });
-        return { outcome: "waiting_for_sync" };
+        return stuck ? settleForPerson("sync_never_arrived") : wait("waiting_for_sync");
       }
       // A cancellation scheduled after the switch is the subscriber's new
       // decision (Dodo cleared the old one with the change): it stands.
@@ -673,13 +716,19 @@ export const completeSaveOfferUncancel = internalAction({
       }
       return settle("already_clear");
     }
+    // Still an active Pro Monthly but no longer cancelling: the subscriber
+    // asked to leave and would now be charged for another month. The switch
+    // never withdraws a monthly cancellation, so this needs a person. Not
+    // judged by the inline call, made before Dodo has settled the change.
+    if (!inline && remote.status === "active" && remote.cancel_at_next_billing_date !== true) {
+      return settleForPerson("monthly_cancel_lost", { product: remote.product_id ?? null, status: remote.status ?? null });
+    }
     // Still Pro Monthly: the change is waiting on its payment or never applied.
     // Past the offer's close the paid month is over; the cancellation stands.
-    if ((row.offerEndsAt ?? 0) + CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS < Date.now()) {
+    if ((row.offerEndsAt ?? 0) + CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS < now) {
       return settle("switch_never_applied");
     }
-    logEvent("cancel_save_offer_uncancel", args, { outcome: "waiting_for_switch" });
-    return { outcome: "waiting_for_switch" };
+    return wait("waiting_for_switch");
   },
 });
 
@@ -711,27 +760,12 @@ export const previewCancelSaveOffer = internalQuery({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    const rows = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_status_cancelScheduledAt", (q) =>
-        q.eq("status", "active")
-          .gte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_LOOKBACK_MS)
-          .lte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_QUIET_MS),
-      )
-      .take(500);
     const tally: Record<string, number> = {};
-    for (const sub of rows) {
-      if (sub.planKey !== "pro_monthly") continue;
-      const seen = await ctx.db
-        .query("cancelSaveOffers")
-        .withIndex("by_subscription", (q) => q.eq("dodoSubscriptionId", sub.dodoSubscriptionId))
-        .first();
-      if (seen) continue;
+    for (const sub of await unseenCandidates(ctx, now)) {
       const verdict = await evaluate(ctx, sub, now, "scan");
       const key = verdict.ok ? "would_check_reason" : verdict.reason;
       tally[key] = (tally[key] ?? 0) + 1;
     }
-    const sending = cancelSaveOfferSending() && Boolean(process.env.RESEND_API_KEY) && !publicPromoRunning(now);
-    return { sending, publicPromoRunning: publicPromoRunning(now), tally };
+    return { sending: sendingEnabled(now), publicPromoRunning: publicPromoRunning(now), tally };
   },
 });

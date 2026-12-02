@@ -4,8 +4,10 @@
  * two-step accept (change the plan, then withdraw the cancellation) with its
  * failure paths.
  *
- * The clock sits after the Black Friday promotion so the "no offer while a
- * public promotion runs" gate is open; one case moves it back inside.
+ * The clock is pinned to a fixed date after the Black Friday promotion, so the
+ * "no offer while a public promotion runs" gate is open and the suite keeps
+ * working once ACTIVE_PROMO is retired. One case moves it inside the promotion
+ * while one is configured.
  */
 import { convexTest } from "convex-test";
 import { APIError } from "dodopayments";
@@ -13,7 +15,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { CANCEL_SAVE_OFFER_CODE_ENV, CANCEL_SAVE_OFFER_DISABLED_ENV, CANCEL_SAVE_OFFER_PRICE_CENTS } from "../lib/cancelSaveOfferConfig";
-import { CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS, CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS } from "../payments/cancelSaveOffer";
+import {
+  CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS,
+  CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS,
+  CANCEL_SAVE_OFFER_UNCANCEL_STUCK_MS,
+  SAVE_OFFER_UNCANCEL_FAST_WINDOW_MS,
+  SAVE_OFFER_UNCANCEL_FOLLOW_UP_MS,
+} from "../payments/cancelSaveOffer";
+import { selectPlanChangeCandidate } from "../payments/billing";
 import { readEngagementTags } from "../emailEngagement";
 import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import schema from "../schema";
@@ -35,7 +44,8 @@ vi.mock("dodopayments", async (importOriginal) => ({
 const modules = import.meta.glob("../**/*.ts");
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-const T0 = ACTIVE_PROMO!.endsAtMs + 2 * DAY_MS;
+// 2026-12-10 12:00 UTC: after the Black Friday promotion (ends 2026-12-04).
+const T0 = Date.UTC(2026, 11, 10, 12);
 const USER_ID = "user_save_offer";
 const IDENTITY = { subject: USER_ID, tokenIdentifier: `clerk|${USER_ID}` };
 const EMAIL = "saver@example.com";
@@ -226,7 +236,7 @@ describe("scan", () => {
     for (const setup of [
       () => vi.stubEnv(CANCEL_SAVE_OFFER_CODE_ENV, undefined),
       () => vi.stubEnv(CANCEL_SAVE_OFFER_DISABLED_ENV, "true"),
-      () => vi.setSystemTime(ACTIVE_PROMO!.endsAtMs - HOUR_MS),
+      ...(ACTIVE_PROMO ? [() => vi.setSystemTime(ACTIVE_PROMO!.endsAtMs - HOUR_MS)] : []),
     ]) {
       vi.stubEnv(CANCEL_SAVE_OFFER_CODE_ENV, CODE);
       vi.stubEnv(CANCEL_SAVE_OFFER_DISABLED_ENV, undefined);
@@ -480,6 +490,31 @@ describe("taking the offer", () => {
     expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
   });
 
+  test("a code Dodo refuses at confirm reopens the offer and reports it unavailable", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    retrieve.mockResolvedValue(remote());
+    previewChangePlan.mockResolvedValue(preview());
+    changePlan.mockRejectedValue(APIError.generate(404, { code: "NOT_FOUND", message: "Discount code doesn't exist" }, undefined, new Headers()));
+    await expect(confirm(t)).rejects.toThrow(/SAVE_OFFER_UNAVAILABLE/);
+    expect(await ledger(t)).toMatchObject([{ status: "sent" }]);
+    expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
+  });
+
+  test("the discount code never reaches the client", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    retrieve.mockResolvedValue(remote());
+    previewChangePlan.mockResolvedValue(preview());
+    changePlan.mockResolvedValue({});
+    const quote = await run(t, { confirm: false });
+    const applied = await confirm(t);
+    expect(JSON.stringify([quote, applied])).not.toContain(CODE);
+    const mine = await t.withIdentity(IDENTITY).query(api.payments.cancelSaveOffer.getMySaveOffer, {});
+    expect(JSON.stringify(mine)).not.toContain(CODE);
+  });
+
   test("a change whose outcome is unknown stays accepted so the scan finishes it", async () => {
     const t = convexTest(schema, modules);
     await offered(t);
@@ -564,6 +599,43 @@ describe("taking the offer", () => {
   });
 });
 
+describe("selectPlanChangeCandidate for pro_annual_save", () => {
+  type Row = Parameters<typeof selectPlanChangeCandidate>[1][number];
+  const row = (overrides: Partial<Row> = {}): Row => ({
+    planKey: "pro_monthly",
+    status: "active",
+    currentPeriodEnd: PERIOD_END,
+    dodoSubscriptionId: SUB,
+    dodoProductId: PRO_MONTHLY,
+    rawPayload: { cancel_at_next_billing_date: true },
+    ...overrides,
+  });
+
+  test.each([
+    ["a cancelling Pro Monthly moves to Pro Yearly", [row()], {
+      ok: true, dodoSubscriptionId: SUB, fromPlanKey: "pro_monthly", toPlanKey: "pro_annual", fromProductId: PRO_MONTHLY, toProductId: PRO_ANNUAL,
+    }],
+    ["an account already on Pro Yearly", [row(), row({ dodoSubscriptionId: "sub_y", planKey: "pro_annual", dodoProductId: PRO_ANNUAL, rawPayload: {} })],
+      { ok: false, reason: "ALREADY_PRO_ANNUAL" }],
+    ["a covering Pro Business beside it", [row(), row({ dodoSubscriptionId: "sub_b", planKey: "pro_business_monthly", rawPayload: {} })],
+      { ok: false, reason: "SAVE_OFFER_UNAVAILABLE" }],
+    ["a Pro Monthly that is not cancelling", [row({ rawPayload: {} })], { ok: false, reason: "SAVE_OFFER_UNAVAILABLE" }],
+    ["a Pro Monthly on hold", [row({ status: "on_hold" })], { ok: false, reason: "SAVE_OFFER_UNAVAILABLE" }],
+  ])("%s", (_name, subs, expected) => {
+    expect(selectPlanChangeCandidate("pro_annual_save", subs, T0)).toEqual(expected);
+  });
+
+  test("a Pro Business bought after the offer was sent stops the quote before Dodo is asked", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    await seed(t, { dodoSubscriptionId: "sub_biz", planKey: "pro_business_monthly", cancelFlag: false, cancelScheduledAt: undefined });
+    await expect(
+      t.withIdentity(IDENTITY).action(api.payments.billing.switchToProAnnualSaveOffer, { confirm: false }),
+    ).rejects.toThrow(/SAVE_OFFER_UNAVAILABLE/);
+    expect(previewChangePlan).not.toHaveBeenCalled();
+  });
+});
+
 describe("withdrawing the cancellation", () => {
   const complete = (t: T) =>
     t.action(internal.payments.cancelSaveOffer.completeSaveOfferUncancel, { userId: USER_ID, dodoSubscriptionId: SUB });
@@ -609,6 +681,73 @@ describe("withdrawing the cancellation", () => {
     expect(await complete(t)).toEqual({ outcome: "waiting_for_switch" });
     expect(update).not.toHaveBeenCalled();
     expect(await ledger(t)).toMatchObject([{ uncancelPendingSince: T0 }]);
+  });
+
+  const followUps = (t: T) =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect())
+        .filter((job) => job.name.includes("completeSaveOfferUncancel") && job.state.kind === "pending")
+        .map((job) => job.scheduledTime),
+    );
+
+  test("a wait shortly after the switch tries again a minute later, not at the next scan", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    retrieve.mockResolvedValue(remote());
+    vi.setSystemTime(T0 + 20_000);
+    expect(await complete(t)).toEqual({ outcome: "waiting_for_switch" });
+    expect(await followUps(t)).toEqual([T0 + 20_000 + SAVE_OFFER_UNCANCEL_FOLLOW_UP_MS]);
+  });
+
+  test("after the quick window, and for the inline call, waiting leaves the retry to the scan", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
+    vi.setSystemTime(T0 + SAVE_OFFER_UNCANCEL_FAST_WINDOW_MS + 1);
+    expect(await complete(t)).toEqual({ outcome: "waiting_for_sync" });
+    vi.setSystemTime(T0 + 30_000);
+    retrieve.mockResolvedValue(remote());
+    expect(
+      await t.action(internal.payments.cancelSaveOffer.completeSaveOfferUncancel, { userId: USER_ID, dodoSubscriptionId: SUB, inline: true }),
+    ).toEqual({ outcome: "waiting_for_switch" });
+    expect(await followUps(t)).toEqual([]);
+  });
+
+  test("a monthly plan that is no longer cancelling is settled and reported, never left to bill quietly", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    retrieve.mockResolvedValue(remote({ cancel_at_next_billing_date: false }));
+    expect(await complete(t)).toEqual({ outcome: "monthly_cancel_lost" });
+    expect(update).not.toHaveBeenCalled();
+    expect(await ledger(t)).toMatchObject([{ status: "accepted", uncancelOutcome: "monthly_cancel_lost" }]);
+    expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
+    expect(error.mock.calls.map(([line]) => String(line)).join("\n")).toContain("cancel_save_offer_uncancel_needs_attention");
+  });
+
+  test("a webhook that never moves the stored plan is settled and reported after a day", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
+    vi.setSystemTime(T0 + CANCEL_SAVE_OFFER_UNCANCEL_STUCK_MS + 1);
+    expect(await complete(t)).toEqual({ outcome: "sync_never_arrived" });
+    expect(update).not.toHaveBeenCalled();
+    expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
+    expect(error).toHaveBeenCalled();
+  });
+
+  test("Dodo unreadable: thrown for a retry at first, settled and reported after a day", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    retrieve.mockRejectedValue(new Error("Dodo 503"));
+    await expect(complete(t)).rejects.toThrow(/Dodo retrieve failed: Dodo 503/);
+    expect(await ledger(t)).toMatchObject([{ uncancelPendingSince: T0 }]);
+    vi.setSystemTime(T0 + CANCEL_SAVE_OFFER_UNCANCEL_STUCK_MS + 1);
+    expect(await complete(t)).toEqual({ outcome: "dodo_unreadable" });
+    expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
+    expect(error).toHaveBeenCalled();
   });
 
   test("after the paid month a switch that never applied is closed and the cancellation stands", async () => {

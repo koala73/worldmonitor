@@ -114,6 +114,17 @@ vi.mock('@/services/billing', () => ({
   removeBusinessSeat: async () => ({ status: 'removed' as const }),
 }));
 
+// The switch flow itself is covered by tests/cancel-save-offer-flow.test.mts;
+// here it only reports what the server said.
+let switchOutcome: 'unavailable' | 'dismissed' = 'dismissed';
+const startProAnnualSaveSwitch = vi.fn(
+  async (_offer: unknown, _fallback: () => void, onDismiss?: () => void, onUnavailable?: () => void) => {
+    if (switchOutcome === 'unavailable') onUnavailable?.();
+    onDismiss?.();
+  },
+);
+vi.mock('@/services/checkout', () => ({ startProAnnualSaveSwitch }));
+
 vi.mock('@/services/api-keys', () => ({
   createApiKey: vi.fn(),
   listApiKeys: vi.fn(),
@@ -191,6 +202,8 @@ afterEach(() => {
   settings?.destroy();
   mockSubscription = null;
   fetchOffer = async () => null;
+  switchOutcome = 'dismissed';
+  startProAnnualSaveSwitch.mockClear();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -202,6 +215,40 @@ describe('UnifiedSettings cancel save offer', () => {
     await vi.waitFor(() => expect(offerButton()).not.toBeNull());
     expect(offerButton()?.textContent).toBe('Keep Pro for $199.00');
     expect(document.querySelector('.switch-to-yearly-btn')).toBeNull();
+  });
+
+  it('shows neither the offer nor the plain switch until the lookup answers', async () => {
+    const pending = deferred<CancelSaveOffer | null>();
+    fetchOffer = () => pending.promise;
+    settings.open('account');
+    await Promise.resolve();
+    expect(offerButton()).toBeNull();
+    expect(document.querySelector('.switch-to-yearly-btn')).toBeNull();
+    pending.resolve(null);
+    await vi.waitFor(() => expect(document.querySelector('.switch-to-yearly-btn')).not.toBeNull());
+    expect(offerButton()).toBeNull();
+  });
+
+  it('the offer button starts the save switch with that offer', async () => {
+    fetchOffer = async () => OFFER;
+    settings.open('account');
+    await vi.waitFor(() => expect(offerButton()).not.toBeNull());
+    (offerButton() as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(startProAnnualSaveSwitch).toHaveBeenCalledTimes(1));
+    expect(startProAnnualSaveSwitch.mock.calls[0]![0]).toEqual(OFFER);
+    expect(offerButton()).not.toBeNull();
+  });
+
+  it('an offer the server reports closed stops showing, and focus moves to the plain switch', async () => {
+    fetchOffer = async () => OFFER;
+    switchOutcome = 'unavailable';
+    settings.open('account');
+    await vi.waitFor(() => expect(offerButton()).not.toBeNull());
+    (offerButton() as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(offerButton()).toBeNull());
+    const plain = document.querySelector('.switch-to-yearly-btn');
+    expect(plain).not.toBeNull();
+    expect(document.activeElement).toBe(plain);
   });
 
   it('retries a failed lookup a bounded number of times, not on every render', async () => {
