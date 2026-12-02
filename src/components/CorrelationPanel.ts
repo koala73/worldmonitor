@@ -176,7 +176,7 @@ export class CorrelationPanel extends Panel {
     const notice = h('div', {
       className: 'correlation-status',
       role: 'status',
-      style: 'padding:8px;opacity:0.7;font-size:calc(10px * var(--wm-panel-effective-scale, 1));line-height:1.5;',
+      style: 'padding:8px;opacity:0.7;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));line-height:1.5;',
     }, snapshot
       ? t(`components.correlation.${offline ? 'savedOffline' : status === 'updating' ? 'saved' : 'updated'}`, {
         time: describeFreshness(snapshot.computedAt),
@@ -209,7 +209,7 @@ export class CorrelationPanel extends Panel {
     if (cards.length === 0) {
       const empty = h('div', {
         className: 'correlation-empty',
-        style: 'padding:12px;text-align:center;opacity:0.5;font-size:calc(11px * var(--wm-panel-effective-scale, 1));',
+        style: 'padding:12px;text-align:center;opacity:0.5;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));',
       }, emptyText);
       // #6557: a settled empty state is authoritative content.
       this.setContentNodes(...(supplement ? [supplement] : []), notice, empty);
@@ -248,23 +248,23 @@ export class CorrelationPanel extends Panel {
       style: 'display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px;',
     },
       h('span', {
-        style: `display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:var(--radius-sm);font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);${scoreStyle}`,
+        style: `display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:var(--radius-sm);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);${scoreStyle}`,
       }, String(card.score)),
       h('span', {
-        style: 'flex:1;font-size:calc(11px * var(--wm-panel-effective-scale, 1));line-height:1.3;',
+        style: 'flex:1;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.3;',
       }, card.title),
       scopeTagNode(row),
       h('span', {
-        style: 'font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.6;white-space:nowrap;',
+        style: 'font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));opacity:0.6;white-space:nowrap;',
       }, t('components.correlation.signals', { count: card.signals.length })),
       h('span', {
-        style: `font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${semanticText(trend.color)};`,
+        style: `font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));color:${semanticText(trend.color)};`,
       }, trend.symbol),
     );
 
     const detailEl = h('div', {
       className: 'correlation-card-detail',
-      style: `display:${isExpanded ? 'block' : 'none'};padding:0 8px 8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));border-top:1px solid var(--border-subtle);`,
+      style: `display:${isExpanded ? 'block' : 'none'};padding:0 8px 8px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));border-top:1px solid var(--border-subtle);`,
     });
 
     if (isExpanded) {
@@ -298,17 +298,17 @@ export class CorrelationPanel extends Panel {
 
     if (card.assessment && hasPremiumAccess()) {
       children.push(h('div', {
-        style: 'padding:6px 8px;margin:4px 0;border-radius:var(--radius-sm);background:var(--overlay-subtle);border-left:2px solid var(--semantic-info);font-size:calc(10px * var(--wm-panel-effective-scale, 1));line-height:1.4;',
+        style: 'padding:6px 8px;margin:4px 0;border-radius:var(--radius-sm);background:var(--overlay-subtle);border-left:2px solid var(--semantic-info);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.4;',
       }, card.assessment));
     } else if (card.score >= 60 && this.assessmentHandler && hasPremiumAccess()) {
       children.push(h('div', {
-        style: 'padding:4px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:0.4;font-style:italic;',
+        style: 'padding:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));opacity:0.4;font-style:italic;',
       }, t('components.correlation.analyzing')));
     }
 
     if (card.location) {
       const mapBtn = h('button', {
-        style: 'margin-top:4px;padding:3px 8px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
+        style: 'margin-top:4px;padding:3px 8px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:transparent;color:inherit;cursor:pointer;',
       }, t('components.correlation.viewOnMap'));
       mapBtn.addEventListener('click', (e) => {
         e.stopPropagation();

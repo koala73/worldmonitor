@@ -447,5 +447,5 @@
 .wl-water-note {
   margin: 6px 0 0;
   color: var(--text-muted);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

@@ -397,6 +397,9 @@
 *Could not find public function for 'readouts/dispatch:retryReadoutDelivery'*
 *Could not find public function for 'readouts/ledger:abandonSendPayload'*
 *Could not find public function for 'readouts/ledger:claimSendPayload'*
+*Could not find public function for 'readouts/ledger:collectActivePayingSubscribersCount'*
+*Could not find public function for 'readouts/ledger:collectCheckoutSubscriptionsWindow'*
+*Could not find public function for 'readouts/ledger:collectInvestigationsShadowSnapshot'*
 *Could not find public function for 'readouts/ledger:getDeliveryState'*
 *Could not find public function for 'readouts/ledger:getDigestByDate'*
 *Could not find public function for 'readouts/ledger:getEvaluationByPeriod'*

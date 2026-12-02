@@ -1681,7 +1681,37 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         row.querySelector('.us-notif-error')?.prepend(retry);
       }
 
+      // A window that starts and ends at the same hour is no window: the
+      // server refuses it (Sentry WORLDMONITOR-16T), so say so here and send
+      // nothing until the hours differ. Turning quiet hours off still saves.
+      const quietHoursSameHour = (): boolean => {
+        const enabled = container.querySelector<HTMLInputElement>('#usQhEnabled')?.checked ?? false;
+        const start = container.querySelector<HTMLSelectElement>('#usQhStart');
+        const end = container.querySelector<HTMLSelectElement>('#usQhEnd');
+        const row = start?.parentElement;
+        const same = enabled && !!start && !!end && start.value === end.value;
+        if (same && row) {
+          appendNotificationError(row, "Choose a different end hour. Quiet hours can't start and end at the same time.");
+          const error = row.querySelector('.us-notif-error');
+          if (error) error.id = 'usQhError';
+        } else {
+          row?.querySelector('.us-notif-error')?.remove();
+        }
+        for (const select of [start, end]) {
+          if (!select) continue;
+          if (same) {
+            select.setAttribute('aria-invalid', 'true');
+            select.setAttribute('aria-describedby', 'usQhError');
+          } else {
+            select.removeAttribute('aria-invalid');
+            select.removeAttribute('aria-describedby');
+          }
+        }
+        return same;
+      };
+
       const sendQuietHoursNow = (flush = false): void => {
+        if (quietHoursSameHour()) return;
         const enabledEl = container.querySelector<HTMLInputElement>('#usQhEnabled');
         const startEl = container.querySelector<HTMLSelectElement>('#usQhStart');
         const endEl = container.querySelector<HTMLSelectElement>('#usQhEnd');
@@ -1700,6 +1730,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
       const saveQuietHours = () => {
         if (qhDebounceTimer) clearTimeout(qhDebounceTimer);
+        qhDebounceTimer = null;
+        if (quietHoursSameHour()) return;
         qhDebounceTimer = setTimeout(() => {
           qhDebounceTimer = null;
           sendQuietHoursNow();
