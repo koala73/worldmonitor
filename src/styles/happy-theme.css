@@ -458,6 +458,7 @@
 }
 [data-variant="happy"] .positive-card-source {
   color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
