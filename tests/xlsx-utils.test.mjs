@@ -294,6 +294,17 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.throws(() => readXlsxWorkbook(shared), /not a readable XLSX ZIP \(local header\)/);
   });
 
+  it('caps the row width it materializes, not just the cells a merge spans', () => {
+    // One vertical merge in the last allowed column widens 50,000 rows to 1,024 slots each.
+    const merged = { AMJ1: { t: 'n', v: 1 }, '!ref': 'A1:AMJ50000', '!merges': [XLSX.utils.decode_range('AMJ1:AMJ50000')] };
+    assert.throws(() => xlsxSheetRows(merged), /workbook sheet exceeds size limit/);
+    assert.throws(() => xlsxIndexedRows(merged, { maxRows: 50_000, maxCols: 1_024 }), /workbook sheet exceeds size limit/);
+    // One far-right cell per row does the same without any merge.
+    const tall = { '!ref': 'A1:AMJ49999' };
+    for (let r = 1; r <= 49_999; r += 1) tall[`AMJ${r}`] = { t: 'n', v: 1 };
+    assert.throws(() => xlsxSheetRows(tall), /workbook sheet exceeds size limit/);
+  });
+
   it('caps real cells, not a stale declared <dimension>', () => {
     const sheet = XLSX.utils.aoa_to_sheet([['a', 1], ['b', 2]]);
     sheet['!ref'] = 'A1:AZ30000';

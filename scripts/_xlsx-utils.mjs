@@ -167,6 +167,9 @@ function assertTruncatedBoundsWithin(sheet, maxRows, maxCols, sizeLimitError) {
  *   populated row (matching ExcelJS `eachRow({ includeEmpty: true })`).
  * - `expandMerges`: replicate each merge's top-left value across its spanned
  *   cells within bounds (matching ExcelJS merged-cell semantics).
+ * - `maxRowSlots`: cap the summed width of the rows returned. A row is as wide
+ *   as its rightmost value and is returned dense, so one far-right cell or
+ *   vertical merge costs its full column offset on every row it touches.
  */
 export function xlsxSheetRows(sheet, {
   maxRows = 50_000,
@@ -176,6 +179,7 @@ export function xlsxSheetRows(sheet, {
   expandMerges = true,
   preserveErrors = false,
   maxMergedCells = 100_000,
+  maxRowSlots = 5_000_000,
   sizeLimitError = 'workbook sheet exceeds size limit',
 } = {}) {
   if (!sheet) return [];
@@ -184,6 +188,12 @@ export function xlsxSheetRows(sheet, {
 
   const rowMap = new Map();
   let maxPopulatedRow = -1;
+  let rowSlots = 0;
+  const widen = (row, width) => {
+    if (width <= row.length) return;
+    rowSlots += width - row.length;
+    if (maxRowSlots != null && rowSlots > maxRowSlots) throw new Error(sizeLimitError);
+  };
 
   for (const key of Object.keys(sheet)) {
     if (key.startsWith('!')) continue;
@@ -198,6 +208,7 @@ export function xlsxSheetRows(sheet, {
       row = [];
       rowMap.set(r, row);
     }
+    widen(row, c + 1);
     row[c] = value;
     if (r > maxPopulatedRow) maxPopulatedRow = r;
   }
@@ -242,6 +253,7 @@ export function xlsxSheetRows(sheet, {
           row = [];
           rowMap.set(r, row);
         }
+        widen(row, startC + colSpan);
         for (let co = 0; co < colSpan; co += 1) {
           const c = startC + co;
           if (r === startR && c === startC) continue;
