@@ -10,7 +10,7 @@ import { RSS_BROWSER_UA, RSS_ACCEPT } from '../api/_rss-fetch-headers.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // #4920: completeness is measured against both the browser and the server
 // (digest) views of the one catalog.
-const CATALOG_PATH = join(__dirname, '..', 'shared', 'news-catalog.json');
+const CATALOG_PATH = join(__dirname, '..', 'scripts', 'shared', 'news-catalog.json');
 
 // Same seeder-convention browser UA the live RSS proxy sends (#6624).
 const CHROME_UA = RSS_BROWSER_UA;

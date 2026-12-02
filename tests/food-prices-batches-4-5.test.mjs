@@ -224,7 +224,7 @@ test('Malaysia detects basket-survey days from total basket quotes and pairs eac
 });
 
 test('Malaysia basket items read four weeks back, are registered as survey items, and keep re-sent baselines in history', () => {
-  const sources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url)));
+  const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
   assert.deepEqual([...sources.find(source => source.id === 'pricecatcher').surveyItems].sort(), [...PRICECATCHER_BASKET_NAMES].sort());
   const quotes = (date, code) => Array.from({ length: 12 }, (_, index) => ({ date, premise_code: index + 1, item_code: Number(code), price: 3 }));
   const acc = addPriceRows(priceAccumulator({ before: '2026-11-21', since: '2026-11-06', basketSince: '2026-10-24' }),
@@ -312,7 +312,7 @@ test('CPI-only sources traverse the real collector; empty, changed and future re
 });
 
 test('all new sources have identical browser/worker registration and real collectors', () => {
-  const sources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url)));
+  const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
   assert.deepEqual(JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url))), sources);
   const ids = [...Object.keys(FEWS_COUNTRIES), 'twmoa', 'geostat', 'pricecatcher', 'mcba', 'cso', 'statec', ...Object.keys(FOAG_CUBES), 'csblv', 'makstat'];
   assert.equal(ids.length, 15);

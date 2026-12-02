@@ -36,7 +36,7 @@ const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 function makeFixtureCheckout() {
   const dir = mkdtempSync(join(tmpdir(), 'source-attribution-'));
-  for (const root of ['scripts', 'server', 'api', 'src', 'shared', 'docs']) {
+  for (const root of ['scripts', 'scripts/shared', 'server', 'api', 'src', 'shared', 'docs']) {
     mkdirSync(join(dir, root), { recursive: true });
   }
   writeFileSync(
@@ -137,7 +137,7 @@ test('source inventory has complete metadata and matches the generated catalog',
   assert.equal(byHost.get('ecs-api.wingbits.com')?.provider, 'wingbits.com');
 });
 
-const NEWS_CATALOG_PATH = 'shared/news-catalog.json';
+const NEWS_CATALOG_PATH = 'scripts/shared/news-catalog.json';
 
 function loadNewsCatalog() {
   return JSON.parse(readFileSync(join(rootDir, NEWS_CATALOG_PATH), 'utf8'));
@@ -592,7 +592,7 @@ function writeUrlModule(path, host) {
 test('catalog Google News URLs count their site: publisher; a retired query quoted in notes does not', () => {
   const fixture = makeFixtureCheckout();
   try {
-    writeFileSync(join(fixture.dir, 'shared/news-catalog.json'), `${JSON.stringify({
+    writeFileSync(join(fixture.dir, 'scripts/shared/news-catalog.json'), `${JSON.stringify({
       feeds: [{
         name: 'Native',
         url: 'https://native.example/rss',
@@ -616,7 +616,7 @@ test('catalog Google News URLs count their site: publisher; a retired query quot
 test('a note whose text equals an active catalog URL does not hide that URL', () => {
   const fixture = makeFixtureCheckout();
   try {
-    writeFileSync(join(fixture.dir, 'shared/news-catalog.json'), `${JSON.stringify({
+    writeFileSync(join(fixture.dir, 'scripts/shared/news-catalog.json'), `${JSON.stringify({
       feeds: [
         {
           name: 'Active',

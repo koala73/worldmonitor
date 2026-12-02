@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const canonicalRaw = readFileSync(resolve(root, 'shared/event-triggers.json'), 'utf8');
+const canonicalRaw = readFileSync(resolve(root, 'scripts/shared/event-triggers.json'), 'utf8');
 const registry = JSON.parse(canonicalRaw);
 const { marketEventId, rssEventId } = require('../scripts/lib/occurrence-events.cjs');
 const { diffHazards, normalizeTeeMessage, parseHazardSeen, planTick } = await import('../scripts/shipping-webhook-worker.mjs');

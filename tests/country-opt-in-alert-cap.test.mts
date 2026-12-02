@@ -18,7 +18,7 @@ const require = createRequire(import.meta.url);
 const { NEWS_GLOBAL_IMPORTANCE_SCORE, NEWS_LOCAL_IMPORTANCE_SCORE } = require('../scripts/lib/notification-delivery-tiers.cjs');
 
 const sourceTiers: Record<string, number> = JSON.parse(
-  readFileSync(new URL('../shared/source-tiers.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../scripts/shared/source-tiers.json', import.meta.url), 'utf8'),
 );
 const countryOptIns: string[] = JSON.parse(
   readFileSync(new URL('../shared/country-news-opt-ins.json', import.meta.url), 'utf8'),

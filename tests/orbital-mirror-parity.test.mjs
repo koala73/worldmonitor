@@ -14,17 +14,17 @@ const MIRROR_DIR = new URL('../scripts/shared/orbital/', import.meta.url);
 
 const CLIENT_ONLY_ORBITAL_FILES = new Set(['image-credit.js']);
 
-describe('scripts/shared/orbital mirror', () => {
-  it('holds the runtime JS files from shared/orbital, byte for byte', () => {
+describe('scripts/shared/orbital canonical modules', () => {
+  it('shared/orbital runtime JS files delegate to scripts/shared/orbital without duplication', () => {
     const files = readdirSync(CANONICAL_DIR)
       .filter((file) => file.endsWith('.js') && !CLIENT_ONLY_ORBITAL_FILES.has(file))
       .sort();
-    assert.deepEqual(readdirSync(MIRROR_DIR).sort(), files, 'sync runtime .js files from shared/orbital/* to scripts/shared/orbital/');
+    assert.deepEqual(readdirSync(MIRROR_DIR).sort(), files, 'scripts/shared/orbital/ should hold every shared runtime orbital .js module');
     for (const file of files) {
-      assert.equal(
-        readFileSync(new URL(file, MIRROR_DIR), 'utf8'),
-        readFileSync(new URL(file, CANONICAL_DIR), 'utf8'),
-        `scripts/shared/orbital/${file} differs from shared/orbital/${file}`,
+      const wrapper = readFileSync(new URL(file, CANONICAL_DIR), 'utf8').trim();
+      assert.ok(
+        wrapper.includes(`../../scripts/shared/orbital/${file}`),
+        `shared/orbital/${file} must re-export from ../../scripts/shared/orbital/${file}`,
       );
     }
   });

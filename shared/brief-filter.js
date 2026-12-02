@@ -10,7 +10,7 @@ import { BRIEF_ENVELOPE_VERSION } from './brief-envelope.js';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
 import { isInstitutionalStaticPage } from './url-classifier.js';
 import { classifyEphemeralLiveCoverage } from './ephemeral-live-classifier.js';
-import diplomacyKeywordsData from './diplomacy-keywords.json' with { type: 'json' };
+import diplomacyKeywordsData from '../scripts/shared/diplomacy-keywords.json' with { type: 'json' };
 
 /**
  * @typedef {import('./brief-envelope.js').BriefEnvelope} BriefEnvelope

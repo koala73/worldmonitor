@@ -10,9 +10,9 @@ import type {
   GetPriceHistoryResponse,
   PriceSeries,
 } from '../../../../src/generated/server/worldmonitor/market/v1/service_server';
-import commodityConfig from '../../../../shared/commodities.json';
+import commodityConfig from '../../../../scripts/shared/commodities.json';
 import stockConfig from '../../../../shared/stocks.json';
-import gulfConfig from '../../../../shared/gulf.json';
+import gulfConfig from '../../../../scripts/shared/gulf.json';
 import { UPSTREAM_TIMEOUT_MS, type YahooChartResponse } from './_shared';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';

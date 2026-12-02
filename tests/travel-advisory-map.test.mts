@@ -28,7 +28,7 @@ const DAY = 24 * HOUR;
 const LEVELS = ['normal', 'caution', 'reconsider', 'do-not-travel'] as const;
 
 // Real ISO 3166-1 alpha-2 codes, so the page's Intl names are real names.
-const CODES = [...new Set(Object.values(JSON.parse(readFileSync(new URL('../shared/un-to-iso2.json', import.meta.url), 'utf8')) as Record<string, string>))]
+const CODES = [...new Set(Object.values(JSON.parse(readFileSync(new URL('../scripts/shared/un-to-iso2.json', import.meta.url), 'utf8')) as Record<string, string>))]
   .filter((code) => /^[A-Z]{2}$/.test(code))
   .sort();
 

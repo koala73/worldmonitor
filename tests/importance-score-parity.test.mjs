@@ -26,7 +26,7 @@ const relaySrc = readFileSync(
 // Shared source of truth: both sides load this JSON at runtime.
 // The test uses it as the oracle for tier lookups.
 const sharedSourceTiers = JSON.parse(
-  readFileSync(resolve(repoRoot, 'shared/source-tiers.json'), 'utf-8'),
+  readFileSync(resolve(repoRoot, 'scripts/shared/source-tiers.json'), 'utf-8'),
 );
 const sharedCountryOptIns = JSON.parse(
   readFileSync(resolve(repoRoot, 'shared/country-news-opt-ins.json'), 'utf-8'),
@@ -44,7 +44,7 @@ const sharedLocalOptInSources = createLocalOptInSourceSet(
 // its own copy — drift between the canonical JSON and the relay literal
 // is asserted further below.
 const sharedDiplomacyKeywords = JSON.parse(
-  readFileSync(resolve(repoRoot, 'shared/diplomacy-keywords.json'), 'utf-8'),
+  readFileSync(resolve(repoRoot, 'scripts/shared/diplomacy-keywords.json'), 'utf-8'),
 );
 
 // ── Extract constants from source files ──────────────────────────────────────

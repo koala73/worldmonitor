@@ -397,7 +397,7 @@ export function loadAnswerInputs(rootDir = ROOT) {
     ciiRanking: buildCiiRankingEntries(loadCountryCorpusIdentities(rootDir), livePulse, {
       now: Date.parse(`${livePulse.capturedAt}T00:00:00Z`),
     }),
-    crises: JSON.parse(read(rootDir, 'shared/crawlable-crises.json')),
+    crises: JSON.parse(read(rootDir, 'scripts/shared/crawlable-crises.json')),
   };
 }
 

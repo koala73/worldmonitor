@@ -20,7 +20,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/m
 import { parseStringArray } from './_shared';
 import { getCachedJson } from '../../../_shared/redis';
 import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
-import commodityConfig from '../../../../shared/commodities.json';
+import commodityConfig from '../../../../scripts/shared/commodities.json';
 
 const BOOTSTRAP_KEY = 'market:commodities-bootstrap:v1';
 const MAX_SYMBOLS = 64;

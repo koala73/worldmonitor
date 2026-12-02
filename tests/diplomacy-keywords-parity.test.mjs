@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
 
 const canonical = JSON.parse(
-  await readFile(resolve(REPO_ROOT, 'shared/diplomacy-keywords.json'), 'utf8'),
+  await readFile(resolve(REPO_ROOT, 'scripts/shared/diplomacy-keywords.json'), 'utf8'),
 );
 
 function readFromRoot(relPath) {
@@ -56,7 +56,7 @@ test('shared/brief-filter.js sources keywords from canonical JSON', async () => 
   const src = await readFromRoot('shared/brief-filter.js');
   assert.match(
     src,
-    /import\s+diplomacyKeywordsData\s+from\s+['"]\.\/diplomacy-keywords\.json['"]/,
+    /import\s+diplomacyKeywordsData\s+from\s+['"]\.\.\/scripts\/shared\/diplomacy-keywords\.json['"]/,
     'brief-filter.js must import the canonical JSON',
   );
   assert.doesNotMatch(
@@ -74,7 +74,7 @@ test('shared/brief-filter.js sources keywords from canonical JSON', async () => 
 test('scripts/_clustering.mjs sources keywords from canonical JSON', async () => {
   const src = await readFromRoot('scripts/_clustering.mjs');
   // Either `./shared/diplomacy-keywords.json` (scripts/shared mirror)
-  // or `../shared/diplomacy-keywords.json` (root) is acceptable.
+  // or `../scripts/shared/diplomacy-keywords.json` (root) is acceptable.
   // _clustering.mjs uses the mirror because seed-insights.mjs deploys
   // via nixpacks with rootDirectory=scripts. The mirror is enforced
   // byte-identical by tests/edge-functions.test.mjs.
@@ -118,7 +118,7 @@ test('server/worldmonitor/news/v1/list-feed-digest.ts sources keywords from cano
   const src = await readFromRoot('server/worldmonitor/news/v1/list-feed-digest.ts');
   assert.match(
     src,
-    /import\s+diplomacyKeywordsData\s+from\s+['"]\.\.\/\.\.\/\.\.\/\.\.\/shared\/diplomacy-keywords\.json['"]/,
+    /import\s+diplomacyKeywordsData\s+from\s+['"]\.\.\/\.\.\/\.\.\/\.\.\/scripts\/shared\/diplomacy-keywords\.json['"]/,
     'list-feed-digest.ts must import the canonical JSON',
   );
   assert.doesNotMatch(

@@ -162,7 +162,7 @@ const RELAY_INVENTORY_BUILD_INPUTS = Object.freeze([
   'shared/source-attribution-manifest.json',
   'public/.well-known/mcp/server-card.json',
   'src/components/**/*.ts',
-  'shared/news-catalog.json',
+  'scripts/shared/news-catalog.json',
   'src/config/map-layer-definitions.ts',
   'src/config/variants/*.ts',
   'src/locales/*.json',
@@ -503,23 +503,28 @@ function resolveRuntimeSurface(entry, repoRootDir) {
     ...[...visited].map((file) => relative(repoRootDir, file)),
     ...[...extractDeclaredRuntimeDependencies(visited, repoRootDir)]
       .map((file) => relative(repoRootDir, file)),
-    ...extractSharedConfigDependencies(visited, entry.deployMode),
+    ...extractSharedConfigDependencies(visited, entry.deployMode, repoRootDir),
     ...extractFileReadDependencies(visited, repoRootDir),
     ...[...literals].map((file) => relative(repoRootDir, file)),
   ]);
   return { visited, unresolved, runtimeFiles, converged };
 }
 
-function extractSharedConfigDependencies(files, deployMode) {
-  const prefix = deployMode === 'nixpacks-root-scripts'
-    ? 'scripts/shared'
-    : 'shared';
+function extractSharedConfigDependencies(files, deployMode, repoRootDir) {
   const dependencies = new Set();
   for (const file of files) {
     if (!/\.[cm]?[jt]s$/u.test(file)) continue;
     const source = readStrippedSource(file);
     for (const match of source.matchAll(/\bloadSharedConfig\(\s*['"]([^'"]+)['"]\s*\)/gu)) {
-      dependencies.add(`${prefix}/${match[1]}`);
+      const name = match[1];
+      if (deployMode === 'nixpacks-root-scripts') {
+        dependencies.add(`scripts/shared/${name}`);
+      } else {
+        // Mirrors loadSharedConfig(): prefer repo-root shared/ when present,
+        // otherwise resolve the canonical scripts/shared/ file.
+        const rootCopy = resolve(repoRootDir, 'shared', name);
+        dependencies.add(existsSync(rootCopy) ? `shared/${name}` : `scripts/shared/${name}`);
+      }
     }
   }
   return dependencies;
@@ -1529,12 +1534,12 @@ describe('closure detection layers', () => {
       copied.files.delete('.');
       assert.deepEqual(
         relay,
-        [
+        [...new Set([
           '.dockerignore',
           'Dockerfile.relay',
           ...copied.files,
           ...RELAY_INVENTORY_BUILD_INPUTS,
-        ].sort(),
+        ])].sort(),
       );
 
       // Directory sources are verified through the runtime-surface walk. Exact
@@ -1588,14 +1593,13 @@ describe('closure detection layers', () => {
       assert.ok(runtimeFiles.has('scripts/_climate-news-helpers.mjs'), 'and what IT imports');
     });
 
-    it('claims both copies of a file that shared/ mirrors', () => {
-      // shared/ exists at the repository root and under scripts/. ais-relay.cjs
-      // resolves `../shared` FIRST, so stopping at the first resolving base
-      // watched the copy the service does not load.
+    it('watches canonical shared and scripts/shared config files loaded via requireShared', () => {
+      // requireShared checks ../shared first (stocks.json lives only in shared/)
+      // and ./shared second (commodities.json lives canonically in scripts/shared/).
       const entry = registry.find((e) => e.service === 'ais-relay');
       const watched = new Set(entry.watchPatterns);
-      assert.ok(watched.has('shared/commodities.json'), 'the copy requireShared actually loads');
-      assert.ok(watched.has('scripts/shared/commodities.json'), 'and the mirrored sibling');
+      assert.ok(watched.has('shared/stocks.json'), 'repo-root shared/ config loaded by requireShared');
+      assert.ok(watched.has('scripts/shared/commodities.json'), 'canonical scripts/shared/ config loaded by requireShared');
     });
 
     it('includes exact tsx runtime declarations from a scripts-root seeder', () => {

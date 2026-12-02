@@ -23,7 +23,7 @@ function loadConfig(relPath) {
   return JSON.parse(readFileSync(resolve(root, relPath), 'utf-8'));
 }
 
-for (const relPath of ['shared/hapi-app-identifier.json', 'scripts/shared/hapi-app-identifier.json']) {
+for (const relPath of ['scripts/shared/hapi-app-identifier.json', 'scripts/shared/hapi-app-identifier.json']) {
   test(`${relPath}: application field does not contain "worldmonitor"`, () => {
     const cfg = loadConfig(relPath);
     assert.equal(typeof cfg.application, 'string');

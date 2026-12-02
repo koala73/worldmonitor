@@ -28,7 +28,7 @@ import {
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), 'utf8'));
 
-const catalog = readJson('shared/news-catalog.json') as {
+const catalog = readJson('scripts/shared/news-catalog.json') as {
   feeds: CoverageFeed[];
   layout: { server: Record<string, string[]> };
 };

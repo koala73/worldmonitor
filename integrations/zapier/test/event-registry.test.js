@@ -7,7 +7,7 @@ const path = require('node:path');
 const App = require('../index');
 const { EVENT_REGISTRY } = require('../constants');
 
-const CANONICAL = path.resolve(__dirname, '..', '..', '..', 'shared', 'event-triggers.json');
+const CANONICAL = path.resolve(__dirname, '..', '..', '..', 'scripts', 'shared', 'event-triggers.json');
 
 describe('event registry', () => {
   it('is a byte-for-byte copy of shared/event-triggers.json', () => {
