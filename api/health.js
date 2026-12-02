@@ -1739,7 +1739,7 @@ const SEED_META = {
   digestNotifications: { key: 'seed-meta:digest:last-run',          maxStaleMin: 90 }, // Railway digest-notifications cron runs every 30min; 90 = 3x cadence and detects a dead cron before daily digests are missed.
   readoutDigest: {
     key: 'seed-meta:readout:digest',
-    maxStaleMin: 26 * 60, // Daily 14:35 UTC digest + 16:00 UTC watchdog; 26h catches a missed UTC day.
+    maxStaleMin: 26 * 60, // Daily 02:00 UTC (06:00 GST) digest + 03:30 UTC watchdog; 26h catches a missed UTC day.
     activationKey: 'seed-activated:readout:digest',
     cutover: {
       mode: 'activation-marker',

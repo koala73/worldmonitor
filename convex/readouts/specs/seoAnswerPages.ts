@@ -615,7 +615,9 @@ export const seoAnswerPagesSpec: ReadoutSpecDefinition = {
   frozenBaseline: "Weekly Tuesday snapshots on main (inputsDigest-gated)",
   minimumSample: "6-week AnswerRank cadence (24 queries / 360 answers)",
   dataSources: ["gsc-snapshot"],
-  cadence: { kind: "weekly", dayOfWeek: "tuesday" },
+  // Runs Wednesday 02:00 UTC (06:00 GST) so Tuesday's 05:17 UTC seo-gsc-weekly
+  // workflow has collected and merged Tuesday's snapshot before evaluation.
+  cadence: { kind: "weekly", dayOfWeek: "wednesday" },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
     const result = await fetchSeoSnapshots({
