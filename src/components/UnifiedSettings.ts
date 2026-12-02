@@ -972,7 +972,17 @@ export class UnifiedSettings {
     const fresh = document.createElement('template');
     setTrustedHtml(fresh, trustedHtml(this.renderUpgradeSection().trim(), "legacy direct innerHTML migration"));
     const next = fresh.content.firstElementChild;
-    if (next) upgradeSection.replaceWith(next);
+    if (!next) return;
+    // A background refresh must not drop keyboard focus: move it to the same
+    // control in the new section, or its first control.
+    const active = document.activeElement;
+    const hadFocus = active instanceof HTMLElement && upgradeSection.contains(active);
+    const activeClass = hadFocus ? active.classList[0] : undefined;
+    upgradeSection.replaceWith(next);
+    if (!hadFocus) return;
+    const target = (activeClass ? next.querySelector<HTMLElement>(`.${CSS.escape(activeClass)}`) : null)
+      ?? next.querySelector<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    target?.focus();
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {

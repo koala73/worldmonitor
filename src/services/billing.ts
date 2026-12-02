@@ -685,13 +685,16 @@ export interface CancelSaveOffer {
   offerEndsAt: number;
 }
 
-/** The open cancel save offer, or null when there is none or it cannot be read. */
+/**
+ * The open cancel save offer, or null when the lookup finds none (or nobody is
+ * signed in). Rejects when the lookup cannot run yet, so the caller can retry.
+ */
 export async function fetchCancelSaveOffer(): Promise<CancelSaveOffer | null> {
   const userId = getCurrentClerkUser()?.id;
   if (!userId) return null;
   const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
-  if (!client || !api) return null;
-  if (!await waitForConvexAuthForUser(userId)) return null;
+  if (!client || !api) throw new Error('save offer lookup: Convex client unavailable');
+  if (!await waitForConvexAuthForUser(userId)) throw new Error('save offer lookup: sign-in not ready');
   return settleAccountOperation(
     userId,
     'loading your offer',

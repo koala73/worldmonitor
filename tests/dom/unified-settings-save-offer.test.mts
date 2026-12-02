@@ -217,9 +217,13 @@ describe('UnifiedSettings cancel save offer', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(offerButton()).toBeNull();
       expect(calls).toBe(1);
+      // A keyboard user inside the billing section keeps focus there when the
+      // retry replaces it.
+      document.querySelector<HTMLElement>('.upgrade-pro-section button')!.focus();
       await vi.advanceTimersByTimeAsync(15_000);
       await vi.waitFor(() => expect(offerButton()).not.toBeNull());
       expect(calls).toBe(2);
+      expect(document.activeElement?.closest('.upgrade-pro-section')).not.toBeNull();
 
       // A lookup that keeps failing stops after three attempts.
       settings.close();
