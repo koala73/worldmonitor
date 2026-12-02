@@ -295,7 +295,9 @@ export class ThreatTimelinePanel extends Panel {
         .threat-timeline-panel { display: grid; gap: 10px; }
         .threat-timeline-summary { display: grid; grid-template-columns: 76px 76px 1fr; gap: 8px; align-items: stretch; }
         .threat-timeline-trend { border: 1px solid var(--border); background: var(--overlay-subtle); border-radius: var(--radius-sm); padding: 8px; min-width: 0; }
-        .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); margin-top: 4px; }
+        .threat-timeline-trend-copy, .threat-timeline-footer, .threat-timeline-note { display: block; color: var(--text-secondary); margin-top: 4px; }
+        .threat-timeline-trend-copy { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
+        .threat-timeline-footer, .threat-timeline-note { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
         .threat-timeline-groups-title { font-size: calc(11px * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-strong); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-secondary); }
         .threat-timeline-trend { border: 0; border-left: 2px solid var(--accent); }
         .threat-timeline-trend.worsening { border-left-color: var(--threat-critical); }
