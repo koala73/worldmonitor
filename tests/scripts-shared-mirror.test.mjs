@@ -19,6 +19,8 @@ const repoRoot = resolve(__dirname, '..');
 
 const MIRRORED_FILES = [
   'china-corporate-disclosure-policy.js',
+  'correlation-findings-core.js',
+  'correlation-findings-core.d.ts',
   'correlation-runtime-mode.js',
   'gdelt-tension-pairs.json',
   'geography.js',
