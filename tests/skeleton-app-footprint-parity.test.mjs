@@ -323,17 +323,33 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
 
     // A saved map width reaches the skeleton before first paint.
     const script = html.match(/<script data-wm-map-prepaint>([\s\S]*?)<\/script>/);
-    const props = new Map();
-    runInNewContext(script[1], {
-      document: {
-        documentElement: {
-          classList: { add: () => {}, remove: () => {} },
-          style: { setProperty: (name, value) => props.set(name, value) },
+    const prepaint = (stored) => {
+      const props = new Map();
+      const classes = new Set();
+      runInNewContext(script[1], {
+        document: {
+          documentElement: {
+            classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+            style: { setProperty: (name, value) => props.set(name, value) },
+          },
         },
-      },
-      localStorage: { getItem: (key) => (key === 'map-col-width' ? '45%' : null) },
-    });
-    assert.equal(props.get('--wm-skeleton-map-col'), '45%');
+        localStorage: { getItem: (key) => stored[key] ?? null },
+      });
+      return { width: props.get('--wm-skeleton-map-col'), classes };
+    };
+    const splitLayout = readFileSync(join(root, 'src', 'app', 'split-layout.ts'), 'utf-8');
+    const bound = (name) => splitLayout.match(new RegExp(`${name} = (\\d+)`))[1];
+    assert.equal(prepaint({ 'map-col-width': '45%' }).width, '45%');
+    assert.equal(prepaint({ 'map-col-width': '2%' }).width, `${bound('MAP_COL_MIN_PERCENT')}%`);
+    assert.equal(prepaint({ 'map-col-width': '99%' }).width, `${bound('MAP_COL_MAX_PERCENT')}%`);
+    assert.equal(prepaint({}).width, undefined);
+
+    // A saved right-side map is mirrored too.
+    assert.ok(prepaint({ 'map-side': 'right' }).classes.has('wm-map-right'));
+    assert.ok(!prepaint({ 'map-side': 'left' }).classes.has('wm-map-right'));
+    const appRight = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content\\.map-right:not\\(\\.map-hidden\\)'), 'grid-template-columns')[0];
+    const skeletonRight = declarations(ruleBody(wideBlock(html, 'index.html'), 'html\\.wm-map-right \\.skeleton-main'), 'grid-template-columns')[0];
+    assert.equal(skeletonRight.replace('--wm-skeleton-map-col', '--map-col-width'), appRight.replace(/,\s+/g, ','));
   });
 
   it('mobile skeleton reserves the analyst strip and chip nav above the panels', () => {
