@@ -5,8 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // that lands after the signed-in account changed belongs to the previous
 // account and must not be broadcast into the new account's state.
 
+type Session = { user: { id: string } | null; isPending: boolean };
+
 const auth = vi.hoisted(() => ({
-  session: { user: { id: 'user_a' } as { id: string } | null, isPending: false },
+  session: { user: { id: 'user_a' }, isPending: false } as Session,
+  listeners: new Set<(s: Session) => void>(),
+  set(next: Session) {
+    this.session = next;
+    for (const cb of this.listeners) cb(next);
+  },
 }));
 
 const pending = vi.hoisted(() => ({
@@ -15,7 +22,11 @@ const pending = vi.hoisted(() => ({
 
 vi.mock('@/services/auth-state', () => ({
   getAuthState: () => auth.session,
-  subscribeAuthState: () => () => {},
+  subscribeAuthState: (cb: (s: Session) => void) => {
+    cb(auth.session);
+    auth.listeners.add(cb);
+    return () => { auth.listeners.delete(cb); };
+  },
 }));
 
 vi.mock('@/services/panel-gating', () => ({
@@ -84,6 +95,7 @@ describe('WebMCP investigation writes across an account switch', () => {
   const listener = (ev: Event) => { events.push(ev.type); };
 
   beforeEach(() => {
+    auth.listeners.clear();
     auth.session = { user: { id: 'user_a' }, isPending: false };
     pending.resolve = null;
     events = [];
@@ -98,7 +110,7 @@ describe('WebMCP investigation writes across an account switch', () => {
     it(`${name}: withholds the result when the account changes before the response`, async () => {
       const result = run();
       await flushUntilPending();
-      auth.session = { user: { id: 'user_b' }, isPending: false };
+      auth.set({ user: { id: 'user_b' }, isPending: false });
       pending.resolve!(response);
 
       const settled = await result;
@@ -111,11 +123,24 @@ describe('WebMCP investigation writes across an account switch', () => {
     it(`${name}: withholds the result when the user signs out before the response`, async () => {
       const result = run();
       await flushUntilPending();
-      auth.session = { user: null, isPending: false };
+      auth.set({ user: null, isPending: false });
       pending.resolve!(response);
 
       expect((await result).reason).toBe('account_changed');
       expect(events).toEqual([]);
+    });
+
+    it(`${name}: withholds the result when the account switches away and back mid-request`, async () => {
+      const result = run();
+      await flushUntilPending();
+      // The request may have authenticated as user_b; the final check alone sees user_a again.
+      auth.set({ user: { id: 'user_b' }, isPending: false });
+      auth.set({ user: { id: 'user_a' }, isPending: false });
+      pending.resolve!(response);
+
+      expect((await result).reason).toBe('account_changed');
+      expect(events).toEqual([]);
+      expect(auth.listeners.size).toBe(0);
     });
 
     it(`${name}: broadcasts the result when the account is unchanged`, async () => {
@@ -127,6 +152,7 @@ describe('WebMCP investigation writes across an account switch', () => {
       expect(settled.ok).toBe(true);
       expect(settled.status).toBe('applied');
       expect(events).toEqual([event]);
+      expect(auth.listeners.size).toBe(0);
     });
   }
 });
