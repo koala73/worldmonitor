@@ -136,21 +136,25 @@ export function evaluateSignUpEscape(
     needsAction = isFinal;
     cause = "Fewer than 1 full UTC day in window";
     if (isFinal) nextAction = "Review #11510 (insufficient full-day Clerk data)";
+  } else if (!isFinal) {
+    verdict = "INCONCLUSIVE";
+    needsAction = false;
+    cause = `Day ${elapsedDays}/${ESCAPE_EXPERIMENT_DAYS}: new accounts ${fmtSignedPct(rise.risePct)} vs frozen baseline (${rise.perDay.toFixed(1)}/d vs ${rise.baselinePerDay.toFixed(1)}/d over ${clerk!.fullDaysCount} full day(s))`;
   } else if (rise.band === "at_or_above_pass") {
     verdict = "PASS";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `New accounts ${fmtSignedPct(rise.risePct)} vs frozen baseline (${rise.perDay.toFixed(1)}/d vs ${rise.baselinePerDay.toFixed(1)}/d)`;
-    if (isFinal) nextAction = "Close #11510 and keep sign-up escape link";
+    nextAction = "Close #11510 and keep sign-up escape link";
   } else if (rise.band === "below_kill") {
     verdict = "KILL";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `New accounts ${fmtSignedPct(rise.risePct)} vs frozen baseline (below +${ESCAPE_KILL_RISE_PCT}% kill line)`;
-    if (isFinal) nextAction = "Close #11510 and consider removing or reworking sign-up escape link";
+    nextAction = "Close #11510 and consider removing or reworking sign-up escape link";
   } else {
     verdict = "INCONCLUSIVE";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `New accounts ${fmtSignedPct(rise.risePct)} (between +${ESCAPE_KILL_RISE_PCT}% kill and +${ESCAPE_PASS_RISE_PCT}% pass)`;
-    if (isFinal) nextAction = "Review #11510 inconclusive lift and decide keep vs iterate";
+    nextAction = "Review #11510 inconclusive lift and decide keep vs iterate";
   }
 
   const primaryValue = rise
