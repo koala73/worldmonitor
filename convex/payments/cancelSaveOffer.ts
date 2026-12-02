@@ -250,14 +250,17 @@ export const runCancelSaveOfferScan = internalMutation({
       result.scheduled += 1;
     }
 
-    // Claims that never settled: send again inside the retry window, else give up.
+    // Claims that never settled: send again inside the retry window, else give
+    // up. The window runs from the first claim (the row's creation); claimedAt
+    // is the lease and moves with each retry.
     const stale = await ctx.db
       .query("cancelSaveOffers")
       .withIndex("by_status_claimedAt", (q) => q.eq("status", "claimed").lte("claimedAt", now - CANCEL_SAVE_OFFER_CLAIM_LEASE_MS))
       .take(100);
     for (const row of stale) {
-      if (!sending || now - row.claimedAt > CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS) {
-        if (now - row.claimedAt > CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS) {
+      const expired = now - row._creationTime > CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS;
+      if (!sending || expired) {
+        if (expired) {
           await ctx.db.patch(row._id, { status: "abandoned", payload: undefined });
           result.abandoned += 1;
         }
@@ -608,14 +611,14 @@ export const settleSaveOfferUncancel = internalMutation({
 
 export const getAcceptedSaveOffer = internalQuery({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
-  handler: async (ctx, args): Promise<{ row: Doc<"cancelSaveOffers">; cancelScheduledAt: number | null } | null> => {
+  handler: async (ctx, args): Promise<{ row: Doc<"cancelSaveOffers">; cancelScheduledAt: number | null; planKey: string | null } | null> => {
     const row = await offerRow(ctx, args);
     if (!row || row.status !== "accepted") return null;
     const sub = await ctx.db
       .query("subscriptions")
       .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
       .first();
-    return { row, cancelScheduledAt: sub?.cancelScheduledAt ?? null };
+    return { row, cancelScheduledAt: sub?.cancelScheduledAt ?? null, planKey: sub?.planKey ?? null };
   },
 });
 
@@ -623,10 +626,19 @@ export const getAcceptedSaveOffer = internalQuery({
  * Withdraws the scheduled cancellation of an accepted switch, but only once
  * Dodo shows the Pro Yearly product: a cancellation on a monthly plan is
  * never withdrawn. Safe to run any number of times.
+ *
+ * Dodo does not say when a cancellation was scheduled, so a cancellation the
+ * subscriber makes after switching looks the same as the one the switch
+ * carried over. Two rules keep a new one from being withdrawn:
+ * - `inline` is the call made by the switch itself, right after Dodo accepts
+ *   the change, while the subscriber is still on the confirm dialog.
+ * - Any later attempt waits until the plan-change webhook has moved the stored
+ *   subscription to Pro Yearly. From then on, a new cancellation shows up as a
+ *   cancelScheduledAt after the acceptance and is left alone.
  */
 export const completeSaveOfferUncancel = internalAction({
-  args: { userId: v.string(), dodoSubscriptionId: v.string() },
-  handler: async (ctx, args): Promise<{ outcome: string }> => {
+  args: { userId: v.string(), dodoSubscriptionId: v.string(), inline: v.optional(v.boolean()) },
+  handler: async (ctx, { inline, ...args }): Promise<{ outcome: string }> => {
     const accepted = await ctx.runQuery(internal.payments.cancelSaveOffer.getAcceptedSaveOffer, args);
     const row = accepted?.row;
     if (!row || row.uncancelPendingSince === undefined) return { outcome: "nothing_pending" };
@@ -638,6 +650,10 @@ export const completeSaveOfferUncancel = internalAction({
       return { outcome };
     };
     if (remote.product_id === PRO_ANNUAL.dodoProductId) {
+      if (remote.cancel_at_next_billing_date === true && !inline && accepted.planKey !== "pro_annual") {
+        logEvent("cancel_save_offer_uncancel", args, { outcome: "waiting_for_sync" });
+        return { outcome: "waiting_for_sync" };
+      }
       // A cancellation scheduled after the switch is the subscriber's new
       // decision (Dodo cleared the old one with the change): it stands.
       const recancelled = accepted.cancelScheduledAt !== null && accepted.cancelScheduledAt > (row.acceptedAt ?? 0);

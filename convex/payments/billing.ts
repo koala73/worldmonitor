@@ -4515,7 +4515,7 @@ export const releaseProBusinessUpgrade = internalMutation({
  * so this action never writes billing state itself.
  */
 export async function runProBusinessUpgrade(
-  ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
+  ctx: Pick<ActionCtx, "runQuery" | "runMutation" | "runAction">,
   userId: string,
   confirm: boolean,
 ): Promise<ProBusinessUpgradeResult> {
@@ -4545,7 +4545,7 @@ function planChangeParams(toProductId: string, discountCode: string | null) {
  *   at list price.
  */
 export async function runPlanChange(
-  ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
+  ctx: Pick<ActionCtx, "runQuery" | "runMutation" | "runAction">,
   userId: string,
   args: {
     confirm: boolean;
@@ -4868,6 +4868,18 @@ export async function runPlanChange(
       userId,
       dodoSubscriptionId: candidate.dodoSubscriptionId,
     });
+    // Withdraw now when Dodo already shows Pro Yearly: the subscriber cannot
+    // have cancelled again yet. A failure here is left to the scheduled retry.
+    try {
+      await ctx.runAction(internal.payments.cancelSaveOffer.completeSaveOfferUncancel, {
+        userId,
+        dodoSubscriptionId: candidate.dodoSubscriptionId,
+        inline: true,
+      });
+    } catch (err) {
+      // sentry-coverage-ok the scheduled retry re-throws, and Convex reports that failure.
+      console.error(JSON.stringify({ event: "cancel_save_offer_uncancel_inline_failed", error: err instanceof Error ? err.message : String(err) }));
+    }
   }
   return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
 }

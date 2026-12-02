@@ -2481,6 +2481,7 @@ export default defineSchema({
       v.literal("discovery_drop"),
       v.literal("checkout_recovery"),
       v.literal("lifecycle"),
+      v.literal("cancel_save_offer"),
     ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),

@@ -815,6 +815,8 @@ export class UnifiedSettings {
     this.mcpClientsError = '';
     this.mcpQuota = null;
     this.stopMcpQuotaPolling();
+    this.saveOffer = undefined;
+    this.saveOfferLoad = null;
     this.businessSeatsSection.resetForAccountChange();
     this.enterpriseSeatsSection.resetForAccountChange();
 
@@ -1762,11 +1764,18 @@ export class UnifiedSettings {
   private saveOffer: CancelSaveOffer | null | undefined;
   private saveOfferLoad: Promise<void> | null = null;
 
+  // A session start or an account change clears saveOfferLoad, so an answer
+  // for an earlier load (another account's offer) is dropped.
   private loadSaveOffer(): void {
-    this.saveOfferLoad ??= fetchCancelSaveOffer()
-      .then((offer) => { this.saveOffer = offer; })
-      .catch(() => { this.saveOffer = null; })
-      .then(() => { if (this.saveOffer) this.replaceUpgradeSection(); });
+    if (this.saveOfferLoad) return;
+    const load: Promise<void> = fetchCancelSaveOffer()
+      .catch(() => null)
+      .then((offer) => {
+        if (this.saveOfferLoad !== load) return;
+        this.saveOffer = offer;
+        if (offer) this.replaceUpgradeSection();
+      });
+    this.saveOfferLoad = load;
   }
 
   private focusSaveOfferButton(): void {

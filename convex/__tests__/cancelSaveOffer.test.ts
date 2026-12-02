@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { CANCEL_SAVE_OFFER_CODE_ENV, CANCEL_SAVE_OFFER_DISABLED_ENV, CANCEL_SAVE_OFFER_PRICE_CENTS } from "../lib/cancelSaveOfferConfig";
-import { CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS } from "../payments/cancelSaveOffer";
+import { CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS, CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS } from "../payments/cancelSaveOffer";
+import { readEngagementTags } from "../emailEngagement";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -232,6 +233,8 @@ describe("send", () => {
       idempotencyKey: `cancel-save-offer/${USER_ID}/${SUB}`,
     });
     expect(sends[0]!.tags).toContainEqual({ name: "wm_kind", value: "cancel_save_offer" });
+    // Resend's open and click webhooks map back to this campaign.
+    expect(readEngagementTags(sends[0]!.tags)).toEqual({ userId: USER_ID, kind: "cancel_save_offer" });
     // The button opens Settings → Account; the code is never in the email.
     expect(sends[0]!.html).toContain("https://www.worldmonitor.app/dashboard?settings=account&amp;utm_source=email");
     expect(sends[0]!.html).not.toContain(CODE);
@@ -280,6 +283,22 @@ describe("send", () => {
     retrieve.mockRejectedValue(new Error("socket hang up"));
     await expect(send(t)).rejects.toThrow(/Dodo retrieve failed/);
     expect(await ledger(t)).toMatchObject([{ status: "claimed" }]);
+  });
+
+  test("a claim that keeps failing is abandoned six hours after it was first claimed", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t);
+    await scan(t);
+    let retried = 0;
+    // The 30-minute scan keeps retrying; each retry moves the lease, not the age.
+    for (let elapsed = 30 * 60_000; elapsed <= CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS + 30 * 60_000; elapsed += 30 * 60_000) {
+      vi.setSystemTime(T0 + elapsed);
+      const result = await scan(t);
+      retried += result.retried;
+      if (result.abandoned) break;
+    }
+    expect(retried).toBeGreaterThan(0);
+    expect(await ledger(t)).toMatchObject([{ status: "abandoned" }]);
   });
 
   test("a suppressed address is declined", async () => {
@@ -371,8 +390,33 @@ describe("taking the offer", () => {
     // Accepted before the change went out, so a crash after it is still repaired.
     expect(statusWhenSent).toBe("accepted");
     expect(await ledger(t)).toMatchObject([{ status: "accepted", acceptedAt: T0, uncancelPendingSince: T0 }]);
-    // The cancellation is not touched in the same call.
+    // Dodo still shows Pro Monthly (the change waits on its payment), so the
+    // cancellation is not touched in the same call.
     expect(update).not.toHaveBeenCalled();
+  });
+
+  test("a confirm withdraws the cancellation at once when Dodo already shows Pro Yearly", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    retrieve.mockImplementation(async () => remote(changePlan.mock.calls.length ? { product_id: PRO_ANNUAL } : {}));
+    previewChangePlan.mockResolvedValue(preview());
+    changePlan.mockResolvedValue({});
+    expect(await confirm(t)).toEqual({ kind: "upgraded", fromPlanKey: "pro_monthly", toPlanKey: "pro_annual" });
+    expect(update).toHaveBeenCalledWith(SUB, { cancel_at_next_billing_date: false });
+    expect(await ledger(t)).toMatchObject([{ status: "accepted", uncancelOutcome: "withdrawn" }]);
+    expect((await ledger(t))[0]!.uncancelPendingSince).toBeUndefined();
+  });
+
+  test("a failed withdrawal in the confirm still reports the switch and leaves it pending", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    retrieve.mockImplementation(async () => remote(changePlan.mock.calls.length ? { product_id: PRO_ANNUAL } : {}));
+    previewChangePlan.mockResolvedValue(preview());
+    changePlan.mockResolvedValue({});
+    update.mockRejectedValue(new Error("Dodo 503"));
+    expect(await confirm(t)).toEqual({ kind: "upgraded", fromPlanKey: "pro_monthly", toPlanKey: "pro_annual" });
+    expect(await ledger(t)).toMatchObject([{ status: "accepted", uncancelPendingSince: T0 }]);
   });
 
   test("a change Dodo refuses reopens the offer", async () => {
@@ -480,9 +524,26 @@ describe("withdrawing the cancellation", () => {
     await t.mutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, { userId: USER_ID, dodoSubscriptionId: SUB });
   }
 
+  /** The plan-change webhook has moved the stored subscription to Pro Yearly. */
+  const synced = (t: T, patch: Record<string, unknown> = {}) =>
+    t.run(async (ctx) => {
+      const sub = (await ctx.db.query("subscriptions").collect())[0]!;
+      await ctx.db.patch(sub._id, { planKey: "pro_annual", dodoProductId: PRO_ANNUAL, ...patch });
+    });
+
+  test("a later attempt waits for the plan-change webhook before withdrawing", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
+    expect(await complete(t)).toEqual({ outcome: "waiting_for_sync" });
+    expect(update).not.toHaveBeenCalled();
+    expect(await ledger(t)).toMatchObject([{ uncancelPendingSince: T0 }]);
+  });
+
   test("withdraws it once Dodo shows Pro Yearly", async () => {
     const t = convexTest(schema, modules);
     await accepted(t);
+    await synced(t);
     retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
     expect(await complete(t)).toEqual({ outcome: "withdrawn" });
     expect(update).toHaveBeenCalledWith(SUB, { cancel_at_next_billing_date: false });
@@ -513,10 +574,7 @@ describe("withdrawing the cancellation", () => {
   test("a cancellation scheduled after the switch is the subscriber's own and stands", async () => {
     const t = convexTest(schema, modules);
     await accepted(t);
-    await t.run(async (ctx) => {
-      const sub = (await ctx.db.query("subscriptions").collect())[0]!;
-      await ctx.db.patch(sub._id, { cancelScheduledAt: T0 + 60_000 });
-    });
+    await synced(t, { cancelScheduledAt: T0 + 60_000 });
     retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
     expect(await complete(t)).toEqual({ outcome: "cancelled_again" });
     expect(update).not.toHaveBeenCalled();
@@ -533,6 +591,7 @@ describe("withdrawing the cancellation", () => {
   test("a failed withdrawal keeps it pending for the next scan", async () => {
     const t = convexTest(schema, modules);
     await accepted(t);
+    await synced(t);
     retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
     update.mockRejectedValue(new Error("Dodo 503"));
     await expect(complete(t)).rejects.toThrow(/503/);
