@@ -175,8 +175,8 @@ export function findingEvent(f) {
 
 /**
  * Reuses the finding id an earlier tick gave any article of this story. An id
- * another story already took this tick is left alone, so a story that split
- * in two keeps one alert per half.
+ * another story holds this tick (its own or adopted) is left alone, so a story
+ * that split in two keeps one alert per half.
  */
 async function adoptStoryFindingId(f, redis, taken) {
   const keys = f.memberLinks.map((link) => memberKeyFor(f.edition, f.findingType, link, f.detectedAt));
@@ -194,7 +194,7 @@ async function adoptStoryFindingId(f, redis, taken) {
  */
 export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
-  const taken = new Set();
+  const taken = new Set(findings.map((f) => f.findingId));
   for (const f of findings) {
     if (f.memberLinks?.length) await adoptStoryFindingId(f, redis, taken);
     const seenKey = seenKeyFor(f.edition, f.findingId, f.severity);
