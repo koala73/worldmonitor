@@ -348,6 +348,39 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
     ]), []);
   });
 
+  it('opens a bare panel name when a request for analysis follows it', () => {
+    assert.deepEqual(mismatches([
+      ['Open Markets, then tell me what moved', ['open_panel:markets']],
+      ['Open Markets and tell me what moved', ['open_panel:markets']],
+      ['Open Market Implications and summarize the risks', ['open_panel:market-implications']],
+      ['Pull up Commodity News then explain the copper move', ['open_panel:commodity-news']],
+      ['Add Market Breadth and tell me what it says', ['enable_panel:market-breadth']],
+      ['Open Markets and show me the biggest movers', ['open_panel:markets']],
+      ['Open Markets and Commodities', []],
+      ['Open Markets and show restraint is the message from the Fed', []],
+    ]), []);
+  });
+
+  it('leaves "show <region>" alone because it could mean the map or the panel', () => {
+    assert.deepEqual(mismatches([
+      ['Show Europe', []],
+      ['Show me Africa', []],
+      ['Show Asia-Pacific', []],
+      ['Open Europe', ['open_panel:europe']],
+      ['Show the Europe panel', ['open_panel:europe']],
+      ['Show Europe on the map', ['set_view:eu']],
+      ['Show me Markets', ['open_panel:markets']],
+    ]), []);
+  });
+
+  it('reads "over to" as one movement preposition', () => {
+    assert.deepEqual(mismatches([
+      ['Pan the map over to Japan', ['focus_country:JP']],
+      ['Move the map over to Europe', ['set_view:eu']],
+      ['Pan the map over Japan', ['focus_country:JP']],
+    ]), []);
+  });
+
   it('reads a layer name as a layer even when it names a place', () => {
     assert.deepEqual(mismatches([
       ['Show Middle East Strikes on the map', ['set_layers:iranAttacks=true']],
