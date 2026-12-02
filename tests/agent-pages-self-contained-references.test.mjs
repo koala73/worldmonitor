@@ -19,7 +19,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const POSITIONAL = /\b(above|below)\b(?!\s+(?:the|a|an|its|their|that|this|zero|\$|`|\d))/gi;
 
-export function findPositionalReferences(text) {
+function findPositionalReferences(text) {
   const prose = text.replace(/```[\s\S]*?```/g, '');
   const hits = [];
   for (const match of prose.matchAll(POSITIONAL)) {
