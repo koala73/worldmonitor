@@ -2709,6 +2709,20 @@
       ]
     },
     {
+      "host": "blog.github.com",
+      "provider": "blog.github.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit blog.github.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "bloomberg.com",
       "provider": "Bloomberg",
       "kind": "feed",
@@ -6649,15 +6663,10 @@
       "host": "github.blog",
       "provider": "github.blog",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit github.blog and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "github.com",

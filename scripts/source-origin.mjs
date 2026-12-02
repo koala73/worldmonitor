@@ -615,6 +615,7 @@ const HOST_ORIGINS = Object.freeze({
   'gtaupdate.com': 'CA',
   'geospatial-usace.opendata.arcgis.com': 'US',
   'ghoapi.azureedge.net': null,
+  'blog.github.com': null,
   'github.blog': null,
   'globalenergymonitor.org': 'US',
   'globalinitiative.net': 'CH',

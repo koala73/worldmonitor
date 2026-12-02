@@ -710,7 +710,7 @@ describe('sources catalog origin countries', () => {
   it('classifies GitHub-owned platform hosts as international', () => {
     for (const host of [
       'api.github.com',
-      'github.blog',
+      'blog.github.com',
       'raw.githubusercontent.com',
       'www.githubstatus.com',
     ]) {

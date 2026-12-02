@@ -5891,7 +5891,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
       "github": [
         {
           "name": "GitHub Blog",
-          "url": "https://github.blog/feed/"
+          "url": "https://blog.github.com/feed/"
         },
         {
           "name": "GitHub Trending",
