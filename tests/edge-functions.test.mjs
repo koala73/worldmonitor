@@ -61,6 +61,8 @@ describe('scripts/shared/ stays in sync with shared/', () => {
     'china-corporate-disclosure-policy.js',
     'commodities.json',
     'compare-and-delete-script.cjs',
+    'correlation-findings-core.d.ts',
+    'correlation-findings-core.js',
     'correlation-runtime-mode.js',
     'country-bboxes.json',
     'country-mention.js',

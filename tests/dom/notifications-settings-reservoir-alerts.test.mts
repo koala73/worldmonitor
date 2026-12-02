@@ -185,6 +185,14 @@ describe('notification settings water level alerts', () => {
     );
   });
 
+  it('the Intelligence findings toggle opts the rule in to server-generated findings', async () => {
+    const container = await mount(rule());
+    expect(container.querySelector('#usFindingAlerts')?.getAttribute('aria-label')).toBe('Intelligence findings');
+    toggle(container, 'usFindingAlerts', true);
+    const saved = await lastSave();
+    expect(saved.eventTypes).toEqual(['intelligence_finding']);
+  });
+
   it('adds a reservoir picked by name and saves it with the opted-in event type', async () => {
     const container = await mount(rule());
     toggle(container, 'usReservoirAlerts', true);

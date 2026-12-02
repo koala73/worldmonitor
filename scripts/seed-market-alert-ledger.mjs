@@ -76,7 +76,7 @@ export const MAX_ARCHIVE_HASHES = 20_000;
 const SMEMBERS_BATCH = 500;
 const PREDICTION_POOLS = ['geopolitical', 'tech', 'finance'];
 
-function sourceTierFor(source) {
+export function sourceTierFor(source) {
   const tier = SOURCE_TIERS[source];
   return Number.isFinite(tier) ? tier : 4;
 }
