@@ -390,7 +390,7 @@ export function serializeMilitaryHistory(history, fetchedAt, nowMs) {
 }
 
 function militaryFinding(signal, findingType, subject, nowMs, countryCode) {
-  const f = finding({ ...signal, type: findingType }, subject, MILITARY_EDITION, nowMs, null, [], `${findingType}:${subject}`);
+  const f = finding({ ...signal, type: findingType }, subject, MILITARY_EDITION, nowMs, null, [], subject);
   f.topicTtlSeconds = MILITARY_FINDING_TTL_SECONDS;
   if (countryCode) f.countryCode = countryCode;
   return f;
