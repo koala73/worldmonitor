@@ -28,7 +28,9 @@ const NESTED_WORKSPACES = [
 
 describe('nested workspace install topology', () => {
   for (const { name, installedBy } of NESTED_WORKSPACES) {
-    const installs = (script) => new RegExp(`--prefix\\s+${name}\\s+ci\\b`).test(script ?? '');
+    // Directly, or through install-nested-deps, which runs the same npm ci
+    // unless a cached tree was installed from identical inputs.
+    const installs = (script) => new RegExp(`--prefix\\s+${name}\\s+ci\\b|scripts/install-nested-deps\\.mjs\\s+${name}\\b`).test(script ?? '');
 
     it(`${name} is installed by ${installedBy}, so the build path is self-sufficient`, () => {
       assert.ok(
