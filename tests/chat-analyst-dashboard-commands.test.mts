@@ -416,7 +416,40 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Zoom the map to Guinea-Bissau', ['focus_country:GW']],
       ['Zoom the map to Ukraine — what changed?', ['focus_country:UA']],
       ['Open Markets, open Commodities', ['open_panel:markets']],
+      // A map verb continues a chain when a direction or the map follows it.
+      ['Open markets, Zoom shares, and free trade are under pressure', []],
+      ['Open markets and Zoom shares are under pressure', []],
+      ['Open markets, pan am flights, and free trade are under pressure', []],
+      ['Open Markets and zoom to Ukraine', ['open_panel:markets']],
+      ['Open Markets, then zoom in', ['open_panel:markets']],
+      ['Open Markets and zoom', ['open_panel:markets']],
+      ['Open Markets and pan left', ['open_panel:markets']],
+      ['Open Markets and zoom way out', ['open_panel:markets']],
     ]), []);
+  });
+
+  it('takes a map destination from a panel command only beside a movement clause', () => {
+    assert.deepEqual(mismatches([
+      ['Open the Europe panel and zoom the map', ['open_panel:europe', 'set_view:eu']],
+      ['Go to Europe and show it on the map', ['open_panel:europe', 'set_view:eu']],
+      ['Open the Europe panel and tell me if I should zoom the map to Ukraine', ['open_panel:europe']],
+      ['Open Europe and tell me if I should zoom the map to Ukraine', ['open_panel:europe']],
+      ['Open Europe panel and tell me if I should zoom the map to Ukraine?', ['open_panel:europe']],
+      ['Open the Europe panel and tell me if I should zoom the map to Ukraine?', ['open_panel:europe']],
+      ['Open Europe panel. Should I zoom the map to Ukraine?', ['open_panel:europe']],
+      // Without a panel command the first region named is still the destination.
+      ['Quickly zoom the map to Europe', ['set_view:eu']],
+      ['I think we should pan the globe to Asia', ['set_view:asia']],
+    ]), []);
+  });
+
+  it('reads the same leading words before a map move as before any other command', () => {
+    const LEADS = ['Please', 'Just', 'Also', 'Now', 'So', 'Then', 'Also please', 'Can you', 'Could you please', 'I want to', "I'd like to", "Let's"];
+    assert.deepEqual(mismatches(LEADS.flatMap((lead): Array<[string, string[]]> => [
+      [`${lead} zoom the map to Ukraine`, ['focus_country:UA']],
+      [`Turn on the Fires layer and ${lead.toLowerCase()} zoom the map to Ukraine`, ['focus_country:UA', 'set_layers:fires=true']],
+      [`Open the Markets panel — ${lead.toLowerCase()} pan the map to Chile`, ['open_panel:markets', 'focus_country:CL']],
+    ])), []);
   });
 
   it('keeps the map move of a chain that opens with a panel or layer command and ends in a question mark', () => {
@@ -434,6 +467,7 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Open markets. What does the map of Europe show?', []],
       ['Open Markets. How do I open settings?', []],
       ['What changed in Ukraine? Zoom the map to Ukraine.', []],
+      ['Hide the Fires layer. Should I zoom the map to Europe?', ['set_layers:fires=false']],
     ]), []);
   });
 

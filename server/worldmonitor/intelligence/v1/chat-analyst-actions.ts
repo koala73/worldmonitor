@@ -95,7 +95,14 @@ const LAYER_OFF_VERB_SOURCE = '(?:hide|turn\\s+off|switch\\s+off|disable|remove|
 const COMMAND_VERB_SOURCE =
   `(?:${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE}|${MAP_MOVE_VERB_SOURCE}|${LAYER_OFF_VERB_SOURCE}|move|focus|pin|save)`;
 const COMMAND_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b`, 'i');
-const MAP_MOVE_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${MAP_MOVE_VERB_SOURCE}\\b`, 'i');
+// A map verb opens a command when a direction or the map follows it ("zoom to
+// Ukraine", "pan the map", "pan left"), not a noun ("Zoom shares fell").
+const MAP_MOVE_FOLLOWER_SOURCE =
+  '(?:the|my|in|out|back|over|across|around|away|to|towards?|on|onto|into|there|here|left|right|up|down|north|south|east|west|way|further|farther|closer|slightly|a\\s+(?:bit|little))';
+const MAP_MOVE_START_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}${MAP_MOVE_VERB_SOURCE}(?:\\s+${MAP_MOVE_FOLLOWER_SOURCE}\\b|[\\s.!?]*$)`,
+  'i',
+);
 
 // Where a second command may begin: "…, then zoom", "… and open", "…; hide",
 // "… — pan", "…, turn on".
@@ -310,6 +317,9 @@ function isMapCommand(text: string): boolean {
 //   "from X to Y"             -> Y ("Zoom the map from the U.S. to Asia")
 //   movement preposition + Y  -> Y ("Pan the Pacific map to Asia")
 //   first clause of command   -> "Show Europe on the map, then summarize Asia"
+// The first clause of a panel command names a destination only beside a
+// movement clause: "Open the Europe panel and zoom the map" moves to Europe,
+// "Open the Europe panel and tell me if I should zoom the map to Ukraine" does not.
 // A country must be the whole destination; otherwise the first region named
 // wins. Each candidate stops at the next clause break so a follow-up cannot
 // win, except that a country name may span one ("Bosnia and Herzegovina").
@@ -320,10 +330,9 @@ const PREPOSITION_TARGET_RE =
   /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:over\s+to|to|on|over|onto|into|of)\s+(.+)/i;
 const ON_MAP_TAIL_RE = /\s+(?:on|in)\s+(?:the\s+|my\s+)?(?:map|globe)$/i;
 
-// A movement clause opens with the verb, optionally after a polite prefix, so
-// "summarize what forecasts show for Europe" is not a map movement.
-const MOVEMENT_LEAD_SOURCE =
-  '^\\s*(?:please\\s+)?(?:(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+(?:you\\s+)?to\\s+|let(?:[\'’]s|s)\\s+)?(?:just\\s+)?';
+// A movement clause opens with the verb, after the lead any command may take,
+// so "summarize what forecasts show for Europe" is not a map movement.
+const MOVEMENT_LEAD_SOURCE = `^\\s*${COMMAND_LEAD_SOURCE}`;
 const MOVEMENT_VERB_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}(?:zoom|pan|fly|center|move|focus|show|switch)\\b`, 'i');
 const SHOW_OBJECT_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}show(?:\\s+(?:me|us))?\\s+`, 'i');
 
@@ -364,8 +373,10 @@ function mapTarget(clause: string): MapTarget | undefined {
   // advances past "Show the map", while a follow-up without a movement verb
   // (", then summarize flights from Asia to Africa") cannot supply the route.
   const parts = clauseParts(clause);
+  let moves = false;
   for (const { text: part, start } of parts) {
     if (!MOVEMENT_VERB_RE.test(part)) continue;
+    moves = true;
     const shown = SHOW_OBJECT_RE.exec(part);
     const route = FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part);
     const routeTarget = route?.[1];
@@ -377,7 +388,9 @@ function mapTarget(clause: string): MapTarget | undefined {
     const view = (routeTarget ? firstNamedView(routeTarget) : undefined) ?? firstNamedView(part);
     if (view) return { view };
   }
-  const view = firstNamedView(parts[0]?.text ?? clause);
+  const first = parts[0]?.text ?? clause;
+  if (!moves && parsePanelClause(first)) return undefined;
+  const view = firstNamedView(first);
   return view ? { view } : undefined;
 }
 
