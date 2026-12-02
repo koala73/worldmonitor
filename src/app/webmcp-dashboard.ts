@@ -157,6 +157,20 @@ export function openWebMcpInvestigation(
   };
 }
 
+// Pin, tripwire and vote results carry account-private state. A response that
+// lands after the signed-in account changed belongs to the previous account;
+// broadcasting it would show it as the new account's state.
+function signedInUserId(auth: { user: { id: string } | null }): string | null {
+  return auth.user?.id ?? null;
+}
+
+const ACCOUNT_CHANGED_RESULT: WebMcpInvestigationResult = {
+  ok: false,
+  status: 'denied',
+  reason: 'account_changed',
+  message: 'The signed-in account changed before the result arrived, so it was not applied to this dashboard.',
+};
+
 export async function runWebMcpPinInvestigation(
   ctx: AppContext,
   rawInvestigationId: unknown,
@@ -191,6 +205,7 @@ export async function runWebMcpPinInvestigation(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to pin investigations.' };
   }
+  const accountAtStart = signedInUserId(getAuthState());
   const res = await raceWebMcpAbort(
     setInvestigationPinned(id, pinned, variant, undefined, undefined, signal ? { signal } : undefined),
     signal,
@@ -198,6 +213,9 @@ export async function runWebMcpPinInvestigation(
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (signedInUserId(getAuthState()) !== accountAtStart) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
@@ -246,6 +264,7 @@ export async function runWebMcpTripwireSubscription(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to manage tripwire subscriptions.' };
   }
+  const accountAtStart = signedInUserId(getAuthState());
   const res = await raceWebMcpAbort(
     setInvestigationTripwireSubscription(id, subscribed, undefined, undefined, signal ? { signal } : undefined),
     signal,
@@ -253,6 +272,9 @@ export async function runWebMcpTripwireSubscription(
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (signedInUserId(getAuthState()) !== accountAtStart) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-tripwire-updated', {
@@ -307,6 +329,7 @@ export async function runWebMcpVoteInvestigation(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to vote on investigations.' };
   }
+  const accountAtStart = signedInUserId(getAuthState());
   const res = await raceWebMcpAbort(
     submitInvestigationVote(id, verdict, {
       reasonCode: typeof reasonCode === 'string' ? reasonCode : undefined,
@@ -318,6 +341,9 @@ export async function runWebMcpVoteInvestigation(
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (signedInUserId(getAuthState()) !== accountAtStart) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-voted', {
