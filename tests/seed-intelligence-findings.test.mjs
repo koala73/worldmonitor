@@ -81,6 +81,14 @@ describe('seed-intelligence-findings', () => {
     assert.equal('memberLinks' in second.findings[0], false);
   });
 
+  it('a story that splits in two keeps one alert per half', async () => {
+    const { redis, queue } = fakeRedis();
+    const story = (id, links) => ({ findingId: id, findingType: 'convergence', edition: 'full', title: 'Source Convergence', description: id, confidence: 0.9, severity: 'critical', detectedAt: NOW, memberLinks: links });
+    assert.equal(await publishNewFindings([story('merged', ['a', 'b', 'c', 'd'])], redis), 1);
+    assert.equal(await publishNewFindings([story('half-1', ['a', 'b']), story('half-2', ['c', 'd'])], redis), 1);
+    assert.deepEqual(queue.map((e) => e.payload.findingId), ['merged', 'half-2']);
+  });
+
   it('a finding that strengthens to critical in its bucket is queued again under the same id', async () => {
     const { redis, queue } = fakeRedis();
     const base = { findingId: 'f1', findingType: 'velocity_spike', edition: 'full', title: 'News Velocity Spike', description: 'x', confidence: 0.8, severity: 'high', detectedAt: NOW, memberLinks: [] };

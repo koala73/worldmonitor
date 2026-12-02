@@ -177,20 +177,26 @@ export function findingEvent(f) {
  * Claims each finding's seen key and queues the claimed ones. A failed push
  * releases its claim so the next tick retries it.
  */
-/** Reuses the finding id an earlier tick gave any article of this story. */
-async function adoptStoryFindingId(f, redis) {
+/**
+ * Reuses the finding id an earlier tick gave any article of this story. An id
+ * another story already took this tick is left alone, so a story that split
+ * in two keeps one alert per half.
+ */
+async function adoptStoryFindingId(f, redis, taken) {
   const keys = f.memberLinks.map((link) => memberKeyFor(f.edition, f.findingType, link, f.detectedAt));
   for (const key of keys) {
     const earlier = await redis(['GET', key]);
-    if (typeof earlier === 'string' && earlier) { f.findingId = earlier; break; }
+    if (typeof earlier === 'string' && earlier && !taken.has(earlier)) { f.findingId = earlier; break; }
   }
+  taken.add(f.findingId);
   for (const key of keys) await redis(['SET', key, f.findingId, 'EX', SEEN_TTL_SECONDS]);
 }
 
 export async function publishNewFindings(findings, redis) {
   let published = 0;
+  const taken = new Set();
   for (const f of findings) {
-    if (f.memberLinks?.length) await adoptStoryFindingId(f, redis);
+    if (f.memberLinks?.length) await adoptStoryFindingId(f, redis, taken);
     const seenKey = seenKeyFor(f.edition, f.findingId, f.severity);
     const claimed = await redis(['SET', seenKey, '1', 'NX', 'EX', SEEN_TTL_SECONDS]);
     if (claimed !== 'OK') continue;
