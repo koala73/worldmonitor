@@ -2,9 +2,50 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const redisState = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
+  zsets: new Map<string, Array<{ score: number; member: string }>>(),
+  ttls: new Map<string, number>(),
   reads: [] as Array<{ key: string; raw: unknown }>,
   writes: [] as string[],
 }));
+
+// Minimal sorted-set semantics for the commands the tally cache issues.
+const runZsetCommands = vi.hoisted(() => (commands: Array<Array<string | number>>) =>
+  commands.map(([verb, key, ...rest]) => {
+    const k = String(key);
+    const set = redisState.zsets.get(k) ?? [];
+    switch (String(verb).toUpperCase()) {
+      case 'ZADD': {
+        const score = Number(rest[0]);
+        const member = String(rest[1]);
+        const next = set.filter((e) => e.member !== member);
+        next.push({ score, member });
+        next.sort((a, b) => a.score - b.score || a.member.localeCompare(b.member));
+        redisState.zsets.set(k, next);
+        redisState.writes.push(k);
+        return { result: 1 };
+      }
+      case 'ZREMRANGEBYRANK': {
+        const len = set.length;
+        const norm = (i: number) => (i < 0 ? len + i : i);
+        const start = norm(Number(rest[0]));
+        const stop = norm(Number(rest[1]));
+        redisState.zsets.set(k, set.filter((_, i) => i < start || i > stop));
+        return { result: 0 };
+      }
+      case 'EXPIRE':
+        redisState.ttls.set(k, Number(rest[0]));
+        return { result: 1 };
+      case 'ZRANGE': {
+        const len = set.length;
+        const norm = (i: number) => (i < 0 ? len + i : i);
+        const start = Math.max(0, norm(Number(rest[0])));
+        const stop = norm(Number(rest[1]));
+        return { result: set.filter((_, i) => i >= start && i <= stop).map((e) => e.member) };
+      }
+      default:
+        throw new Error(`unexpected redis command ${String(verb)}`);
+    }
+  }));
 
 vi.mock('../_shared/redis', () => ({
   getCachedJson: async (key: string, raw = false) => {
@@ -19,6 +60,8 @@ vi.mock('../_shared/redis', () => ({
   cachedFetchJson: async () => {
     throw new Error('cachedFetchJson forbidden in investigations RPCs');
   },
+  runRedisPipeline: async (commands: Array<Array<string | number>>) => runZsetCommands(commands),
+  runRedisTransaction: async (commands: Array<Array<string | number>>) => runZsetCommands(commands),
 }));
 
 import { investigationsHandler } from '../worldmonitor/investigations/v1/handler';
@@ -106,6 +149,8 @@ describe('InvestigationsService handlers and health contract', () => {
 
   beforeEach(() => {
     redisState.rows.clear();
+    redisState.zsets.clear();
+    redisState.ttls.clear();
     redisState.reads = [];
     redisState.writes = [];
     delete process.env.CONVEX_SITE_URL;
@@ -461,7 +506,7 @@ describe('InvestigationsService handlers and health contract', () => {
         investigationId: body.investigationId,
         verdict: body.verdict,
         voterKind: body.voterKind,
-        tallies: { humanSignal: 2, humanSlop: 0, agentSignal: 1, agentSlop: 0 },
+        tallies: { humanSignal: 2, humanSlop: 0, agentSignal: 1, agentSlop: 0, revision: 1 },
         idempotent: false,
       }), { status: 200 });
     }) as unknown as typeof fetch;
@@ -488,6 +533,74 @@ describe('InvestigationsService handlers and health contract', () => {
       agentSignal: 1,
       agentSlop: 0,
     });
+    delete process.env.CONVEX_TENANT_RELAY_SECRET;
+  });
+  it('keeps the newest vote tallies when vote responses and read-side fills land out of order', async () => {
+    process.env.CONVEX_SITE_URL = 'https://convex.example.cloud';
+    process.env.CONVEX_SERVER_SHARED_SECRET = 'shared-secret';
+    process.env.CONVEX_TENANT_RELAY_SECRET = 'tenant-relay-secret';
+    const authedCtx = ctx({ [TRUSTED_USER_ID_HEADER]: 'user_pro_42' });
+    const id = 'inv-red-sea-ais-2026';
+    redisState.rows.set(`investigations:detail:v1:${id}`, { investigation: SAMPLE_INVESTIGATION });
+
+    const tallies = (revision: number, humanSignal: number) => ({
+      humanSignal,
+      humanSlop: 0,
+      agentSignal: 0,
+      agentSlop: 0,
+      revision,
+    });
+    let voteResponse = tallies(1, 1);
+    let releaseQuery: (() => void) | null = null;
+    let queryTallies = tallies(1, 1);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/relay/investigations/action')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return new Response(JSON.stringify({
+          investigationId: body.investigationId,
+          verdict: body.verdict,
+          voterKind: 'human',
+          tallies: voteResponse,
+          idempotent: false,
+        }), { status: 200 });
+      }
+      const snapshot = queryTallies;
+      await new Promise<void>((resolve) => { releaseQuery = resolve; });
+      return new Response(JSON.stringify({
+        detail: { investigation: SAMPLE_INVESTIGATION, voteTallies: snapshot },
+      }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const vote = (clientRequestId: string) => investigationsHandler.voteInvestigation(authedCtx, {
+      investigationId: id,
+      verdict: 'signal',
+      reasonCode: '',
+      clientRequestId,
+    });
+    const publicTallies = async () => (await investigationsHandler.getInvestigation(ctx(), {
+      investigationId: id,
+    })).voteTallies;
+
+    // Convex committed vote 2 after vote 1, but vote 1's response is handled last.
+    voteResponse = tallies(2, 2);
+    await vote('vote-2');
+    voteResponse = tallies(1, 1);
+    await vote('vote-1');
+    expect(await publicTallies()).toEqual({ humanSignal: 2, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+
+    // A read-side fill that started before vote 3 committed finishes after it.
+    redisState.zsets.clear();
+    redisState.rows.delete(`investigations:tallies:v1:${id}`);
+    queryTallies = tallies(2, 2);
+    const racingRead = publicTallies();
+    for (let i = 0; i < 20 && !releaseQuery; i += 1) await new Promise((r) => setTimeout(r, 0));
+    expect(releaseQuery).toBeTypeOf('function');
+    voteResponse = tallies(3, 3);
+    await vote('vote-3');
+    releaseQuery!();
+    await racingRead;
+    expect(await publicTallies()).toEqual({ humanSignal: 3, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+
     delete process.env.CONVEX_TENANT_RELAY_SECRET;
   });
 });

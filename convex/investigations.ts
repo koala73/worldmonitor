@@ -964,6 +964,27 @@ interface InvestigationVoteTallies {
   humanSlop: number;
   agentSignal: number;
   agentSlop: number;
+  revision?: number;
+}
+
+type VoteTallyCounts = Omit<InvestigationVoteTallies, "revision">;
+
+function nextVoteTalliesRevision(current: InvestigationVoteTallies | undefined): number {
+  return (current?.revision ?? 0) + 1;
+}
+
+/** Account deletion removes a user's votes; the change still advances the revision. */
+export function subtractVoteTallies(
+  current: InvestigationVoteTallies,
+  removed: VoteTallyCounts,
+): InvestigationVoteTallies {
+  return {
+    humanSignal: Math.max(0, current.humanSignal - removed.humanSignal),
+    humanSlop: Math.max(0, current.humanSlop - removed.humanSlop),
+    agentSignal: Math.max(0, current.agentSignal - removed.agentSignal),
+    agentSlop: Math.max(0, current.agentSlop - removed.agentSlop),
+    revision: nextVoteTalliesRevision(current),
+  };
 }
 
 function applyVoteTallyDelta(
@@ -1026,9 +1047,10 @@ async function syncStoredVoteTallies(
   previousVerdict: "signal" | "slop" | null,
   nextVerdict: "signal" | "slop",
 ): Promise<InvestigationVoteTallies> {
-  const tallies = investigation.voteTallies
+  const counts = investigation.voteTallies
     ? applyVoteTallyDelta(investigation.voteTallies, voterKind, previousVerdict, nextVerdict)
     : await computeVoteTallies(ctx, investigation.investigationId);
+  const tallies = { ...counts, revision: nextVoteTalliesRevision(investigation.voteTallies) };
   await ctx.db.patch(investigation._id, { voteTallies: tallies });
   return tallies;
 }
