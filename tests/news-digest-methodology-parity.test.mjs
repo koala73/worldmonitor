@@ -439,7 +439,7 @@ describe('news digest methodology parity', () => {
 
   it('documents the server news feed inventory in public data-source docs', () => {
     assert.ok(
-      dataSourcesText.includes('source-backed from `shared/news-catalog.json`'),
+      dataSourcesText.includes('source-backed from `scripts/shared/news-catalog.json`'),
       'data sources page must identify the news catalog as the server inventory source of truth',
     );
 

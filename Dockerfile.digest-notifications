@@ -85,9 +85,10 @@ COPY shared/story-phase.js shared/story-phase.d.ts ./shared/
 # brief-filter.js imports diplomacy-keywords.json (canonical lead-coherence
 # keyword set). seed-digest-notifications.mjs ALSO imports it directly.
 # Without this COPY, the cron crashes at startup with ERR_MODULE_NOT_FOUND
-# on /app/shared/diplomacy-keywords.json. Guarded by
+# on /app/scripts/shared/diplomacy-keywords.json. Guarded by
 # tests/dockerfile-digest-notifications-imports.test.mjs.
-COPY shared/diplomacy-keywords.json ./shared/
+COPY scripts/shared/package.json ./scripts/shared/
+COPY scripts/shared/diplomacy-keywords.json ./scripts/shared/
 # Watchlist story alerts (#4922 e): seed-digest-notifications.mjs extracts
 # tickers from scanned stories (shared/ticker-extract.js + stocks.json via
 # scripts/lib/watchlist-story-events.mjs) and enqueues watchlist_story_alert
@@ -108,6 +109,7 @@ COPY scripts/shared/notify-fields.cjs ./scripts/shared/
 COPY shared/publisher-families.js shared/publisher-families.d.ts shared/publisher-name.js shared/publisher-name.d.ts ./shared/
 COPY scripts/shared/publisher-families.js scripts/shared/publisher-name.js ./scripts/shared/
 COPY shared/brief-llm-core.js shared/brief-llm-core.d.ts ./shared/
+COPY scripts/shared/brief-llm-core.js ./scripts/shared/
 # Brief localization (scripts/lib/brief-l10n.mjs) names the target language.
 COPY shared/ui-languages.js shared/ui-languages.d.ts ./shared/
 # Fixed brief chrome strings (magazine, email, chat, Teams, subjects).

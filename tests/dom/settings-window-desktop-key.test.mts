@@ -15,13 +15,10 @@ import { DESKTOP_CLOUD_ACCESS_HINT_KEY } from '@/services/desktop-cloud-access-h
 
 let keyPresent = false;
 
-vi.mock('@/services/i18n', async () => {
-  const i18next = (await import('i18next')).default;
-  return {
-    initI18n: async () => {},
-    t: (key: string, options?: Record<string, unknown>) => i18next.t(key, options),
-  };
-});
+vi.mock('@/services/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/i18n')>()),
+  initI18n: async () => {},
+}));
 
 vi.mock('@/services/runtime-config', () => ({
   RUNTIME_FEATURES: [],

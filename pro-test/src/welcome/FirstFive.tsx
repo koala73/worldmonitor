@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { t } from '../i18n';
 import depthProofStats from '../generated/depth-stats.json';
@@ -22,13 +21,7 @@ export const FirstFive = () => (
         title={t('welcome.firstFive.title')}
         subtitle={t('welcome.firstFive.sub')}
       />
-      <motion.div
-        initial={false}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.5 }}
-        className="border border-wm-border rounded-xl overflow-hidden divide-y divide-wm-border"
-      >
+      <div className="border border-wm-border rounded-xl overflow-hidden divide-y divide-wm-border">
         {STEPS.map(({ time, n }) => (
           <div key={n} className="bg-wm-card p-6 flex gap-6 items-start">
             <span className="font-mono text-sm tabular-nums text-wm-muted w-14 shrink-0 pt-0.5">{time}</span>
@@ -38,7 +31,7 @@ export const FirstFive = () => (
             </div>
           </div>
         ))}
-      </motion.div>
+      </div>
       <div className="text-center mt-10">
         <a
           href={DASHBOARD_PATH}

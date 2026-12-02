@@ -8,7 +8,7 @@
 // browser view serves differently (null removes the field). Each placement
 // carries its order per view, which drives fetch scheduling and panel order.
 
-import catalogJson from './news-catalog.json';
+import catalogJson from '../scripts/shared/news-catalog.json';
 import {
   INTEL_EDITION,
   browserCategoryFeeds,

@@ -28,7 +28,7 @@ export const SITUATION_PAGE_INPUT_PATHS = Object.freeze([
 /**
  * The regions a crisis tracker is filed under. Each `id` is the anchor of a
  * region section, so a "monitor the situation middle east" query has a target.
- * A tracker's region comes from `region` in shared/crawlable-crises.json; the
+ * A tracker's region comes from `region` in scripts/shared/crawlable-crises.json; the
  * registry loader rejects any value outside this list.
  */
 export const CRISIS_REGIONS = Object.freeze([
@@ -205,7 +205,7 @@ ${sections.outages}
       <p>To monitor the situation is to keep watching a developing event, usually a conflict, a disaster or a market shock, as new reports arrive. The phrase spread online as a joke about people who refresh the news constantly without being able to change anything. This page is the version with sources: every reading above names where it came from and when it was taken, and nothing on it is a forecast.</p>
       <h2 id="faq">Questions</h2>
 ${renderFaq(faqs, escapeHtml)}
-      <p class="source">Published readings: ${escapeHtml(snapshotPath)}. Live readings replace them at request time from the World Monitor public API; a section whose source is unavailable keeps its published reading. Chokepoint scoring: <a href="/docs/methodology/chokepoints">methodology</a>. Crisis scope: <a href="https://github.com/koala73/worldmonitor/blob/main/shared/crawlable-crises.json">crisis registry</a>.</p>`;
+      <p class="source">Published readings: ${escapeHtml(snapshotPath)}. Live readings replace them at request time from the World Monitor public API; a section whose source is unavailable keeps its published reading. Chokepoint scoring: <a href="/docs/methodology/chokepoints">methodology</a>. Crisis scope: <a href="https://github.com/koala73/worldmonitor/blob/main/scripts/shared/crawlable-crises.json">crisis registry</a>.</p>`;
   return pageDocument({
     baseUrl,
     path: SITUATION_PAGE_PATH,

@@ -1,5 +1,5 @@
-import COUNTRY_NAMES from './country-names.json';
-import ISO3_TO_ISO2 from './iso3-to-iso2.json';
+import COUNTRY_NAMES from '../scripts/shared/country-names.json';
+import ISO3_TO_ISO2 from '../scripts/shared/iso3-to-iso2.json';
 
 /**
  * Resolve an opaque, caller-supplied country designator to ISO 3166-1 alpha-2.

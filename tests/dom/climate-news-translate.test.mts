@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import de from '@/locales/de.json';
 import { initTestI18n, useChineseCatalogue } from './helpers/i18n.mts';
 const translator = vi.hoisted(() => ({
@@ -75,8 +75,8 @@ const summaryText = () => document.querySelector('.climate-news-card__summary')!
 beforeEach(async () => {
   vi.setSystemTime(NOW);
   await initTestI18n();
-  i18next.addResourceBundle('de', 'translation', de);
-  await i18next.changeLanguage('de');
+  i18nEngine.addResourceBundle('de', de);
+  i18nEngine.changeLanguage('de');
   translator.calls.length = 0;
   translator.reply = (text: string) => `[de] ${text}`;
   access.premium = true;
@@ -99,7 +99,7 @@ describe('Climate News translate control (#10054)', () => {
   });
 
   it('does not offer it to an English reader, whose feed is already English', async () => {
-    await i18next.changeLanguage('en');
+    i18nEngine.changeLanguage('en');
     await mountPanel();
     expect(document.querySelector('.climate-news-card')).not.toBeNull();
     expect(button()).toBeNull();

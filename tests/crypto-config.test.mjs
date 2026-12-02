@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const crypto = require('../shared/crypto.json');
+const crypto = require('../scripts/shared/crypto.json');
 
 describe('shared/crypto.json integrity', () => {
   it('every id in ids has a meta entry', () => {

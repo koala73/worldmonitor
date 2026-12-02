@@ -3,7 +3,7 @@
  * Deterministic labels come from the catalogue; free-form provider prose is
  * left in its original language.
  */
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import type { AIDataCenter } from '@/types';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('globe.gl', () => ({ default: vi.fn() }));
@@ -18,17 +18,16 @@ import de from '@/locales/de.json';
 import en from '@/locales/en.json';
 
 async function useLanguage(lng: 'en' | 'de'): Promise<void> {
-  if (!i18next.isInitialized) {
-    await i18next.init({
-      lng, fallbackLng: 'en', supportedLngs: ['en', 'de'],
-      resources: { en: { translation: en as Record<string, unknown> }, de: { translation: de as Record<string, unknown> } },
-      interpolation: { escapeValue: false },
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({
+      lng, fallbackLng: 'en',
+      resources: { en: en as Record<string, unknown>, de: de as Record<string, unknown> },
     });
   } else {
-    if (!i18next.hasResourceBundle('de', 'translation')) i18next.addResourceBundle('de', 'translation', de, true, true);
-    await i18next.changeLanguage(lng);
+    if (!i18nEngine.hasResourceBundle('de')) i18nEngine.addResourceBundle('de', de, true, true);
+    i18nEngine.changeLanguage(lng);
   }
-  if (i18next.language !== lng) throw new Error(`[dom-harness] wanted ${lng}, got ${i18next.language}`);
+  if (i18nEngine.language !== lng) throw new Error(`[dom-harness] wanted ${lng}, got ${i18nEngine.language}`);
 }
 
 let container: HTMLElement;
@@ -81,10 +80,10 @@ describe('label helpers in German', () => {
   });
   it('localizes principal earthquake directions and leaves other phrasings original', () => {
     expect(localizeRelativePlace('6 km SE of Pitaloza Arriba, Panama')).toBe(
-      i18next.t('popups.earthquake.relativePlace', { distance: '6', direction: de.popups.compass.se, place: 'Pitaloza Arriba, Panama' }),
+      i18nEngine.t('popups.earthquake.relativePlace', { distance: '6', direction: de.popups.compass.se, place: 'Pitaloza Arriba, Panama' }),
     );
     expect(localizeRelativePlace('12 km ESE of Hualien City, Taiwan')).toBe(
-      i18next.t('popups.earthquake.relativePlace', { distance: '12', direction: 'ostsüdöstlich', place: 'Hualien City, Taiwan' }),
+      i18nEngine.t('popups.earthquake.relativePlace', { distance: '12', direction: 'ostsüdöstlich', place: 'Hualien City, Taiwan' }),
     );
     expect(localizeRelativePlace('South of the Fiji Islands')).toBe('South of the Fiji Islands');
   });

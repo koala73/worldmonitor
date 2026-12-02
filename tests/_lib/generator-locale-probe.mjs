@@ -27,11 +27,11 @@ run('build-outbreak-places.mjs', [join(directory, 'cities'), join(directory, 'ad
 
 const artifacts = {};
 for (const path of [
-  'shared/country-bboxes.json', 'scripts/shared/country-bboxes.json',
+  'scripts/shared/country-bboxes.json',
   'shared/country-bboxes.js', 'shared/country-bboxes.d.ts',
-  'shared/iso3-to-iso2.json', 'shared/iso2-to-iso3.json',
+  'scripts/shared/iso3-to-iso2.json', 'scripts/shared/iso2-to-iso3.json',
   'shared/iso2-to-iso3.js', 'shared/iso2-to-iso3.d.ts',
-  'shared/country-names.json', 'scripts/shared/news-places.json',
+  'scripts/shared/country-names.json', 'scripts/shared/news-places.json',
   'scripts/data/outbreak-places.json',
 ]) artifacts[path] = readFileSync(join(directory, path), 'utf8');
 

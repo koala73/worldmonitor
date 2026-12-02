@@ -80,7 +80,7 @@ Registers a webhook for one push event. Returns `200 OK`.
 
 Registration is limited to 10 stored subscriptions per API key, including inactive subscriptions. New subscriptions registered with user API keys also share a 10-subscription quota across the user's keys. Legacy subscriptions count against the per-key limit and retain their per-key ownership. At the limit, registration returns `429`; delete a subscription to free a slot. Expired records are cleaned from quota indexes during registration.
 
-The events, their thresholds, cooldowns, payload schemas and id rules are defined once in the event registry, [`shared/event-triggers.json`](https://github.com/koala73/worldmonitor/blob/main/shared/event-triggers.json). The [Zapier integration](https://github.com/koala73/worldmonitor/tree/main/integrations/zapier) reads the same file for its instant triggers.
+The events, their thresholds, cooldowns, payload schemas and id rules are defined once in the event registry, [`scripts/shared/event-triggers.json`](https://github.com/koala73/worldmonitor/blob/main/scripts/shared/event-triggers.json). The [Zapier integration](https://github.com/koala73/worldmonitor/tree/main/integrations/zapier) reads the same file for its instant triggers.
 
 | `eventType` | Kind | Fires when | Scope fields |
 | --- | --- | --- | --- |

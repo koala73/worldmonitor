@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
-    "@aws-sdk/client-s3": "^3.1009.0",
     "@e965/xlsx": "0.20.3",
     "@noble/hashes": "1.4.0",
     "convex": "^1",

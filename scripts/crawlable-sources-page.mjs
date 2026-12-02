@@ -322,7 +322,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['gamma-api.polymarket.com', 'Polymarket'],
   ['geospatial-usace.opendata.arcgis.com', 'U.S. Army Corps of Engineers'],
   ['ghoapi.azureedge.net', 'World Health Organization (WHO)'],
-  ['github.blog', 'GitHub Blog'],
+  ['blog.github.com', 'GitHub Blog'],
   ['gml.noaa.gov', 'NOAA Global Monitoring Laboratory'],
   ['hacker-news.firebaseio.com', 'Hacker News'],
   ['hapi.humdata.org', 'UN OCHA Humanitarian API (HAPI)'],

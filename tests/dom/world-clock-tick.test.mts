@@ -189,9 +189,8 @@ describe('WorldClockPanel 1 Hz tick', () => {
 });
 
 it('keeps markets closed on a weekend with a non-English locale', async () => {
-  const { default: i18next } = await import('i18next');
-  const { getLocale } = await import('@/services/i18n');
-  await i18next.changeLanguage('fr');
+  const { getLocale, i18nEngine } = await import('@/services/i18n');
+  i18nEngine.changeLanguage('fr');
   const saturday = new Date('2026-08-08T14:30:00.000Z');
   vi.setSystemTime(saturday);
   vi.advanceTimersByTime(1000);
@@ -203,5 +202,5 @@ it('keeps markets closed on a weekend with a non-English locale', async () => {
   expect(content().textContent).not.toContain('OPEN');
   expect(content().textContent).toContain(weekday);
   expect(content().textContent).not.toContain('Sat');
-  await i18next.changeLanguage('en');
+  i18nEngine.changeLanguage('en');
 });

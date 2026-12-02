@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainModule } from './lib/main-module.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const COVERAGE_PATHS = ['shared/orbital/mission-coverage.data.js', 'scripts/shared/orbital/mission-coverage.data.js'];
+export const COVERAGE_PATHS = ['scripts/shared/orbital/mission-coverage.data.js'];
 const SEARCH_URL = 'https://earth-search.aws.element84.com/v1/search';
 const USER_AGENT = 'WorldMonitor orbital coverage generator (+https://www.worldmonitor.app)';
 export const CELL_DEG = 0.25;

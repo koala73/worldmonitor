@@ -23,7 +23,7 @@ test('bundles the shared LLM health provider registry with the sidecar (#7126)',
   assert.ok(config.bundle.resources.includes('../shared/llm-health-providers.js'));
   assert.match(
     dockerfile,
-    /COPY --from=builder \/app\/shared\/llm-health-providers\.js \.\/shared\/llm-health-providers\.js/,
+    /COPY --from=builder (?:--\S+ )*\/app\/shared\/llm-health-providers\.js \.\/shared\/llm-health-providers\.js/,
   );
   assert.match(dockerfile, /^ENV LOCAL_API_RESOURCE_DIR=\/app$/m);
 });
@@ -34,7 +34,7 @@ test('ships the shared EMA issuer module with the sidecar and the Docker image',
   const config = JSON.parse(readFileSync(new URL('../tauri.conf.json', import.meta.url), 'utf8'));
   const dockerfile = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
   assert.ok(config.bundle.resources.includes('../shared/ema-issuer.js'));
-  assert.match(dockerfile, /COPY --from=builder \/app\/shared\/ema-issuer\.js \.\/shared\/ema-issuer\.js/);
+  assert.match(dockerfile, /COPY --from=builder (?:--\S+ )*\/app\/shared\/ema-issuer\.js \.\/shared\/ema-issuer\.js/);
 });
 
 // api/_user-api-key.js imports ../shared/desktop-key-access.js, so every route
@@ -45,7 +45,7 @@ test('ships the shared desktop key access module with the sidecar (#9906)', () =
   assert.ok(config.bundle.resources.includes('../shared/desktop-key-access.js'));
   assert.match(
     dockerfile,
-    /COPY --from=builder \/app\/shared\/desktop-key-access\.js \.\/shared\/desktop-key-access\.js/,
+    /COPY --from=builder (?:--\S+ )*\/app\/shared\/desktop-key-access\.js \.\/shared\/desktop-key-access\.js/,
   );
 });
 
@@ -5118,7 +5118,7 @@ test('ships the self-host relay path mirror with the sidecar', () => {
   assert.ok(config.bundle.resources.includes('../shared/selfhost-relay-paths.js'));
   assert.match(
     dockerfile,
-    /COPY --from=builder \/app\/shared\/selfhost-relay-paths\.js \.\/shared\/selfhost-relay-paths\.js/,
+    /COPY --from=builder (?:--\S+ )*\/app\/shared\/selfhost-relay-paths\.js \.\/shared\/selfhost-relay-paths\.js/,
   );
 });
 

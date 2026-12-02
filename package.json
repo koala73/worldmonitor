@@ -291,7 +291,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
-    "@aws-sdk/client-s3": "^3.1009.0",
     "@clerk/clerk-js": "6.13.0",
     "@deck.gl/core": "^9.4.0",
     "@deck.gl/layers": "^9.4.0",
@@ -322,8 +321,6 @@
     "h3-js": "^4.4.0",
     "hls.js": "^1.6.15",
     "hyparquet": "1.32.0",
-    "i18next": "^26.3.4",
-    "i18next-browser-languagedetector": "^8.2.1",
     "jmespath": "^0.16.0",
     "jose": "^6.2.2",
     "mailchecker": "^6.0.21",

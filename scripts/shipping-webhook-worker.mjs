@@ -9,8 +9,7 @@
  *   cronSchedule: <none> (always-on long-running process)
  *
  * Every tick reads the event feeds and, for each subscriber record, evaluates
- * the event it registered for (shared/event-triggers.json, mirrored at
- * scripts/shared/event-triggers.json):
+ * the event it registered for (scripts/shared/event-triggers.json):
  *   - `chokepoint.disruption` (threshold): compares each subscribed
  *     chokepoint's disruptionScore with the record's alertThreshold (and its
  *     live-signal floor, minLiveSignal) and POSTs one signed event per upward
@@ -76,8 +75,7 @@ const {
 } = require('./lib/occurrence-events.cjs');
 
 // Railway runs this file with rootDirectory=scripts, so the registry is read
-// from the scripts/shared mirror (tests/scripts-shared-mirror.test.mjs pins it
-// to shared/event-triggers.json).
+// from scripts/shared/event-triggers.json, its only copy.
 export const EVENT_REGISTRY = JSON.parse(
   readFileSync(new URL('./shared/event-triggers.json', import.meta.url), 'utf8'),
 );

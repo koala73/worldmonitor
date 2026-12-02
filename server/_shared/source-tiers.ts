@@ -12,7 +12,7 @@
  * JSON makes their registries mechanically testable and prevents renamed
  * channels or accounts from leaving stale public tier keys.
  */
-import sourceTiersData from '../../shared/source-tiers.json';
+import sourceTiersData from '../../scripts/shared/source-tiers.json';
 import { TELEGRAM_SOURCE_TIERS } from '../../shared/telegram-channel-trust';
 import { X_ACCOUNT_SOURCE_TIERS } from '../../shared/x-account-trust';
 import { foldPublisherName } from '../../shared/publisher-name.js';
