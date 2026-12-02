@@ -54,10 +54,8 @@ for (const [locale, names] of Object.entries(locales)) {
   });
 }
 
-it('commits exactly the dashboard locales and both mirrors', () => {
+it('commits exactly the dashboard locales', () => {
   assert.deepEqual(Object.keys(locales), supportedCountryLocales());
-  assert.equal(readFileSync(new URL('../shared/country-names-localized.json', import.meta.url), 'utf8'),
-    readFileSync(new URL('../scripts/shared/country-names-localized.json', import.meta.url), 'utf8'));
 });
 
 it('matches the CLDR generator', (t) => {

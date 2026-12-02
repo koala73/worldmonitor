@@ -550,9 +550,7 @@ describe('GEO residue #7616 (U1 agent surfaces)', () => {
     for (const path of [
       ...RESILIENCE_COVERAGE_SURFACES.map((surface) => surface.path),
       'shared/product-facts.generated.json',
-      'scripts/shared/product-facts.generated.json',
       'shared/product-catalog.generated.json',
-      'scripts/shared/product-catalog.generated.json',
       'api/_product-catalog.generated.js',
       'pro-test/src/generated/depth-stats.json',
     ]) {

@@ -114,7 +114,7 @@
 import { pathToFileURL } from 'node:url';
 
 import { CONTENT_CORPUS_PREFIXES } from './discover-content-corpus-pages.mjs';
-import agentRequestPolicy from './shared/agent-request-policy.json' with { type: 'json' };
+import agentRequestPolicy from '../shared/agent-request-policy.json' with { type: 'json' };
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
