@@ -287,19 +287,36 @@ function signS3Request(config, {
   return { url, headers: requestHeaders };
 }
 
+// The request and the body read each get the full timeout, as the SDK's send()
+// and transformToString() did. One AbortSignal.timeout on the fetch would
+// span both, because aborting the signal also cancels the body stream.
 async function s3Fetch(config, request, label) {
   const { url, headers } = signS3Request(config, request);
   const fetchFn = _s3FetchOverride ?? ((...args) => globalThis.fetch(...args));
-  return withSettleTimeout(
+  const controller = new AbortController();
+  const startDeadline = () => {
+    const timer = setTimeout(
+      () => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+      _s3TimeoutMs,
+    );
+    timer.unref?.();
+    return timer;
+  };
+  const requestTimer = startDeadline();
+  const response = await withSettleTimeout(
     fetchFn(url, {
       method: request.method,
       headers,
       ...(request.body !== undefined ? { body: request.body } : {}),
-      signal: AbortSignal.timeout(_s3TimeoutMs),
+      signal: controller.signal,
     }),
     _s3TimeoutMs,
     label,
-  );
+  ).finally(() => clearTimeout(requestTimer));
+  // Callers bound the body read with withSettleTimeout; this deadline also
+  // cancels the stream when that read stalls.
+  startDeadline();
+  return response;
 }
 
 const XML_ENTITIES = Object.freeze({
@@ -337,6 +354,11 @@ function parseListObjectsV2Xml(xml) {
   const commonPrefixes = [];
   for (const match of body.matchAll(/<CommonPrefixes>\s*<Prefix>([\s\S]*?)<\/Prefix>\s*<\/CommonPrefixes>/g)) {
     commonPrefixes.push(decodeXmlEntities(match[1]));
+  }
+  // A block the pattern cannot read would otherwise vanish from the listing.
+  const blockCount = body.match(/<CommonPrefixes\b/g)?.length ?? 0;
+  if (blockCount !== commonPrefixes.length) {
+    throw new Error(`R2 S3 list response has ${blockCount} <CommonPrefixes> blocks but ${commonPrefixes.length} parse`);
   }
   return {
     commonPrefixes,

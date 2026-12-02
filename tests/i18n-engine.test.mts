@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createI18nEngine, detectNavigatorLanguage } from '../shared/i18n-engine.ts';
+import { createI18nEngine, detectNavigatorLanguage, pickSupportedLanguage } from '../shared/i18n-engine.ts';
 
 describe('shared/i18n-engine', () => {
   it('resolves nested keys, falls back to fallbackLng, and interpolates variables', () => {
@@ -89,6 +89,23 @@ describe('shared/i18n-engine', () => {
     });
     assert.equal(strict.t('ok'), 'yes');
     assert.throws(() => strict.t('nope'), /missing:nope/);
+    // The prerender guard must also see keys rescued only by defaultValue,
+    // as i18next passed them to parseMissingKeyHandler(key, defaultValue).
+    assert.throws(() => strict.t('nope', { defaultValue: 'Fallback' }), /missing:nope/);
+
+    const seen: Array<[string, string | undefined]> = [];
+    const lenient = createI18nEngine();
+    lenient.init({
+      lng: 'en',
+      resources: { en: {} },
+      parseMissingKeyHandler: (key, defaultValue) => {
+        seen.push([key, defaultValue]);
+        return defaultValue ?? key;
+      },
+    });
+    assert.equal(lenient.t('gone', { defaultValue: 'Hi {{x}}', x: 7 }), 'Hi 7');
+    assert.equal(lenient.t('absent'), 'absent');
+    assert.deepEqual(seen, [['gone', 'Hi 7'], ['absent', undefined]]);
   });
 
   it('deep-merges bundles without mutating source objects or prototype chains', () => {
@@ -136,5 +153,15 @@ describe('shared/i18n-engine', () => {
     } finally {
       if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
     }
+  });
+
+  it('pickSupportedLanguage skips unsupported query or stored tags instead of forcing English', () => {
+    const supported = new Set(['en', 'fr', 'zh', 'zh-TW']);
+    const normalize = (tag: string) => (tag.toLowerCase().startsWith('zh-tw') ? 'zh-TW' : tag.toLowerCase().split('-')[0] || 'en');
+    assert.equal(pickSupportedLanguage(['xx', 'fr-CA'], supported, normalize), 'fr');
+    assert.equal(pickSupportedLanguage([undefined, null, '', 'zh-TW'], supported, normalize), 'zh-TW');
+    assert.equal(pickSupportedLanguage(['en-GB', 'fr'], supported, normalize), 'en');
+    assert.equal(pickSupportedLanguage(['xx', 'klingon'], supported, normalize), null);
+    assert.equal(pickSupportedLanguage([], supported, normalize), null);
   });
 });

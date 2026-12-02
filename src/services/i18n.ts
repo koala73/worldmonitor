@@ -1,6 +1,7 @@
 import {
   createI18nEngine,
   detectNavigatorLanguage,
+  pickSupportedLanguage,
   type I18nTranslateOptions,
   type TranslationDictionary,
 } from '../../shared/i18n-engine';
@@ -141,15 +142,16 @@ function detectInitialLanguage(): SupportedLanguage {
   // 2. wmExplicit: reads ONLY the explicit-choice key (`wm-locale-explicit`).
   //    Returns undefined when unset so detection falls through to navigator.
   // 3. navigator: browser preference list.
-  if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
-    const queryLang = readQueryLanguage(window.location.href);
-    if (queryLang) return normalizeLanguage(queryLang);
-  }
+  // A source holding an unsupported tag is skipped, not resolved to English.
+  const queryLang = typeof window !== 'undefined' && typeof window.location !== 'undefined'
+    ? readQueryLanguage(window.location.href)
+    : undefined;
+  let explicit: string | null = null;
   try {
-    const explicit = localStorage.getItem(EXPLICIT_LOCALE_KEY);
-    if (explicit) return normalizeLanguage(explicit);
+    explicit = localStorage.getItem(EXPLICIT_LOCALE_KEY);
   } catch { /* private mode */ }
-  return detectNavigatorLanguage(SUPPORTED_LANGUAGE_SET, normalizeLanguage) as SupportedLanguage;
+  const preferred = pickSupportedLanguage([queryLang, explicit], SUPPORTED_LANGUAGE_SET, normalizeLanguage);
+  return (preferred ?? detectNavigatorLanguage(SUPPORTED_LANGUAGE_SET, normalizeLanguage)) as SupportedLanguage;
 }
 
 // Initialize i18n

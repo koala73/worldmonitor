@@ -1,6 +1,7 @@
 import {
   createI18nEngine,
   detectNavigatorLanguage,
+  pickSupportedLanguage,
   type I18nTranslateOptions,
   type TranslationDictionary,
 } from '../../shared/i18n-engine';
@@ -101,7 +102,9 @@ export function pinnedWelcomeContentLanguage(): SupportedLanguage | null {
 function detectBrowserLanguage(): SupportedLanguage {
   if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
     const queryLang = new URLSearchParams(window.location.search).get('lang')?.trim();
-    if (queryLang) return normalize(queryLang);
+    // An unsupported ?lang= falls through to the browser language.
+    const picked = pickSupportedLanguage([queryLang], SUPPORTED_SET, normalize);
+    if (picked) return picked as SupportedLanguage;
   }
   return detectNavigatorLanguage(SUPPORTED_SET, normalize) as SupportedLanguage;
 }

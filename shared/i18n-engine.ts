@@ -197,9 +197,11 @@ export function createI18nEngine(): I18nEngine {
     }
 
     if (options && hasOwn(options, 'defaultValue') && options.defaultValue !== undefined) {
-      return typeof options.defaultValue === 'string'
-        ? interpolate(options.defaultValue, options)
-        : options.defaultValue;
+      if (typeof options.defaultValue !== 'string') return options.defaultValue;
+      const defaultValue = interpolate(options.defaultValue, options);
+      // i18next also ran parseMissingKeyHandler(key, defaultValue) here, so a
+      // strict prerender guard still sees keys rescued only by a default.
+      return missingKeyHandler ? missingKeyHandler(key, defaultValue) : defaultValue;
     }
 
     if (missingKeyHandler) {
@@ -252,6 +254,25 @@ export function createI18nEngine(): I18nEngine {
 }
 
 /**
+ * Normalize the first tag whose base language is `en` or in `supported`, or
+ * return null. Unsupported, empty and missing tags are skipped, so a stale
+ * `?lang=xx` or stored choice falls through to the next source instead of
+ * forcing English (the i18next detector chain skipped them the same way).
+ */
+export function pickSupportedLanguage(
+  candidates: ReadonlyArray<string | null | undefined>,
+  supported: ReadonlySet<string>,
+  normalize: (tag: string) => string,
+): string | null {
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate) continue;
+    const base = candidate.toLowerCase().replace(/_/g, '-').split('-')[0] || '';
+    if (base === 'en' || supported.has(base)) return normalize(candidate);
+  }
+  return null;
+}
+
+/**
  * Resolve the first supported browser language from `navigator.languages` / `navigator.language`.
  */
 export function detectNavigatorLanguage(
@@ -260,19 +281,7 @@ export function detectNavigatorLanguage(
 ): string {
   if (typeof navigator === 'undefined') return 'en';
   const candidates: string[] = [];
-  if (Array.isArray(navigator.languages)) {
-    for (const lang of navigator.languages) {
-      if (typeof lang === 'string' && lang) candidates.push(lang);
-    }
-  }
-  if (typeof navigator.language === 'string' && navigator.language) {
-    candidates.push(navigator.language);
-  }
-  for (const candidate of candidates) {
-    const base = candidate.toLowerCase().replace(/_/g, '-').split('-')[0] || '';
-    if (base === 'en' || supported.has(base)) {
-      return normalize(candidate);
-    }
-  }
-  return 'en';
+  if (Array.isArray(navigator.languages)) candidates.push(...navigator.languages);
+  candidates.push(navigator.language);
+  return pickSupportedLanguage(candidates, supported, normalize) ?? 'en';
 }

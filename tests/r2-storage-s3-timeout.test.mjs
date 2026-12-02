@@ -254,6 +254,42 @@ describe('SigV4 S3 fetch transport', () => {
     }
   });
 
+  it('rejects a <CommonPrefixes> block it cannot parse instead of dropping it', async () => {
+    for (const badBlock of [
+      '<CommonPrefixes></CommonPrefixes>',
+      '<CommonPrefixes><Prefix>a/run-1/</Prefix><Extra/></CommonPrefixes>',
+      '<CommonPrefixes><Prefix>a/run-1/</CommonPrefixes>',
+    ]) {
+      __setS3FetchForTests(async () => new Response(
+        `<ListBucketResult><IsTruncated>false</IsTruncated>${badBlock}</ListBucketResult>`,
+        { status: 200 },
+      ));
+      await assert.rejects(() => listR2CommonPrefixes(S3_CONFIG, 'a/', '/'), /R2 S3 list/, badBlock);
+    }
+  });
+
+  it('gives the request and the body read separate deadlines, as the SDK did', async () => {
+    __setR2S3TimeoutForTests(200);
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let calls = 0;
+    __setS3FetchForTests(async (_url, init) => {
+      calls += 1;
+      await sleep(120);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => {
+          await sleep(120);
+          if (init.signal?.aborted) throw init.signal.reason;
+          return JSON.stringify({ slow: true });
+        },
+      };
+    });
+    // Each phase takes 120 ms of a 200 ms budget; together they take 240 ms.
+    assert.deepEqual(await getR2JsonObject(S3_CONFIG, 'slow.json'), { slow: true });
+    assert.equal(calls, 1);
+  });
+
   it('retries undici UND_ERR_SOCKET failures during both fetch request and body read', async (t) => {
     const timer = globalThis.setTimeout;
     t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => (
