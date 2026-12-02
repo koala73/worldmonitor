@@ -138,7 +138,7 @@ const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   },
   {
     types: ['military_surge'],
-    emitterFile: 'shared/analysis-military-surge.ts',
+    emitterFile: 'scripts/shared/military-surge-core.js',
     emitterSymbol: /export function surgeAlertToSignal\(/,
     runtimePath: [
       { file: 'src/services/military-surge.ts', evidence: /return surgeAlertToSignalCore\(surge\)/ },

@@ -127,6 +127,13 @@ describe('intelligence_finding delivery', () => {
     assert.deepEqual(await deliveries([rule('user-1', { eventTypes: [] })], finding()), []);
   });
 
+  it('a military finding reaches every listed channel, and its country does not narrow who gets it', async () => {
+    const presence = finding({ findingType: 'foreign_presence', title: '🚨 Russia Military in Baltic Region', countryCode: 'RU' });
+    assert.equal(presence.payload.countryCode, 'RU');
+    assert.deepEqual(await deliveries([rule('user-1', { channels: ['slack', 'email', 'telegram'] })], presence), ['email', 'slack', 'telegram']);
+    assert.deepEqual(await deliveries([rule('user-1', { countries: ['UA'] })], presence), ['telegram']);
+  });
+
   it('two distinct findings of the same type both deliver', async () => {
     const rules = [rule('user-1')];
     assert.deepEqual(await deliveries(rules, finding()), ['telegram']);
