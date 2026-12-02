@@ -497,17 +497,17 @@ describe('free alert ladder UI (#4273)', () => {
     vi.useRealTimers();
   });
 
-  it('locks the Pro-only watched-site and reservoir toggles and keeps their event types out of free saves', async () => {
+  it('locks the Pro-only watched-site, reservoir and intelligence-finding toggles and keeps their event types out of free saves', async () => {
     vi.useFakeTimers();
     const container = await mount(data({
       alertRules: [{
         variant: 'full', enabled: true, sensitivity: 'critical', channels: [], digestMode: 'realtime',
         countries: ['UA'],
-        eventTypes: ['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert'],
+        eventTypes: ['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding'],
         orbitalSites: ['site-a'], reservoirAlert: { reservoirs: ['res-a'] },
       }],
     } as Partial<ChannelsData>));
-    for (const id of ['#usOrbitalWindowAlerts', '#usOrbitalChangeAlerts', '#usReservoirAlerts']) {
+    for (const id of ['#usOrbitalWindowAlerts', '#usOrbitalChangeAlerts', '#usReservoirAlerts', '#usFindingAlerts']) {
       const box = q<HTMLInputElement>(container, id);
       expect(box.disabled, id).toBe(true);
       expect(box.checked, id).toBe(false);

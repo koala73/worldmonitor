@@ -148,4 +148,11 @@ describe('intelligence_finding delivery', () => {
     assert.deepEqual(await deliveries([rule('user-1', { ...quiet, quietHoursEnabled: true })], finding()), []);
     assert.deepEqual(await deliveries([rule('user-1', { ...quiet, quietHoursEnabled: true, quietHoursOverride: 'critical_only' })], finding()), ['telegram']);
   });
+
+  it('tags web pushes per finding, so a second finding does not replace the first notification', () => {
+    const first = finding();
+    const second = finding();
+    assert.equal(relay.webPushTagFor(first, 'u1'), `intelligence_finding:${first.payload.findingId}:u1`);
+    assert.notEqual(relay.webPushTagFor(first, 'u1'), relay.webPushTagFor(second, 'u1'));
+  });
 });

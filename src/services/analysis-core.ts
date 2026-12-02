@@ -33,8 +33,8 @@ import {
 } from '../../shared/market-alert-core.js';
 import { extractEntitiesFromClusters } from './entity-extraction';
 import {
-  detectConvergence as detectConvergenceCore,
-  detectTriangulation as detectTriangulationCore,
+  detectConvergence,
+  detectTriangulation,
   detectVelocitySpikes,
   updateTopicVelocityHistory,
   type TopicVelocityPoint,
@@ -154,23 +154,11 @@ export interface StreamSnapshot {
 // CORRELATION FUNCTIONS
 // ============================================================================
 
-export function detectConvergence(
-  events: ClusteredEventCore[],
-  getSourceType: (source: string) => SourceType,
-  isRecentDuplicate: (key: string) => boolean,
-  markSignalSeen: (key: string) => void
-): CorrelationSignalCore[] {
-  return detectConvergenceCore(events, getSourceType, isRecentDuplicate, markSignalSeen);
-}
+export { detectConvergence, detectTriangulation };
 
-export function detectTriangulation(
-  events: ClusteredEventCore[],
-  getSourceType: (source: string) => SourceType,
-  isRecentDuplicate: (key: string) => boolean,
-  markSignalSeen: (key: string) => void
-): CorrelationSignalCore[] {
-  return detectTriangulationCore(events, getSourceType, isRecentDuplicate, markSignalSeen);
-}
+// The dashboard holds the history in memory per tab, so it keeps its earlier
+// cap; the server producer keeps the full 7 days (TOPIC_HISTORY_MAX_POINTS).
+export const CLIENT_TOPIC_HISTORY_MAX_POINTS = 1000;
 
 /**
  * Analyze correlations between news, predictions, and markets.
@@ -195,7 +183,7 @@ export function analyzeCorrelationsCore(
   const newsEntityContexts = extractEntitiesFromClusters(events);
 
   const previousHistory = previousSnapshot?.topicVelocityHistory ?? new Map<string, TopicVelocityPoint[]>();
-  const currentHistory = updateTopicVelocityHistory(previousHistory, newsTopics, now);
+  const currentHistory = updateTopicVelocityHistory(previousHistory, newsTopics, now, CLIENT_TOPIC_HISTORY_MAX_POINTS);
 
   const currentSnapshot: StreamSnapshot = {
     newsVelocity: newsTopics,

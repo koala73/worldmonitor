@@ -38,8 +38,8 @@ export const ORBITAL_ALERT_SITES_MAX = 25;
 const ORBITAL_SITE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}:[^\u0000-\u0020\u007f-\u009f]{1,96}$/;
 
 /**
- * Opt-in Pro alert for a correlation finding (source convergence, intel triangulation, news
- * velocity spike, military surge or foreign military presence), raised server-side by
+ * Opt-in Pro alert for a correlation finding (source convergence, intel triangulation or news
+ * velocity spike; military surge and foreign presence follow in #11691), raised server-side by
  * scripts/seed-intelligence-findings.mjs. Mirrored in scripts/notification-relay.cjs.
  */
 export const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';

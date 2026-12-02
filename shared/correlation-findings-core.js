@@ -1,7 +1,7 @@
 /**
  * Correlation findings core: the source convergence, intel triangulation and
- * news velocity spike detectors, moved verbatim from
- * src/services/analysis-core.ts (which re-exports them) so the
+ * news velocity spike detectors, moved from src/services/analysis-core.ts
+ * (which re-exports them) so the
  * intelligence-finding producer (scripts/seed-intelligence-findings.mjs)
  * raises the same findings the dashboard shows (issue #11687).
  *
@@ -15,7 +15,9 @@ import { effectivePubDateMs } from './news-clustering-core.js';
 
 export const TOPIC_BASELINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const TOPIC_BASELINE_SPIKE_MULTIPLIER = 3;
-// Seven days of five-minute samples, so the cap never cuts the baseline window short.
+// Seven days of five-minute samples, so the producer's cap never cuts the
+// baseline window short. The dashboard keeps its own smaller cap
+// (src/services/analysis-core.ts) because it holds the history in memory.
 export const TOPIC_HISTORY_MAX_POINTS = 7 * 24 * 12;
 const CONVERGENCE_WINDOW_MS = 60 * 60 * 1000;
 const CRITICAL_SOURCE_TYPES = ['wire', 'gov', 'intel'];
@@ -30,15 +32,15 @@ function averageVelocity(history) {
   return total / history.length;
 }
 
-/** Appends this tick's velocity per topic to the pruned 7-day history. */
-export function updateTopicVelocityHistory(previousHistory, newsTopics, now) {
+/** Appends this tick's velocity per topic to the pruned 7-day history, keeping at most `maxPoints` per topic. */
+export function updateTopicVelocityHistory(previousHistory, newsTopics, now, maxPoints = TOPIC_HISTORY_MAX_POINTS) {
   const currentHistory = new Map();
   const topicUniverse = new Set([...previousHistory.keys(), ...newsTopics.keys()]);
   for (const topic of topicUniverse) {
     const prior = pruneVelocityHistory(previousHistory.get(topic) ?? [], now);
     const updated = [...prior, { timestamp: now, velocity: newsTopics.get(topic) ?? 0 }];
-    if (updated.length > TOPIC_HISTORY_MAX_POINTS) {
-      updated.splice(0, updated.length - TOPIC_HISTORY_MAX_POINTS);
+    if (updated.length > maxPoints) {
+      updated.splice(0, updated.length - maxPoints);
     }
     currentHistory.set(topic, updated);
   }

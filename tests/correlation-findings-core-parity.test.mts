@@ -2,12 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  CLIENT_TOPIC_HISTORY_MAX_POINTS,
   analyzeCorrelationsCore,
   detectConvergence as clientConvergence,
   detectTriangulation as clientTriangulation,
   type StreamSnapshot,
 } from '../src/services/analysis-core.ts';
 import {
+  TOPIC_HISTORY_MAX_POINTS,
   detectConvergence,
   detectTriangulation,
   detectVelocitySpikes,
@@ -61,6 +63,9 @@ describe('correlation findings: dashboard and shared core raise the same finding
     const client = clientConvergence(EVENTS as never, sourceType, a.isRecentDuplicate, a.markSignalSeen);
     const shared = detectConvergence(EVENTS as never, sourceType, b.isRecentDuplicate, b.markSignalSeen);
     assert.equal(client.length, 1);
+    assert.equal(client[0]!.title, 'Source Convergence');
+    assert.equal(client[0]!.confidence, 0.95);
+    assert.deepEqual(client[0]!.data.relatedTopics, ['wire', 'gov', 'intel', 'mainstream']);
     assert.deepEqual(stripIds(client), stripIds(shared));
   });
 
@@ -70,22 +75,35 @@ describe('correlation findings: dashboard and shared core raise the same finding
     const client = clientTriangulation(EVENTS as never, sourceType, a.isRecentDuplicate, a.markSignalSeen);
     const shared = detectTriangulation(EVENTS as never, sourceType, b.isRecentDuplicate, b.markSignalSeen);
     assert.equal(client.length, 2);
+    assert.deepEqual(client.map((s) => [s.title, s.confidence]), [['Intel Triangulation', 0.9], ['Intel Triangulation', 0.9]]);
     assert.deepEqual(stripIds(client), stripIds(shared));
   });
 
   it('velocity spikes from the dashboard pipeline match the shared detector over the same history', () => {
+    // A quiet tick sets a low baseline, then the same story surges.
+    const QUIET = [cluster('c1', 'Iran missile strike reported near the Gulf', ['Reuters', 'BBC'], 10, 1)];
     const a = freshDedup();
-    const first = analyzeCorrelationsCore(EVENTS as never, [], [], null, sourceType, a.isRecentDuplicate, a.markSignalSeen);
+    const first = analyzeCorrelationsCore(QUIET as never, [], [], null, sourceType, a.isRecentDuplicate, a.markSignalSeen);
     const second = analyzeCorrelationsCore(EVENTS as never, [], [], first.snapshot as StreamSnapshot, sourceType, a.isRecentDuplicate, a.markSignalSeen);
     const clientSpikes = second.signals.filter((s) => s.type === 'velocity_spike');
 
     const b = freshDedup();
-    const topics = extractTopics(EVENTS as never);
-    const history = updateTopicVelocityHistory(new Map(), topics, Date.now());
-    const sharedSpikes = detectVelocitySpikes(topics, history, b.isRecentDuplicate, b.markSignalSeen)
+    const history = updateTopicVelocityHistory(new Map(), extractTopics(QUIET as never), Date.now());
+    const sharedSpikes = detectVelocitySpikes(extractTopics(EVENTS as never), history, b.isRecentDuplicate, b.markSignalSeen)
       .filter((s) => s.confidence >= 0.6)
       .slice(0, 1);
-    assert.ok(clientSpikes.length <= 1);
+    assert.equal(clientSpikes.length, 1);
+    assert.equal(clientSpikes[0]!.title, 'News Velocity Spike');
+    assert.ok((clientSpikes[0]!.data.multiplier ?? 0) > 3);
     assert.deepEqual(stripIds(clientSpikes), stripIds(sharedSpikes));
+  });
+
+  it('the dashboard keeps its 1000-point history cap while the producer keeps 7 days of 5-minute samples', () => {
+    assert.equal(CLIENT_TOPIC_HISTORY_MAX_POINTS, 1000);
+    assert.equal(TOPIC_HISTORY_MAX_POINTS, 7 * 24 * 12);
+    const now = Date.now();
+    const long = new Map([['iran', Array.from({ length: 1500 }, (_, i) => ({ timestamp: now - (1500 - i) * 60_000, velocity: 1 }))]]);
+    assert.equal(updateTopicVelocityHistory(long, new Map([['iran', 2]]), now, CLIENT_TOPIC_HISTORY_MAX_POINTS).get('iran')!.length, 1000);
+    assert.equal(updateTopicVelocityHistory(long, new Map([['iran', 2]]), now).get('iran')!.length, 1501);
   });
 });

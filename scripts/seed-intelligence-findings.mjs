@@ -8,9 +8,11 @@
  * opted in, on every channel the rule lists, whether or not a dashboard tab
  * is open.
  *
- * A finding's id is its type, its subject (the story cluster, or the topic)
- * and a 6-hour bucket, so the same story is announced once per bucket however
- * often the seeder runs; the seen claim per id makes a rerun publish nothing.
+ * A new finding's id is its type, its subject (the story cluster, or the
+ * topic) and a 6-hour bucket. A story keeps that id for as long as its articles
+ * stay in the digest, and a velocity spike keeps it while the topic keeps
+ * spiking, so neither is announced again when the bucket rolls over; the seen
+ * claim per id makes a rerun publish nothing.
  */
 
 import { createHash } from 'node:crypto';
@@ -18,7 +20,7 @@ import { createRequire } from 'node:module';
 
 import { getRedisCredentials, loadEnvFile, redisCommand, runSeed } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { digestNewsItems } from './seed-market-alert-ledger.mjs';
+import { digestNewsItems, sourceTierFor } from './seed-market-alert-ledger.mjs';
 import {
   detectConvergence,
   detectTriangulation,
@@ -26,12 +28,11 @@ import {
   updateTopicVelocityHistory,
 } from './shared/correlation-findings-core.js';
 import { extractTopics } from './shared/market-alert-core.js';
-import { clusterNewsCore } from './shared/news-clustering-core.js';
+import { clusterNewsCore, effectivePubDateMs } from './shared/news-clustering-core.js';
 
 loadEnvFile(import.meta.url);
 
 const require = createRequire(import.meta.url);
-const SOURCE_TIERS = require('./shared/source-tiers.json');
 const SOURCE_TYPES = require('./shared/source-types.json');
 const EDITIONS = require('./shared/news-digest-editions.json');
 
@@ -42,14 +43,25 @@ export const TOPIC_HISTORY_KEY_PREFIX = 'correlation:findings:topic-history:v1';
 export const ACTIVATION_KEY = 'seed-activated:correlation:findings';
 export const EVENTS_QUEUE_KEY = 'wm:events:queue';
 export const FINDING_BUCKET_MS = 6 * 60 * 60 * 1000;
-// Outlives the bucket the id was minted in, so a late rerun cannot republish it.
-const SEEN_TTL_SECONDS = 2 * 24 * 60 * 60;
+// Outlives the digest's 96-hour article window, so a story is never announced
+// twice while its articles can still be in the digest.
+const SEEN_TTL_SECONDS = 5 * 24 * 60 * 60;
+// A claim is pending until its event is queued. Shorter than the 5-minute
+// tick, so a claim left by a run that died before queueing has lapsed by the
+// next tick, which queues the finding then.
+const CLAIM_PENDING_TTL_SECONDS = 120;
+// A spiking topic keeps its finding id until it has stopped spiking this long.
+const TOPIC_FINDING_TTL_SECONDS = 12 * 60 * 60;
+// Triangulation only counts a story that is still being reported: one of its
+// articles is from the last hour, the same window convergence uses.
+const TRIANGULATION_RECENCY_MS = 60 * 60 * 1000;
+// Do not start an edition with less than this left before the fetch deadline.
+const EDITION_MIN_BUDGET_MS = 10_000;
 const TOPIC_HISTORY_TTL_SECONDS = 8 * 24 * 60 * 60;
 const FINDINGS_TTL_SECONDS = 60 * 60;
 const DIGEST_MAX_AGE_MS = 60 * 60 * 1000;
 const FINDING_SOURCE = 'WorldMonitor correlation engine';
 
-const sourceTierFor = (source) => (Number.isFinite(SOURCE_TIERS[source]) ? SOURCE_TIERS[source] : 4);
 const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_TYPES, source) ? SOURCE_TYPES[source] : 'unknown');
 
 const digestKeyFor = (edition) => `news:digest:v1:${edition}:en`;
@@ -58,11 +70,13 @@ const topicHistoryKeyFor = (edition) => `${TOPIC_HISTORY_KEY_PREFIX}:${edition}`
 // inside its bucket reaches critical-only rules; the relay's per-user
 // coalesceKey dedup stops a second send to anyone who already got it.
 export const seenKeyFor = (edition, findingId, severity) => `${SEEN_KEY_PREFIX}:${edition}:${findingId}:${severity}`;
+const shortHash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 24);
 // Maps one article of a story to the finding already raised for it, so the
 // story keeps its finding when the digest drops its oldest article (which
-// renames the cluster).
-const memberKeyFor = (edition, type, link, nowMs) =>
-  `${SEEN_KEY_PREFIX}:${edition}:member:${type}:${Math.floor(nowMs / FINDING_BUCKET_MS)}:${createHash('sha256').update(link).digest('hex').slice(0, 24)}`;
+// renames the cluster) and when the 6-hour bucket rolls over.
+const memberKeyFor = (edition, type, link) => `${SEEN_KEY_PREFIX}:${edition}:member:${type}:${shortHash(link)}`;
+// Maps a spiking topic to the finding already raised for it.
+const topicKeyFor = (edition, type, topic) => `${SEEN_KEY_PREFIX}:${edition}:topic:${type}:${shortHash(topic)}`;
 
 export function findingIdFor(type, subject, nowMs) {
   const bucket = Math.floor(nowMs / FINDING_BUCKET_MS);
@@ -110,7 +124,7 @@ export function serializeTopicHistory(history) {
   return out;
 }
 
-function finding(signal, subject, edition, nowMs, link, memberLinks = []) {
+function finding(signal, subject, edition, nowMs, link, memberLinks = [], topic = null) {
   const findingId = findingIdFor(signal.type, subject, nowMs);
   return {
     findingId,
@@ -123,17 +137,20 @@ function finding(signal, subject, edition, nowMs, link, memberLinks = []) {
     relatedTopics: signal.data?.relatedTopics ?? [],
     ...(link ? { link } : {}),
     memberLinks,
+    ...(topic ? { topic } : {}),
     detectedAt: nowMs,
   };
 }
+
+const isLive = (cluster, nowMs) =>
+  cluster.allItems.some((item) => nowMs - effectivePubDateMs(item) < TRIANGULATION_RECENCY_MS);
 
 /**
  * The findings one edition's digest raises this tick, and the topic history
  * to store for the next. Each cluster is checked on its own so a finding
  * keeps the cluster it is about.
  */
-export function detectEditionFindings({ edition, digest, previousHistory, nowMs }) {
-  const items = digestNewsItems(digest);
+export function detectEditionFindings({ edition, items, previousHistory, nowMs }) {
   const clusters = clusterNewsCore(items, sourceTierFor);
   const notSeen = () => false;
   const noop = () => {};
@@ -141,14 +158,15 @@ export function detectEditionFindings({ edition, digest, previousHistory, nowMs 
   for (const cluster of clusters) {
     const signals = [
       ...detectConvergence([cluster], sourceTypeFor, notSeen, noop, nowMs),
-      ...detectTriangulation([cluster], sourceTypeFor, notSeen, noop, nowMs),
+      ...(isLive(cluster, nowMs) ? detectTriangulation([cluster], sourceTypeFor, notSeen, noop, nowMs) : []),
     ];
     const memberLinks = [...new Set(cluster.allItems.map((item) => item.link).filter(Boolean))];
     for (const signal of signals) findings.push(finding(signal, cluster.id, edition, nowMs, cluster.primaryLink, memberLinks));
   }
   const newsTopics = extractTopics(clusters);
   for (const signal of detectVelocitySpikes(newsTopics, previousHistory, notSeen, noop, nowMs)) {
-    findings.push(finding(signal, signal.data.relatedTopics[0], edition, nowMs));
+    const topic = signal.data.relatedTopics[0];
+    findings.push(finding(signal, topic, edition, nowMs, null, [], topic));
   }
   return { findings, history: updateTopicVelocityHistory(previousHistory, newsTopics, nowMs), clusters: clusters.length };
 }
@@ -174,21 +192,35 @@ export function findingEvent(f) {
 }
 
 /**
- * Gives each story the finding id an earlier tick gave most of its articles,
- * so regrouped clusters keep their alerts. Each earlier id goes to one story,
- * the one sharing the most articles with it (its own id wins a tie). A story
- * whose own id went to another story is new and gets a fresh id, so a story
- * that split in two keeps one alert per half.
+ * Gives each finding the id an earlier tick raised it under, reading every
+ * continuity key in one MGET.
+ *
+ * Stories: each earlier id goes to one story, the one sharing the most
+ * articles with it (its own id wins a tie). A story whose own id went to
+ * another story is new and gets a fresh id, so a story that split in two keeps
+ * one alert per half. Article keys are written only when they change.
+ *
+ * Velocity spikes: a topic keeps its id while it keeps spiking; the key is
+ * refreshed on every spiking tick and lapses once the topic has calmed down.
  */
-async function assignStoryFindingIds(findings, redis) {
+async function assignFindingIds(findings, redis) {
   const stories = findings.filter((f) => f.memberLinks?.length);
+  const spikes = findings.filter((f) => !f.memberLinks?.length && f.topic);
+  const keys = [
+    ...stories.flatMap((f) => f.memberLinks.map((link) => memberKeyFor(f.edition, f.findingType, link))),
+    ...spikes.map((f) => topicKeyFor(f.edition, f.findingType, f.topic)),
+  ];
+  if (keys.length === 0) return;
+  const values = await redis(['MGET', ...keys]);
+  const earlier = new Map(keys.map((key, i) => [key, Array.isArray(values) ? values[i] : null]));
+
   const scope = (f, id) => `${f.edition}|${f.findingType}|${id}`;
   const votes = [];
   for (const f of stories) {
     const counts = new Map();
     for (const link of f.memberLinks) {
-      const earlier = await redis(['GET', memberKeyFor(f.edition, f.findingType, link, f.detectedAt)]);
-      if (typeof earlier === 'string' && earlier) counts.set(earlier, (counts.get(earlier) ?? 0) + 1);
+      const id = earlier.get(memberKeyFor(f.edition, f.findingType, link));
+      if (typeof id === 'string' && id) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     for (const [id, count] of counts) votes.push({ f, id, count, own: id === f.findingId });
   }
@@ -210,39 +242,66 @@ async function assignStoryFindingIds(findings, redis) {
   }
   for (const f of stories) {
     for (const link of f.memberLinks) {
-      await redis(['SET', memberKeyFor(f.edition, f.findingType, link, f.detectedAt), f.findingId, 'EX', SEEN_TTL_SECONDS]);
+      const key = memberKeyFor(f.edition, f.findingType, link);
+      if (earlier.get(key) !== f.findingId) await redis(['SET', key, f.findingId, 'EX', SEEN_TTL_SECONDS]);
     }
+  }
+
+  for (const f of spikes) {
+    const key = topicKeyFor(f.edition, f.findingType, f.topic);
+    const id = earlier.get(key);
+    if (typeof id === 'string' && id) f.findingId = id;
+    await redis(['SET', key, f.findingId, 'EX', TOPIC_FINDING_TTL_SECONDS]);
   }
 }
 
 /**
- * Claims each finding's seen key and queues the claimed ones. A failed push
- * releases its claim and is added to `failed` so the caller can retry it.
+ * Claims each finding's seen key and queues the claimed ones. The claim is
+ * pending (short TTL) until the push succeeds, then made durable, so a run
+ * that dies between claim and push leaves nothing that blocks the next tick.
+ * A failed push releases its claim and is added to `failed` so the caller can
+ * retry it.
  */
 export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
-  await assignStoryFindingIds(findings, redis);
-  for (const f of findings) {
-    const seenKey = seenKeyFor(f.edition, f.findingId, f.severity);
-    const claimed = await redis(['SET', seenKey, '1', 'NX', 'EX', SEEN_TTL_SECONDS]);
+  await assignFindingIds(findings, redis);
+  if (findings.length === 0) return 0;
+  const seenKeys = findings.map((f) => seenKeyFor(f.edition, f.findingId, f.severity));
+  const seen = await redis(['MGET', ...seenKeys]);
+  for (const [i, f] of findings.entries()) {
+    if (Array.isArray(seen) && seen[i] != null) continue;
+    const seenKey = seenKeys[i];
+    const claimed = await redis(['SET', seenKey, 'pending', 'NX', 'EX', CLAIM_PENDING_TTL_SECONDS]);
     if (claimed !== 'OK') continue;
     try {
       await redis(['LPUSH', EVENTS_QUEUE_KEY, JSON.stringify(findingEvent(f))]);
-      published += 1;
     } catch (err) {
       await redis(['DEL', seenKey]).catch(() => {});
       failed.push(f);
       console.warn(`  [Findings] LPUSH failed for ${f.findingType} ${f.findingId}: ${err?.message || err}`);
+      continue;
+    }
+    published += 1;
+    try {
+      await redis(['SET', seenKey, '1', 'EX', SEEN_TTL_SECONDS]);
+    } catch (err) {
+      // The pending claim lapses and a later tick queues the finding again;
+      // the relay's per-user coalesceKey dedup drops the repeat.
+      console.warn(`  [Findings] seen claim for ${f.findingType} ${f.findingId} stays pending: ${err?.message || err}`);
     }
   }
   return published;
 }
 
-export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS } = {}) {
+export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, deadlineAtMs = Infinity } = {}) {
   const all = [];
   let published = 0;
   let editionsEvaluated = 0;
   for (const edition of editions) {
+    if (Date.now() > deadlineAtMs - EDITION_MIN_BUDGET_MS) {
+      console.warn(`  [Findings] fetch deadline near, ${edition} and later editions left for the next tick`);
+      break;
+    }
     const [rawDigest, rawHistory] = await Promise.all([
       redis(['GET', digestKeyFor(edition)]),
       redis(['GET', topicHistoryKeyFor(edition)]),
@@ -256,9 +315,16 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS }
       console.log(`  [Findings] ${edition}: no fresh digest, skipped`);
       continue;
     }
+    const items = digestNewsItems(digest);
+    if (items.length === 0) {
+      // A degraded digest with no articles would write a zero into every
+      // topic's baseline and make normal coverage read as a spike later.
+      console.log(`  [Findings] ${edition}: digest has no articles, skipped`);
+      continue;
+    }
     editionsEvaluated += 1;
     const { findings, history, clusters } = detectEditionFindings({
-      edition, digest, previousHistory: parseTopicHistory(rawHistory), nowMs,
+      edition, items, previousHistory: parseTopicHistory(rawHistory), nowMs,
     });
     const failed = [];
     const queued = await publishNewFindings(findings, redis, failed);
@@ -271,7 +337,7 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS }
     published += queued;
     all.push(...findings);
   }
-  return { generatedAt: nowMs, published, editionsEvaluated, findings: all.map(({ memberLinks: _members, ...f }) => f) };
+  return { generatedAt: nowMs, published, editionsEvaluated, findings: all.map(({ memberLinks: _members, topic: _topic, ...f }) => f) };
 }
 
 function liveRedis() {
@@ -284,7 +350,7 @@ function liveRedis() {
 
 async function main() {
   const redis = liveRedis();
-  await runSeed('correlation', 'findings', FINDINGS_KEY, () => runTick(redis), {
+  await runSeed('correlation', 'findings', FINDINGS_KEY, ({ fetchDeadlineAtMs } = {}) => runTick(redis, { deadlineAtMs: fetchDeadlineAtMs ?? Infinity }), {
     ttlSeconds: FINDINGS_TTL_SECONDS,
     // No fresh digest in any edition means nothing was checked: fail the run
     // and leave seed-meta stale rather than report a quiet tick.
@@ -295,6 +361,8 @@ async function main() {
     sourceVersion: 'correlation-findings-v1',
     schemaVersion: 1,
     maxStaleMin: 30,
+    // The bundle section (90s) clamps this to 50s; standalone runs get it as is.
+    fetchPhaseTimeoutMs: 50_000,
     afterPublish: async () => {
       await redis(['SET', ACTIVATION_KEY, '1']);
     },

@@ -32,6 +32,7 @@ export declare function updateTopicVelocityHistory(
   previousHistory: Map<string, TopicVelocityPoint[]>,
   newsTopics: Map<string, number>,
   now: number,
+  maxPoints?: number,
 ): Map<string, TopicVelocityPoint[]>;
 export declare function detectConvergence(
   events: ClusteredEventCore[],
