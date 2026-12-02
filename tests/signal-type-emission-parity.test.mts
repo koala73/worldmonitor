@@ -88,9 +88,12 @@ interface RuntimeProducer {
 const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   {
     types: ['velocity_spike', 'convergence', 'triangulation'],
-    emitterFile: 'src/services/analysis-core.ts',
-    emitterSymbol: /export function analyzeCorrelationsCore\(/,
-    runtimePath: [{ file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ }],
+    emitterFile: 'shared/correlation-findings-core.js',
+    emitterSymbol: /export function detectVelocitySpikes\(/,
+    runtimePath: [
+      { file: 'src/services/analysis-core.ts', evidence: /detectVelocitySpikes\(/ },
+      { file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ },
+    ],
   },
   {
     types: [
