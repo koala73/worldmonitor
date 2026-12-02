@@ -204,6 +204,36 @@ describe('UnifiedSettings cancel save offer', () => {
     expect(document.querySelector('.switch-to-yearly-btn')).toBeNull();
   });
 
+  it('retries a failed lookup a bounded number of times, not on every render', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let calls = 0;
+      fetchOffer = async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('network');
+        return OFFER;
+      };
+      settings.open('account');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(offerButton()).toBeNull();
+      expect(calls).toBe(1);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.waitFor(() => expect(offerButton()).not.toBeNull());
+      expect(calls).toBe(2);
+
+      // A lookup that keeps failing stops after three attempts.
+      settings.close();
+      calls = 0;
+      fetchOffer = async () => { calls += 1; throw new Error('network'); };
+      settings.open('account');
+      await vi.advanceTimersByTimeAsync(5 * 15_000);
+      expect(calls).toBe(3);
+      expect(offerButton()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops account A's offer when the account changes", async () => {
     fetchOffer = async () => OFFER;
     settings.open('account');

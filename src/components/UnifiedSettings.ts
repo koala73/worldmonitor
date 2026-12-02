@@ -167,6 +167,9 @@ export interface UnifiedSettingsConfig {
 const DELETION_PHRASE = 'DELETE';
 /** setTimeout's largest delay; a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647;
+// A failed save-offer lookup: tries per Settings session, and the wait between them.
+const SAVE_OFFER_MAX_ATTEMPTS = 3;
+const SAVE_OFFER_RETRY_MS = 15_000;
 
 const SELF_HOST_KEY_TONE: Record<SelfHostKeyStatus, 'ok' | 'warn' | 'bad' | 'neutral'> = {
   none: 'neutral',
@@ -817,6 +820,7 @@ export class UnifiedSettings {
     this.stopMcpQuotaPolling();
     this.saveOffer = undefined;
     this.saveOfferLoad = null;
+    this.saveOfferAttempts = 0;
     this.businessSeatsSection.resetForAccountChange();
     this.enterpriseSeatsSection.resetForAccountChange();
 
@@ -1166,6 +1170,7 @@ export class UnifiedSettings {
     // Re-read on every open: the offer closes, or is taken, between sessions.
     this.saveOffer = undefined;
     this.saveOfferLoad = null;
+    this.saveOfferAttempts = 0;
     this.scrollOffsets.clear();
     this.clearSearch();
     this.attachLegalLinkHandoff();
@@ -1763,18 +1768,32 @@ export class UnifiedSettings {
 
   private saveOffer: CancelSaveOffer | null | undefined;
   private saveOfferLoad: Promise<void> | null = null;
+  private saveOfferAttempts = 0;
 
   // A session start or an account change clears saveOfferLoad, so an answer
-  // for an earlier load (another account's offer) is dropped.
+  // for an earlier load (another account's offer) is dropped. A failed lookup
+  // shows the plain switch and is tried again a few times, never per render.
   private loadSaveOffer(): void {
     if (this.saveOfferLoad) return;
-    const load: Promise<void> = fetchCancelSaveOffer()
-      .catch(() => null)
-      .then((offer) => {
+    this.saveOfferAttempts += 1;
+    const load: Promise<void> = fetchCancelSaveOffer().then(
+      (offer) => {
         if (this.saveOfferLoad !== load) return;
         this.saveOffer = offer;
         if (offer) this.replaceUpgradeSection();
-      });
+      },
+      () => {
+        if (this.saveOfferLoad !== load) return;
+        this.saveOffer = null;
+        if (this.saveOfferAttempts >= SAVE_OFFER_MAX_ATTEMPTS) return;
+        setTimeout(() => {
+          if (this.saveOfferLoad !== load) return;
+          this.saveOffer = undefined;
+          this.saveOfferLoad = null;
+          this.replaceUpgradeSection();
+        }, SAVE_OFFER_RETRY_MS);
+      },
+    );
     this.saveOfferLoad = load;
   }
 
