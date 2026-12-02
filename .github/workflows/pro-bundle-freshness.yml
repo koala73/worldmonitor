@@ -101,8 +101,6 @@ jobs:
             pro-test/src/locales/ \
             pro-test/welcome.html \
             public/.well-known/agent-card.json \
-            scripts/shared/product-catalog.generated.json \
-            scripts/shared/product-facts.generated.json \
             shared/product-catalog.generated.json \
             shared/product-facts.generated.json \
             src/config/product-ids.generated.ts \

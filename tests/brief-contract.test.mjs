@@ -265,7 +265,6 @@ describe('brief-contract wiring (source-textual)', () => {
 
   it('core and mirrors are byte-identical (grounding spine included)', () => {
     assert.equal(readSrc('shared/brief-llm-core.js'), readSrc('scripts/shared/brief-llm-core.js'));
-    assert.equal(readSrc('shared/brief-llm-core.d.ts'), readSrc('scripts/shared/brief-llm-core.d.ts'));
   });
 });
 

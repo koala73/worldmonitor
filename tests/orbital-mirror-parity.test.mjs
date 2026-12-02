@@ -12,10 +12,14 @@ import { decidePassTier as tierMirror } from '../scripts/shared/orbital/tiers.js
 const CANONICAL_DIR = new URL('../shared/orbital/', import.meta.url);
 const MIRROR_DIR = new URL('../scripts/shared/orbital/', import.meta.url);
 
+const CLIENT_ONLY_ORBITAL_FILES = new Set(['image-credit.js']);
+
 describe('scripts/shared/orbital mirror', () => {
-  it('holds the same files as shared/orbital, byte for byte', () => {
-    const files = readdirSync(CANONICAL_DIR).sort();
-    assert.deepEqual(readdirSync(MIRROR_DIR).sort(), files, 'copy shared/orbital/* to scripts/shared/orbital/');
+  it('holds the runtime JS files from shared/orbital, byte for byte', () => {
+    const files = readdirSync(CANONICAL_DIR)
+      .filter((file) => file.endsWith('.js') && !CLIENT_ONLY_ORBITAL_FILES.has(file))
+      .sort();
+    assert.deepEqual(readdirSync(MIRROR_DIR).sort(), files, 'sync runtime .js files from shared/orbital/* to scripts/shared/orbital/');
     for (const file of files) {
       assert.equal(
         readFileSync(new URL(file, MIRROR_DIR), 'utf8'),

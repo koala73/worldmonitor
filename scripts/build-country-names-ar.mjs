@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds shared/country-names-ar.json (and its scripts/shared/ mirror): Arabic names for every country code the
+ * Builds shared/country-names-ar.json: Arabic names for every country code the
  * MCP country resolver accepts (shared/country-code-resolve.ts).
  *
  *   node scripts/build-country-names-ar.mjs           write the file
@@ -16,11 +16,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// scripts/shared/ mirrors every shared/*.json byte for byte
-// (tests/edge-functions.test.mjs), so both copies are written.
 const OUTPUTS = [
   new URL('../shared/country-names-ar.json', import.meta.url),
-  new URL('./shared/country-names-ar.json', import.meta.url),
 ];
 const ISO3_TO_ISO2 = JSON.parse(readFileSync(new URL('../shared/iso3-to-iso2.json', import.meta.url), 'utf8'));
 
@@ -113,6 +110,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log('country-names-ar.json is current.');
   } else {
     for (const output of OUTPUTS) writeFileSync(output, next);
-    console.log('Wrote shared/country-names-ar.json and scripts/shared/country-names-ar.json');
+    console.log('Wrote shared/country-names-ar.json');
   }
 }

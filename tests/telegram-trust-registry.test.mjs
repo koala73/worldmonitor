@@ -186,10 +186,6 @@ describe('Telegram alert-tier policy (#6600)', () => {
       aisRelaySrc,
       /shouldDropRelaySourceForTier\(RELAY_GATES_READY, meta\.source, RELAY_TIER4_SOURCES\)/,
     );
-    assert.equal(
-      readFileSync(join(repoRoot, 'scripts/shared/source-tier-policy.cjs'), 'utf8'),
-      readFileSync(sourceTierPolicyPath, 'utf8'),
-    );
   });
 
   it('documents the current relay gate: only explicit tier-4 keys, not the default-4 fallback', () => {
