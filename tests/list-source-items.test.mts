@@ -161,14 +161,15 @@ describe('ListSourceItems', () => {
     assert.deepEqual(payload.sources.map(s => s.state), ['found']);
   });
 
-  it('drops items past the freshness floor and revoked links', async () => {
+  it('drops items past the freshness floor and revoked links, and stops CDN caching while revocations are active', async () => {
     feedRow('full', EUROPE_A!, 2);
     const row = cache.get(rssFeedCacheKey('full', EUROPE_A!.url)) as { items: Array<{ publishedAt: number; link: string }> };
     row.items[0]!.publishedAt = Date.now() - 30 * 24 * 3600_000;
     revoked = [row.items[1]!.link];
 
-    const { payload } = await request({ category: 'europe', sources: [EUROPE_A!.name] });
+    const { req, payload } = await request({ category: 'europe', sources: [EUROPE_A!.name] });
     assert.deepEqual(payload.items, []);
+    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'active revocations must mark list-source-items non-cacheable');
   });
 
   it('answers the same for the same set in any order, with duplicates', async () => {

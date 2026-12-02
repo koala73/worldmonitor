@@ -595,31 +595,48 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
  */
 const MGET_CHUNK_SIZE = 100;
 
+export interface BatchJsonReadResult {
+  /** Parsed values for keys that hit in cache (misses, sentinels, and failed chunks omitted). */
+  values: Map<string, unknown>;
+  /**
+   * Keys whose cache lookup succeeded (hit or confirmed miss). Keys omitted
+   * from this set belong to a failed chunk or failed batch request and should
+   * fall back to an individual read rather than being treated as absent.
+   */
+  confirmed: Set<string>;
+}
+
 /**
  * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
  * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
- * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ * Preserves per-chunk read confirmation so callers can distinguish confirmed
+ * misses from unreadable chunks.
  */
-export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
-  const result = new Map<string, unknown>();
-  if (keys.length === 0) return result;
+export async function getCachedJsonBatchWithStatus(keys: string[], raw = false): Promise<BatchJsonReadResult> {
+  const values = new Map<string, unknown>();
+  const confirmed = new Set<string>();
+  if (keys.length === 0) return { values, confirmed };
 
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
       const { sidecarCacheGet } = await import('./sidecar-cache.js');
       for (const key of keys) {
         const value = sidecarCacheGet(key);
-        if (value != null) result.set(key, value);
+        confirmed.add(key);
+        if (value != null) values.set(key, value);
       }
     } catch (error) {
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
-    return result;
+    return { values, confirmed };
   }
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return result;
+  if (!url || !token) {
+    for (const key of keys) confirmed.add(key);
+    return { values, confirmed };
+  }
 
   try {
     const chunks: string[][] = [];
@@ -639,24 +656,27 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
     });
     if (!resp.ok) {
       console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
-      return result;
+      return { values, confirmed };
     }
 
     const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
+    if (!Array.isArray(data)) return { values, confirmed };
     for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
       const entry = data[chunkIdx];
-      if (!entry || entry.error || !Array.isArray(entry.result)) continue;
       const chunk = chunks[chunkIdx]!;
-      const values = entry.result as Array<string | null | undefined>;
+      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) continue;
+      const chunkValues = entry.result as Array<string | null | undefined>;
       for (let i = 0; i < chunk.length; i++) {
-        const rawResult = values[i];
+        const key = chunk[i]!;
+        confirmed.add(key);
+        const rawResult = chunkValues[i];
         if (typeof rawResult !== 'string' || rawResult.length === 0) continue;
         try {
           const parsed = JSON.parse(rawResult);
           if (parsed === NEG_SENTINEL) continue;
           // Envelope-aware: unwrap contract-mode canonical keys; legacy values
           // pass through.
-          result.set(chunk[i]!, unwrapEnvelope(parsed).data);
+          values.set(key, unwrapEnvelope(parsed).data);
         } catch {
           /* skip malformed */
         }
@@ -670,7 +690,16 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
     }
   }
-  return result;
+  return { values, confirmed };
+}
+
+/**
+ * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
+ * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
+ * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ */
+export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
+  return (await getCachedJsonBatchWithStatus(keys, raw)).values;
 }
 
 /**

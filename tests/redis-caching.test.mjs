@@ -6068,3 +6068,54 @@ describe('getHashFieldsBatch empty-string handling (#3530)', { concurrency: 1 },
     }
   });
 });
+
+describe('getCachedJsonBatchWithStatus per-chunk confirmation', { concurrency: 1 }, () => {
+  it('confirms all-miss chunks so cold builds do not repeat individual GETs, and leaves errored chunks unconfirmed', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+
+    const keys = Array.from({ length: 105 }, (_, i) => `feed:key:${i}`);
+    let call = 0;
+    globalThis.fetch = async (_url, init = {}) => {
+      call += 1;
+      const pipeline = JSON.parse(String(init.body));
+      assert.equal(pipeline.length, 2);
+      assert.equal(pipeline[0][0], 'MGET');
+      assert.equal(pipeline[1][0], 'MGET');
+      if (call === 1) {
+        // Cold cache: every key in both chunks is a confirmed miss.
+        return jsonResponse([
+          { result: pipeline[0].slice(1).map(() => null) },
+          { result: pipeline[1].slice(1).map(() => null) },
+        ]);
+      }
+      // Partial failure: chunk 1 succeeds with one hit, chunk 2 returns a Redis error.
+      return jsonResponse([
+        { result: pipeline[0].slice(1).map((_, idx) => (idx === 0 ? JSON.stringify({ ok: true }) : null)) },
+        { error: 'ERR temporary chunk failure' },
+      ]);
+    };
+
+    try {
+      const cold = await redis.getCachedJsonBatchWithStatus(keys);
+      assert.equal(cold.values.size, 0, 'all-miss cold batch returns zero hits');
+      assert.equal(cold.confirmed.size, 105, 'all-miss cold batch confirms every key');
+
+      const partial = await redis.getCachedJsonBatchWithStatus(keys);
+      assert.deepEqual(partial.values.get('feed:key:0'), { ok: true });
+      assert.equal(partial.confirmed.has('feed:key:0'), true, 'hit key in healthy chunk is confirmed');
+      assert.equal(partial.confirmed.has('feed:key:99'), true, 'miss key in healthy chunk is confirmed');
+      assert.equal(partial.confirmed.has('feed:key:100'), false, 'keys in failed chunk stay unconfirmed for individual fallback');
+      assert.equal(partial.confirmed.size, 100);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+});

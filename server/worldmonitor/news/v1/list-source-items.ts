@@ -76,21 +76,23 @@ export async function listSourceItems(
   ctx: ServerContext,
   req: ListSourceItemsRequest,
 ): Promise<ListSourceItemsResponse> {
-  const { response, revocationsReadable } = await readSources(canonicalQuery(req));
-  // Fail closed when revocations cannot be read, never pin a cold/empty cache
-  // miss where nothing was found, and refuse to cache bogus unplaced source
-  // names. A single flaky RSS feed (`missing`) among otherwise healthy sources
-  // stays CDN-cacheable for the fast tier (5-10 min) so one dead upstream feed
-  // cannot defeat the CDN shield for every visitor on the panel.
+  const { response, revocationsReadable, hasActiveRevocations } = await readSources(canonicalQuery(req));
+  // Fail closed when revocations cannot be read, stop feeding shared CDN caches
+  // while any revocation is active (matching list-feed-digest.ts), never pin a
+  // cold/empty cache miss where nothing was found, and refuse to cache bogus
+  // unplaced source names. A single flaky RSS feed (`missing`) among otherwise
+  // healthy sources stays CDN-cacheable for the fast tier (5-10 min) so one
+  // dead upstream feed cannot defeat the CDN shield for every visitor on the panel.
   const hasFound = response.sources.some((source) => source.state === 'found');
   const hasUnplaced = response.sources.some((source) => source.state === 'unplaced');
-  if (!revocationsReadable || !hasFound || hasUnplaced) markNoCacheResponse(ctx.request);
+  if (!revocationsReadable || hasActiveRevocations || !hasFound || hasUnplaced) markNoCacheResponse(ctx.request);
   return response;
 }
 
 async function readSources(query: SourceQuery): Promise<{
   response: ListSourceItemsResponse;
   revocationsReadable: boolean;
+  hasActiveRevocations: boolean;
 }> {
   const nowMs = Date.now();
   const placements = query.sources.map((source) => {
@@ -128,5 +130,6 @@ async function readSources(query: SourceQuery): Promise<{
   return {
     response: { items, sources, generatedAt: new Date(nowMs).toISOString() },
     revocationsReadable: revoked.readable,
+    hasActiveRevocations: revoked.urls.size > 0,
   };
 }

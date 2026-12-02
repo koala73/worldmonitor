@@ -15,6 +15,8 @@ import {
   setCachedJson,
   setCachedJsonIfAbsent,
   getCachedJsonBatch,
+  getCachedJsonBatchWithStatus,
+  type BatchJsonReadResult,
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
@@ -1184,19 +1186,20 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
-  prefetchedCache?: ReadonlyMap<string, unknown>,
+  prefetchedCache?: BatchJsonReadResult,
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
 
   try {
     // Read the cache on every call. When buildDigest already pre-fetched all
-    // feed keys in one chunked MGET batch (prefetchedCache), reuse that result
-    // instead of issuing N individual HTTP GETs. A cached zero-item parse is
+    // feed keys in one chunked MGET batch (prefetchedCache), reuse every
+    // confirmed result (hit OR confirmed miss) and only fall back to an
+    // individual GET for keys whose chunk failed. A cached zero-item parse is
     // the throttle: setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next
     // request within 5 minutes hits cache instead of upstream.
-    const cached = (prefetchedCache !== undefined
-      ? (prefetchedCache.get(cacheKey) ?? null)
+    const cached = (prefetchedCache?.confirmed.has(cacheKey)
+      ? (prefetchedCache.values.get(cacheKey) ?? null)
       : await getCachedJson(cacheKey)) as ParseResult | null;
     if (cached) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
@@ -3963,7 +3966,7 @@ async function warmDepthFeeds(
   entries: DigestFeedEntry[],
   variant: string,
   signal: AbortSignal,
-  prefetchedCache?: ReadonlyMap<string, unknown>,
+  prefetchedCache?: BatchJsonReadResult,
 ): Promise<void> {
   if (variant !== 'full') return;
   const seenDepthUrls = new Set<string>();
@@ -4055,8 +4058,7 @@ async function buildDigest(
         ? allEntries.flatMap(({ feed }) => (feed.depthUrl ? [rssFeedCacheKey(variant, feed.depthUrl)] : []))
         : []),
     ])];
-    const prefetchedFeedCache = await getCachedJsonBatch(uniqueFeedKeys);
-    const prefetched = prefetchedFeedCache.size > 0 ? prefetchedFeedCache : undefined;
+    const prefetched = await getCachedJsonBatchWithStatus(uniqueFeedKeys);
     const inFlightByCacheKey = new Map<string, Promise<ParseResult>>();
     const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
       const cacheKey = rssFeedCacheKey(variant, feed.url);
@@ -4072,6 +4074,7 @@ async function buildDigest(
 
     const results = new Map<string, ParsedItem[]>();
     const buildStart = Date.now();
+    const prefetchMs = buildStart - digestStartedAt;
     const attempts = await runFeedAttemptBatches(
       allEntries,
       batches,
@@ -4141,15 +4144,18 @@ async function buildDigest(
     // see which stage consumes the deadline. No host names or exceptions
     // here — details stay in the [feed-fetch] lines.
     {
+      const totalElapsedMs = attempts.finalCompletionMs !== null
+        ? prefetchMs + attempts.finalCompletionMs
+        : Date.now() - digestStartedAt;
       const { byOutcome, byCategory, headroomMs } = summarizeFeedAttempts(
         attempts.attemptCategories,
         attempts.attemptOutcomes,
         OVERALL_DEADLINE_MS,
-        attempts.finalCompletionMs ?? Date.now() - buildStart,
+        totalElapsedMs,
       );
       console.info(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
-        `deadline_aborted=${deadlineAborted} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
+        `deadline_aborted=${deadlineAborted} prefetch_ms=${prefetchMs} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
         `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
