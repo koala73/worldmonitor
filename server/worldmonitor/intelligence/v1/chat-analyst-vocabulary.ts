@@ -1,10 +1,11 @@
 /**
  * The names WM Analyst recognizes in a dashboard command. Panel names come
- * from the catalog (shared/dashboard-vocabulary.generated.ts); a name matches
- * only as a whole normalized phrase, so "Market Implications" can never fall
- * back to "Markets".
+ * from the catalog (shared/dashboard-vocabulary.generated.ts) and country
+ * names from shared/country-mention.js. A name matches only as a whole
+ * phrase, so "Market Implications" can never fall back to "Markets".
  */
 import { DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
+import { resolveGeoScope } from './chat-analyst-geo-scope';
 
 // No catalog name comes close; the cap keeps lookups on user text cheap.
 const MAX_PHRASE_LENGTH = 96;
@@ -95,4 +96,23 @@ const PANEL_BY_PHRASE: ReadonlyMap<string, PanelName> = (() => {
 export function lookupPanel(text: string): PanelName | undefined {
   if (text.length > MAX_PHRASE_LENGTH) return undefined;
   return PANEL_BY_PHRASE.get(normalizePhrase(text));
+}
+
+export interface CountryName {
+  iso2: string;
+  name: string;
+}
+
+/**
+ * One country named by the whole phrase: "the United Kingdom" and "Türkiye"
+ * match, "the Taiwan Strait" and "Peru's coast" do not. Short words such as
+ * "it" or "us" never read as country codes.
+ */
+export function lookupCountry(text: string): CountryName | undefined {
+  const phrase = text.trim().replace(/^the\s+/i, '');
+  if (!phrase || phrase.length > MAX_PHRASE_LENGTH) return undefined;
+  const scope = resolveGeoScope(phrase);
+  const [country] = scope.countries;
+  if (!country || scope.countries.length > 1 || scope.regions.length > 0 || scope.residualQuery) return undefined;
+  return { iso2: country.code, name: country.label };
 }

@@ -12,7 +12,7 @@
 
 import { parseAgentBusAction, type AgentBusAction } from '../../../../shared/agent-bus-actions';
 import type { DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
-import { lookupPanel, type PanelName } from './chat-analyst-vocabulary';
+import { lookupCountry, lookupPanel, type CountryName, type PanelName } from './chat-analyst-vocabulary';
 
 export { ANALYST_PANEL_INTENTS } from './chat-analyst-vocabulary';
 
@@ -141,7 +141,7 @@ function parsePanelClause(clause: string): PanelCommand | null {
 function isChainedCommand(clause: string): boolean {
   if (MAP_MOVE_START_RE.test(clause) || parsePanelClause(clause)) return true;
   return COMMAND_START_RE.test(clause)
-    && (MAP_VIEW_RE.test(clause) || OPEN_SETTINGS_COMMAND_RE.test(clause) || INVESTIGATION_ID_IN_TEXT_RE.test(clause));
+    && (isMapCommand(clause) || OPEN_SETTINGS_COMMAND_RE.test(clause) || INVESTIGATION_ID_IN_TEXT_RE.test(clause));
 }
 
 function commandClauses(sentence: string): string[] {
@@ -193,35 +193,87 @@ const VIEW_INTENTS = [
 // and "Show Global Map reacting to the news" name a panel or ask for analysis,
 // so the show/switch form needs the map noun to end the phrase.
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'’-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+
+// "Show Türkiye on the map": the map grammar reads unaccented letters.
+function isMapCommand(text: string): boolean {
+  return MAP_VIEW_RE.test(text.normalize('NFKD').replace(/\p{Diacritic}/gu, ''));
+}
 
 // Map destination, in order of precedence:
+//   "show X on the map"       -> X ("Show Ukraine on the map")
 //   "from X to Y"             -> Y ("Zoom the map from the U.S. to Asia")
 //   movement preposition + Y  -> Y ("Pan the Pacific map to Asia")
 //   first clause of command   -> "Show Europe on the map, then summarize Asia"
-// Each candidate stops at the next clause break so a follow-up cannot win.
+// A country must be the whole destination; otherwise the first region named
+// wins. Each candidate stops at the next clause break so a follow-up cannot
+// win, except that a country name may span one ("Bosnia and Herzegovina").
 const CLAUSE_BREAK_RE = /[,;]|\b(?:then|and)\b/i;
+const CLAUSE_BREAKS_RE = new RegExp(CLAUSE_BREAK_RE.source, 'gi');
 const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
 const PREPOSITION_TARGET_RE =
   /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
+const ON_MAP_TAIL_RE = /\s+(?:on|in)\s+(?:the\s+|my\s+)?(?:map|globe)$/i;
 
 // A movement clause opens with the verb, optionally after a polite prefix, so
 // "summarize what forecasts show for Europe" is not a map movement.
-const MOVEMENT_VERB_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+|let(?:['’]s|s)\s+)?(?:just\s+)?(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
+const MOVEMENT_LEAD_SOURCE =
+  '^\\s*(?:please\\s+)?(?:(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+(?:you\\s+)?to\\s+|let(?:[\'’]s|s)\\s+)?(?:just\\s+)?';
+const MOVEMENT_VERB_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}(?:zoom|pan|fly|center|move|focus|show|switch)\\b`, 'i');
+const SHOW_OBJECT_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}show(?:\\s+(?:me|us))?\\s+`, 'i');
 
-function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
+type ViewIntent = (typeof VIEW_INTENTS)[number];
+type MapTarget = { country: CountryName } | { view: ViewIntent };
+
+// The United States keeps the Americas view the map has always used for it.
+function focusableCountry(text: string): CountryName | undefined {
+  const country = lookupCountry(text);
+  return country?.iso2 === 'US' ? undefined : country;
+}
+
+// The country that `tail` opens with, trying the longest span first.
+function countryAt(tail: string, needsMapNoun: boolean): CountryName | undefined {
+  const ends = [...tail.matchAll(CLAUSE_BREAKS_RE)].map((m) => m.index).concat(tail.length).sort((a, b) => b - a);
+  for (const end of ends) {
+    const candidate = tail.slice(0, end).replace(TRAILING_FILLER_RE, '');
+    if (needsMapNoun && !ON_MAP_TAIL_RE.test(candidate)) continue;
+    const country = focusableCountry(candidate.replace(ON_MAP_TAIL_RE, ''));
+    if (country) return country;
+  }
+  return undefined;
+}
+
+function clauseParts(clause: string): Array<{ text: string; start: number }> {
+  const parts: Array<{ text: string; start: number }> = [];
+  let start = 0;
+  for (const point of clause.matchAll(CLAUSE_BREAKS_RE)) {
+    parts.push({ text: clause.slice(start, point.index), start });
+    start = point.index + point[0].length;
+  }
+  parts.push({ text: clause.slice(start), start });
+  return parts;
+}
+
+function mapTarget(clause: string): MapTarget | undefined {
   // Check clauses with a movement verb in order so "Show the map and zoom to Asia"
   // advances past "Show the map", while a follow-up without a movement verb
   // (", then summarize flights from Asia to Africa") cannot supply the route.
-  const parts = clause.split(CLAUSE_BREAK_RE);
-  for (const part of parts) {
+  const parts = clauseParts(clause);
+  for (const { text: part, start } of parts) {
     if (!MOVEMENT_VERB_RE.test(part)) continue;
-    const target = (FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part))?.[1];
-    const intent = (target ? firstNamedView(target) : undefined) ?? firstNamedView(part);
-    if (intent) return intent;
+    const shown = SHOW_OBJECT_RE.exec(part);
+    const route = FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part);
+    const routeTarget = route?.[1];
+    const country = (shown ? countryAt(clause.slice(start + shown[0].length), true) : undefined)
+      ?? (route && routeTarget
+        ? countryAt(clause.slice(start + route.index + route[0].length - routeTarget.length), false)
+        : undefined);
+    if (country) return { country };
+    const view = (routeTarget ? firstNamedView(routeTarget) : undefined) ?? firstNamedView(part);
+    if (view) return { view };
   }
-  return firstNamedView(parts[0] ?? clause);
+  const view = firstNamedView(parts[0]?.text ?? clause);
+  return view ? { view } : undefined;
 }
 
 // Sentences end at . ? ! followed by whitespace, in either case ("…panel. does
@@ -236,8 +288,8 @@ function splitSentences(text: string): string[] {
 
 // The region named first wins, so a follow-up that mentions another region
 // ("Zoom the map to Asia. Any news about Europe?") cannot override it.
-function firstNamedView(text: string): (typeof VIEW_INTENTS)[number] | undefined {
-  let best: { intent: (typeof VIEW_INTENTS)[number]; index: number } | undefined;
+function firstNamedView(text: string): ViewIntent | undefined {
+  let best: { intent: ViewIntent; index: number } | undefined;
   for (const intent of VIEW_INTENTS) {
     const index = text.search(intent.pattern);
     if (index >= 0 && (!best || index < best.index)) best = { intent, index };
@@ -367,23 +419,31 @@ function buildPanelAction(query: string): AgentBusAction | null {
   return null;
 }
 
-function buildSetViewAction(query: string): AgentBusAction | null {
+function buildMapMoveAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   // The command lives in one sentence; a map verb inside a question
   // ("Does the dashboard zoom the map to Asia?") is not a command.
-  // Take the first map sentence that names a region ("Show the map. Pan the
-  // map to Europe"), skipping sentences that are questions.
-  let intent: (typeof VIEW_INTENTS)[number] | undefined;
+  // Take the first map sentence that names a destination ("Show the map. Pan
+  // the map to Europe"), skipping sentences that are questions.
+  let target: MapTarget | undefined;
   for (const sentence of splitSentences(stripLeadingInterjection(query))) {
-    if (!MAP_VIEW_RE.test(sentence) || isAnalyticalQuestion(sentence)) continue;
-    intent = mapTargetView(mapCommandClause(sentence));
-    if (intent) break;
+    if (!isMapCommand(sentence) || isAnalyticalQuestion(sentence)) continue;
+    target = mapTarget(mapCommandClause(sentence));
+    if (target) break;
   }
-  if (!intent) return null;
+  if (!target) return null;
+  if ('country' in target) {
+    return validatedAction({
+      type: 'focus_country',
+      label: `Focus map on ${target.country.name}`,
+      iso2: target.country.iso2,
+      reason: 'Analyst inferred an explicit map focus request.',
+    });
+  }
   return validatedAction({
     type: 'set_view',
-    label: intent.label,
-    view: intent.view,
+    label: target.view.label,
+    view: target.view.view,
     reason: 'Analyst inferred an explicit map view request.',
   });
 }
@@ -478,7 +538,7 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
 const MAP_PANEL_ID = 'map';
 
 export function buildActionEvents(query: string): AgentBusAction[] {
-  const mapMove = buildSetViewAction(query);
+  const mapMove = buildMapMoveAction(query);
   // A map command already brings the map into view, so "Show me the global
   // map" moves the map instead of also opening the panel named "Global Map".
   const panel = buildPanelAction(query);
