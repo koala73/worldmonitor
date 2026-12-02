@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import wgiIndicatorKeys from '../shared/wgi-indicator-keys.json' with { type: 'json' };
+import wgiIndicatorKeys from '../scripts/shared/wgi-indicator-keys.json' with { type: 'json' };
 import { wgiObservationSource } from '../shared/wgi-source-provenance.js';
 
 import {
@@ -549,7 +549,7 @@ describe('resilience static seed parsers', () => {
   });
 
   it('rejects full RSF feeds when no top-ranked countries resolve', () => {
-    const countryNames = JSON.parse(readFileSync(resolve('shared/country-names.json'), 'utf8'));
+    const countryNames = JSON.parse(readFileSync(resolve('scripts/shared/country-names.json'), 'utf8'));
     const rows = [];
     const seenIso2 = new Set();
 

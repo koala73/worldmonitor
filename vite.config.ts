@@ -1525,9 +1525,6 @@ export default defineConfig(({ mode, command }) => {
               if (id.includes('/topojson-client/')) {
                 return 'topojson';
               }
-              if (id.includes('/i18next')) {
-                return 'i18n';
-              }
               if (id.includes('/@sentry/') || id.includes('/@sentry-internal/')) {
                 return 'sentry';
               }

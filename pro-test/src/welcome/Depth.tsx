@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { Satellite, RadioTower, Anchor, Server, Cable, Megaphone } from 'lucide-react';
 import { t } from '../i18n';
 import { DASHBOARD_PATH } from '../routes';
@@ -45,13 +44,7 @@ export const Depth = () => (
         title={t('welcome.depth.title')}
         subtitle={t('welcome.depth.sub')}
       />
-      <motion.dl
-        initial={false}
-        whileInView={{ opacity: 1 }}
-        viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.6 }}
-        className="data-grid !grid-cols-2 sm:!grid-cols-3 xl:!grid-cols-5 rounded-xl overflow-hidden"
-      >
+      <dl className="data-grid !grid-cols-2 sm:!grid-cols-3 xl:!grid-cols-5 rounded-xl overflow-hidden">
         {DEPTH_PROOF_STATS.map(({ value, labelKey }) => (
           <div key={labelKey} className="data-cell text-center flex flex-col max-sm:last:odd:col-span-2">
             <dt className="font-mono text-xs text-wm-muted mt-2 min-w-0 break-words hyphens-auto">{t(labelKey)}</dt>
@@ -59,24 +52,20 @@ export const Depth = () => (
             <dd className={`order-first text-3xl md:text-4xl font-display font-medium tabular-nums ${labelKey === 'welcome.depth.s3l' ? 'text-wm-green' : 'text-wm-text'}`}>{String(value)}</dd>
           </div>
         ))}
-      </motion.dl>
+      </dl>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-10">
-        {NUGGETS.map(({ icon: Icon, n }, i) => (
-          <motion.a
+        {NUGGETS.map(({ icon: Icon, n }) => (
+          <a
             key={n}
             href={DASHBOARD_PATH}
             data-umami-event="welcome-cta"
             data-umami-event-target={`welcome-depth-n${n}`}
-            initial={false}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-40px' }}
-            transition={{ duration: 0.4, delay: (i % 3) * 0.06 }}
             className="group bg-wm-card border border-wm-border rounded-xl p-6 hover:border-white/20 transition-colors"
           >
             <Icon className="w-5 h-5 text-wm-muted group-hover:text-wm-green transition-colors mb-3" aria-hidden="true" />
             <h3 className="font-medium text-sm mb-2">{t(`welcome.depth.n${n}Title`)}</h3>
             <p className="text-xs text-wm-muted leading-relaxed">{t(`welcome.depth.n${n}Desc`, depthProofStats)}</p>
-          </motion.a>
+          </a>
         ))}
       </div>
       <p className="text-center font-mono text-xs text-wm-muted mt-8">

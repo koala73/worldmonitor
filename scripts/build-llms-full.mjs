@@ -321,7 +321,7 @@ export function renderComparisons() {
   return [
     COMPARISONS_HEADING,
     '',
-    `A comparison hub plus ${pages.length} head-to-head and category pages. Each comparison matrix starts with ${common.length} common columns (${common.join(', ')}).${shortlistSummary} The pages explain where competitors excel and answer common questions. Prices were checked at publication and can change.`,
+    `A comparison hub plus ${pages.length} pages. Each comparison matrix starts with ${common.length} common columns (${common.join(', ')}).${shortlistSummary}`,
     '',
     ...entries.map((entry) => `- [${entry.title}](${entry.url}): ${entry.description}`),
   ].join('\n');
@@ -397,7 +397,7 @@ export function loadAnswerInputs(rootDir = ROOT) {
     ciiRanking: buildCiiRankingEntries(loadCountryCorpusIdentities(rootDir), livePulse, {
       now: Date.parse(`${livePulse.capturedAt}T00:00:00Z`),
     }),
-    crises: JSON.parse(read(rootDir, 'shared/crawlable-crises.json')),
+    crises: JSON.parse(read(rootDir, 'scripts/shared/crawlable-crises.json')),
   };
 }
 

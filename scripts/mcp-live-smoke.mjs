@@ -158,7 +158,9 @@ if (process.env.MCP_SMOKE_PROXY_HOSTS !== undefined) {
   PROXY_HOSTS = [toOrigin('www')];
 }
 
-const TIMEOUT_MS = 15_000;
+// MCP_SMOKE_REQUEST_TIMEOUT_MS exists for the fixture tests, which cannot wait
+// out the production deadline; createTimedFetch rejects a non-positive value.
+const TIMEOUT_MS = Number(process.env.MCP_SMOKE_REQUEST_TIMEOUT_MS ?? 15_000);
 const TRANSPORT_RETRIES = 1;
 // The workflow job has a 12 minute hard limit. Keep the request walk within
 // ten minutes so normal failure handling can write its report and GitHub can
@@ -244,10 +246,13 @@ function assertRunBudgetFitsRequest() {
 }
 
 // A connection dropped before or during the response (`fetch failed`,
-// `terminated`) is retried once: on the shared GitHub runner egress these
-// blips red the scheduled run about weekly with production healthy. Every
-// attempt is still recorded in the report. A timeout is a HANG and an HTTP
-// status is an answer, so neither is retried.
+// `terminated`) or a request that outlives its deadline is retried once: on
+// the shared GitHub runner egress these blips red the scheduled run about
+// weekly with production healthy, each time on a different check (runs
+// 44122763672, 44173196158, 44213658719, 45436334771, 46836864703). A real
+// hang such as #4937 hangs on every attempt, so the retry still fails it.
+// Every attempt is recorded in the report. An HTTP status is an answer and is
+// never retried.
 async function timedFetch(...args) {
   for (let attempt = 1; ; attempt += 1) {
     assertRunBudgetFitsRequest();
@@ -255,9 +260,11 @@ async function timedFetch(...args) {
       return await requestTimedFetch(...args);
     } catch (err) {
       const record = requests.at(-1);
-      const retryable = record?.outcome === 'transport_error' && record.stage !== 'parse';
+      const retryable = (record?.outcome === 'transport_error' || record?.outcome === 'timeout')
+        && record.stage !== 'parse';
       if (attempt > TRANSPORT_RETRIES || !retryable) throw err;
-      console.log(`  ↻ [${safeUrlLabel(args[0])}] retrying once after a transport error: ${formatSafeError(err)}`);
+      const cause = record.outcome === 'timeout' ? `a ${TIMEOUT_MS}ms timeout` : 'a transport error';
+      console.log(`  ↻ [${safeUrlLabel(args[0])}] retrying once after ${cause}: ${formatSafeError(err)}`);
     }
   }
 }

@@ -357,7 +357,7 @@ after(() => {
 
 describe('feed catalog drift', () => {
   it('declares each feed (name + URL) in exactly one catalog record', () => {
-    const catalog = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../shared/news-catalog.json'), 'utf8'));
+    const catalog = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../scripts/shared/news-catalog.json'), 'utf8'));
     const seen = new Set<string>();
     const split: string[] = [];
     for (const feed of catalog.feeds as Array<{ name: string; url: unknown }>) {
@@ -413,7 +413,7 @@ describe('feed catalog drift', () => {
   });
 
   it('every default-enabled source is fetched by a served digest', () => {
-    const catalog = JSON.parse(readFileSync(join(repoRoot, 'shared/news-catalog.json'), 'utf8'));
+    const catalog = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/news-catalog.json'), 'utf8'));
     const served = servedLayout(catalog.layout.server, VALID_VARIANTS, INTEL_EDITION);
     const gaps = uncoveredSources(feeds.getAllDefaultEnabledSources(), catalog.feeds, served);
     assert.deepEqual(gaps, [], `default-enabled sources no digest fetches: ${gaps.join(', ')}`);
@@ -422,7 +422,7 @@ describe('feed catalog drift', () => {
   // The desktop outage fallback (KTD9) fetches the feeds panels resolve from
   // these maps, so every one must be a catalog entry, URL included.
   it('every feed a panel can resolve is a catalog feed, so the outage fallback fetches only catalog URLs', () => {
-    const catalog = JSON.parse(readFileSync(join(repoRoot, 'shared/news-catalog.json'), 'utf8')) as {
+    const catalog = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/news-catalog.json'), 'utf8')) as {
       feeds: Array<{ name: string; url: unknown; browser?: { url?: unknown } | null }>;
     };
     const declared = new Set(catalog.feeds.map((feed) => `${feed.name}|${JSON.stringify(feed.browser?.url ?? feed.url)}`));

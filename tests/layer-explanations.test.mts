@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, test } from 'node:test';
-import i18next from 'i18next';
+import { createI18nEngine } from '../shared/i18n-engine';
 import {
   getLayerExplanation,
   hasCuratedLayerExplanation,
@@ -540,21 +540,20 @@ describe('layer explanation localization', () => {
 
   test('a missing locale value falls back to the English description', async () => {
     const englishPurpose = copyBlock('hotspots').purpose;
-    const instance = i18next.createInstance();
-    await instance.init({
+    const instance = createI18nEngine();
+    instance.init({
       lng: 'de',
       fallbackLng: 'en',
       resources: {
-        de: { translation: { layerExplanation: { labels: { source: 'Quelle' } } } },
-        en: { translation: { layerExplanation: enLocale.layerExplanation } },
+        de: { layerExplanation: { labels: { source: 'Quelle' } } },
+        en: { layerExplanation: enLocale.layerExplanation },
       },
-      interpolation: { escapeValue: false },
       returnNull: false,
     });
     const html = renderLayerExplanationCard(
       'Intel-Hotspots',
       getLayerExplanation('hotspots'),
-      layerExplanationLookup((key, options) => instance.t(key, options)),
+      layerExplanationLookup((key, options) => instance.tRaw(key, options)),
     );
     assert.match(html, />Quelle</);
     assert.match(html, new RegExp(englishPurpose.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));

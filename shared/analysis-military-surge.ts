@@ -11,8 +11,6 @@
  * and inject the news/CII lookups they can actually reach.
  */
 
-import { POSTURE_THEATERS } from './analysis-military-posture-data';
-import type { PostureTheater } from './analysis-military-posture-data';
 import type { MilitaryFlightInput, TheaterActivity } from './military-surge-core.js';
 
 export {
@@ -48,6 +46,8 @@ export type {
   SurgeAlert,
   TheaterActivity,
 } from './military-surge-core.js';
+import { POSTURE_THEATERS } from './analysis-military-posture-data';
+import type { PostureTheater } from './analysis-military-posture-data';
 export { POSTURE_THEATERS };
 export type { PostureTheater };
 

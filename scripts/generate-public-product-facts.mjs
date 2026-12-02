@@ -384,7 +384,7 @@ const RESTATED_FACT_PHRASES = new Map([
 const RESTATED_FACT_VALUES = {
   ...facts.depthProofStats,
   sourceHosts: sourceAttribution.activeHosts,
-  crisisTrackers: readJson('shared/crawlable-crises.json').length,
+  crisisTrackers: readJson('scripts/shared/crawlable-crises.json').length,
 };
 
 function restateFacts(path, source) {

@@ -1,7 +1,7 @@
 /**
  * Country-coverage opt-in feeds (`shared/country-news-opt-ins.json`) are
  * disabled by default in the dashboard and exist to deepen local country
- * coverage. Many carry Tier 2 in `shared/source-tiers.json`, which would
+ * coverage. Many carry Tier 2 in `scripts/shared/source-tiers.json`, which would
  * otherwise let a single uncorroborated critical headline score 83 and page
  * every global realtime subscriber worldwide (above NEWS_GLOBAL_IMPORTANCE_SCORE = 82).
  *

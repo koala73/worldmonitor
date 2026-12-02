@@ -52,10 +52,9 @@ function redisResponse(result: unknown, status = 200): Response {
 }
 
 describe('#5983 correlation runtime mode contract', () => {
-  it('keeps the Railway mirror byte-identical and exposes only the three staged modes', () => {
-    const canonical = readFileSync(resolve(repoRoot, 'shared/correlation-runtime-mode.js'), 'utf8');
-    const mirror = readFileSync(resolve(repoRoot, 'scripts/shared/correlation-runtime-mode.js'), 'utf8');
-    assert.equal(mirror, canonical);
+  it('delegates shared/correlation-runtime-mode.js to scripts/shared and exposes only the three staged modes', () => {
+    const wrapper = readFileSync(resolve(repoRoot, 'shared/correlation-runtime-mode.js'), 'utf8').trim();
+    assert.equal(wrapper, "export * from '../scripts/shared/correlation-runtime-mode.js';");
     assert.deepEqual([...CORRELATION_RUNTIME_MODES], ['legacy', 'exact', 'fuzzy']);
     assert.equal(CORRELATION_RUNTIME_MODE_KEY, 'correlation:runtime-mode:v1');
     assert.equal(CORRELATION_RUNTIME_MODE_ENDPOINT, '/api/correlation-runtime-mode');

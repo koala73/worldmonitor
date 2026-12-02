@@ -224,7 +224,7 @@ test('Malaysia detects basket-survey days from total basket quotes and pairs eac
 });
 
 test('Malaysia basket items read four weeks back, are registered as survey items, and keep re-sent baselines in history', () => {
-  const sources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url)));
+  const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
   assert.deepEqual([...sources.find(source => source.id === 'pricecatcher').surveyItems].sort(), [...PRICECATCHER_BASKET_NAMES].sort());
   const quotes = (date, code) => Array.from({ length: 12 }, (_, index) => ({ date, premise_code: index + 1, item_code: Number(code), price: 3 }));
   const acc = addPriceRows(priceAccumulator({ before: '2026-11-21', since: '2026-11-06', basketSince: '2026-10-24' }),
@@ -311,9 +311,13 @@ test('CPI-only sources traverse the real collector; empty, changed and future re
   assert.throws(() => mergeFoodSnapshot({ contexts: [context] }, { observations: [], contexts: [{ ...context, referenceDate: '2026-09-01' }] }), /regressed/);
 });
 
-test('all new sources have identical browser/worker registration and real collectors', () => {
-  const sources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url)));
-  assert.deepEqual(JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url))), sources);
+test('all new sources are registered in scripts/shared/food-price-sources.json with real collectors', () => {
+  const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
+  assert.match(
+    readFileSync(new URL('../server/worldmonitor/economic/v1/food-prices.ts', import.meta.url), 'utf8'),
+    /from\s+['"]\.\.\/\.\.\/\.\.\/\.\.\/scripts\/shared\/food-price-sources\.json['"]/,
+    'server food-prices consumer must load the canonical scripts/shared/food-price-sources.json',
+  );
   const ids = [...Object.keys(FEWS_COUNTRIES), 'twmoa', 'geostat', 'pricecatcher', 'mcba', 'cso', 'statec', ...Object.keys(FOAG_CUBES), 'csblv', 'makstat'];
   assert.equal(ids.length, 15);
   for (const id of ids) {

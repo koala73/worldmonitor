@@ -72,6 +72,10 @@ export const COMPARISON_MEASUREMENTS = {
     'World Monitor provides travel-risk context from country advisories, conflict reporting, and observed hazards. GDELT supplies news and event data, UCDP supplies coded conflict events, and the earthquake pipeline reads USGS and Natural Resources Canada. These observations can help a traveler identify a development that needs investigation. They do not establish whether a particular road, hotel, airport, or evacuation route is safe.',
     'GDELT ingestion follows 15-minute batches, and earthquake collection runs every 5 minutes. Official advisory publication follows the issuing authority\'s schedule. The dated country snapshot below records captured instability context. Check current official advice before travel; World Monitor does not dispatch assistance, arrange medical evacuation, or manage an emergency case.',
   ],
+  'worldmonitor-vs-osiris': [
+    'World Monitor keeps UCDP coded violence, GDELT news batches, and AISStream vessel positions as separate evidence. A camera frame, a coded event, and a ship report do not add up to one count. This page uses those World Monitor feeds as the measurement, and it scores OSIRIS from its own public map and API.',
+    'GDELT ingestion follows 15-minute batches. UCDP Candidate releases are monthly. AISStream sends positions as messages arrive. The dated country snapshot below is World Monitor risk context. It is not an OSIRIS camera archive and it is not the OSIRIS maritime route.',
+  ],
 };
 
 function methodology(
@@ -79,7 +83,7 @@ function methodology(
   recheck = 'Vendors change SKUs, so re-check the linked vendor page before you buy.',
 ) {
   return [
-    `Prices and capability cells on this page were checked on ${CHECKED_ON} from each named vendor's public pricing, product, or API documentation and from World Monitor's published catalog at /pricing, /mcp, and /compare/. ${focus} Where a vendor publishes a list price or quota, the matrix uses that figure. Where a vendor does not publish list pricing, the cell is "Undisclosed (enterprise-negotiated)". This family never substitutes a third-party estimate for a missing list price.`,
+    `Prices were checked on 2 December 2026. Capability cells were checked on ${CHECKED_ON}. Both checks used each named vendor's public pricing, product, or API documentation and World Monitor's published catalog at /pricing, /mcp, and /compare/. ${focus} Where a vendor publishes a list price or quota, the matrix uses that figure. Where a vendor does not publish list pricing, the cell is "Undisclosed (enterprise-negotiated)". This family never substitutes a third-party estimate for a missing list price.`,
     `World Monitor prices on every row are the public catalog: $0 for the dashboard with no signup, Pro from $39.99/month including MCP access, and API Starter from $99.99/month for 1,000 requests/day. Third-party MCP status is Yes only when a public server or community implementation is documented; otherwise it is Unverified. Signup walls, archive depth, and domain coverage were read from product or docs pages. This page is committed copy with a dated lastmod. ${recheck}`,
   ];
 }
@@ -91,22 +95,25 @@ export const COMPARE_HUB_NARRATIVE = {
     paragraphs: [
       'Start with the task you need to complete. Compare tools with the same criteria, then consult the named vendor\'s current documentation for the capabilities that matter to you.',
       "For global multi-domain monitoring, open Best Geopolitical Risk Intelligence Platforms in 2026: The Buyer's Shortlist. For structured historical conflict research, open World Monitor vs ACLED. For Ukraine frontline detail, open World Monitor vs Deep State Map.",
-      'For programmatic API or MCP access, open MCP Servers for Geopolitical Data. For monitoring versus travel assistance, open Travel Risk Intelligence vs Assistance. Check the detailed comparison\'s dated methodology, then confirm the current price or capability with the vendor because both can change.',
+      'For programmatic API or MCP access, open MCP Servers for Geopolitical Data. For monitoring versus travel assistance, open Travel Risk Intelligence vs Assistance. For a free 3D map with public traffic cameras and keyless MCP reads, open World Monitor vs OSIRIS. Check the detailed comparison\'s dated methodology, then confirm the current price or capability with the vendor because both can change.',
     ],
   },
   concessions: {
     heading: 'What we concede on purpose',
     paragraphs: [
-      'ACLED wins historical coded-event depth, academic citability, and downloadable structured datasets. GDELT wins raw archive volume back to 1979. Deep State Map wins Ukraine frontline granularity maintained by analysts. Dataminr wins proprietary social ingestion and real-time alerting under an enterprise SLA. Recorded Future wins enterprise threat-intelligence depth across cyber, physical, and geopolitical risk. IMF PortWatch wins chokepoint coverage (28 to our ' + CHOKEPOINT_COUNT + '), bulk download, and IMF plus Oxford authority at zero cost. International SOS wins assistance delivery: 27 centers, medical evacuation, and case response. World Monitor has no assistance centers, no medical evacuation, and no case response, and the travel page says so.',
+      'ACLED wins historical coded-event depth, academic citability, and downloadable structured datasets. GDELT wins raw archive volume back to 1979. Deep State Map wins Ukraine frontline granularity maintained by analysts. Dataminr wins proprietary social ingestion and real-time alerting under an enterprise SLA. Recorded Future wins enterprise threat-intelligence depth across cyber, physical, and geopolitical risk. IMF PortWatch wins chokepoint coverage (28 to our ' + CHOKEPOINT_COUNT + '), bulk download, and IMF plus Oxford authority at zero cost. International SOS wins assistance delivery: 27 centers, medical evacuation, and case response. World Monitor has no assistance centers, no medical evacuation, and no case response, and the travel page says so. OSIRIS wins public traffic cameras on a 3D map, GeoJSON export of a drawn area, an MIT license, and keyless reads of its public MCP tools.',
       'Those concessions are the credibility argument. A page that swept every column would read as marketing, and marketing is the thing this family is built not to be. If you need the cell they win, buy them. If you need a no-signup multi-domain watch with published prices, free-account MCP (5 cached calls/day; paid from $39.99/month on Pro), and REST from $99.99/month, stay on the child page and read the rest of the matrix.',
     ],
   },
   methodology: {
     heading: 'How these figures were checked',
-    paragraphs: methodology(
-      'The hub row-set is the union of platforms compared on the child pages, checked on the same date against the same public sources.',
-      'Vendors change SKUs, so use the check date above and confirm the current price or capability in the named vendor\'s documentation before you buy.',
-    ),
+    paragraphs: [
+      ...methodology(
+        'The hub row-set is the union of platforms compared on the child pages, checked on the same date against the same public sources.',
+        'Vendors change SKUs, so use the check date above and confirm the current price or capability in the named vendor\'s documentation before you buy.',
+      ),
+      'OSIRIS was added after that family check. Its row was read on 2 December 2026 from the public map at osirisai.live and from the GitHub repository simplifaisoul/osiris. The 5 September 2026 date above still covers the other hub rows.',
+    ],
   },
   liveuamapVsAcled: {
     heading: 'Liveuamap vs ACLED',
@@ -310,7 +317,7 @@ export const COMPARISON_NARRATIVES = {
       ['Which alternative is best for Ukraine frontline detail?', 'Deep State Map. Its analyst-maintained geometry is more granular than a global dashboard. World Monitor covers Ukraine as one theatre among many.'],
       ['Do any of these alternatives include maritime and aviation data?', 'World Monitor does, on the free dashboard. Liveuamap, ConflictZone.io, ISW, CrisisWatch, and UNOSAT do not fuse those domains into the same product.'],
       ['Is there an open-source Liveuamap alternative?', 'World Monitor is AGPL-3.0. ACLED is a licensed dataset, not open source. Liveuamap is proprietary. Open source is the wrong axis if what you need is Liveuamap\'s headline map specifically.'],
-      ['How often should I re-check these prices?', 'Whenever you buy. This page was checked on 5 September 2026. Liveuamap and World Monitor publish list prices; those can move. Enterprise rows stay undisclosed until the vendor publishes a number.'],
+      ['How often should I re-check these prices?', 'Whenever you buy. Prices on this page were checked on 2 December 2026. Liveuamap and World Monitor publish list prices; those can move. Enterprise rows stay undisclosed until the vendor publishes a number.'],
     ],
   },
 
@@ -335,13 +342,13 @@ export const COMPARISON_NARRATIVES = {
           'Costs more per API request than World Monitor API Starter ($99.99/mo for 1,000 req/day) and has unverified MCP support.',
         ],
         bestFor: 'Readers and regional desks that specifically want Liveuamap regional conflict-headline feeds.',
-        skipIf: 'You need cross-domain shipping/flight/market layers, alert rules to Slack/Teams/Telegram, or 1,000 API calls/day under $100/mo.',
+        skipIf: 'You need cross-domain shipping/flight/market layers, alert rules to Slack/Teams/Telegram, or 1,000 API calls/day at $99.99/month.',
       },
     ],
     workflowGrid: [
       ['Multi-domain monitoring (conflict + shipping + flights + markets)', 'World Monitor', 'Free no-signup map fusing all domains on one canvas', 'Liveuamap'],
       ['Regional conflict-headline browsing only', 'Liveuamap', 'Familiar regional variants focused on conflict and security news', 'World Monitor'],
-      ['Programmatic REST API under $100/month', 'World Monitor API Starter', '$99.99/month for 1,000 req/day vs Liveuamap API Pro $150/month for 200 req/day', 'Liveuamap API Pro'],
+      ['Programmatic REST API at $99.99/month', 'World Monitor API Starter', '$99.99/month for 1,000 req/day vs Liveuamap API Pro $150/month for 200 req/day', 'Liveuamap API Pro'],
       ['AI agent / MCP integration (Claude, ChatGPT)', 'World Monitor', '5 cached MCP calls/day free; 50/day on Pro ($39.99/mo); Liveuamap MCP is unverified', 'None (Liveuamap unverified)'],
     ],
     evaluationHeading: 'What to look for in a Liveuamap alternative',
@@ -358,7 +365,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     switchHeading: 'Why teams switch from Liveuamap',
     switchProse: [
-      'The API math is the clean trigger. $150/month for 200 requests/day is a hard ceiling for anyone polling a watch. World Monitor API Starter is $99.99/month for 1,000 requests/day. That comparison only exists because both vendors publish. Teams that hit 200 calls stop arguing about the map and start arguing about the invoice.',
+      'The API math is the clean trigger. Liveuamap API Pro at $150/month for 200 requests/day is a hard ceiling for anyone polling a watch. World Monitor API Starter is $99.99/month for 1,000 requests/day. That comparison only exists because both vendors publish. Teams that hit 200 calls stop arguing about the map and start arguing about the invoice.',
       'The other trigger is a missing layer. A conflict pin without the strait, the airspace, or the market move is an incomplete desk. Liveuamap does not fuse those domains. When a desk is asked "what else moved," the map that only does conflict becomes the thing they search to replace, even if they keep it open in another tab.',
     ],
     methodologyProse: methodology(
@@ -378,7 +385,7 @@ export const COMPARISON_NARRATIVES = {
       ['Is the World Monitor dashboard really free?', 'Yes. No signup and no card for the public dashboard. A free account also includes 5 cached-data MCP calls/day. Paid tiers are Pro ($39.99/month, 50 MCP units/day) and API Starter ($99.99/month for 1,000 requests/day).'],
       ['Does Liveuamap offer MCP access?', 'Not that we can verify from public pages. The cell is Unverified. World Monitor exposes a hosted MCP server with 5 cached-data calls/day on a free account and full paid tools starting at Pro ($39.99/month).'],
       ['Which product is better for a public website embed?', 'Depends on the story. Liveuamap is the familiar conflict embed. World Monitor is the embed when the story includes shipping, aviation, or markets next to the conflict pin.'],
-      ['Are these prices monthly or annual?', 'The figures quoted here are the published monthly list prices as of 5 September 2026. Confirm the vendor page for annual discounts before you buy.'],
+      ['Are these prices monthly or annual?', 'The figures quoted here are the published monthly list prices as of 2 December 2026. Confirm the vendor page for annual discounts before you buy.'],
     ],
   },
 
@@ -432,7 +439,7 @@ export const COMPARISON_NARRATIVES = {
       'ACLED access, API availability, and commercial-use rules were read from public myACLED and EULA pages. This page does not invent a complimentary access SKU or a Creative Commons non-commercial license; those are not the current public terms we can cite.',
     ),
     whyWeWinBody: [
-      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, free-account MCP (paid from Pro), and REST from $99.99/month. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
+      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, free-account MCP (paid from Pro), World Monitor REST starts at $99.99/month. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
       'If you need 1997–present coded events, a downloadable dataset, and a citation that survives peer review, ACLED still wins and should. The complement framing is the product. A replacement framing would be a lie, and it would not survive the concession list.',
     ],
     extraFaqs: [
@@ -567,7 +574,7 @@ export const COMPARISON_NARRATIVES = {
     ],
     workflowGrid: [
       ['Enterprise GSOC alerting with contractual 99% availability SLA', 'Dataminr', 'Proprietary real-time social and public event detection under an enterprise SLA', 'Recorded Future'],
-      ['Self-serve multi-domain monitoring and alerts under $50/mo', 'World Monitor Pro', `Pro ($39.99/mo) delivers alert rules and digests across ${PROVIDER_COUNT} active providers`, 'World Monitor Free'],
+      ['Self-serve multi-domain monitoring and alerts at $39.99/mo', 'World Monitor Pro', `Pro ($39.99/mo) delivers alert rules and digests across ${PROVIDER_COUNT} active providers`, 'World Monitor Free'],
       ['Transparent REST API and MCP integration without a sales call', 'World Monitor API Starter', '$99.99/mo for 1,000 req/day and documented OpenAPI 3.1 / MCP access', 'Dataminr Enterprise API'],
     ],
     evaluationHeading: 'What to look for in a Dataminr alternative',
@@ -591,7 +598,7 @@ export const COMPARISON_NARRATIVES = {
       'Dataminr pricing is marked undisclosed because no public list price was found on the check date. No third-party estimate is used. World Monitor prices are the public catalog only.',
     ),
     whyWeWinBody: [
-      `World Monitor publishes the prices Dataminr does not: $0 for the dashboard, Pro from $39.99/month with MCP, API Starter from $99.99/month. The data is ${PROVIDER_COUNT} attributed public providers rather than a proprietary social stack. That is the transparency trade: you can verify the cells, and you give up Dataminr's exclusivity and SLA.`,
+      `World Monitor publishes $0 for the dashboard, Pro from $39.99/month with MCP, and API Starter from $99.99/month. Dataminr does not publish those prices. The data is ${PROVIDER_COUNT} attributed public providers rather than a proprietary social stack. That is the transparency trade: you can verify the cells, and you give up Dataminr's exclusivity and SLA.`,
       'Dataminr still wins proprietary ingestion, real-time alerting under an SLA, and enterprise integration. If those cells are the job, this page is not a reason to churn. If the job is a public-source watch you can buy from a catalog, it is.',
     ],
     extraFaqs: [
@@ -600,7 +607,7 @@ export const COMPARISON_NARRATIVES = {
       ['Does World Monitor ingest social media the way Dataminr does?', 'No. Dataminr\'s proprietary social ingestion is a conceded cell. World Monitor uses attributed public providers.'],
       ['Can a newsroom use World Monitor instead of Dataminr?', 'For a public-source watch, yes. For contractual alerting SLAs and proprietary social detection, no. Many rooms will keep Dataminr and add a public canvas.'],
       ['Does World Monitor require an enterprise contract?', 'No. The dashboard is free without signup. Dataminr licenses are enterprise-negotiated. That is a different access model, not a free Dataminr.'],
-      ['Why is Dataminr\'s price cell undisclosed?', 'Because we could not cite a vendor list price on 5 September 2026. Undisclosed is the honest cell. A fabricated dollar figure would contradict this site\'s own comparison rules.'],
+      ['Why is Dataminr\'s price cell undisclosed?', 'Because we could not cite a vendor list price on 2 December 2026. Undisclosed is the honest cell. A fabricated dollar figure would contradict this site\'s own comparison rules.'],
     ],
   },
 
@@ -1090,54 +1097,54 @@ export const COMPARISON_NARRATIVES = {
 
   'free-geopolitical-risk-dashboards': {
     headingProse: [
-      'Free is not a price. It is a stack of walls: signup, trial clocks, client-only portals, and "free" products that start charging at $1.99. This page keeps the word for canvases you can open without an account. World Monitor and the-world-now.com clear that bar. OrreryX publishes a cheap ladder but is not free. BlackRock GRD is client-only. ICG CrisisWatch is free as a monthly brief, not as a live map.',
-      'ConflictZone.io is the other genuine no-signup conflict canvas. Sentinel (Axonia) is budget paid from $3.99/month. Deep State Map is free for Ukraine geometry. Putting all of them under one H1 is only honest if the profiles keep the jobs apart. This page would be shorter if we omitted the paid and gated rows; it would also be easier for those rows to pose as free on someone else\'s list.',
+      'Free is not a price. It is a stack of walls: signup, trial clocks, client-only portals, and a Pro tier that starts at $1.99 on The World Now. This page keeps the word for canvases you can open without an account. World Monitor and Sentinel (Axonia) clear that bar. OrreryX publishes Free plus Analyst at $14.99/month and Command at $34.99/month. BlackRock GRD is client-only. ICG CrisisWatch is free as a monthly brief, not as a live map.',
+      'ConflictZone.io is the other genuine no-signup conflict canvas. Sentinel (Axonia) publishes a free globe and no Pro price. Deep State Map is free for Ukraine geometry. Putting all of them under one H1 is only honest if the profiles keep the jobs apart. This page would be shorter if we omitted the paid and gated rows; it would also be easier for those rows to pose as free on someone else\'s list.',
     ],
     competitorProfiles: [
       {
         name: 'OrreryX',
         paragraphs: [
-          'OrreryX publishes tiers from $1.99/month to $34.99/month. That is cheaper than World Monitor Pro and is conceded. It is consultative geopolitical risk with periodic updates, not a no-signup live map. Calling it free because the floor is low is how this category cheats.',
-          'Pick OrreryX when you want a published-price analyst product and you can create an account. Do not pick it as a free dashboard. The ladder is the honesty; the word "free" is not.',
+          'OrreryX publishes Free at $0, Analyst at $14.99/month and Command at $34.99/month. Analyst and Command are cheaper than World Monitor Pro, and that is conceded. Free is a delayed wire with simulated prices, not a no-signup live map.',
+          'Pick OrreryX when you want the published Analyst or Command tier and you can create an account. Do not pick the Free tier as the no-signup canvas on this page. The published prices are the point.',
         ],
         pros: [
-          'Transparent entry price ladder starting at $1.99/month up to $34.99/month for consultative geopolitical risk.',
+          'Published Free, Analyst ($14.99/month) and Command ($34.99/month) tiers for consultative geopolitical risk.',
         ],
         cons: [
-          'Not a free or no-signup dashboard; periodic analyst cadence and unverified API/MCP support.',
+          'Free tier is delayed and simulated; paid tiers need an account, and API/MCP support is unverified.',
         ],
-        bestFor: 'Individual readers willing to pay $1.99–$34.99/month for consultative risk summaries.',
+        bestFor: 'Individual readers comparing Analyst at $14.99/month and Command at $34.99/month.',
         skipIf: 'You want a genuinely $0, no-signup live map or an API/MCP integration.',
       },
       {
         name: 'the-world-now.com',
         paragraphs: [
-          'A free global event browser with no signup. Near-real-time events, no API we can verify, not a scored multi-domain index. It is in the genuine free-canvas set.',
-          'Pick it for event browsing without an account. Pick World Monitor when you need fusion, an API, or MCP on top of a free canvas. Both pass the stranger test; only one of them is a multi-domain scored watch with a published programmatic path.',
+          'The World Now publishes a limited free account and Pro at $1.99/month ($19.90/year). Its developers page prices the API at $0, Builder at $9/month and Scale at $29/month. It is not a scored multi-domain index.',
+          'Pick The World Now when a $1.99/month Pro tier is the job. Pick World Monitor when the public map has to stay $0 with no account. The prices are both published. The canvases are not the same product.',
         ],
         pros: [
-          'Genuinely free and open without signup for near-real-time global event browsing.',
+          'The World Now Pro price is $1.99/month, or $19.90/year, on top of a limited free account.',
         ],
         cons: [
-          'No verified REST API or MCP server, and lacks multi-domain maritime, aviation, and market layers.',
+          'The free account is limited, and the map is not a multi-domain maritime, aviation, and market watch.',
         ],
-        bestFor: 'Quick no-signup browsing of near-real-time global news events.',
-        skipIf: 'You need scored country instability, shipping/flight correlation, or an API.',
+        bestFor: 'Readers who want The World Now Pro at $1.99/month.',
+        skipIf: 'You need a $0 no-signup multi-domain map. The World Now API is a separate published ladder.',
       },
       {
         name: 'Sentinel (Axonia)',
         paragraphs: [
-          'Sentinel (Axonia) starts at $3.99/month. That is a budget paid product, not a free dashboard. Signup required. MCP unverified.',
-          'Pick it as a cheap paid monitor if you evaluated the product. It does not belong in a "no signup, $0" bake-off except as a cautionary row.',
+          'Sentinel (Axonia) publishes a free globe with no sign-in. The page names a Pro tier for patterns and a digest, and it does not publish a Pro price. MCP is unverified.',
+          'Pick it when the free globe is enough. Do not treat the unpublished Pro tier as a price you can compare.',
         ],
         pros: [
-          'Low published starting tier ($3.99/month) compared to enterprise risk platforms.',
+          'Free no-sign-in globe. Pro is named on the page and has no published price.',
         ],
         cons: [
-          'Paid product requiring signup rather than a $0 dashboard; API and MCP support are unverified.',
+          'Pro price is not published, and API and MCP support are unverified.',
         ],
-        bestFor: 'Buyers specifically testing low-cost paid periodic risk monitors.',
-        skipIf: 'You want a $0 no-signup live dashboard.',
+        bestFor: 'Readers who want the free no-sign-in globe and can ignore an unpublished Pro tier.',
+        skipIf: 'You need maritime, aviation, and market layers on the same map, or a published Pro price.',
       },
       {
         name: 'ConflictZone.io',
@@ -1201,23 +1208,23 @@ export const COMPARISON_NARRATIVES = {
       },
     ],
     workflowGrid: [
-      ['Best $0 no-signup multi-domain live dashboard', 'World Monitor Free', 'Full map across conflict, AIS, aviation, markets, cyber and climate with zero signup', 'the-world-now.com'],
+      ['Best $0 no-signup multi-domain live dashboard', 'World Monitor Free', 'Complete map across conflict, AIS, aviation, markets, cyber and climate with zero signup', 'Sentinel (Axonia)'],
       ['Best free long-form monthly analyst brief', 'ICG CrisisWatch', 'Hand-written monthly analysis across 70+ conflicts with archive to 2003', 'World Monitor'],
       ['Best free Ukraine frontline geometry map', 'Deep State Map', 'Analyst-maintained unit-level Ukraine lines without signup', 'ConflictZone.io'],
-      ['Lowest published paid consultative tier', 'OrreryX', 'Published ladder from $1.99/mo to $34.99/mo (requires account)', 'World Monitor Pro ($39.99/mo)'],
+      ['Lowest published paid tier on this page', 'The World Now', 'Pro at $1.99/month ($19.90/year) on a limited free account', 'OrreryX Analyst ($14.99/mo)'],
     ],
     evaluationHeading: 'What to look for in a free geopolitical risk dashboard',
     evaluationProse: [
       'Define free as "no account, no card, no trial clock." Anything else is a paid product with a marketing adjective. Score the canvas first: can a stranger load it. Then score cadence, domains, and whether a paid upgrade exists as a catalog SKU rather than a surprise paywall.',
-      'Watch for category laundering. Monthly briefs, theatre maps, and $1.99 ladders are useful. They are not free live dashboards. A comparison that dumps them in one column labelled Free is how search pages lie. This matrix keeps the price cell honest even when the H1 contains the word.',
+      'Watch for category laundering. Monthly briefs, theatre maps, and The World Now Pro at $1.99/month are useful. They are not the same thing as a free live dashboard. A comparison that dumps them in one column labelled Free is how search pages lie. This matrix keeps the price cell honest even when the H1 contains the word.',
       'Then score what you lose by not paying. Free canvases often lack APIs, exports, and SLAs. That is acceptable if the job is a human looking at a map. It is not acceptable if the job was programmatic access all along — in which case you were never shopping for free, you were shopping for a catalog.',
-      'Cadence still applies when the price is zero. CrisisWatch is free and monthly. Deep State Map is free and manual. World Monitor is free and source-dependent, including live feeds. the-world-now.com is free and near-real-time for events. Ranking all four as "free dashboards" without cadence is how a monthly brief wins a live-map query on price and loses the user in the first incident. Put cadence next to the stranger test before you declare a winner.',
+      'Cadence still applies when the price is zero. CrisisWatch is free and monthly. Deep State Map is free and manual. World Monitor is free and source-dependent, including live feeds. The World Now Pro is $1.99/month on a limited free account. Ranking all four as "free dashboards" without cadence is how a monthly brief wins a live-map query on price and loses the user in the first incident. Put cadence next to the stranger test before you declare a winner.',
     ],
     evaluationCriteria: [
-      ['Run the no-signup stranger test', 'Open in a private window: World Monitor, the-world-now.com, ConflictZone.io, Deep State Map, and ICG CrisisWatch load with zero account wall.'],
+      ['Run the no-signup stranger test', 'Open in a private window: World Monitor, Sentinel (Axonia), ConflictZone.io, Deep State Map, and ICG CrisisWatch load with zero account wall.'],
       ['Separate live maps from monthly briefs', 'Pair live maps (World Monitor) with monthly analyst narratives (ICG CrisisWatch) rather than treating a monthly brief as a live monitor.'],
       ['Check what stays $0 vs what upgrades', 'World Monitor keeps the map free and adds 5 cached MCP calls/day on a free account, reserving Pro ($39.99/mo) for AI analyst, digests, and higher quotas.'],
-      ['Watch for disguised low-cost paid ladders', 'Tools starting at $1.99/mo or $3.99/mo are paid products, not free dashboards.'],
+      ['Watch for a cheap published Pro tier', 'The World Now Pro is $1.99/month. OrreryX Analyst is $14.99/month. Sentinel (Axonia) publishes no Pro price.'],
     ],
     switchHeading: 'Why teams search for a free geopolitical risk dashboard',
     switchProse: [
@@ -1225,21 +1232,21 @@ export const COMPARISON_NARRATIVES = {
       'The second trigger is honesty about the wall. Teams bounced from a registration gate go looking for whoever will actually show the map. World Monitor\'s claim on this page is that the full public map loads without signup. If that claim ever needs an account, this page should be rewritten, not footnoted.',
     ],
     methodologyProse: methodology(
-      'Free is scored from public access: whether a stranger can load the canvas without an account. OrreryX and Sentinel prices are published paid tiers, not free. BlackRock GRD is client-only.',
+      'Free is scored from public access: whether a stranger can load the canvas without an account. OrreryX publishes Free, Analyst at $14.99/month and Command at $34.99/month. Sentinel (Axonia) publishes no Pro price. BlackRock GRD is client-only.',
     ),
     usageHeading: 'How to use this free-dashboards list',
     usageProse: [
-      'Apply the stranger test. Open a private window. If the canvas loads without an account, it is a candidate for this query. If it asks for a card, a trial, or a client login, it is a paid or gated product and belongs in a different bake-off even if the marketing site says free. World Monitor and the-world-now.com pass. OrreryX, Sentinel (Axonia), and BlackRock GRD fail. CrisisWatch passes as a publication, not as a live map. Deep State Map passes as a theatre map.',
-      'After the stranger test, apply the job test. Free live map is not free analyst history, is not free Ukraine geometry, is not a $1.99 consultative ladder. Write the job down. Then look at the concession list and buy the free or cheap product that actually does that job. The reason this page exists is that "free geopolitical risk dashboard" is several queries, and mixing them is how a monthly brief gets scored as if it were a live AIS canvas.',
-      'Paid SKUs on a free canvas are allowed. World Monitor Pro and API are catalog upgrades, not the key to the map. OrreryX and Sentinel (Axonia) are paid from the first login. That distinction is the whole honesty argument. If a vendor\'s free tier is a clock, it is a trial, and it should not be in the no-signup column. If you need programmatic access, you were never in the free-dashboard query; you were in the API query, and the $99.99 API Starter row is the one to read.',
+      'Apply the stranger test. Open a private window. If the canvas loads without an account, it is a candidate for this query. If it asks for a card, a trial, or a client login, it is a paid or gated product and belongs in a different bake-off even if the marketing site says free. World Monitor and Sentinel (Axonia) pass. the-world-now.com publishes a limited free account and Pro at $1.99/month. OrreryX Free is an account tier. BlackRock GRD fails. CrisisWatch passes as a publication, not as a live map. Deep State Map passes as a theatre map.',
+      'After the stranger test, apply the job test. Free live map is not free analyst history, is not free Ukraine geometry, is not The World Now Pro at $1.99/month, and is not OrreryX Analyst at $14.99/month. Write the job down. Then look at the concession list and buy the free or cheap product that actually does that job. The reason this page exists is that "free geopolitical risk dashboard" is several queries, and mixing them is how a monthly brief gets scored as if it were a live AIS canvas.',
+      'Paid SKUs on a free canvas are allowed. World Monitor Pro and API are catalog upgrades, not the key to the map. The World Now Pro is $1.99/month. OrreryX Analyst is $14.99/month. Sentinel (Axonia) does not publish a Pro price. That distinction is the whole honesty argument. If a vendor\'s free tier is a clock, it is a trial, and it should not be in the no-signup column. If you need programmatic access, you were never in the free-dashboard query; you were in the API query, and the $99.99 API Starter row is the one to read.',
     ],
     whyWeWinBody: [
       'World Monitor serves the full public map at $0 with no signup and no card, across conflict, maritime, aviation, markets, cyber, and climate, with source-dependent live and slower feeds. The paid SKUs are optional catalog items (Pro, API), not the key to the canvas. That is the free-dashboard claim, and it is the one most "free" rows on this list cannot match.',
-      'ICG CrisisWatch still wins two decades of analyst entries. OrreryX still wins a cheaper published paid ladder. Deep State Map still wins Ukraine geometry. the-world-now.com still matches us on no-signup event browsing. The win is the no-signup multi-domain live map, not a monopoly on the word free.',
+      'ICG CrisisWatch still wins two decades of analyst entries. OrreryX still publishes Analyst at $14.99/month and Command at $34.99/month, under our Pro price. Deep State Map still wins Ukraine geometry. The World Now still publishes Pro at $1.99/month. The win is the no-signup multi-domain live map, not a monopoly on the word free.',
       'If a vendor needs your email to show the map, it failed the stranger test even if the invoice is $0. If a vendor shows the map and then gates AIS, aviation, or history behind a trial clock, it failed the full-canvas test. World Monitor\'s public dashboard is the full canvas at $0. Paid SKUs add MCP and REST, not the right to look. That split is the product, and it is why this row can sit on a free-dashboards page without a footnote that takes it back. A clock is a trial. A catalog upgrade is a catalog upgrade. Mixing the two is how "free" pages lose the reader.',
     ],
     extraFaqs: [
-      ['Is OrreryX free?', 'No. It publishes paid tiers from $1.99/month. It is on this page because "free dashboard" queries mix cheap paid tools with actual free canvases.'],
+      ['Is OrreryX free?', 'It publishes a Free tier at $0 plus Analyst at $14.99/month and Command at $34.99/month. Free is delayed and uses simulated prices. It is on this page because free-dashboard queries mix that ladder with no-signup canvases.'],
       ['Does World Monitor stay free if I need an API?', 'The dashboard stays free, and a free account includes 5 cached-data MCP calls/day. The REST API is a paid SKU from $99.99/month, and paid MCP tools start at Pro ($39.99/month).'],
       ['Which free option is best for analyst narrative?', 'ICG CrisisWatch, monthly, 70+ conflicts, archive to 2003. It is not real-time.'],
       ['Which free option is best for Ukraine?', 'Deep State Map, for frontline geometry. World Monitor for Ukraine as one theatre in a global watch.'],
@@ -1303,7 +1310,7 @@ export const COMPARISON_NARRATIVES = {
       {
         name: 'Everbridge',
         paragraphs: [
-          'Everbridge is mass notification and critical event management for enterprises. Pricing undisclosed. The job is to reach everyone, not to watch a strait.',
+          'Everbridge is mass notification and critical event management for enterprises. Core starts under $9,000, and Professional and Enterprise are contact sales. The job is to reach everyone, not to watch a strait.',
           'Pick Everbridge to send the message. It does not replace intelligence or medical evacuation, and this page will not rank it as if it did.',
         ],
         pros: [
@@ -1371,7 +1378,7 @@ export const COMPARISON_NARRATIVES = {
       'Cost opacity is the other trigger. Assistance retainers are negotiated. Teams look for something they can actually price. A free awareness layer is a reasonable add. It is not a reasonable replacement. This page is written to make the replacement path fail.',
     ],
     methodologyProse: methodology(
-      'International SOS\'s 27 assistance centers figure is from public company materials. Crisis24, Everbridge, Riskline, Samdesk, and Factal prices are undisclosed or not published as a catalog SKU we can cite. World Monitor has zero assistance centers; that is a product fact, not a concession we had to research.',
+      'International SOS\'s 27 assistance centers figure is from public company materials. Crisis24, Riskline, Samdesk, and Factal prices are undisclosed or not published as a catalog SKU we can cite. Everbridge publishes Core starting under $9,000, with higher tiers on contact sales. World Monitor has zero assistance centers; that is a product fact, not a concession we had to research.',
     ),
     usageHeading: 'How to use this travel-risk comparison',
     usageProse: [
@@ -1393,6 +1400,95 @@ export const COMPARISON_NARRATIVES = {
       ['Why are Samdesk and Factal on a travel page?', 'Because breaking-event verification shows up in the same security stack. They win verification, not evacuation and not fused travel-aware monitoring.'],
       ['What does travel-aware country risk mean here?', 'Country and domain signals (conflict, aviation, maritime, markets) that affect travel decisions, on a public canvas. It is not a medical-assistance product.'],
       ['How should procurement write the RFP?', 'Two lines: one for assistance delivery, one for awareness. Vendors that blur the line should be asked which module they are bidding. World Monitor bids awareness only.'],
+    ],
+  },
+
+  'worldmonitor-vs-osiris': {
+    heading: 'OSIRIS and World Monitor do different jobs',
+    headingProse: [
+      'OSIRIS is a free public map with traffic cameras, a 3D view, and keyless reads of its own feeds. World Monitor is a multi-domain watch with live AIS on the public map, coded conflict evidence, outbound alerts, and paid API plans. A reader who wants cameras should stay with OSIRIS. A reader who wants vessel positions, alert delivery, or a governed API should not treat a camera map as that product.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'OSIRIS',
+        paragraphs: [
+          'OSIRIS publishes a map at osirisai.live and the source at github.com/simplifaisoul/osiris under the MIT license. On 2 December 2026 the public map loaded without a sign-in prompt, with 3D and 2D controls on the page. The README states 17,000+ public cameras from traffic and webcam operators. Drawing tools export a drawn area as GeoJSON. This check did not recount the cameras.',
+          'The same check called the public maritime route. It returned 52 ports, 10 chokepoints, and 0 ships. The route can open an AISStream socket when the operator sets an AISStream key. The public deployment returned no vessel positions. Conflict data from the public conflicts route was a curated list of 15 zones, with headlines from BBC News, Al Jazeera, and The New York Times. The README also documents a separate GDELT events layer for geocoded stories. No UCDP dataset is in the source tree.',
+          'Public map feeds answer without an API key. The MCP server at /api/mcp listed its tools and returned a world brief with no model key. Forecast tools on that server are documented to use a model key you supply, and the README says the RECON toolkit returns an error unless the operator sets a scanner URL and key. RECON, as documented, includes port scan, DNS, WHOIS, and crypto wallet checks, plus a Telegram layer that geoparses public channel previews. This check did not run those tools. OSIRIS also shows an in-app live alerts panel. The repository does not document delivery to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook.',
+        ],
+        pros: [
+          'Public traffic cameras on a 3D map, with GeoJSON export of a drawn area, and no sign-in on the public map.',
+          'MIT license, public map feeds without a key, and MCP reads that answered without a model key on 2 December 2026.',
+        ],
+        cons: [
+          'The public maritime route returned 0 ships on 2 December 2026. Conflict zones are a hand-kept list of 15, not a UCDP extract.',
+          'No published paid plan, no documented outbound alert delivery, and the health route states that it does not check upstream feeds.',
+        ],
+        bestFor: 'People who want public traffic cameras, a 3D map, and keyless reads, and who can self-host under MIT.',
+        skipIf: 'You need live AIS on a public map, UCDP coded events, outbound alerts, or a commercial API plan.',
+      },
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor puts conflict, maritime AIS, aviation, markets, cyber, and climate on one map. The dashboard is free with no signup. Conflict evidence on worldmonitor.app comes from UCDP coded events and GDELT reporting, across ${PROVIDER_COUNT} active providers. Maritime monitoring uses AISStream and ${CHOKEPOINT_COUNT} chokepoints from the shared registry. Each panel names its source.`,
+          'Pro adds alert rules by country, event type, and severity, delivered to Slack, Microsoft Teams, Discord, Telegram, email, or a webhook signed with HMAC-SHA256. Pro also includes WM Analyst, a scheduled AI digest, and live data in ChatGPT and other MCP clients. Route Explorer plans shipments between countries. The Scenario Engine stress-tests named supply-chain disruptions. Those are paid tools. OSIRIS documents its own directions route and a bring-your-own-key forecast. Those are different tools, and this page does not score them as the same feature.',
+          'The source license is AGPL-3.0. A Pro Business subscription licenses hosted company and client use of the service and its outputs. It does not change the AGPL terms for the source. API Starter is $99.99/month. A free account includes a small cached MCP quota, and paid MCP uses OAuth, quotas, and a published server card. OSIRIS is the more permissive source license. World Monitor is the product with a published hosted plan and a feed catalog.',
+        ],
+        pros: [
+          `Live AIS via AISStream, ${CHOKEPOINT_COUNT} chokepoints, and UCDP plus GDELT conflict evidence across ${PROVIDER_COUNT} active providers.`,
+          'Outbound alerts, scheduled AI briefs, WM Analyst, and paid REST and MCP plans with OAuth. Pro Business licenses hosted company and client use. It does not replace AGPL-3.0 for the source.',
+        ],
+        cons: [
+          'No public traffic-camera layer comparable to the OSIRIS camera map, and the AGPL-3.0 license is stricter than MIT for network use.',
+          'The REST API, and MCP tools beyond 5 cached calls a day on a free account, are paid. Keyless casual reads of every feed are not the World Monitor API model.',
+        ],
+        bestFor: 'Teams that want live maritime and coded conflict context, alerts, and a published API, and who can use the AGPL-3.0 source or a hosted subscription.',
+        skipIf: 'You mainly want traffic cameras, an MIT codebase, or keyless MCP calls with your own model key for forecasts.',
+      },
+    ],
+    workflowGrid: [
+      ['Public traffic cameras on a 3D map', 'OSIRIS', 'The public map advertises CCTV and the README states 17,000+ cameras, with GeoJSON export of a drawn area', 'World Monitor'],
+      ['Live AIS and chokepoint status on a public map', 'World Monitor', `AISStream positions and ${CHOKEPOINT_COUNT} chokepoints. The OSIRIS public maritime route returned 0 ships on 2 December 2026`, 'OSIRIS static port list'],
+      ['Keyless MCP read of a public brief', 'OSIRIS', 'tools/list and a world brief succeeded with no model key. Forecast tools still ask for your key', 'World Monitor cached MCP quota'],
+      ['Alert delivery to chat and email', 'World Monitor Pro', 'Rules deliver to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook', 'OSIRIS in-app alerts panel'],
+    ],
+    evaluationHeading: 'What to compare before you pick a free map',
+    evaluationProse: [
+      'Start with the picture you need. A traffic camera and a vessel position are not substitutes. If the job is to see a public camera on a 3D map and export the area, OSIRIS is the row. If the job is to see ships at a strait next to a coded conflict event, World Monitor is the row.',
+      'Then read the license and the API. MIT lets you ship a network service without the AGPL source-offer duty. AGPL-3.0 does not, and a World Monitor subscription does not remove that duty. Pro Business licenses hosted company and client use of the service and its outputs. OSIRIS publishes no paid plan.',
+      'Then read what "free API" means. OSIRIS answered a keyless MCP read on the public host. World Monitor meters MCP and sells REST access. A keyless read is the better casual tool. A quota, OAuth, and a server card are the better team tool. The health routes differ too. The OSIRIS health route says it checks the process and does not check upstream feeds. World Monitor publishes a source catalog and feed health.',
+    ],
+    evaluationCriteria: [
+      ['Match the map to the evidence', 'OSIRIS wins public cameras and a 3D view. World Monitor wins live AIS on the public map and UCDP plus GDELT conflict evidence.'],
+      ['Read the license before you embed it', 'OSIRIS source is MIT. World Monitor source stays AGPL-3.0. Pro Business licenses the hosted service and its outputs. It is not a waiver of that source license.'],
+      ['Separate keyless reads from governed access', 'OSIRIS MCP reads answered without a model key. Forecasts need your key. World Monitor paid MCP uses OAuth and quotas.'],
+      ['Ask where alerts go', 'OSIRIS shows alerts in the app. World Monitor Pro delivers rules to Slack, Teams, Discord, Telegram, email, or a signed webhook.'],
+    ],
+    switchHeading: 'Why teams open both maps',
+    switchProse: [
+      'The usual reason is a camera. A desk that already watches conflict and shipping still cannot see a traffic camera in the city the report names. OSIRIS is built for that picture. Switching the whole desk to OSIRIS because the camera layer is better would drop live AIS on the public map and the UCDP layer.',
+      'The other reason is the license or the key. A developer who will embed the map in a product often wants MIT and a keyless read. A team that will route alerts to Slack wants the governed product. Those are switch triggers in opposite directions. This page is here so the trigger stays attached to the cell that caused it.',
+    ],
+    methodologyProse: [
+      'OSIRIS cells were checked on 2 December 2026. The public map at osirisai.live loaded without a sign-in prompt. The public /api/maritime response listed 52 ports, 10 chokepoints, and 0 ships. The public /api/conflicts response listed 15 zones with zoneSource curated, and named BBC News, Al Jazeera, and The New York Times. The public /api/mcp tools/list and a world-brief call succeeded with no model key. The public /api/health response set checks_performed to none and said upstream feeds are not checked. The GitHub license API reported MIT for simplifaisoul/osiris. The README states 17,000+ cameras, GeoJSON export, a RECON toolkit, and a Telegram layer. This check did not recount cameras and did not run RECON or Telegram.',
+      'World Monitor prices are the public catalog: $0 for the dashboard, Pro at $39.99/month, and API Starter at $99.99/month. Provider and chokepoint counts come from the same registries as the rest of this family. The 5 September 2026 family check still covers other vendors. It does not cover OSIRIS. Confirm the current OSIRIS deployment before you rely on a ship count or a camera count, because both can change.',
+    ],
+    usageHeading: 'How to use this OSIRIS comparison',
+    usageProse: [
+      'If you need a camera, open OSIRIS and ignore the AIS rows. If you need ships at a chokepoint, open World Monitor and treat the OSIRIS port list as a static reference unless you confirm the deployment has an AISStream key. If you need both, keep both maps. Nothing in the check says one product contains the other.',
+      'If you are choosing an API, call the OSIRIS MCP server without a key and read what comes back, then read which tools ask for a model key. On World Monitor, read the pricing page for the cached free quota and the paid OAuth plans. Do not describe either server as the other. OSIRIS is a public read with optional forecasts on your key. World Monitor is a governed data API with a free cached slice.',
+    ],
+    whyWeWinBody: [
+      `World Monitor wins the public maritime picture and the conflict record it can cite. AISStream positions and ${CHOKEPOINT_COUNT} chokepoints are on the public map. UCDP and GDELT feed the conflict layer across ${PROVIDER_COUNT} active providers. Pro sends filtered alerts to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook, and a scheduled digest goes out on a clock. The API and MCP plans publish quotas and use OAuth.`,
+      'OSIRIS still wins the camera, the MIT license, and the keyless read. If those are the requirements, this page should send you there. The win for World Monitor is the set of cells the camera map does not publish: live ships on the public route, coded conflict, outbound alerts, a hosted subscription for company and client use, and a feed-health report.',
+    ],
+    extraFaqs: [
+      ['Does OSIRIS require an account?', 'The public map did not show a sign-in prompt on 2 December 2026, and the map feeds answered without a key. Forecast tools ask for your own model key. The README says the RECON toolkit needs a scanner URL and key.'],
+      ['What license is OSIRIS under?', 'MIT, from the GitHub license API and the LICENSE file. World Monitor source stays AGPL-3.0. Pro Business licenses hosted company and client use of the service and its outputs. It does not change that source license.'],
+      ['Does OSIRIS send Slack or email alerts?', 'This check did not find published delivery to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook. OSIRIS does show an in-app live alerts panel. World Monitor Pro delivers alert rules to those channels.'],
+      ['Does World Monitor show traffic cameras?', 'No public traffic-camera layer is part of this comparison. That cell belongs to OSIRIS. The README states 17,000+ cameras. This check did not recount them.'],
+      ['Does OSIRIS include UCDP?', 'Not in the source tree checked on 2 December 2026. Its public conflicts route returned 15 curated zones and headlines. The README documents a separate GDELT events layer. World Monitor uses UCDP and GDELT on worldmonitor.app and does not hold ACLED data there.'],
+      ['What did the 2 December 2026 check open?', 'The public map, /api/health, /api/maritime, /api/conflicts, and /api/mcp on osirisai.live, plus the GitHub repository simplifaisoul/osiris. It did not buy a plan, run a port scan, or treat a third-party audit as current.'],
     ],
   },
 };

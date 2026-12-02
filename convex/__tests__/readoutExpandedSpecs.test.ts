@@ -529,7 +529,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
           "checkout-failed": 3,
         },
         {
-          "checkout-start": { surface: { "pro-page": 110, "pro-resume": 30, dashboard: 360 } },
+          "checkout-start": { surface: { "pro-page": 110, "pro-resume": 30, dashboard: 360, "dashboard-resume": 4 } },
           "checkout-auth-choice": { choice: { "sign-up": 45, "sign-in": 30, cancel: 15, dismiss: 5 } },
         },
       ),
@@ -543,7 +543,7 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(finalEv.snapshot?.startsProPage).toBe(110);
     const factsSlot = finalEv.detailSlots.find((s) => s.kind === "facts");
     expect(factsSlot?.kind === "facts" ? factsSlot.rows.find((r) => r.label === "checkout-start")?.value : "").toContain(
-      "pro-page=110 · pro-resume=30 · dashboard=360",
+      "pro-page=110 · pro-resume=30 · dashboard=360 · dashboard-resume=4",
     );
     expect(factsSlot?.kind === "facts" ? factsSlot.rows.find((r) => r.label === "Paid conversions")?.value : "").toContain(
       "Umami return-URL success=20 / failed=3",
@@ -670,6 +670,25 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystNoInflation.verdict).toBe("KILL");
     expect(analystNoInflation.phase).toBe("final");
     expect(analystNoInflation.primaryNumeric).toBeCloseTo(2.5, 1);
+
+    // Mid-window (day 3 of 14) exposure <= 5.6% MUST stay INCONCLUSIVE (running) — never fire premature KILL alert
+    const analystMidWindow = evaluateWmAnalystAdoption(
+      makeUmamiResult(
+        { "analyst-question-sent": 32, "analyst-entry-click": 821, "gate-hit": 1487 },
+        {
+          "analyst-question-sent": { tier: { pro: 15, business: 17 } },
+          "analyst-entry-click": { tier: { anonymous: 646, free: 143, pro: 15, business: 17 } },
+          "gate-hit": { feature: { "panel:chat-analyst": 1487 } },
+        },
+        { "/dashboard": { visits: 26650, visitors: 19000, pageviews: 400000 } },
+      ),
+      subsRes,
+      { period: "2026-W49", now: Date.parse("2026-12-02T09:48:00Z") },
+    );
+    expect(analystMidWindow.verdict).toBe("INCONCLUSIVE");
+    expect(analystMidWindow.phase).toBe("running");
+    expect(analystMidWindow.needsAction).toBe(false);
+    expect(analystMidWindow.cause).toContain("Day 3/14");
 
     // Convex active paying subscribers query counts paid subscriptions only (excludes complimentary entitlements & expired subs)
     const t = convexTest(schema, modules);

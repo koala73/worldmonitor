@@ -57,10 +57,9 @@ describe('World Bank RPC cache identity', () => {
     assert.equal(commands[0][4], '60');
   });
 
-  it('keeps the Railway mirror byte-identical', () => {
+  it('delegates shared/world-bank-rpc-cache.js to the canonical scripts/shared module', () => {
     const dir = dirname(fileURLToPath(import.meta.url));
-    const canonical = readFileSync(join(dir, '../shared/world-bank-rpc-cache.js'), 'utf8');
-    const mirror = readFileSync(join(dir, '../scripts/shared/world-bank-rpc-cache.js'), 'utf8');
-    assert.equal(mirror, canonical);
+    const wrapper = readFileSync(join(dir, '../shared/world-bank-rpc-cache.js'), 'utf8').trim();
+    assert.equal(wrapper, "export * from '../scripts/shared/world-bank-rpc-cache.js';");
   });
 });

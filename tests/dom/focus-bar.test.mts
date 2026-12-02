@@ -3,7 +3,7 @@
  * dialog that sets a focus.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { FocusBar, type FocusBarCallbacks } from '@/components/FocusBar';
 import { focusCountryName, focusGateCopy, focusWindowText } from '@/components/focus-format';
@@ -363,7 +363,7 @@ describe('openFocusEditor', () => {
     expect(results().map((r) => r.textContent).join(' ')).toContain('Germany');
     const firstName = focusCountryName('AD');
     try {
-      await i18next.changeLanguage('es');
+      i18nEngine.changeLanguage('es');
       expect(focusCountryName('AD')).toBe(firstName);
       editor.close();
       editor = openFocusEditor({ initial: null, onSave, onClear });
@@ -372,7 +372,7 @@ describe('openFocusEditor', () => {
       search('Germany');
       expect(results().map((r) => r.textContent).join(' ')).toContain('Alemania');
     } finally {
-      await i18next.changeLanguage('en');
+      i18nEngine.changeLanguage('en');
     }
   });
 

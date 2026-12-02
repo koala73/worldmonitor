@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
@@ -538,11 +538,11 @@ describe('imagery evidence sheet', () => {
   });
 
   it('shows its fixed labels in the language chosen since it was last opened', async () => {
-    i18next.addResourceBundle('de', 'translation', { countryBrief: { closeBtn: 'Schließen' }, orbitalWatch: { sheet: { heading: 'Bildnachweise', change: 'Ort ändern' }, privacy: { line: 'Punkt bleibt auf diesem Gerät.' } } }, true, true);
+    i18nEngine.addResourceBundle('de', { countryBrief: { closeBtn: 'Schließen' }, orbitalWatch: { sheet: { heading: 'Bildnachweise', change: 'Ort ändern' }, privacy: { line: 'Punkt bleibt auf diesem Gerät.' } } }, true, true);
     const reused = mounted();
     reused.close();
-    await i18next.changeLanguage('de');
-    onTestFinished(async () => { await i18next.changeLanguage('en'); });
+    i18nEngine.changeLanguage('de');
+    onTestFinished(() => { i18nEngine.changeLanguage('en'); });
     reused.open(point, null);
     pages.push(reused);
     expect(sheet().getAttribute('aria-label')).toBe('Bildnachweise');

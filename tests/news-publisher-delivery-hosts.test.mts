@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { __testing__, computeItemCredibilityScore, toProtoItem } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
-import catalog from '../shared/news-catalog.json' with { type: 'json' };
+import catalog from '../scripts/shared/news-catalog.json' with { type: 'json' };
 import { publisherFamilyFor, PUBLISHER_FAMILY_DOMAIN_TABLE } from '../shared/publisher-families.js';
 
 const require = createRequire(import.meta.url);
@@ -274,7 +274,7 @@ describe('the relay scores a topic feed item on its original publisher (#10977)'
     const served = toProtoItem(__testing__.parseRssXml(xml('Al Arabiya English'), feed, 'energy')!.items[0]!);
     assert.equal(served.originPublisher, 'Al Arabiya');
     assert.equal(relaySource(served), 'Al Arabiya');
-    const relayTiers = { ...require('../shared/source-tiers.json'), ...require('../shared/x-account-source-tiers.json') };
+    const relayTiers = { ...require('../scripts/shared/source-tiers.json'), ...require('../shared/x-account-source-tiers.json') };
     assert.equal(relayTiers[relaySource(served)], 2);
   });
 

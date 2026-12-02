@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import enShell from '@/locales/en.shell.json';
 import en from '@/locales/en.json';
 import type { MapLayers } from '@/types';
@@ -27,11 +27,11 @@ const maps: ExplanationMap[] = [];
 
 beforeEach(async () => {
   document.body.replaceChildren();
-  if (i18next.isInitialized) i18next.removeResourceBundle('en', 'translation');
-  await i18next.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: structuredClone(enShell) } } });
+  if (i18nEngine.isInitialized) i18nEngine.removeResourceBundle('en');
+  i18nEngine.init({ lng: 'en', fallbackLng: 'en', resources: { en: structuredClone(enShell) } });
   loading.ready = new Promise<void>((resolve) => {
     release = () => {
-      i18next.addResourceBundle('en', 'translation', en, true, true);
+      i18nEngine.addResourceBundle('en', en, true, true);
       resolve();
     };
   });
