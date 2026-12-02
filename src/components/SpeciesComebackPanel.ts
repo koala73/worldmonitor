@@ -256,7 +256,7 @@ export class SpeciesComebackPanel extends Panel {
       .attr('x', x(first.year))
       .attr('y', height + SPARKLINE_MARGIN.bottom - 2)
       .attr('text-anchor', 'start')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .attr('fill', 'var(--text-dim, #999)')
       .text(`${first.year}: ${getNumberFormat().format(first.value)}`);
 
@@ -266,7 +266,7 @@ export class SpeciesComebackPanel extends Panel {
       .attr('x', x(last.year))
       .attr('y', height + SPARKLINE_MARGIN.bottom - 2)
       .attr('text-anchor', 'end')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .attr('fill', 'var(--text-dim, #999)')
       .text(`${last.year}: ${getNumberFormat().format(last.value)}`);
   }
