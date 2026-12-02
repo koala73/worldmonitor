@@ -15,7 +15,8 @@ import { effectivePubDateMs } from './news-clustering-core.js';
 
 export const TOPIC_BASELINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const TOPIC_BASELINE_SPIKE_MULTIPLIER = 3;
-export const TOPIC_HISTORY_MAX_POINTS = 1000;
+// Seven days of five-minute samples, so the cap never cuts the baseline window short.
+export const TOPIC_HISTORY_MAX_POINTS = 7 * 24 * 12;
 const CONVERGENCE_WINDOW_MS = 60 * 60 * 1000;
 const CRITICAL_SOURCE_TYPES = ['wire', 'gov', 'intel'];
 

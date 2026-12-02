@@ -174,10 +174,6 @@ export function findingEvent(f) {
 }
 
 /**
- * Claims each finding's seen key and queues the claimed ones. A failed push
- * releases its claim so the next tick retries it.
- */
-/**
  * Reuses the finding id an earlier tick gave any article of this story. An id
  * another story already took this tick is left alone, so a story that split
  * in two keeps one alert per half.
@@ -192,7 +188,11 @@ async function adoptStoryFindingId(f, redis, taken) {
   for (const key of keys) await redis(['SET', key, f.findingId, 'EX', SEEN_TTL_SECONDS]);
 }
 
-export async function publishNewFindings(findings, redis) {
+/**
+ * Claims each finding's seen key and queues the claimed ones. A failed push
+ * releases its claim and is added to `failed` so the caller can retry it.
+ */
+export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
   const taken = new Set();
   for (const f of findings) {
@@ -205,6 +205,7 @@ export async function publishNewFindings(findings, redis) {
       published += 1;
     } catch (err) {
       await redis(['DEL', seenKey]).catch(() => {});
+      failed.push(f);
       console.warn(`  [Findings] LPUSH failed for ${f.findingType} ${f.findingId}: ${err?.message || err}`);
     }
   }
@@ -214,6 +215,7 @@ export async function publishNewFindings(findings, redis) {
 export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS } = {}) {
   const all = [];
   let published = 0;
+  let editionsEvaluated = 0;
   for (const edition of editions) {
     const [rawDigest, rawHistory] = await Promise.all([
       redis(['GET', digestKeyFor(edition)]),
@@ -228,16 +230,22 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS }
       console.log(`  [Findings] ${edition}: no fresh digest, skipped`);
       continue;
     }
+    editionsEvaluated += 1;
     const { findings, history, clusters } = detectEditionFindings({
       edition, digest, previousHistory: parseTopicHistory(rawHistory), nowMs,
     });
-    await redis(['SET', topicHistoryKeyFor(edition), JSON.stringify(serializeTopicHistory(history)), 'EX', TOPIC_HISTORY_TTL_SECONDS]);
-    const queued = await publishNewFindings(findings, redis);
+    const failed = [];
+    const queued = await publishNewFindings(findings, redis, failed);
+    // A spike that failed to queue must still be a spike next tick, so this
+    // tick's velocities stay out of the baseline until it is queued.
+    if (!failed.some((f) => f.findingType === 'velocity_spike')) {
+      await redis(['SET', topicHistoryKeyFor(edition), JSON.stringify(serializeTopicHistory(history)), 'EX', TOPIC_HISTORY_TTL_SECONDS]);
+    }
     console.log(`  [Findings] ${edition}: ${clusters} clusters, ${findings.length} findings, ${queued} new`);
     published += queued;
     all.push(...findings);
   }
-  return { generatedAt: nowMs, published, findings: all.map(({ memberLinks: _members, ...f }) => f) };
+  return { generatedAt: nowMs, published, editionsEvaluated, findings: all.map(({ memberLinks: _members, ...f }) => f) };
 }
 
 function liveRedis() {
@@ -252,7 +260,10 @@ async function main() {
   const redis = liveRedis();
   await runSeed('correlation', 'findings', FINDINGS_KEY, () => runTick(redis), {
     ttlSeconds: FINDINGS_TTL_SECONDS,
-    validateFn: (data) => Array.isArray(data?.findings),
+    // No fresh digest in any edition means nothing was checked: fail the run
+    // and leave seed-meta stale rather than report a quiet tick.
+    validateFn: (data) => data?.editionsEvaluated > 0 && Array.isArray(data?.findings),
+    emptyDataIsFailure: true,
     declareRecords: (data) => data.findings.length,
     zeroIsValid: true,
     sourceVersion: 'correlation-findings-v1',

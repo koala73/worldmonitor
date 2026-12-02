@@ -109,7 +109,27 @@ describe('seed-intelligence-findings', () => {
     const { redis, queue } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith(STORY, NOW - 2 * 60 * 60_000))]]));
     const tick = await runTick(redis, { nowMs: NOW, editions: ['full', 'tech'] });
     assert.equal(tick.findings.length, 0);
+    assert.equal(tick.editionsEvaluated, 0);
     assert.equal(queue.length, 0);
+  });
+
+  it('a velocity spike that failed to queue is still a spike on the next tick', async () => {
+    const surge = Object.keys(SOURCE_TYPES).slice(0, 8).map((source, i) => ({
+      source, title: TITLE, link: `https://example.com/surge-${i}`, published_at: new Date(NOW - (5 + i) * 60_000).toISOString(),
+    }));
+    const { redis, queue, store } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith(surge))]]));
+    let pushDown = true;
+    const flakyPush = async (cmd) => {
+      if (cmd[0] === 'LPUSH' && pushDown) throw new Error('queue down');
+      return redis(cmd);
+    };
+    const first = await runTick(flakyPush, { nowMs: NOW, editions: ['full'] });
+    assert.ok(first.findings.some((f) => f.findingType === 'velocity_spike'));
+    assert.equal(store.has('correlation:findings:topic-history:v1:full'), false);
+    pushDown = false;
+    await runTick(flakyPush, { nowMs: NOW + 5 * 60_000, editions: ['full'] });
+    assert.ok(queue.some((e) => e.payload.findingType === 'velocity_spike'));
+    assert.equal(store.has('correlation:findings:topic-history:v1:full'), true);
   });
 
   it('releases the seen claim when the queue push fails, so the next tick retries', async () => {

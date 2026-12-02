@@ -141,9 +141,11 @@ describe('intelligence_finding delivery', () => {
     assert.deepEqual(await deliveries([rule('user-1', { variant: 'tech' })], finding()), []);
   });
 
-  it('quiet hours hold the finding instead of sending it', async () => {
+  it("keeps the rule's quiet hours: silence_all stops a critical finding that otherwise delivers", async () => {
     const hour = new Date().getUTCHours();
-    const quiet = { quietHoursEnabled: true, quietHoursStart: hour, quietHoursEnd: (hour + 2) % 24, quietHoursTimezone: 'UTC', quietHoursOverride: 'batch_on_wake' };
-    assert.deepEqual(await deliveries([rule('user-1', quiet)], finding({ severity: 'high', confidence: 0.8 })), []);
+    const quiet = { quietHoursStart: hour, quietHoursEnd: (hour + 2) % 24, quietHoursTimezone: 'UTC', quietHoursOverride: 'silence_all' };
+    assert.deepEqual(await deliveries([rule('user-1', { ...quiet, quietHoursEnabled: false })], finding()), ['telegram']);
+    assert.deepEqual(await deliveries([rule('user-1', { ...quiet, quietHoursEnabled: true })], finding()), []);
+    assert.deepEqual(await deliveries([rule('user-1', { ...quiet, quietHoursEnabled: true, quietHoursOverride: 'critical_only' })], finding()), ['telegram']);
   });
 });
