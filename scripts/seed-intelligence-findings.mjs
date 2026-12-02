@@ -36,6 +36,7 @@ import {
   foreignPresenceToSignal,
   operatorCountryCode,
   surgeAlertToSignal,
+  THEATERS,
   BASELINE_MIN_SAMPLES,
   BASELINE_WINDOW_HOURS,
 } from './shared/military-surge-core.js';
@@ -431,6 +432,27 @@ export function militaryBaselineReady(previousHistory, nowMs) {
 }
 
 /**
+ * The stored activity with a zero sample for each theater in each counted
+ * snapshot it had no flights in. The engine only records a theater that has
+ * flights, so without these a theater busy in a few snapshots would average
+ * only those, or fall back to the engine's fixed default.
+ */
+export function withEmptyTheaters(previousHistory) {
+  const snapshots = new Set();
+  for (const samples of previousHistory.values()) for (const s of samples) snapshots.add(s.timestamp);
+  const padded = new Map(previousHistory);
+  for (const { id: theaterId } of THEATERS) {
+    const samples = previousHistory.get(theaterId) ?? [];
+    const have = new Set(samples.map((s) => s.timestamp));
+    const empty = [...snapshots].filter((t) => !have.has(t)).map((timestamp) => ({
+      theaterId, timestamp, transportCount: 0, fighterCount: 0, reconCount: 0, totalMilitary: 0, flightIds: [],
+    }));
+    if (empty.length) padded.set(theaterId, [...samples, ...empty].sort((a, b) => a.timestamp - b.timestamp));
+  }
+  return padded;
+}
+
+/**
  * The military findings one flight snapshot raises, and the theater activity
  * to store for the next. The engine starts from the stored activity, so a
  * theater's baseline spans runs the way it spans fetches in a dashboard tab.
@@ -441,7 +463,7 @@ export function militaryBaselineReady(previousHistory, nowMs) {
  */
 export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
   const baselineReady = militaryBaselineReady(previousHistory, nowMs);
-  const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: previousHistory });
+  const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: withEmptyTheaters(previousHistory) });
   const findings = [];
   for (const surge of engine.analyzeFlightsForSurge(flights)) {
     if (baselineReady) findings.push(militaryFinding(surgeAlertToSignal(surge), 'military_surge', surge.id, nowMs));

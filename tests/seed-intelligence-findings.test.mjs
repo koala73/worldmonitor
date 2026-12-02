@@ -151,6 +151,16 @@ describe('seed-intelligence-findings', () => {
     assert.deepEqual(queue.map((e) => `${e.payload.findingId}:${e.severity}`), ['f1:critical', 'f2:medium', 'f2:high']);
   });
 
+  it('a pending claim at a higher severity holds back a lower one, and is left pending', async () => {
+    const { redis, queue, store } = fakeRedis();
+    const pendingKey = 'correlation:findings:seen:v1:full:f1:critical';
+    store.set(pendingKey, 'pending');
+    const finding = { findingId: 'f1', findingType: 'military_surge', edition: 'full', title: 'Military Airlift Surge', description: 'x', confidence: 0.9, severity: 'medium', detectedAt: NOW + 2 * 24 * HOUR, memberLinks: [] };
+    assert.equal(await publishNewFindings([finding], redis), 0);
+    assert.equal(queue.length, 0);
+    assert.equal(store.get(pendingKey), 'pending');
+  });
+
   it('a lower severity keeps the higher claim alive, so it does not lapse and re-send', async () => {
     const { redis, queue, clock } = fakeRedis();
     const base = { findingId: 'f1', findingType: 'foreign_presence', edition: 'full', title: 'Foreign Military Presence', description: 'x', confidence: 0.9, memberLinks: [] };
@@ -357,7 +367,9 @@ describe('seed-intelligence-findings military', () => {
       assert.equal(event.userId, undefined);
     }
     assert.match(surge.payload.title, /Military Airlift Surge - Middle East/);
-    assert.equal(surge.severity, 'medium');
+    // Middle East had no flights in the six counted snapshots, so its baseline
+    // is the engine's floor of 2 transports: 6 is 3x.
+    assert.equal(surge.severity, 'high');
     assert.equal(surge.payload.countryCode, undefined);
     assert.match(presence.payload.title, /USA Military in Persian Gulf/);
     assert.equal(presence.severity, 'high');
@@ -365,14 +377,17 @@ describe('seed-intelligence-findings military', () => {
 
     const stored = JSON.parse(store.get(MILITARY_HISTORY_KEY));
     assert.equal(stored.fetchedAt, NOW - 60_000);
-    assert.deepEqual(stored.theaters['middle-east'], [[NOW, 6, 0, 0, 6]]);
+    const middleEast = stored.theaters['middle-east'];
+    assert.equal(middleEast.length, 7);
+    assert.deepEqual(middleEast.at(-1), [NOW, 6, 0, 0, 6]);
+    assert.ok(middleEast.slice(0, -1).every(([, ...counts]) => counts.every((c) => c === 0)), 'snapshots it had no flights in count as zero');
 
     clock.nowMs = NOW + 5 * 60_000;
     const rerun = await runTick(redis, { nowMs: clock.nowMs, editions: [] });
     assert.equal(rerun.published, 0);
     assert.equal(rerun.findings.length, 2);
     assert.equal(queue.length, 2);
-    assert.equal(JSON.parse(store.get(MILITARY_HISTORY_KEY)).theaters['middle-east'].length, 1, 'the same snapshot is counted once');
+    assert.equal(JSON.parse(store.get(MILITARY_HISTORY_KEY)).theaters['middle-east'].length, 7, 'the same snapshot is counted once');
   });
 
   it('a snapshot that outlives a tick keeps the severity it was first raised with', async () => {
@@ -424,6 +439,40 @@ describe('seed-intelligence-findings military', () => {
     ]), { nowMs: NOW });
     await runTick(redis, { nowMs: NOW, editions: [] });
     assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+  });
+
+  it('snapshots older than the 48 h window do not count toward the warm-up', async () => {
+    // The flights seeder was down for two days; the history key outlives that.
+    const { redis, queue } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 12 }))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW - 49 * HOUR)],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
+  });
+
+  it('counts snapshots, not samples: three busy theaters over two snapshots are not a baseline', async () => {
+    const rows = [[NOW - 2 * HOUR, 9, 0, 0, 9], [NOW - HOUR, 9, 0, 0, 9]];
+    const { redis, queue } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 12 }))],
+      [MILITARY_HISTORY_KEY, JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters: { 'europe-west': rows, 'europe-east': rows, 'pacific-west': rows } })],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
+  });
+
+  it('a theater with flights in only some counted snapshots is judged on all of them, not the default baseline', async () => {
+    const times = Array.from({ length: 6 }, (_, i) => NOW - (i + 1) * HOUR);
+    const { redis, queue } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 10 }))],
+      [MILITARY_HISTORY_KEY, JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters: {
+        'europe-west': times.map((t) => [t, 1, 0, 0, 1]),
+        // 10 transports in three of the six snapshots, none in the others.
+        'middle-east': times.slice(0, 3).map((t) => [t, 10, 0, 0, 10]),
+      } })],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
   });
 
   it('five counted snapshots are one short of the warm-up, on the first check and on the rerun', async () => {
