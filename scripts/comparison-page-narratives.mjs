@@ -1440,7 +1440,7 @@ export const COMPARISON_NARRATIVES = {
         ],
         cons: [
           'No public traffic-camera layer comparable to the OSIRIS camera map, and the AGPL-3.0 license is stricter than MIT for network use.',
-          'Governed MCP data calls and the REST API are paid. Keyless casual reads of every feed are not the World Monitor API model.',
+          'The REST API, and MCP tools beyond 5 cached calls a day on a free account, are paid. Keyless casual reads of every feed are not the World Monitor API model.',
         ],
         bestFor: 'Teams that want live maritime and coded conflict context, alerts, and a published API, and who can use the AGPL-3.0 source or a hosted subscription.',
         skipIf: 'You mainly want traffic cameras, an MIT codebase, or keyless MCP calls with your own model key for forecasts.',
