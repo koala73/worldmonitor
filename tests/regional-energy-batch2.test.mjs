@@ -249,11 +249,13 @@ describe('Guatemala MEM fuel prices', () => {
   // SheetJS reads date cells as Date objects; the fixture stores them as { date }.
   const sheetRows = () => capture.rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
   const city = label => `${label}; Guatemala City`;
-  const workbook = async (rows = sheetRows(), merges = []) => {
+  const workbook = async (rows = sheetRows(), merges = [], errorCells = []) => {
     const XLSX = await import('@e965/xlsx');
     const book = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet(rows, { UTC: true });
     if (merges.length > 0) sheet['!merges'] = merges;
+    // Excel error cells (#N/A is code 0x2A), as a broken formula in the publisher's sheet leaves them.
+    for (const { r, c } of errorCells) sheet[XLSX.utils.encode_cell({ r, c })] = { t: 'e', v: 0x2a, w: '#N/A' };
     XLSX.utils.book_append_sheet(book, sheet, capture.sheet);
     return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   };
@@ -344,6 +346,15 @@ describe('Guatemala MEM fuel prices', () => {
     const data = await fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') });
     assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP 25 lb cylinder')), 126);
     assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP')), 5.04);
+  });
+
+  it('fails on an Excel error cell in a price column instead of reading it as a blank day', async () => {
+    const rows = sheetRows();
+    const r = rows.findLastIndex(row => row[0] instanceof Date);
+    const bytes = await workbook(rows, [], [{ r, c: 2 }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') }), /Invalid energy measurement/);
   });
 });
 

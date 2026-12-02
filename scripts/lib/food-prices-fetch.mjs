@@ -52,15 +52,8 @@ const MAX_SHEET_ROWS = 20_000;
 const MAX_SHEET_COLUMNS = 512;
 
 export async function readWorkbook(bytes) {
-  const { unzipSync } = await import('fflate');
-  let expanded = 0;
-  unzipSync(new Uint8Array(bytes), { filter: file => {
-    expanded += file.originalSize;
-    if (expanded > 50_000_000) throw new Error('food workbook exceeds expansion limit');
-    return false;
-  } });
   const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
-  const book = readXlsxWorkbook(bytes);
+  const book = readXlsxWorkbook(bytes, { maxExpandedBytes: 50_000_000 });
   return book.SheetNames.map(name => xlsxSheetRows(book.Sheets[name], {
     maxRows: MAX_SHEET_ROWS,
     maxCols: MAX_SHEET_COLUMNS,

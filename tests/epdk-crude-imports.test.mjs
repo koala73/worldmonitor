@@ -219,6 +219,30 @@ describe('assertZipExpansionWithin', () => {
   it('refuses a buffer that is not a readable ZIP', () => {
     assert.throws(() => assertZipExpansionWithin(Buffer.from('PK not really a zip'), 1_000_000), /ZIP/);
   });
+
+  it('refuses a ZIP64 locator, which makes fflate read a different central directory than the guard', async () => {
+    const buf = await padded(1_000);
+    const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50, 0);
+    const withLocator = Buffer.concat([buf.subarray(0, eocd), locator, buf.subarray(eocd)]);
+    assert.throws(() => assertZipExpansionWithin(withLocator, 1_000_000), /ZIP64/);
+  });
+
+  it('counts the declared size fflate preallocates, even when the real stream is small', async () => {
+    const buf = Buffer.from(await padded(1_000));
+    for (let i = 0; i + 4 <= buf.length; i++) {
+      if (buf.readUInt32LE(i) === 0x02014b50) buf.writeUInt32LE(0xfffffff0, i + 24);
+    }
+    assert.throws(() => assertZipExpansionWithin(buf, 1_000_000), /expands past/);
+  });
+
+  it('refuses an archive whose two entry counts disagree (fflate walks the on-disk count)', async () => {
+    const buf = Buffer.from(await padded(1_000));
+    const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    buf.writeUInt16LE(3, eocd + 8);
+    assert.throws(() => assertZipExpansionWithin(buf, 1_000_000), /ZIP/);
+  });
 });
 
 describe('EPDK crude import tables', () => {

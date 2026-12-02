@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from '@e965/xlsx';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import {
   readXlsxWorkbook,
   xlsxCellValue,
@@ -180,6 +181,113 @@ describe('scripts/_xlsx-utils.mjs', () => {
     // Forge the first local file header uncompressed size to ~4 GB while keeping valid deflate bytes.
     const forged = Buffer.from(valid);
     forged.writeUInt32LE(0xffffff00, 22);
-    assert.throws(() => readXlsxWorkbook(forged), /ZIP declared size exceeds limit/);
+    assert.throws(() => readXlsxWorkbook(forged), /workbook ZIP expands past/);
+  });
+
+  it('measures real inflation when the local header hides the size behind a data descriptor (CWE-789)', () => {
+    // CD declares 1000 bytes, LFH declares 0 with flag bit 3: SheetJS sizes the inflate from the
+    // LFH and grows without bound, so only a real bounded inflate catches it.
+    const forged = deflatedWorkbookWithBigSheet(400_000);
+    const entry = zipEntries(forged).find((e) => e.name === 'xl/worksheets/sheet1.xml');
+    forged.writeUInt16LE(forged.readUInt16LE(entry.local + 6) | 0x8, entry.local + 6);
+    forged.writeUInt32LE(0, entry.local + 18);
+    forged.writeUInt32LE(0, entry.local + 22);
+    forged.writeUInt32LE(1000, entry.cd + 24);
+    assert.throws(() => readXlsxWorkbook(forged, { maxExpandedBytes: 200_000 }), /workbook ZIP expands past/);
+  });
+
+  it('fails closed when trailing bytes push the end-of-central-directory record out of the search window', () => {
+    const big = deflatedWorkbookWithBigSheet(400_000);
+    assert.throws(() => readXlsxWorkbook(big, { maxExpandedBytes: 200_000 }), /workbook ZIP expands past/);
+    const padded = Buffer.concat([big, Buffer.alloc(70_000)]);
+    assert.throws(() => readXlsxWorkbook(padded, { maxExpandedBytes: 200_000 }), /not a readable XLSX ZIP/);
+  });
+
+  it('uses the same end-of-central-directory record SheetJS picks (last signature in the file)', () => {
+    const valid = buildXlsx([['Data', [['a', 1]]]]);
+    const decoy = Buffer.concat([valid, Buffer.from([0x50, 0x4b, 0x05, 0x06])]);
+    assert.throws(() => readXlsxWorkbook(decoy), /not a readable XLSX ZIP/);
+  });
+
+  it('rejects non-ZIP input instead of letting SheetJS sniff HTML/CSV', () => {
+    assert.throws(() => readXlsxWorkbook(Buffer.from('<html><table><tr><td>1</td></tr></table></html>')), /not a readable XLSX ZIP/);
+  });
+
+  it('rejects ZIP64 extra fields, ZIP64 locators, and bad local-header signatures', () => {
+    // Zip with a 4-byte-longer name, then turn the name's last 4 bytes into a ZIP64 (0x0001) extra
+    // field in both the local header and the central directory.
+    const withZip64Extra = Buffer.from(zipSync({ 'xl/workbook.xmlXXXX': new Uint8Array(10) }));
+    const [entry] = zipEntries(withZip64Extra);
+    for (const [nameAt, nameLengthAt, extraLengthAt] of [
+      [entry.local + 30, entry.local + 26, entry.local + 28],
+      [entry.cd + 46, entry.cd + 28, entry.cd + 30],
+    ]) {
+      const nameLength = withZip64Extra.readUInt16LE(nameLengthAt) - 4;
+      withZip64Extra.writeUInt16LE(nameLength, nameLengthAt);
+      withZip64Extra.writeUInt16LE(4, extraLengthAt);
+      withZip64Extra.writeUInt16LE(0x0001, nameAt + nameLength);
+      withZip64Extra.writeUInt16LE(0, nameAt + nameLength + 2);
+    }
+    assert.throws(() => readXlsxWorkbook(withZip64Extra), /not a readable XLSX ZIP \(ZIP64\)/);
+
+    const valid = buildXlsx([['Data', [['a', 1]]]]);
+    const eocd = valid.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50, 0);
+    const withLocator = Buffer.concat([valid.subarray(0, eocd), locator, valid.subarray(eocd)]);
+    assert.throws(() => readXlsxWorkbook(withLocator), /not a readable XLSX ZIP \(ZIP64\)/);
+
+    const badLocal = Buffer.from(valid);
+    const [, second] = zipEntries(badLocal);
+    badLocal.writeUInt32LE(0, second.local);
+    assert.throws(() => readXlsxWorkbook(badLocal), /not a readable XLSX ZIP \(local header\)/);
+  });
+
+  it('caps real cells, not a stale declared <dimension>', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([['a', 1], ['b', 2]]);
+    sheet['!ref'] = 'A1:AZ30000';
+    const wb = readXlsxWorkbook(buildXlsx([['Stale', sheet]]));
+    assert.equal(wb.Sheets.Stale['!ref'], 'A1:AZ30000');
+    assert.deepEqual(xlsxSheetRows(wb.Sheets.Stale, { maxRows: 20_000, maxCols: 512 }), [['a', 1], ['b', 2]]);
+    const { rowCount, rows } = xlsxIndexedRows(wb.Sheets.Stale, { maxRows: 20_000, maxCols: 64 });
+    assert.equal(rowCount, 2);
+    assert.equal(rows.get(2)?.get(2), 2);
+  });
+
+  it('expands merged cells in xlsxIndexedRows like ExcelJS getCell did', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([['Date', 'Tenor'], [null, 5]], { UTC: true });
+    sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }];
+    const wb = readXlsxWorkbook(buildXlsx([['Merged', sheet]]));
+    const { rowCount, rows } = xlsxIndexedRows(wb.Sheets.Merged);
+    assert.equal(rowCount, 2);
+    assert.equal(rows.get(2)?.get(1), 'Date');
+    assert.equal(rows.get(2)?.get(2), 5);
   });
 });
+
+function zipEntries(buf) {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buf.readUInt16LE(eocd + 10);
+  let at = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let i = 0; i < count; i += 1) {
+    const nameLength = buf.readUInt16LE(at + 28);
+    entries.push({
+      cd: at,
+      nameLength,
+      name: buf.subarray(at + 46, at + 46 + nameLength).toString('latin1'),
+      local: buf.readUInt32LE(at + 42),
+    });
+    at += 46 + nameLength + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+  return entries;
+}
+
+/** A deflated workbook whose sheet XML is padded with whitespace to `sheetBytes`. */
+function deflatedWorkbookWithBigSheet(sheetBytes) {
+  const files = unzipSync(new Uint8Array(buildXlsx([['Data', [['a', 1]]]])));
+  const xml = strFromU8(files['xl/worksheets/sheet1.xml']);
+  const padded = xml.replace('<sheetData>', `<sheetData>${' '.repeat(sheetBytes)}`);
+  files['xl/worksheets/sheet1.xml'] = strToU8(padded);
+  return Buffer.from(zipSync(files, { level: 9 }));
+}

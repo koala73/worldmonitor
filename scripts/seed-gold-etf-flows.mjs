@@ -17,8 +17,8 @@ const GLD_TTL = 86400;
 // broke the original CSV parser with "Parsed only 0 rows" on every run.
 //
 // The new endpoint serves the full history as XLSX (~530 KB, sheet "US GLD
-// Historical Archive", ~5500 rows). Parse with exceljs (already in scripts
-// package deps).
+// Historical Archive", ~5500 rows). Parsed with @e965/xlsx through
+// scripts/_xlsx-utils.mjs.
 const GLD_API_BASE = 'https://api.spdrgoldshares.com/api/v1';
 const GLD_ORIGIN = 'https://www.spdrgoldshares.com';
 const GLD_HIST_URL = `${GLD_API_BASE}/historical-archive?product=gld&exchange=NYSE&lang=en`;
@@ -57,9 +57,9 @@ function parseSpdrDate(raw) {
  * Parse the XLSX historical archive into an ascending-by-date array of
  * `{ date, tonnes, aum, nav }` records. Exposed for unit tests.
  */
-// The archive is ~530 KB and inflates to a few MB. ExcelJS inflates every
-// entry in memory, and JSZip acts on each entry's declared size, so a small
-// download could otherwise expand without bound.
+// The archive is ~530 KB and inflates to a few MB. A ZIP parser inflates
+// every entry in memory and may preallocate each entry's declared size, so a
+// small download could otherwise expand without bound.
 export const MAX_GLD_ARCHIVE_BYTES = 20 * 1024 * 1024;
 export const MAX_GLD_XLSX_EXPANDED_BYTES = 200 * 1024 * 1024;
 
@@ -88,8 +88,8 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
     }
   }
   if (eocd === -1) throw notAZip('no end of central directory');
-  // JSZip reads a different directory when any end-record field is at its
-  // maximum (its ZIP64 branch) or when a ZIP64 locator precedes the record.
+  // ZIP readers switch to a different directory when an end-record field is
+  // at its maximum or a ZIP64 locator precedes the record; refuse both.
   const disks = [buf.readUInt16LE(eocd + 4), buf.readUInt16LE(eocd + 6)];
   const counts = [buf.readUInt16LE(eocd + 8), buf.readUInt16LE(eocd + 10)];
   const dirSize = buf.readUInt32LE(eocd + 12);
@@ -98,12 +98,14 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
     || (eocd >= 20 && buf.readUInt32LE(eocd - 20) === 0x07064b50)) {
     throw notAZip('ZIP64 archives are not accepted');
   }
-  // JSZip shifts every offset by any gap between the directory's declared end
-  // and the end record (bytes prepended to the archive). Refuse that layout so
-  // the offsets read here are the ones it uses.
+  // Some readers shift every offset by any gap between the directory's
+  // declared end and the end record (bytes prepended to the archive). Refuse
+  // that layout so the offsets read here are the only ones a reader can use.
   if (dirOffset + dirSize !== eocd) throw notAZip('central directory does not end at the end record');
-  // JSZip walks the records by signature and ignores the declared count, so
-  // walk them the same way and refuse an archive whose count disagrees.
+  // Walk the records by signature and refuse an archive whose declared count
+  // disagrees, so neither a count-walking nor a signature-walking reader sees
+  // an entry this check skipped. readXlsxWorkbook then re-checks the archive
+  // the way SheetJS itself reads it.
   const count = counts[1];
   let at = dirOffset;
   let declared = 0;

@@ -156,7 +156,7 @@ describe('seed-gold-etf-flows: archive size limits', () => {
   });
 
   it('checks every central-directory record, not just the count the archive claims', () => {
-    // JSZip walks the records by signature and ignores this count.
+    // A reader that walks records by signature ignores this count.
     const bomb = (entryCount) => buildZip(Buffer.alloc(4 * 1024 * 1024), { declaredSize: 100, method: 8, entryCount });
     assert.throws(() => assertXlsxExpansionWithin(bomb(0), 1024 * 1024));
     assert.throws(() => assertXlsxExpansionWithin(bomb(2), 1024 * 1024));
@@ -165,10 +165,10 @@ describe('seed-gold-etf-flows: archive size limits', () => {
     assert.doesNotThrow(() => assertXlsxExpansionWithin(small(1)));
   });
 
-  it('refuses a directory JSZip would locate differently from the end record', () => {
-    // A MAX-valued field sends JSZip down its ZIP64 branch, which reads a
-    // different directory; a size that does not reach the end record makes it
-    // shift every offset by the gap.
+  it('refuses a directory a ZIP reader could locate differently from the end record', () => {
+    // A MAX-valued field sends a reader down its ZIP64 branch, which reads a
+    // different directory; a size that does not reach the end record makes
+    // some readers shift every offset by the gap.
     const small = (patchEnd) => buildZip(Buffer.from('<x/>'), { patchEnd });
     assert.throws(() => assertXlsxExpansionWithin(small((end) => end.writeUInt16LE(0xFFFF, 4))), /ZIP64/);
     assert.throws(() => assertXlsxExpansionWithin(small((end) => end.writeUInt32LE(end.readUInt32LE(12) + 4, 12))), /does not end at/);

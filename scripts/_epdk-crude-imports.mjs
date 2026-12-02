@@ -157,8 +157,12 @@ function cellValue(attrs, body, sharedStrings) {
  * Reads only cell values: a full workbook model (ExcelJS) needed ~480 MB for
  * a 514 KB annex with ~2,100 merged ranges.
  */
+const XLSX_PARTS_READ = /^xl\/(?:workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/;
+
 async function xlsxSheetRows(buffer) {
-  const files = unzipSync(new Uint8Array(buffer));
+  // fflate inflates every entry it is not filtered away from; skip media and
+  // other parts this reader never looks at.
+  const files = unzipSync(new Uint8Array(buffer), { filter: (file) => XLSX_PARTS_READ.test(file.name) });
   const read = (path) => (files[path] ? strFromU8(files[path]) : null);
   const sstXml = read('xl/sharedStrings.xml');
   const sharedStrings = sstXml ? [...xmlElements(sstXml, 'si')].map((si) => runText(si.body ?? '')) : [];
@@ -483,12 +487,17 @@ export async function fetchEpdkCrudeImports({ wantedMonths, fetchText, fetchBuff
         const buf = await fetchBuffer(doc.url);
         if (!isZip(buf)) continue;
         assertZipExpansionWithin(buf, maxInflatedBytes);
-        const probe = unzipSync(new Uint8Array(buf), {
-          filter: (file) => file.name === 'word/document.xml' || file.name === 'xl/workbook.xml',
+        // Read entry names only; the table parser inflates what it needs.
+        const names = new Set();
+        unzipSync(new Uint8Array(buf), {
+          filter: (file) => {
+            names.add(file.name);
+            return false;
+          },
         });
-        const tables = probe['word/document.xml']
+        const tables = names.has('word/document.xml')
           ? await tablesFromDocx(buf)
-          : probe['xl/workbook.xml']
+          : names.has('xl/workbook.xml')
             ? await tablesFromXlsx(buf)
             : [];
         const entries = tables.map(crudeImportsFromTable).filter((e) => e && e.month === report.month);

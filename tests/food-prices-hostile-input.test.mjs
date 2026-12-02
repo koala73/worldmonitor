@@ -84,8 +84,9 @@ test('workbooks with a cell far beyond any real sheet are refused before rows ar
   XLSX.utils.book_append_sheet(wide, { [wideCol]: { t: 'n', v: 1 }, '!ref': `${wideCol}:${wideCol}` }, 's');
   await assert.rejects(readWorkbook(Buffer.from(XLSX.write(wide, { type: 'buffer', bookType: 'xlsx', UTC: true }))), /sheet exceeds size limit/);
   const normal = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(normal, XLSX.utils.aoa_to_sheet([['a', 1], ['b', 2]], { UTC: true }), 's');
-  assert.deepEqual(await readWorkbook(Buffer.from(XLSX.write(normal, { type: 'buffer', bookType: 'xlsx', UTC: true }))), [[['a', 1], ['b', 2]]]);
+  // A blank row keeps its slot: the PBS parser reads rows by offset from the header.
+  XLSX.utils.book_append_sheet(normal, XLSX.utils.aoa_to_sheet([['a', 1], [], ['b', 2]], { UTC: true }), 's');
+  assert.deepEqual(await readWorkbook(Buffer.from(XLSX.write(normal, { type: 'buffer', bookType: 'xlsx', UTC: true }))), [[['a', 1], [], ['b', 2]]]);
   const hugeMerge = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(hugeMerge, {
     A1: { t: 's', v: 'x' },

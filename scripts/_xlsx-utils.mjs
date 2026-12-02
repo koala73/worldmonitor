@@ -1,69 +1,103 @@
+import { inflateRawSync } from 'node:zlib';
 import * as XLSX from '@e965/xlsx';
 
 const MAX_EXCEL_ROW = 1_048_575;
 const MAX_EXCEL_COL = 16_383;
-const DEFAULT_MAX_ZIP_DECLARED_BYTES = 100_000_000;
+const DEFAULT_MAX_EXPANDED_BYTES = 100_000_000;
+const EOCD_SEARCH_WINDOW = 65_557;
+
+function hasZip64Extra(view, at, length) {
+  const end = at + length;
+  while (at + 4 <= end) {
+    if (view.getUint16(at, true) === 0x0001) return true;
+    at += 4 + view.getUint16(at + 2, true);
+  }
+  return false;
+}
 
 /**
- * Guard against ZIP local/central-directory headers declaring huge uncompressed
- * sizes (CWE-789) before `@e965/xlsx`'s pure-JS inflater preallocates buffers.
+ * Throws unless the XLSX ZIP expands to at most `maxBytes` the way `@e965/xlsx`
+ * reads it (CWE-789). SheetJS picks the last end-of-central-directory record,
+ * walks its entry count, trusts each local file header's sizes (and ZIP64
+ * extras) over the central directory, and inflates from the local header's
+ * data start until the deflate stream ends, growing without bound when the
+ * local size is 0. So this guard follows the same records, rejects every shape
+ * where the two views can differ, and measures real output with a bounded
+ * inflate instead of trusting declared sizes.
  */
-function assertZipDeclaredSizeWithin(input, maxDeclaredBytes) {
-  if (input.byteLength < 22 || input[0] !== 0x50 || input[1] !== 0x4b) return;
-  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
-  const searchStart = Math.max(0, input.byteLength - 65_557);
+function assertXlsxZipWithin(input, maxBytes) {
+  const bad = (why) => new Error(`not a readable XLSX ZIP (${why})`);
+  const len = input.byteLength;
+  if (len < 22 || input[0] !== 0x50 || input[1] !== 0x4b || input[2] !== 0x03 || input[3] !== 0x04) {
+    throw bad('signature');
+  }
+  const view = new DataView(input.buffer, input.byteOffset, len);
+  const buf = Buffer.from(input.buffer, input.byteOffset, len);
+
+  // SheetJS scans backwards from the last byte for the first EOCD signature.
   let eocd = -1;
-  for (let i = input.byteLength - 22; i >= searchStart; i -= 1) {
+  for (let i = len - 4; i >= Math.max(0, len - EOCD_SEARCH_WINDOW); i -= 1) {
     if (view.getUint32(i, true) === 0x06054b50) {
       eocd = i;
       break;
     }
   }
-  if (eocd < 0) return;
+  if (eocd < 0 || eocd + 22 > len) throw bad('end of central directory');
+  if (eocd >= 20 && view.getUint32(eocd - 20, true) === 0x07064b50) throw bad('ZIP64');
 
-  const cdSize = view.getUint32(eocd + 12, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-  if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize > eocd) {
-    throw new Error('workbook ZIP directory exceeds size limit');
-  }
+  const count = view.getUint16(eocd + 8, true);
+  if (count !== view.getUint16(eocd + 10, true)) throw bad('entry count');
+  let at = view.getUint32(eocd + 16, true);
+  let total = 0;
+  for (let i = 0; i < count; i += 1) {
+    if (at + 46 > len || view.getUint32(at, true) !== 0x02014b50) throw bad('central directory');
+    const cdUncompressed = view.getUint32(at + 24, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const local = view.getUint32(at + 42, true);
+    if (at + 46 + nameLength + extraLength > len) throw bad('central directory');
+    if (hasZip64Extra(view, at + 46 + nameLength, extraLength)) throw bad('ZIP64');
+    at += 46 + nameLength + extraLength + view.getUint16(at + 32, true);
 
-  let totalDeclared = 0;
-  let at = cdOffset;
-  const cdEnd = cdOffset + cdSize;
-  while (at + 46 <= cdEnd) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
-    const cdUncomp = view.getUint32(at + 24, true);
-    const nameLen = view.getUint16(at + 28, true);
-    const extraLen = view.getUint16(at + 30, true);
-    const commentLen = view.getUint16(at + 32, true);
-    const localOffset = view.getUint32(at + 42, true);
-    if (cdUncomp === 0xffffffff || localOffset === 0xffffffff) {
-      throw new Error('workbook ZIP declared size exceeds limit');
-    }
-    let lfhUncomp = 0;
-    if (localOffset + 30 <= input.byteLength && view.getUint32(localOffset, true) === 0x04034b50) {
-      lfhUncomp = view.getUint32(localOffset + 22, true);
-      if (lfhUncomp === 0xffffffff) {
-        throw new Error('workbook ZIP declared size exceeds limit');
+    if (local + 30 > len || view.getUint32(local, true) !== 0x04034b50) throw bad('local header');
+    const method = view.getUint16(local + 8, true);
+    const localCompressed = view.getUint32(local + 18, true);
+    const localUncompressed = view.getUint32(local + 22, true);
+    const localNameLength = view.getUint16(local + 26, true);
+    const localExtraLength = view.getUint16(local + 28, true);
+    const start = local + 30 + localNameLength + localExtraLength;
+    if (start > len) throw bad('local header');
+    if (hasZip64Extra(view, local + 30 + localNameLength, localExtraLength)) throw bad('ZIP64');
+
+    // A preallocation from either declared size counts even if the stream is short.
+    let produced;
+    if (method === 0) {
+      produced = Math.min(localCompressed, len - start);
+    } else if (method === 8) {
+      const left = maxBytes - total;
+      try {
+        produced = inflateRawSync(buf.subarray(start), { maxOutputLength: Math.max(1, left + 1) }).length;
+      } catch (err) {
+        if (err?.code !== 'ERR_BUFFER_TOO_LARGE') throw bad(err.message);
+        produced = left + 1;
       }
+    } else {
+      throw bad(`compression method ${method}`);
     }
-    totalDeclared += Math.max(cdUncomp, lfhUncomp);
-    if (totalDeclared > maxDeclaredBytes) {
-      throw new Error('workbook ZIP declared size exceeds limit');
-    }
-    at += 46 + nameLen + extraLen + commentLen;
+    total += Math.max(produced, localUncompressed, cdUncompressed);
+    if (total > maxBytes) throw new Error(`workbook ZIP expands past ${maxBytes} bytes`);
   }
 }
 
 /**
  * Parse an XLSX buffer/Uint8Array with UTC dates and minimal metadata overhead.
+ * Rejects anything that is not a ZIP, and any ZIP that would expand past
+ * `maxExpandedBytes` (default 100 MB) inside SheetJS.
  */
 export function readXlsxWorkbook(bytes, options = {}) {
-  const { maxDeclaredBytes = DEFAULT_MAX_ZIP_DECLARED_BYTES, ...xlsxOptions } = options;
+  const { maxExpandedBytes = DEFAULT_MAX_EXPANDED_BYTES, ...xlsxOptions } = options;
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (maxDeclaredBytes != null) {
-    assertZipDeclaredSizeWithin(input, maxDeclaredBytes);
-  }
+  assertXlsxZipWithin(input, maxExpandedBytes);
   return XLSX.read(input, {
     type: 'array',
     cellDates: true,
@@ -94,10 +128,26 @@ export function xlsxSheetBounds(sheet) {
 }
 
 /**
+ * The caps apply to real cells, which the per-cell loop checks. A declared
+ * `<dimension>` (`!ref`) can be stale or tool-inflated on a legitimate file, so
+ * it is not trusted on its own. Only when SheetJS truncated the sheet
+ * (`sheetRows`, which sets `!fullref`) are the dropped cells invisible to that
+ * loop, so the declared full range is the only evidence left.
+ */
+function assertTruncatedBoundsWithin(sheet, maxRows, maxCols, sizeLimitError) {
+  if (!sheet?.['!fullref']) return;
+  const { rowCount, colCount } = xlsxSheetBounds(sheet);
+  if ((maxRows != null && rowCount > maxRows) || (maxCols != null && colCount > maxCols)) {
+    throw new Error(sizeLimitError);
+  }
+}
+
+/**
  * Extract 0-indexed row arrays from a sparse SheetJS worksheet without
  * densifying far-right columns (CWE-770).
  *
- * - `maxRows` / `maxCols`: reject sheets whose declared bounds or merges exceed the cap.
+ * - `maxRows` / `maxCols`: reject sheets whose cells or merges exceed the cap
+ *   (and, for a `sheetRows`-truncated sheet, whose declared full range does).
  * - `clipCols`: ignore cells at 0-based column index >= `clipCols`.
  * - `includeEmptyRows`: emit empty `[]` rows for gaps from row 0 to the last
  *   populated row (matching ExcelJS `eachRow({ includeEmpty: true })`).
@@ -116,10 +166,7 @@ export function xlsxSheetRows(sheet, {
 } = {}) {
   if (!sheet) return [];
   const effectiveMaxCols = maxCols !== undefined ? maxCols : clipCols == null ? 1_024 : null;
-  const { rowCount, colCount } = xlsxSheetBounds(sheet);
-  if ((maxRows != null && rowCount > maxRows) || (effectiveMaxCols != null && colCount > effectiveMaxCols)) {
-    throw new Error(sizeLimitError);
-  }
+  assertTruncatedBoundsWithin(sheet, maxRows, effectiveMaxCols, sizeLimitError);
 
   const rowMap = new Map();
   let maxPopulatedRow = -1;
@@ -209,7 +256,8 @@ export function xlsxSheetRows(sheet, {
 
 /**
  * Extract a 1-indexed Map<rowNumber, Map<colNumber, value>> for row/column
- * lookups (matching 1-based getRow/getCell indexing) with bounded dimensions.
+ * lookups (matching 1-based ExcelJS getRow/getCell indexing, including the
+ * master value on merged cells) with the same bounds as `xlsxSheetRows`.
  */
 export function xlsxIndexedRows(sheet, {
   maxRows = 50_000,
@@ -218,31 +266,13 @@ export function xlsxIndexedRows(sheet, {
   sizeLimitError = 'workbook sheet exceeds size limit',
 } = {}) {
   const rows = new Map();
-  let rowCount = 0;
-  if (!sheet) return { rowCount, rows };
-
-  const bounds = xlsxSheetBounds(sheet);
-  if ((maxRows != null && bounds.rowCount > maxRows) || (maxCols != null && bounds.colCount > maxCols)) {
-    throw new Error(sizeLimitError);
-  }
-
-  for (const key of Object.keys(sheet)) {
-    if (key.startsWith('!')) continue;
-    const { r, c } = XLSX.utils.decode_cell(key);
-    if (maxRows != null && r >= maxRows) throw new Error(sizeLimitError);
-    if (maxCols != null && c >= maxCols) throw new Error(sizeLimitError);
-    const value = xlsxCellValue(sheet[key], { preserveErrors });
-    if (value === undefined) continue;
-    const rowNumber = r + 1;
-    const colNumber = c + 1;
-    let cols = rows.get(rowNumber);
-    if (!cols) {
-      cols = new Map();
-      rows.set(rowNumber, cols);
-    }
-    cols.set(colNumber, value);
-    if (rowNumber > rowCount) rowCount = rowNumber;
-  }
-
-  return { rowCount, rows };
+  const grid = xlsxSheetRows(sheet, { maxRows, maxCols, preserveErrors, sizeLimitError, includeEmptyRows: true });
+  grid.forEach((row, r) => {
+    const cols = new Map();
+    row.forEach((value, c) => {
+      if (value !== undefined) cols.set(c + 1, value);
+    });
+    if (cols.size > 0) rows.set(r + 1, cols);
+  });
+  return { rowCount: grid.length, rows };
 }

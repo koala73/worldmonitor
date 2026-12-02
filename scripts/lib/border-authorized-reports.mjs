@@ -1,4 +1,3 @@
-import { unzipSync } from 'fflate';
 import { monthlyRoute } from './border-route-arrivals.mjs';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -24,14 +23,8 @@ const FRONTEX_ROUTES = {
 };
 
 export async function parseFrontex(bytes) {
-  let expandedSize = 0;
-  unzipSync(new Uint8Array(bytes), { filter: file => {
-    expandedSize += file.originalSize;
-    if (expandedSize > 50_000_000) throw new Error('Frontex workbook exceeds size budget');
-    return false;
-  } });
   const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
-  const book = readXlsxWorkbook(bytes, { sheets: ['Detections_of_IBC'] });
+  const book = readXlsxWorkbook(bytes, { sheets: ['Detections_of_IBC'], maxExpandedBytes: 50_000_000 });
   const sheet = book.Sheets.Detections_of_IBC;
   const rows = xlsxSheetRows(sheet, { maxRows: 20_000, maxCols: 512 });
   const headerIndex = rows.findIndex(values => values?.[0] === 'Route' && values?.[1] === 'Border type or inland' && values?.[2] === 'Nationality');
