@@ -44,10 +44,10 @@ const CONTEXTUAL_COMPARISONS = {
   ...Object.fromEntries(['iran', 'israel', 'lebanon'].map((slug) => [
     `/countries/${slug}/`, ['liveuamap-alternatives', 'worldmonitor-vs-liveuamap'],
   ])),
-  '/tools/': ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-dataminr'],
+  '/tools/': ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-osiris'],
   '/tools/signal-convergence/': ['worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
-  '/tools/natural-hazard-pulse/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data'],
-  '/tools/airspace-disruption-checker/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data'],
+  '/tools/natural-hazard-pulse/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],
+  '/tools/airspace-disruption-checker/': ['travel-risk-intelligence-vs-assistance', 'mcp-servers-for-geopolitical-data', 'worldmonitor-vs-osiris'],
   '/use-cases/monitor-country-risk/': ['travel-risk-intelligence-vs-assistance', 'best-geopolitical-risk-dashboards'],
   '/use-cases/verify-breaking-news/': ['worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
   '/use-cases/monitor-supply-chain-disruptions/': ['chokepoint-monitoring-tools', 'worldmonitor-vs-recorded-future'],
@@ -55,7 +55,7 @@ const CONTEXTUAL_COMPARISONS = {
 
 const COMPARISON_GROUPS = [
   ['liveuamap-alternatives', 'worldmonitor-vs-liveuamap', 'worldmonitor-vs-deepstatemap', 'worldmonitor-vs-acled', 'worldmonitor-vs-gdelt'],
-  ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
+  ['best-geopolitical-risk-dashboards', 'free-geopolitical-risk-dashboards', 'worldmonitor-vs-osiris', 'worldmonitor-vs-dataminr', 'worldmonitor-vs-recorded-future'],
   ['mcp-servers-for-geopolitical-data', 'worldmonitor-vs-gdelt', 'worldmonitor-vs-acled', 'free-geopolitical-risk-dashboards'],
   ['chokepoint-monitoring-tools', 'travel-risk-intelligence-vs-assistance', 'best-geopolitical-risk-dashboards', 'worldmonitor-vs-dataminr'],
 ];
@@ -138,6 +138,7 @@ export const COMPARISON_HUB_MATRIX_ROWS = [
   ['ICG CrisisWatch', 'Free', 'Monthly publication', '70+ conflicts worldwide', 'No', 'No', MCP_UNVERIFIED, 'Proprietary (free publications)', 'Analyst-authored', 'Archive to 2003', 'Expert conflict early-warning briefs'],
   ['Crisis24', 'Undisclosed (enterprise-negotiated)', '24/7 analyst desk', 'Travel risk alerts + assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Analyst network', 'Not published', 'Duty-of-care alerting with assistance coordination'],
   ['International SOS', 'Undisclosed (enterprise-negotiated)', '24/7 assistance centers', 'Medical and security assistance', 'Yes (enterprise)', 'Yes (enterprise)', MCP_UNVERIFIED, 'Proprietary', 'Global assistance network', 'Case archive', 'Assistance delivery: medical evacuation and response'],
+  ['OSIRIS', 'Free (no published paid plan)', 'Layer-dependent. Public maritime route returned 0 ships on 2 December 2026', 'Flights, CCTV, quakes, fires, news, 15 curated conflict zones, 52 ports and 10 chokepoints', 'No', 'Yes (public map feeds, no key)', 'Yes (public, keyless reads; forecasts need your model key)', 'MIT', 'README states 17,000+ cameras; 15 curated conflict zones', 'Not published', 'Public traffic cameras on a 3D map and keyless MCP reads'],
 ];
 
 const COMPARISON_PAGE_SEEDS = [
@@ -335,6 +336,31 @@ const COMPARISON_PAGE_SEEDS = [
       ['What is the best Deep State Map alternative?', 'World Monitor, when you need coverage beyond Ukraine: it adds global conflict domains plus maritime, aviation, market, and infrastructure signals on one free map.'],
       ['Is Deep State Map free?', 'Yes, Deep State Map is free and ad-supported with manual analyst updates for the Ukraine theatre. World Monitor is also free without signup and adds global multi-domain coverage.'],
       ['Which tool has better Ukraine frontline detail?', 'Deep State Map. Its analyst-maintained frontline geometry is more granular. World Monitor prioritizes breadth across theatres and domains.'],
+    ],
+  },
+  {
+    slug: 'worldmonitor-vs-osiris',
+    path: '/compare/worldmonitor-vs-osiris/',
+    title: 'World Monitor vs OSIRIS | World Monitor',
+    metaDescription: 'Compare World Monitor with OSIRIS on cameras, live AIS, coded conflict, alerts, licensing, and API access, including where the free 3D map wins.',
+    h1: 'World Monitor vs OSIRIS',
+    competitors: ['OSIRIS'],
+    claim: 'Live AIS, coded conflict, and governed access',
+    summary: 'OSIRIS wins cameras and keyless MCP. World Monitor wins live AIS and alerts.',
+    capabilityCheckedOn: '2 December 2026',
+    matrixRows: [
+      ['World Monitor', '$0 dashboard; 5 cached MCP calls/day (free account); Pro $39.99/mo; API from $99.99/mo', WORLD_MONITOR_UPDATE_CADENCE, 'Conflict, maritime AIS, aviation, markets, cyber, climate', 'No', 'From $99.99/mo (API Starter)', 'Free account (5 cached calls/day); paid from $39.99/mo (Pro)', 'AGPL-3.0', WORLD_MONITOR_SOURCE_COUNT_CELL, 'Live + rolling published snapshots', 'Live AIS, coded conflict, alerts, and a governed API'],
+      ['OSIRIS', 'Free (no published paid plan)', 'Layer-dependent. Public maritime route returned 0 ships on 2 December 2026', 'Flights, CCTV, quakes, fires, news, 15 curated conflict zones, 52 ports and 10 chokepoints', 'No', 'Yes (public map feeds, no key)', 'Yes (public, keyless reads; forecasts need your model key)', 'MIT', 'README states 17,000+ cameras; 15 curated conflict zones', 'Not published', 'Public traffic cameras on a 3D map and keyless MCP reads'],
+    ],
+    concessionIntro: 'OSIRIS wins cells that a multi-domain dashboard does not cover, and this page names them before the rest of the matrix.',
+    concessions: [
+      ['OSIRIS', 'public traffic cameras on a 3D map, GeoJSON export of a drawn area, an MIT license, and keyless reads of its public MCP tools'],
+    ],
+    whyWeWin: 'Use OSIRIS for public traffic cameras on a 3D map, GeoJSON export, an MIT license, and keyless MCP reads. Use World Monitor when you need live AIS on the public map, UCDP and GDELT conflict evidence, outbound alerts, and a governed API.',
+    faqs: [
+      ['Is OSIRIS a World Monitor alternative?', 'For a free 3D map with public traffic cameras, yes. For live vessel positions, coded conflict from UCDP and GDELT, outbound alerts, and a paid governed API, World Monitor is the closer fit. The two maps answer different questions.'],
+      ['Does the public OSIRIS map show live ships?', 'Not on the check of 2 December 2026. The public maritime route returned 52 ports, 10 chokepoints, and 0 ships. The server can subscribe to AISStream when an operator sets an AISStream key. World Monitor publishes live AIS from AISStream on its public map.'],
+      ['Which product has an API?', 'Both do. OSIRIS serves public map feeds without a key, and its MCP server answered a keyless world-brief call on 2 December 2026. Forecast tools on that server ask for your own model key. World Monitor serves a free dashboard, a free cached MCP quota, and paid REST and MCP plans with OAuth.'],
     ],
   },
   {
@@ -818,7 +844,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       { name: page.h1, path: page.path },
     ]),
     body,
-    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on 5 September 2026 (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
+    footerBody: 'World Monitor comparison corpus. Competitor prices and third-party capabilities were last verified on ' + (page.capabilityCheckedOn ?? '5 September 2026') + ' (World Monitor provider and chokepoint counts update with each build; prices are committed copy); confirm current terms before buying.',
   });
 }
 

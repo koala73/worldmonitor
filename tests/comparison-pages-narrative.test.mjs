@@ -33,6 +33,7 @@ const VS_SLUGS = new Set([
   'worldmonitor-vs-dataminr',
   'worldmonitor-vs-recorded-future',
   'worldmonitor-vs-deepstatemap',
+  'worldmonitor-vs-osiris',
 ]);
 
 const MULTI_SLUGS = new Set([
@@ -187,9 +188,9 @@ describe('comparison page narrative depth (#7743)', () => {
     if (outDir) rmSync(outDir, { recursive: true, force: true });
   });
 
-  it('covers the 12 child pages plus the hub', () => {
-    assert.equal(COMPARISON_PAGES.length, 12);
-    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 12);
+  it('covers the 13 child pages plus the hub', () => {
+    assert.equal(COMPARISON_PAGES.length, 13);
+    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 13);
     for (const page of COMPARISON_PAGES) {
       assert.ok(
         VS_SLUGS.has(page.slug) || MULTI_SLUGS.has(page.slug),
@@ -451,5 +452,22 @@ describe('comparison page narrative depth (#7743)', () => {
         }
       }
     }
+  });
+
+  it('dates the OSIRIS page to the 2 December 2026 check and keeps dashes out of that copy', () => {
+    const html = pages.get('worldmonitor-vs-osiris');
+    assert.ok(html, 'worldmonitor-vs-osiris must render');
+    assert.doesNotMatch(html, /[\u2013\u2014]/);
+    const main = mainEl(html);
+    const text = normalizeText(main.textContent);
+    assert.match(text, /2 December 2026/);
+    assert.match(text, /MIT/);
+    assert.match(text, /0 ships/);
+    assert.match(text, /15 curated conflict zones|15 zones/);
+    assert.match(text, /keyless/);
+    const methodology = h2Sections(main).find((section) => section.heading === 'How these figures were checked');
+    assert.match(methodology?.following ?? '', /2 December 2026/);
+    const page = COMPARISON_PAGES.find((candidate) => candidate.slug === 'worldmonitor-vs-osiris');
+    assert.equal(page.capabilityCheckedOn, '2 December 2026');
   });
 });

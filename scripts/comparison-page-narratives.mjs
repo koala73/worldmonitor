@@ -72,6 +72,10 @@ export const COMPARISON_MEASUREMENTS = {
     'World Monitor provides travel-risk context from country advisories, conflict reporting, and observed hazards. GDELT supplies news and event data, UCDP supplies coded conflict events, and the earthquake pipeline reads USGS and Natural Resources Canada. These observations can help a traveler identify a development that needs investigation. They do not establish whether a particular road, hotel, airport, or evacuation route is safe.',
     'GDELT ingestion follows 15-minute batches, and earthquake collection runs every 5 minutes. Official advisory publication follows the issuing authority\'s schedule. The dated country snapshot below records captured instability context. Check current official advice before travel; World Monitor does not dispatch assistance, arrange medical evacuation, or manage an emergency case.',
   ],
+  'worldmonitor-vs-osiris': [
+    'World Monitor keeps UCDP coded violence, GDELT news batches, and AISStream vessel positions as separate evidence. A camera frame, a coded event, and a ship report do not add up to one count. This page uses those World Monitor feeds as the measurement, and it scores OSIRIS from its own public map and API.',
+    'GDELT ingestion follows 15-minute batches. UCDP Candidate releases are monthly. AISStream sends positions as messages arrive. The dated country snapshot below is World Monitor risk context. It is not an OSIRIS camera archive and it is not the OSIRIS maritime route.',
+  ],
 };
 
 function methodology(
@@ -91,22 +95,25 @@ export const COMPARE_HUB_NARRATIVE = {
     paragraphs: [
       'Start with the task you need to complete. Compare tools with the same criteria, then consult the named vendor\'s current documentation for the capabilities that matter to you.',
       "For global multi-domain monitoring, open Best Geopolitical Risk Intelligence Platforms in 2026: The Buyer's Shortlist. For structured historical conflict research, open World Monitor vs ACLED. For Ukraine frontline detail, open World Monitor vs Deep State Map.",
-      'For programmatic API or MCP access, open MCP Servers for Geopolitical Data. For monitoring versus travel assistance, open Travel Risk Intelligence vs Assistance. Check the detailed comparison\'s dated methodology, then confirm the current price or capability with the vendor because both can change.',
+      'For programmatic API or MCP access, open MCP Servers for Geopolitical Data. For monitoring versus travel assistance, open Travel Risk Intelligence vs Assistance. For a free 3D map with public traffic cameras and keyless MCP reads, open World Monitor vs OSIRIS. Check the detailed comparison\'s dated methodology, then confirm the current price or capability with the vendor because both can change.',
     ],
   },
   concessions: {
     heading: 'What we concede on purpose',
     paragraphs: [
-      'ACLED wins historical coded-event depth, academic citability, and downloadable structured datasets. GDELT wins raw archive volume back to 1979. Deep State Map wins Ukraine frontline granularity maintained by analysts. Dataminr wins proprietary social ingestion and real-time alerting under an enterprise SLA. Recorded Future wins enterprise threat-intelligence depth across cyber, physical, and geopolitical risk. IMF PortWatch wins chokepoint coverage (28 to our ' + CHOKEPOINT_COUNT + '), bulk download, and IMF plus Oxford authority at zero cost. International SOS wins assistance delivery: 27 centers, medical evacuation, and case response. World Monitor has no assistance centers, no medical evacuation, and no case response, and the travel page says so.',
+      'ACLED wins historical coded-event depth, academic citability, and downloadable structured datasets. GDELT wins raw archive volume back to 1979. Deep State Map wins Ukraine frontline granularity maintained by analysts. Dataminr wins proprietary social ingestion and real-time alerting under an enterprise SLA. Recorded Future wins enterprise threat-intelligence depth across cyber, physical, and geopolitical risk. IMF PortWatch wins chokepoint coverage (28 to our ' + CHOKEPOINT_COUNT + '), bulk download, and IMF plus Oxford authority at zero cost. International SOS wins assistance delivery: 27 centers, medical evacuation, and case response. World Monitor has no assistance centers, no medical evacuation, and no case response, and the travel page says so. OSIRIS wins public traffic cameras on a 3D map, GeoJSON export of a drawn area, an MIT license, and keyless reads of its public MCP tools.',
       'Those concessions are the credibility argument. A page that swept every column would read as marketing, and marketing is the thing this family is built not to be. If you need the cell they win, buy them. If you need a no-signup multi-domain watch with published prices, free-account MCP (5 cached calls/day; paid from $39.99/month on Pro), and REST from $99.99/month, stay on the child page and read the rest of the matrix.',
     ],
   },
   methodology: {
     heading: 'How these figures were checked',
-    paragraphs: methodology(
-      'The hub row-set is the union of platforms compared on the child pages, checked on the same date against the same public sources.',
-      'Vendors change SKUs, so use the check date above and confirm the current price or capability in the named vendor\'s documentation before you buy.',
-    ),
+    paragraphs: [
+      ...methodology(
+        'The hub row-set is the union of platforms compared on the child pages, checked on the same date against the same public sources.',
+        'Vendors change SKUs, so use the check date above and confirm the current price or capability in the named vendor\'s documentation before you buy.',
+      ),
+      'OSIRIS was added after that family check. Its row was read on 2 December 2026 from the public map at osirisai.live and from the GitHub repository simplifaisoul/osiris. The 5 September 2026 date above still covers the other hub rows.',
+    ],
   },
   liveuamapVsAcled: {
     heading: 'Liveuamap vs ACLED',
@@ -1393,6 +1400,95 @@ export const COMPARISON_NARRATIVES = {
       ['Why are Samdesk and Factal on a travel page?', 'Because breaking-event verification shows up in the same security stack. They win verification, not evacuation and not fused travel-aware monitoring.'],
       ['What does travel-aware country risk mean here?', 'Country and domain signals (conflict, aviation, maritime, markets) that affect travel decisions, on a public canvas. It is not a medical-assistance product.'],
       ['How should procurement write the RFP?', 'Two lines: one for assistance delivery, one for awareness. Vendors that blur the line should be asked which module they are bidding. World Monitor bids awareness only.'],
+    ],
+  },
+
+  'worldmonitor-vs-osiris': {
+    heading: 'OSIRIS and World Monitor do different jobs',
+    headingProse: [
+      'OSIRIS is a free public map with traffic cameras, a 3D view, and keyless reads of its own feeds. World Monitor is a multi-domain watch with live AIS on the public map, coded conflict evidence, outbound alerts, and paid API plans. A reader who wants cameras should stay with OSIRIS. A reader who wants vessel positions, alert delivery, or a governed API should not treat a camera map as that product.',
+    ],
+    competitorProfiles: [
+      {
+        name: 'OSIRIS',
+        paragraphs: [
+          'OSIRIS publishes a map at osirisai.live and the source at github.com/simplifaisoul/osiris under the MIT license. On 2 December 2026 the public map loaded without a sign-in prompt, with 3D and 2D controls on the page. The README states 17,000+ public cameras from traffic and webcam operators. Drawing tools export a drawn area as GeoJSON. This check did not recount the cameras.',
+          'The same check called the public maritime route. It returned 52 ports, 10 chokepoints, and 0 ships. The route can open an AISStream socket when the operator sets an AISStream key. The public deployment returned no vessel positions. Conflict data from the public conflicts route was a curated list of 15 zones, with headlines from BBC News, Al Jazeera, and The New York Times. The README also documents a separate GDELT events layer for geocoded stories. No UCDP dataset is in the source tree.',
+          'Public map feeds answer without an API key. The MCP server at /api/mcp listed its tools and returned a world brief with no model key. Forecast tools on that server are documented to use a model key you supply, and the README says the RECON toolkit returns an error unless the operator sets a scanner URL and key. RECON, as documented, includes port scan, DNS, WHOIS, and crypto wallet checks, plus a Telegram layer that geoparses public channel previews. This check did not run those tools. OSIRIS also shows an in-app live alerts panel. The repository does not document delivery to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook.',
+        ],
+        pros: [
+          'Public traffic cameras on a 3D map, with GeoJSON export of a drawn area, and no sign-in on the public map.',
+          'MIT license, public map feeds without a key, and MCP reads that answered without a model key on 2 December 2026.',
+        ],
+        cons: [
+          'The public maritime route returned 0 ships on 2 December 2026. Conflict zones are a hand-kept list of 15, not a UCDP extract.',
+          'No published paid plan, no documented outbound alert delivery, and the health route states that it does not check upstream feeds.',
+        ],
+        bestFor: 'People who want public traffic cameras, a 3D map, and keyless reads, and who can self-host under MIT.',
+        skipIf: 'You need live AIS on a public map, UCDP coded events, outbound alerts, or a commercial API plan.',
+      },
+      {
+        name: 'World Monitor',
+        paragraphs: [
+          `World Monitor puts conflict, maritime AIS, aviation, markets, cyber, and climate on one map. The dashboard is free with no signup. Conflict evidence on worldmonitor.app comes from UCDP coded events and GDELT reporting, across ${PROVIDER_COUNT} active providers. Maritime monitoring uses AISStream and ${CHOKEPOINT_COUNT} chokepoints from the shared registry. Each panel names its source.`,
+          'Pro adds alert rules by country, event type, and severity, delivered to Slack, Microsoft Teams, Discord, Telegram, email, or a webhook signed with HMAC-SHA256. Pro also includes WM Analyst, a scheduled AI digest, and live data in ChatGPT and other MCP clients. Route Explorer plans shipments between countries. The Scenario Engine stress-tests named supply-chain disruptions. Those are paid tools. OSIRIS documents its own directions route and a bring-your-own-key forecast. Those are different tools, and this page does not score them as the same feature.',
+          'The license is AGPL-3.0. Pro Business includes a commercial license. API Starter is $99.99/month. A free account includes a small cached MCP quota, and paid MCP uses OAuth, quotas, and a published server card. OSIRIS is the more permissive license. World Monitor is the product with a published commercial plan and a feed catalog.',
+        ],
+        pros: [
+          `Live AIS via AISStream, ${CHOKEPOINT_COUNT} chokepoints, and UCDP plus GDELT conflict evidence across ${PROVIDER_COUNT} active providers.`,
+          'Outbound alerts, scheduled AI briefs, WM Analyst, and paid REST and MCP plans with OAuth. Pro Business includes a commercial license.',
+        ],
+        cons: [
+          'No public traffic-camera layer comparable to the OSIRIS camera map, and the AGPL-3.0 license is stricter than MIT for network use.',
+          'Governed MCP data calls and the REST API are paid. Keyless casual reads of every feed are not the World Monitor API model.',
+        ],
+        bestFor: 'Teams that want live maritime and coded conflict context, alerts, and a published API, and who can accept AGPL-3.0 or a paid commercial license.',
+        skipIf: 'You mainly want traffic cameras, an MIT codebase, or keyless MCP calls with your own model key for forecasts.',
+      },
+    ],
+    workflowGrid: [
+      ['Public traffic cameras on a 3D map', 'OSIRIS', 'The public map advertises CCTV and the README states 17,000+ cameras, with GeoJSON export of a drawn area', 'World Monitor'],
+      ['Live AIS and chokepoint status on a public map', 'World Monitor', `AISStream positions and ${CHOKEPOINT_COUNT} chokepoints. The OSIRIS public maritime route returned 0 ships on 2 December 2026`, 'OSIRIS static port list'],
+      ['Keyless MCP read of a public brief', 'OSIRIS', 'tools/list and a world brief succeeded with no model key. Forecast tools still ask for your key', 'World Monitor cached MCP quota'],
+      ['Alert delivery to chat and email', 'World Monitor Pro', 'Rules deliver to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook', 'OSIRIS in-app alerts panel'],
+    ],
+    evaluationHeading: 'What to compare before you pick a free map',
+    evaluationProse: [
+      'Start with the picture you need. A traffic camera and a vessel position are not substitutes. If the job is to see a public camera on a 3D map and export the area, OSIRIS is the row. If the job is to see ships at a strait next to a coded conflict event, World Monitor is the row.',
+      'Then read the license and the API. MIT lets you ship a network service without the AGPL source-offer duty. AGPL-3.0 does not. World Monitor sells Pro Business with a commercial license for teams that want the hosted product instead of that duty. OSIRIS publishes no paid plan.',
+      'Then read what "free API" means. OSIRIS answered a keyless MCP read on the public host. World Monitor meters MCP and sells REST access. A keyless read is the better casual tool. A quota, OAuth, and a server card are the better team tool. The health routes differ too. The OSIRIS health route says it checks the process and does not check upstream feeds. World Monitor publishes a source catalog and feed health.',
+    ],
+    evaluationCriteria: [
+      ['Match the map to the evidence', 'OSIRIS wins public cameras and a 3D view. World Monitor wins live AIS on the public map and UCDP plus GDELT conflict evidence.'],
+      ['Read the license before you embed it', 'OSIRIS is MIT. World Monitor is AGPL-3.0, with a commercial license on Pro Business.'],
+      ['Separate keyless reads from governed access', 'OSIRIS MCP reads answered without a model key. Forecasts need your key. World Monitor paid MCP uses OAuth and quotas.'],
+      ['Ask where alerts go', 'OSIRIS shows alerts in the app. World Monitor Pro delivers rules to Slack, Teams, Discord, Telegram, email, or a signed webhook.'],
+    ],
+    switchHeading: 'Why teams open both maps',
+    switchProse: [
+      'The usual reason is a camera. A desk that already watches conflict and shipping still cannot see a traffic camera in the city the report names. OSIRIS is built for that picture. Switching the whole desk to OSIRIS because the camera layer is better would drop live AIS on the public map and the UCDP layer.',
+      'The other reason is the license or the key. A developer who will embed the map in a product often wants MIT and a keyless read. A team that will route alerts to Slack wants the governed product. Those are switch triggers in opposite directions. This page is here so the trigger stays attached to the cell that caused it.',
+    ],
+    methodologyProse: [
+      'OSIRIS cells were checked on 2 December 2026. The public map at osirisai.live loaded without a sign-in prompt. The public /api/maritime response listed 52 ports, 10 chokepoints, and 0 ships. The public /api/conflicts response listed 15 zones with zoneSource curated, and named BBC News, Al Jazeera, and The New York Times. The public /api/mcp tools/list and a world-brief call succeeded with no model key. The public /api/health response set checks_performed to none and said upstream feeds are not checked. The GitHub license API reported MIT for simplifaisoul/osiris. The README states 17,000+ cameras, GeoJSON export, a RECON toolkit, and a Telegram layer. This check did not recount cameras and did not run RECON or Telegram.',
+      'World Monitor prices are the public catalog: $0 for the dashboard, Pro at $39.99/month, and API Starter at $99.99/month. Provider and chokepoint counts come from the same registries as the rest of this family. The 5 September 2026 family check still covers other vendors. It does not cover OSIRIS. Confirm the current OSIRIS deployment before you rely on a ship count or a camera count, because both can change.',
+    ],
+    usageHeading: 'How to use this OSIRIS comparison',
+    usageProse: [
+      'If you need a camera, open OSIRIS and ignore the AIS rows. If you need ships at a chokepoint, open World Monitor and treat the OSIRIS port list as a static reference unless you confirm the deployment has an AISStream key. If you need both, keep both maps. Nothing in the check says one product contains the other.',
+      'If you are choosing an API, call the OSIRIS MCP server without a key and read what comes back, then read which tools ask for a model key. On World Monitor, read the pricing page for the cached free quota and the paid OAuth plans. Do not describe either server as the other. OSIRIS is a public read with optional forecasts on your key. World Monitor is a governed data API with a free cached slice.',
+    ],
+    whyWeWinBody: [
+      `World Monitor wins the public maritime picture and the conflict record it can cite. AISStream positions and ${CHOKEPOINT_COUNT} chokepoints are on the public map. UCDP and GDELT feed the conflict layer across ${PROVIDER_COUNT} active providers. Pro sends filtered alerts to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook, and a scheduled digest goes out on a clock. The API and MCP plans publish quotas and use OAuth.`,
+      'OSIRIS still wins the camera, the MIT license, and the keyless read. If those are the requirements, this page should send you there. The win for World Monitor is the set of cells the camera map does not publish: live ships on the public route, coded conflict, outbound alerts, a commercial license, and a feed-health report.',
+    ],
+    extraFaqs: [
+      ['Does OSIRIS require an account?', 'The public map did not show a sign-in prompt on 2 December 2026, and the map feeds answered without a key. Forecast tools ask for your own model key. The README says the RECON toolkit needs a scanner URL and key.'],
+      ['What license is OSIRIS under?', 'MIT, from the GitHub license API and the LICENSE file. World Monitor is AGPL-3.0. Pro Business adds a commercial license for the hosted World Monitor product.'],
+      ['Does OSIRIS send Slack or email alerts?', 'This check did not find published delivery to Slack, Microsoft Teams, Discord, Telegram, email, or a signed webhook. OSIRIS does show an in-app live alerts panel. World Monitor Pro delivers alert rules to those channels.'],
+      ['Does World Monitor show traffic cameras?', 'No public traffic-camera layer is part of this comparison. That cell belongs to OSIRIS. The README states 17,000+ cameras. This check did not recount them.'],
+      ['Does OSIRIS include UCDP?', 'Not in the source tree checked on 2 December 2026. Its public conflicts route returned 15 curated zones and headlines. The README documents a separate GDELT events layer. World Monitor uses UCDP and GDELT on worldmonitor.app and does not hold ACLED data there.'],
+      ['What did the 2 December 2026 check open?', 'The public map, /api/health, /api/maritime, /api/conflicts, and /api/mcp on osirisai.live, plus the GitHub repository simplifaisoul/osiris. It did not buy a plan, run a port scan, or treat a third-party audit as current.'],
     ],
   },
 };
