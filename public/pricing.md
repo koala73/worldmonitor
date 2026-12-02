@@ -19,7 +19,7 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 | Public map monitoring and OSINT browsing | Free | $0/month | No signup; all registered map layers except Resilience, 3 dashboard tabs, and 5 cached-data MCP calls/day with a free account. |
 | Solo investor, trader, or personal researcher | Pro | $39.99/month ($359.99/year) | WM Analyst (500 AI requests/day), Scenario Engine, Route Explorer, scheduled digests, Resilience layer, and 50 MCP calls/day for personal use. |
 | Consultant, agency, or solo corporate analyst | Pro Business | $49.99/month ($449.99/year) | Commercial license for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support for 1 named user. |
-| Internal pipelines, bots, and SDK integrations | API Starter | $99.99/month ($899.99/year) | REST API, official SDKs, 60 req/min and 1,000 req/day (REST + MCP combined), 5 webhook rules, and 1 internal Pro dashboard seat. |
+| Internal REST pipelines, bots, and API webhook subscriptions | API Starter | $99.99/month ($899.99/year) | REST API, official SDKs, 60 req/min and 1,000 req/day (REST + MCP combined), 5 webhook rules, and 1 internal Pro dashboard seat. |
 | Customer-facing apps and 5-seat analyst teams | API Business | $299.99/month ($2,699.99/year) | R1–R3 redistribution rights (OpenSky excluded), 300 req/min, 10,000 req/day, 5 Pro licenses across any corporate email domain, and shared team dashboards. |
 | Governments, trading desks, SOCs, and air-gapped teams | Enterprise | Custom | Custom seats, white-label embeds, on-premises or air-gapped deployment, Android TV app, SIEM connectors, SAML SSO/SCIM, and SLA by contract. |
 
@@ -111,7 +111,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
 - Pros: Grants R1–R3 customer-facing redistribution rights, scales throughput to 300 req/min and 10,000 req/day, and bundles 5 Pro seats (any corporate domain), shared team dashboards, Travel Risk Assessment drafts, and priority support
 - Cons: OpenSky data is excluded from API, MCP, SDK, webhook, and redistribution outputs; R4 full source content is not redistributable; capped at 5 bundled Pro seats without an Enterprise contract
-- Skip if: API Starter covers your internal tools within 1,000 requests/day and 1 dashboard seat without shared team dashboards, or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
+- Skip if: All of your usage is internal with no customer redistribution and fits API Starter (1,000 requests/day, 1 seat, no shared team dashboards), or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
 - Upgrading from Starter: manage the switch from the billing portal (prorated immediately); new customers can subscribe directly at https://www.worldmonitor.app/pro
 
 ## Enterprise
