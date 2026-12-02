@@ -62,9 +62,9 @@
 }
 
 .iwr-btn--active {
-  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
-  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
-  color: var(--semantic-low-text, var(--semantic-info));
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
+  color: var(--semantic-low-text, var(--semantic-low));
 }
 
 .iwr-btn--signal-active {
@@ -94,8 +94,8 @@
 }
 
 .iwr-banner--readonly {
-  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
-  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
 }
 
 .iwr-banner--warn {
@@ -172,9 +172,9 @@
 }
 
 .iwr-pill--resolved-true {
-  border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);
-  background: color-mix(in srgb, var(--semantic-info) var(--tint), transparent);
-  color: var(--semantic-low-text, var(--semantic-info));
+  border-color: color-mix(in srgb, var(--semantic-low) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-low) var(--tint), transparent);
+  color: var(--semantic-low-text, var(--semantic-low));
 }
 
 .iwr-hypotheses {
@@ -194,7 +194,7 @@
 }
 
 .iwr-card--thesis {
-  border-left: 2px solid var(--semantic-info);
+  border-left: 2px solid var(--semantic-low);
 }
 
 .iwr-card--null {
@@ -278,7 +278,7 @@
 .iwr-evidence-val {
   font-weight: var(--fw-numeral);
   font-variant-numeric: tabular-nums;
-  color: var(--semantic-low-text, var(--semantic-info));
+  color: var(--semantic-low-text, var(--semantic-low));
 }
 
 .iwr-evidence-fact {
@@ -288,7 +288,7 @@
 }
 
 .iwr-evidence-link {
-  color: var(--semantic-low-text, var(--semantic-info));
+  color: var(--semantic-low-text, var(--semantic-low));
   text-decoration: underline;
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   align-self: flex-start;
