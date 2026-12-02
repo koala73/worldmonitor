@@ -270,6 +270,21 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.throws(() => readXlsxWorkbook(withIwa), /not a readable XLSX ZIP \(Numbers\)/);
   });
 
+  it('charges every sheet reference, since SheetJS re-parses a worksheet part per reference', () => {
+    const aoa = Array.from({ length: 200 }, (_, r) => Array.from({ length: 10 }, (_, c) => r * 10 + c));
+    const files = unzipSync(buildXlsx([['S0', aoa]]));
+    const workbook = strFromU8(files['xl/workbook.xml']);
+    const tag = workbook.match(/<sheet [^>]*\/>/)[0];
+    const repeat = (n) => {
+      const many = Array.from({ length: n }, (_, i) =>
+        tag.replace(/name="[^"]*"/, `name="S${i}"`).replace(/sheetId="\d+"/, `sheetId="${i + 1}"`)).join('');
+      return Buffer.from(zipSync({ ...files, 'xl/workbook.xml': strToU8(workbook.replace(tag, many)) }));
+    };
+    const sheetBytes = files['xl/worksheets/sheet1.xml'].length;
+    assert.equal(readXlsxWorkbook(repeat(2), { maxExpandedBytes: sheetBytes * 3 }).SheetNames.length, 2);
+    assert.throws(() => readXlsxWorkbook(repeat(50), { maxExpandedBytes: sheetBytes * 3 }), /workbook ZIP expands past/);
+  });
+
   it('rejects central records that share one local header', () => {
     // Many directory records resolving to one local header (with a long name) make SheetJS
     // build one name string per record while no data is inflated.

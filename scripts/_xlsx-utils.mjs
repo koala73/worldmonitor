@@ -53,6 +53,7 @@ function assertXlsxZipWithin(input, maxBytes) {
   if (count !== view.getUint16(eocd + 10, true)) throw bad('entry count');
   let at = view.getUint32(eocd + 16, true);
   let total = 0;
+  let largestPart = 0;
   const locals = new Set();
   let hasContentTypes = false;
   for (let i = 0; i < count; i += 1) {
@@ -97,10 +98,13 @@ function assertXlsxZipWithin(input, maxBytes) {
     } else {
       throw bad(`compression method ${method}`);
     }
-    total += Math.max(produced, localUncompressed, cdUncompressed);
+    const partBytes = Math.max(produced, localUncompressed, cdUncompressed);
+    largestPart = Math.max(largestPart, partBytes);
+    total += partBytes;
     if (total > maxBytes) throw new Error(`workbook ZIP expands past ${maxBytes} bytes`);
   }
   if (!hasContentTypes) throw bad('content types');
+  return { largestPart };
 }
 
 /**
@@ -111,7 +115,14 @@ function assertXlsxZipWithin(input, maxBytes) {
 export function readXlsxWorkbook(bytes, options = {}) {
   const { maxExpandedBytes = DEFAULT_MAX_EXPANDED_BYTES, ...xlsxOptions } = options;
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  assertXlsxZipWithin(input, maxExpandedBytes);
+  const { largestPart } = assertXlsxZipWithin(input, maxExpandedBytes);
+  // SheetJS parses a worksheet part once per <sheet> that references it, so the
+  // ZIP total undercounts a workbook that lists one large part many times.
+  // Charge every listed sheet at the largest part's size before the full parse.
+  const sheetCount = XLSX.read(input, { type: 'array', bookSheets: true }).SheetNames.length;
+  if (sheetCount * largestPart > maxExpandedBytes) {
+    throw new Error(`workbook ZIP expands past ${maxExpandedBytes} bytes`);
+  }
   return XLSX.read(input, {
     type: 'array',
     cellDates: true,
