@@ -21,7 +21,7 @@ A dashboard refresh is not the same as a new observation. Check the source times
 
 ### How to choose a global conflict tracker
 
-1. **Separate live situational awareness from historical event coding:** Use a live multi-domain map ([World Monitor](https://www.worldmonitor.app/), Liveuamap) when you need fast geographic context across active developments; use coded datasets (ACLED, UCDP) when you need reproducible fatality or actor tables.
+1. **Separate live situational awareness from historical event coding:** Use a live multi-domain dashboard ([World Monitor](https://www.worldmonitor.app/)) when you want conflict, shipping, flight, and market signals on one map, or a regional conflict-news map (Liveuamap) for focused incident headlines; use coded datasets (ACLED, UCDP) when you need reproducible fatality or actor tables.
 2. **Check whether adjacent domains belong on the same screen:** If a conflict move matters because of shipping chokepoints, airspace closures, infrastructure outages, or commodity prices, pick a fused dashboard instead of a conflict-only pin map.
 3. **Verify update cadence and source attribution:** Confirm whether markers come from automated news ingestion (GDELT), coded monthly releases (UCDP), editor-reviewed feeds (Liveuamap), or monthly analyst briefs (CrisisWatch).
 4. **Match license and access rules before integrating:** Check whether you need no-signup public browsing, an open-source codebase (AGPL-3.0), commercial API redistribution, or a non-commercial research license.
@@ -141,13 +141,17 @@ The [Uppsala Conflict Data Program's download center](https://ucdp.uu.se/downloa
 
 ## Which combination should you use?
 
+<div role="region" aria-label="Conflict tracker workflow recommendations" tabindex="0" style="overflow-x: auto;">
+
 | Workflow or question | Recommended primary | Why it fits | Useful companion |
 | --- | --- | --- | --- |
 | Daily multi-domain situational briefing | World Monitor | Fuses conflict signals with shipping, flights, infrastructure, and markets on one free map | CFR Global Conflict Tracker (policy context) |
 | Statistical conflict research & academic citation | ACLED or UCDP | Standardized coded event definitions, fatality tables, and reproducible codebooks | World Monitor (live situational layer) |
 | Breaking regional conflict headlines | Liveuamap | Editor-selected source-linked reports on focused regional maps | Bellingcat guides (incident verification) |
 | Humanitarian severity & aid planning | ACAPS INFORM Severity Index | Structured humanitarian impact and needs comparisons across crises | UCDP / World Monitor |
-| Large-scale automated news-event modeling | GDELT Project (BigQuery / DOC 2.0) | Global machine-processed news archive back to 1979 | World Monitor API / MCP |
+| Large-scale automated news-event modeling | GDELT Project (BigQuery / event files + DOC 2.0) | Coded event tables back to 1979 via BigQuery or raw files, plus DOC 2.0 search for recent news | World Monitor API / MCP |
+
+</div>
 
 For a daily briefing, start with a broad dashboard, open the original reports, and use a policy or campaign assessment for context. For statistical research, begin with ACLED or UCDP definitions and versions. For humanitarian analysis, add ACAPS. To count active wars, compare definitions before comparing numbers: one tracker counts conflict theaters, another counts countries above a death threshold, and a risk map marks wars alongside estimates. For an uncertain image or incident claim, use a [verification workflow](/blog/posts/verify-breaking-news-osint-workflow-journalists/) before repeating it.
 

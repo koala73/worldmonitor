@@ -659,9 +659,9 @@ export const COMPARISON_NARRATIVES = {
     ],
     workflowGrid: [
       ['Enterprise cyber + geopolitical threat intelligence suite', 'Recorded Future', 'Continuous indicator scoring, enterprise integrations, and customer MCP server', 'Dataminr'],
-      ['Self-serve multi-domain watch with published prices', 'World Monitor', `Free public map ($0), Pro ($39.99/mo), and API Starter ($99.99/mo) across ${PROVIDER_COUNT} active providers`, 'MISP'],
+      ['Self-serve multi-domain watch with published prices', 'World Monitor', `Free public map ($0), Pro ($39.99/mo), and API Starter ($99.99/mo) across ${PROVIDER_COUNT} active providers`, 'None equivalent listed (Recorded Future, Flare, and MISP are not self-serve multi-domain dashboards)'],
       ['Dark-web and credential exposure monitoring', 'Flare', 'Dedicated cyber-exposure and dark-web alerting', 'Recorded Future'],
-      ['Self-hosted community IOC sharing', 'MISP', 'Open-source indicator sharing across trusted SOC/CERT groups', 'World Monitor (AGPL-3.0)'],
+      ['Self-hosted community IOC sharing', 'MISP', 'Open-source indicator sharing across trusted SOC/CERT groups', 'None equivalent listed (World Monitor is not a self-hosted IOC sharing repository)'],
     ],
     evaluationHeading: 'What to look for in a Recorded Future alternative',
     evaluationProse: [

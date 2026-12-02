@@ -26,7 +26,7 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 Decision rules before subscribing:
 
 1. **Match the license to who reads the output:** Pro is strictly personal use; Pro Business covers client work and internal reporting for 1 named user; API Starter covers internal organizational systems; API Business adds R1–R3 customer-facing redistribution rights.
-2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, dashboard alert/digest webhook delivery, and MCP clients (50 or 250 calls/day). Automated REST endpoints, official SDKs, and API-managed webhook subscriptions start on API Starter.
+2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, alert/digest webhook delivery, and MCP + SDK access (50 or 250 calls/day). Automated REST endpoints and API-managed webhook subscriptions start on API Starter.
 3. **Verify redistribution exclusions early:** API Business allows R1–R3 customer-facing redistribution, but OpenSky data is display-only (excluded from API, MCP, SDK, webhook, and customer-redistribution outputs) and R4 full source content is not redistributable.
 4. **Know when self-hosting replaces a subscription:** The core platform is AGPL-3.0 open source on GitHub. Self-host or run the desktop app with your own provider and LLM keys at $0 if you do not need hosted feeds, managed digests, or commercial redistribution.
 
@@ -111,7 +111,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
 - Pros: Grants R1–R3 customer-facing redistribution rights, scales throughput to 300 req/min and 10,000 req/day, and bundles 5 Pro seats (any corporate domain), shared team dashboards, Travel Risk Assessment drafts, and priority support
 - Cons: OpenSky data is excluded from API, MCP, SDK, webhook, and redistribution outputs; R4 full source content is not redistributable; capped at 5 bundled Pro seats without an Enterprise contract
-- Skip if: You only build internal tools (API Starter costs less) or require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
+- Skip if: API Starter covers your internal tools within 1,000 requests/day and 1 dashboard seat without shared team dashboards, or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
 - Upgrading from Starter: manage the switch from the billing portal (prorated immediately); new customers can subscribe directly at https://www.worldmonitor.app/pro
 
 ## Enterprise
