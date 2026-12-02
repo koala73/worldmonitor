@@ -26,7 +26,7 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 Decision rules before subscribing:
 
 1. **Match the license to who reads the output:** Pro is strictly personal use; Pro Business covers client work and internal reporting for 1 named user; API Starter covers internal organizational systems; API Business adds R1–R3 customer-facing redistribution rights.
-2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, and MCP clients (50 or 250 calls/day). Automated REST endpoints, official SDKs, and webhook automations start on API Starter.
+2. **Separate interactive AI use from programmatic API pipelines:** Pro and Pro Business include dashboard AI, scheduled digests, dashboard alert/digest webhook delivery, and MCP clients (50 or 250 calls/day). Automated REST endpoints, official SDKs, and API-managed webhook subscriptions start on API Starter.
 3. **Verify redistribution exclusions early:** API Business allows R1–R3 customer-facing redistribution, but OpenSky data is display-only (excluded from API, MCP, SDK, webhook, and customer-redistribution outputs) and R4 full source content is not redistributable.
 4. **Know when self-hosting replaces a subscription:** The core platform is AGPL-3.0 open source on GitHub. Self-host or run the desktop app with your own provider and LLM keys at $0 if you do not need hosted feeds, managed digests, or commercial redistribution.
 
@@ -97,7 +97,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Starter limit: 1,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
 - Starter webhooks: 5 webhook rules
 - Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook rules, and 1 full Pro dashboard seat for internal use
-- Cons: Commercial use is internal only (no customer redistribution); live MCP calls draw 2-3 units from the shared daily pool; excludes CSV/JSON/PDF export and Travel Risk Assessment drafts
+- Cons: Commercial use is internal only (no customer redistribution); live MCP calls draw 2-3 units from the shared daily pool; excludes Travel Risk Assessment drafts and shared team dashboards
 - Skip if: You redistribute outputs to external customers or need shared team dashboards (choose API Business)
 
 ## API Business

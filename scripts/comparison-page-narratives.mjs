@@ -879,7 +879,7 @@ export const COMPARISON_NARRATIVES = {
       },
     ],
     workflowGrid: [
-      ['Hosted OAuth MCP across conflict, shipping, flights, markets and cyber', 'World Monitor MCP', 'Free account gets 5 cached calls/day; Pro ($39.99/mo) unlocks full tools with server-card & JMESPath', 'Off-Nadir Delta'],
+      ['Hosted OAuth MCP across conflict, shipping, flights, markets and cyber', 'World Monitor MCP', 'Free account gets 5 cached calls/day; Pro ($39.99/mo) adds paid tools with server-card & JMESPath; Travel Risk Assessment requires Pro Business, API Business or Enterprise', 'Off-Nadir Delta'],
       ['Hosted event-to-satellite observability MCP', 'Off-Nadir Delta', 'OAuth 2.1 hosted MCP on all plans ($0 personal, $59/mo commercial) with Sentinel/NISAR checks', 'Satellite MCP'],
       ['Self-hosted satellite pass and imagery tools (171 tools)', 'Satellite MCP', 'Largest open-source tool surface for orbital passes and imagery', 'World Monitor Orbital Watch'],
       ['Self-hosted MIT GDELT event MCP (120 tools)', 'world-intel-mcp', 'Free forkable local MCP over GDELT-derived events', 'GDELT MCP (community)'],

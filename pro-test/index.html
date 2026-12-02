@@ -408,7 +408,7 @@
         <h2>How to choose a World Monitor plan</h2>
         <ol>
           <li><strong>Check who uses the output (license boundary):</strong> Choose <strong>Pro</strong> only for personal research and investing. Choose <strong>Pro Business</strong> if one named analyst uses the dashboard or exports for employer or client work. Choose <strong>API Starter</strong> for internal systems, and <strong>API Business</strong> if external customers read derived scores, structured events, or attributed snippets (R1–R3).</li>
-          <li><strong>Separate browser workflows from programmatic pipelines:</strong> Pro and Pro Business cover the dashboard, AI digests, exports, and MCP clients (Claude Desktop, ChatGPT, IDE agents). If your stack calls REST endpoints, runs webhook automations, or uses the official SDKs, start at <strong>API Starter</strong>.</li>
+          <li><strong>Separate browser workflows from programmatic pipelines:</strong> Pro and Pro Business cover the dashboard, AI digests, alert/digest webhook delivery, and MCP clients (Claude Desktop, ChatGPT, IDE agents). If your stack calls REST endpoints, manages API webhook subscriptions, or uses the official SDKs, start at <strong>API Starter</strong>.</li>
           <li><strong>Size your daily MCP and AI quota:</strong> A free account gets 5 cached-data MCP calls/day; <strong>Pro</strong> raises that to 50 MCP calls/day and 500 dashboard-AI requests/day; <strong>Pro Business</strong> raises it to 250 MCP calls/day and 2,500 dashboard-AI requests/day; API plans share a combined pool (1,000 or 10,000 req/day, where a live MCP call counts as 2–3).</li>
           <li><strong>Decide whether you need exports or team sharing:</strong> CSV, JSON, and PDF report exports plus Travel Risk Assessment drafts start on <strong>Pro Business</strong>. Shared team dashboards (up to 25 per variant) and 5 bundled Pro seats start on <strong>API Business</strong>.</li>
           <li><strong>Know when to self-host instead of paying:</strong> World Monitor is open source under AGPL-3.0 on GitHub. If you want to run everything on your own provider and LLM API keys without hosted feeds or SLAs, self-host or run the desktop app with your own keys at $0.</li>
@@ -443,7 +443,7 @@
         <h3>API Starter ($99.99/month or $899.99/year — internal organization use)</h3>
         <ul>
           <li><strong>Pros:</strong> Full REST API access with OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute and 1,000 requests/day (REST + MCP combined), 5 webhook rules, 1,000 dashboard-AI requests/day, Orbital Watch over MCP and REST, and 1 full Pro dashboard seat for internal use.</li>
-          <li><strong>Cons:</strong> Commercial rights cover internal organization tools only — no customer-facing redistribution; excludes CSV/JSON/PDF exports and Travel Risk Assessment drafts; live MCP calls consume 2–3 units of the shared daily quota.</li>
+          <li><strong>Cons:</strong> Commercial rights cover internal organization tools only — no customer-facing redistribution; excludes Travel Risk Assessment drafts and shared team dashboards; live MCP calls consume 2–3 units of the shared daily quota.</li>
           <li><strong>Who it's for:</strong> Engineering teams, internal data platforms, and quantitative desks integrating geopolitical, chokepoint, and market signals into private dashboards or automations.</li>
           <li><strong>Skip if:</strong> You are building a product for external customers or need higher throughput than 1,000 requests/day.</li>
         </ul>
