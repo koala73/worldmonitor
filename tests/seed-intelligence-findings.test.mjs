@@ -6,6 +6,8 @@ import {
   ACTIVATION_KEY,
   EVENTS_QUEUE_KEY,
   findingIdFor,
+  MILITARY_FLIGHTS_KEY,
+  MILITARY_HISTORY_KEY,
   parseTopicHistory,
   publishNewFindings,
   runTick,
@@ -280,5 +282,98 @@ describe('seed-intelligence-findings', () => {
     assert.equal(severityForConfidence(0.95), 'critical');
     assert.equal(severityForConfidence(0.8), 'high');
     assert.equal(severityForConfidence(0.6), 'medium');
+  });
+});
+
+// Al Udeid (Qatar): a middle-east theater base inside the Persian Gulf region,
+// where US aircraft are away from home.
+const AL_UDEID = { lat: 25.2793, lon: 51.5224 };
+const RAMSTEIN = { lat: 49.4369, lon: 7.6003 };
+
+function flightsAt(fetchedAt, { count = 6, at = AL_UDEID, aircraftType = 'transport', operator = 'usaf', source = 'adsb.lol' } = {}) {
+  return {
+    fetchedAt,
+    flights: Array.from({ length: count }, (_, i) => ({
+      id: `ae${i}`,
+      callsign: `RCH${100 + i}`,
+      aircraftType,
+      aircraftModel: 'C-17',
+      operator,
+      lat: at.lat + i * 0.01,
+      lon: at.lon,
+      source,
+    })),
+  };
+}
+
+describe('seed-intelligence-findings military', () => {
+  it('raises a surge and a foreign presence for the full edition, once per snapshot', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000))]]), { nowMs: NOW });
+    const first = await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.equal(first.militaryEvaluated, true);
+    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+    const surge = queue.find((e) => e.payload.findingType === 'military_surge');
+    const presence = queue.find((e) => e.payload.findingType === 'foreign_presence');
+    for (const event of queue) {
+      assert.equal(event.eventType, 'intelligence_finding');
+      assert.equal(event.variant, 'full');
+      assert.equal(event.userId, undefined);
+    }
+    assert.match(surge.payload.title, /Military Airlift Surge - Middle East/);
+    assert.equal(surge.severity, 'medium');
+    assert.equal(surge.payload.countryCode, undefined);
+    assert.match(presence.payload.title, /USA Military in Persian Gulf/);
+    assert.equal(presence.severity, 'high');
+    assert.equal(presence.payload.countryCode, 'US');
+
+    const stored = JSON.parse(store.get(MILITARY_HISTORY_KEY));
+    assert.equal(stored.fetchedAt, NOW - 60_000);
+    assert.deepEqual(stored.theaters['middle-east'], [[NOW, 6, 0, 0, 6]]);
+
+    clock.nowMs = NOW + 5 * 60_000;
+    const rerun = await runTick(redis, { nowMs: clock.nowMs, editions: [] });
+    assert.equal(rerun.published, 0);
+    assert.equal(rerun.findings.length, 2);
+    assert.equal(queue.length, 2);
+    assert.equal(JSON.parse(store.get(MILITARY_HISTORY_KEY)).theaters['middle-east'].length, 1, 'the same snapshot is counted once');
+  });
+
+  it('a busy theater is announced once, and stops reading as a surge once its baseline catches up', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    let last;
+    for (let n = 0; n < 10; n += 1) {
+      const t = NOW + n * 30 * 60_000;
+      clock.nowMs = t;
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(t - 60_000)));
+      last = await runTick(redis, { nowMs: t, editions: [] });
+    }
+    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+    assert.deepEqual(last.findings.map((f) => f.findingType), ['foreign_presence']);
+  });
+
+  it('a concentration that left and came back is announced again', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    const tick = async (t, flights) => {
+      clock.nowMs = t;
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flights));
+      await runTick(redis, { nowMs: t, editions: [] });
+    };
+    await tick(NOW, flightsAt(NOW, { count: 3, aircraftType: 'fighter' }));
+    await tick(NOW + HOUR, flightsAt(NOW + HOUR, { count: 1, aircraftType: 'other', at: RAMSTEIN }));
+    await tick(NOW + 3 * HOUR, flightsAt(NOW + 3 * HOUR, { count: 3, aircraftType: 'fighter' }));
+    const presences = queue.filter((e) => e.payload.findingType === 'foreign_presence');
+    assert.equal(presences.length, 2);
+    assert.notEqual(presences[0].payload.findingId, presences[1].payload.findingId);
+  });
+
+  it('checks nothing on a stale snapshot or on flights only OpenSky reported', async () => {
+    const stale = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 20 * 60_000))]]), { nowMs: NOW });
+    assert.equal((await runTick(stale.redis, { nowMs: NOW, editions: [] })).militaryEvaluated, false);
+    assert.equal(stale.queue.length, 0);
+
+    const opensky = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW, { source: 'opensky' }))]]), { nowMs: NOW });
+    assert.equal((await runTick(opensky.redis, { nowMs: NOW, editions: [] })).militaryEvaluated, false);
+    assert.equal(opensky.queue.length, 0);
+    assert.equal(opensky.store.has(MILITARY_HISTORY_KEY), false);
   });
 });

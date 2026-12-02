@@ -3,7 +3,9 @@
  * Intelligence findings (#11687): runs the dashboard's source convergence,
  * intel triangulation and news velocity spike detectors
  * (shared/correlation-findings-core.js) over each edition's server news
- * digest, and queues one `intelligence_finding` event per new finding on
+ * digest, and its military surge and foreign presence detectors
+ * (shared/military-surge-core.js) over the seeded military flight snapshot,
+ * and queues one `intelligence_finding` event per new finding on
  * wm:events:queue. The notification relay delivers it to every rule that
  * opted in, on every channel the rule lists, whether or not a dashboard tab
  * is open.
@@ -12,7 +14,8 @@
  * topic) and a 6-hour bucket. A story keeps that id for as long as its articles
  * stay in the digest, and a velocity spike keeps it while the topic keeps
  * spiking, so neither is announced again when the bucket rolls over; the seen
- * claim per id makes a rerun publish nothing.
+ * claim per id makes a rerun publish nothing. A military surge or foreign
+ * presence keeps its id the same way while its theater or region stays active.
  */
 
 import { createHash } from 'node:crypto';
@@ -28,6 +31,13 @@ import {
   updateTopicVelocityHistory,
 } from './shared/correlation-findings-core.js';
 import { extractTopics } from './shared/market-alert-core.js';
+import {
+  MilitarySurgeEngine,
+  foreignPresenceToSignal,
+  operatorCountryCode,
+  surgeAlertToSignal,
+  BASELINE_WINDOW_HOURS,
+} from './shared/military-surge-core.js';
 import { clusterNewsCore, effectivePubDateMs } from './shared/news-clustering-core.js';
 
 loadEnvFile(import.meta.url);
@@ -64,6 +74,18 @@ const TOPIC_HISTORY_TTL_SECONDS = 8 * 24 * 60 * 60;
 const FINDINGS_TTL_SECONDS = 60 * 60;
 const DIGEST_MAX_AGE_MS = 60 * 60 * 1000;
 const FINDING_SOURCE = 'WorldMonitor correlation engine';
+
+export const MILITARY_FLIGHTS_KEY = 'military:flights:v1';
+export const MILITARY_HISTORY_KEY = 'correlation:findings:military-history:v1';
+// Military activity is a geopolitics finding, so it goes to rules for the
+// full edition, the one whose map shows the military layer.
+export const MILITARY_EDITION = 'full';
+// The flights seeder rewrites its snapshot every few minutes (10-minute TTL).
+const FLIGHTS_MAX_AGE_MS = 15 * 60 * 1000;
+// A surge or concentration keeps its finding id until it has been gone this
+// long: the dashboard engine's two-hour window for both.
+const MILITARY_FINDING_TTL_SECONDS = 2 * 60 * 60;
+const MILITARY_HISTORY_TTL_SECONDS = 3 * 24 * 60 * 60;
 
 const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_TYPES, source) ? SOURCE_TYPES[source] : 'unknown');
 
@@ -136,7 +158,8 @@ function finding(signal, subject, edition, nowMs, link, memberLinks = [], topic 
     title: signal.title,
     description: signal.description,
     confidence: Math.round(signal.confidence * 100) / 100,
-    severity: severityForConfidence(signal.confidence),
+    // Military signals rate their own severity, as the dashboard shows it.
+    severity: signal.severity ?? severityForConfidence(signal.confidence),
     relatedTopics: signal.data?.relatedTopics ?? [],
     ...(link ? { link } : {}),
     memberLinks,
@@ -189,6 +212,7 @@ export function findingEvent(f) {
       findingType: f.findingType,
       confidence: f.confidence,
       coalesceKey: f.findingId,
+      ...(f.countryCode ? { countryCode: f.countryCode } : {}),
       ...(f.link ? { link: f.link } : {}),
     },
   };
@@ -203,8 +227,9 @@ export function findingEvent(f) {
  * another story is new and gets a fresh id, so a story that split in two keeps
  * one alert per half. Article keys are written only when they change.
  *
- * Velocity spikes: a topic keeps its id while it keeps spiking; the key is
- * refreshed on every spiking tick and lapses once the topic has calmed down.
+ * Velocity spikes and military findings: a topic (a spiking topic, a surging
+ * theater, an operator in a region) keeps its id while it stays active; the
+ * key is refreshed on every active tick and lapses once it has calmed down.
  */
 async function assignFindingIds(findings, redis) {
   const stories = findings.filter((f) => f.memberLinks?.length);
@@ -254,7 +279,7 @@ async function assignFindingIds(findings, redis) {
     const key = topicKeyFor(f.edition, f.findingType, f.topic);
     const id = earlier.get(key);
     if (typeof id === 'string' && id) f.findingId = id;
-    await redis(['SET', key, f.findingId, 'EX', TOPIC_FINDING_TTL_SECONDS]);
+    await redis(['SET', key, f.findingId, 'EX', f.topicTtlSeconds ?? TOPIC_FINDING_TTL_SECONDS]);
   }
 }
 
@@ -298,6 +323,127 @@ export async function publishNewFindings(findings, redis, failed = []) {
     }
   }
   return published;
+}
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+const isOpenSky = (source) => /^opensky(?:$|[\s\-_:])/i.test(source);
+
+/**
+ * The seeded flights in the shape the surge engine reads. A flight must name
+ * a provider other than OpenSky, the rule that gates the same snapshot for the
+ * MCP surge tool, since an alert carries the flights past WorldMonitor.
+ */
+export function surgeFlights(payload) {
+  const flights = [];
+  for (const raw of Array.isArray(payload?.flights) ? payload.flights : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const source = text(raw.sourceMeta?.source) || text(raw.source);
+    if (!source || isOpenSky(source)) continue;
+    const lat = Number(raw.lat);
+    const lon = Number(raw.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) continue;
+    const model = text(raw.aircraftModel);
+    flights.push({
+      id: text(raw.id) || text(raw.hexCode) || `flight-${flights.length}`,
+      callsign: text(raw.callsign),
+      aircraftType: text(raw.aircraftType) || 'unknown',
+      operator: text(raw.operator) || 'unknown',
+      lat,
+      lon,
+      ...(model ? { aircraftModel: model } : {}),
+    });
+  }
+  return flights;
+}
+
+/** Stored as `{ fetchedAt, theaters: { id: [[timestamp, transport, fighter, recon, total], ...] } }`. */
+export function parseMilitaryHistory(raw) {
+  const history = new Map();
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return { fetchedAt: null, history }; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { fetchedAt: null, history };
+  const theaters = value.theaters && typeof value.theaters === 'object' ? value.theaters : {};
+  for (const [theaterId, rows] of Object.entries(theaters)) {
+    if (!Array.isArray(rows)) continue;
+    history.set(theaterId, rows
+      .filter((row) => Array.isArray(row) && row.length === 5 && row.every(Number.isFinite))
+      .map(([timestamp, transportCount, fighterCount, reconCount, totalMilitary]) => ({
+        theaterId, timestamp, transportCount, fighterCount, reconCount, totalMilitary, flightIds: [],
+      })));
+  }
+  return { fetchedAt: Number.isFinite(value.fetchedAt) ? value.fetchedAt : null, history };
+}
+
+/** Keeps the baseline window; older samples no longer count. */
+export function serializeMilitaryHistory(history, fetchedAt, nowMs) {
+  const cutoff = nowMs - BASELINE_WINDOW_HOURS * 60 * 60 * 1000;
+  const theaters = {};
+  for (const [theaterId, samples] of history) {
+    const rows = samples
+      .filter((s) => s.timestamp >= cutoff)
+      .map((s) => [s.timestamp, s.transportCount, s.fighterCount, s.reconCount, s.totalMilitary]);
+    if (rows.length) theaters[theaterId] = rows;
+  }
+  return { fetchedAt, theaters };
+}
+
+function militaryFinding(signal, findingType, subject, nowMs, countryCode) {
+  const f = finding({ ...signal, type: findingType }, subject, MILITARY_EDITION, nowMs, null, [], `${findingType}:${subject}`);
+  f.topicTtlSeconds = MILITARY_FINDING_TTL_SECONDS;
+  if (countryCode) f.countryCode = countryCode;
+  return f;
+}
+
+/**
+ * The military findings one flight snapshot raises, and the theater activity
+ * to store for the next. The engine starts from the stored activity, so a
+ * theater's baseline spans runs the way it spans fetches in a dashboard tab.
+ */
+export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
+  const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: previousHistory });
+  const findings = [];
+  for (const surge of engine.analyzeFlightsForSurge(flights)) {
+    findings.push(militaryFinding(surgeAlertToSignal(surge), 'military_surge', surge.id, nowMs));
+  }
+  for (const alert of engine.detectForeignMilitaryPresence(flights)) {
+    findings.push(militaryFinding(foreignPresenceToSignal(alert), 'foreign_presence', alert.id, nowMs, operatorCountryCode(alert.operator)));
+  }
+  return { findings, history: engine.getActivityHistory() };
+}
+
+/**
+ * Checks the current flight snapshot. Its activity joins the stored baseline
+ * once per snapshot, so a snapshot that outlives one tick is not counted
+ * twice, and not at all while one of its findings failed to queue.
+ */
+export async function runMilitaryTick(redis, nowMs) {
+  const skipped = { evaluated: false, published: 0, findings: [] };
+  const [rawFlights, rawHistory] = await Promise.all([
+    redis(['GET', MILITARY_FLIGHTS_KEY]),
+    redis(['GET', MILITARY_HISTORY_KEY]),
+  ]);
+  const { data } = unwrapEnvelope(rawFlights);
+  const fetchedAt = Number(data?.fetchedAt);
+  if (!Number.isFinite(fetchedAt) || nowMs - fetchedAt > FLIGHTS_MAX_AGE_MS) {
+    console.log('  [Findings] military: no fresh flight snapshot, skipped');
+    return skipped;
+  }
+  const flights = surgeFlights(data);
+  if (flights.length === 0) {
+    console.log('  [Findings] military: snapshot has no usable flights, skipped');
+    return skipped;
+  }
+  const stored = parseMilitaryHistory(rawHistory);
+  const { findings, history } = detectMilitaryFindings({ flights, previousHistory: stored.history, nowMs });
+  const failed = [];
+  const published = await publishNewFindings(findings, redis, failed);
+  if (stored.fetchedAt !== fetchedAt && failed.length === 0) {
+    await redis(['SET', MILITARY_HISTORY_KEY, JSON.stringify(serializeMilitaryHistory(history, fetchedAt, nowMs)), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
+  }
+  console.log(`  [Findings] military: ${flights.length} flights, ${findings.length} findings, ${published} new`);
+  return { evaluated: true, published, findings };
 }
 
 export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, deadlineAtMs = Infinity } = {}) {
@@ -344,7 +490,22 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
     published += queued;
     all.push(...findings);
   }
-  return { generatedAt: nowMs, published, editionsEvaluated, findings: all.map(({ memberLinks: _members, topic: _topic, ...f }) => f) };
+  let militaryEvaluated = false;
+  if (Date.now() > deadlineAtMs - EDITION_MIN_BUDGET_MS) {
+    console.warn('  [Findings] fetch deadline near, military findings left for the next tick');
+  } else {
+    const military = await runMilitaryTick(redis, nowMs);
+    militaryEvaluated = military.evaluated;
+    published += military.published;
+    all.push(...military.findings);
+  }
+  return {
+    generatedAt: nowMs,
+    published,
+    editionsEvaluated,
+    militaryEvaluated,
+    findings: all.map(({ memberLinks: _members, topic: _topic, topicTtlSeconds: _ttl, ...f }) => f),
+  };
 }
 
 function liveRedis() {
