@@ -28,7 +28,7 @@ async function buildSyntheticXlsx(rows, sheetName = 'US GLD Historical Archive')
       'IOPV', 'Mid', 'Premium/Discount', 'Volume',
       'Total Ounces', 'Tonnes of Gold', 'Total Net Asset Value',
     ],
-    ...rows.map((r) => [r.date, r.nav ?? 0, 0, 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]),
+    ...rows.map((r) => [r.date, r.close ?? 0, 0, r.nav ?? 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]),
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa, { UTC: true }), sheetName);
   return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', UTC: true }));
@@ -58,7 +58,7 @@ async function buildHistoricalXlsx(n, { tonnesBase = 900, aumBase = 90e9, navBas
 }
 
 describe('seed-gold-etf-flows: parseGldArchiveXlsx', () => {
-  it('parses the real SPDR column layout (Date=1, Close=2, Tonnes=10, AUM=11)', async () => {
+  it('parses the real SPDR column layout (Date=1, NAV=4, Tonnes=10, AUM=11)', async () => {
     const buf = await buildHistoricalXlsx(15);
     const rows = await parseGldArchiveXlsx(buf);
     assert.equal(rows.length, 15);
@@ -68,6 +68,14 @@ describe('seed-gold-etf-flows: parseGldArchiveXlsx', () => {
     assert.ok(rows[0].tonnes > 0);
     assert.ok(rows[0].aum > 0);
     assert.ok(rows[0].nav > 0);
+  });
+
+  it('reads NAV/Share (column 4), not the closing price (column 2)', async () => {
+    const buf = await buildSyntheticXlsx(
+      Array.from({ length: 11 }, (_, i) => ({ date: `${String(i + 1).padStart(2,'0')}-Nov-2026`, close: 330.62, nav: 332.71, tonnes: 900, aum: 1e8 })),
+    );
+    const rows = await parseGldArchiveXlsx(buf);
+    assert.equal(rows.at(-1).nav, 332.71);
   });
 
   it('accepts "DD-MMM-YYYY" dates (real SPDR format)', async () => {

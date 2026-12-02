@@ -154,7 +154,7 @@ export async function parseGldArchiveXlsx(xlsxBuffer) {
   // Column layout (header row 1; observed 2026-04):
   //   1 Date | 2 Closing Price | 3 Ounces/Share | 4 NAV/Share | 5 IOPV | 6 Mid
   //   7 Premium/Discount | 8 Volume | 9 Total Ounces | 10 Tonnes | 11 Total NAV USD
-  const COL_DATE = 1, COL_NAV = 2, COL_TONNES = 10, COL_AUM = 11;
+  const COL_DATE = 1, COL_NAV = 4, COL_TONNES = 10, COL_AUM = 11;
 
   const out = [];
   for (let r = 2; r <= rowCount; r++) {
