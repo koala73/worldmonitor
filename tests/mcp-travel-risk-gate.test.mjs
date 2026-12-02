@@ -259,7 +259,8 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
     task_label: 'Project Larkspur',
   };
   const BEFORE_TRIP = daysFromNow(399);
-  const PRIVATE_VALUES = ['Chiang Mai', daysFromNow(401), daysFromNow(402), daysFromNow(400), daysFromNow(404), 'Larkspur'];
+  const [privateStop] = PRIVATE_TRIP.countries;
+  const PRIVATE_VALUES = ['Chiang Mai', privateStop.arrive, privateStop.depart, PRIVATE_TRIP.date_from, PRIVATE_TRIP.date_to, 'Larkspur'];
 
   it('sends no part of the trip to logs, tool-call telemetry or usage events', async () => {
     stubSourceReads();
