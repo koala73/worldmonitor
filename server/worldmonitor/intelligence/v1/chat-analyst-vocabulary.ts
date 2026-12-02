@@ -5,6 +5,8 @@
  * whole phrase, so "Market Implications" can never fall back to "Markets".
  */
 import { DASHBOARD_LAYER_LABELS, DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
+import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
+import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { resolveGeoScope } from './chat-analyst-geo-scope';
 
 // No catalog name comes close; the cap keeps lookups on user text cheap.
@@ -129,6 +131,26 @@ export function lookupCountry(text: string): CountryName | undefined {
   if (!phrase || phrase.length > MAX_PHRASE_LENGTH) return undefined;
   const scope = resolveGeoScope(phrase);
   const [country] = scope.countries;
-  if (!country || scope.countries.length > 1 || scope.regions.length > 0 || scope.residualQuery) return undefined;
-  return { iso2: country.code, name: country.label };
+  if (country && scope.countries.length === 1 && scope.regions.length === 0 && !scope.residualQuery) {
+    return { iso2: country.code, name: country.label };
+  }
+  const code = countryByDisplayLabel(phrase);
+  return code ? { iso2: code, name: countryDisplayName(code) } : undefined;
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+let countriesByLabel: ReadonlyMap<string, string> | undefined;
+
+// The focus chip shows the display label ("St. Kitts & Nevis", "Vatican City"),
+// which the name table behind resolveGeoScope does not always hold, so a user
+// who types the label back still reaches the country. Built on first miss.
+function countryByDisplayLabel(phrase: string): string | undefined {
+  countriesByLabel ??= new Map([...LETTERS]
+    .flatMap((first) => [...LETTERS].map((second) => `${first}${second}`))
+    .filter(isAssignedCountryCode)
+    .flatMap((code) => {
+      const label = countryDisplayName(code);
+      return label ? [[normalizePhrase(label), code] as const] : [];
+    }));
+  return countriesByLabel.get(normalizePhrase(phrase));
 }

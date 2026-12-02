@@ -242,7 +242,7 @@ const VIEW_INTENTS = [
 // and "Show Global Map reacting to the news" name a panel or ask for analysis,
 // so the show/switch form needs the map noun to end the phrase.
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'’-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'’&()-]+\s+){1,6}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
 // "Show Türkiye on the map": the map grammar reads unaccented letters.
 function isMapCommand(text: string): boolean {

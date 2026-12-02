@@ -275,6 +275,16 @@ describe('WM Analyst dashboard commands — country focus inside a map command',
     ]), []);
   });
 
+  it('reaches a country by the label its chip shows and by long names', () => {
+    assert.deepEqual(mismatches([
+      ['Zoom the map to St. Kitts & Nevis', ['focus_country:KN']],
+      ['Zoom the map to Vatican City', ['focus_country:VA']],
+      ['Show Bosnia & Herzegovina on the map', ['focus_country:BA']],
+      ['Show the Democratic Republic of the Congo on the map', ['focus_country:CD']],
+      ['Show Saint Vincent and the Grenadines on the map', ['focus_country:VC']],
+    ]), []);
+  });
+
   it('never reads a short word as a country code', () => {
     assert.deepEqual(mismatches([
       ['Zoom the map to it', []],
