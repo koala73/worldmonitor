@@ -356,7 +356,14 @@ describe("member exchange", () => {
     clerk[MEMBER] = clerkUser(MEMBER, "new-corp@acme.com");
     expect(await exchange(t, { email: "new-corp@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: MEMBER });
 
+    // A second seat has the recycled address in Clerk only (no users row), while MEMBER still holds the stale users row
+    const thirdId = "user_ema_third";
+    await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: thirdId });
+    clerk[thirdId] = clerkUser(thirdId, "member@acme.com");
+    expect(await exchange(t, { email: "member@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: thirdId });
+
     // A second seat has the recycled address in users.normalizedEmail AND Clerk, while MEMBER still has the stale users row
+    delete clerk[thirdId];
     const secondId = "user_ema_second";
     await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: secondId });
     await addUser(t, secondId, "member@acme.com");

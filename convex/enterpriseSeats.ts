@@ -486,7 +486,7 @@ async function emaMemberCandidates(
   ctx: ReadCtx,
   accountId: Id<"enterpriseAccounts">,
   email: string,
-): Promise<{ candidates: string[]; usedFallback: boolean }> {
+): Promise<{ candidates: string[]; fallbackCandidates: string[] }> {
   const matches = new Set<string>();
 
   const users = await ctx.db
@@ -519,10 +519,6 @@ async function emaMemberCandidates(
     }
   }
 
-  if (matches.size > 0) {
-    return { candidates: [...matches], usedFallback: false };
-  }
-
   const accountMembers = await ctx.db
     .query("enterpriseMembers")
     .withIndex("by_accountId", (q) => q.eq("accountId", accountId))
@@ -534,10 +530,10 @@ async function emaMemberCandidates(
         .map((m) => m.userId),
     ),
   ];
-  if (activeUserIds.length > 0 && activeUserIds.length <= MAX_EMA_FALLBACK_SEATS) {
-    return { candidates: activeUserIds, usedFallback: true };
-  }
-  return { candidates: [], usedFallback: false };
+  const fallbackCandidates = activeUserIds.length <= MAX_EMA_FALLBACK_SEATS
+    ? activeUserIds.filter((userId) => !matches.has(userId))
+    : [];
+  return { candidates: [...matches], fallbackCandidates };
 }
 
 const emaAssertionArgs = {
@@ -560,8 +556,10 @@ export const findEmaMember = internalQuery({
   handler: async (ctx, args) => {
     const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
     if (!account) return null;
-    const { candidates, usedFallback } = await emaMemberCandidates(ctx, account._id, args.email.toLowerCase());
-    return candidates.length > 0 ? { accountId: account._id, candidates, usedFallback } : null;
+    const { candidates, fallbackCandidates } = await emaMemberCandidates(ctx, account._id, args.email.toLowerCase());
+    return candidates.length > 0 || fallbackCandidates.length > 0
+      ? { accountId: account._id, candidates, fallbackCandidates }
+      : null;
   },
 });
 
@@ -639,24 +637,30 @@ export const exchangeEmaAssertion = internalAction({
       email,
     });
     if (!found) return { ok: false, reason: "no_member" };
-    let checked: Array<{ userId: string; verified: string | undefined }>;
-    try {
-      checked = await Promise.all(
-        found.candidates.map(async (userId) => ({
+    const verifyBatch = async (userIds: string[]): Promise<string[]> => {
+      const checked = await Promise.all(
+        userIds.map(async (userId) => ({
           userId,
           verified: await lookupVerifiedAccountEmail(userId, { allowMissingUser: true }),
         })),
       );
+      return checked
+        .filter((entry) => entry.verified && entry.verified.toLowerCase() === email)
+        .map((entry) => entry.userId);
+    };
+    let verifiedMatches: string[];
+    try {
+      verifiedMatches = found.candidates.length > 0 ? await verifyBatch(found.candidates) : [];
+      if (verifiedMatches.length === 0 && found.fallbackCandidates.length > 0) {
+        verifiedMatches = await verifyBatch(found.fallbackCandidates);
+      }
     } catch {
       return { ok: false, reason: "transient" };
     }
-    const verifiedMatches = checked
-      .filter((entry) => entry.verified && entry.verified.toLowerCase() === email)
-      .map((entry) => entry.userId);
     if (verifiedMatches.length !== 1) {
       return {
         ok: false,
-        reason: !found.usedFallback && verifiedMatches.length === 0 ? "unverified_email" : "no_member",
+        reason: found.candidates.length > 0 && verifiedMatches.length === 0 ? "unverified_email" : "no_member",
       };
     }
     return await ctx.runMutation(internal.enterpriseSeats.issueOrReuseEmaMcpToken, {

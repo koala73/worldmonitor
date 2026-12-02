@@ -324,6 +324,13 @@ describe('jwt-bearer grant: refusals', () => {
   it('refuses an expired assertion and one issued in the future', async () => {
     await expectGrantError({ assertion: await sign(baseClaims({ exp: NOW - 61 })) }, makeDeps());
     await expectGrantError({ assertion: await sign(baseClaims({ iat: NOW + 120 })) }, makeDeps());
+
+    // Assertion still within skew at verification time, but past exp+skew by the time JTI is claimed.
+    let tick = 0;
+    const ctx = makeDeps();
+    ctx.deps.nowMs = () => (tick++ === 0 ? NOW_MS : NOW_MS + 10_000);
+    await expectGrantError({ assertion: await sign(baseClaims({ exp: NOW - 55 })) }, ctx);
+    assert.equal(ctx.convex.exchange.length, 0);
   });
 
   it('refuses the wrong typ', async () => {

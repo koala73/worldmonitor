@@ -1179,8 +1179,14 @@ async function handleJwtBearer(
 
   // Replay: each jti once per issuer, remembered until exp plus clock skew.
   // Claimed last, just before the exchange, and released when the exchange
-  // fails transiently, so the retry a 503 invites can succeed.
-  const ttl = Math.max(1, Math.ceil(claims.exp + CLOCK_SKEW_SECONDS - rules.nowSeconds));
+  // fails transiently, so the retry a 503 invites can succeed. Re-read the
+  // clock here so a slow fetch cannot claim an already-expired assertion with
+  // a short TTL that lets a concurrent replay slip through.
+  const claimNowSeconds = Math.floor((deps.nowMs ?? Date.now)() / 1000);
+  if (claims.exp + CLOCK_SKEW_SECONDS <= claimNowSeconds) {
+    return emaInvalidGrant(EMA_PRECHECK_DESCRIPTIONS.exp ?? 'The assertion has expired');
+  }
+  const ttl = Math.max(1, Math.ceil(claims.exp + CLOCK_SKEW_SECONDS - claimNowSeconds));
   const jtiKey = `${EMA_JTI_PREFIX}${await hashHex(`${claims.iss}\n${claims.jti}`)}`;
   const claimed = await deps.redisPipeline([['SET', jtiKey, '1', 'NX', 'EX', ttl]]);
   if (!Array.isArray(claimed) || !claimed[0] || typeof claimed[0].error === 'string') {

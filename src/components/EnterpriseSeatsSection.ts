@@ -146,10 +146,35 @@ export class EnterpriseSeatsSection {
   }
 
   renderInPlace(preserveDraft = true): void {
-    if (preserveDraft) this.captureEmaDraft();
     const container = this.overlay.querySelector('#usEnterpriseSeats');
-    if (container) {
-      setTrustedHtml(container, trustedHtml(this.renderContent(), 'enterprise seats section'));
+    if (!container) return;
+    let focusRestore: { start: number | null; end: number | null; direction: 'forward' | 'backward' | 'none' | null } | null = null;
+    if (preserveDraft) {
+      const existing = container.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+      if (existing) {
+        this.emaDraft = existing.value;
+        if (document.activeElement === existing) {
+          focusRestore = {
+            start: existing.selectionStart,
+            end: existing.selectionEnd,
+            direction: existing.selectionDirection,
+          };
+        }
+      }
+    }
+    setTrustedHtml(container, trustedHtml(this.renderContent(), 'enterprise seats section'));
+    if (focusRestore) {
+      const replacement = container.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+      if (replacement && !replacement.disabled) {
+        replacement.focus({ preventScroll: true });
+        if (focusRestore.start !== null && focusRestore.end !== null) {
+          try {
+            replacement.setSelectionRange(focusRestore.start, focusRestore.end, focusRestore.direction ?? undefined);
+          } catch {
+            // Some input types/engines disallow setSelectionRange; focus is still restored.
+          }
+        }
+      }
     }
   }
 
@@ -275,8 +300,10 @@ export class EnterpriseSeatsSection {
     const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
     const issuer = input?.value.trim();
     if (!issuer) return;
+    const generation = this.accountGeneration;
     await this.runEmaChange(async () => {
       await addEnterpriseEmaIssuer(issuer);
+      if (generation !== this.accountGeneration) return;
       this.emaDraft = '';
       const liveInput = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
       if (liveInput) liveInput.value = '';

@@ -299,20 +299,47 @@ describe('EnterpriseSeatsSection — sign in from Claude', () => {
     expect(emaBlock()!.textContent).toContain('acct_123');
   });
 
-  it('keeps an unsaved issuer draft across background refreshes and seat removals', async () => {
+  it('keeps an unsaved issuer draft and restores focus across background refreshes and seat removals', async () => {
     view = adminView();
     ema = { tenantId: 'acct_123', enabled: true, issuers: [] };
     await section.load();
     const input = () => root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!;
     input().value = ISSUER;
+    input().focus();
+    input().setSelectionRange(5, 10);
 
     await section.load();
     expect(input().value).toBe(ISSUER);
+    expect(document.activeElement).toBe(input());
+    expect(input().selectionStart).toBe(5);
+    expect(input().selectionEnd).toBe(10);
 
     await section.handleRemove('m2');
     expect(input().value).toBe(ISSUER);
 
     section.setEmaDraft(OTHER_ISSUER);
     expect(section.renderContent()).toContain(OTHER_ISSUER);
+  });
+
+  it('does not clear a new draft if an earlier issuer add resolves after an account switch', async () => {
+    view = adminView();
+    ema = { tenantId: 'acct_123', enabled: true, issuers: [] };
+    await section.load();
+
+    let finishAdd: () => void = () => {};
+    addEnterpriseEmaIssuer.mockImplementationOnce(
+      () => new Promise<{ status: 'added' }>((resolve) => { finishAdd = () => resolve({ status: 'added' }); }),
+    );
+    root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value = ISSUER;
+    const staleAdd = section.handleEmaAdd();
+
+    section.resetForAccountChange();
+    await section.load();
+    root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value = OTHER_ISSUER;
+    section.setEmaDraft(OTHER_ISSUER);
+
+    finishAdd();
+    await staleAdd;
+    expect(root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value).toBe(OTHER_ISSUER);
   });
 });
