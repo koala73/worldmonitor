@@ -9,6 +9,7 @@ import type {
 import { ApiError, ValidationError } from '../../src/generated/server/worldmonitor/investigations/v1/service_server';
 import { attachApiErrorHttpResponseMetadata } from '../error-mapper';
 import { isRecord } from './cache-contract';
+import { runRedisPipeline, runRedisTransaction } from './redis';
 import {
   INTERNAL_MCP_VERIFIED_HEADER,
   TRUSTED_USER_ID_HEADER,
@@ -38,7 +39,9 @@ export {
 
 export const INVESTIGATIONS_INDEX_KEY = 'investigations:index:v1';
 export const INVESTIGATIONS_DETAIL_KEY_PREFIX = 'investigations:detail:v1:';
-export const INVESTIGATIONS_TALLIES_KEY_PREFIX = 'investigations:tallies:v1:';
+// v2 is a sorted set scored by the Convex tally revision (v1 was a plain
+// string). The new name keeps rollout-era v1 SETs from colliding with ZADD.
+export const INVESTIGATIONS_TALLIES_KEY_PREFIX = 'investigations:tallies:v2:';
 export const INVESTIGATIONS_TALLIES_TTL_SECONDS = 900;
 export const INVESTIGATIONS_SENSORS_KEY = 'investigations:sensors:v1';
 export const INVESTIGATIONS_SENSOR_KEY_PREFIX = 'investigations:sensor:v1:';
@@ -243,6 +246,71 @@ export function projectVoteTallies(raw: unknown): InvestigationVoteTallies | und
     agentSignal: Math.max(0, Math.trunc(asFiniteNumber(raw.agentSignal))),
     agentSlop: Math.max(0, Math.trunc(asFiniteNumber(raw.agentSlop))),
   };
+}
+
+/**
+ * Convex reports `voteTallies.revision` on every tally read (0 until the first
+ * stored change) and bumps it on each change. Tallies without one come from a
+ * Convex deploy that lags this one and are not cacheable: they cannot be
+ * ordered against cached tallies.
+ */
+export function readVoteTalliesRevision(raw: unknown): number | undefined {
+  if (!isRecord(raw)) return undefined;
+  const revision = raw.revision;
+  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+    ? revision
+    : undefined;
+}
+
+export interface RevisionedVoteTallies {
+  tallies: InvestigationVoteTallies;
+  revision: number;
+}
+
+export function projectRevisionedVoteTallies(raw: unknown): RevisionedVoteTallies | undefined {
+  const revision = readVoteTalliesRevision(raw);
+  const tallies = projectVoteTallies(raw);
+  return revision !== undefined && tallies ? { tallies, revision } : undefined;
+}
+
+/** The higher-revision tallies of two candidates; unrevisioned ones lose. */
+export function newerVoteTallies(
+  a: RevisionedVoteTallies | undefined,
+  b: RevisionedVoteTallies | undefined,
+): RevisionedVoteTallies | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return b.revision > a.revision ? b : a;
+}
+
+/**
+ * Vote responses and read-side fills can reach Redis out of order. Each
+ * writer adds its tallies scored by revision and trims all but the highest
+ * score in one transaction, so a late, older write is discarded instead of
+ * replacing newer totals. No Lua: some Redis endpoints reject EVAL.
+ */
+export async function cacheVoteTallies(investigationId: string, raw: unknown): Promise<void> {
+  const entry = projectRevisionedVoteTallies(raw);
+  if (!entry) return;
+  const key = `${INVESTIGATIONS_TALLIES_KEY_PREFIX}${investigationId}`;
+  await runRedisTransaction([
+    ['ZADD', key, entry.revision, JSON.stringify({ ...entry.tallies, revision: entry.revision })],
+    ['ZREMRANGEBYRANK', key, 0, -2],
+    ['EXPIRE', key, INVESTIGATIONS_TALLIES_TTL_SECONDS],
+  ]);
+}
+
+export async function readCachedVoteTallies(investigationId: string): Promise<RevisionedVoteTallies | undefined> {
+  const [res] = await runRedisPipeline([
+    ['ZRANGE', `${INVESTIGATIONS_TALLIES_KEY_PREFIX}${investigationId}`, -1, -1],
+  ]);
+  const member = Array.isArray(res?.result) ? res.result[0] : undefined;
+  if (typeof member !== 'string') return undefined;
+  try {
+    return projectRevisionedVoteTallies(JSON.parse(member));
+  } catch {
+    return undefined;
+  }
 }
 
 export function requireTrustedUserId(ctx: ServerContext): string {

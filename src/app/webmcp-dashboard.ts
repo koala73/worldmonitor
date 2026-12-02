@@ -157,6 +157,35 @@ export function openWebMcpInvestigation(
   };
 }
 
+// Pin, tripwire and vote results carry account-private state. A response that
+// lands after the signed-in account changed belongs to another account;
+// broadcasting it would show it as the current account's state. Comparing the
+// account only before and after the call misses a switch away and back while
+// the request authenticates, so watch every auth change for its duration.
+type AuthSnapshot = { user: { id: string } | null };
+
+function watchSignedInAccount(
+  subscribe: (cb: (state: AuthSnapshot) => void) => () => void,
+  current: AuthSnapshot,
+): { changed: () => boolean; stop: () => void } {
+  const startUserId = current.user?.id ?? null;
+  let changed = false;
+  const unsubscribe = subscribe((state) => {
+    if ((state.user?.id ?? null) !== startUserId) changed = true;
+  });
+  return {
+    changed: () => changed,
+    stop: unsubscribe,
+  };
+}
+
+const ACCOUNT_CHANGED_RESULT: WebMcpInvestigationResult = {
+  ok: false,
+  status: 'denied',
+  reason: 'account_changed',
+  message: 'The signed-in account changed before the result arrived, so it was not applied to this dashboard.',
+};
+
 export async function runWebMcpPinInvestigation(
   ctx: AppContext,
   rawInvestigationId: unknown,
@@ -176,7 +205,7 @@ export async function runWebMcpPinInvestigation(
   if (!id || typeof pinned !== 'boolean') {
     return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and boolean pinned are required.' };
   }
-  const [{ getAuthState }, { hasPremiumAccess }, { setInvestigationPinned }] = await raceWebMcpAbort(
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { setInvestigationPinned }] = await raceWebMcpAbort(
     Promise.all([
       import('@/services/auth-state'),
       import('@/services/panel-gating'),
@@ -191,13 +220,22 @@ export async function runWebMcpPinInvestigation(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to pin investigations.' };
   }
-  const res = await raceWebMcpAbort(
-    setInvestigationPinned(id, pinned, variant, undefined, undefined, signal ? { signal } : undefined),
-    signal,
-  );
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      setInvestigationPinned(id, pinned, variant, undefined, undefined, signal ? { signal } : undefined),
+      signal,
+    );
+  } finally {
+    accountWatch.stop();
+  }
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
@@ -231,7 +269,7 @@ export async function runWebMcpTripwireSubscription(
   if (!id || typeof subscribed !== 'boolean') {
     return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and boolean subscribed are required.' };
   }
-  const [{ getAuthState }, { hasPremiumAccess }, { setInvestigationTripwireSubscription }] = await raceWebMcpAbort(
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { setInvestigationTripwireSubscription }] = await raceWebMcpAbort(
     Promise.all([
       import('@/services/auth-state'),
       import('@/services/panel-gating'),
@@ -246,13 +284,22 @@ export async function runWebMcpTripwireSubscription(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to manage tripwire subscriptions.' };
   }
-  const res = await raceWebMcpAbort(
-    setInvestigationTripwireSubscription(id, subscribed, undefined, undefined, signal ? { signal } : undefined),
-    signal,
-  );
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      setInvestigationTripwireSubscription(id, subscribed, undefined, undefined, signal ? { signal } : undefined),
+      signal,
+    );
+  } finally {
+    accountWatch.stop();
+  }
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-tripwire-updated', {
@@ -292,7 +339,7 @@ export async function runWebMcpVoteInvestigation(
   if (!id || (verdict !== 'signal' && verdict !== 'slop')) {
     return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and verdict (signal|slop) are required.' };
   }
-  const [{ getAuthState }, { hasPremiumAccess }, { submitInvestigationVote }] = await raceWebMcpAbort(
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { submitInvestigationVote }] = await raceWebMcpAbort(
     Promise.all([
       import('@/services/auth-state'),
       import('@/services/panel-gating'),
@@ -307,17 +354,26 @@ export async function runWebMcpVoteInvestigation(
   if (!hasPremiumAccess(getAuthState())) {
     return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to vote on investigations.' };
   }
-  const res = await raceWebMcpAbort(
-    submitInvestigationVote(id, verdict, {
-      reasonCode: typeof reasonCode === 'string' ? reasonCode : undefined,
-      voterKind: 'agent',
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      submitInvestigationVote(id, verdict, {
+        reasonCode: typeof reasonCode === 'string' ? reasonCode : undefined,
+        voterKind: 'agent',
+        signal,
+      }),
       signal,
-    }),
-    signal,
-  );
+    );
+  } finally {
+    accountWatch.stop();
+  }
   throwIfWebMcpAborted(signal);
   if (ctx.isDestroyed) {
     return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wm:investigation-voted', {
