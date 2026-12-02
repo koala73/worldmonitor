@@ -66,7 +66,7 @@ before(async () => {
       define: { __APP_VERSION__: JSON.stringify(version), __BUILD_HASH__: JSON.stringify(sha), 'import.meta.env.VITE_SENTRY_DSN': '"https://public@example.invalid/1"' },
       plugins: [{ name: 'capture-real-initializer', setup(bundler) {
         bundler.onResolve({ filter: /^(?:@sentry\/(?:browser|react)|capture-sdk)$/ }, () => ({ path: 'sdk', namespace: 'capture' }));
-        bundler.onLoad({ filter: /.*/, namespace: 'capture' }, () => ({ contents: 'let options; export const init = value => { options = value; }; export const captured = () => options;' }));
+        bundler.onLoad({ filter: /.*/, namespace: 'capture' }, () => ({ contents: 'let options; export const init = value => { options = value; }; export const addBreadcrumb = () => {}; export const captureEvent = () => {}; export const captureException = () => {}; export const captureMessage = () => {}; export const setUser = () => {}; export const captured = () => options;' }));
         // Locale loading is unrelated to release metadata; retain the real
         // initializer, filtering and DOM evidence collection.
         bundler.onResolve({ filter: /^\.\/i18n$/ }, () => ({ path: 'locale', namespace: 'locale' }));
@@ -202,5 +202,48 @@ describe('Sentry build and event release contract', () => {
     assert.equal(upload.create, false);
     assert.equal(upload.finalize, false);
     assert.equal(upload.setCommits, false);
+  });
+});
+
+describe('dashboard @sentry/browser tree-shaking (#11671)', () => {
+  // A namespace import (`import * as`, or a value `import('@sentry/browser')`)
+  // keeps every export alive, which pulled Session Replay, Feedback and
+  // Profiling into the deferred sentry chunk (~432 KB raw instead of ~77 KB).
+  // No dashboard budget covers that chunk, so this source check is the gate.
+  function sentryBrowserImports(source: string): { namespace: boolean; runtime: boolean } {
+    const code = source
+      .split('\n')
+      .filter((line) => !/^\s*(\/\/|\*(?!\s*as\b)|\/\*)/.test(line))
+      .join('\n');
+    return {
+      namespace: /import\s*\*\s*as\s+\w+\s+from\s+['"]@sentry\/browser['"]/.test(code)
+        || /(?<!typeof\s)\bimport\(\s*['"]@sentry\/browser['"]\s*\)/.test(code),
+      runtime: /^import\s+(?!type\b)[^;]*from\s+['"]@sentry\/browser['"]/m.test(code),
+    };
+  }
+
+  it('detects namespace, dynamic, named and type-only imports, across lines and around comments', () => {
+    assert.deepEqual(sentryBrowserImports("import\n  * as Sentry\n  from '@sentry/browser';"), { namespace: true, runtime: true });
+    assert.deepEqual(sentryBrowserImports("import * as Sentry from '@sentry/browser';"), { namespace: true, runtime: true });
+    assert.deepEqual(sentryBrowserImports("const ns = await import('@sentry/browser');"), { namespace: true, runtime: false });
+    assert.deepEqual(sentryBrowserImports("import {\n  init,\n  setUser,\n} from '@sentry/browser';"), { namespace: false, runtime: true });
+    assert.deepEqual(sentryBrowserImports("import type { Event } from '@sentry/browser';\ntype N = typeof import('@sentry/browser');"), { namespace: false, runtime: false });
+    assert.deepEqual(sentryBrowserImports("/**\n * schedules the actual `import('@sentry/browser')`\n */\n// import * as S from '@sentry/browser';"), { namespace: false, runtime: false });
+  });
+
+  it('imports @sentry/browser at runtime only through named imports in sentry-init.ts', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join('src', f));
+    const runtimeImporters: string[] = [];
+    const namespaceImports: string[] = [];
+    for (const file of files) {
+      const found = sentryBrowserImports(readFileSync(file, 'utf8'));
+      if (found.namespace) namespaceImports.push(file);
+      if (found.runtime) runtimeImporters.push(file);
+    }
+    assert.deepEqual(namespaceImports, [], 'namespace or dynamic @sentry/browser import defeats tree-shaking');
+    assert.deepEqual(runtimeImporters, [join('src', 'bootstrap', 'sentry-init.ts')]);
   });
 });

@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 5259547
+    "raw": 2260629
   },
   "chunks": {
     "LiveBriefCard": {
@@ -24,10 +24,6 @@
     },
     "bg": {
       "raw": 70636,
-      "files": 1
-    },
-    "clerk": {
-      "raw": 2997340,
       "files": 1
     },
     "cs": {
@@ -71,7 +67,7 @@
       "files": 1
     },
     "index": {
-      "raw": 457519,
+      "raw": 459898,
       "files": 2
     },
     "it": {
@@ -107,7 +103,7 @@
       "files": 1
     },
     "sentry": {
-      "raw": 86676,
+      "raw": 82734,
       "files": 1
     },
     "sign-up-escape-funnel": {
@@ -147,7 +143,7 @@
       "files": 1
     },
     "welcome": {
-      "raw": 168802,
+      "raw": 168787,
       "files": 1
     },
     "zh": {

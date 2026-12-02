@@ -46,13 +46,14 @@ const READING = /(?:^|[-_])(title|headline|summary|description|desc|story|text|q
 const NOTE = /(?:^|[-_])(note|notes|hint|caveat|methodology|disclaimer|coverage)$/;
 // Not dashboard panels: their own type scale.
 const OTHER_FILES = /happy-theme|country-deep-dive|settings-window|route-explorer|investigation-war-room|orbital-/;
-const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-|mobile-|analyst-|chat-|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|webcam|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
+const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-(?!content|panel|meta|vis)|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-news-manage|live-channels-|mobile-|analyst-hud|analyst-floating|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
 
 const LABEL = 'caps or section label, not a sentence';
 const COUNT = 'count or coverage line (meta)';
 const CHROME = 'panel header chrome';
 const OUTSIDE = 'outside the dashboard grid';
 const EXEMPT = {
+  '.chat-options-summary': 'the current source selection beside the Options toggle, a chip label',
   '.market-disclosure-title': LABEL,
   '.gulf-section-title': LABEL,
   '.us-status-section-title': LABEL,
@@ -132,7 +133,6 @@ const NOTE_RULES = roleRules(NOTE);
 const NOTE_EXEMPT = {
   '.cascade-hint': 'empty-state message: reading text at --fs-body',
   '.focus-editor-hint': OUTSIDE,
-  '.framework-settings-note': OUTSIDE,
   '.signal-context-item.confidence-note': OUTSIDE,
   '.readiness-coverage': 'component count (3/4), not a note',
   '.runtime-secret-hint': OUTSIDE,
@@ -273,6 +273,21 @@ describe('panel reading text has one size', () => {
       const size = [...before.matchAll(/--fs-(\w+)\)/g)].pop()?.[1];
       assert.equal(size, token, `${file}: ${anchor} uses --fs-${token}`);
     }
+  });
+
+  it('puts the batch 16 stylesheet stragglers on their role sizes', () => {
+    // These hid from the role rules: the MCP, Live, Chat and Webcams prefixes were treated as overlays.
+    const css = (p) => readFileSync(join(ROOT, p), 'utf8');
+    const rule = (text, sel) => new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(text)?.[2] ?? '';
+    const main = css('src/styles/main.css');
+    for (const [sel, token] of [
+      ['.mcp-content-text', 'body'], // MCP tool output was 13px, off the scale
+      ['.live-media-shell-title', 'body'], // a title at the 14px number size
+      ['.webcam-preview-title', 'body'],
+      ['.chat-options-hint', 'xs'], // a one-line hint at 11px
+    ]) assert.match(rule(main, sel), new RegExp(`font-size:\\s*calc\\(var\\(--fs-${token}\\)`), `${sel} uses --fs-${token}`);
+    // The scenario name is a word, not a number.
+    assert.match(rule(css('src/styles/supply-chain-panel.css'), '.sc-scenario-banner .sc-scenario-name'), /font-size:\s*calc\(var\(--fs-md\)/);
   });
 
   it('keeps the News and Markets axis labels at a fixed size, since the chart margins are fixed', () => {

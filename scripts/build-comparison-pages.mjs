@@ -32,7 +32,7 @@ import { computeStats } from './docs-stats.mjs';
 import { renderRelatedReading } from './related-reading.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const COMPARISONS_CONTENT_VERSION = '2026-12-01';
+export const COMPARISONS_CONTENT_VERSION = '2026-12-02';
 
 // Editorial route choices: compare event datasets on conflict-country pages,
 // mapping tools on crisis pages, and delivery options on operational workflows.
@@ -506,8 +506,28 @@ function applyComparisonNarrative(page) {
   if (merged.heading && !(merged.headingProse?.length || merged.competitorProfiles?.length)) {
     throw new Error(page.slug + ' H2 "' + merged.heading + '" has no following prose');
   }
+  for (const profile of merged.competitorProfiles ?? []) {
+    if (!Array.isArray(profile.pros) || profile.pros.length < 1) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing pros');
+    }
+    if (!Array.isArray(profile.cons) || profile.cons.length < 1) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing cons');
+    }
+    if (typeof profile.bestFor !== 'string' || !profile.bestFor.trim()) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing bestFor');
+    }
+    if (typeof profile.skipIf !== 'string' || !profile.skipIf.trim()) {
+      throw new Error(page.slug + ' profile "' + profile.name + '" is missing skipIf');
+    }
+  }
+  if (!Array.isArray(merged.workflowGrid) || merged.workflowGrid.length < 3) {
+    throw new Error(page.slug + ' needs at least 3 workflowGrid rows');
+  }
   if (!merged.evaluationHeading || !merged.evaluationProse?.length) {
     throw new Error(page.slug + ' is missing the evaluation section');
+  }
+  if (!Array.isArray(merged.evaluationCriteria) || merged.evaluationCriteria.length < 4) {
+    throw new Error(page.slug + ' needs at least 4 evaluationCriteria items');
   }
   if (!merged.switchHeading || !merged.switchProse?.length) {
     throw new Error(page.slug + ' is missing the switch-trigger section');
@@ -533,6 +553,44 @@ function renderHeadingSection(heading, paragraphs, escapeHtml, label) {
   return ['      <h2>' + escapeHtml(heading) + '</h2>', ...body];
 }
 
+function renderWorkflowGrid(rows, escapeHtml) {
+  const headers = ['Workflow', 'Recommended', 'Why', 'Runner-up'];
+  const headerHtml = headers.map((h) => '<th>' + escapeHtml(h) + '</th>').join('');
+  const bodyHtml = rows
+    .map((row) => {
+      if (!Array.isArray(row) || row.length !== 4) {
+        throw new Error('workflowGrid row must have 4 cells');
+      }
+      return '          <tr>' + row.map((cell) => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>';
+    })
+    .join('\n');
+  return [
+    '      <h2 data-workflow-grid-heading>Best pick by workflow</h2>',
+    '      <div class="table-scroll"><table data-workflow-grid>',
+    '        <caption>Workflow recommendation guide</caption>',
+    '        <thead><tr>' + headerHtml + '</tr></thead>',
+    '        <tbody>',
+    bodyHtml,
+    '        </tbody>',
+    '      </table></div>',
+  ];
+}
+
+function renderEvaluationSection(page, escapeHtml) {
+  return [
+    ...renderHeadingSection(
+      page.evaluationHeading,
+      page.evaluationProse,
+      escapeHtml,
+      page.slug + ' evaluation',
+    ),
+    '      <ol data-selection-criteria>',
+    ...page.evaluationCriteria.map(([criterion, rule]) =>
+      '        <li><strong>' + escapeHtml(criterion) + ':</strong> ' + escapeHtml(rule) + '</li>'),
+    '      </ol>',
+  ];
+}
+
 function renderKeywordSection(page, escapeHtml) {
   const headingProse = page.headingProse ?? [];
   const profiles = page.competitorProfiles ?? [];
@@ -544,6 +602,12 @@ function renderKeywordSection(page, escapeHtml) {
     return [
       '      <' + tag + '>' + escapeHtml(profile.name) + '</' + tag + '>',
       ...renderParagraphs(profile.paragraphs, escapeHtml),
+      '      <ul data-profile-eval>',
+      '        <li><strong>Pros:</strong> ' + escapeHtml(profile.pros.join(' ')) + '</li>',
+      '        <li><strong>Cons:</strong> ' + escapeHtml(profile.cons.join(' ')) + '</li>',
+      '        <li><strong>Best for:</strong> ' + escapeHtml(profile.bestFor) + '</li>',
+      '        <li><strong>Skip if:</strong> ' + escapeHtml(profile.skipIf) + '</li>',
+      '      </ul>',
     ];
   });
   if (page.heading) {
@@ -690,6 +754,8 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
     '',
     ...renderKeywordSection(page, escapeHtml),
     '',
+    ...renderWorkflowGrid(page.workflowGrid, escapeHtml),
+    '',
     '      <h2>Comparison matrix</h2>',
     renderMatrix(page.matrixRows, escapeHtml),
     '',
@@ -702,12 +768,7 @@ function renderComparePage(page, { tpl, baseUrl, lastmod, snapshotDate, relatedR
       '        <li><strong>' + escapeHtml(name) + '</strong> wins on ' + escapeHtml(cells) + '.</li>'),
     '      </ul>',
     '',
-    ...renderHeadingSection(
-      page.evaluationHeading,
-      page.evaluationProse,
-      escapeHtml,
-      page.slug + ' evaluation',
-    ),
+    ...renderEvaluationSection(page, escapeHtml),
     '',
     ...renderHeadingSection(
       page.switchHeading,

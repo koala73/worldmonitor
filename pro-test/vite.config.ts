@@ -4,8 +4,23 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import pkg from '../package.json';
+import proPkg from './package.json';
 import { getSentryBuildMetadata } from '../shared/sentry-build-metadata';
 import { isAnalyticsBuildEnabled, stripUmamiScriptTags } from '../shared/analytics-static-pages';
+
+// @clerk/clerk-js is loaded as a UMD bundle from the Clerk Frontend API at
+// runtime (src/services/clerk.ts), not bundled. Resolve the exact version from
+// pro-test/package.json so the runtime SDK matches the types we compile against.
+const PRO_DEPS = (proPkg.dependencies ?? {}) as Record<string, string>;
+const PRO_DEV_DEPS = (proPkg.devDependencies ?? {}) as Record<string, string>;
+const CLERK_JS_VERSION = (PRO_DEPS['@clerk/clerk-js'] || PRO_DEV_DEPS['@clerk/clerk-js'] || '')
+  .replace(/^[\^~>=<\s]*/, '');
+if (!CLERK_JS_VERSION) {
+  throw new Error('[pro-vite] @clerk/clerk-js not found in pro-test/package.json — __CLERK_JS_VERSION__ would be empty and 404 the Clerk Frontend API script URL.');
+}
+if (CLERK_JS_VERSION.split('.')[0] !== '6') {
+  throw new Error(`[pro-vite] @clerk/clerk-js major is ${CLERK_JS_VERSION.split('.')[0]}, expected 6 — update CLERK_UI_VERSION in pro-test/src/services/clerk.ts to the paired @clerk/ui major, then bump this guard.`);
+}
 
 // Mirrors the root config's gate. WORLDMONITOR-11Y and -107 are marketing-bundle
 // events that arrived with zero usable frames, so covering only the dashboard
@@ -28,6 +43,9 @@ export default defineConfig(({ mode }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_HASH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev'),
+    __CLERK_JS_VERSION__: JSON.stringify(CLERK_JS_VERSION),
+    // Strip Sentry's internal debug logger strings; tracing remains active.
+    __SENTRY_DEBUG__: false,
   },
   plugins: [
     react(),
@@ -79,10 +97,10 @@ export default defineConfig(({ mode }) => ({
     // 'hidden': Sentry matches maps by debug ID, so bundles need no
     // sourceMappingURL pointing at a file that is deleted after upload.
     sourcemap: uploadSourceMapsToSentry ? 'hidden' : false,
-    // @clerk/clerk-js ships as one monolithic vendor SDK (~3MB) that can't be
-    // split further; it's already dynamically imported (services/clerk.ts)
-    // so it never loads on first paint. Raise the warning threshold to match.
-    chunkSizeWarningLimit: 3500,
+    // @clerk/clerk-js is loaded from the Clerk Frontend API as a UMD script
+    // at runtime (matching the dashboard), so no monolithic auth vendor chunk
+    // is emitted into public/pro/assets/.
+    chunkSizeWarningLimit: 700,
     modulePreload: {
       resolveDependencies: (filename, deps, context) => {
         if (context.hostType !== 'html') return deps;

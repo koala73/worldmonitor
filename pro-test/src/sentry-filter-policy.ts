@@ -460,8 +460,10 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   // (clerk.worldmonitor.app). Please try again.` on Chrome 152 / Windows at
   // `/pro`, via `onunhandledrejection`, every frame in `/pro/assets/clerk-*.js`.
   // That frame is why the `MARKETING_NETWORK_NOISE` rule in `marketingBeforeSend`
-  // cannot catch it either: Clerk's chunk lives under `/pro/assets/`, so it
-  // counts as first-party there, and the value is an `Error`, not a `TypeError`.
+  // cannot catch it either: Clerk's chunk lived under `/pro/assets/`, so it
+  // counted as first-party there, and the value is an `Error`, not a `TypeError`.
+  // Since #11671 Clerk runs as a UMD script from the Clerk Frontend API, like
+  // the dashboard; the entry stays because `ignoreErrors` is frame-blind.
   //
   // `ClerkJS:` is the SDK's own message prefix and appears in no `pro-test/src`
   // file, no `shared/` leaf and neither inline script (pinned by
@@ -469,6 +471,16 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   // ever match Clerk. A user's flaky connection to Clerk is not actionable here;
   // Clerk's UI already tells them to retry.
   /^(?:Error: )?ClerkJS: Network error\b/,
+  // The Clerk UMD scripts (clerk.browser.js, ui.browser.js) were blocked or
+  // failed to fetch from the Clerk Frontend API: ad blocker, proxy, offline.
+  // `injectScript` in services/clerk.ts mints this message from the first-party
+  // bundle, so neither the module-load rule nor the network rule in
+  // `marketingBeforeSend` can catch it. The dashboard ignores the same message
+  // (src/bootstrap/sentry-init.ts). Anchored to Clerk's `/npm/@clerk/` script
+  // path so the loader's misconfiguration errors (bad publishable key, missing
+  // globals after load) still report. The only producer is pinned by
+  // tests/pro-sentry-filter-policy.test.mts.
+  /^(?:Error: )?\[clerk\] failed to load https:\/\/[^\s]+\/npm\/@clerk\//,
   // Android WebView autofill injects `xbrowser` and `swbrowser`, then reads
   // them before the host defines them.
   /^ReferenceError: xbrowser is not defined$/,

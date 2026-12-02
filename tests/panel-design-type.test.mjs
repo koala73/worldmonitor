@@ -252,7 +252,7 @@ const LITERAL_WEIGHT = {
 };
 /** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
 const OFF_SCALE = {
-  'src/styles/main.css': 133, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/main.css': 132, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
   'src/styles/happy-theme.css': 25,
   'src/styles/route-explorer.css': 20,
@@ -292,19 +292,19 @@ const LITERAL_SIZE = {
   'src/styles/embed.css': 12,
   'src/styles/happy-theme.css': 45,
   'src/styles/investigation-war-room.css': 10,
-  'src/styles/main.css': 1074, // header, map, popups, search, settings, modals, and panel rules not yet moved to tokens
+  'src/styles/main.css': 737, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 8,
   'src/styles/orbital-satellite-sites.css': 3,
   'src/styles/orbital-watch.css': 38,
-  'src/styles/panels.css': 171, // panel rules not yet moved to tokens
+  'src/styles/panels.css': 8, // glyphs, the Latest Brief cover (its own typeface), the map overlay caption, the watchlist modal
   'src/styles/plugin-country.css': 1,
   'src/styles/plugin-market.css': 6,
   'src/styles/plugin.css': 2,
-  'src/styles/reservoir-levels.css': 17,
+  'src/styles/reservoir-levels.css': 5, // the reservoir map popup
   'src/styles/route-explorer.css': 44,
   'src/styles/settings-window.css': 49,
-  'src/styles/supply-chain-panel.css': 20,
+  'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
   'src/components/AviationCommandBar.ts': 22, // a command overlay, not a panel
   'src/components/BusinessSeatsSection.ts': 11,
   'src/components/CountryBriefOutput.ts': 3, // country page

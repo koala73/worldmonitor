@@ -186,6 +186,14 @@ describe('the 2026 buyer\'s shortlist page contract', () => {
     assert.deepEqual(ranked.map((heading) => heading.replace(/^\d+\. /, '').split(', best for ')[0]), EXPECTED_ORDER);
     const suited = [...main.querySelectorAll('p > strong')].filter((node) => text(node) === 'Best suited for:');
     assert.equal(suited.length, EXPECTED_ORDER.length);
+    const evalBlocks = [...main.querySelectorAll('ul[data-entry-eval]')];
+    assert.equal(evalBlocks.length, EXPECTED_ORDER.length);
+    for (const block of evalBlocks) {
+      const content = text(block);
+      for (const label of ['Pros:', 'Cons:', 'Skip if:']) {
+        assert.ok(content.includes(label), `shortlist entry missing "${label}"`);
+      }
+    }
   });
 
   it('renders the side-by-side matrix with the universal columns first and a six-row use-case table', () => {
