@@ -274,12 +274,12 @@ export const runCancelSaveOfferScan = internalMutation({
 
     // Accepted switches whose cancellation is not withdrawn yet. Runs even
     // with sending off: these subscribers already paid for the year.
-    const accepted = await ctx.db
+    const pending = await ctx.db
       .query("cancelSaveOffers")
-      .withIndex("by_status_claimedAt", (q) => q.eq("status", "accepted"))
+      .withIndex("by_uncancelPendingSince", (q) => q.gte("uncancelPendingSince", 0))
       .take(200);
-    for (const row of accepted) {
-      if (row.uncancelPendingSince === undefined) continue;
+    for (const row of pending) {
+      if (row.status !== "accepted") continue;
       await ctx.scheduler.runAfter(0, internal.payments.cancelSaveOffer.completeSaveOfferUncancel, {
         userId: row.userId,
         dodoSubscriptionId: row.dodoSubscriptionId,
@@ -511,13 +511,24 @@ export const sendCancelSaveOffer = internalAction({
 // Taking the offer
 // ---------------------------------------------------------------------------
 
-/** The user's open offer, if any: sent, not yet taken, before it closes. */
+/**
+ * One rule for Settings and the switch: an offer is open until it closes,
+ * while sent, or while accepted with a change that may not have applied (a
+ * timeout or a payment still settling), so the user can try again. The
+ * runner's own checks stop a second change once Dodo shows Pro Yearly.
+ */
+function isOfferOpen(row: Doc<"cancelSaveOffers">, now: number): boolean {
+  if ((row.offerEndsAt ?? 0) <= now) return false;
+  return row.status === "sent" || (row.status === "accepted" && row.uncancelPendingSince !== undefined);
+}
+
+/** The user's open offer, if any. */
 async function openOffer(ctx: QueryCtx | MutationCtx, userId: string, now: number): Promise<Doc<"cancelSaveOffers"> | null> {
   const rows = await ctx.db
     .query("cancelSaveOffers")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .collect();
-  return rows.find((row) => row.status === "sent" && (row.offerEndsAt ?? 0) > now) ?? null;
+  return rows.find((row) => isOfferOpen(row, now)) ?? null;
 }
 
 async function offerRow(
@@ -533,10 +544,7 @@ async function offerRow(
 
 /**
  * For the plan-change runner: the discount to send for this user's
- * subscription, or null when there is no open offer for it. An accepted
- * offer whose change may not have applied (a timeout after sending) stays
- * open until it closes, so the user can try again; the runner's own checks
- * stop a second change once Dodo shows Pro Yearly.
+ * subscription, or null when there is no open offer for it (isOfferOpen).
  */
 export const getSaveOfferForSwitch = internalQuery({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
@@ -544,28 +552,29 @@ export const getSaveOfferForSwitch = internalQuery({
     const code = cancelSaveOfferCode();
     if (!code) return null;
     const row = await offerRow(ctx, args);
-    if (!row || (row.offerEndsAt ?? 0) <= Date.now()) return null;
-    const open = row.status === "sent" || (row.status === "accepted" && row.uncancelPendingSince !== undefined);
-    return open ? { discountCode: code, priceCents: CANCEL_SAVE_OFFER_PRICE_CENTS } : null;
+    return row && isOfferOpen(row, Date.now()) ? { discountCode: code, priceCents: CANCEL_SAVE_OFFER_PRICE_CENTS } : null;
   },
 });
 
 /**
  * Recorded just before the change goes out, so a crash after it still has the
- * scan withdraw the cancellation. Undone by reopenSaveOffer when the change
- * definitely did not happen.
+ * scan withdraw the cancellation. True only when this call made the row
+ * accepted: only that caller may reopen it (reopenSaveOffer). A retry on a row
+ * an earlier confirm already accepted gets false, so its failure can never
+ * erase the earlier change's pending withdrawal.
  */
 export const markSaveOfferAccepted = internalMutation({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
-  handler: async (ctx, args): Promise<void> => {
+  handler: async (ctx, args): Promise<boolean> => {
     const row = await offerRow(ctx, args);
-    if (!row || row.status !== "sent") return;
+    if (!row || row.status !== "sent") return false;
     const now = Date.now();
     await ctx.db.patch(row._id, { status: "accepted", acceptedAt: now, uncancelPendingSince: now });
+    return true;
   },
 });
 
-/** The change was refused or never sent: the offer is open again. */
+/** The change this confirm sent was refused, or never went out: the offer is open again. */
 export const reopenSaveOffer = internalMutation({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
   handler: async (ctx, args): Promise<void> => {
@@ -599,9 +608,14 @@ export const settleSaveOfferUncancel = internalMutation({
 
 export const getAcceptedSaveOffer = internalQuery({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
-  handler: async (ctx, args): Promise<Doc<"cancelSaveOffers"> | null> => {
+  handler: async (ctx, args): Promise<{ row: Doc<"cancelSaveOffers">; cancelScheduledAt: number | null } | null> => {
     const row = await offerRow(ctx, args);
-    return row && row.status === "accepted" ? row : null;
+    if (!row || row.status !== "accepted") return null;
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .first();
+    return { row, cancelScheduledAt: sub?.cancelScheduledAt ?? null };
   },
 });
 
@@ -613,7 +627,8 @@ export const getAcceptedSaveOffer = internalQuery({
 export const completeSaveOfferUncancel = internalAction({
   args: { userId: v.string(), dodoSubscriptionId: v.string() },
   handler: async (ctx, args): Promise<{ outcome: string }> => {
-    const row = await ctx.runQuery(internal.payments.cancelSaveOffer.getAcceptedSaveOffer, args);
+    const accepted = await ctx.runQuery(internal.payments.cancelSaveOffer.getAcceptedSaveOffer, args);
+    const row = accepted?.row;
     if (!row || row.uncancelPendingSince === undefined) return { outcome: "nothing_pending" };
     const client = getDodoClient({ timeout: 15_000, maxRetries: 1 });
     const remote = (await client.subscriptions.retrieve(args.dodoSubscriptionId)) as unknown as RemoteSubscription;
@@ -623,6 +638,10 @@ export const completeSaveOfferUncancel = internalAction({
       return { outcome };
     };
     if (remote.product_id === PRO_ANNUAL.dodoProductId) {
+      // A cancellation scheduled after the switch is the subscriber's new
+      // decision (Dodo cleared the old one with the change): it stands.
+      const recancelled = accepted.cancelScheduledAt !== null && accepted.cancelScheduledAt > (row.acceptedAt ?? 0);
+      if (remote.cancel_at_next_billing_date === true && recancelled) return settle("cancelled_again");
       if (remote.cancel_at_next_billing_date === true) {
         await client.subscriptions.update(args.dodoSubscriptionId, { cancel_at_next_billing_date: false });
         return settle("withdrawn");

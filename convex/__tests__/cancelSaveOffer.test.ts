@@ -399,6 +399,57 @@ describe("taking the offer", () => {
     expect(await scan(t)).toMatchObject({ uncancelRetried: 1 });
   });
 
+  test("a code that does not price the first year at the offer is never quoted", async () => {
+    for (const plan of [
+      { recurring_pre_tax_amount: 21000, currency: "USD" },
+      { recurring_pre_tax_amount: CANCEL_SAVE_OFFER_PRICE_CENTS, currency: "EUR" },
+      { recurring_pre_tax_amount: LIST_CENTS, currency: "USD" },
+    ]) {
+      const t = convexTest(schema, modules);
+      await offered(t);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      previewChangePlan.mockReset().mockResolvedValue({ ...preview(), new_plan: { ...preview().new_plan, ...plan } });
+      await expect(run(t, { confirm: false })).rejects.toThrow(/SAVE_OFFER_UNAVAILABLE/);
+    }
+  });
+
+  test("a confirm whose re-checked first year is not the offer price sends nothing", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    retrieve.mockResolvedValue(remote());
+    previewChangePlan.mockResolvedValue({ ...preview(), new_plan: { ...preview().new_plan, recurring_pre_tax_amount: 21000 } });
+    await expect(confirm(t)).rejects.toThrow(/SAVE_OFFER_UNAVAILABLE/);
+    expect(changePlan).not.toHaveBeenCalled();
+    expect(await ledger(t)).toMatchObject([{ status: "sent" }]);
+  });
+
+  test("a second confirm that fails cannot erase the first confirm's pending withdrawal", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    // Confirm 1 went out and its payment is still settling.
+    expect(await t.mutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, { userId: USER_ID, dodoSubscriptionId: SUB })).toBe(true);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Confirm 2 after the claim TTL: Dodo still shows Pro Monthly, and the charge grew.
+    vi.setSystemTime(T0 + 5 * 60_000);
+    retrieve.mockResolvedValue(remote());
+    previewChangePlan.mockResolvedValue({ ...preview(), immediate_charge: { summary: { total_amount: 17500, currency: "USD" } } });
+    await expect(confirm(t)).rejects.toThrow(/CHARGE_CHANGED/);
+    // Confirm 2 again, now refused by Dodo after sending.
+    previewChangePlan.mockResolvedValue(preview());
+    changePlan.mockRejectedValue(APIError.generate(409, { code: "CONFLICT", message: "plan change pending" }, undefined, new Headers()));
+    vi.setSystemTime(T0 + 10 * 60_000);
+    await expect(confirm(t)).rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+    expect(await ledger(t)).toMatchObject([{ status: "accepted", uncancelPendingSince: T0 }]);
+  });
+
+  test("Settings keeps showing an offer whose accepted change may not have applied", async () => {
+    const t = convexTest(schema, modules);
+    await offered(t);
+    await t.mutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, { userId: USER_ID, dodoSubscriptionId: SUB });
+    expect(await t.withIdentity(IDENTITY).query(api.payments.cancelSaveOffer.getMySaveOffer, {})).toMatchObject({ offerEndsAt: PERIOD_END });
+  });
+
   test("the regular Pro Yearly switch still refuses a cancelling Pro Monthly", async () => {
     const t = convexTest(schema, modules);
     await offered(t);
@@ -456,6 +507,18 @@ describe("withdrawing the cancellation", () => {
     vi.setSystemTime(PERIOD_END + CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS + 1);
     retrieve.mockResolvedValue(remote({ status: "cancelled" }));
     expect(await complete(t)).toEqual({ outcome: "switch_never_applied" });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test("a cancellation scheduled after the switch is the subscriber's own and stands", async () => {
+    const t = convexTest(schema, modules);
+    await accepted(t);
+    await t.run(async (ctx) => {
+      const sub = (await ctx.db.query("subscriptions").collect())[0]!;
+      await ctx.db.patch(sub._id, { cancelScheduledAt: T0 + 60_000 });
+    });
+    retrieve.mockResolvedValue(remote({ product_id: PRO_ANNUAL }));
+    expect(await complete(t)).toEqual({ outcome: "cancelled_again" });
     expect(update).not.toHaveBeenCalled();
   });
 

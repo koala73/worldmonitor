@@ -1847,7 +1847,8 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_subscription", ["dodoSubscriptionId"])
-    .index("by_status_claimedAt", ["status", "claimedAt"]),
+    .index("by_status_claimedAt", ["status", "claimedAt"])
+    .index("by_uncancelPendingSince", ["uncancelPendingSince"]),
 
   productPlans: defineTable({
     dodoProductId: v.string(),

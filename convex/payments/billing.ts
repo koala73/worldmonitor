@@ -4641,20 +4641,27 @@ export async function runPlanChange(
       }
       const summary = preview.immediate_charge.summary;
       const listCents = PRODUCT_CATALOG[candidate.toPlanKey]?.priceCents;
-      // Dodo reports the discounted first year as the recurring amount; the
-      // renewal is the catalog list price only when that first year is exactly
-      // the offer price, else the copy names no renewal figure.
-      const offerMatchesDodo = typeof listCents === "number" &&
-        String(preview.new_plan?.currency ?? "") === "USD" &&
-        preview.new_plan?.recurring_pre_tax_amount === saveOffer.priceCents;
+      // With a code, Dodo reports the discounted first year as the recurring
+      // amount. The offer names its price, so a code that does not produce
+      // exactly that price is not quoted: no dialog ever says "$199" over a
+      // different charge.
+      if (!saveOfferPriceMatches(preview, saveOffer.priceCents) || typeof listCents !== "number") {
+        console.error(JSON.stringify({
+          event: "save_offer_price_mismatch",
+          expected: saveOffer.priceCents,
+          recurring: preview.new_plan?.recurring_pre_tax_amount ?? null,
+          currency: preview.new_plan?.currency ?? null,
+        }));
+        throw new ConvexError({ kind: "SAVE_OFFER_UNAVAILABLE" });
+      }
       return {
         kind: "preview",
         fromPlanKey: candidate.fromPlanKey,
         toPlanKey: candidate.toPlanKey,
         chargeAmount: summary.total_amount,
         currency: String(summary.currency),
-        renewalAmount: offerMatchesDodo ? listCents! : null,
-        renewalCurrency: offerMatchesDodo ? "USD" : null,
+        renewalAmount: listCents,
+        renewalCurrency: "USD",
         renewalDate: typeof preview.new_plan?.next_billing_date === "string"
           ? preview.new_plan.next_billing_date
           : null,
@@ -4742,6 +4749,8 @@ export async function runPlanChange(
   }
 
   let changePlanSent = false;
+  // Only a confirm that itself recorded the acceptance may undo it.
+  let acceptedHere = false;
   try {
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
@@ -4783,6 +4792,9 @@ export async function runPlanChange(
     if (acceptedCharge) {
       // A charge that cannot be checked is not accepted: fail before sending.
       if (recheck.status === "rejected") throw recheck.reason;
+      if (saveOffer && !saveOfferPriceMatches(recheck.value!, saveOffer.priceCents)) {
+        throw new ConvexError({ kind: "SAVE_OFFER_UNAVAILABLE" });
+      }
       const summary = recheck.value!.immediate_charge.summary;
       if (
         String(summary.currency) !== acceptedCharge.currency ||
@@ -4802,7 +4814,7 @@ export async function runPlanChange(
     if (saveOffer) {
       // Recorded before the change goes out, so a crash after it still has
       // the scan withdraw the cancellation once Dodo shows Pro Yearly.
-      await ctx.runMutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, {
+      acceptedHere = await ctx.runMutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, {
         userId,
         dodoSubscriptionId: candidate.dodoSubscriptionId,
       });
@@ -4821,8 +4833,9 @@ export async function runPlanChange(
       await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
         dodoSubscriptionId: candidate.dodoSubscriptionId,
       });
-      // The change definitely did not happen: the offer is open again.
-      if (saveOffer) {
+      // The change this confirm sent definitely did not happen: the offer is
+      // open again. An earlier confirm's pending change is left alone.
+      if (acceptedHere) {
         await ctx.runMutation(internal.payments.cancelSaveOffer.reopenSaveOffer, {
           userId,
           dodoSubscriptionId: candidate.dodoSubscriptionId,
@@ -4857,6 +4870,14 @@ export async function runPlanChange(
     });
   }
   return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
+}
+
+/** The quote's first year is exactly the save offer's price, in USD. */
+function saveOfferPriceMatches(
+  preview: { new_plan?: { recurring_pre_tax_amount?: number; currency?: unknown } | null },
+  priceCents: number,
+): boolean {
+  return String(preview.new_plan?.currency ?? "") === "USD" && preview.new_plan?.recurring_pre_tax_amount === priceCents;
 }
 
 function isAcceptedChargeAmount(value: unknown): value is number {
