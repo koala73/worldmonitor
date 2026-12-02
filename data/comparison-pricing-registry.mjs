@@ -395,26 +395,28 @@ function productOccurrences(text) {
   return found.filter((item) => !found.some((other) => other.at === item.at && other.name.length > item.name.length));
 }
 
+function closest(products, gapOf) {
+  return products
+    .map((product) => ({ ...product, gap: gapOf(product) }))
+    .sort((left, right) => left.gap - right.gap || right.name.length - left.name.length)[0];
+}
+
 function ownerOf(sentence, index, amountLength) {
   const products = productOccurrences(sentence);
-  const amounts = [...sentence.matchAll(AMOUNT_RE)].map((match) => ({ index: match.index, length: match[0].length }));
-  const ranked = products
-    .map((product) => ({
-      ...product,
-      gap: product.end <= index ? index - product.end : product.at - (index + amountLength),
-    }))
-    .filter((product) => product.gap >= 0)
-    .sort((left, right) => left.gap - right.gap || right.name.length - left.name.length);
-  for (const candidate of ranked) {
-    if (candidate.at > index) {
-      const between = sentence.slice(index + amountLength, candidate.at);
-      if (/[;,]|\bvs\.?\b|\bversus\b/i.test(between)) continue;
-      const later = amounts.find((amount) => amount.index > candidate.at);
-      if (later && later.index - candidate.end < candidate.gap) continue;
-    }
-    return candidate.name;
-  }
-  return undefined;
+  const boundary = /;|\band\b|\bvs\.?\b|\bversus\b/i;
+  const beforeSameClause = products.filter((product) => product.end <= index && !boundary.test(sentence.slice(product.end, index)));
+  const afterSameClause = products.filter((product) => product.at >= index + amountLength
+    && !/;|,|\band\b|\bvs\.?\b|\bversus\b/i.test(sentence.slice(index + amountLength, product.at)));
+  const before = closest(beforeSameClause, (product) => index - product.end);
+  const after = closest(afterSameClause, (product) => product.at - (index + amountLength));
+  if (after && /^[\s,]*(?:for|buys)\s*$/i.test(sentence.slice(index + amountLength, after.at))) return after.name;
+  if (after && (!before || after.gap < before.gap)) return after.name;
+  if (before) return before.name;
+  const earlier = closest(
+    products.filter((product) => product.end <= index),
+    (product) => index - product.end,
+  );
+  return earlier?.name;
 }
 
 export function prosePricingViolations(label, text) {
@@ -423,7 +425,6 @@ export function prosePricingViolations(label, text) {
   const unsupported = source.match(UNSUPPORTED_AMOUNT_RE);
   if (unsupported) violations.push(`${label} has an unreadable price spelling "${unsupported[0]}"`);
   for (const paragraph of source.split(/\n\s*\n/)) {
-    const paragraphCompetitors = namesIn(paragraph, [...byName.keys()]);
     for (const sentence of paragraph.split(/(?<=[.!?])\s+/)) {
       for (const match of sentence.matchAll(AMOUNT_RE)) {
         const amount = match[0];
@@ -438,7 +439,10 @@ export function prosePricingViolations(label, text) {
           continue;
         }
         if (isCatalogAmount(amount)) continue;
-        if (paragraphCompetitors.some((name) => byName.get(name).amounts.includes(amount))) continue;
+        const prior = paragraph.slice(0, Math.max(0, paragraph.indexOf(sentence)));
+        const inherited = ownerOf(prior, prior.length, 0);
+        if (inherited && byName.has(inherited) && byName.get(inherited).amounts.includes(amount)) continue;
+        if (inherited && isWorldMonitorProduct(inherited) && isCatalogAmount(amount)) continue;
         violations.push(`${label} amount ${amount} is not a catalog price or a cited competitor price`);
       }
     }

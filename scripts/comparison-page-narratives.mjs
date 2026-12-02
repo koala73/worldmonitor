@@ -1116,7 +1116,7 @@ export const COMPARISON_NARRATIVES = {
           'Pick The World Now when a $1.99/month Pro tier is the job. Pick World Monitor when the public map has to stay $0 with no account. The prices are both published. The canvases are not the same product.',
         ],
         pros: [
-          'Published Pro price of $1.99/month, or $19.90/year, on top of a limited free account.',
+          'The World Now Pro price is $1.99/month, or $19.90/year, on top of a limited free account.',
         ],
         cons: [
           'The free account is limited, and the map is not a multi-domain maritime, aviation, and market watch.',

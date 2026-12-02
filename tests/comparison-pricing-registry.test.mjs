@@ -165,6 +165,10 @@ describe('comparison pricing registry', () => {
     );
     const reversed = prosePricingViolations('fixture', 'The World Now Pro costs $1.99/month; $1.99/month buys OrreryX Analyst.');
     assert.ok(reversed.some((line) => line.includes('OrreryX')));
+    const borrowed = prosePricingViolations('fixture', 'Liveuamap PRO is $7/month; $7/month is the monthly price for OrreryX Analyst.');
+    assert.ok(borrowed.some((line) => line.includes('OrreryX')));
+    const otherVendor = prosePricingViolations('fixture', 'OrreryX Analyst is available. Its monthly price is £135,000. Recorded Future is another option.');
+    assert.ok(otherVendor.some((line) => line.includes('£135,000')));
     assert.deepEqual(prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month.'), []);
     const catalogOnCompetitor = prosePricingViolations('fixture', 'OrreryX Analyst costs $39.99/month.');
     assert.ok(catalogOnCompetitor.some((line) => line.includes('$39.99')));
