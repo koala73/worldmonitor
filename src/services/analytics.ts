@@ -290,10 +290,16 @@ const EVENTS = {
   // Free-user Pro strip call to action. Views are gate-hit feature=pro-banner;
   // clicks / views is the strip's click-through. `state` is upgrade | lapsed.
   'pro-banner-click': true,
-  // Conversion funnel (#4931) — pageview → gate-hit → checkout-start →
+  // Conversion funnel (#4931, #11507) — pageview → gate-hit → checkout-start →
+  // checkout-chooser-shown → checkout-auth-choice → checkout-auth-shown →
   // checkout-success is the end-to-end funnel; the /pro page fires its own
-  // checkout-start via the raw tracker (separate build, same event name).
+  // events via the raw tracker (separate build, same event names).
   'checkout-start': true,
+  'checkout-chooser-shown': true,
+  'checkout-auth-choice': true,
+  'checkout-auth-shown': true,
+  'checkout-auth-dismissed': true,
+  'checkout-auth-open-failed': true,
   'checkout-success': true,
   'checkout-failed': true,
   'content-handoff': true,
