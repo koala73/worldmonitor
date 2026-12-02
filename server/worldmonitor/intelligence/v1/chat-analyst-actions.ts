@@ -244,9 +244,15 @@ const VIEW_INTENTS = [
 const MAP_VIEW_RE =
   /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'’&()-]+\s+){1,6}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
 
+// "Focus on Global Map" names a panel, so its verb does not open the map
+// grammar; "Focus on the map of Europe" and "Focus on world map" still do.
+const FOCUS_ON_MAP_RE = /\bfocus\s+on\s+((?:[A-Za-z.]+\s+)?(?:map(?:\s+view)?|globe))\b/gi;
+
 // "Show Türkiye on the map": the map grammar reads unaccented letters.
 function isMapCommand(text: string): boolean {
-  return MAP_VIEW_RE.test(text.normalize('NFKD').replace(/\p{Diacritic}/gu, ''));
+  const folded = text.normalize('NFKD').replace(/\p{Diacritic}/gu, '');
+  return MAP_VIEW_RE.test(folded.replace(FOCUS_ON_MAP_RE, (phrase, object: string) =>
+    lookupPanel(object) ? `${' '.repeat(phrase.length - object.length)}${object}` : phrase));
 }
 
 // Map destination, in order of precedence:

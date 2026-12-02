@@ -82,13 +82,9 @@ function expectEach(
   names: ReadonlyArray<readonly [string, string]>,
   template: Template,
   expected: (target: string) => readonly string[],
-  overrides: ReadonlyMap<string, readonly string[]> = new Map(),
 ): void {
   const [, build] = template;
-  const cases = names.map(([name, target]) => {
-    const query = build(name);
-    return [query, overrides.get(query) ?? expected(target)] as const;
-  });
+  const cases = names.map(([name, target]) => [build(name), expected(target)] as const);
   assert.deepEqual(mismatches(cases), []);
 }
 
@@ -123,15 +119,6 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
     });
   }
 
-  // Rows the matcher answers differently on purpose. "Focus on Global Map"
-  // reads as a map command naming the world view, as "Focus on the map of
-  // Europe" moves the map to Europe, and a question after a map command does
-  // not cancel it ("Zoom the map to Europe — what are the hotspots?").
-  const PANEL_PRECISION_OVERRIDES = new Map<string, readonly string[]>([
-    ['Focus on Global Map: how did it react?', ['set_view:global']],
-    ['Focus on Global Map for a moment', ['set_view:global']],
-  ]);
-
   const MENTIONS: Template[] = [
     ['What does <name> show for Iran?', (n) => `What does ${n} show for Iran?`],
     ['Show me <name> disruptions in Asia', (n) => `Show me ${n} disruptions in Asia`],
@@ -153,7 +140,7 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
   ];
   for (const template of MENTIONS) {
     it(`takes no action when analysis mentions a panel name: ${template[0]}`, () => {
-      expectEach(PANEL_NAMES, template, () => [], PANEL_PRECISION_OVERRIDES);
+      expectEach(PANEL_NAMES, template, () => []);
     });
   }
 });
@@ -344,6 +331,12 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Zoom the map to Asia and open the Markets panel', ['open_panel:markets', 'set_view:asia']],
       ['Show me the global map', ['set_view:global']],
       ['Open Global Map', ['open_panel:map']],
+      // "Focus on" a map panel's name is not a map move; the map noun still is.
+      ['Focus on Global Map', []],
+      ['Focus on the map of Europe', ['set_view:eu']],
+      ['Focus on world map', ['set_view:global']],
+      ['Focus the Global Map on Europe', ['set_view:eu']],
+      ['Zoom the Global Map to Europe', ['set_view:eu']],
       ['Show me the AI Regulation Dashboard', ['open_panel:ai-regulation']],
       ['Turn on Fires', ['enable_panel:satellite-fires']],
       ['Open Fires', ['open_panel:satellite-fires']],
