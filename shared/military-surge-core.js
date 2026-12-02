@@ -379,7 +379,6 @@ export function surgeAlertToSignal(surge) {
  * foreign-alert dedup set.
  */
 export class MilitarySurgeEngine {
-  activityHistory = new Map();
   activeSurges = new Map();
   activeForeignPresence = new Map();
   seenForeignAlerts = new Set();
@@ -388,9 +387,7 @@ export class MilitarySurgeEngine {
     this.now = options.now ?? (() => Date.now());
     this.newsContext = options.newsContext ?? null;
     this.lastCleanup = this.now();
-    for (const [theaterId, history] of options.activityHistory ?? []) {
-      this.activityHistory.set(theaterId, [...history]);
-    }
+    this.activityHistory = new Map(options.activityHistory);
   }
 
   calculateBaseline(theaterId) {
@@ -550,11 +547,6 @@ export class MilitarySurgeEngine {
 
   getActiveSurges() {
     return Array.from(this.activeSurges.values());
-  }
-
-  /** Every theater's activity samples, for a caller that persists them between runs. */
-  getActivityHistory() {
-    return this.activityHistory;
   }
 
   getTheaterActivity(theaterId) {

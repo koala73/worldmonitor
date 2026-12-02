@@ -413,7 +413,7 @@ export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
   for (const alert of engine.detectForeignMilitaryPresence(flights)) {
     findings.push(militaryFinding(foreignPresenceToSignal(alert), 'foreign_presence', alert.id, nowMs, operatorCountryCode(alert.operator)));
   }
-  return { findings, history: engine.getActivityHistory() };
+  return { findings, history: engine.activityHistory };
 }
 
 /**

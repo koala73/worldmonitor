@@ -3,7 +3,7 @@
  * esbuild-bundled server handlers. Detection lives in
  * `shared/military-surge-core.js`, the plain-JS core the Railway findings
  * producer also runs; this module re-exports it and adds the theater posture
- * summaries.
+ * summaries, which read an engine's `activityHistory`.
  *
  * Nothing here reaches for the DOM, `import.meta`, or the `@/` alias. The client
  * wrapper lives in `src/services/military-surge.ts` and owns the one process-wide
@@ -13,12 +13,12 @@
 
 import { POSTURE_THEATERS } from './analysis-military-posture-data';
 import type { PostureTheater } from './analysis-military-posture-data';
-import { MilitarySurgeEngine as MilitarySurgeCoreEngine } from './military-surge-core.js';
 import type { MilitaryFlightInput, TheaterActivity } from './military-surge-core.js';
 
 export {
   BASELINE_MIN_SAMPLES,
   BASELINE_WINDOW_HOURS,
+  MilitarySurgeEngine,
   OPERATOR_HOMES,
   PROXIMITY_RADIUS_KM,
   SENSITIVE_REGIONS,
@@ -215,15 +215,4 @@ export function getCriticalPostures(
   return getTheaterPostureSummaries(flights, activityHistory).filter(
     (p) => p.postureLevel === 'critical' || (p.postureLevel === 'elevated' && p.strikeCapable)
   );
-}
-
-/** The core engine plus theater posture summaries over its activity history. */
-export class MilitarySurgeEngine<TFlight extends MilitaryFlightInput = MilitaryFlightInput> extends MilitarySurgeCoreEngine<TFlight> {
-  getTheaterPostureSummaries(flights: TFlight[]): TheaterPostureSummary[] {
-    return getTheaterPostureSummaries(flights, this.getActivityHistory());
-  }
-
-  getCriticalPostures(flights: TFlight[]): TheaterPostureSummary[] {
-    return getCriticalPostures(flights, this.getActivityHistory());
-  }
 }

@@ -96,8 +96,8 @@ export interface MilitarySurgeNewsContext {
 export interface MilitarySurgeEngineOptions {
   now?: () => number;
   newsContext?: MilitarySurgeNewsContext | null;
-  /** Theater activity samples carried over from an earlier run. */
-  activityHistory?: ReadonlyMap<string, readonly TheaterActivity[]>;
+  /** Theater activity samples carried over from an earlier run; the engine appends to these arrays. */
+  activityHistory?: ReadonlyMap<string, TheaterActivity[]>;
 }
 
 export declare const SENSITIVE_REGIONS: GeoRegion[];
@@ -125,7 +125,8 @@ export declare class MilitarySurgeEngine<TFlight extends MilitaryFlightInput = M
   constructor(options?: MilitarySurgeEngineOptions);
   analyzeFlightsForSurge(flights: TFlight[]): SurgeAlert[];
   getActiveSurges(): SurgeAlert[];
-  getActivityHistory(): ReadonlyMap<string, TheaterActivity[]>;
+  /** Every theater's activity samples, for a caller that persists them between runs. */
+  readonly activityHistory: ReadonlyMap<string, TheaterActivity[]>;
   getTheaterActivity(theaterId: string): TheaterActivity[];
   detectForeignMilitaryPresence(flights: TFlight[]): ForeignPresenceAlert<TFlight>[];
   getActiveForeignPresence(): ForeignPresenceAlert<TFlight>[];
