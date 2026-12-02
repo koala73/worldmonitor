@@ -332,9 +332,14 @@ export default async function handler(req: Request): Promise<Response> {
         )
       : undefined;
 
+    // Derive dashboard actions from the user's own query before building the
+    // prompt so the model knows what is being applied or offered below its reply
+    // and never contradicts an emitted action (#11637).
+    const actions = buildActionEvents(query);
+
     // Instructions in the system prompt, feed-derived context in the final user
     // turn next to the question: untrusted text never shares the system role.
-    const messages = buildAnalystMessages({ context, domainFocus, history, query, productHelp });
+    const messages = buildAnalystMessages({ context, domainFocus, history, query, productHelp, actions });
     const routingPolicy = toLlmRoutingPolicy(routingDecision);
     const llmStream = callLlmReasoningStream({
       messages,
@@ -370,7 +375,7 @@ export default async function handler(req: Request): Promise<Response> {
       prependSseEvents(
         [
           { meta: { sources: context.activeSources, degraded: context.degraded } },
-          ...buildActionEvents(query).map((a) => ({ action: a })),
+          ...actions.map((a) => ({ action: a })),
         ],
         llmStream,
         rollbackUnservedQuota,

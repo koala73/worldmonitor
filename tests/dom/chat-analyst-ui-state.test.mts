@@ -153,4 +153,141 @@ describe('ChatAnalystPanel simplified UI', () => {
 
     panel.destroy();
   });
+
+  it('places action chips and Undo after the reply body so scrolling to bottom keeps them visible', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const messagesEl = root.querySelector<HTMLElement>('.chat-analyst-messages')!;
+    Object.defineProperty(messagesEl, 'scrollHeight', { value: 960, configurable: true });
+
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'open_panel',
+      label: 'Open CII',
+      message: 'Opened CII.',
+      targets: [{ target: 'cii', status: 'applied' as const }],
+      undo: async () => 'undone' as const,
+    }));
+
+    const longReply = Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1} with live geopolitical analysis.`).join('\n\n');
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse(longReply, [
+      { type: 'open_panel', label: 'Open CII', panelId: 'cii' },
+    ]));
+
+    await panel.send('open the CII panel');
+    await vi.waitFor(() => {
+      expect(root.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    const bubble = root.querySelector('.chat-msg-assistant')!;
+    const body = bubble.querySelector('.chat-msg-body')!;
+    const chipRow = bubble.querySelector('.chat-action-chip-row')!;
+    const undoBtn = bubble.querySelector('.chat-action-undo-btn')!;
+
+    expect(Boolean(body.compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(body.compareDocumentPosition(undoBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(messagesEl.scrollTop).toBe(960);
+
+    panel.destroy();
+  });
+
+  it('keeps real action chips in an owned footer outside sanitized reply markup even if the reply contains a spoofed .chat-action-chips div', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    // Hold the action until the sanitized reply (with its spoofed footer) is in
+    // the DOM, so the real chip is inserted while the look-alike exists.
+    panel.setDashboardActionHandler(async (action: { type: string }) => {
+      await vi.waitFor(() => {
+        expect(root.querySelector('.chat-msg-body .chat-action-chips')?.textContent).toBe('spoofed');
+      });
+      return {
+        ok: true,
+        status: 'applied' as const,
+        actionType: action.type as 'open_panel',
+        label: 'Open CII',
+        message: 'Opened CII.',
+        targets: [{ target: 'cii', status: 'applied' as const }],
+        undo: async () => 'undone' as const,
+      };
+    });
+
+    const spoofedReply = 'Analysis.\n\n<div class="chat-action-chips">spoofed</div>\n\nClosing line.';
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse(spoofedReply, [
+      { type: 'open_panel', label: 'Open CII', panelId: 'cii' },
+    ]));
+
+    await panel.send('open the CII panel');
+    await vi.waitFor(() => {
+      expect(root.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    const bubble = root.querySelector('.chat-msg-assistant')!;
+    const body = bubble.querySelector('.chat-msg-body')!;
+    const undoBtn = bubble.querySelector('.chat-action-undo-btn')!;
+    const chipRow = bubble.querySelector('.chat-action-chip-row')!;
+
+    expect(body.contains(chipRow)).toBe(false);
+    expect(body.contains(undoBtn)).toBe(false);
+    expect(chipRow.parentElement?.parentElement).toBe(bubble);
+    expect(Boolean(body.compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const spoof = body.querySelector('.chat-action-chips')!;
+    expect(spoof.textContent).toBe('spoofed');
+    expect(spoof.children.length).toBe(0);
+
+    panel.destroy();
+  });
+
+  it('keeps an earlier reply confirm chip in view without jumping to the newest reply', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const messagesEl = root.querySelector<HTMLElement>('.chat-analyst-messages')!;
+    Object.defineProperty(messagesEl, 'scrollHeight', { value: 1200, configurable: true });
+
+    panel.setDashboardActionHandler((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'enable_panel',
+      label: 'Enable Forecasts',
+      message: 'Enabled Forecasts.',
+      targets: [{ target: 'forecast', status: 'applied' as const }],
+      undo: async () => 'undone' as const,
+    }));
+
+    vi.mocked(premiumFetch).mockResolvedValueOnce(streamResponse('First reply with confirm action.', [
+      { type: 'enable_panel', label: 'Enable Forecasts', panelId: 'forecast', openAfter: true },
+    ]));
+    await panel.send('Add Forecasts panel');
+
+    vi.mocked(premiumFetch).mockResolvedValueOnce(streamResponse('Second newer reply.'));
+    await panel.send('Summarize Europe');
+    // Let the second reply's deferred markdown finalize finish before the user scrolls up.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Simulate user scrolling up to the earlier confirm chip whose row extends slightly below the viewport.
+    messagesEl.scrollTop = 180;
+    const confirmBtn = root.querySelector<HTMLButtonElement>('.chat-action-chip--confirm')!;
+    const earlierRow = confirmBtn.closest<HTMLElement>('.chat-action-chip-row')!;
+    const rowScrollSpy = vi.fn();
+    earlierRow.scrollIntoView = rowScrollSpy;
+    vi.spyOn(messagesEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 360, 260));
+    vi.spyOn(earlierRow, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 340, 320, 44));
+
+    confirmBtn.click();
+    await vi.waitFor(() => {
+      expect(earlierRow.querySelector('.chat-action-undo-btn')).not.toBeNull();
+    });
+
+    // Adjusts only messagesEl.scrollTop (+24px to expose bottom 384 inside container bottom 360), never outer ancestors or bottom 1200.
+    expect(messagesEl.scrollTop).toBe(204);
+    expect(rowScrollSpy).not.toHaveBeenCalled();
+
+    panel.destroy();
+  });
 });

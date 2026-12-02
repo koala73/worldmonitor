@@ -27884,6 +27884,18 @@ body.map-width-resizing {
   color: var(--yellow, #eab308);
   border-color: var(--yellow, #eab308);
 }
+.chat-action-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  max-width: 100%;
+}
+.chat-action-chips .chat-action-chip-row,
+.chat-action-chips > .chat-action-chip {
+  margin: 0;
+}
 .chat-action-chip-row {
   display: inline-flex;
   align-items: center;
@@ -32321,6 +32333,30 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   height: min(560px, calc(100dvh - 150px));
 }
 
+.analyst-floating-window.is-parked-left,
+#app:has(.main-content.map-right) .analyst-floating-window.is-parked-left {
+  left: 20px;
+  right: auto;
+}
+
+.analyst-floating-window.is-parked-right,
+#app:has(.main-content.map-right) .analyst-floating-window.is-parked-right {
+  right: 20px;
+  left: auto;
+}
+
+.analyst-floating-window.is-pro.is-action-peek {
+  height: min(300px, calc(100dvh - 380px));
+}
+
+.analyst-floating-window.is-action-peek .chat-analyst-wrapper {
+  min-height: 0;
+}
+
+.analyst-floating-window.is-action-peek .chat-analyst-messages {
+  min-height: 80px;
+}
+
 @keyframes analystWindowIn {
   from {
     opacity: 0;
@@ -32374,6 +32410,40 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   color: var(--analyst-accent-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.analyst-floating-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.analyst-floating-expand {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.analyst-floating-expand[hidden] {
+  display: none;
+}
+
+.analyst-floating-expand:hover {
+  border-color: var(--analyst-accent-line);
+  color: var(--text);
 }
 
 .analyst-floating-close {
@@ -32496,6 +32566,12 @@ body.playback-mode .analyst-floating-backdrop,
     background: rgba(0, 0, 0, 0.52);
   }
 
+  /* Yield the phone sheet while Settings is open so Escape/Back returns directly to the conversation. */
+  body:has(#unifiedSettingsModal.active) .analyst-floating-window,
+  body:has(#unifiedSettingsModal.active) .analyst-floating-backdrop {
+    display: none !important;
+  }
+
   .analyst-floating-window {
     left: 8px !important;
     right: 8px !important;
@@ -32509,10 +32585,25 @@ body.playback-mode .analyst-floating-backdrop,
     border-radius: 12px;
   }
 
+  .analyst-floating-backdrop.is-action-peek {
+    display: none;
+  }
+
   .analyst-floating-window.is-pro {
     top: max(52px, env(safe-area-inset-top, 0px));
     height: auto;
     max-height: none;
+  }
+
+  .analyst-floating-window.is-pro.is-action-peek {
+    top: auto;
+    height: min(46dvh, 380px);
+    max-height: calc(100dvh - 280px);
+  }
+
+  .analyst-floating-expand {
+    min-height: 44px;
+    padding: 0 12px;
   }
 
   .analyst-floating-close {

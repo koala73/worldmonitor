@@ -211,8 +211,8 @@ describe('agent bus action schema', () => {
       [...AGENT_BUS_ACTION_TYPES].sort(),
     );
 
-    // Ephemeral view-state actions auto-execute with inline Undo.
-    for (const type of ['open_panel', 'set_view', 'focus_country', 'set_time_range', 'open_settings', 'open_investigation'] as const) {
+    // Ephemeral non-modal view-state actions auto-execute with inline Undo.
+    for (const type of ['open_panel', 'set_view', 'focus_country', 'set_time_range', 'open_investigation'] as const) {
       assert.equal(ANALYST_ACTION_EXECUTION_TIER[type], 'auto_undo', type);
     }
 
@@ -221,8 +221,8 @@ describe('agent bus action schema', () => {
       assert.equal(ANALYST_ACTION_EXECUTION_TIER[type], 'confirm', type);
     }
 
-    // Account/billing and widget creator flows are always user-click handoffs.
-    for (const type of ['open_billing', 'suggest-widget'] as const) {
+    // Modal product flows (Settings, Account/billing, widget creator) are always user-click handoffs.
+    for (const type of ['open_settings', 'open_billing', 'suggest-widget'] as const) {
       assert.equal(ANALYST_ACTION_EXECUTION_TIER[type], 'handoff', type);
     }
 

@@ -311,6 +311,52 @@ describe('ChatAnalystPanel — risk-tiered dashboard control', () => {
     assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened Account & Plans');
   });
 
+  it('renders open_settings as a click-only handoff so Settings never auto-opens over the reply or traps Undo', async () => {
+    const globals = globalThis as typeof globalThis & {
+      __wmAppliedAnalystActions?: Array<{ action: { type: string; section?: string } }>;
+      __wmAnalystControlTelemetry?: Array<{ actionType: string; status: string; reason?: string; tier?: string }>;
+    };
+    globals.__wmAppliedAnalystActions = [];
+    globals.__wmAnalystControlTelemetry = [];
+
+    const panel = harness.createPanel();
+    panel.setDashboardActionHandler((action: { type: string; section?: string }) => {
+      globals.__wmAppliedAnalystActions?.push({ action });
+      return {
+        ok: true,
+        status: 'applied',
+        actionType: 'open_settings',
+        label: 'Open Notification settings',
+        message: 'Opened notifications settings.',
+        targets: [{ target: 'notifications', status: 'applied' }],
+        undo: () => Promise.resolve('undone'),
+      };
+    });
+
+    const bubble = await feedAction(panel, {
+      type: 'open_settings',
+      label: 'Open Notification settings',
+      section: 'notifications',
+    });
+
+    assert.equal(globals.__wmAppliedAnalystActions.length, 0, 'open_settings must not auto-open over streaming text');
+    const handoffBtn = bubble.querySelector('.chat-action-chip--handoff') as HTMLButtonElement | null;
+    assert.ok(handoffBtn, 'settings handoff button rendered');
+    assert.match(handoffBtn.textContent ?? '', /Open Notification settings/);
+
+    handoffBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(globals.__wmAppliedAnalystActions.length, 1);
+    assert.equal(globals.__wmAppliedAnalystActions[0]?.action.type, 'open_settings');
+    assert.equal(bubble.querySelector('.chat-action-undo-btn'), null, 'handoff modal never renders a trapped Undo button');
+    assert.equal(bubble.querySelector('.chat-action-chip--applied')?.textContent, 'Opened Notification settings');
+    assert.deepEqual(globals.__wmAnalystControlTelemetry, [
+      { actionType: 'open_settings', status: 'proposed', tier: 'handoff' },
+      { actionType: 'open_settings', status: 'applied', tier: 'handoff' },
+    ]);
+  });
+
   it('tracks the suggest-widget handoff once and shows that the widget creator opened', async () => {
     const globals = globalThis as typeof globalThis & {
       __wmAnalystControlTelemetry?: Array<{ actionType: string; status: string; reason?: string; tier?: string }>;

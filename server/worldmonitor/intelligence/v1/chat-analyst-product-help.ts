@@ -251,6 +251,6 @@ export function buildProductHelpContext(
   return [
     'WORLD MONITOR SETTINGS GUIDE:',
     '- Available Settings sections: Account (plan & billing), Panels, Sources, Notifications (alerts & digests), Display (theme & appearance), Map, AI, Video, API Keys, AI Agents (MCP clients), Sync, and About.',
-    '- WM Analyst can open Settings directly to the relevant section (with an inline Undo button to close it). Persistent preference changes are made inside Settings.',
+    '- WM Analyst can offer a 1-click button below your reply that opens Settings to the relevant section; it never opens Settings on its own. Persistent preference changes are made inside Settings.',
   ].join('\n');
 }
