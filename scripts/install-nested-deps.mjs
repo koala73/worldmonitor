@@ -19,7 +19,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -77,17 +78,34 @@ export function installKey(workspace, root = ROOT, env = process.env) {
   const files = keyInputs(workspace, root)
     .map((file) => relative(root, file).split('\\').join('/'))
     .sort();
+  const npmrcFiles = new Set([join(root, workspace, '.npmrc'), join(root, '.npmrc')]);
   for (const file of files) {
     const path = join(root, file);
     hash.update(`\0${file}\0`);
     hash.update(existsSync(path) ? readFileSync(path) : 'missing');
   }
-  // The user and global npmrc files npm reads alongside the project ones.
-  for (const name of ['userconfig', 'globalconfig']) {
-    const path = env[`npm_config_${name}`];
+  // The user and global npmrc files npm reads alongside the project ones. npm
+  // sets npm_config_userconfig/globalconfig for scripts it runs; a direct
+  // `node scripts/install-nested-deps.mjs` falls back to npm's defaults.
+  const prefix = env.npm_config_prefix
+    ?? (process.platform === 'win32' ? dirname(process.execPath) : dirname(dirname(process.execPath)));
+  const configFiles = {
+    userconfig: env.npm_config_userconfig ?? join(env.HOME ?? env.USERPROFILE ?? homedir(), '.npmrc'),
+    globalconfig: env.npm_config_globalconfig ?? join(prefix, 'etc', 'npmrc'),
+  };
+  for (const [name, path] of Object.entries(configFiles)) {
     hash.update(`\0${name}\0`);
-    hash.update(path && existsSync(path) ? readFileSync(path) : 'missing');
+    hash.update(existsSync(path) ? readFileSync(path) : 'missing');
+    npmrcFiles.add(path);
   }
+  // npmrc values can read the environment (`omit=${INSTALL_OMIT}`), so the
+  // variables they reference are part of the key too.
+  const referenced = new Set();
+  for (const path of npmrcFiles) {
+    if (!existsSync(path)) continue;
+    for (const match of readFileSync(path, 'utf8').matchAll(/\$\{([^}?]+)\??\}/g)) referenced.add(match[1]);
+  }
+  for (const name of [...referenced].sort()) hash.update(`\0env:${name}\0${env[name] ?? ''}`);
   return hash.digest('hex');
 }
 

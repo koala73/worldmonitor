@@ -38,6 +38,32 @@ describe('install-nested-deps key', () => {
     );
   });
 
+  it('changes with an environment variable a hashed npmrc file substitutes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'wm-nested-deps-'));
+    try {
+      mkdirSync(join(root, 'pro-test'));
+      writeFileSync(join(root, '.npmrc'), 'omit=${WM_TEST_INSTALL_OMIT}\n');
+      assert.notEqual(
+        installKey('pro-test', root, { ...BASE_ENV, WM_TEST_INSTALL_OMIT: 'dev' }),
+        installKey('pro-test', root, { ...BASE_ENV, WM_TEST_INSTALL_OMIT: '' }),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('hashes the default user npmrc when run outside npm, where npm_config_userconfig is unset', () => {
+    const home = mkdtempSync(join(tmpdir(), 'wm-nested-home-'));
+    try {
+      const env = { ...BASE_ENV, HOME: home, USERPROFILE: home };
+      const before = installKey('pro-test', undefined, env);
+      writeFileSync(join(home, '.npmrc'), 'omit=dev\n');
+      assert.notEqual(installKey('pro-test', undefined, env), before);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('ignores the install-scripts setting the installer always forces off', () => {
     assert.equal(
       installKey('pro-test', undefined, { ...BASE_ENV, npm_config_allow_scripts: 'esbuild' }),
