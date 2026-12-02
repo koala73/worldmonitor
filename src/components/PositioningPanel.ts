@@ -110,7 +110,7 @@ export function renderArcGauge(score: number, tone: string, size = 56): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="pos-gauge">
     <path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 1 1 ${bgX2} ${bgY2}" fill="none" style="stroke:var(--border-color)" stroke-width="3" stroke-linecap="round"/>
     ${score > 0 ? `<path d="M ${bgX1} ${bgY1} A ${r} ${r} 0 ${largeArc} 1 ${fX2} ${fY2}" fill="none" style="stroke:${arc}" stroke-width="3.5" stroke-linecap="round" opacity="${opacity}"/>` : ''}
-    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));fill:${semanticText(tone)}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
+    <text x="${cx}" y="${cy + 2}" text-anchor="middle" dominant-baseline="middle" style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));fill:${semanticText(tone)}" font-weight="600" opacity="${opacity}">${Math.round(score)}</text>
   </svg>`;
 }
 

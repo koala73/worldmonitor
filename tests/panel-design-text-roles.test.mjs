@@ -246,11 +246,44 @@ describe('panel reading text has one size', () => {
     }
   });
 
-  it('sizes correlation and stress readouts by role, not literal px', () => {
-    // Inline styles are invisible to the class rules above, so these files carry no literal px size at all.
-    for (const p of ['src/components/CorrelationPanel.ts', 'src/components/MilitaryCorrelationPanel.ts', 'src/components/FSIPanel.ts', 'src/styles/grid-disruption-clock.css']) {
-      const literal = readFileSync(join(ROOT, p), 'utf8').match(/font-size\s*:\s*(calc\()?\d+(\.\d+)?px/g) ?? [];
-      assert.deepEqual(literal, [], `${p} sizes text with tokens`);
+  it('sizes inline panel text by role (batch 15)', () => {
+    // Inline styles carry no class for the rules above, so each corrected element is found by what it prints.
+    const cases = [
+      ['src/components/StockAnalysisPanel.ts', '${escapeHtml(item.name || item.symbol)}</strong>', 'md'],
+      ['src/components/StockBacktestPanel.ts', '${escapeHtml(item.name || item.symbol)}</strong>', 'md'],
+      ['src/components/regional-intelligence-board-utils.ts', "${escapeHtml(label.replace(/_/g, ' '))}", 'md'],
+      ['src/components/regional-intelligence-board-utils.ts', '${escapeHtml(brief.riskOutlook)}', 'body'],
+      ['src/components/regional-intelligence-board-utils.ts', '${escapeHtml(d)}</div>`)', 'body'],
+      ['src/components/regional-intelligence-board-utils.ts', 'No regime transitions recorded yet', 'body'],
+      ['src/components/MaterialEventsPanel.ts', '${escapeHtml(primary.description)}', 'body'],
+      ['src/components/MarketBreadthPanel.ts', 'Collecting data. Chart appears after 2+ days.', 'body'],
+      ['src/components/OilInventoriesPanel.ts', 'Insufficient data for chart', 'body'],
+      ['src/components/CotPositioningPanel.ts', '${escapeHtml(smallTraderCaveat)}', 'xs'],
+      ['src/components/HormuzPanel.ts', "t('components.hormuzTracker.indexNote')", 'xs'],
+      ['src/components/ForecastPanel.ts', '.fc-section-copy {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-list-item {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-perspective {', 'body'],
+      ['src/components/ForecastPanel.ts', '.fc-signal {', 'body'],
+    ];
+    for (const [file, anchor, token] of cases) {
+      const line = readFileSync(join(ROOT, file), 'utf8').split('\n').find((l) => l.includes(anchor));
+      assert.ok(line, `${file} still prints ${anchor}`);
+      // The element's own size is the last one set before its text (or, for a rule, the one in it).
+      const before = line.slice(0, line.indexOf(anchor) + (anchor.endsWith('{') ? line.length : 0));
+      const size = [...before.matchAll(/--fs-(\w+)\)/g)].pop()?.[1];
+      assert.equal(size, token, `${file}: ${anchor} uses --fs-${token}`);
+    }
+  });
+
+  it('keeps the News and Markets axis labels at a fixed size, since the chart margins are fixed', () => {
+    // The chart's gutters and date spacing are sized for 10px labels; scaling the labels with the
+    // text setting overlaps the dates and overflows the value gutter at 200%.
+    const src = readFileSync(join(ROOT, 'src/components/NewsMarketCorrelationPanel.ts'), 'utf8');
+    const labels = src.match(/<text [^`]*?>\$\{/g) ?? [];
+    assert.ok(labels.length >= 2, 'finds the axis labels');
+    for (const l of labels) {
+      assert.match(l, /font-size:var\(--fs-xs\)/, 'axis label uses --fs-xs');
+      assert.doesNotMatch(l, /wm-panel-effective-scale/, 'axis label does not scale with the text setting');
     }
   });
 

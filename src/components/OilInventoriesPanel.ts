@@ -54,7 +54,7 @@ function buildYAxis(minVal: number, maxVal: number, unit: string, steps = 4): st
     const v = minVal + (i / steps) * range;
     const y = MT + CH - (i / steps) * CH;
     return `<line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)" stroke-width="1"/>
-      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
+      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
   }).join('');
 }
 
@@ -66,7 +66,7 @@ function buildXAxis(labels: string[], total: number, h = CHART_H): string {
     if (!ticks.has(i)) return '';
     const x = ML + (i / Math.max(1, last)) * CW;
     const anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
-    return `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">${escapeHtml(lbl)}</text>`;
   }).join('');
 }
 
@@ -85,7 +85,7 @@ function buildStackedCrudeSprChart(merged: MergedWeek[]): string {
   if (complete.length < 2) {
     // Fall back to crude-only if SPR is entirely absent
     const crudeOnly = merged.filter(w => w.crudeMb != null);
-    if (crudeOnly.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:16px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">Insufficient data for chart</div>';
+    if (crudeOnly.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:16px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">Insufficient data for chart</div>';
     return buildCrudeOnlyChart(crudeOnly);
   }
 
@@ -118,7 +118,7 @@ function buildCrudeOnlyChart(weeks: MergedWeek[]): string {
 }
 
 export function buildLineChart(data: Array<{ x: string; y: number }>, color: string, unit: string, h = CHART_H): string {
-  if (data.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">Insufficient data</div>';
+  if (data.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">Insufficient data</div>';
   const ch = h - MT - MB;
   const vals = data.map(d => d.y);
   const maxV = Math.max(...vals) * 1.02;
@@ -134,7 +134,7 @@ export function buildLineChart(data: Array<{ x: string; y: number }>, color: str
     const v = minV + (i / 3) * range;
     const y = MT + ch - (i / 3) * ch;
     return `<line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)" stroke-width="1"/>
-      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
+      <text x="${ML - 4}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(fmtNum(v, 0))}${escapeHtml(unit)}</text>`;
   }).join('');
   const xAxis = buildXAxis(data.map(d => d.x.slice(5)), data.length, h);
   return `<svg viewBox="0 0 ${SVG_W} ${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Inventory trend" style="width:100%;height:auto;display:block">${yAxis}${xAxis}<path d="${area}" style="fill:${color}" opacity="0.12"/><polyline points="${line}" fill="none" style="stroke:${color}" stroke-width="1.5" opacity="0.9"/></svg>`;
@@ -149,7 +149,7 @@ function buildIeaBarChart(members: IeaMember[]): string {
       return (a.daysOfCover ?? 999) - (b.daysOfCover ?? 999);
     })
     .slice(0, 20);
-  if (!sorted.length) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">No IEA data</div>';
+  if (!sorted.length) return '<div style="text-align:center;color:var(--text-dim);padding:12px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">No IEA data</div>';
   const maxDays = Math.max(200, ...sorted.filter(m => m.daysOfCover != null).map(m => m.daysOfCover!));
   const barH = Math.min(14, (BAR_H_MAX - 20) / sorted.length);
   const plotW = SVG_W - ML - 10;
@@ -161,12 +161,12 @@ function buildIeaBarChart(members: IeaMember[]): string {
     const color = m.netExporter ? 'var(--text-muted)' : m.belowObligation ? 'var(--semantic-critical)' : 'var(--semantic-positive)';
     const label = m.netExporter ? 'Exp' : d > 0 ? `${d.toFixed(0)}d` : 'N/A';
     return `<rect x="${ML}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${(barH - 2).toFixed(1)}" style="fill:${color}" opacity="0.6" rx="1"/>
-      <text x="${ML - 3}" y="${(y + barH / 2).toFixed(1)}" text-anchor="end" style="fill:var(--text-dim);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(m.iso2)}</text>
-      <text x="${(ML + barW + 3).toFixed(1)}" y="${(y + barH / 2).toFixed(1)}" style="fill:var(--text-secondary);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(label)}</text>`;
+      <text x="${ML - 3}" y="${(y + barH / 2).toFixed(1)}" text-anchor="end" style="fill:var(--text-dim);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(m.iso2)}</text>
+      <text x="${(ML + barW + 3).toFixed(1)}" y="${(y + barH / 2).toFixed(1)}" style="fill:var(--text-secondary);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${escapeHtml(label)}</text>`;
   }).join('');
   const obligX = ML + (90 / maxDays) * plotW;
   const obligLine = `<line x1="${obligX.toFixed(1)}" y1="10" x2="${obligX.toFixed(1)}" y2="${svgH - 5}" style="stroke:var(--border-strong)" stroke-width="1" stroke-dasharray="4 3"/>
-    <text x="${obligX.toFixed(1)}" y="10" text-anchor="middle" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))">90d</text>`;
+    <text x="${obligX.toFixed(1)}" y="10" text-anchor="middle" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">90d</text>`;
   return `<svg viewBox="0 0 ${SVG_W} ${svgH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Supply obligation coverage by month" style="width:100%;height:auto;display:block">${bars}${obligLine}</svg>`;
 }
 
@@ -174,7 +174,7 @@ function section(title: string, content: string, meta = ''): string {
   return `<div class="energy-tape-section" style="margin-top:8px">
     <div class="energy-section-title">${escapeHtml(title)}</div>
     <div style="border-radius:var(--radius-sm);background:var(--overlay-subtle);padding:4px 0">${content}</div>
-    ${meta ? `<div style="margin-top:3px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${meta}</div>` : ''}
+    ${meta ? `<div style="margin-top:3px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${meta}</div>` : ''}
   </div>`;
 }
 
@@ -268,7 +268,7 @@ export class OilInventoriesPanel extends Panel {
     // Section 5: Refinery
     if (d.refinery) {
       const meta = `US Refinery Crude Inputs: <span class="commodity-price">${escapeHtml(fmtNum(d.refinery.inputsMbpd))} Mb/d</span> (${escapeHtml(d.refinery.period)})`;
-      parts.push(section('Refinery Throughput', `<div style="padding:4px 8px;font-size:calc(12px * var(--wm-panel-effective-scale, 1))">${meta}</div>`, ''));
+      parts.push(section('Refinery Throughput', `<div style="padding:4px 8px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${meta}</div>`, ''));
     }
 
     if (parts.length === 0) {
@@ -276,7 +276,7 @@ export class OilInventoriesPanel extends Panel {
       return;
     }
 
-    const legend = `<div style="display:flex;gap:12px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">
+    const legend = `<div style="display:flex;gap:12px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">
       <span><svg width="14" height="4" style="vertical-align:middle" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" style="stroke:var(--semantic-info)" stroke-width="2"/></svg> Commercial</span>
       <span><svg width="14" height="4" style="vertical-align:middle" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" style="stroke:var(--semantic-elevated)" stroke-width="2"/></svg> SPR</span>
     </div>`;
