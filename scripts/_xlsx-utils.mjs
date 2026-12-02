@@ -1,10 +1,69 @@
 import * as XLSX from '@e965/xlsx';
 
+const MAX_EXCEL_ROW = 1_048_575;
+const MAX_EXCEL_COL = 16_383;
+const DEFAULT_MAX_ZIP_DECLARED_BYTES = 100_000_000;
+
+/**
+ * Guard against ZIP local/central-directory headers declaring huge uncompressed
+ * sizes (CWE-789) before `@e965/xlsx`'s pure-JS inflater preallocates buffers.
+ */
+function assertZipDeclaredSizeWithin(input, maxDeclaredBytes) {
+  if (input.byteLength < 22 || input[0] !== 0x50 || input[1] !== 0x4b) return;
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  const searchStart = Math.max(0, input.byteLength - 65_557);
+  let eocd = -1;
+  for (let i = input.byteLength - 22; i >= searchStart; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return;
+
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize > eocd) {
+    throw new Error('workbook ZIP directory exceeds size limit');
+  }
+
+  let totalDeclared = 0;
+  let at = cdOffset;
+  const cdEnd = cdOffset + cdSize;
+  while (at + 46 <= cdEnd) {
+    if (view.getUint32(at, true) !== 0x02014b50) break;
+    const cdUncomp = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const localOffset = view.getUint32(at + 42, true);
+    if (cdUncomp === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error('workbook ZIP declared size exceeds limit');
+    }
+    let lfhUncomp = 0;
+    if (localOffset + 30 <= input.byteLength && view.getUint32(localOffset, true) === 0x04034b50) {
+      lfhUncomp = view.getUint32(localOffset + 22, true);
+      if (lfhUncomp === 0xffffffff) {
+        throw new Error('workbook ZIP declared size exceeds limit');
+      }
+    }
+    totalDeclared += Math.max(cdUncomp, lfhUncomp);
+    if (totalDeclared > maxDeclaredBytes) {
+      throw new Error('workbook ZIP declared size exceeds limit');
+    }
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+}
+
 /**
  * Parse an XLSX buffer/Uint8Array with UTC dates and minimal metadata overhead.
  */
 export function readXlsxWorkbook(bytes, options = {}) {
+  const { maxDeclaredBytes = DEFAULT_MAX_ZIP_DECLARED_BYTES, ...xlsxOptions } = options;
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (maxDeclaredBytes != null) {
+    assertZipDeclaredSizeWithin(input, maxDeclaredBytes);
+  }
   return XLSX.read(input, {
     type: 'array',
     cellDates: true,
@@ -13,7 +72,7 @@ export function readXlsxWorkbook(bytes, options = {}) {
     cellHTML: false,
     cellStyles: false,
     dense: false,
-    ...options,
+    ...xlsxOptions,
   });
 }
 
@@ -90,24 +149,40 @@ export function xlsxSheetRows(sheet, {
       const endR = merge.e.r;
       const startC = merge.s.c;
       const endC = merge.e.c;
-      if (startR < 0 || startC < 0 || endR < startR || endC < startC) continue;
+      if (
+        !Number.isSafeInteger(startR) ||
+        !Number.isSafeInteger(endR) ||
+        !Number.isSafeInteger(startC) ||
+        !Number.isSafeInteger(endC) ||
+        startR < 0 ||
+        startC < 0 ||
+        endR < startR ||
+        endC < startC
+      ) {
+        continue;
+      }
+      if (endR > MAX_EXCEL_ROW || endC > MAX_EXCEL_COL) throw new Error(sizeLimitError);
       if (maxRows != null && endR >= maxRows) throw new Error(sizeLimitError);
       if (effectiveMaxCols != null && endC >= effectiveMaxCols) throw new Error(sizeLimitError);
       if (clipCols != null && startC >= clipCols) continue;
       const effectiveEndC = clipCols != null ? Math.min(endC, clipCols - 1) : endC;
       const master = rowMap.get(startR)?.[startC];
       if (master === undefined) continue;
-      const area = (endR - startR + 1) * (effectiveEndC - startC + 1) - 1;
+      const rowSpan = endR - startR + 1;
+      const colSpan = effectiveEndC - startC + 1;
+      const area = rowSpan * colSpan - 1;
       if (area <= 0) continue;
       expandedCells += area;
       if (expandedCells > maxMergedCells) throw new Error(sizeLimitError);
-      for (let r = startR; r <= endR; r += 1) {
+      for (let ro = 0; ro < rowSpan; ro += 1) {
+        const r = startR + ro;
         let row = rowMap.get(r);
         if (!row) {
           row = [];
           rowMap.set(r, row);
         }
-        for (let c = startC; c <= effectiveEndC; c += 1) {
+        for (let co = 0; co < colSpan; co += 1) {
+          const c = startC + co;
           if (r === startR && c === startC) continue;
           if (row[c] === undefined) row[c] = master;
         }

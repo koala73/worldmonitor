@@ -153,7 +153,7 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.deepEqual(xlsxSheetRows(sheet, { preserveErrors: true }), [[10, '#DIV/0!']]);
   });
 
-  it('rejects hostile oversized merge ranges before materializing cells', () => {
+  it('rejects hostile oversized merge ranges and unsafe row indices before materializing cells', () => {
     const hostile = {
       A1: { t: 's', v: 'x' },
       '!ref': 'A1:A1',
@@ -164,8 +164,22 @@ describe('scripts/_xlsx-utils.mjs', () => {
       /merge too tall/,
     );
     assert.throws(
-      () => xlsxSheetRows(hostile, { maxMergedCells: 1000, sizeLimitError: 'merge budget exceeded' }),
+      () => xlsxSheetRows(hostile, { maxRows: null, maxMergedCells: 1000, sizeLimitError: 'merge budget exceeded' }),
       /merge budget exceeded/,
     );
+    const hugeRowIndex = {
+      A1: { t: 's', v: 'x' },
+      '!ref': 'A1:A1',
+      '!merges': [{ s: { r: 1e16, c: 0 }, e: { r: 1e16, c: 1 } }],
+    };
+    assert.deepEqual(xlsxSheetRows(hugeRowIndex, { maxRows: null }), [['x']]);
+  });
+
+  it('rejects ZIP entries declaring huge uncompressed sizes before XLSX inflation (CWE-789)', () => {
+    const valid = Buffer.from(buildXlsx([['Data', [['a', 1]]]]));
+    // Forge the first local file header uncompressed size to ~4 GB while keeping valid deflate bytes.
+    const forged = Buffer.from(valid);
+    forged.writeUInt32LE(0xffffff00, 22);
+    assert.throws(() => readXlsxWorkbook(forged), /ZIP declared size exceeds limit/);
   });
 });
