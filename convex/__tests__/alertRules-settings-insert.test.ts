@@ -204,3 +204,42 @@ describe("a partial quiet-hours save keeps the fields it omits", () => {
     });
   });
 });
+
+describe("a quiet-hours window that starts and ends at the same hour", () => {
+  // The settings page lets From and To hold the same hour and auto-saves each
+  // change. That save was an uncaught ConvexError: a 500 the page swallowed,
+  // reported to Sentry as a server failure. It is a bad request.
+  test("is refused with 400 QUIET_HOURS_SAME_HOUR and stores nothing", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    const res = await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: true, quietHoursStart: 7, quietHoursEnd: 7, quietHoursTimezone: "UTC",
+    }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "QUIET_HOURS_SAME_HOUR" });
+    expect(await storedRule(t)).toBeNull();
+  });
+
+  test("is refused when the omitted end equals the sent start", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    expect((await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: true, quietHoursStart: 22, quietHoursEnd: 7, quietHoursTimezone: "UTC",
+    }))).status).toBe(200);
+    const res = await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: true, quietHoursStart: 7,
+    }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "QUIET_HOURS_SAME_HOUR" });
+    expect(await storedRule(t)).toMatchObject({ quietHoursStart: 22, quietHoursEnd: 7 });
+  });
+
+  test("is still accepted while quiet hours are off", async () => {
+    const t = convexTest(schema, modules);
+    await seedPro(t);
+    const res = await t.fetch("/relay/notification-channels", gatewayPost({
+      action: "set-quiet-hours", quietHoursEnabled: false, quietHoursStart: 7, quietHoursEnd: 7, quietHoursTimezone: "UTC",
+    }));
+    expect(res.status).toBe(200);
+  });
+});

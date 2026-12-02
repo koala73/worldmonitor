@@ -672,7 +672,10 @@ export const setQuietHoursForUser = internalMutation({
       const effectiveStart = rest.quietHoursStart ?? existing?.quietHoursStart;
       const effectiveEnd = rest.quietHoursEnd ?? existing?.quietHoursEnd;
       if (effectiveStart !== undefined && effectiveEnd !== undefined && effectiveStart === effectiveEnd) {
-        throw new ConvexError("quietHoursStart and quietHoursEnd must differ (same value = no quiet window)");
+        throw new ConvexError({
+          code: "QUIET_HOURS_SAME_HOUR",
+          message: "Quiet hours need different start and end hours.",
+        });
       }
     }
 
