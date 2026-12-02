@@ -2,7 +2,7 @@
 
 import { unzipSync, strFromU8 } from 'fflate';
 import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
-import { assertZipExpansionWithin } from './_zip-expansion.mjs';
+import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
 import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
@@ -565,7 +565,16 @@ function joinedText(xml) {
 // writes them), so this reads the parts directly and accepts either form.
 const XLSX_FIRST_SHEET_PARTS = /^xl\/(?:workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/;
 
-export function readXlsxFirstSheet(bytes) {
+// Every element this reader walks costs heap (one <si> with millions of text
+// runs, millions of rows), so the read runs in a heap- and time-capped child.
+export function readXlsxFirstSheet(bytes, limits) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // Bound the archive before piping it anywhere: unzipSync preallocates declared sizes.
+  assertZipExpansionWithin(Buffer.from(input.buffer, input.byteOffset, input.byteLength), 50_000_000);
+  return callBounded(import.meta.url, 'parseXlsxFirstSheet', input, [], limits);
+}
+
+export function parseXlsxFirstSheet(bytes) {
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   // unzipSync preallocates each entry's declared size, so bound the archive first.
   assertZipExpansionWithin(Buffer.from(input.buffer, input.byteOffset, input.byteLength), 50_000_000);

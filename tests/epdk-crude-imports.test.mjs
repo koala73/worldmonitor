@@ -7,7 +7,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as XLSX from '@e965/xlsx';
 import { strToU8, unzipSync, zipSync } from 'fflate';
@@ -348,22 +348,32 @@ describe('EPDK crude import tables', () => {
     await assert.rejects(tablesFromXlsx(buf), /shared string table exceeds 200000 items/);
   });
 
-  it('parses a real 2026 Excel annex inside a 128 MB heap', () => {
+  it('parses a real 2026 Excel annex inside a 128 MB heap', async () => {
     // The 2026-08 annex: ~80k cells and ~2,100 merged ranges in 514 KB.
     // ExcelJS could not load it in a 256 MB heap; with the bundle's 8 GB heap
     // ceiling it pushed the 1 GB Railway container into a SIGKILL (2026-10-29).
     const file = fileURLToPath(new URL('./fixtures/epdk-2026-08-annex.xlsx', import.meta.url));
-    const moduleUrl = new URL('../scripts/_epdk-crude-imports.mjs', import.meta.url).href;
-    const script = `import { readFileSync } from 'node:fs';
-      const m = await import(${JSON.stringify(moduleUrl)});
-      const tables = await m.tablesFromXlsx(readFileSync(${JSON.stringify(file)}));
-      process.stdout.write(JSON.stringify(tables.map(m.crudeImportsFromTable).filter(Boolean)));`;
-    const child = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
-    assert.equal(child.status, 0, child.stderr.slice(-400));
-    const entries = JSON.parse(child.stdout);
+    const tables = await tablesFromXlsx(readFileSync(file), { maxHeapMb: 128 });
+    const entries = tables.map(crudeImportsFromTable).filter(Boolean);
     assert.deepEqual(entries.map((e) => ({ month: e.month, cumulative: e.cumulative, totalT: e.totalT, rows: e.rows.length })), [
       { month: '2026-08', cumulative: true, totalT: 21744885.293, rows: 43 },
     ]);
+  });
+
+  it('refuses a cell reference past the Excel grid, which sets the length every row scan walks', async () => {
+    // r="ZZZZZZ1" made a 321-million-slot row that row.some/row.map then walked.
+    const buf = await rawXlsx({
+      sheets: [{ name: 'S', target: 'worksheets/sheet1.xml', rows: '<row r="1"><c r="ZZZZZZ1"><v>1</v></c></row>' }],
+    });
+    await assert.rejects(tablesFromXlsx(buf), /cell reference ZZZZZZ1 is outside the Excel grid/);
+  });
+
+  it('bounds the heap and time of the whole read, not each structure', async () => {
+    // 600,000 empty rows pass every per-structure cap but each is a Map entry and an array.
+    const rows = Array.from({ length: 600_000 }, (_, i) => `<row r="${i + 1}"></row>`).join('');
+    const buf = await rawXlsx({ sheets: [{ name: 'S', target: 'worksheets/sheet1.xml', rows }] });
+    await assert.rejects(tablesFromXlsx(buf, { maxHeapMb: 64 }), /document parse exceeded 64 MB of heap/);
+    await assert.rejects(tablesFromDocx(await DEC_2025_DOCX(), { maxMs: 1 }), /document parse exceeded 1 ms/);
   });
 
   it('names the origins EPDK uses, including every Gulf exporter', () => {

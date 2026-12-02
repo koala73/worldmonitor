@@ -11,7 +11,7 @@
 
 import { createRequire } from 'node:module';
 import { unzipSync, strFromU8 } from 'fflate';
-import { assertZipExpansionWithin } from './_zip-expansion.mjs';
+import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
 
 export { assertZipExpansionWithin };
 
@@ -128,13 +128,17 @@ const runText = (xml) => decodeEntities(
   [...String(xml).replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((m) => m[1]).join(''),
 );
 
-// "AB12" -> { col: 28, row: 12 }
+// "AB12" -> { col: 28, row: 12 }. A reference sets the length of the row array
+// every later scan walks, so one past the Excel grid (ZZZZZZ1 is 321 million
+// columns) is refused rather than stored.
 function cellRef(ref) {
   const m = /^([A-Z]+)(\d+)$/.exec(ref ?? '');
   if (!m) return null;
   let col = 0;
-  for (const ch of m[1]) col = col * 26 + ch.charCodeAt(0) - 64;
-  return { col, row: Number(m[2]) };
+  for (const ch of m[1].slice(0, 4)) col = col * 26 + ch.charCodeAt(0) - 64;
+  const row = Number(m[2]);
+  if (col > 16_384 || row < 1 || row > 1_048_576) throw new Error(`cell reference ${ref} is outside the Excel grid`);
+  return { col, row };
 }
 
 function cellValue(attrs, body, sharedStrings) {
@@ -212,8 +216,7 @@ async function xlsxSheetRows(buffer) {
   return sheets;
 }
 
-/** Tables of an .xlsx, each titled by the nearest "Tablo N:" row above it. */
-export async function tablesFromXlsx(buffer) {
+export async function parseTablesFromXlsx(buffer) {
   const tables = [];
   for (const rows of await xlsxSheetRows(buffer)) {
     let current = null;
@@ -259,8 +262,20 @@ function elementSpans(xml, open, close) {
   }
 }
 
+// Every element these readers walk costs heap, so they run in a heap- and
+// time-capped child; parseTables* are the uncapped readers it calls.
+
+/** Tables of an .xlsx, each titled by the nearest "Tablo N:" row above it. */
+export async function tablesFromXlsx(buffer, limits) {
+  return callBounded(import.meta.url, 'parseTablesFromXlsx', new Uint8Array(buffer), [], limits);
+}
+
 /** Tables of a .docx, each titled by the last paragraph before it. */
-export async function tablesFromDocx(buffer) {
+export async function tablesFromDocx(buffer, limits) {
+  return callBounded(import.meta.url, 'parseTablesFromDocx', new Uint8Array(buffer), [], limits);
+}
+
+export async function parseTablesFromDocx(buffer) {
   const files = unzipSync(new Uint8Array(buffer), {
     filter: (file) => file.name === 'word/document.xml',
   });

@@ -862,3 +862,14 @@ test('readXlsxFirstSheet caps the shared-string table it builds', () => {
   });
   assert.throws(() => readXlsxFirstSheet(zip), /shared string table exceeds 200000 items/);
 });
+
+test('readXlsxFirstSheet bounds the heap of the whole read, not each structure', () => {
+  // One <si> of a million empty runs passes the item and byte caps but cost
+  // ~200 bytes of heap per run in the reader.
+  const zip = zipSync({
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'),
+    'xl/sharedStrings.xml': strToU8(`<sst><si>${'<t></t>'.repeat(1_000_000)}</si></sst>`),
+  });
+  assert.deepEqual(readXlsxFirstSheet(COMCOM_XLSX, { maxHeapMb: 64 }).length > 0, true);
+  assert.throws(() => readXlsxFirstSheet(zip, { maxHeapMb: 64 }), /document parse exceeded 64 MB of heap/);
+});
