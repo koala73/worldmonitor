@@ -171,6 +171,7 @@ export default [
   "gbn.gd",
   "gcaptain.com",
   "giornalesm.com",
+  "blog.github.com",
   "github.blog",
   "githubnext.com",
   "globalinitiative.net",
