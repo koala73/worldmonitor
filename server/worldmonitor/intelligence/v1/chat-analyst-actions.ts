@@ -147,8 +147,9 @@ function parsePanelClause(clause: string): PanelCommand | null {
   const named = PANEL_NOUN_RE.exec(object)?.groups?.name;
   if (!named && FOCUS_PANEL_VERB_RE.test(verb)) return null;
   const bare = lookupWithDeterminer(object) ? object : REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? object;
-  // "Show Europe" could ask for the map or for the Europe panel, so it opens neither.
-  if (!named && SHOW_VERB_RE.test(verb) && isRegionName(bare)) return null;
+  // "Show Europe" and "Display the Middle East" could ask for the map or for
+  // the panel, so they open neither.
+  if (!named && SHOW_VERB_RE.test(verb) && isRegionName(bare.replace(LEADING_DETERMINER_RE, ''))) return null;
   const panel = named
     ? lookupWithDeterminer(`${named} panel`) ?? lookupWithDeterminer(named)
     : lookupWithDeterminer(bare);
@@ -238,6 +239,17 @@ function commandClauseSpans(sentence: string): ClauseSpan[] {
 
 function commandClauses(sentence: string): string[] {
   return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
+}
+
+// The panel and layer grammars already act on a message that opens this way,
+// so the map gate must not read it as analysis because it ends in a question
+// mark or a question follows: "Hide the Fires layer and zoom the map to
+// Ukraine?" asks for both changes.
+function opensWithParsedCommand(text: string): boolean {
+  const sentence = stripLeadingInterjection(splitSentences(stripLeadingInterjection(text))[0] ?? '');
+  if (!COMMAND_START_RE.test(sentence) || ANALYTICAL_SHOW_CLAUSE_RE.test(sentence)) return false;
+  const first = commandClauses(sentence)[0] ?? '';
+  return parsePanelClause(first) !== null || parseLayerClause(first) !== null;
 }
 
 // Sentences that open with a command, split into their chained commands. A
@@ -492,7 +504,10 @@ function buildPanelAction(query: string): AgentBusAction | null {
   for (const clauses of commandSentenceClauses(query)) {
     for (const clause of clauses) {
       const command = parsePanelClause(clause);
-      if (!command || (command.oneBareWord && besideQuestion)) continue;
+      if (!command) continue;
+      // "Open markets. What do they mean for trade?" may not be a command. A
+      // second command in its sentence settles that it is one.
+      if (command.oneBareWord && besideQuestion && clauses.length === 1) continue;
       const { panelId, name } = command.panel;
       return command.kind === 'enable'
         ? validatedAction({
@@ -542,7 +557,7 @@ function forMapGrammar(sentence: string): string {
 }
 
 function buildMapMoveAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
+  if (isAnalyticalQuestion(query) && !opensWithParsedCommand(query)) return null;
   // The command lives in one sentence; a map verb inside a question
   // ("Does the dashboard zoom the map to Asia?") is not a command.
   // Take the first map sentence that names a destination ("Show the map. Pan
@@ -550,7 +565,8 @@ function buildMapMoveAction(query: string): AgentBusAction | null {
   let target: MapTarget | undefined;
   for (const sentence of splitSentences(stripLeadingInterjection(query))) {
     const command = forMapGrammar(sentence);
-    if (!isMapCommand(command) || isAnalyticalQuestion(command)) continue;
+    if (!isMapCommand(command)) continue;
+    if (isAnalyticalQuestion(command) && !opensWithParsedCommand(sentence)) continue;
     target = mapTarget(mapCommandClause(command));
     if (target) break;
   }

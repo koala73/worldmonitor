@@ -426,6 +426,9 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Can you hide the Fires layer and zoom the map to Ukraine?', ['focus_country:UA', 'set_layers:fires=false']],
       ['Open Markets and zoom the map to Ukraine?', ['open_panel:markets', 'focus_country:UA']],
       ['Hide the Fires layer and zoom the map to Ukraine. Why is it burning?', ['focus_country:UA', 'set_layers:fires=false']],
+      // A chained command settles that "Open Markets" is a command, not a noun phrase.
+      ['Open Markets and zoom the map to Ukraine. Why is it burning?', ['open_panel:markets', 'focus_country:UA']],
+      ['Open markets and open borders. What do they mean for trade?', []],
       ['How do I hide the Fires layer and zoom the map to Ukraine?', []],
       ['Should I hide the Fires layer and zoom the map to Ukraine?', []],
       ['Open markets. What does the map of Europe show?', []],
