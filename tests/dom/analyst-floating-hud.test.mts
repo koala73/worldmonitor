@@ -561,12 +561,16 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       const leftPanel = document.createElement('div');
       vi.spyOn(leftPanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 320, 420, 360));
       document.body.appendChild(leftPanel);
-      hud.revealActionTarget(leftPanel, 'panel');
+      const leftReveal = hud.revealActionTarget(leftPanel, 'panel');
       expect(winEl.classList.contains('is-parked-right')).toBe(true);
       expect(winEl.classList.contains('is-parked-left')).toBe(false);
 
-      // Restoring the first reveal returns to the original default placement.
+      // Undoing the first reveal keeps the left-column target unobstructed.
       revealed?.restore();
+      expect(winEl.classList.contains('is-parked-right')).toBe(true);
+
+      // Undoing the last live reveal returns to the original default placement.
+      leftReveal?.restore();
       expect(winEl.classList.contains('is-parked-left')).toBe(false);
       expect(winEl.classList.contains('is-parked-right')).toBe(false);
 
@@ -719,6 +723,86 @@ describe('AnalystFloatingHud (Mode 2 in-place window)', () => {
       hud.destroy();
       expect(overlaySubscribers.size).toBe(0);
     } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('returns the mobile sheet to full size when two reveals are undone in either order', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    try {
+      const { handle } = makeGridWithAnalystPanel();
+      const hud = new AnalystFloatingHud({
+        getVariant: () => 'full',
+        isPro: () => true,
+        getTier: () => 'pro',
+        resolvePanel: async () => handle,
+      });
+      document.body.append(hud.getMobileStripElement(), hud.getBackdropElement(), hud.getWindowElement());
+      await hud.open({ surface: 'mobile-strip', angle: 'open' });
+      const winEl = hud.getWindowElement();
+
+      // One reply: open_panel then set_view. User clicks the Undo chips top to bottom.
+      const panelReveal = hud.revealActionTarget(document.createElement('div'), 'panel');
+      const mapReveal = hud.revealActionTarget(null, 'map');
+      panelReveal?.restore();
+      expect(winEl.classList.contains('is-action-peek')).toBe(true);
+      mapReveal?.restore();
+      expect(winEl.classList.contains('is-action-peek')).toBe(false);
+      expect(winEl.getAttribute('aria-modal')).toBe('true');
+
+      // Bottom to top ends in the same place.
+      const a = hud.revealActionTarget(document.createElement('div'), 'panel');
+      const b = hud.revealActionTarget(null, 'map');
+      b?.restore();
+      expect(winEl.classList.contains('is-action-peek')).toBe(true);
+      a?.restore();
+      expect(winEl.classList.contains('is-action-peek')).toBe(false);
+      expect(winEl.getAttribute('aria-modal')).toBe('true');
+
+      hud.destroy();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('returns the desktop window to its original side when two parks are undone first-in-first-out', async () => {
+    const originalInnerWidth = window.innerWidth;
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+    try {
+      const { handle } = makeGridWithAnalystPanel();
+      const hud = new AnalystFloatingHud({
+        getVariant: () => 'full',
+        isPro: () => true,
+        getTier: () => 'pro',
+        resolvePanel: async () => handle,
+      });
+      document.body.append(hud.getDockElement(), hud.getWindowElement());
+      await hud.open({ surface: 'floating-hud', angle: 'open' });
+      const winEl = hud.getWindowElement();
+      vi.spyOn(winEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(980, 240, 440, 560));
+
+      const rightPanel = document.createElement('div');
+      vi.spyOn(rightPanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(1040, 200, 360, 300));
+      const leftPanel = document.createElement('div');
+      vi.spyOn(leftPanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 200, 360, 300));
+
+      const first = hud.revealActionTarget(rightPanel, 'panel');
+      expect(winEl.classList.contains('is-parked-left')).toBe(true);
+      const second = hud.revealActionTarget(leftPanel, 'panel');
+      expect(winEl.classList.contains('is-parked-right')).toBe(true);
+
+      first?.restore();
+      expect(winEl.classList.contains('is-parked-right')).toBe(true);
+      second?.restore();
+      expect(winEl.classList.contains('is-parked-left')).toBe(false);
+      expect(winEl.classList.contains('is-parked-right')).toBe(false);
+
+      hud.destroy();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });
       window.matchMedia = originalMatchMedia;
     }
   });

@@ -1482,6 +1482,59 @@ describe('agent bus applier', () => {
     assert.equal(modeRestores, 1);
   });
 
+  it('restores scrollable ancestor containers on enable_panel Undo', async () => {
+    const scrollContainer = {
+      scrollTop: 140,
+      scrollHeight: 2400,
+      clientHeight: 800,
+      parentElement: null,
+      scrollTo(opts: { top?: number }) {
+        if (typeof opts?.top === 'number') this.scrollTop = opts.top;
+      },
+    };
+    const panelEl = {
+      parentElement: scrollContainer,
+      classList: { contains: () => false },
+      style: { display: '' },
+      scrollIntoView() {
+        scrollContainer.scrollTop = 910;
+      },
+    };
+    const ctx = makeCtx({
+      panels: {},
+      panelSettings: { forecast: { name: 'Forecasts', enabled: false } },
+    });
+
+    const result = await applyAnalystActionWithUndo(
+      ctx,
+      { type: 'enable_panel', panelId: 'forecast', openAfter: true },
+      {
+        ...entitled,
+        setPanelEnabled: (panelId, enabled) => {
+          ctx.panelSettings[panelId] = { name: 'Forecasts', enabled };
+          if (enabled) {
+            ctx.panels[panelId] = { show: () => {}, hide: () => {}, getElement: () => panelEl } as never;
+          }
+          return {
+            ok: true,
+            status: 'applied',
+            panelId,
+            requestedEnabled: enabled,
+            effectiveEnabled: enabled,
+            changed: true,
+            message: enabled ? 'Enabled' : 'Disabled',
+          };
+        },
+        waitForPanelLive: async () => {},
+      },
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(scrollContainer.scrollTop, 910, 'enable_panel scrolls the opened panel into view');
+    assert.equal(await result.undo!(), 'undone');
+    assert.equal(scrollContainer.scrollTop, 140, 'enable_panel Undo must restore the scroll container');
+  });
+
   it('restores enable_panel reveal placement only when Undo succeeds', async () => {
     const panel = makePanel();
     const ctx = makeCtx({

@@ -1,6 +1,6 @@
 import type { AnalystContext } from './chat-analyst-context';
 import type { AgentBusAction } from '../../../../shared/agent-bus-actions';
-import { ANALYST_PANEL_INTENTS } from './chat-analyst-actions';
+import { ANALYST_PANEL_INTENTS, SETTINGS_SECTION_LABELS } from './chat-analyst-actions';
 
 const PANEL_NAMES_BY_ID: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
@@ -18,24 +18,6 @@ const MAP_VIEW_NAMES: Readonly<Record<string, string>> = Object.assign(
     latam: 'Latin America',
     africa: 'Africa',
     oceania: 'Oceania',
-  },
-);
-
-const SETTINGS_SECTION_NAMES: Readonly<Record<string, string>> = Object.assign(
-  Object.create(null) as Record<string, string>,
-  {
-    account: 'Account',
-    panels: 'Panels',
-    sources: 'Sources',
-    notifications: 'Notifications',
-    display: 'Display',
-    map: 'Map',
-    ai: 'AI',
-    video: 'Video',
-    'api-keys': 'API Keys',
-    'mcp-clients': 'AI Agents',
-    sync: 'Sync',
-    about: 'About',
   },
 );
 
@@ -65,10 +47,10 @@ function describeEmittedAction(action: AgentBusAction): string {
     case 'set_map_mode':
       return `Offer a 1-click confirmation button below your reply to switch the map to ${action.mode.toUpperCase()} — not applied until clicked.`;
     case 'open_settings': {
-      const section = action.section && SETTINGS_SECTION_NAMES[action.section]
-        ? `${SETTINGS_SECTION_NAMES[action.section]} settings`
-        : 'Settings';
-      return `Offer a 1-click "Open ${section}" button below your reply (opens ${section} when clicked; not auto-opened).`;
+      // Quote the server-owned chip label, never action.label, so the prompt
+      // names the exact button the user sees without interpolating action text.
+      const buttonLabel = (action.section && SETTINGS_SECTION_LABELS[action.section]) || 'Open Settings';
+      return `Offer a 1-click "${buttonLabel}" button below your reply (opens Settings when clicked; not auto-opened).`;
     }
     case 'open_billing': {
       const target = action.intent === 'manage' ? 'Account & Billing' : 'Account & Plans';

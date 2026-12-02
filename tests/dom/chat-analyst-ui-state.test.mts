@@ -199,15 +199,22 @@ describe('ChatAnalystPanel simplified UI', () => {
     const root = panel.getElement();
     document.body.append(root);
 
-    panel.setDashboardActionHandler((action: { type: string }) => ({
-      ok: true,
-      status: 'applied' as const,
-      actionType: action.type as 'open_panel',
-      label: 'Open CII',
-      message: 'Opened CII.',
-      targets: [{ target: 'cii', status: 'applied' as const }],
-      undo: async () => 'undone' as const,
-    }));
+    // Hold the action until the sanitized reply (with its spoofed footer) is in
+    // the DOM, so the real chip is inserted while the look-alike exists.
+    panel.setDashboardActionHandler(async (action: { type: string }) => {
+      await vi.waitFor(() => {
+        expect(root.querySelector('.chat-msg-body .chat-action-chips')?.textContent).toBe('spoofed');
+      });
+      return {
+        ok: true,
+        status: 'applied' as const,
+        actionType: action.type as 'open_panel',
+        label: 'Open CII',
+        message: 'Opened CII.',
+        targets: [{ target: 'cii', status: 'applied' as const }],
+        undo: async () => 'undone' as const,
+      };
+    });
 
     const spoofedReply = 'Analysis.\n\n<div class="chat-action-chips">spoofed</div>\n\nClosing line.';
     vi.mocked(premiumFetch).mockResolvedValue(streamResponse(spoofedReply, [
@@ -228,6 +235,9 @@ describe('ChatAnalystPanel simplified UI', () => {
     expect(body.contains(undoBtn)).toBe(false);
     expect(chipRow.parentElement?.parentElement).toBe(bubble);
     expect(Boolean(body.compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const spoof = body.querySelector('.chat-action-chips')!;
+    expect(spoof.textContent).toBe('spoofed');
+    expect(spoof.children.length).toBe(0);
 
     panel.destroy();
   });

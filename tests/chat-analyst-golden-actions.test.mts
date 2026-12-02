@@ -703,7 +703,19 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
       actions: settingsActions,
     });
     const settingsSystem = settingsMessages[0]?.content ?? '';
-    assert.match(settingsSystem, /Notifications settings/);
+    // The prompt must quote the exact button text the chip renders (action.label).
+    assert.equal(settingsActions[0]?.label, 'Open Notification settings');
+    assert.match(settingsSystem, /"Open Notification settings" button/);
+    assert.doesNotMatch(settingsSystem, /Notifications settings/);
+
+    const panelSettingsSystem = buildAnalystMessages({
+      context: baseCtx(),
+      domainFocus: 'all',
+      history: [],
+      query: 'Open panel settings',
+      actions: buildActionEvents('Open panel settings'),
+    })[0]?.content ?? '';
+    assert.match(panelSettingsSystem, /"Open Panel settings" button/);
     assert.match(settingsSystem, /1-click .*button below your reply.*not auto-opened/i);
 
     const noActionMessages = buildAnalystMessages({

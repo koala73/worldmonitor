@@ -911,8 +911,11 @@ export async function applyAnalystActionWithUndo(
     }
   }
 
-  const wrappedRevealPanel = options.onRevealPanel
+  // enable_panel can create the panel element during apply, so its scroll
+  // snapshot is taken here, right before revealPanelElement scrolls it into view.
+  const wrappedRevealPanel = options.onRevealPanel || action.type === 'enable_panel'
     ? (element: HTMLElement, panelId: string): PanelRevealResult => {
+        if (action.type === 'enable_panel' && !prevScroll) prevScroll = captureScrollPositions(element);
         const revealed = normalizePanelReveal(options.onRevealPanel?.(element, panelId));
         if (revealed.restore) restorePanelPlacement = revealed.restore;
         return revealed;
@@ -1017,9 +1020,14 @@ export async function applyAnalystActionWithUndo(
     const setEnabled = options.setPanelEnabled;
     const enabledOnTabId = prevPanelTabId;
     const getActiveTabId = options.getActiveTabId;
+    const scrollSnapshot = prevScroll;
     plan = {
       isCurrent: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
-      restore: async () => (await setEnabled(panelId, false)).ok,
+      restore: async () => {
+        if (!(await setEnabled(panelId, false)).ok) return false;
+        restoreScrollPositions(scrollSnapshot);
+        return true;
+      },
     };
   } else if (action.type === 'open_settings') {
     const closeSettings = options.closeSettings

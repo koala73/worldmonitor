@@ -320,6 +320,14 @@ export function variantSwitcherHref(
 const DEFERRED_PANEL_RETRY_DELAY_MS = 1_000;
 const DEFERRED_PANEL_MAX_RETRY_ATTEMPTS = 3;
 
+function scrollElementTo(element: HTMLElement, top: number): void {
+  if (typeof element.scrollTo === 'function') {
+    element.scrollTo({ top, behavior: 'smooth' });
+  } else {
+    element.scrollTop = top;
+  }
+}
+
 function readRowSpanClass(element: HTMLElement): number {
   if (element.classList.contains('span-4')) return 4;
   if (element.classList.contains('span-3')) return 3;
@@ -3403,6 +3411,75 @@ export class PanelLayoutManager implements AppModule {
     });
   }
 
+  private setMobileMapCollapsed(mapSection: HTMLElement, collapsed: boolean): void {
+    mapSection.classList.toggle('collapsed', collapsed);
+    saveToStorage('mobile-map-collapsed', collapsed);
+    this.updateMobileMapCollapseBtn(collapsed);
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  private isAnalystMobileViewport(): boolean {
+    return Boolean(this.ctx.isMobile) || (typeof window !== 'undefined' && window.innerWidth <= 768);
+  }
+
+  /**
+   * Settings handoff from WM Analyst. On phones the Analyst sheet stays open
+   * underneath Settings (focus trap suspended) so closing Settings returns to
+   * the conversation instead of discarding it (#11637).
+   */
+  private openSettingsFromAnalyst(section?: Parameters<NonNullable<AppContext['unifiedSettings']>['open']>[0]) {
+    if (this.isAnalystMobileViewport()) this.analystFloatingHud?.suspendMobileFocusTrap();
+    return this.ctx.unifiedSettings?.open(section);
+  }
+
+  private openBillingFromAnalyst(): boolean | void | Promise<boolean | void> {
+    if (this.ctx.unifiedSettings && getAuthState().user) {
+      if (this.isAnalystMobileViewport()) this.analystFloatingHud?.suspendMobileFocusTrap();
+      return this.ctx.unifiedSettings.open('account');
+    }
+    if (typeof window !== 'undefined') {
+      window.open('https://www.worldmonitor.app/pro#pricing', '_blank', 'noopener,noreferrer');
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Make room for a WM Analyst map action: on phones the sheet peeks and a
+   * collapsed map is expanded and scrolled into view. Returns the Undo hook
+   * that puts the map, the #main scroll offset, and the window placement back.
+   */
+  private revealMapForAnalystAction(): (() => void) | undefined {
+    const mapSection = document.getElementById('mapSection');
+    const revealed = this.analystFloatingHud?.revealActionTarget(mapSection, 'map');
+    let prevMainScrollTop: number | null = null;
+    let expandedCollapsedMap = false;
+    if (revealed?.peeked && mapSection && !mapSection.classList.contains('hidden')) {
+      const main = document.getElementById('main');
+      // Read the offset before expanding: the resize can re-anchor #main's scroll.
+      if (main) prevMainScrollTop = main.scrollTop;
+      if (mapSection.classList.contains('collapsed')) {
+        expandedCollapsedMap = true;
+        this.setMobileMapCollapsed(mapSection, false);
+      }
+      if (main) scrollElementTo(main, 0);
+    }
+    if (!revealed?.restore && prevMainScrollTop === null && !expandedCollapsedMap) return undefined;
+    return () => {
+      revealed?.restore();
+      if (expandedCollapsedMap) {
+        const currentMapSection = document.getElementById('mapSection');
+        if (currentMapSection && !currentMapSection.classList.contains('collapsed')) {
+          this.setMobileMapCollapsed(currentMapSection, true);
+        }
+      }
+      if (prevMainScrollTop !== null) {
+        const main = document.getElementById('main');
+        if (main) scrollElementTo(main, prevMainScrollTop);
+      }
+    };
+  }
+
   /** Expand the mobile map (no-op if already expanded) so a banner's
    *  "View Region" fly-to is actually visible, then scroll it into view. */
   private revealMobileMap(): void {
@@ -3411,12 +3488,7 @@ export class PanelLayoutManager implements AppModule {
     // Map panel disabled in settings — nothing to reveal; scrolling to an
     // empty top would read as the tap doing nothing.
     if (mapSection.classList.contains('hidden')) return;
-    if (mapSection.classList.contains('collapsed')) {
-      mapSection.classList.remove('collapsed');
-      saveToStorage('mobile-map-collapsed', false);
-      this.updateMobileMapCollapseBtn(false);
-      window.dispatchEvent(new Event('resize'));
-    }
+    if (mapSection.classList.contains('collapsed')) this.setMobileMapCollapsed(mapSection, false);
     document.querySelector('.main-content')?.scrollTo({ top: 0 });
   }
 
@@ -4378,79 +4450,14 @@ export class PanelLayoutManager implements AppModule {
             waitForPanelLive: (panelId) => waitUntilPanelLive({
               isLive: () => isCatalogPanelLive(panelId, this.ctx.panels),
             }),
-            openSettings: (section) => {
-              if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
-                this.analystFloatingHud?.suspendMobileFocusTrap();
-              }
-              return this.ctx.unifiedSettings?.open(section);
-            },
+            openSettings: (section) => this.openSettingsFromAnalyst(section),
             closeSettings: () => this.ctx.unifiedSettings?.close(),
-            openBilling: () => {
-              if (this.ctx.unifiedSettings && getAuthState().user) {
-                if (this.ctx.isMobile || (typeof window !== 'undefined' && window.innerWidth <= 768)) {
-                  this.analystFloatingHud?.suspendMobileFocusTrap();
-                }
-                return this.ctx.unifiedSettings.open('account');
-              }
-              if (typeof window !== 'undefined') {
-                window.open('https://www.worldmonitor.app/pro#pricing', '_blank', 'noopener,noreferrer');
-                return true;
-              }
-              return false;
-            },
+            openBilling: () => this.openBillingFromAnalyst(),
             getActiveTabId: () => this.getActiveTabId(),
             exitInvestigationOverlay: () => this.exitInvestigationOverlay(),
             syncUrlStateNow: this.callbacks.syncUrlStateNow,
             onRevealPanel: (element) => this.analystFloatingHud?.revealActionTarget(element, 'panel') ?? undefined,
-            onRevealMap: () => {
-              const mapSection = typeof document !== 'undefined' ? document.getElementById('mapSection') : null;
-              const revealed = this.analystFloatingHud?.revealActionTarget(mapSection, 'map');
-              let prevMainScrollTop: number | null = null;
-              let expandedCollapsedMap = false;
-              if (revealed?.peeked && typeof document !== 'undefined' && mapSection && !mapSection.classList.contains('hidden')) {
-                const main = document.getElementById('main');
-                if (main) {
-                  prevMainScrollTop = main.scrollTop;
-                }
-                if (mapSection.classList.contains('collapsed')) {
-                  expandedCollapsedMap = true;
-                  mapSection.classList.remove('collapsed');
-                  saveToStorage('mobile-map-collapsed', false);
-                  this.updateMobileMapCollapseBtn(false);
-                  window.dispatchEvent(new Event('resize'));
-                }
-                if (main) {
-                  if (typeof main.scrollTo === 'function') {
-                    main.scrollTo({ top: 0, behavior: 'smooth' });
-                  } else {
-                    main.scrollTop = 0;
-                  }
-                }
-              }
-              if (!revealed?.restore && prevMainScrollTop === null && !expandedCollapsedMap) return undefined;
-              return () => {
-                revealed?.restore();
-                if (expandedCollapsedMap && typeof document !== 'undefined') {
-                  const currentMapSection = document.getElementById('mapSection');
-                  if (currentMapSection && !currentMapSection.classList.contains('collapsed')) {
-                    currentMapSection.classList.add('collapsed');
-                    saveToStorage('mobile-map-collapsed', true);
-                    this.updateMobileMapCollapseBtn(true);
-                    window.dispatchEvent(new Event('resize'));
-                  }
-                }
-                if (prevMainScrollTop !== null && typeof document !== 'undefined') {
-                  const main = document.getElementById('main');
-                  if (main) {
-                    if (typeof main.scrollTo === 'function') {
-                      main.scrollTo({ top: prevMainScrollTop, behavior: 'smooth' });
-                    } else {
-                      main.scrollTop = prevMainScrollTop;
-                    }
-                  }
-                }
-              };
-            },
+            onRevealMap: () => this.revealMapForAnalystAction(),
           }));
         })
         .catch((err) => {

@@ -133,6 +133,9 @@ export class AnalystFloatingHud {
   private destroyed = false;
   private openGeneration = 0;
   private sessionToken = 0;
+  /** Placements applied by action reveals whose Undo has not run yet, oldest first. */
+  private liveReveals: Array<{ side: 'left' | 'right' | null; peek: boolean }> = [];
+  private revealBase: { side: 'left' | 'right' | null; peek: boolean } | null = null;
   private docked: DockedPanelHome | null = null;
   private lastTriggerEl: HTMLElement | null = null;
   private lastSelectedLabel: string | null = null;
@@ -275,6 +278,9 @@ export class AnalystFloatingHud {
     this.expandBtn.setAttribute('aria-label', 'Expand WM Analyst');
     this.expandBtn.hidden = true;
     this.expandBtn.addEventListener('click', () => {
+      // Expanding is the user's choice: a later Undo must not shrink the sheet again.
+      for (const reveal of this.liveReveals) reveal.peek = false;
+      if (this.revealBase) this.revealBase.peek = false;
       this.applyActionPlacement(this.parkedSide, false);
     });
 
@@ -384,18 +390,39 @@ export class AnalystFloatingHud {
   ): { peeked: boolean; sessionToken: number; restore: () => void } | null {
     if (!this.isOpen || this.destroyed) return null;
 
-    const prevSide = this.parkedSide;
-    const prevPeek = this.actionPeek;
     const token = this.sessionToken;
+    if (this.liveReveals.length === 0) {
+      this.revealBase = { side: this.parkedSide, peek: this.actionPeek };
+    }
+    const reveal = { side: this.parkedSide, peek: this.actionPeek };
+    this.liveReveals.push(reveal);
     const restore = (): void => {
-      if (!this.destroyed && this.isOpen && this.sessionToken === token) {
-        this.applyActionPlacement(prevSide, prevPeek);
+      if (this.destroyed || !this.isOpen || this.sessionToken !== token) return;
+      const index = this.liveReveals.indexOf(reveal);
+      if (index === -1) return;
+      const wasLatest = index === this.liveReveals.length - 1;
+      this.liveReveals.splice(index, 1);
+      // Undo chips can be clicked in any order. Fall back to the placement of
+      // the newest reveal still applied, or to the pre-reveal placement once
+      // every reveal in this session has been undone.
+      const latest = this.liveReveals[this.liveReveals.length - 1];
+      if (latest) {
+        if (wasLatest) this.applyActionPlacement(latest.side, latest.peek);
+        return;
       }
+      const base = this.revealBase ?? { side: null, peek: false };
+      this.revealBase = null;
+      this.applyActionPlacement(base.side, base.peek);
+    };
+    const place = (side: 'left' | 'right' | null, peek: boolean): void => {
+      reveal.side = side;
+      reveal.peek = peek;
+      this.applyActionPlacement(side, peek);
     };
 
     const mobile = this.mobileMediaQuery?.matches ?? isMobileViewport();
     if (mobile) {
-      this.applyActionPlacement(null, true);
+      place(null, true);
       return { peeked: true, sessionToken: token, restore };
     }
 
@@ -431,8 +458,14 @@ export class AnalystFloatingHud {
         : Math.min(leftOverlap, rightOverlap);
     const needsPeek = chosenOverlap > targetRect.width * 0.25;
 
-    this.applyActionPlacement(nextSide, needsPeek);
+    place(nextSide, needsPeek);
     return { peeked: needsPeek, sessionToken: token, restore };
+  }
+
+  private resetActionPlacement(): void {
+    this.liveReveals = [];
+    this.revealBase = null;
+    this.applyActionPlacement(null, false);
   }
 
   private applyActionPlacement(side: 'left' | 'right' | null, peek: boolean): void {
@@ -589,7 +622,7 @@ export class AnalystFloatingHud {
     this.sessionToken += 1;
     this.isOpen = false;
     this.lastSelectedLabel = null;
-    this.applyActionPlacement(null, false);
+    this.resetActionPlacement();
     this.windowEl.hidden = true;
     this.backdropEl.hidden = true;
     this.windowEl.setAttribute('aria-modal', 'false');
@@ -627,7 +660,7 @@ export class AnalystFloatingHud {
     this.unsubscribeOverlayHistory = null;
     this.mobileMediaQuery?.removeEventListener?.('change', this.onViewportChange);
     this.pendingMobileFocusTrap = false;
-    this.applyActionPlacement(null, false);
+    this.resetActionPlacement();
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.isOpen || this.docked) {
@@ -677,7 +710,7 @@ export class AnalystFloatingHud {
     }
 
     this.pendingMobileFocusTrap = false;
-    this.applyActionPlacement(null, false);
+    this.resetActionPlacement();
     this.mobileFocusTrap?.deactivate({ restoreFocus: false });
     this.mobileFocusTrap = null;
     if (this.historyOpenHandle) {
