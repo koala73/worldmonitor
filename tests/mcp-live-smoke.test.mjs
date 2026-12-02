@@ -270,7 +270,7 @@ function cutResponseMidBody(res) {
   setTimeout(() => res.socket.destroy(), 20);
 }
 
-async function runSmokeAgainst(server, reportPrefix) {
+async function runSmokeAgainst(server, reportPrefix, extraEnv = {}) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const reportDir = mkdtempSync(join(tmpdir(), reportPrefix));
@@ -279,7 +279,7 @@ async function runSmokeAgainst(server, reportPrefix) {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const child = spawn(process.execPath, ['scripts/mcp-live-smoke.mjs', '--report', reportPath], {
       cwd: process.cwd(),
-      env: { ...process.env, MCP_SMOKE_HOSTS: origin, MCP_SMOKE_VARIANT_HOSTS: '' },
+      env: { ...process.env, MCP_SMOKE_HOSTS: origin, MCP_SMOKE_VARIANT_HOSTS: '', ...extraEnv },
     });
     let stdout = '';
     let stderr = '';
@@ -327,6 +327,38 @@ test('a connection cut on the retry as well still fails the check', async () => 
 
   assert.equal(exitCode, 1);
   assert.equal(transportListRequests(report).length, 2);
+  assert.deepEqual(report.failures.map((failure) => failure.check), ['tools/list on /mcp (keyless, no initialize → 200)']);
+  assert.match(report.failures[0].detail, /HANG\/transport error/);
+});
+
+// A short deadline stands in for the production 15 s one. A hang that clears on
+// the retry is a runner blip (run 46836864703); a hang on both attempts is the
+// #4937 shape and must still fail the check.
+const SHORT_TIMEOUT_ENV = { MCP_SMOKE_REQUEST_TIMEOUT_MS: '300' };
+
+test('a request that hangs once is retried and does not fail the run', async () => {
+  let hangs = 0;
+  const server = createHealthyFixtureServer({
+    onTransportList: () => {
+      if (hangs >= 1) return false;
+      hangs += 1;
+      return true; // never answers; the smoke's deadline aborts it
+    },
+  });
+  const { exitCode, stdout, stderr, report } = await runSmokeAgainst(server, 'wm-mcp-live-smoke-hang-retry-', SHORT_TIMEOUT_ENV);
+
+  assert.equal(exitCode, 0, `${stdout}\n${stderr}`);
+  assert.deepEqual(report.failures, []);
+  assert.deepEqual(transportListRequests(report).map((request) => request.outcome), ['timeout', 'response']);
+  assert.match(stdout, /retrying once after a 300ms timeout/);
+});
+
+test('a request that hangs on the retry as well still fails the check', async () => {
+  const server = createHealthyFixtureServer({ onTransportList: () => true });
+  const { exitCode, report } = await runSmokeAgainst(server, 'wm-mcp-live-smoke-hang-fail-', SHORT_TIMEOUT_ENV);
+
+  assert.equal(exitCode, 1);
+  assert.deepEqual(transportListRequests(report).map((request) => request.outcome), ['timeout', 'timeout']);
   assert.deepEqual(report.failures.map((failure) => failure.check), ['tools/list on /mcp (keyless, no initialize → 200)']);
   assert.match(report.failures[0].detail, /HANG\/transport error/);
 });
