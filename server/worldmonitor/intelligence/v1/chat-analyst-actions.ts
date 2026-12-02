@@ -12,39 +12,14 @@
 
 import { parseAgentBusAction, type AgentBusAction } from '../../../../shared/agent-bus-actions';
 import type { DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
+import { lookupPanel, type PanelName } from './chat-analyst-vocabulary';
+
+export { ANALYST_PANEL_INTENTS } from './chat-analyst-vocabulary';
 
 // Matches compound visual keywords to avoid false-positives on bare nouns
 // (e.g. "UN Charter", "GDP", "chart a course", or "add panel to my dashboard").
 export const VISUAL_INTENT_RE =
   /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build|create)\s+(me\s+)?(a\s+)?(custom\s+)?(chart|graph|plot|dashboard|trend|visualization)|price\s+chart|compare\s+(prices?|rates?|data|performance)|candlestick)\b/i;
-
-interface PanelIntent {
-  panelId: string;
-  name: string;
-  /** Exact regex source for the panel noun phrase (no outer slashes). */
-  nounSource: string;
-}
-
-/**
- * Canonical panel catalog allowlist for WM Analyst navigation & enablement.
- * Every panelId must exist in ALL_PANELS (verified by tests).
- */
-export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = [
-  { panelId: 'strategic-risk', name: 'Strategic Risk', nounSource: '(?:strategic\\s+risk|risk\\s+panel)' },
-  { panelId: 'forecast', name: 'Forecasts', nounSource: '(?:forecasts?|prediction\\s+markets?)(?:\\s+panel)?' },
-  { panelId: 'cii', name: 'CII', nounSource: '(?:cii|country\\s+instability(?:\\s+index)?|instability\\s+index)(?:\\s+panel)?' },
-  { panelId: 'markets', name: 'Markets', nounSource: '(?:markets?(?:\\s+panel)?|macro\\s+panel|finance\\s+panel)' },
-  { panelId: 'commodities', name: 'Commodities', nounSource: '(?:commodit(?:y|ies)(?:\\s+panel)?)' },
-  { panelId: 'macro-signals', name: 'Macro Signals', nounSource: '(?:macro\\s+signals?(?:\\s+panel)?)' },
-  { panelId: 'polymarket', name: 'Predictions', nounSource: '(?:polymarket(?:\\s+panel)?)' },
-  { panelId: 'economic', name: 'Economic Indicators', nounSource: '(?:economic\\s+indicators?(?:\\s+panel)?)' },
-  { panelId: 'deduction', name: 'Deduction', nounSource: '(?:deduction(?:\\s+panel)?|reasoning\\s+panel|hypothesis\\s+panel)' },
-  { panelId: 'regional-intelligence', name: 'Regional Intelligence', nounSource: '(?:regional\\s+intelligence|regional\\s+brief)(?:\\s+panel)?' },
-  { panelId: 'investigation-war-room', name: 'Investigation War Room', nounSource: '(?:war\\s+room|living\\s+investigations?|investigation\\s+panel)' },
-  { panelId: 'live-news', name: 'Live News', nounSource: '(?:live\\s+news(?:\\s+panel)?)' },
-  { panelId: 'crypto', name: 'Crypto', nounSource: '(?:crypto(?:\\s+panel)?)' },
-  { panelId: 'intel', name: 'Intel Feed', nounSource: '(?:intel(?:\\s+feed)?\\s+panel)' },
-] as const;
 
 // Analytical questions frequently contain "show" / "open" / "focus" alongside
 // domain nouns ("What do prediction markets show for Iran?", "Show me how
@@ -92,14 +67,109 @@ function isAnalyticalQuestion(rawQuery: string): boolean {
   return /\?\s*$/.test(query);
 }
 
-const COMMAND_PREFIX_SOURCE =
-  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+to\\s+)|(?:let(?:[\'’]s|s)\\s+))';
-
-const ENABLE_PANEL_VERB_SOURCE =
-  '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
+// A dashboard command opens its sentence with a verb, after an optional polite
+// lead ("Can you …", "I'd like to …", "Let's …").
+const COMMAND_LEAD_SOURCE =
+  '(?:(?:please|just|also|now|then|and|so)\\s+)*'
+  + '(?:(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+(?:you\\s+)?to\\s+|let(?:[\'’]s|s)\\s+)?'
+  + '(?:(?:please|just)\\s+)?';
 
 const OPEN_PANEL_VERB_SOURCE =
-  '(?:open|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|focus(?:\\s+on)?|show(?:\\s+me)?)';
+  '(?:open(?:\\s+up)?|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|jump\\s+to|navigate\\s+to|take\\s+me\\s+to|show(?:\\s+(?:me|us))?|display)';
+// "Focus on" is mostly analysis ("Focus on markets: how did they react?"), so
+// it opens a panel only when the word "panel" follows the name.
+const FOCUS_PANEL_VERB_SOURCE = 'focus\\s+on';
+const ENABLE_PANEL_VERB_SOURCE = '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
+const MAP_MOVE_VERB_SOURCE = '(?:zoom|pan|fly|cent(?:er|re))';
+
+const COMMAND_VERB_SOURCE =
+  `(?:${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE}|${MAP_MOVE_VERB_SOURCE}|move|focus|pin|save)`;
+const COMMAND_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b`, 'i');
+const MAP_MOVE_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${MAP_MOVE_VERB_SOURCE}\\b`, 'i');
+
+// Where a second command may begin: "…, then zoom", "… and open", "…; hide".
+// A bare comma is not one, so "Open markets, open borders" stays one clause.
+const CHAIN_POINT_RE = new RegExp(
+  `(?:\\s*[;—–]\\s*|\\s+-\\s+|\\s*,\\s*(?:and\\s+)?then\\s+|,?\\s+and(?:\\s+then)?\\s+|\\s+then\\s+)(?=${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b)`,
+  'gi',
+);
+
+const PANEL_CLAUSE_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}(?<verb>${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE})\\s+(?<object>\\S.*)$`,
+  'is',
+);
+const ENABLE_PANEL_VERB_RE = new RegExp(`^${ENABLE_PANEL_VERB_SOURCE}$`, 'i');
+const FOCUS_PANEL_VERB_RE = new RegExp(`^${FOCUS_PANEL_VERB_SOURCE}$`, 'i');
+
+const TRAILING_FILLER_RE = /(?:[\s.,;:?!]|\b(?:please|now|for\s+me)\b)+$/i;
+const DASHBOARD_TAIL_RE =
+  /\s+(?:back\s+)?(?:to|on|onto|in|into)\s+(?:my|the|our)\s+(?:dashboard|screen|workspace|layout)$|\s+back$/i;
+// "the Forecasts panel, the CII panel etc." names Forecasts. The word "panel"
+// marks the end of the name, so text after it may continue the sentence.
+const PANEL_NOUN_RE =
+  /^(?<name>.+?)\s+panels?(?=$|\s*[,;:.!?—–(]|\s+(?:and|then|to|on|onto|in|into|for|please|now|so|with|back)\b)/i;
+const LEADING_DETERMINER_RE = /^(?:the|my|our|a|an|this)\s+/i;
+
+interface PanelCommand {
+  kind: 'open' | 'enable';
+  panel: PanelName;
+}
+
+function lookupWithDeterminer(phrase: string): PanelName | undefined {
+  const bare = phrase.replace(LEADING_DETERMINER_RE, '');
+  return lookupPanel(phrase) ?? (bare !== phrase ? lookupPanel(bare) : undefined);
+}
+
+// Without the word "panel", the name must be the whole object of the verb, so
+// "Open markets and free trade are under pressure" names nothing.
+function parsePanelClause(clause: string): PanelCommand | null {
+  const groups = PANEL_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.verb || !groups.object) return null;
+  const verb = groups.verb.replace(/\s+/g, ' ');
+  const object = groups.object.replace(TRAILING_FILLER_RE, '').replace(DASHBOARD_TAIL_RE, '');
+  const named = PANEL_NOUN_RE.exec(object)?.groups?.name;
+  if (!named && FOCUS_PANEL_VERB_RE.test(verb)) return null;
+  const panel = named
+    ? lookupWithDeterminer(`${named} panel`) ?? lookupWithDeterminer(named)
+    : lookupWithDeterminer(object);
+  if (!panel) return null;
+  return { kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open', panel };
+}
+
+// A chain point splits only when what follows is itself a command, so "Open
+// markets and open borders are under pressure" stays one clause of analysis.
+function isChainedCommand(clause: string): boolean {
+  if (MAP_MOVE_START_RE.test(clause) || parsePanelClause(clause)) return true;
+  return COMMAND_START_RE.test(clause)
+    && (MAP_VIEW_RE.test(clause) || OPEN_SETTINGS_COMMAND_RE.test(clause) || INVESTIGATION_ID_IN_TEXT_RE.test(clause));
+}
+
+function commandClauses(sentence: string): string[] {
+  const points = [...sentence.matchAll(CHAIN_POINT_RE)];
+  const clauses: string[] = [];
+  let end = sentence.length;
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const point = points[i]!;
+    const start = point.index + point[0].length;
+    const rest = sentence.slice(start, end);
+    if (isChainedCommand(rest)) {
+      clauses.unshift(rest);
+      end = point.index;
+    }
+  }
+  clauses.unshift(sentence.slice(0, end));
+  return clauses;
+}
+
+// Sentences that open with a command, split into their chained commands. A
+// question sentence beside them ("Open Markets. What changed?") is skipped,
+// never mined for verbs ("How do I open the Markets panel and add Crypto?").
+function commandSentenceClauses(query: string): string[][] {
+  return splitSentences(stripLeadingInterjection(query))
+    .map(stripLeadingInterjection)
+    .filter((sentence) => COMMAND_START_RE.test(sentence) && !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence))
+    .map(commandClauses);
+}
 
 const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
 const PIN_INVESTIGATION_RE =
@@ -269,52 +339,26 @@ function validatedAction(input: unknown): AgentBusAction | null {
   return parsed.ok ? parsed.action : null;
 }
 
-function buildEnablePanelAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  for (const candidate of ANALYST_PANEL_INTENTS) {
-    // Direct imperative: "add the Forecasts panel", "enable Strategic Risk",
-    // "turn on Markets panel", "can you add CII to my dashboard"
-    const directRe = new RegExp(
-      `^\\s*${COMMAND_PREFIX_SOURCE}${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
-      'i',
-    );
-    if (directRe.test(stripLeadingInterjection(query))) {
-      return validatedAction({
-        type: 'enable_panel',
-        label: `Enable & open ${candidate.name}`,
-        panelId: candidate.panelId,
-        openAfter: true,
-        reason: 'Click to enable and open this panel on your dashboard.',
-      });
-    }
-  }
-  return null;
-}
-
-function buildOpenPanelAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  for (const candidate of ANALYST_PANEL_INTENTS) {
-    const directRe = new RegExp(
-      `\\b${OPEN_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+)?${candidate.nounSource}\\b`,
-      'i',
-    );
-    if (directRe.test(query)) {
-      // Guard bare "markets" / "forecasts" inside analytical phrases such as
-      // "show markets reacting to..." or "focus on markets impact" unless
-      // paired with an explicit non-analytical verb or "panel".
-      if (
-        /\b(?:markets?|forecasts?|commodities|crypto)\b/i.test(query)
-        && !/\bpanel\b/i.test(query)
-        && /\b(?:show(?:\s+me)?|focus(?:\s+on)?)\s+(?:the\s+|my\s+)?(?:markets?|forecasts?|commodities|crypto)\s+(?:react\w*|impact\w*|mov\w*|out\w*|risk\w*|trend\w*|data|pric\w*|after|since|for|in|on|during)\b/i.test(query)
-      ) {
-        continue;
-      }
-      return validatedAction({
-        type: 'open_panel',
-        label: `Open ${candidate.name}`,
-        panelId: candidate.panelId,
-        reason: 'Analyst inferred an explicit panel focus request.',
-      });
+function buildPanelAction(query: string): AgentBusAction | null {
+  for (const clauses of commandSentenceClauses(query)) {
+    for (const clause of clauses) {
+      const command = parsePanelClause(clause);
+      if (!command) continue;
+      const { panelId, name } = command.panel;
+      return command.kind === 'enable'
+        ? validatedAction({
+          type: 'enable_panel',
+          label: `Enable & open ${name}`,
+          panelId,
+          openAfter: true,
+          reason: 'Click to enable and open this panel on your dashboard.',
+        })
+        : validatedAction({
+          type: 'open_panel',
+          label: `Open ${name}`,
+          panelId,
+          reason: 'Analyst inferred an explicit panel focus request.',
+        });
     }
   }
   return null;
@@ -426,19 +470,21 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
   return null;
 }
 
+const MAP_PANEL_ID = 'map';
+
 export function buildActionEvents(query: string): AgentBusAction[] {
-  const enablePanel = buildEnablePanelAction(query);
-  const openPanel = enablePanel ? null : buildOpenPanelAction(query);
-  const openSettings = buildOpenSettingsAction(query);
-  const openBilling = buildOpenBillingAction(query);
+  const mapMove = buildSetViewAction(query);
+  // A map command already brings the map into view, so "Show me the global
+  // map" moves the map instead of also opening the panel named "Global Map".
+  const panel = buildPanelAction(query);
+  const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
 
   return [
     buildInvestigationAction(query),
-    enablePanel,
-    openPanel,
-    buildSetViewAction(query),
-    openSettings,
-    openBilling,
+    panelAction,
+    mapMove,
+    buildOpenSettingsAction(query),
+    buildOpenBillingAction(query),
     buildSuggestWidgetAction(query),
   ].filter((action): action is AgentBusAction => action !== null);
 }

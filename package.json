@@ -61,6 +61,8 @@
     "sync:live-video-channels:check": "node --import tsx scripts/sync-live-video-refresh-channels.mjs --check",
     "sync:tui-catalog": "node --import tsx scripts/sync-tui-catalog.mjs",
     "sync:tui-catalog:check": "node --import tsx scripts/sync-tui-catalog.mjs --check",
+    "generate:dashboard-vocabulary": "node --import tsx scripts/generate-dashboard-vocabulary.mjs",
+    "generate:dashboard-vocabulary:check": "node --import tsx scripts/generate-dashboard-vocabulary.mjs --check",
     "sync:source-types": "node --import tsx scripts/sync-source-types.mjs",
     "sync:source-types:check": "node --import tsx scripts/sync-source-types.mjs --check",
     "bundle:budgets": "node scripts/bundle-budgets.mjs",

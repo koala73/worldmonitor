@@ -5,6 +5,10 @@ import { describe, it } from 'node:test';
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
 import { buildAnalystMessages } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt.ts';
 import type { AnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
+import {
+  ANALYST_PANEL_INTENTS,
+  CURATED_PANEL_ALIASES,
+} from '../server/worldmonitor/intelligence/v1/chat-analyst-vocabulary.ts';
 import { ALL_PANELS, getEffectivePanelConfig } from '../src/config/panels.ts';
 import { LAYER_REGISTRY, resolveLayerLabel } from '../src/config/map-layer-definitions.ts';
 import { SITE_VARIANTS } from '../src/config/variant.ts';
@@ -152,6 +156,26 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
       expectEach(PANEL_NAMES, template, () => [], PANEL_PRECISION_OVERRIDES);
     });
   }
+});
+
+describe('WM Analyst panel vocabulary', () => {
+  it('names every catalog panel and maps each phrase to one panel', () => {
+    assert.deepEqual(
+      ANALYST_PANEL_INTENTS.map((intent) => intent.panelId).sort(),
+      Object.keys(ALL_PANELS).sort(),
+    );
+    const owners = new Map<string, string[]>();
+    for (const intent of ANALYST_PANEL_INTENTS) {
+      for (const phrase of intent.phrases) owners.set(phrase, [...(owners.get(phrase) ?? []), intent.panelId]);
+    }
+    assert.deepEqual([...owners].filter(([, ids]) => ids.length > 1), []);
+  });
+
+  it('points every curated alias at a catalog panel', () => {
+    for (const panelId of Object.keys(CURATED_PANEL_ALIASES)) {
+      assert.ok(Object.prototype.hasOwnProperty.call(ALL_PANELS, panelId), `alias target ${panelId} is not in ALL_PANELS`);
+    }
+  });
 });
 
 describe('WM Analyst dashboard commands — every map layer label', () => {
