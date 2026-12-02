@@ -238,6 +238,30 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(finalPass.needsAction).toBe(true);
     expect(finalPass.nextAction).toContain("#11510");
 
+    // Mid-window (day 3 of 14) MUST stay INCONCLUSIVE (running) whether above pass or below kill
+    const midWindowPass = evaluateSignUpEscape(umamiOk, clerkPass, {
+      period: "2026-W49",
+      now: Date.parse("2026-12-02T09:48:00Z"),
+    });
+    expect(midWindowPass.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowPass.phase).toBe("running");
+    expect(midWindowPass.needsAction).toBe(false);
+    const clerkBelowKill = okAdapterResult("clerk", {
+      windowStartMs: ESCAPE_EXPERIMENT_START_MS,
+      windowEndMs: Date.parse("2026-12-02T09:48:00Z"),
+      days: [],
+      totalAccounts: 200,
+      fullDaysCount: 1,
+      fullDaysAccounts: 90, // 90/d vs 102.7/d = -12.4% (below +5% kill line)
+    });
+    const midWindowLow = evaluateSignUpEscape(umamiOk, clerkBelowKill, {
+      period: "2026-W49",
+      now: Date.parse("2026-12-02T09:48:00Z"),
+    });
+    expect(midWindowLow.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowLow.phase).toBe("running");
+    expect(midWindowLow.needsAction).toBe(false);
+
     // Umami 524 error -> BROKEN (NEVER PASS) naming umami
     const umami524 = errorAdapterResult("umami", {
       code: "http_524",
@@ -480,6 +504,20 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(redoEval.verdict).toBe("INCONCLUSIVE");
     expect(redoEval.needsAction).toBe(true);
     expect(redoEval.nextAction).toContain("Redo 1 day(s)");
+
+    // 5. 0/7 days audited yet (all pending, none overdue) -> INCONCLUSIVE (not PASS)
+    const zeroAudited = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-02", now: Date.parse("2026-12-02T09:48:00Z") },
+    );
+    expect(zeroAudited.verdict).toBe("INCONCLUSIVE");
+    expect(zeroAudited.phase).toBe("running");
+    expect(zeroAudited.needsAction).toBe(false);
+    expect(zeroAudited.cause).toContain("0/7d audited");
   });
 
   test("#11626 seo-answer-pages parity: t19..t24 prompts, inputsDigest WoW gate, healthy ongoing monitor, missing GSC/freeze & declined red alerts", () => {
