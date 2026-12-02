@@ -391,6 +391,34 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
     ]), []);
   });
 
+  it('runs both commands of a chain across every separator, in either order', () => {
+    const SEPARATORS = [' and ', ', and ', ', then ', ' then ', '; ', ', ', ' — ', ' – ', ' - '];
+    const PAIRS: ReadonlyArray<readonly [string, string, string[]]> = [
+      ['Zoom the map to Ukraine', 'Turn on the Fires layer', ['focus_country:UA', 'set_layers:fires=true']],
+      ['Zoom the map to Europe', 'Hide the Fires layer', ['set_view:eu', 'set_layers:fires=false']],
+      ['Open the Markets panel', 'Zoom the map to Ukraine', ['open_panel:markets', 'focus_country:UA']],
+      ['Open Markets', 'Pan the map to Saudi Arabia', ['open_panel:markets', 'focus_country:SA']],
+      ['Open Market Implications', 'Turn on the Fires layer', ['open_panel:market-implications', 'set_layers:fires=true']],
+    ];
+    const lowerFirst = (text: string): string => text[0]!.toLowerCase() + text.slice(1);
+    assert.deepEqual(mismatches(SEPARATORS.flatMap((separator) =>
+      PAIRS.flatMap(([first, second, expected]): Array<[string, string[]]> => [
+        [`${first}${separator}${lowerFirst(second)}`, expected],
+        [`${second}${separator}${lowerFirst(first)}`, expected],
+      ]))), []);
+  });
+
+  it('splits a chain only where a whole command follows the separator', () => {
+    assert.deepEqual(mismatches([
+      ['Open markets, open borders', []],
+      ['Open markets — open borders — are under pressure', []],
+      ['Zoom the map to Ukraine — Russia border', []],
+      ['Zoom the map to Guinea-Bissau', ['focus_country:GW']],
+      ['Zoom the map to Ukraine — what changed?', ['focus_country:UA']],
+      ['Open Markets, open Commodities', ['open_panel:markets']],
+    ]), []);
+  });
+
   it('opens a bare panel name when a request for analysis follows it', () => {
     assert.deepEqual(mismatches([
       ['Open Markets, then tell me what moved', ['open_panel:markets']],
