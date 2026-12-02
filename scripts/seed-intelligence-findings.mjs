@@ -389,8 +389,11 @@ export function serializeMilitaryHistory(history, fetchedAt, nowMs) {
   return { fetchedAt, theaters };
 }
 
+// A surge or concentration that lapsed and came back is a new finding, even
+// inside the 6-hour bucket its first one was raised in, so its id also names
+// the tick that first saw it; the continuity key carries it from then on.
 function militaryFinding(signal, findingType, subject, nowMs, countryCode) {
-  const f = finding({ ...signal, type: findingType }, subject, MILITARY_EDITION, nowMs, null, [], subject);
+  const f = finding({ ...signal, type: findingType }, `${subject}|${nowMs}`, MILITARY_EDITION, nowMs, null, [], subject);
   f.topicTtlSeconds = MILITARY_FINDING_TTL_SECONDS;
   if (countryCode) f.countryCode = countryCode;
   return f;

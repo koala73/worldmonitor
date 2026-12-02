@@ -351,16 +351,19 @@ describe('seed-intelligence-findings military', () => {
     assert.deepEqual(last.findings.map((f) => f.findingType), ['foreign_presence']);
   });
 
-  it('a concentration that left and came back is announced again', async () => {
+  it('a concentration that left and came back is announced again, even inside the same 6-hour bucket', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     const tick = async (t, flights) => {
       clock.nowMs = t;
       store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flights));
       await runTick(redis, { nowMs: t, editions: [] });
     };
-    await tick(NOW, flightsAt(NOW, { count: 3, aircraftType: 'fighter' }));
-    await tick(NOW + HOUR, flightsAt(NOW + HOUR, { count: 1, aircraftType: 'other', at: RAMSTEIN }));
-    await tick(NOW + 3 * HOUR, flightsAt(NOW + 3 * HOUR, { count: 3, aircraftType: 'fighter' }));
+    // 06:10, 06:40 and 09:00 UTC all fall in the 06:00-12:00 bucket.
+    const start = NOW - 3 * HOUR - 50 * 60_000;
+    assert.equal(findingIdFor('x', 'y', start), findingIdFor('x', 'y', NOW - HOUR));
+    await tick(start, flightsAt(start, { count: 3, aircraftType: 'fighter' }));
+    await tick(start + 30 * 60_000, flightsAt(start + 30 * 60_000, { count: 1, aircraftType: 'other', at: RAMSTEIN }));
+    await tick(NOW - HOUR, flightsAt(NOW - HOUR, { count: 3, aircraftType: 'fighter' }));
     const presences = queue.filter((e) => e.payload.findingType === 'foreign_presence');
     assert.equal(presences.length, 2);
     assert.notEqual(presences[0].payload.findingId, presences[1].payload.findingId);
