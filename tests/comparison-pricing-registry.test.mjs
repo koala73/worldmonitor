@@ -152,8 +152,13 @@ describe('comparison pricing registry', () => {
     assert.deepEqual(prosePricingViolations('fixture', 'OrreryX Analyst is $14.99/month.'), []);
     const catalogOnCompetitor = prosePricingViolations('fixture', 'OrreryX Analyst costs $39.99/month.');
     assert.ok(catalogOnCompetitor.some((line) => line.includes('$39.99')));
+    const dataminr = prosePricingViolations('fixture', 'Dataminr Pro is $39.99/month.');
+    assert.ok(dataminr.some((line) => line.includes('$39.99')));
     const sentinel = prosePricingViolations('fixture', 'Sentinel (Axonia) Pro costs $99.99/month.');
     assert.ok(sentinel.some((line) => line.includes('$99.99')));
+    const swapped = prosePricingViolations('fixture', 'OrreryX costs $7/month, unlike Liveuamap API Pro at $150/month.');
+    assert.ok(swapped.some((line) => line.includes('$7')));
+    assert.deepEqual(prosePricingViolations('fixture', 'Liveuamap PRO is $7/month and API Pro is $150/month.'), []);
   });
 
   it('rejects a World Monitor price that disagrees with the catalog', () => {

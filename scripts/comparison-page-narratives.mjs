@@ -432,7 +432,7 @@ export const COMPARISON_NARRATIVES = {
       'ACLED access, API availability, and commercial-use rules were read from public myACLED and EULA pages. This page does not invent a complimentary access SKU or a Creative Commons non-commercial license; those are not the current public terms we can cite.',
     ),
     whyWeWinBody: [
-      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, free-account MCP (paid from Pro), and REST from $99.99/month. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
+      'World Monitor\'s job on this page is the live layer ACLED is not selling: no signup, conflict plus adjacent domains, free-account MCP (paid from Pro), World Monitor REST starts at $99.99/month. It sits beside ACLED rather than asking you to delete ACLED. That is the only win that does not insult the archive.',
       'If you need 1997–present coded events, a downloadable dataset, and a citation that survives peer review, ACLED still wins and should. The complement framing is the product. A replacement framing would be a lie, and it would not survive the concession list.',
     ],
     extraFaqs: [
@@ -591,7 +591,7 @@ export const COMPARISON_NARRATIVES = {
       'Dataminr pricing is marked undisclosed because no public list price was found on the check date. No third-party estimate is used. World Monitor prices are the public catalog only.',
     ),
     whyWeWinBody: [
-      `World Monitor publishes the prices Dataminr does not: $0 for the dashboard, Pro from $39.99/month with MCP, API Starter from $99.99/month. The data is ${PROVIDER_COUNT} attributed public providers rather than a proprietary social stack. That is the transparency trade: you can verify the cells, and you give up Dataminr's exclusivity and SLA.`,
+      `World Monitor publishes $0 for the dashboard, Pro from $39.99/month with MCP, and API Starter from $99.99/month. Dataminr does not publish those prices. The data is ${PROVIDER_COUNT} attributed public providers rather than a proprietary social stack. That is the transparency trade: you can verify the cells, and you give up Dataminr's exclusivity and SLA.`,
       'Dataminr still wins proprietary ingestion, real-time alerting under an SLA, and enterprise integration. If those cells are the job, this page is not a reason to churn. If the job is a public-source watch you can buy from a catalog, it is.',
     ],
     extraFaqs: [
@@ -1137,7 +1137,7 @@ export const COMPARISON_NARRATIVES = {
           'Pro price is not published, and API and MCP support are unverified.',
         ],
         bestFor: 'Readers who want the free no-sign-in globe and can ignore an unpublished Pro tier.',
-        skipIf: 'You want a $0 no-signup live dashboard.',
+        skipIf: 'You need maritime, aviation, and market layers on the same map, or a published Pro price.',
       },
       {
         name: 'ConflictZone.io',

@@ -62,7 +62,7 @@ Realistic anchors across the spectrum:
 | Prosumer / analyst | World Monitor Pro at $39.99/month | AI analysis, digests, alerting, personal workflows | World Monitor Pro |
 | API / developer | API Starter $99.99/month; API Business $299.99/month | Programmatic quotas, webhooks, structured data | World Monitor API |
 | Enterprise SaaS | Undisclosed (enterprise-negotiated) | Team seats, SLAs, integrations, support | Dataminr-class licenses |
-| Terminal / platform | $24,000/year per seat (reported by Quartz, 2022) | Deep proprietary data, execution workflows | Bloomberg Terminal |
+| Terminal / platform | Bloomberg Terminal at $24,000/year per seat (reported by Quartz, 2022) | Deep proprietary data, execution workflows | Bloomberg Terminal |
 
 Two things follow from this table. First, the gap between a World Monitor dashboard at $0 and a Bloomberg Terminal at $24,000 is not 24,000× the intelligence — it is depth in one domain (Bloomberg's tick-level market data) or organizational integration (Palantir), which you should buy only if you specifically need it. We've published a [detailed head-to-head comparison](https://www.worldmonitor.app/blog/posts/worldmonitor-vs-traditional-intelligence-tools/) if that's your decision. Second, the prosumer tier is new: the Pro analyst desk at $39.99/month simply did not exist a few years ago, and it is the right answer for most individual professionals.
 

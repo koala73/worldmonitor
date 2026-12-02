@@ -375,8 +375,26 @@ const WORLD_MONITOR_NAMES = [
   'World Monitor',
 ];
 
+const PRODUCT_NAMES = [...WORLD_MONITOR_NAMES, ...byName.keys()];
+
 function namesIn(text, names) {
   return names.filter((name) => text.includes(name));
+}
+
+function nearestProduct(text, index, amountLength) {
+  let best = null;
+  for (const name of PRODUCT_NAMES) {
+    let from = 0;
+    while (from < text.length) {
+      const at = text.indexOf(name, from);
+      if (at < 0) break;
+      from = at + name.length;
+      if (at < index + amountLength && at + name.length > index) continue;
+      const gap = at + name.length <= index ? index - (at + name.length) : at - (index + amountLength);
+      if (!best || gap < best.gap || (gap === best.gap && name.length > best.name.length)) best = { name, gap };
+    }
+  }
+  return best?.name;
 }
 
 export function prosePricingViolations(label, text) {
@@ -387,18 +405,25 @@ export function prosePricingViolations(label, text) {
   for (const paragraph of source.split(/\n\s*\n/)) {
     const paragraphCompetitors = namesIn(paragraph, [...byName.keys()]);
     for (const sentence of paragraph.split(/(?<=[.!?])\s+/)) {
-      const sentenceCompetitors = namesIn(sentence, paragraphCompetitors);
-      const worldMonitorNamed = WORLD_MONITOR_NAMES.some((name) => sentence.includes(name));
       for (const match of sentence.matchAll(AMOUNT_RE)) {
         const amount = match[0];
-        const competitors = sentenceCompetitors.length > 0 ? sentenceCompetitors : paragraphCompetitors;
-        if (isCatalogAmount(amount)) {
-          if (!worldMonitorNamed && sentenceCompetitors.length > 0 && !sentenceCompetitors.some((name) => byName.get(name).amounts.includes(amount))) {
-            violations.push(`${label} amount ${amount} for ${sentenceCompetitors.join(', ')} is not in the pricing registry`);
-          }
+        const before = sentence.slice(0, match.index);
+        const earlier = nearestProduct(before, before.length, 0);
+        if (earlier && byName.has(earlier) && byName.get(earlier).amounts.includes(amount)) continue;
+        if (earlier && isWorldMonitorProduct(earlier) && isCatalogAmount(amount)) continue;
+        const owner = nearestProduct(sentence, match.index, amount.length);
+        if (owner && isWorldMonitorProduct(owner)) {
+          if (!isCatalogAmount(amount)) violations.push(`${label} amount ${amount} is not a World Monitor catalog price`);
           continue;
         }
-        if (competitors.some((name) => byName.get(name).amounts.includes(amount))) continue;
+        if (owner && byName.has(owner)) {
+          if (byName.get(owner).amounts.includes(amount)) continue;
+          if (isCatalogAmount(amount) && earlier && isWorldMonitorProduct(earlier)) continue;
+          violations.push(`${label} amount ${amount} for ${owner} is not in the pricing registry`);
+          continue;
+        }
+        if (isCatalogAmount(amount)) continue;
+        if (paragraphCompetitors.some((name) => byName.get(name).amounts.includes(amount))) continue;
         violations.push(`${label} amount ${amount} is not a catalog price or a cited competitor price`);
       }
     }
