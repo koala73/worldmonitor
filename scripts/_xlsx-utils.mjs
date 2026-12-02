@@ -26,7 +26,8 @@ function hasZip64Extra(view, at, length) {
  * inflate instead of trusting declared sizes. Header and name bytes count too,
  * since SheetJS builds one path string per record, and every record must own
  * its local header. A missing [Content_Types].xml makes SheetJS re-read an
- * inner Index.zip that this walk never measured, so that is refused as well.
+ * inner Index.zip that this walk never measured, and any .iwa part sends it to
+ * an unbounded Apple Numbers Snappy decoder first, so both are refused.
  */
 function assertXlsxZipWithin(input, maxBytes) {
   const bad = (why) => new Error(`not a readable XLSX ZIP (${why})`);
@@ -76,7 +77,9 @@ function assertXlsxZipWithin(input, maxBytes) {
     if (start > len) throw bad('local header');
     if (hasZip64Extra(view, local + 30 + localNameLength, localExtraLength)) throw bad('ZIP64');
     if (!buf.subarray(local + 30, local + 30 + localNameLength).equals(name)) throw bad('local header');
-    if (name.toString('latin1') === '[Content_Types].xml') hasContentTypes = true;
+    const entryName = name.toString('latin1');
+    if (entryName === '[Content_Types].xml') hasContentTypes = true;
+    if (/\.iwa$/i.test(entryName)) throw bad('Numbers');
     total += 46 + nameLength + extraLength + 30 + localNameLength + localExtraLength;
 
     // A preallocation from either declared size counts even if the stream is short.

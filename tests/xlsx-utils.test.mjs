@@ -262,6 +262,14 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.throws(() => readXlsxWorkbook(nested), /not a readable XLSX ZIP \(content types\)/);
   });
 
+  it('rejects Apple Numbers .iwa entries, which SheetJS parses before [Content_Types].xml', () => {
+    // SheetJS's Snappy decoder for .iwa parts is unbounded and quadratic, so a tiny archive
+    // with [Content_Types].xml plus Index/Document.iwa still reaches it.
+    const numbers = buildXlsx([['Data', [['a', 1]]]]);
+    const withIwa = Buffer.from(zipSync({ ...unzipSync(numbers), 'Index/Document.iwa': new Uint8Array([0, 1, 0, 0, 0]) }));
+    assert.throws(() => readXlsxWorkbook(withIwa), /not a readable XLSX ZIP \(Numbers\)/);
+  });
+
   it('rejects central records that share one local header', () => {
     // Many directory records resolving to one local header (with a long name) make SheetJS
     // build one name string per record while no data is inflated.
