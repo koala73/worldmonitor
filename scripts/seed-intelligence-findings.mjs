@@ -421,8 +421,9 @@ export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
  * Checks the current flight snapshot. Its activity joins the stored baseline
  * once per snapshot, so a snapshot that outlives one tick is not counted
  * twice, and not at all while one of its findings failed to queue. A snapshot
- * already counted is checked against the baseline it was first checked
- * against, so its findings keep the severity they were raised with.
+ * already counted is checked again as of the tick that counted it, against
+ * the baseline it had then, so its findings keep the severity they were
+ * raised with.
  */
 export async function runMilitaryTick(redis, nowMs) {
   const skipped = { evaluated: false, published: 0, findings: [] };
@@ -442,11 +443,12 @@ export async function runMilitaryTick(redis, nowMs) {
     return skipped;
   }
   const stored = parseMilitaryHistory(rawHistory);
-  const counted = stored.fetchedAt === fetchedAt;
+  const counted = stored.fetchedAt === fetchedAt && stored.recordedAt !== null;
+  const evaluatedAt = counted ? stored.recordedAt : nowMs;
   const previousHistory = counted
-    ? new Map([...stored.history].map(([id, samples]) => [id, samples.filter((s) => s.timestamp < (stored.recordedAt ?? Infinity))]))
+    ? new Map([...stored.history].map(([id, samples]) => [id, samples.filter((s) => s.timestamp < evaluatedAt)]))
     : stored.history;
-  const { findings, history } = detectMilitaryFindings({ flights, previousHistory, nowMs });
+  const { findings, history } = detectMilitaryFindings({ flights, previousHistory, nowMs: evaluatedAt });
   const failed = [];
   const published = await publishNewFindings(findings, redis, failed);
   if (!counted && failed.length === 0) {
