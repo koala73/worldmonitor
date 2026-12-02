@@ -10719,7 +10719,7 @@
       "coverageCountry": "MA",
       "publisherCountry": "MA",
       "home": "https://telquel.ma/",
-      "url": "https://telquel.ma/feed",
+      "url": "https://telquel.ma/feed?format=rss",
       "language": "fr",
       "ownershipClass": "private",
       "tier": 2,
