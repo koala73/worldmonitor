@@ -273,7 +273,7 @@ const RISK_OVERVIEW_CSS = `
     margin-bottom: 4px;
   }
   .ero-tile__sub {
-    font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+    font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
     margin-top: 2px;
   }
 `;

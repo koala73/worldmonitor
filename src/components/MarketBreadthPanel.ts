@@ -133,13 +133,13 @@ function runToPolylinePoints(run: SeriesRun): string {
 }
 
 function buildChart(points: BreadthSnapshot[]): string {
-  if (points.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:20px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">Collecting data. Chart appears after 2+ days.</div>';
+  if (points.length < 2) return '<div style="text-align:center;color:var(--text-dim);padding:20px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">Collecting data. Chart appears after 2+ days.</div>';
 
   const yAxis = [0, 25, 50, 75, 100].map(v => {
     const y = yPos(v);
     return `
       <line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)" stroke-width="1"/>
-      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
+      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v}%</text>`;
   }).join('');
 
   // Five dates fit at 10px. The end labels anchor inward so they don't clip.
@@ -149,7 +149,7 @@ function buildChart(points: BreadthSnapshot[]): string {
     if (!ticks.has(i)) return '';
     const x = xPos(i, points.length);
     const label = p.date.slice(5);
-    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 13}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
   }).join('');
 
   // Render each contiguous run separately so null/missing days leave visible
@@ -187,7 +187,7 @@ function readingBadge(val: number, color: string): string {
   const bg = `color-mix(in srgb, ${tone} var(--tint), transparent)`;
   return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-sm);background:${bg}">
     <span style="width:6px;height:6px;border-radius:50%;background:${color}"></span>
-    <span style="font-size:calc(14px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(tone)}">${val.toFixed(1)}%</span>
+    <span style="font-size:calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(tone)}">${val.toFixed(1)}%</span>
   </span>`;
 }
 
@@ -252,11 +252,11 @@ export class MarketBreadthPanel extends Panel {
       // failure shows "—", a legit zero renders a badge at 0.0%.
       const hasCurrent = typeof val === 'number' && Number.isFinite(val) && val >= 0;
       return `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0">
-        <span style="display:flex;align-items:center;gap:6px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
+        <span style="display:flex;align-items:center;gap:6px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">
           <span style="width:8px;height:3px;border-radius:1px;background:${s.color}"></span>
           ${escapeHtml(s.label)}
         </span>
-        ${hasCurrent ? readingBadge(val as number, s.color) : '<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">\u2014</span>'}
+        ${hasCurrent ? readingBadge(val as number, s.color) : '<span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">\u2014</span>'}
       </div>`;
     }).join('');
 
@@ -264,7 +264,7 @@ export class MarketBreadthPanel extends Panel {
       <div style="padding:12px 0">
         <div style="margin-bottom:8px">${legend}</div>
         <div style="border-radius:var(--radius-sm);background:var(--overlay-subtle);padding:4px 0">${chart}</div>
-        ${d.updatedAt ? `<div style="text-align:right;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString())}</div>` : ''}
+        ${d.updatedAt ? `<div style="text-align:right;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(new Date(d.updatedAt).toLocaleString())}</div>` : ''}
       </div>`;
 
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));

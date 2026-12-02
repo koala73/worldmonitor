@@ -522,7 +522,7 @@ export class TradePolicyPanel extends Panel {
         ? `$${(f.tradeValueUsd / 1e9).toFixed(1)}B`
         : `$${(f.tradeValueUsd / 1e6).toFixed(0)}M`;
       const anomalyBadge = f.isAnomaly
-        ? `<span style="margin-left:6px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:var(--tracking-caps);padding:1px 5px;border-radius:var(--radius-sm);background:color-mix(in srgb, var(--red) var(--tint), transparent);color:var(--red-text, color-mix(in srgb, var(--red) 75%, white));vertical-align:middle;text-transform:uppercase">${t('components.tradePolicy.anomalyBadge')}</span>`
+        ? `<span style="margin-left:6px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:var(--tracking-caps);padding:1px 5px;border-radius:var(--radius-sm);background:color-mix(in srgb, var(--red) var(--tint), transparent);color:var(--red-text, color-mix(in srgb, var(--red) 75%, white));vertical-align:middle;text-transform:uppercase">${t('components.tradePolicy.anomalyBadge')}</span>`
         : '';
       return `<tr class="${f.isAnomaly ? 'trade-anomaly-row' : ''}">
         <td>${escapeHtml(f.reporterName)}${anomalyBadge}</td>

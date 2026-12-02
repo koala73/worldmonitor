@@ -122,7 +122,7 @@ export const ATTRIBUTION_FOOTER_CSS = `
     margin-top: 8px;
     padding-top: 6px;
     border-top: 1px solid var(--border-subtle);
-    font-size: calc(9px * var(--wm-panel-effective-scale, 1));
+    font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
     color: var(--text-dim);
     text-transform: uppercase;
     letter-spacing: var(--tracking-caps);

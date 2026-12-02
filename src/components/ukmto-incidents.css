@@ -1,6 +1,6 @@
 /* Freshness, source and dates are meta; the incident title and report are reading text. */
 .ukmto-status, .ukmto-attribution, .ukmto-dates { color: var(--text-dim); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); }
-.ukmto-map-status { position: absolute; top: 52px; left: 10px; z-index: 1001; max-width: calc(100% - 20px); padding: 4px 8px; background: var(--bg); color: var(--text); font-size: 11px; pointer-events: none; }
+.ukmto-map-status { position: absolute; top: 52px; left: 10px; z-index: 1001; max-width: calc(100% - 20px); padding: 4px 8px; background: var(--bg); color: var(--text); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); pointer-events: none; }
 .time-slider:has(> .ukmto-map-status) { flex-wrap: wrap; }
 /* contain: inline-size gives the row no intrinsic width, so it wraps inside
    the buttons' width instead of widening the shrink-to-fit panel over the map. */

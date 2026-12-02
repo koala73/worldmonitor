@@ -73,7 +73,7 @@ function buildChart(points: FaoFoodPricePoint[]): string {
     const y = yPos(v, yMin, yMax);
     return `
       <line x1="${ML}" y1="${y.toFixed(1)}" x2="${SVG_W - MR}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)" stroke-width="1"/>
-      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v.toFixed(0)}</text>`;
+      <text x="${(ML - 3).toFixed(0)}" y="${y.toFixed(1)}" text-anchor="end" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))" dominant-baseline="middle">${v.toFixed(0)}</text>`;
   }).join('');
 
   // Four dates fit at 10px. The end labels anchor inward so they don't clip.
@@ -83,7 +83,7 @@ function buildChart(points: FaoFoodPricePoint[]): string {
     if (!ticks.has(i)) return '';
     const x = xPos(i, points.length);
     const label = p.date;
-    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 12}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:calc(10px * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${SVG_H - MB + 12}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">${escapeHtml(label)}</text>`;
   }).join('');
 
   // Series lines
