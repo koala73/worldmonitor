@@ -118,6 +118,11 @@ const DASHBOARD_TAIL_RE =
 const PANEL_NOUN_RE =
   /^(?<name>.+?)\s+panels?(?=$|\s*[,;:.!?—–(]|\s+(?:and|then|to|on|onto|in|into|for|please|now|so|with|back)\b)/i;
 const LEADING_DETERMINER_RE = /^(?:the|my|our|a|an|this)\s+/i;
+// A request for analysis may follow a bare name: "Open Markets, then tell me
+// what moved". Any other tail keeps the whole object as the name.
+const REQUEST_AFTER_NAME_RE =
+  /^(?<name>.+?)(?:\s*,\s*(?:and\s+)?then|\s+and\s+then|\s+then|\s+and)\s+(?:(?:tell|give|show|brief|walk)\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\b/i;
+const SHOW_VERB_RE = /^(?:show|display)\b/i;
 
 interface PanelCommand {
   kind: 'open' | 'enable';
@@ -138,9 +143,12 @@ function parsePanelClause(clause: string): PanelCommand | null {
   const object = groups.object.replace(TRAILING_FILLER_RE, '').replace(DASHBOARD_TAIL_RE, '');
   const named = PANEL_NOUN_RE.exec(object)?.groups?.name;
   if (!named && FOCUS_PANEL_VERB_RE.test(verb)) return null;
+  const bare = lookupWithDeterminer(object) ? object : REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? object;
+  // "Show Europe" could ask for the map or for the Europe panel, so it opens neither.
+  if (!named && SHOW_VERB_RE.test(verb) && isRegionName(bare)) return null;
   const panel = named
     ? lookupWithDeterminer(`${named} panel`) ?? lookupWithDeterminer(named)
-    : lookupWithDeterminer(object);
+    : lookupWithDeterminer(bare);
   if (!panel) return null;
   return { kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open', panel };
 }
@@ -238,6 +246,14 @@ const VIEW_INTENTS = [
   { view: 'oceania', label: 'Show Oceania', pattern: /\b(oceania|australia|new\s+zealand|pacific)\b/i },
 ] as const;
 
+function isRegionName(text: string): boolean {
+  const rest = VIEW_INTENTS.reduce(
+    (left, { pattern }) => left.replace(new RegExp(pattern.source, `${pattern.flags}g`), ' '),
+    text,
+  );
+  return !/[\p{L}\p{N}]/u.test(rest);
+}
+
 // "Show me the global map" moves the map, but "Show me the Global Map panel"
 // and "Show Global Map reacting to the news" name a panel or ask for analysis,
 // so the show/switch form needs the map noun to end the phrase.
@@ -267,7 +283,7 @@ const CLAUSE_BREAK_RE = /[,;]|\b(?:then|and)\b/i;
 const CLAUSE_BREAKS_RE = new RegExp(CLAUSE_BREAK_RE.source, 'gi');
 const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
 const PREPOSITION_TARGET_RE =
-  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
+  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:over\s+to|to|on|over|onto|into|of)\s+(.+)/i;
 const ON_MAP_TAIL_RE = /\s+(?:on|in)\s+(?:the\s+|my\s+)?(?:map|globe)$/i;
 
 // A movement clause opens with the verb, optionally after a polite prefix, so
