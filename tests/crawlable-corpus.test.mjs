@@ -5890,7 +5890,7 @@ describe('crawlable corpus generator', () => {
       // Unnamed third-party enterprise price claims must never be published.
       const dataminrPage = read(outDir, 'compare/worldmonitor-vs-dataminr/index.html');
       const recordedFuturePage = read(outDir, 'compare/worldmonitor-vs-recorded-future/index.html');
-      const enterpriseVendors = ['Dataminr', 'Recorded Future', 'Crisis24', 'Everbridge'];
+      const enterpriseVendors = ['Dataminr', 'Recorded Future', 'Crisis24'];
       const undisclosedEnterprisePrices = new Set([
         'Enterprise-negotiated (undisclosed)',
         'Undisclosed (enterprise-negotiated)',

@@ -146,7 +146,7 @@ const WM = {
 
 const CHECKED_ON = '16 October 2026';
 // Every cited price source and its amounts were re-fetched on this date (#11144).
-const PRICES_CHECKED_ON = '26 November 2026';
+const PRICES_CHECKED_ON = '2 December 2026';
 
 const ENTRIES = [
   {
@@ -451,8 +451,8 @@ const ENTRIES = [
     bestFor: 'event intelligence with satellite evidence',
     vendorUrl: 'https://offnadir-delta.com/',
     paragraphs: [
-      'Off-Nadir Delta, from Off-Nadir Lab, is a hosted event intelligence service. It turns news reporting and open data into geolocated events, and each event carries its source reports and whether a satellite could have observed it, using Sentinel-1, Sentinel-2, NISAR and VIIRS. It publishes every self-serve price. Free costs $0 with 200 tokens a month and shows events up to the previous day. Starter costs $19 per month ($190 a year) with 1,000 tokens, and Pro costs $59 per month ($590 a year) with 10,000 tokens. Team costs $199 per month for up to 6 members, and Team Plus costs $499 per month for up to 20 members.',
-      'Commercial use needs Pro or a team plan, because the vendor licenses Free and Starter for personal, educational and non-commercial use. Paid plans show today\'s events as they come in, and on a paid plan a one-time token pack costs $15 for 2,000 tokens, $40 for 6,000 or $90 for 15,000. The REST API and a hosted MCP server are on every plan, Free included, and the vendor documents both on its site. That makes it the cheapest way on this list to give a personal AI agent MCP access to event data.',
+      'Off-Nadir Delta, from Off-Nadir Lab, is a hosted event intelligence service. It turns news reporting and open data into geolocated events, and each event carries its source reports and whether a satellite could have observed it, using Sentinel-1, Sentinel-2, NISAR and VIIRS. It publishes every self-serve price. Free costs $0 with 200 tokens a month and shows events up to the previous day. Starter costs $19 per month ($190 a year) with 1,000 tokens, and Pro costs $59 per month ($590 a year) with 10,000 tokens. Business costs $199 per month ($1,990 a year) with 3 seats included, and an extra seat costs $49 per month.',
+      'Commercial use needs Pro or a team plan, because the vendor licenses Free and Starter for personal, educational and non-commercial use. Paid plans show today\'s events as they come in, and on a paid plan a one-time token pack costs $5 for 500 tokens, $15 for 2,000, $40 for 6,000 or $90 for 15,000. The REST API and a hosted MCP server are on every plan, Free included, and the vendor documents both on its site. That makes it the cheapest way on this list to give a personal AI agent MCP access to event data.',
       'The service is proprietary, and its MCP client and Python SDK are published on GitHub under Apache-2.0. The vendor [lists its data sources](https://offnadir-delta.com/data-sources), and look-back runs 30 days on Starter and the full record on Pro. [MCP servers for geopolitical data](/compare/mcp-servers-for-geopolitical-data/) compares it with other servers that AI agents can call.',
     ],
     bestSuitedFor: 'researchers and small teams that want satellite-linked events with API and MCP access at a published price, free for personal use and from $59 a month for commercial work.',
@@ -466,18 +466,17 @@ const ENTRIES = [
     ],
     skipIf: 'You want an open-source self-hostable dashboard, live vessel and flight tracking, or commercial use under $59/mo.',
     pricing: {
-      cell: 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial use); Team $199/mo (6 members); Team Plus $499/mo (20 members)',
+      cell: 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial); Business $199/mo (3 seats)',
       model: 'Self-serve',
       freeTier: 'Free plan with API and MCP (non-commercial)',
       published: true,
       offers: [
         usdOffer('Off-Nadir Delta Starter (monthly)', '19.00', 'https://offnadir-delta.com/pricing'),
         usdOffer('Off-Nadir Delta Pro (monthly)', '59.00', 'https://offnadir-delta.com/pricing'),
-        usdOffer('Off-Nadir Delta Team (monthly)', '199.00', 'https://offnadir-delta.com/pricing'),
-        usdOffer('Off-Nadir Delta Team Plus (monthly)', '499.00', 'https://offnadir-delta.com/pricing'),
+        usdOffer('Off-Nadir Delta Business (monthly)', '199.00', 'https://offnadir-delta.com/pricing'),
       ],
       sources: [
-        { label: 'Off-Nadir Delta pricing', url: 'https://offnadir-delta.com/pricing', amounts: ['$0', '$19', '$190', '$59', '$590', '$199', '$499', '$15', '$40', '$90'] },
+        { label: 'Off-Nadir Delta pricing', url: 'https://offnadir-delta.com/pricing', amounts: ['$0', '$19', '$190', '$59', '$590', '$199', '$1,990', '$49', '$5', '$15', '$40', '$90'] },
         { label: 'Off-Nadir Delta API docs', url: 'https://offnadir-delta.com/docs/api' },
         { label: 'Off-Nadir Delta MCP docs', url: 'https://offnadir-delta.com/docs/mcp' },
       ],
@@ -487,7 +486,7 @@ const ENTRIES = [
     signup: 'Yes (free account)',
     restApi: 'Yes (documented, all plans)',
     mcp: 'Yes (hosted, documented, all plans)',
-    seats: 'Team 6 members; Team Plus 20 members',
+    seats: 'Business includes 3 seats; extra seat $49/mo',
     openSource: 'Proprietary (Apache-2.0 MCP client and SDK)',
     sourceCount: 'Published list: news, hazard feeds, Sentinel, NISAR, VIIRS, FIRMS',
     archive: 'Look-back: 30 days (Starter), full record (Pro)',
