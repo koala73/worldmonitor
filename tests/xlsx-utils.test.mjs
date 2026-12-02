@@ -248,6 +248,42 @@ describe('scripts/_xlsx-utils.mjs', () => {
     const [, second] = zipEntries(badLocal);
     badLocal.writeUInt32LE(0, second.local);
     assert.throws(() => readXlsxWorkbook(badLocal), /not a readable XLSX ZIP \(local header\)/);
+
+    const renamedLocal = Buffer.from(valid);
+    const [, renamed] = zipEntries(renamedLocal);
+    renamedLocal[renamed.local + 30] ^= 0x20;
+    assert.throws(() => readXlsxWorkbook(renamedLocal), /not a readable XLSX ZIP \(local header\)/);
+  });
+
+  it('rejects an archive without a top-level [Content_Types].xml (nested Index.zip fallback)', () => {
+    // SheetJS re-reads an inner Index.zip with no size check when [Content_Types].xml is missing.
+    const inner = zipSync({ 'xl/big.bin': new Uint8Array(1_000_000) }, { level: 9 });
+    const nested = Buffer.from(zipSync({ 'Index.zip': inner }, { level: 0 }));
+    assert.throws(() => readXlsxWorkbook(nested), /not a readable XLSX ZIP \(content types\)/);
+  });
+
+  it('rejects central records that share one local header', () => {
+    // Many directory records resolving to one local header (with a long name) make SheetJS
+    // build one name string per record while no data is inflated.
+    const name = Buffer.alloc(1000, 0x61);
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(name.length, 26);
+    const records = Array.from({ length: 3 }, () => {
+      const record = Buffer.alloc(46);
+      record.writeUInt32LE(0x02014b50, 0);
+      record.writeUInt16LE(name.length, 28);
+      return Buffer.concat([record, name]);
+    });
+    const cd = Buffer.concat(records);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(records.length, 8);
+    eocd.writeUInt16LE(records.length, 10);
+    eocd.writeUInt32LE(cd.length, 12);
+    eocd.writeUInt32LE(30 + name.length, 16);
+    const shared = Buffer.concat([lfh, name, cd, eocd]);
+    assert.throws(() => readXlsxWorkbook(shared), /not a readable XLSX ZIP \(local header\)/);
   });
 
   it('caps real cells, not a stale declared <dimension>', () => {

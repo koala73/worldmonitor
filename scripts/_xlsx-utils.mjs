@@ -23,7 +23,10 @@ function hasZip64Extra(view, at, length) {
  * data start until the deflate stream ends, growing without bound when the
  * local size is 0. So this guard follows the same records, rejects every shape
  * where the two views can differ, and measures real output with a bounded
- * inflate instead of trusting declared sizes.
+ * inflate instead of trusting declared sizes. Header and name bytes count too,
+ * since SheetJS builds one path string per record, and every record must own
+ * its local header. A missing [Content_Types].xml makes SheetJS re-read an
+ * inner Index.zip that this walk never measured, so that is refused as well.
  */
 function assertXlsxZipWithin(input, maxBytes) {
   const bad = (why) => new Error(`not a readable XLSX ZIP (${why})`);
@@ -49,6 +52,8 @@ function assertXlsxZipWithin(input, maxBytes) {
   if (count !== view.getUint16(eocd + 10, true)) throw bad('entry count');
   let at = view.getUint32(eocd + 16, true);
   let total = 0;
+  const locals = new Set();
+  let hasContentTypes = false;
   for (let i = 0; i < count; i += 1) {
     if (at + 46 > len || view.getUint32(at, true) !== 0x02014b50) throw bad('central directory');
     const cdUncompressed = view.getUint32(at + 24, true);
@@ -57,9 +62,11 @@ function assertXlsxZipWithin(input, maxBytes) {
     const local = view.getUint32(at + 42, true);
     if (at + 46 + nameLength + extraLength > len) throw bad('central directory');
     if (hasZip64Extra(view, at + 46 + nameLength, extraLength)) throw bad('ZIP64');
+    const name = buf.subarray(at + 46, at + 46 + nameLength);
     at += 46 + nameLength + extraLength + view.getUint16(at + 32, true);
 
-    if (local + 30 > len || view.getUint32(local, true) !== 0x04034b50) throw bad('local header');
+    if (locals.has(local) || local + 30 > len || view.getUint32(local, true) !== 0x04034b50) throw bad('local header');
+    locals.add(local);
     const method = view.getUint16(local + 8, true);
     const localCompressed = view.getUint32(local + 18, true);
     const localUncompressed = view.getUint32(local + 22, true);
@@ -68,6 +75,9 @@ function assertXlsxZipWithin(input, maxBytes) {
     const start = local + 30 + localNameLength + localExtraLength;
     if (start > len) throw bad('local header');
     if (hasZip64Extra(view, local + 30 + localNameLength, localExtraLength)) throw bad('ZIP64');
+    if (!buf.subarray(local + 30, local + 30 + localNameLength).equals(name)) throw bad('local header');
+    if (name.toString('latin1') === '[Content_Types].xml') hasContentTypes = true;
+    total += 46 + nameLength + extraLength + 30 + localNameLength + localExtraLength;
 
     // A preallocation from either declared size counts even if the stream is short.
     let produced;
@@ -87,6 +97,7 @@ function assertXlsxZipWithin(input, maxBytes) {
     total += Math.max(produced, localUncompressed, cdUncompressed);
     if (total > maxBytes) throw new Error(`workbook ZIP expands past ${maxBytes} bytes`);
   }
+  if (!hasContentTypes) throw bad('content types');
 }
 
 /**
