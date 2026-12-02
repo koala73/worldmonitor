@@ -1148,6 +1148,8 @@ export default defineConfig(({ mode, command }) => {
       // detects the marker and skips the comparison so dev tabs don't
       // reload on every focus.
       __BUILD_HASH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev'),
+      // Strip Sentry's internal debug logger strings; tracing remains active.
+      __SENTRY_DEBUG__: false,
     },
     plugins: [
       // Ship readable dashboard stack traces to Sentry. Without this every
