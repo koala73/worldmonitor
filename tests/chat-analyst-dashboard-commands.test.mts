@@ -123,10 +123,10 @@ describe('WM Analyst dashboard commands — every displayed panel name', () => {
     });
   }
 
-  // Rows the matcher answers differently on purpose. "Focus on the global map"
-  // is a map command whose adjective names the world view ("Center the U.S.
-  // map" is pinned the same way), and a question after a map command does not
-  // cancel it ("Zoom the map to Europe — what are the hotspots?").
+  // Rows the matcher answers differently on purpose. "Focus on Global Map"
+  // reads as a map command naming the world view, as "Focus on the map of
+  // Europe" moves the map to Europe, and a question after a map command does
+  // not cancel it ("Zoom the map to Europe — what are the hotspots?").
   const PANEL_PRECISION_OVERRIDES = new Map<string, readonly string[]>([
     ['Focus on Global Map: how did it react?', ['set_view:global']],
     ['Focus on Global Map for a moment', ['set_view:global']],
