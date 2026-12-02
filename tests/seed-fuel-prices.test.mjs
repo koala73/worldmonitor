@@ -831,3 +831,12 @@ test('Canada asks the WDS for its vector and needs no credentials', async () => 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].gasoline.localPrice, 1.796);
 });
+
+test('readXlsxFirstSheet refuses a workbook whose declared expansion exceeds its budget', () => {
+  // fflate's unzipSync preallocates each entry's declared uncompressed size, so a
+  // tiny file declaring a 1.5 GB worksheet must be rejected before it unzips.
+  const zip = Buffer.from(zipSync({ 'xl/worksheets/sheet1.xml': strToU8('<worksheet/>') }));
+  const cd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  zip.writeUInt32LE(1_500_000_000, cd + 24);
+  assert.throws(() => readXlsxFirstSheet(zip), /document expands past/);
+});
