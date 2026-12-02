@@ -338,6 +338,22 @@ describe('seed-intelligence-findings military', () => {
     assert.equal(JSON.parse(store.get(MILITARY_HISTORY_KEY)).theaters['middle-east'].length, 1, 'the same snapshot is counted once');
   });
 
+  it('a snapshot that outlives a tick keeps the severity it was first raised with', async () => {
+    const theaters = { 'middle-east': Array.from({ length: 5 }, (_, i) => [NOW - (i + 1) * HOUR, 1, 0, 0, 1]) };
+    const { redis, queue, clock } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 9 }))],
+      [MILITARY_HISTORY_KEY, JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters })],
+    ]), { nowMs: NOW });
+    const severities = (tick) => tick.findings.map((f) => `${f.findingType}:${f.severity}`).sort();
+    const first = await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.ok(severities(first).includes('military_surge:high'), severities(first).join());
+    clock.nowMs = NOW + 5 * 60_000;
+    const rerun = await runTick(redis, { nowMs: clock.nowMs, editions: [] });
+    assert.deepEqual(severities(rerun), severities(first));
+    assert.equal(rerun.published, 0);
+    assert.equal(queue.length, first.published);
+  });
+
   it('a busy theater is announced once, and stops reading as a surge once its baseline catches up', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     let last;

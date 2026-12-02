@@ -356,14 +356,14 @@ export function surgeFlights(payload) {
   return flights;
 }
 
-/** Stored as `{ fetchedAt, theaters: { id: [[timestamp, transport, fighter, recon, total], ...] } }`. */
+/** Stored as `{ fetchedAt, recordedAt, theaters: { id: [[timestamp, transport, fighter, recon, total], ...] } }`. */
 export function parseMilitaryHistory(raw) {
   const history = new Map();
   let value = raw;
   if (typeof value === 'string') {
-    try { value = JSON.parse(value); } catch { return { fetchedAt: null, history }; }
+    try { value = JSON.parse(value); } catch { return { fetchedAt: null, recordedAt: null, history }; }
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { fetchedAt: null, history };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { fetchedAt: null, recordedAt: null, history };
   const theaters = value.theaters && typeof value.theaters === 'object' ? value.theaters : {};
   for (const [theaterId, rows] of Object.entries(theaters)) {
     if (!Array.isArray(rows)) continue;
@@ -373,7 +373,8 @@ export function parseMilitaryHistory(raw) {
         theaterId, timestamp, transportCount, fighterCount, reconCount, totalMilitary, flightIds: [],
       })));
   }
-  return { fetchedAt: Number.isFinite(value.fetchedAt) ? value.fetchedAt : null, history };
+  const finiteOrNull = (n) => (Number.isFinite(n) ? n : null);
+  return { fetchedAt: finiteOrNull(value.fetchedAt), recordedAt: finiteOrNull(value.recordedAt), history };
 }
 
 /** Keeps the baseline window; older samples no longer count. */
@@ -386,7 +387,7 @@ export function serializeMilitaryHistory(history, fetchedAt, nowMs) {
       .map((s) => [s.timestamp, s.transportCount, s.fighterCount, s.reconCount, s.totalMilitary]);
     if (rows.length) theaters[theaterId] = rows;
   }
-  return { fetchedAt, theaters };
+  return { fetchedAt, recordedAt: nowMs, theaters };
 }
 
 // A surge or concentration that lapsed and came back is a new finding, even
@@ -419,7 +420,9 @@ export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
 /**
  * Checks the current flight snapshot. Its activity joins the stored baseline
  * once per snapshot, so a snapshot that outlives one tick is not counted
- * twice, and not at all while one of its findings failed to queue.
+ * twice, and not at all while one of its findings failed to queue. A snapshot
+ * already counted is checked against the baseline it was first checked
+ * against, so its findings keep the severity they were raised with.
  */
 export async function runMilitaryTick(redis, nowMs) {
   const skipped = { evaluated: false, published: 0, findings: [] };
@@ -439,10 +442,14 @@ export async function runMilitaryTick(redis, nowMs) {
     return skipped;
   }
   const stored = parseMilitaryHistory(rawHistory);
-  const { findings, history } = detectMilitaryFindings({ flights, previousHistory: stored.history, nowMs });
+  const counted = stored.fetchedAt === fetchedAt;
+  const previousHistory = counted
+    ? new Map([...stored.history].map(([id, samples]) => [id, samples.filter((s) => s.timestamp < (stored.recordedAt ?? Infinity))]))
+    : stored.history;
+  const { findings, history } = detectMilitaryFindings({ flights, previousHistory, nowMs });
   const failed = [];
   const published = await publishNewFindings(findings, redis, failed);
-  if (stored.fetchedAt !== fetchedAt && failed.length === 0) {
+  if (!counted && failed.length === 0) {
     await redis(['SET', MILITARY_HISTORY_KEY, JSON.stringify(serializeMilitaryHistory(history, fetchedAt, nowMs)), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
   }
   console.log(`  [Findings] military: ${flights.length} flights, ${findings.length} findings, ${published} new`);
