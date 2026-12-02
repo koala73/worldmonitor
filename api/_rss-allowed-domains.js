@@ -172,6 +172,7 @@ export default [
   "gcaptain.com",
   "giornalesm.com",
   "blog.github.com",
+  "github.blog",
   "githubnext.com",
   "globalinitiative.net",
   "globalnews.ca",
