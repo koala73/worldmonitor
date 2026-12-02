@@ -35,7 +35,7 @@ const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
 export const DISPATCH_GLOBAL_BUDGET_MS = 7.5 * 60 * 1000;
 /** Max weekly catch-up retries within the same ISO week when a weekly spec failed BROKEN. */
 export const MAX_WEEKLY_BROKEN_CATCHUP_RETRIES = 2;
-/** Redis health keys written on digest success (and checked by 16:00 UTC watchdog). */
+/** Redis health keys written on digest success (and checked by 03:30 UTC watchdog). */
 export const DIGEST_HEALTH_DATA_KEY = "readout:digest:last-run";
 export const DIGEST_HEALTH_META_KEY = "seed-meta:readout:digest";
 export const DIGEST_HEALTH_ACTIVATED_KEY = "seed-activated:readout:digest";
@@ -44,7 +44,7 @@ const DIGEST_HEALTH_TTL_SEC = 48 * 3600;
 /**
  * Atomic conditional error write: never overwrite an existing `status: "ok"`
  * health record for the same UTC date (e.g. if a late retry delivered the
- * digest concurrently with the 16:00 UTC watchdog). Returns 1 if written,
+ * digest concurrently with the 03:30 UTC watchdog). Returns 1 if written,
  * 0 if skipped because `status: "ok"` for `ARGV[4]` already exists.
  */
 const CONDITIONAL_ERROR_HEALTH_LUA = [
@@ -172,7 +172,7 @@ export async function writeDigestHealthMetaChecked(opts: {
     }
     return "written";
   } catch (err) {
-    // sentry-coverage-ok best-effort Redis health heartbeat; 16:00 UTC watchdog independently writes seed-meta:readout:digest
+    // sentry-coverage-ok best-effort Redis health heartbeat; 03:30 UTC watchdog independently writes seed-meta:readout:digest
     console.warn(
       JSON.stringify({
         event: "readout_health_meta_write_failed",
@@ -203,7 +203,7 @@ export function validateRecipient(to: string, allowReservedTestDomain: boolean):
 
 export function computePeriodForSpec(spec: ReadoutSpecDefinition, dateStr: string): string {
   if (spec.cadence.kind === "daily") return dateStr;
-  return isoWeekKey(Date.parse(`${dateStr}T14:35:00Z`));
+  return isoWeekKey(Date.parse(`${dateStr}T02:00:00Z`));
 }
 
 export function shouldEvaluateSpecToday(opts: {
@@ -1114,7 +1114,7 @@ export async function runDailyReadoutDispatch(
       idempotencyKey: `digest/${dateStr}`,
     });
   } catch (err) {
-    // sentry-coverage-ok permanent failure marks row abandoned and 16:00 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
+    // sentry-coverage-ok permanent failure marks row abandoned and 03:30 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
     if (!isRetryableResendError(err)) {
       await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
         experimentId: DIGEST_EXPERIMENT_ID,
@@ -1313,7 +1313,7 @@ export async function runReadoutDeliveryRetry(
       idempotencyKey,
     });
   } catch (err) {
-    // sentry-coverage-ok permanent failure marks row abandoned and 16:00 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
+    // sentry-coverage-ok permanent failure marks row abandoned and 03:30 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
     if (!isRetryableResendError(err)) {
       await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
         experimentId: args.experimentId,
@@ -1354,7 +1354,7 @@ export async function runReadoutDeliveryRetry(
   });
 
   if (isDigest) {
-    // Self-heal health key when a late retry succeeds after the 16:00 UTC watchdog fired.
+    // Self-heal health key when a late retry succeeds after the 03:30 UTC watchdog fired.
     // Same-day retries write unconditionally; post-midnight retries (up to 20h after claim)
     // use a conditional Lua write so they clear the retried day's watchdog error without
     // overwriting a newer UTC date's health record.

@@ -27,7 +27,7 @@ export interface WatchdogResult {
 }
 
 /**
- * Independent 16:00 UTC watchdog checking whether today's daily digest reached
+ * Independent 03:30 UTC (07:30 GST) watchdog checking whether today's daily digest reached
  * `status === "sent"` in `readoutRuns`.
  * - Happy path: read-only on Convex (zero OCC writes), writes `status: "ok"`
  *   to `seed-meta:readout:digest` (plus `readout:digest:last-run` & activation
@@ -151,10 +151,10 @@ export async function runDigestWatchdogCheck(
   const subject = `[WM] [ALERT] Daily readout digest ${dateStr} failed (${reason})`;
   const detail =
     reason === "missing"
-      ? `No daily readout digest row exists for ${dateStr} at 16:00 UTC. The 14:35 UTC dispatcher cron may not have fired or crashed before claiming.`
+      ? `No daily readout digest row exists for ${dateStr} at 03:30 UTC. The 02:00 UTC dispatcher cron may not have fired or crashed before claiming.`
       : reason === "abandoned"
         ? `Daily readout digest for ${dateStr} was abandoned after permanent delivery failure or suppression.`
-        : `Daily readout digest for ${dateStr} is still pending at 16:00 UTC (retries attempted: ${row?.retryCount ?? 0}).`;
+        : `Daily readout digest for ${dateStr} is still pending at 03:30 UTC (retries attempted: ${row?.retryCount ?? 0}).`;
 
   const html = emailFrame({
     preheader: `Daily readout digest ${dateStr} did not deliver (${reason})`,
@@ -166,7 +166,7 @@ export async function runDigestWatchdogCheck(
         `<div style="font-size: 13px; color: #fca5a5; line-height: 1.5;">${escapeEmailHtml(detail)}</div>`,
         { label: `Watchdog alarm · ${reason}`, color: EMAIL_RED },
       ),
-    footerNote: "Independent 16:00 UTC WorldMonitor readout digest watchdog.",
+    footerNote: "Independent 03:30 UTC (07:30 GST) WorldMonitor readout digest watchdog.",
   });
   const text = `${subject}\n\n${detail}\n`;
 
