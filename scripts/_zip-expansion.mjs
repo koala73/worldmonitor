@@ -20,6 +20,8 @@ try {
 }
 const buf = serialize(out);
 for (let at = 0; at < buf.length;) at += writeSync(3, buf, at);
+// A handle the module opened on import must not hold the child to the timeout.
+process.exit(0);
 `;
 
 /**

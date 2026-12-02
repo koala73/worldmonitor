@@ -537,6 +537,25 @@ describe('EPDK fetch', () => {
     assert.deepEqual(failedMonths, ['2025-12']);
   });
 
+  it('caps each parse at the time left before the deadline', async () => {
+    // The deadline was checked only between downloads, so a slow parse ran past it.
+    const doc = await DEC_2025_DOCX();
+    const logs = [];
+    const { months, failedMonths } = await fetchEpdkCrudeImports({
+      wantedMonths: ['2025-12'],
+      fetchText: async () => LISTING,
+      fetchBuffer: async (url) => {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return url.endsWith('decdocx') ? doc : Buffer.from('%PDF-1.4');
+      },
+      log: (line) => logs.push(line),
+      deadlineAtMs: Date.now() + 40,
+    });
+    assert.equal(months.size, 0);
+    assert.deepEqual(failedMonths, ['2025-12']);
+    assert.match(logs.join('\n'), /document parse exceeded 1 ms/);
+  });
+
   it('a listing with no report months throws, so the seeder keeps its previous section', async () => {
     await assert.rejects(fetchEpdkCrudeImports({ wantedMonths: ['2026-01'], fetchText: async () => '<html></html>', fetchBuffer: async () => Buffer.alloc(0) }), /no report months/);
   });

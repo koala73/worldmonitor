@@ -478,6 +478,7 @@ const isZip = (buf) => buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b;
 
 // A real report inflates to a few MB; the cap only stops a crafted archive.
 export const EPDK_MAX_INFLATED_BYTES = 200 * 1024 * 1024;
+const EPDK_MAX_PARSE_MS = 60_000;
 
 /**
  * Downloads each wanted month's report (Word first, then Excel; PDF is not
@@ -521,10 +522,12 @@ export async function fetchEpdkCrudeImports({ wantedMonths, fetchText, fetchBuff
             return false;
           },
         });
+        // The parse blocks this process, so it also ends at the deadline.
+        const limits = { maxMs: Math.max(1, Math.min(EPDK_MAX_PARSE_MS, deadlineAtMs - Date.now())) };
         const tables = names.has('word/document.xml')
-          ? await tablesFromDocx(buf)
+          ? await tablesFromDocx(buf, limits)
           : names.has('xl/workbook.xml')
-            ? await tablesFromXlsx(buf)
+            ? await tablesFromXlsx(buf, limits)
             : [];
         const entries = tables.map(crudeImportsFromTable).filter((e) => e && e.month === report.month);
         // A Word report has both the month and January-to-month tables; keep the month's.
