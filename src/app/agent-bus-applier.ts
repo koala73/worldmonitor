@@ -122,6 +122,8 @@ export interface AnalystActionApplyResult extends AgentBusApplyResult {
 }
 
 interface UndoPlan {
+  /** False while the user is on a different tab from the action's; unlike isCurrent, this can become true again. */
+  isOnActionTab?: () => boolean;
   isCurrent: () => boolean;
   restore: () => boolean | Promise<boolean>;
 }
@@ -1022,7 +1024,8 @@ export async function applyAnalystActionWithUndo(
     const getActiveTabId = options.getActiveTabId;
     const scrollSnapshot = prevScroll;
     plan = {
-      isCurrent: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
+      isOnActionTab: () => enabledOnTabId === null || !getActiveTabId || getActiveTabId() === enabledOnTabId,
+      isCurrent: alwaysCurrent,
       restore: async () => {
         if (!(await setEnabled(panelId, false)).ok) return false;
         restoreScrollPositions(scrollSnapshot);
@@ -1113,6 +1116,7 @@ export async function applyAnalystActionWithUndo(
   const restoreHudPlacement = restorePanelPlacement ?? restoreMapPlacement;
   const undo = async (): Promise<AnalystUndoOutcome> => {
     if (ctx.isDestroyed) return 'failed';
+    if (undoPlan.isOnActionTab && !undoPlan.isOnActionTab()) return 'wrong_tab';
     if (!undoPlan.isCurrent()) return 'superseded';
     const restored = await undoPlan.restore();
     if (!restored) return 'failed';

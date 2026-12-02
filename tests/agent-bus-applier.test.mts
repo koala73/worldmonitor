@@ -710,7 +710,7 @@ describe('agent bus applier', () => {
     assert.equal(ctx.panelSettings.forecast.enabled, false);
   });
 
-  it('does not claim an unopened panel was opened and refuses enable_panel Undo after tab switch', async () => {
+  it('does not claim an unopened panel was opened and holds enable_panel Undo until the user is back on its tab', async () => {
     const ctx = makeCtx({
       panels: {},
       panelSettings: { forecast: { name: 'Forecasts', enabled: false } },
@@ -746,9 +746,13 @@ describe('agent bus applier', () => {
 
     // Switching to another tab must prevent stale Undo from mutating the new tab.
     currentTab = 'tab-b';
-    const undone = await result.undo!();
-    assert.equal(undone, 'superseded');
+    assert.equal(await result.undo!(), 'wrong_tab');
     assert.deepEqual(enabledCalls, [['forecast', true]]);
+
+    // Nothing changed on the original tab, so Undo works once the user is back there.
+    currentTab = 'tab-a';
+    assert.equal(await result.undo!(), 'undone');
+    assert.deepEqual(enabledCalls, [['forecast', true], ['forecast', false]]);
   });
 
   it('restores mutually exclusive choropleth layers on set_layers Undo', async () => {

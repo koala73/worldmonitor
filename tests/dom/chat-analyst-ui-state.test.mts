@@ -154,6 +154,42 @@ describe('ChatAnalystPanel simplified UI', () => {
     panel.destroy();
   });
 
+  it('keeps a tab-bound Undo retryable and says which tab it needs', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const outcomes: Array<'wrong_tab' | 'undone'> = ['wrong_tab', 'undone'];
+    const undoSpy = vi.fn(async () => outcomes.shift()!);
+    panel.setDashboardActionHandler(vi.fn(() => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: 'set_view' as const,
+      label: 'Show Europe',
+      message: 'Done',
+      targets: [],
+      undo: undoSpy,
+    })));
+
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse('Moving to Europe.', [
+      { type: 'set_view', label: 'Show Europe', view: 'eu' },
+    ]));
+    await panel.send('Pan the map to Europe');
+    await Promise.resolve();
+
+    const undoBtn = root.querySelector<HTMLButtonElement>('.chat-action-undo-btn')!;
+    undoBtn.click();
+    await vi.waitFor(() => expect(undoSpy).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(undoBtn.disabled).toBe(false));
+    expect(undoBtn.textContent).toBe('Undo');
+    expect(undoBtn.title).toMatch(/switch back to the tab/i);
+
+    undoBtn.click();
+    await vi.waitFor(() => expect(root.querySelector('.chat-action-chip--undone')).not.toBeNull());
+
+    panel.destroy();
+  });
+
   it('places action chips and Undo after the reply body so scrolling to bottom keeps them visible', async () => {
     const panel = new ChatAnalystPanel();
     const root = panel.getElement();
