@@ -59,9 +59,16 @@ function harness(requestSwitch: (call: ProAnnualSaveRequest, index: number) => P
 describe('save offer copy', () => {
   it('quotes the charge in the subscriber currency, the offer against the list price, and the withdrawn cancellation', () => {
     const body = buildSaveOfferPreviewBody({ ...QUOTE, chargeAmount: 23_412, currency: 'CAD' }, OFFER, enTranslate);
-    assert.match(body, /You pay CA\$234\.12 today: your first year at \$199\.00 instead of \$359\.99/);
+    // US$ beside a charge in another currency, so "$" is not read as CA$.
+    assert.match(body, /You pay CA\$234\.12 today: your first year at US\$199\.00 instead of US\$359\.99/);
     assert.match(body, /Your cancellation is withdrawn once the payment confirms\./);
-    assert.match(body, /It renews at \$359\.99 a year plus any tax on December 4, 2027\./);
+    assert.match(body, /It renews at US\$359\.99 a year plus any tax on December 4, 2027\./);
+  });
+
+  it('keeps a plain "$" when the charge is in US dollars', () => {
+    const body = buildSaveOfferPreviewBody(QUOTE, OFFER, enTranslate);
+    assert.match(body, /You pay \$170\.12 today: your first year at \$199\.00 instead of \$359\.99/);
+    assert.doesNotMatch(body, /US\$/);
   });
 
   it('names the offer and its closing date on the Settings line and button', () => {

@@ -5977,7 +5977,7 @@
         "previewUncancel": "Lemondását a fizetés megerősítése után visszavonjuk.",
         "successBody": "Csomagja módosul, lemondását pedig visszavonjuk a fizetés megerősítése után, általában egy percen belül.",
         "unavailableTitle": "Az ajánlat nem érhető el",
-        "unavailableBody": "Ez az ajánlat már nem érhető el, és csomagja nem változott. Pro Havi előfizetése a tervezett időpontban megszűnik."
+        "unavailableBody": "Ez az ajánlat már nem érhető el. Nem történt terhelés."
       }
     },
     "keywords": {

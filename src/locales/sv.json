@@ -5977,7 +5977,7 @@
         "previewUncancel": "Din uppsägning dras tillbaka så snart betalningen bekräftas.",
         "successBody": "Din plan ändras och din uppsägning dras tillbaka så snart betalningen bekräftas, vanligtvis inom en minut.",
         "unavailableTitle": "Erbjudandet är inte tillgängligt",
-        "unavailableBody": "Det här erbjudandet är inte längre tillgängligt och din plan har inte ändrats. Pro Monthly upphör som planerat."
+        "unavailableBody": "Det här erbjudandet är inte längre tillgängligt. Inget har debiterats."
       }
     },
     "keywords": {

@@ -5977,7 +5977,7 @@
         "previewUncancel": "Ihre Kündigung wird zurückgenommen, sobald die Zahlung bestätigt ist.",
         "successBody": "Ihr Plan wird umgestellt und Ihre Kündigung zurückgenommen, sobald die Zahlung bestätigt ist, meist innerhalb einer Minute.",
         "unavailableTitle": "Angebot nicht verfügbar",
-        "unavailableBody": "Dieses Angebot ist nicht mehr verfügbar und Ihr Plan wurde nicht geändert. Pro Monthly endet wie geplant."
+        "unavailableBody": "Dieses Angebot ist nicht mehr verfügbar. Es wurde nichts berechnet."
       }
     },
     "keywords": {

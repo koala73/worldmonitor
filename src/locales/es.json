@@ -6014,7 +6014,7 @@
         "previewUncancel": "Tu cancelación se retira en cuanto se confirme el pago.",
         "successBody": "Tu plan cambiará y tu cancelación se retirará en cuanto se confirme el pago, normalmente en menos de un minuto.",
         "unavailableTitle": "Oferta no disponible",
-        "unavailableBody": "Esta oferta ya no está disponible y tu plan no ha cambiado. Pro Mensual termina según lo programado."
+        "unavailableBody": "Esta oferta ya no está disponible. No se ha cobrado nada."
       }
     },
     "keywords": {

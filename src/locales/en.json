@@ -5838,7 +5838,7 @@
         "previewUncancel": "Your cancellation is withdrawn once the payment confirms.",
         "successBody": "Your plan changes and your cancellation is withdrawn as soon as the payment confirms, usually within a minute.",
         "unavailableTitle": "Offer not available",
-        "unavailableBody": "This offer is no longer available and your plan has not changed. Pro Monthly ends as scheduled."
+        "unavailableBody": "This offer is no longer available. Nothing was charged."
       },
       "unavailable": {
         "heading": "Plan status unavailable",

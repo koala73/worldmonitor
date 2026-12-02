@@ -6024,7 +6024,7 @@
         "previewUncancel": "Vaše se otkazivanje povlači čim se plaćanje potvrdi.",
         "successBody": "Vaš se plan mijenja i vaše se otkazivanje povlači čim se plaćanje potvrdi, obično u roku od minute.",
         "unavailableTitle": "Ponuda nije dostupna",
-        "unavailableBody": "Ova ponuda više nije dostupna i vaš se plan nije promijenio. Pro Mjesečno završava prema rasporedu."
+        "unavailableBody": "Ova ponuda više nije dostupna. Ništa nije naplaćeno."
       }
     },
     "keywords": {

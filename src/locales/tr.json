@@ -5977,7 +5977,7 @@
         "previewUncancel": "İptaliniz, ödeme onaylanır onaylanmaz geri alınır.",
         "successBody": "Planınız değişir ve iptaliniz, ödeme onaylanır onaylanmaz geri alınır; bu genellikle bir dakika içinde olur.",
         "unavailableTitle": "Teklif kullanılamıyor",
-        "unavailableBody": "Bu teklif artık kullanılamıyor ve planınız değişmedi. Pro Aylık planlandığı gibi sona erer."
+        "unavailableBody": "Bu teklif artık kullanılamıyor. Herhangi bir ücret alınmadı."
       }
     },
     "keywords": {

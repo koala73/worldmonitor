@@ -39,9 +39,12 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const SUPPORT_EMAIL = "support@worldmonitor.app";
 const UNSUBSCRIBE_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Unsubscribe%20from%20product%20emails`;
 
-function formatUtcDay(ms: number): string {
+/** The close, to the minute in UTC: a day alone reads a day late west of UTC. */
+function formatUtcDeadline(ms: number): string {
   const d = new Date(ms);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
 
 export function buildCancelSaveOfferEmail(input: CancelSaveOfferEmailInput): {
@@ -54,7 +57,7 @@ export function buildCancelSaveOfferEmail(input: CancelSaveOfferEmailInput): {
   const list = formatUsd(input.listCents);
   const perMonth = formatUsd(Math.round(input.offerCents / 12));
   const monthly = formatUsd(input.monthlyCents);
-  const endsOn = formatUtcDay(input.offerEndsAtMs);
+  const endsOn = formatUtcDeadline(input.offerEndsAtMs);
 
   const subject = `Keep Pro for ${offer} for your first year`;
   const preheader = `Pro Yearly for ${offer} instead of ${list}. The offer is open until ${endsOn}.`;

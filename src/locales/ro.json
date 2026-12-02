@@ -6014,7 +6014,7 @@
         "previewUncancel": "Anularea dvs. este retrasă imediat ce plata este confirmată.",
         "successBody": "Planul dvs. se schimbă și anularea este retrasă imediat ce plata este confirmată, de obicei în decurs de un minut.",
         "unavailableTitle": "Oferta nu este disponibilă",
-        "unavailableBody": "Această ofertă nu mai este disponibilă, iar planul dvs. nu s-a schimbat. Pro Monthly se încheie conform programului."
+        "unavailableBody": "Această ofertă nu mai este disponibilă. Nu s-a perceput nicio sumă."
       }
     },
     "keywords": {

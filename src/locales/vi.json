@@ -5940,7 +5940,7 @@
         "previewUncancel": "Yêu cầu hủy của bạn sẽ được rút lại ngay khi thanh toán được xác nhận.",
         "successBody": "Gói của bạn sẽ thay đổi và yêu cầu hủy sẽ được rút lại ngay khi thanh toán được xác nhận, thường trong vòng một phút.",
         "unavailableTitle": "Ưu đãi không khả dụng",
-        "unavailableBody": "Ưu đãi này không còn khả dụng và gói của bạn không thay đổi. Pro Monthly kết thúc theo lịch."
+        "unavailableBody": "Ưu đãi này không còn khả dụng. Bạn chưa bị tính phí."
       }
     },
     "keywords": {

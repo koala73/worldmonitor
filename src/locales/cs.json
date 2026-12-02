@@ -6051,7 +6051,7 @@
         "previewUncancel": "Vaše zrušení bude odvoláno, jakmile bude platba potvrzena.",
         "successBody": "Váš plán se změní a vaše zrušení bude odvoláno hned po potvrzení platby, obvykle během minuty.",
         "unavailableTitle": "Nabídka není k dispozici",
-        "unavailableBody": "Tato nabídka již není k dispozici a váš plán se nezměnil. Pro Monthly skončí podle plánu."
+        "unavailableBody": "Tato nabídka již není k dispozici. Nic nebylo účtováno."
       }
     },
     "keywords": {

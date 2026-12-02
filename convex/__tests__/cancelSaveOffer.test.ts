@@ -15,6 +15,7 @@ import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { CANCEL_SAVE_OFFER_CODE_ENV, CANCEL_SAVE_OFFER_DISABLED_ENV, CANCEL_SAVE_OFFER_PRICE_CENTS } from "../lib/cancelSaveOfferConfig";
 import { CANCEL_SAVE_OFFER_CLAIM_MAX_AGE_MS, CANCEL_SAVE_OFFER_UNCANCEL_GIVE_UP_MS } from "../payments/cancelSaveOffer";
 import { readEngagementTags } from "../emailEngagement";
+import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import schema from "../schema";
 import { ACTIVE_PROMO } from "../../shared/promo-campaign";
 
@@ -192,6 +193,28 @@ describe("scan", () => {
     expect(await scan(t)).toMatchObject({ scheduled: 0, declined: { already_offered: 1 } });
   });
 
+  test("a later subscription waits while an earlier claim is being sent, and is offered if that claim ends without an email", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t);
+    expect(await scan(t)).toMatchObject({ scheduled: 1 });
+    // The first subscription ends before its claim settles; a new one cancels.
+    await t.run(async (ctx) => {
+      const first = (await ctx.db.query("subscriptions").collect())[0]!;
+      await ctx.db.patch(first._id, { status: "expired", currentPeriodEnd: T0 - HOUR_MS });
+    });
+    await seed(t, { dodoSubscriptionId: "sub_save_2" });
+    expect(await scan(t)).toMatchObject({ scheduled: 0, declined: { offer_in_flight: 1 } });
+    // Not written down: the second subscription is read again next time.
+    expect((await ledger(t)).map((row) => row.dodoSubscriptionId)).toEqual([SUB]);
+    retrieve.mockResolvedValueOnce(remote({ status: "expired" }));
+    expect(await send(t)).toMatchObject({ sent: false });
+    expect(await scan(t)).toMatchObject({ scheduled: 1 });
+    expect(await ledger(t)).toMatchObject([
+      { dodoSubscriptionId: SUB, status: "declined" },
+      { dodoSubscriptionId: "sub_save_2", status: "claimed" },
+    ]);
+  });
+
   test("another covering plan on the account means no offer", async () => {
     const t = convexTest(schema, modules);
     await seed(t);
@@ -238,6 +261,8 @@ describe("send", () => {
     // The button opens Settings → Account; the code is never in the email.
     expect(sends[0]!.html).toContain("https://www.worldmonitor.app/dashboard?settings=account&amp;utm_source=email");
     expect(sends[0]!.html).not.toContain(CODE);
+    // The close is given to the minute in UTC, not as a bare day.
+    expect(sends[0]!.text).toMatch(/Offer open until\W+\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2} UTC/);
     expect(sends[0]!.text).not.toContain(CODE);
     const [row] = await ledger(t);
     expect(row).toMatchObject({ status: "sent", sentAt: T0, offerEndsAt: PERIOD_END });
@@ -299,6 +324,30 @@ describe("send", () => {
     }
     expect(retried).toBeGreaterThan(0);
     expect(await ledger(t)).toMatchObject([{ status: "abandoned" }]);
+  });
+
+  test("an address changed during a rate-limit wait is not sent the stored email", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t);
+    await scan(t);
+    retrieve.mockResolvedValue(remote());
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => new Response("slow down", { status: 429 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ id: "email_2" }), { status: 200 }));
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await t.run(async (ctx) => {
+        const user = (await ctx.db.query("users").collect())[0]!;
+        await ctx.db.patch(user._id, { email: "new@example.com", normalizedEmail: "new@example.com" });
+      });
+    });
+    try {
+      expect(await send(t)).toMatchObject({ sent: false });
+    } finally {
+      restoreSleep();
+    }
+    expect(resendSends(fetchMock as ReturnType<typeof mockResend>).map((sent) => sent.to)).toEqual([[EMAIL]]);
+    expect((await ledger(t))[0]!.status).not.toBe("sent");
   });
 
   test("a suppressed address is declined", async () => {
@@ -599,5 +648,30 @@ describe("withdrawing the cancellation", () => {
     // Sending switched off does not stop it: this subscriber already paid.
     vi.stubEnv(CANCEL_SAVE_OFFER_DISABLED_ENV, "true");
     expect(await scan(t)).toMatchObject({ sending: false, uncancelRetried: 1 });
+  });
+});
+
+describe("operator preview", () => {
+  const preview = (t: T) => t.query(internal.payments.cancelSaveOffer.previewCancelSaveOffer, {});
+
+  test("counts only what the scan would consider", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t);
+    await seed(t, { userId: "user_quiet", dodoSubscriptionId: "sub_quiet", cancelScheduledAt: T0 - 10 * 60_000 }, "quiet@example.com");
+    await seed(t, { userId: "user_seen", dodoSubscriptionId: "sub_seen" }, "seen@example.com");
+    await t.run((ctx) => ctx.db.insert("cancelSaveOffers", {
+      userId: "user_seen",
+      dodoSubscriptionId: "sub_seen",
+      status: "abandoned",
+      claimedAt: T0 - DAY_MS,
+    }));
+    expect(await preview(t)).toMatchObject({ sending: true, tally: { would_check_reason: 1 } });
+  });
+
+  test("reports sending off without a Resend key, as the scan does", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("RESEND_API_KEY", undefined);
+    expect(await preview(t)).toMatchObject({ sending: false });
+    expect(await scan(t)).toMatchObject({ sending: false });
   });
 });

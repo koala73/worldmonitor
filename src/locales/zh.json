@@ -5940,7 +5940,7 @@
         "previewUncancel": "付款确认后，您的取消将被撤回。",
         "successBody": "付款确认后，您的套餐即会变更，取消也将被撤回，通常在一分钟内完成。",
         "unavailableTitle": "优惠不可用",
-        "unavailableBody": "此优惠已不可用，您的套餐未发生变化。Pro 月度版将按计划结束。"
+        "unavailableBody": "此优惠已不可用。未产生任何扣款。"
       }
     },
     "keywords": {

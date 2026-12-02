@@ -255,17 +255,24 @@ export function buildSaveOfferPreviewBody(
 ): string {
   const k = (name: string, vars?: Record<string, string | number>): string => t(`${SWITCH_KEY}.${name}`, vars);
   const charge = formatMinorAmount(preview.chargeAmount, preview.currency);
+  // Next to a charge in another currency, a bare "$" reads as that currency.
+  const usd = (cents: number) => {
+    const amount = formatMinorAmount(cents, 'USD');
+    return preview.currency.toUpperCase() !== 'USD' && amount.startsWith('$') ? `US${amount}` : amount;
+  };
   const date = formatRenewalDate(preview.renewalDate, locale);
   const price = preview.renewalAmount === null || !preview.renewalCurrency
     ? null
-    : formatMinorAmount(preview.renewalAmount, preview.renewalCurrency);
+    : preview.renewalCurrency.toUpperCase() === 'USD'
+      ? usd(preview.renewalAmount)
+      : formatMinorAmount(preview.renewalAmount, preview.renewalCurrency);
   const renewal = price === null
     ? (date ? k('renewsListDate', { date }) : k('renewsList'))
     : (date ? k('renewsPriceDate', { price, date }) : k('renewsPrice', { price }));
   const chargeLine = t(`${SAVE_KEY}.previewCharge`, {
     charge,
-    offer: formatMinorAmount(offer.priceCents, 'USD'),
-    list: formatMinorAmount(offer.listCents, 'USD'),
+    offer: usd(offer.priceCents),
+    list: usd(offer.listCents),
   });
   return joinSentences([
     k('previewMoves'),

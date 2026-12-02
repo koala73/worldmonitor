@@ -6014,7 +6014,7 @@
         "previewUncancel": "Votre annulation est retirée dès que le paiement est confirmé.",
         "successBody": "Votre plan change et votre annulation est retirée dès que le paiement est confirmé, généralement en moins d'une minute.",
         "unavailableTitle": "Offre indisponible",
-        "unavailableBody": "Cette offre n'est plus disponible et votre plan n'a pas changé. Pro Mensuel prend fin comme prévu."
+        "unavailableBody": "Cette offre n'est plus disponible. Rien n'a été facturé."
       }
     },
     "keywords": {

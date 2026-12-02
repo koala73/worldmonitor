@@ -5940,7 +5940,7 @@
         "previewUncancel": "결제가 확인되면 취소가 철회됩니다.",
         "successBody": "결제가 확인되는 즉시 요금제가 변경되고 취소가 철회됩니다. 보통 1분 이내에 완료됩니다.",
         "unavailableTitle": "혜택을 이용할 수 없음",
-        "unavailableBody": "이 혜택은 더 이상 이용할 수 없으며 요금제는 변경되지 않았습니다. Pro 월간 구독은 예정대로 종료됩니다."
+        "unavailableBody": "이 혜택은 더 이상 이용할 수 없습니다. 요금은 청구되지 않았습니다."
       }
     },
     "keywords": {

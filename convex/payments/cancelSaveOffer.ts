@@ -103,6 +103,7 @@ export type DeclineReason =
   | "too_late"
   | "other_plan"
   | "already_offered"
+  | "offer_in_flight"
   | "account_deleting"
   | "no_email"
   | "suppressed"
@@ -162,11 +163,14 @@ async function evaluate(
     .query("cancelSaveOffers")
     .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
     .collect();
-  const offered = ledger.some((row) =>
-    (row.status === "sent" || row.status === "accepted") ||
-    (row.status === "claimed" && (mode === "scan" || row.dodoSubscriptionId !== sub.dodoSubscriptionId)),
-  );
-  if (offered) return { ok: false, reason: "already_offered" };
+  if (ledger.some((row) => row.status === "sent" || row.status === "accepted")) {
+    return { ok: false, reason: "already_offered" };
+  }
+  // Another claim still being sent: wait for it. If it ends without an email
+  // (declined or abandoned), this subscription can still be offered.
+  if (ledger.some((row) => row.status === "claimed" && (mode === "scan" || row.dodoSubscriptionId !== sub.dodoSubscriptionId))) {
+    return { ok: false, reason: "offer_in_flight" };
+  }
   if (await hasOtherPaidAccess(ctx, sub.userId, sub.dodoSubscriptionId, now)) return { ok: false, reason: "other_plan" };
   const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", sub.userId)).first();
   const email = user?.email?.trim() ?? "";
@@ -496,7 +500,12 @@ export const sendCancelSaveOffer = internalAction({
           ? { tags: [{ name: "wm_uid", value: args.userId }, { name: "wm_kind", value: ENGAGEMENT_KIND }] }
           : {}),
         idempotencyKey: `cancel-save-offer/${args.userId}/${args.dodoSubscriptionId}`,
-        stillWanted: async () => (await resolve()).ok,
+        // After a rate-limit wait: still eligible, and still the same address
+        // (the stored email cannot be re-addressed under this idempotency key).
+        stillWanted: async () => {
+          const current = await resolve();
+          return current.ok && current.email.trim().toLowerCase() === payload.to.trim().toLowerCase();
+        },
       });
     } catch (err) {
       const detail = err instanceof ResendSendError ? `Resend ${err.status}` : err instanceof Error ? err.message : String(err);
@@ -694,7 +703,10 @@ export const getMySaveOffer = query({
   },
 });
 
-/** Read-only count of what a live scan would offer now, without the Dodo reason check. */
+/**
+ * Read-only count of what a live scan would offer now, without the Dodo
+ * reason check: the scan's candidates, quiet hour and ledger skip included.
+ */
 export const previewCancelSaveOffer = internalQuery({
   args: {},
   handler: async (ctx) => {
@@ -702,16 +714,24 @@ export const previewCancelSaveOffer = internalQuery({
     const rows = await ctx.db
       .query("subscriptions")
       .withIndex("by_status_cancelScheduledAt", (q) =>
-        q.eq("status", "active").gte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_LOOKBACK_MS),
+        q.eq("status", "active")
+          .gte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_LOOKBACK_MS)
+          .lte("cancelScheduledAt", now - CANCEL_SAVE_OFFER_QUIET_MS),
       )
       .take(500);
     const tally: Record<string, number> = {};
     for (const sub of rows) {
       if (sub.planKey !== "pro_monthly") continue;
+      const seen = await ctx.db
+        .query("cancelSaveOffers")
+        .withIndex("by_subscription", (q) => q.eq("dodoSubscriptionId", sub.dodoSubscriptionId))
+        .first();
+      if (seen) continue;
       const verdict = await evaluate(ctx, sub, now, "scan");
       const key = verdict.ok ? "would_check_reason" : verdict.reason;
       tally[key] = (tally[key] ?? 0) + 1;
     }
-    return { sending: cancelSaveOfferSending(), publicPromoRunning: publicPromoRunning(now), tally };
+    const sending = cancelSaveOfferSending() && Boolean(process.env.RESEND_API_KEY) && !publicPromoRunning(now);
+    return { sending, publicPromoRunning: publicPromoRunning(now), tally };
   },
 });
