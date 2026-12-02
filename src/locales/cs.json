@@ -6041,6 +6041,17 @@
         "accountChangedTitle": "Účet se změnil",
         "accountChangedBody": "Po zobrazení této ceny jste přepnuli účet. Zahajte přechod znovu z účtu, který chcete převést na Pro Yearly.",
         "unavailable": "Cenu přechodu teď nedokážeme spočítat. Zkuste to znovu za pár minut, nebo napište na support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Zrušili jste Pro Monthly. Ponechte si Pro s Pro Yearly za {{offer}} na první rok místo {{list}}. Nabídka platí do {{date}}.",
+        "entryLabel": "Ponechat si Pro za {{offer}}",
+        "title": "Ponechte si Pro s Pro Yearly",
+        "confirm": "Přejít a ponechat si Pro",
+        "previewCharge": "Dnes zaplatíte {{charge}}: první rok za {{offer}} místo {{list}}, po odečtení nevyužité části tohoto měsíce.",
+        "previewUncancel": "Vaše zrušení bude odvoláno, jakmile bude platba potvrzena.",
+        "successBody": "Váš plán se změní a vaše zrušení bude odvoláno hned po potvrzení platby, obvykle během minuty.",
+        "unavailableTitle": "Nabídka není k dispozici",
+        "unavailableBody": "Tato nabídka již není k dispozici a váš plán se nezměnil. Pro Monthly skončí podle plánu."
       }
     },
     "keywords": {

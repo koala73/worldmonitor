@@ -61,7 +61,7 @@ import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
  *
  * Canonical env var: DODO_API_KEY.
  */
-function getDodoClient(
+export function getDodoClient(
   options: { timeout?: number; maxRetries?: number } = {},
 ): DodoPayments {
   const apiKey = process.env.DODO_API_KEY;
@@ -4071,11 +4071,19 @@ export const API_STARTER_SWITCH_TARGETS: Readonly<Record<string, string>> = {
  * Business upgrade above; "pro_annual" moves an active Pro Monthly to Pro
  * Yearly, with the running promotion's code while it lasts. The switch is a
  * permanent feature; only the discount is time-boxed. "api_starter" moves an
- * individual Pro to API Starter.
+ * individual Pro to API Starter. "pro_annual_save" is the cancel save offer
+ * (payments/cancelSaveOffer.ts): a Pro Monthly with a cancellation scheduled
+ * moves to Pro Yearly at the offer price, and the cancellation is withdrawn
+ * once Dodo shows the new plan.
  */
-export type PlanChangeKind = "pro_business" | "pro_annual" | "api_starter";
-export const PLAN_CHANGE_KINDS: ReadonlySet<string> = new Set<PlanChangeKind>(["pro_business", "pro_annual", "api_starter"]);
-export const planChangeKindValidator = v.union(v.literal("pro_business"), v.literal("pro_annual"), v.literal("api_starter"));
+export type PlanChangeKind = "pro_business" | "pro_annual" | "api_starter" | "pro_annual_save";
+export const PLAN_CHANGE_KINDS: ReadonlySet<string> = new Set<PlanChangeKind>(["pro_business", "pro_annual", "api_starter", "pro_annual_save"]);
+export const planChangeKindValidator = v.union(
+  v.literal("pro_business"),
+  v.literal("pro_annual"),
+  v.literal("api_starter"),
+  v.literal("pro_annual_save"),
+);
 
 export type ProBusinessUpgradeRefusal =
   | "NO_UPGRADEABLE_PRO"
@@ -4083,6 +4091,7 @@ export type ProBusinessUpgradeRefusal =
   | "ALREADY_PRO_ANNUAL"
   | "ALREADY_API_PLAN"
   | "PRO_CANCEL_SCHEDULED"
+  | "SAVE_OFFER_UNAVAILABLE"
   | "ACCOUNT_DELETION_IN_PROGRESS";
 
 export type ProBusinessUpgradeCandidate =
@@ -4170,6 +4179,40 @@ function selectProAnnualSwitchCandidate(
 }
 
 /**
+ * The cancel save offer: the reverse of the Pro Yearly switch's cancellation
+ * rule. Only an ACTIVE Pro Monthly WITH a cancellation scheduled qualifies;
+ * whether this user has an open offer for it is checked by the runner.
+ */
+function selectProAnnualSaveCandidate(
+  subs: Parameters<typeof selectProBusinessUpgradeCandidate>[0],
+  now: number,
+): ProBusinessUpgradeCandidate {
+  const covering = subs.filter((sub) => isCoveringAt(sub, now));
+  if (covering.some((sub) => sub.planKey === "pro_annual")) {
+    return { ok: false, reason: "ALREADY_PRO_ANNUAL" };
+  }
+  const annualRank = PLAN_PRECEDENCE.pro_annual!;
+  if (covering.some((sub) => (PLAN_PRECEDENCE[sub.planKey] ?? 0) > annualRank)) {
+    return { ok: false, reason: "SAVE_OFFER_UNAVAILABLE" };
+  }
+  const cancelling = covering.find(
+    (sub) => sub.status === "active" && sub.planKey === "pro_monthly" && isCancellationScheduled(sub),
+  );
+  const target = PRODUCT_CATALOG.pro_annual;
+  if (!cancelling || !target || !target.currentForCheckout || !target.dodoProductId) {
+    return { ok: false, reason: "SAVE_OFFER_UNAVAILABLE" };
+  }
+  return {
+    ok: true,
+    dodoSubscriptionId: cancelling.dodoSubscriptionId,
+    fromPlanKey: cancelling.planKey,
+    toPlanKey: "pro_annual",
+    fromProductId: cancelling.dodoProductId,
+    toProductId: target.dodoProductId,
+  };
+}
+
+/**
  * Individual Pro → API Starter. An account that already covers an API plan
  * (API Starter, API Business or Enterprise) has the API already, so it needs
  * to cancel Pro, not switch it. Pro Business is not a source: API Starter
@@ -4237,6 +4280,12 @@ interface PlanChangeSpec {
   confirmNamesCharge: boolean;
   /** Logged once a change is sent. */
   appliedEvent: string;
+  /**
+   * The cancel save offer: the code and price come from the user's open offer,
+   * the change runs on a subscription with a cancellation scheduled, and the
+   * cancellation is withdrawn afterwards (payments/cancelSaveOffer.ts).
+   */
+  saveOffer: boolean;
 }
 
 const PLAN_CHANGE_SPECS: Readonly<Record<PlanChangeKind, PlanChangeSpec>> = {
@@ -4247,6 +4296,7 @@ const PLAN_CHANGE_SPECS: Readonly<Record<PlanChangeKind, PlanChangeSpec>> = {
     advertisesQuoteGuards: false,
     confirmNamesCharge: false,
     appliedEvent: "pro_business_upgrade_applied",
+    saveOffer: false,
   },
   pro_annual: {
     select: selectProAnnualSwitchCandidate,
@@ -4255,6 +4305,7 @@ const PLAN_CHANGE_SPECS: Readonly<Record<PlanChangeKind, PlanChangeSpec>> = {
     advertisesQuoteGuards: true,
     confirmNamesCharge: false,
     appliedEvent: "pro_annual_switch_applied",
+    saveOffer: false,
   },
   api_starter: {
     select: selectApiStarterSwitchCandidate,
@@ -4263,6 +4314,16 @@ const PLAN_CHANGE_SPECS: Readonly<Record<PlanChangeKind, PlanChangeSpec>> = {
     advertisesQuoteGuards: true,
     confirmNamesCharge: true,
     appliedEvent: "api_starter_switch_applied",
+    saveOffer: false,
+  },
+  pro_annual_save: {
+    select: selectProAnnualSaveCandidate,
+    takesPromo: false,
+    confirmEchoesDiscounted: false,
+    advertisesQuoteGuards: true,
+    confirmNamesCharge: true,
+    appliedEvent: "pro_annual_save_switch_applied",
+    saveOffer: true,
   },
 };
 
@@ -4536,6 +4597,17 @@ export async function runPlanChange(
 
   // Read once per call: the preview and the confirm each decide from one instant.
   const promo = spec.takesPromo ? activePromoFor(candidate.toProductId, Date.now()) : null;
+  // The save offer's code is the user's own: no open offer for this
+  // subscription, no quote and no change.
+  const saveOffer = spec.saveOffer
+    ? await ctx.runQuery(internal.payments.cancelSaveOffer.getSaveOfferForSwitch, {
+        userId,
+        dodoSubscriptionId: candidate.dodoSubscriptionId,
+      })
+    : null;
+  if (spec.saveOffer && !saveOffer) {
+    throw new ConvexError({ kind: "SAVE_OFFER_UNAVAILABLE" });
+  }
   const client = getDodoClient({ timeout: PRO_BUSINESS_UPGRADE_TIMEOUT_MS, maxRetries: 0 });
   const billingPeriod: "monthly" | "annual" =
     PRODUCT_CATALOG[candidate.toPlanKey]?.billingPeriod === "annual" ? "annual" : "monthly";
@@ -4554,6 +4626,44 @@ export async function runPlanChange(
         { timeout: Math.min(PRO_BUSINESS_UPGRADE_TIMEOUT_MS, remainingMs) },
       );
     };
+    if (saveOffer) {
+      // No list-price fallback: the offer price or nothing. A refused code
+      // means the offer cannot be honoured, and the user is told so.
+      let preview: Awaited<ReturnType<typeof requestPreview>>;
+      try {
+        preview = await requestPreview(saveOffer.discountCode);
+      } catch (err) {
+        console.error(
+          `[billing] save-offer change-plan preview failed for subscription ${candidate.dodoSubscriptionId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        throw new ConvexError({ kind: isDiscountRejection(err) ? "SAVE_OFFER_UNAVAILABLE" : "DODO_PLAN_CHANGE_ERROR" });
+      }
+      const summary = preview.immediate_charge.summary;
+      const listCents = PRODUCT_CATALOG[candidate.toPlanKey]?.priceCents;
+      // Dodo reports the discounted first year as the recurring amount; the
+      // renewal is the catalog list price only when that first year is exactly
+      // the offer price, else the copy names no renewal figure.
+      const offerMatchesDodo = typeof listCents === "number" &&
+        String(preview.new_plan?.currency ?? "") === "USD" &&
+        preview.new_plan?.recurring_pre_tax_amount === saveOffer.priceCents;
+      return {
+        kind: "preview",
+        fromPlanKey: candidate.fromPlanKey,
+        toPlanKey: candidate.toPlanKey,
+        chargeAmount: summary.total_amount,
+        currency: String(summary.currency),
+        renewalAmount: offerMatchesDodo ? listCents! : null,
+        renewalCurrency: offerMatchesDodo ? "USD" : null,
+        renewalDate: typeof preview.new_plan?.next_billing_date === "string"
+          ? preview.new_plan.next_billing_date
+          : null,
+        billingPeriod,
+        discounted: true,
+        percentOff: null,
+        acceptsQuoteGuards: true,
+      };
+    }
     try {
       let discounted = promo !== null;
       let preview: Awaited<ReturnType<typeof requestPreview>>;
@@ -4617,7 +4727,9 @@ export async function runPlanChange(
     // The offer ended between the quote and the click.
     throw new ConvexError({ kind: "PROMO_ENDED" });
   }
-  const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
+  const sentDiscountCode = saveOffer
+    ? saveOffer.discountCode
+    : args.discounted === true && promo ? promo.discountCode : null;
   const params = planChangeParams(candidate.toProductId, sentDiscountCode);
 
   const claimed = await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
@@ -4647,6 +4759,12 @@ export async function runPlanChange(
     // A confirm that arrives after an earlier one finished, but before the
     // webhook lands, sees the target product here and skips the change.
     if (remote.product_id === candidate.toProductId) {
+      if (saveOffer) {
+        await ctx.runMutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, {
+          userId,
+          dodoSubscriptionId: candidate.dodoSubscriptionId,
+        });
+      }
       return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
     }
     // The quote was for the Pro product this row held; a provider-side change
@@ -4657,7 +4775,9 @@ export async function runPlanChange(
     // A cancellation scheduled after the quote, before its webhook landed: the
     // cached row still qualified, but the changed plan would end at period end.
     // Checked before the charge re-check so the user is told why.
-    if (remote.cancel_at_next_billing_date === true) {
+    // The save offer is for exactly this state; its cancellation is withdrawn
+    // after the change, never before (payments/cancelSaveOffer.ts).
+    if (remote.cancel_at_next_billing_date === true && !saveOffer) {
       throw new ConvexError({ kind: "PRO_CANCEL_SCHEDULED" });
     }
     if (acceptedCharge) {
@@ -4679,6 +4799,14 @@ export async function runPlanChange(
         throw new ConvexError({ kind: "CHARGE_CHANGED" });
       }
     }
+    if (saveOffer) {
+      // Recorded before the change goes out, so a crash after it still has
+      // the scan withdraw the cancellation once Dodo shows Pro Yearly.
+      await ctx.runMutation(internal.payments.cancelSaveOffer.markSaveOfferAccepted, {
+        userId,
+        dodoSubscriptionId: candidate.dodoSubscriptionId,
+      });
+    }
     changePlanSent = true;
     await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params);
   } catch (err) {
@@ -4693,6 +4821,13 @@ export async function runPlanChange(
       await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
         dodoSubscriptionId: candidate.dodoSubscriptionId,
       });
+      // The change definitely did not happen: the offer is open again.
+      if (saveOffer) {
+        await ctx.runMutation(internal.payments.cancelSaveOffer.reopenSaveOffer, {
+          userId,
+          dodoSubscriptionId: candidate.dodoSubscriptionId,
+        });
+      }
     }
     // CHARGE_CHANGED: nothing was sent, and the client re-quotes the new amount.
     if (err instanceof ConvexError) throw err;
@@ -4703,7 +4838,7 @@ export async function runPlanChange(
     // A discounted quote whose code Dodo refuses is not retried without it:
     // the user re-previews and sees the real price first.
     if (sentDiscountCode && isDiscountRejection(err)) {
-      throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
+      throw new ConvexError({ kind: saveOffer ? "SAVE_OFFER_UNAVAILABLE" : "PROMO_CODE_REJECTED" });
     }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
   }
@@ -4713,6 +4848,14 @@ export async function runPlanChange(
     toPlanKey: candidate.toPlanKey,
     ...(sentDiscountCode && promo ? { promo: promo.id } : {}),
   }));
+  if (saveOffer) {
+    // Dodo applies the change once the charge succeeds; the first attempt
+    // runs shortly after, and every scan retries until it settles.
+    await ctx.runMutation(internal.payments.cancelSaveOffer.scheduleSaveOfferUncancel, {
+      userId,
+      dodoSubscriptionId: candidate.dodoSubscriptionId,
+    });
+  }
   return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
 }
 
@@ -4779,6 +4922,26 @@ export const internalSwitchToProAnnual = internalAction({
       throw new ConvexError({ kind: "USER_ID_REQUIRED" });
     }
     return runPlanChange(ctx, userId, { ...args, kind: "pro_annual" });
+  },
+});
+
+const proAnnualSaveSwitchArgs = {
+  confirm: v.boolean(),
+  /** The quote's immediate charge; every confirm names it. */
+  acceptedChargeAmount: v.optional(v.number()),
+  acceptedChargeCurrency: v.optional(v.string()),
+};
+
+/**
+ * Dashboard entry point for the cancel save offer (Settings → Account).
+ * Auth-gated via requireUserId(ctx). No /pro relay: the offer email opens
+ * the dashboard.
+ */
+export const switchToProAnnualSaveOffer = action({
+  args: proAnnualSaveSwitchArgs,
+  handler: async (ctx, args): Promise<ProBusinessUpgradeResult> => {
+    const userId = await requireUserId(ctx);
+    return runPlanChange(ctx, userId, { ...args, kind: "pro_annual_save" });
   },
 });
 

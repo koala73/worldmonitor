@@ -5930,6 +5930,17 @@
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
         "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+      },
+      "saveOffer": {
+        "line": "您已取消 Pro 月度版。切换到 Pro 年度版即可继续使用 Pro，首年仅需 {{offer}}，而非 {{list}}。此优惠有效期至 {{date}}。",
+        "entryLabel": "以 {{offer}} 继续使用 Pro",
+        "title": "通过 Pro 年度版继续使用 Pro",
+        "confirm": "切换并继续使用 Pro",
+        "previewCharge": "您今天需支付{{charge}}：首年 {{offer}}，而非 {{list}}，已扣除本月未使用部分的费用。",
+        "previewUncancel": "付款确认后，您的取消将被撤回。",
+        "successBody": "付款确认后，您的套餐即会变更，取消也将被撤回，通常在一分钟内完成。",
+        "unavailableTitle": "优惠不可用",
+        "unavailableBody": "此优惠已不可用，您的套餐未发生变化。Pro 月度版将按计划结束。"
       }
     },
     "keywords": {

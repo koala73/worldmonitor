@@ -5967,6 +5967,17 @@
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
         "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."
+      },
+      "saveOffer": {
+        "line": "Lemondta Pro Havi előfizetését. Tartsa meg a Pro-t a Pro Éves csomaggal az első évre {{offer}} áron {{list}} helyett. Az ajánlat {{date}}-ig érvényes.",
+        "entryLabel": "Pro megtartása {{offer}} áron",
+        "title": "Tartsa meg a Pro-t a Pro Éves csomaggal",
+        "confirm": "Váltás és a Pro megtartása",
+        "previewCharge": "Ma fizetendő összeg: {{charge}} – az első év {{offer}} áron {{list}} helyett, az aktuális hónap fel nem használt részével csökkentve.",
+        "previewUncancel": "Lemondását a fizetés megerősítése után visszavonjuk.",
+        "successBody": "Csomagja módosul, lemondását pedig visszavonjuk a fizetés megerősítése után, általában egy percen belül.",
+        "unavailableTitle": "Az ajánlat nem érhető el",
+        "unavailableBody": "Ez az ajánlat már nem érhető el, és csomagja nem változott. Pro Havi előfizetése a tervezett időpontban megszűnik."
       }
     },
     "keywords": {

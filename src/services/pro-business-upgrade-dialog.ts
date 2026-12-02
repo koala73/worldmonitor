@@ -24,9 +24,11 @@ import {
   UPGRADE_FAILED_BODY,
   UPGRADE_SUCCESS_BODY,
   UPGRADE_SUCCESS_TITLE,
+  buildSaveOfferPreviewBody,
   buildSwitchPreviewBody,
   buildUpgradePreviewBody,
   joinSentences,
+  saveOfferCopy,
   switchCopy,
 } from './pro-business-upgrade-copy';
 
@@ -274,6 +276,124 @@ export async function runProAnnualSwitchFlow(options: ProAnnualSwitchFlowOptions
               return;
             }
             options.reportError('applyProAnnualSwitch', err);
+            showResult(copy.failedTitle, copy.failedBody);
+          }
+        })();
+      },
+      onDismiss,
+    });
+  };
+
+  const quote = await fetchQuote(options.fallback);
+  if (quote) showQuote(quote, null);
+}
+
+export type ProAnnualSaveRequest =
+  | { confirm: false }
+  | { confirm: true; acceptedChargeAmount: number; acceptedChargeCurrency: string };
+
+export interface ProAnnualSaveFlowOptions {
+  /** The open offer from Settings (USD cents). */
+  offer: { priceCents: number; listCents: number };
+  /** Runs when no quote comes back for a reason other than the offer closing. */
+  fallback: () => void;
+  requestSwitch: (request: ProAnnualSaveRequest) => Promise<ProBusinessUpgradeResponse>;
+  currentUserId: () => string | null | undefined;
+  afterSuccess: () => void;
+  showDialog: (options: CheckoutConfirmDialogOptions) => void;
+  errorKind: (err: unknown) => string | null | undefined;
+  reportError: (action: string, err: unknown) => void;
+  onDismiss?: () => void;
+  translate: SwitchTranslate;
+  locale?: string;
+}
+
+/**
+ * The cancel save offer: Pro Monthly with a cancellation scheduled → Pro
+ * Yearly at the offer price. Every confirm names the charge the quote showed;
+ * a higher charge is re-quoted once. A closed offer (SAVE_OFFER_UNAVAILABLE)
+ * says so and changes nothing.
+ */
+export async function runProAnnualSaveFlow(options: ProAnnualSaveFlowOptions): Promise<void> {
+  const onDismiss = (): void => { options.onDismiss?.(); };
+  const copy = switchCopy(options.translate);
+  const save = saveOfferCopy(options.translate, options.offer.priceCents);
+  const showResult = (title: string, body: string, onConfirm: () => void = () => {}): void => {
+    options.showDialog({
+      id: RESULT_DIALOG_ID,
+      title,
+      body,
+      confirmLabel: copy.doneLabel,
+      dismissLabel: copy.closeLabel,
+      onConfirm,
+      onDismiss,
+    });
+  };
+  const showUnavailable = (): void => showResult(save.unavailableTitle, save.unavailableBody);
+
+  const previewUserId = options.currentUserId();
+  if (!previewUserId) {
+    options.fallback();
+    return;
+  }
+
+  const fetchQuote = async (
+    onFailure: () => void,
+  ): Promise<Extract<ProBusinessUpgradeResponse, { kind: 'preview' }> | null> => {
+    try {
+      const quote = await options.requestSwitch({ confirm: false });
+      if (quote.kind === 'preview' && quote.toPlanKey === 'pro_annual') return quote;
+    } catch (err) {
+      const kind = options.errorKind(err);
+      if (kind === 'SAVE_OFFER_UNAVAILABLE' || kind === 'ALREADY_PRO_ANNUAL') {
+        showUnavailable();
+        return null;
+      }
+      options.reportError('previewProAnnualSave', err);
+    }
+    onFailure();
+    return null;
+  };
+
+  const showQuote = (quote: Extract<ProBusinessUpgradeResponse, { kind: 'preview' }>, notice: string | null): void => {
+    const requoted = notice !== null;
+    const body = buildSaveOfferPreviewBody(quote, options.offer, options.translate, options.locale);
+    options.showDialog({
+      id: requoted ? REQUOTE_DIALOG_ID : DIALOG_ID,
+      title: save.title,
+      body: notice ? joinSentences([notice, body]) : body,
+      confirmLabel: save.confirmLabel,
+      dismissLabel: copy.dismissLabel,
+      onConfirm: () => {
+        void (async () => {
+          if (options.currentUserId() !== previewUserId) {
+            showResult(copy.accountChangedTitle, copy.accountChangedBody);
+            return;
+          }
+          try {
+            const applied = await options.requestSwitch({
+              confirm: true,
+              acceptedChargeAmount: quote.chargeAmount,
+              acceptedChargeCurrency: quote.currency,
+            });
+            if (applied.kind !== 'upgraded' || applied.toPlanKey !== 'pro_annual') {
+              options.reportError('applyProAnnualSave', new Error(`unexpected switch result: ${applied.kind}`));
+              showResult(copy.failedTitle, copy.failedBody);
+              return;
+            }
+            showResult(copy.successTitle, save.successBody, options.afterSuccess);
+          } catch (err) {
+            const kind = options.errorKind(err);
+            if (kind === 'SAVE_OFFER_UNAVAILABLE') {
+              showUnavailable();
+              return;
+            }
+            if (!requoted && kind === 'CHARGE_CHANGED') {
+              const fresh = await fetchQuote(() => showResult(copy.failedTitle, copy.failedBody));
+              if (fresh) showQuote(fresh, copy.chargeChangedNotice);
+              return;
+            }
+            options.reportError('applyProAnnualSave', err);
             showResult(copy.failedTitle, copy.failedBody);
           }
         })();

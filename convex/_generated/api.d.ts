@@ -100,6 +100,8 @@ import type * as payments_backfillCustomerNormalizedEmail from "../payments/back
 import type * as payments_billing from "../payments/billing.js";
 import type * as payments_businessSeats from "../payments/businessSeats.js";
 import type * as payments_cacheActions from "../payments/cacheActions.js";
+import type * as payments_cancelSaveOffer from "../payments/cancelSaveOffer.js";
+import type * as payments_cancelSaveOfferCopy from "../payments/cancelSaveOfferCopy.js";
 import type * as payments_cancellationEmailCopy from "../payments/cancellationEmailCopy.js";
 import type * as payments_checkout from "../payments/checkout.js";
 import type * as payments_checkoutRateLimit from "../payments/checkoutRateLimit.js";
@@ -226,6 +228,8 @@ declare const fullApi: ApiFromModules<{
   "payments/billing": typeof payments_billing;
   "payments/businessSeats": typeof payments_businessSeats;
   "payments/cacheActions": typeof payments_cacheActions;
+  "payments/cancelSaveOffer": typeof payments_cancelSaveOffer;
+  "payments/cancelSaveOfferCopy": typeof payments_cancelSaveOfferCopy;
   "payments/cancellationEmailCopy": typeof payments_cancellationEmailCopy;
   "payments/checkout": typeof payments_checkout;
   "payments/checkoutRateLimit": typeof payments_checkoutRateLimit;

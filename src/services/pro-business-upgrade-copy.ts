@@ -202,3 +202,77 @@ export function buildSwitchPromoLine(prices: SwitchPromoLinePrices, t: SwitchTra
     percent: prices.savingsVsMonthlyPct,
   });
 }
+
+// ── Cancel save offer ───────────────────────────────────────────────────────
+//
+// A Pro Monthly owner who cancelled for price gets one offer: Pro Yearly at a
+// fixed first-year price (convex/payments/cancelSaveOffer.ts). Same dialog as
+// the switch, with its own charge line and the withdrawn cancellation named.
+
+const SAVE_KEY = 'settings.account.saveOffer';
+
+/** The save offer's own labels; the rest of its dialog is the switch's copy. */
+export function saveOfferCopy(t: SwitchTranslate, offerCents: number) {
+  const k = (name: string, vars?: Record<string, string | number>): string => t(`${SAVE_KEY}.${name}`, vars);
+  return {
+    entryLabel: k('entryLabel', { offer: formatMinorAmount(offerCents, 'USD') }),
+    title: k('title'),
+    confirmLabel: k('confirm'),
+    successBody: k('successBody'),
+    unavailableTitle: k('unavailableTitle'),
+    unavailableBody: k('unavailableBody'),
+  };
+}
+
+/** Settings line beside the save offer button. Prices are the USD list figures. */
+export function buildSaveOfferLine(
+  offer: { priceCents: number; listCents: number; offerEndsAt: number },
+  t: SwitchTranslate,
+  locale = 'en-US',
+): string {
+  const date = formatRenewalDate(new Date(offer.offerEndsAt).toISOString(), locale) ?? '';
+  return t(`${SAVE_KEY}.line`, {
+    offer: formatMinorAmount(offer.priceCents, 'USD'),
+    list: formatMinorAmount(offer.listCents, 'USD'),
+    date,
+  });
+}
+
+export interface SaveOfferPreview {
+  chargeAmount: number;
+  currency: string;
+  renewalAmount: number | null;
+  renewalCurrency: string | null;
+  renewalDate: string | null;
+}
+
+/** The quote: the charge in the subscriber's currency, the offer against the list price, the withdrawn cancellation. */
+export function buildSaveOfferPreviewBody(
+  preview: SaveOfferPreview,
+  offer: { priceCents: number; listCents: number },
+  t: SwitchTranslate,
+  locale = 'en-US',
+): string {
+  const k = (name: string, vars?: Record<string, string | number>): string => t(`${SWITCH_KEY}.${name}`, vars);
+  const charge = formatMinorAmount(preview.chargeAmount, preview.currency);
+  const date = formatRenewalDate(preview.renewalDate, locale);
+  const price = preview.renewalAmount === null || !preview.renewalCurrency
+    ? null
+    : formatMinorAmount(preview.renewalAmount, preview.renewalCurrency);
+  const renewal = price === null
+    ? (date ? k('renewsListDate', { date }) : k('renewsList'))
+    : (date ? k('renewsPriceDate', { price, date }) : k('renewsPrice', { price }));
+  const chargeLine = t(`${SAVE_KEY}.previewCharge`, {
+    charge,
+    offer: formatMinorAmount(offer.priceCents, 'USD'),
+    list: formatMinorAmount(offer.listCents, 'USD'),
+  });
+  return joinSentences([
+    k('previewMoves'),
+    chargeLine,
+    t(`${SAVE_KEY}.previewUncancel`),
+    k('previewRestart'),
+    renewal,
+    k('previewTerms'),
+  ]);
+}

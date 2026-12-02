@@ -15,7 +15,7 @@ import {
 } from '@/config/panels';
 import { isProUser } from '@/services/widget-store';
 import { SITE_VARIANT } from '@/config/variant';
-import { I18N_RESOURCES_LOADED_EVENT, t } from '@/services/i18n';
+import { I18N_RESOURCES_LOADED_EVENT, getLocale, t } from '@/services/i18n';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { createSettingsButton } from '@/components/settings-button';
@@ -68,7 +68,7 @@ import {
   onEntitlementVerificationChange,
 } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
+import { fetchCancelSaveOffer, getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type CancelSaveOffer, type SubscriptionInfo } from '@/services/billing';
 import { BusinessSeatsSection } from '@/components/BusinessSeatsSection';
 import { EnterpriseSeatsSection } from '@/components/EnterpriseSeatsSection';
 import {
@@ -125,7 +125,9 @@ import {
   PRO_ANNUAL_SWITCH_SOURCE_PLAN,
   UPGRADE_ENTRY_LABEL,
   UPGRADE_UNAVAILABLE_BODY,
+  buildSaveOfferLine,
   buildSwitchPromoLine,
+  saveOfferCopy,
   switchCopy,
 } from '@/services/pro-business-upgrade-copy';
 import { activePromo, promoDisplayPrices, type PromoCampaign, type PromoDisplayPrices } from '../../shared/promo-campaign';
@@ -389,6 +391,19 @@ export class UnifiedSettings {
             showToast(t('settings.account.portal.unavailable'));
           }
         });
+        return;
+      }
+
+      if (target.closest('.save-offer-btn')) {
+        const offer = this.saveOffer;
+        if (!offer) return;
+        import('@/services/checkout')
+          .then((m) => m.startProAnnualSaveSwitch(
+            offer,
+            () => showToast(switchCopy(t).unavailableBody),
+            () => this.focusSaveOfferButton(),
+          ))
+          .catch(() => showToast(switchCopy(t).unavailableBody));
         return;
       }
 
@@ -1146,6 +1161,9 @@ export class UnifiedSettings {
 
   private startSession(): void {
     this.endSession();
+    // Re-read on every open: the offer closes, or is taken, between sessions.
+    this.saveOffer = undefined;
+    this.saveOfferLoad = null;
     this.scrollOffsets.clear();
     this.clearSearch();
     this.attachLegalLinkHandoff();
@@ -1709,6 +1727,17 @@ export class UnifiedSettings {
    */
   private renderProAnnualSwitch(sub: SubscriptionInfo | null, now: number): string {
     if (sub?.planKey !== PRO_ANNUAL_SWITCH_SOURCE_PLAN || sub.status !== 'active') return '';
+    // A cancelled Pro Monthly with an open save offer gets the offer in place
+    // of the switch (which would only answer "resume first").
+    if (sub.cancelAtPeriodEnd) {
+      if (this.saveOffer === undefined) this.loadSaveOffer();
+      const offer = this.saveOffer;
+      if (offer && offer.offerEndsAt > now) {
+        const line = buildSaveOfferLine(offer, t, getLocale());
+        return `<div class="upgrade-pro-offer-line">${escapeHtml(line)}</div>`
+          + `<button type="button" class="save-offer-btn">${escapeHtml(saveOfferCopy(t, offer.priceCents).entryLabel)}</button>`;
+      }
+    }
     const promo = activePromo(now);
     let offerLine = '';
     if (promo) {
@@ -1728,6 +1757,22 @@ export class UnifiedSettings {
       }
     }
     return `${offerLine}<button type="button" class="switch-to-yearly-btn">${escapeHtml(switchCopy(t).entryLabel)}</button>`;
+  }
+
+  private saveOffer: CancelSaveOffer | null | undefined;
+  private saveOfferLoad: Promise<void> | null = null;
+
+  private loadSaveOffer(): void {
+    this.saveOfferLoad ??= fetchCancelSaveOffer()
+      .then((offer) => { this.saveOffer = offer; })
+      .catch(() => { this.saveOffer = null; })
+      .then(() => { if (this.saveOffer) this.replaceUpgradeSection(); });
+  }
+
+  private focusSaveOfferButton(): void {
+    if (!this.overlay.classList.contains('active')) return;
+    const button = this.overlay.querySelector<HTMLButtonElement>('.save-offer-btn');
+    if (button?.isConnected) button.focus();
   }
 
   // The switch dialog takes focus. When it is dismissed, focus goes back to

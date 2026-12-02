@@ -270,6 +270,19 @@ crons.interval(
   {},
 );
 
+// Cancel save offer: a Pro Monthly subscriber who schedules a cancellation
+// and gives "too expensive" as the reason gets one email offering Pro Yearly
+// at a reduced first-year price, and the same scan finishes accepted switches
+// whose cancellation Dodo still shows. Sends nothing unless
+// CANCEL_SAVE_OFFER_DISCOUNT_CODE is set; CANCEL_SAVE_OFFER_DISABLED="true"
+// stops sending.
+crons.interval(
+  "cancel-save-offer-scan",
+  { minutes: 30 },
+  internal.payments.cancelSaveOffer.runCancelSaveOfferScan,
+  {},
+);
+
 // Signup lifecycle emails (#11549): scans due S0 fallback, S1 (+24h setup
 // nudge), S2 (trial day 6), S3 (on/after trial expiry), and S4 (day 14
 // followed-country update) for post-launch treatment accounts. Ships gated

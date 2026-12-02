@@ -5930,6 +5930,17 @@
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
         "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Bạn đã hủy Pro Monthly. Giữ Pro với Pro Yearly với giá {{offer}} cho năm đầu tiên thay vì {{list}}. Ưu đãi có hiệu lực đến {{date}}.",
+        "entryLabel": "Giữ Pro với giá {{offer}}",
+        "title": "Giữ Pro với Pro Yearly",
+        "confirm": "Chuyển và giữ Pro",
+        "previewCharge": "Hôm nay bạn thanh toán {{charge}}: năm đầu tiên với giá {{offer}} thay vì {{list}}, đã trừ phần chưa sử dụng của tháng này.",
+        "previewUncancel": "Yêu cầu hủy của bạn sẽ được rút lại ngay khi thanh toán được xác nhận.",
+        "successBody": "Gói của bạn sẽ thay đổi và yêu cầu hủy sẽ được rút lại ngay khi thanh toán được xác nhận, thường trong vòng một phút.",
+        "unavailableTitle": "Ưu đãi không khả dụng",
+        "unavailableBody": "Ưu đãi này không còn khả dụng và gói của bạn không thay đổi. Pro Monthly kết thúc theo lịch."
       }
     },
     "keywords": {

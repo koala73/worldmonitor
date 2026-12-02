@@ -6004,6 +6004,17 @@
         "accountChangedTitle": "Account modificato",
         "accountChangedBody": "Hai cambiato account dopo questo preventivo. Riavvia il passaggio dall'account che vuoi portare a Pro Annuale.",
         "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Hai annullato Pro Mensile. Mantieni Pro con Pro Annuale a {{offer}} per il primo anno invece di {{list}}. L'offerta è valida fino al {{date}}.",
+        "entryLabel": "Mantieni Pro a {{offer}}",
+        "title": "Mantieni Pro con Pro Annuale",
+        "confirm": "Passa e mantieni Pro",
+        "previewCharge": "Oggi paghi {{charge}}: il primo anno a {{offer}} invece di {{list}}, al netto della parte non utilizzata di questo mese.",
+        "previewUncancel": "Il tuo annullamento viene ritirato non appena il pagamento sarà confermato.",
+        "successBody": "Il tuo piano cambierà e il tuo annullamento verrà ritirato non appena il pagamento sarà confermato, di solito entro un minuto.",
+        "unavailableTitle": "Offerta non disponibile",
+        "unavailableBody": "Questa offerta non è più disponibile e il tuo piano non è cambiato. Pro Mensile termina come previsto."
       }
     },
     "keywords": {

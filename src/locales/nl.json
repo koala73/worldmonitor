@@ -5967,6 +5967,17 @@
         "accountChangedTitle": "Account gewijzigd",
         "accountChangedBody": "U bent na deze offerte van account gewisseld. Start de overstap opnieuw vanuit het account dat u naar Pro Jaarlijks wilt overzetten.",
         "unavailable": "We kunnen de prijs van de overstap nu niet berekenen. Probeer het over een paar minuten opnieuw, of e-mail support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "U hebt Pro Maandelijks opgezegd. Behoud Pro met Pro Jaarlijks voor {{offer}} in uw eerste jaar in plaats van {{list}}. Het aanbod geldt tot {{date}}.",
+        "entryLabel": "Pro behouden voor {{offer}}",
+        "title": "Behoud Pro met Pro Jaarlijks",
+        "confirm": "Overstappen en Pro behouden",
+        "previewCharge": "U betaalt vandaag {{charge}}: uw eerste jaar voor {{offer}} in plaats van {{list}}, minus het ongebruikte deel van deze maand.",
+        "previewUncancel": "Uw opzegging wordt ingetrokken zodra de betaling is bevestigd.",
+        "successBody": "Uw plan wordt gewijzigd en uw opzegging wordt ingetrokken zodra de betaling is bevestigd, meestal binnen een minuut.",
+        "unavailableTitle": "Aanbod niet beschikbaar",
+        "unavailableBody": "Dit aanbod is niet meer beschikbaar en uw plan is niet gewijzigd. Pro Maandelijks eindigt zoals gepland."
       }
     },
     "keywords": {
