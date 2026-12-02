@@ -16,6 +16,7 @@ import {
   lookupCountry,
   lookupLayer,
   lookupPanel,
+  normalizePhrase,
   type CountryName,
   type LayerName,
   type PanelName,
@@ -127,6 +128,8 @@ const SHOW_VERB_RE = /^(?:show|display)\b/i;
 interface PanelCommand {
   kind: 'open' | 'enable';
   panel: PanelName;
+  /** One word names the panel and the command does not call it a panel. */
+  oneBareWord: boolean;
 }
 
 function lookupWithDeterminer(phrase: string): PanelName | undefined {
@@ -150,7 +153,20 @@ function parsePanelClause(clause: string): PanelCommand | null {
     ? lookupWithDeterminer(`${named} panel`) ?? lookupWithDeterminer(named)
     : lookupWithDeterminer(bare);
   if (!panel) return null;
-  return { kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open', panel };
+  return {
+    kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open',
+    panel,
+    oneBareWord: !named && !normalizePhrase(lookupPanel(bare) ? bare : bare.replace(LEADING_DETERMINER_RE, '')).includes(' '),
+  };
+}
+
+const QUESTION_SENTENCE_RE = /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did)\b|\?\s*$/i;
+
+// "Open markets. What do they mean for trade?" reads as analysis.
+function hasQuestionSentence(query: string): boolean {
+  return splitSentences(stripLeadingInterjection(query))
+    .map(stripLeadingInterjection)
+    .some((sentence) => !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence));
 }
 
 const LAYER_CLAUSE_RE = new RegExp(
@@ -466,10 +482,11 @@ function validatedAction(input: unknown): AgentBusAction | null {
 }
 
 function buildPanelAction(query: string): AgentBusAction | null {
+  const besideQuestion = hasQuestionSentence(query);
   for (const clauses of commandSentenceClauses(query)) {
     for (const clause of clauses) {
       const command = parsePanelClause(clause);
-      if (!command) continue;
+      if (!command || (command.oneBareWord && besideQuestion)) continue;
       const { panelId, name } = command.panel;
       return command.kind === 'enable'
         ? validatedAction({
