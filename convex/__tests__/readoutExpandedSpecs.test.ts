@@ -19,6 +19,7 @@ import {
 } from "../readouts/specs/proCheckoutChooser";
 import {
   ANALYST_ADOPTION_FINAL_MS,
+  ANALYST_USAGE_PROPERTY_SPLITS,
   evaluateWmAnalystAdoption,
 } from "../readouts/specs/wmAnalystAdoption";
 import schema from "../schema";
@@ -593,7 +594,11 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         { "analyst-question-sent": 85, "analyst-entry-click": 400, "gate-hit": 300 },
         {
           "analyst-question-sent": { tier: { pro: 60, business: 25 } },
-          "analyst-entry-click": { tier: { free: 260, pro: 140 } },
+          "analyst-entry-click": {
+            tier: { free: 260, pro: 140 },
+            surface: { "floating-hud": 290, "mobile-strip": 70, "command-palette": 40 },
+            angle: { open: 310, situation: 60, risks: 30 },
+          },
           "gate-hit": { feature: { "panel:chat-analyst": 260, "pro-banner": 40 } },
         },
         { "/dashboard": { visits: 2500, visitors: 1900, pageviews: 4000 } },
@@ -604,6 +609,15 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(analystPass.verdict).toBe("PASS");
     expect(analystPass.phase).toBe("final");
     expect(analystPass.primaryNumeric).toBeCloseTo(10.4, 1);
+    expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "surface" });
+    expect(ANALYST_USAGE_PROPERTY_SPLITS).toContainEqual({ event: "analyst-entry-click", propertyName: "angle" });
+    const analystFacts = analystPass.detailSlots.find((s) => s.kind === "facts");
+    expect(analystFacts?.kind === "facts" ? analystFacts.rows.find((r) => r.label === "Entry surfaces")?.value : "").toBe(
+      "command-palette=40 · floating-hud=290 · mobile-strip=70",
+    );
+    expect(analystFacts?.kind === "facts" ? analystFacts.rows.find((r) => r.label === "Entry angles")?.value : "").toBe(
+      "open=310 · risks=30 · situation=60",
+    );
 
     // Exposure >= 10% with 0 questions reports missing question telemetry (not "below pass line")
     const analystZeroQ = evaluateWmAnalystAdoption(
