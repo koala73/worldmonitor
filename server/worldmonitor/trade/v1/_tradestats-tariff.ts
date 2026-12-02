@@ -16,8 +16,8 @@
  */
 import { cachedFetchJson } from '../../../_shared/redis';
 import { CHROME_UA } from '../../../_shared/constants';
-import UN_TO_ISO2 from '../../../../shared/un-to-iso2.json';
-import ISO2_TO_ISO3 from '../../../../shared/iso2-to-iso3.json';
+import UN_TO_ISO2 from '../../../../scripts/shared/un-to-iso2.json';
+import ISO2_TO_ISO3 from '../../../../scripts/shared/iso2-to-iso3.json';
 
 export const TRADESTATS_TARIFF_BASE = 'https://wits.worldbank.org/API/V1/SDMX/V21/datasource/tradestats-tariff';
 export const TRADESTATS_KEY_PREFIX = 'trade:wits:tradestats-tariff:v1';

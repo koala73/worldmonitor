@@ -233,7 +233,7 @@ test('Docker nginx overwrites X-Real-IP from the TCP peer on /api/', () => {
   // The sidecar image copies this file, not docker/nginx.conf.template.
   // A stamp that never reaches the container does not bind Docker LLM quota.
   assert.match(dockerfile, /COPY docker\/nginx\.conf \/etc\/nginx\/nginx\.conf\.template/);
-  assert.match(dockerfile, /COPY docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
+  assert.match(dockerfile, /COPY (?:--\S+ )*docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
   assert.match(entrypoint, /node \/app\/render-nginx-realip\.mjs/);
 });
 
@@ -295,7 +295,7 @@ test('Docker startup validates WM_SESSION_SECRET before starting services', () =
 
   assert.match(
     dockerfile,
-    /COPY docker\/validate-session-secret\.mjs \/app\/validate-session-secret\.mjs/,
+    /COPY (?:--\S+ )*docker\/validate-session-secret\.mjs \/app\/validate-session-secret\.mjs/,
   );
   assert.match(entrypoint, /node \/app\/validate-session-secret\.mjs/);
 

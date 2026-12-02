@@ -338,6 +338,13 @@ export const COMPETITOR_PRICING = [
     verifiedAt: '2026-12-02',
     fetch: 'cited-2022-report',
   }),
+  entry({
+    id: 'osiris',
+    names: ['OSIRIS'],
+    priceCells: ['Free (no published paid plan)'],
+    sourceUrl: 'https://github.com/simplifaisoul/osiris',
+    verifiedAt: '2026-12-02',
+  }),
 ];
 
 const byName = new Map();

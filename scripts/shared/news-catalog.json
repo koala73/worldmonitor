@@ -5016,7 +5016,7 @@
     },
     {
       "name": "GitHub Blog",
-      "url": "https://github.blog/feed/",
+      "url": "https://blog.github.com/feed/",
       "placements": [
         {
           "edition": "tech",
@@ -17147,7 +17147,7 @@
     },
     {
       "name": "TelQuel",
-      "url": "https://telquel.ma/feed",
+      "url": "https://telquel.ma/feed?format=rss",
       "lang": "fr",
       "fetchInAllLanguages": true,
       "placements": [

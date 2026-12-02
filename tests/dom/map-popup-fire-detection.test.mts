@@ -4,7 +4,7 @@
  * daily mosaic of the detection's date only when the archive has one. An empty
  * archive must never read as an image of the fire.
  */
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchiveImageResult } from '@/services/orbital/archive-image';
 import type { FireMosaic } from '@/services/orbital/fire-mosaic';
@@ -51,9 +51,9 @@ const found = (over: Partial<Extract<FireMosaic, { status: 'found' }>> = {}): Fi
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const okImage = (release = vi.fn()): ArchiveImageResult => ({ status: 'ok', image: { objectUrl: 'blob:fire-mosaic', index: 0, release } });
 
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: en as Record<string, unknown> } }, interpolation: { escapeValue: false } });
+beforeAll(() => {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({ lng: 'en', fallbackLng: 'en', resources: { en: en as Record<string, unknown> } });
   }
 });
 beforeEach(() => {

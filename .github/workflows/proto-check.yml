@@ -103,8 +103,8 @@ env:
     shared/desktop-key-access.js
     shared/embed-access.ts
     shared/embed-panels.ts
-    shared/event-triggers.json
-    shared/iso2-to-iso3.json
+    scripts/shared/event-triggers.json
+    scripts/shared/iso2-to-iso3.json
     shared/openapi-filter-param-contracts.json
     shared/source-provenance-declarations.ts
     shared/source-provenance.ts

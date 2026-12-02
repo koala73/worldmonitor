@@ -8,7 +8,7 @@ import DATA from '../shared/country-names-localized.json' with { type: 'json' };
 import { assignedCountryCodes } from '../scripts/build-country-names-ar.mjs';
 import { buildLocalizedCountryNames, supportedCountryLocales } from '../scripts/build-country-names-localized.mjs';
 import { resolveCountryCode } from '../shared/country-code-resolve.ts';
-import ISO3_TO_ISO2 from '../shared/iso3-to-iso2.json' with { type: 'json' };
+import ISO3_TO_ISO2 from '../scripts/shared/iso3-to-iso2.json' with { type: 'json' };
 
 const locales = DATA.locales as Record<string, Record<string, string[]>>;
 const originalFetch = globalThis.fetch;

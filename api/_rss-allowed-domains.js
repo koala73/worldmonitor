@@ -1,5 +1,5 @@
 // Edge-compatible ESM wrapper for shared RSS allowed domains.
-// Source of truth: shared/rss-allowed-domains.json
+// Source of truth: scripts/shared/rss-allowed-domains.json
 // NOTE: Cannot use `import ... with { type: "json" }` — Vercel esbuild doesn't support import attributes.
 export default [
   "14ymedio.com",
@@ -171,6 +171,7 @@ export default [
   "gbn.gd",
   "gcaptain.com",
   "giornalesm.com",
+  "blog.github.com",
   "github.blog",
   "githubnext.com",
   "globalinitiative.net",
@@ -391,6 +392,7 @@ export default [
   "techcabal.com",
   "techcrunch.com",
   "telex.hu",
+  "mobile.telquel.ma",
   "telquel.ma",
   "th.usembassy.gov",
   "thanhnien.vn",

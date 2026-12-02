@@ -58,7 +58,7 @@ const { ruleDropReason } = relayRequire('./notification-relay.cjs');
 ModuleWithLoad._load = originalLoad;
 const { buildClassifyCandidateMap } = relayRequire('./lib/digest-stale-gate.cjs');
 const storyKey = relayRequire('./lib/news-story-key.cjs');
-const NEWS_CATALOG = relayRequire('../shared/news-catalog.json');
+const NEWS_CATALOG = relayRequire('../scripts/shared/news-catalog.json');
 
 export type Label = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type Reach = 'realtime' | 'local' | 'none';
@@ -238,7 +238,9 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
   const published: Array<Record<string, any>> = [];
   const context = vm.createContext({
     require: relayRequire,
-    requireShared: (name: string) => relayRequire(`../shared/${name}`),
+    requireShared: (name: string) => {
+      try { return relayRequire(`../shared/${name}`); } catch { return relayRequire(`./shared/${name}`); }
+    },
     SAUDI_CIVIL_DEFENSE: relayRequire('./lib/saudi-civil-defense-alerts.cjs').SAUDI_CIVIL_DEFENSE,
     notifyPolicy: relayRequire('./lib/notification-publish-policy.cjs'),
     isRunningTally: relayRequire('../shared/running-tally.js').isRunningTally,

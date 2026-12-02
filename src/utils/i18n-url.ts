@@ -6,7 +6,7 @@
 /**
  * Reads the `lang` query param from a URL string (e.g. `/dashboard?lang=fa`).
  * Returns `undefined` for an absent/empty param or an unparseable URL, so
- * i18next detection falls through to the next detector.
+ * detection falls through to the stored choice, then the browser language.
  */
 export function readQueryLanguage(href: string): string | undefined {
   try {

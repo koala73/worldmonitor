@@ -1,4 +1,6 @@
 // Client wrapper over the dependency-free surge core in
+// `scripts/shared/military-surge-core.js` (plain JS, so the Railway findings
+// producer runs it too), re-exported with the theater posture summaries by
 // `shared/analysis-military-surge.ts`. The algorithms, tables and thresholds all
 // live there so Edge/esbuild server handlers can run them too; this module owns
 // the single process-wide engine and wires the client-only news lookup the core

@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -93,7 +93,7 @@ function settingsName(key: string): string {
 
 beforeAll(async () => {
   await initTestI18n();
-  i18next.addResourceBundle('fr', 'translation', fr, true, true);
+  i18nEngine.addResourceBundle('fr', fr, true, true);
 });
 
 beforeEach(() => {
@@ -108,7 +108,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   variant.value = 'full';
-  await i18next.changeLanguage('en');
+  i18nEngine.changeLanguage('en');
 });
 
 describe('variant panel name overrides', () => {
@@ -157,7 +157,7 @@ describe('variant panel name overrides', () => {
   });
 
   it('localizes the override name, not the generic panel name', async () => {
-    await i18next.changeLanguage('fr');
+    i18nEngine.changeLanguage('fr');
     variant.value = 'finance';
     const header = headerOf('insights');
     expect(header).not.toBe('AI Market Insights');

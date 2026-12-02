@@ -376,7 +376,7 @@ async function resolveLatestResilienceSnapshot() {
 
 async function loadCrises() {
   const raw = JSON.parse(
-    await fs.readFile(path.join(REPO_ROOT, 'shared', 'crawlable-crises.json'), 'utf8'),
+    await fs.readFile(path.join(REPO_ROOT, 'scripts', 'shared', 'crawlable-crises.json'), 'utf8'),
   );
   return raw.map((crisis) => ({
     slug: crisis.slug,

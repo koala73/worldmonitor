@@ -45,8 +45,8 @@ function walk(dir, out = []) {
 const READING = /(?:^|[-_])(title|headline|summary|description|desc|story|text|question|measure)$/;
 const NOTE = /(?:^|[-_])(note|notes|hint|caveat|methodology|disclaimer|coverage)$/;
 // Not dashboard panels: their own type scale.
-const OTHER_FILES = /happy-theme|country-deep-dive|settings-window|route-explorer|investigation-war-room|orbital-/;
-const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-(?!content|panel|meta|vis)|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-news-manage|live-channels-|mobile-|analyst-hud|analyst-floating|ai-flow|fw-|api-|embed-|signup|about-you|re-|iwr-|ow-|ies-|osat-|happy|positive-|cb-|resilience-|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant/;
+const OTHER_FILES = /country-deep-dive|settings-window|route-explorer|orbital-/;
+const OTHER_SELECTORS = /(^|[\s,>+~])\.(cdp-|country-|map-|popup|layer-|settings|wm-|unified|search|mcp-(?!content|panel|meta|vis)|auth-|pro-|upgrade|account|passkey|onboarding|toast|banner|tooltip|modal|story-modal|live-news-manage|live-channels-|mobile-|analyst-hud|analyst-floating|ai-flow|fw-|api-|embed-|signup|about-you|re-|ow-|ies-|osat-|cb-|resilience-|hotspot|vessel|us-page|panel-locked|panel-loading|latest-brief-empty|insights-disabled)|\[data-variant|\[data-tv-mode/;
 
 const LABEL = 'caps or section label, not a sentence';
 const COUNT = 'count or coverage line (meta)';
@@ -72,6 +72,7 @@ const EXEMPT = {
   '.fc-footer-title': LABEL,
   '.threat-timeline-groups-title': LABEL,
   '.bis-section-title': LABEL,
+  '.iwr-section-title': LABEL,
   '.ed-summary': LABEL,
   '.fs-summary': LABEL,
   '.global-procurement-summary': COUNT,
@@ -112,14 +113,16 @@ function roleRules(role, { sized = true, sources = STYLE_SOURCES } = {}) {
     for (const m of text.matchAll(/([^{}`;]+)\{([^{}`]*)\}/g)) {
       const selector = m[1].trim().replace(/\s+/g, ' ');
       if (!/^[.#\w[:*&>]/.test(selector)) continue;
-      if (/[()=]/.test(selector.replace(/:(not|is|where|has)\([^)]*\)/g, ''))) continue;
+      // The Happy variant's panels are dashboard panels; only their variant scope differs.
+      const unscoped = (s) => s.replace(/(^|,\s*)\[data-variant=['"]happy['"]\]\s+/g, '$1');
+      if (/[()=]/.test(unscoped(selector).replace(/:(not|is|where|has)\([^)]*\)/g, ''))) continue;
       const size = /font-size\s*:\s*([^;]+)/.exec(m[2])?.[1].trim() ?? null;
       if (sized && !size) continue;
       for (const part of selector.split(',').map((s) => s.trim())) {
         const last = part.split(/[\s>+~]+/).pop().replace(/::?[\w-]+(\([^)]*\))?/g, '');
         const cls = last.split('.').filter(Boolean).pop() ?? '';
         if (!last.includes('.') || !role.test(cls)) continue;
-        if (OTHER_SELECTORS.test(` ${part}`)) continue;
+        if (OTHER_SELECTORS.test(` ${unscoped(part)}`)) continue;
         out.push({ file, selector: part, size });
       }
     }
@@ -199,6 +202,14 @@ describe('panel reading text has one size', () => {
     const offenders = NOTE_RULES.filter((r) => !/--fs-xs/.test(r.size) && !NOTE_EXEMPT[r.selector])
       .map((r) => `${r.file} ${r.selector}: ${r.size}`);
     assert.deepEqual(offenders, [], 'A note, hint, caveat or coverage line takes calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); anything else goes in NOTE_EXEMPT with its role');
+  });
+
+  it('checks Happy panel rules under their variant scope', () => {
+    const sources = [{ file: 'src/styles/happy-theme.css', text: `[data-variant="happy"] .hero-card-title { font-size: calc(var(--fs-lg) * 1); }\n[data-variant='happy'] .digest-card-summary { font-size: calc(var(--fs-body) * 1); }\n[data-tv-mode] .positive-card-title { font-size: 2rem; }` }];
+    assert.deepEqual(roleRules(READING, { sources }).map((r) => [r.selector, r.size]), [
+      ['[data-variant="happy"] .hero-card-title', 'calc(var(--fs-lg) * 1)'],
+      ["[data-variant='happy'] .digest-card-summary", 'calc(var(--fs-body) * 1)'],
+    ]);
   });
 
   it('sees a note rule that sets no size', () => {

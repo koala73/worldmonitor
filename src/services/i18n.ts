@@ -1,5 +1,10 @@
-import i18next from 'i18next';
-import LanguageDetector from 'i18next-browser-languagedetector';
+import {
+  createI18nEngine,
+  detectNavigatorLanguage,
+  pickSupportedLanguage,
+  type I18nTranslateOptions,
+  type TranslationDictionary,
+} from '../../shared/i18n-engine';
 
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { resolveLanguageTag } from '@/shared/language-tags';
@@ -11,24 +16,27 @@ import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import enShellTranslation from '../locales/en.shell.json';
 
 // Explicit-choice localStorage key. Written ONLY when the user manually picks
-// a language via Settings → Language. The default detector's `i18nextLng`
-// auto-cache is disabled (caches: []) — auto-detected navigator results no
-// longer poison localStorage and override the user's actual browser locale on
-// future visits. Anyone whose browser is French now sees French automatically;
-// the moment they pick another language explicitly, that choice persists here.
+// a language via Settings → Language. Auto-detected navigator results never
+// write to localStorage so they cannot override the user's actual browser
+// locale on future visits. Anyone whose browser is French now sees French
+// automatically; the moment they pick another language explicitly, that choice
+// persists here.
 
 const SUPPORTED_LANGUAGES = ['en', 'bg', 'cs', 'fr', 'de', 'el', 'es', 'hr', 'hu', 'it', 'pl', 'pt', 'nl', 'sv', 'ru', 'uk', 'ar', 'fa', 'zh', 'zh-TW', 'ja', 'ko', 'ro', 'tr', 'th', 'vi', 'hi', 'sw'] as const;
 type SupportedLanguage = typeof SUPPORTED_LANGUAGES[number];
-type TranslationDictionary = Record<string, unknown>;
 
 // Window event fired once the full (non-shell) dictionary for the active
-// language has been merged into i18next. The App listens for it to heal any
+// language has been merged into i18nEngine. The App listens for it to heal any
 // raw-key placeholders rendered during the shell-only first-paint window.
 // Shared constant so producer (here) and consumer (App.ts) can't drift.
 export const I18N_RESOURCES_LOADED_EVENT = 'wm:i18n:resources-loaded';
 export interface I18nResourcesLoadedDetail {
   language: SupportedLanguage;
 }
+
+const I18N_ENGINE_KEY = Symbol.for('worldmonitor.i18nEngine');
+const globalI18nStore = globalThis as Record<symbol, ReturnType<typeof createI18nEngine> | undefined>;
+export const i18nEngine = (globalI18nStore[I18N_ENGINE_KEY] ??= createI18nEngine());
 
 const SUPPORTED_LANGUAGE_SET = new Set<SupportedLanguage>(SUPPORTED_LANGUAGES);
 const loadedLanguages = new Set<SupportedLanguage>();
@@ -60,7 +68,7 @@ function applyDocumentDirection(lang: string): void {
 
 async function ensureLanguageLoaded(lng: string): Promise<SupportedLanguage> {
   const normalized = normalizeLanguage(lng);
-  if (loadedLanguages.has(normalized) && i18next.hasResourceBundle(normalized, 'translation')) {
+  if (loadedLanguages.has(normalized) && i18nEngine.hasResourceBundle(normalized)) {
     return normalized;
   }
 
@@ -82,34 +90,19 @@ async function ensureLanguageLoaded(lng: string): Promise<SupportedLanguage> {
     translation = await loader();
   }
 
-  i18next.addResourceBundle(normalized, 'translation', translation, true, true);
+  i18nEngine.addResourceBundle(normalized, translation, true, true);
   loadedLanguages.add(normalized);
   return normalized;
 }
 
 function notifyLanguageResourcesLoaded(language: SupportedLanguage): void {
-  if (normalizeLanguage(i18next.language || 'en') !== language) return;
+  if (normalizeLanguage(i18nEngine.language || 'en') !== language) return;
 
-  const dispatch = (): void => {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent<I18nResourcesLoadedDetail>(I18N_RESOURCES_LOADED_EVENT, { detail: { language } }),
-      );
-    }
-  };
-
-  // The full bundle is already registered (addResourceBundle ran inside
-  // ensureLanguageLoaded), so t() resolves correctly regardless of what happens
-  // next. We still re-run changeLanguage to refresh i18next's resolved store and
-  // notify any future `languageChanged` subscribers — there are none today, so
-  // the DOM healer fired by the event below is the actual repair path. Dispatch
-  // in `finally` so the event (and heal) lands AFTER changeLanguage settles,
-  // never racing a half-applied change, and still fires if it rejects.
-  void i18next.changeLanguage(i18next.language || language)
-    .catch((error) => {
-      console.warn(`Failed to refresh i18next after loading "${language}" locale`, error);
-    })
-    .finally(dispatch);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<I18nResourcesLoadedDetail>(I18N_RESOURCES_LOADED_EVENT, { detail: { language } }),
+    );
+  }
 }
 
 const ENGLISH_PRELOAD_MAX_ATTEMPTS = 3;
@@ -141,12 +134,32 @@ async function preloadEnglishTranslation(attempt = 0): Promise<void> {
     });
 }
 
+function detectInitialLanguage(): SupportedLanguage {
+  // Detection order:
+  // 1. wmQuery: shareable application-language URLs such as /dashboard?lang=fa.
+  //    These remain base-canonical and are not advertised as separately
+  //    indexable hreflang documents.
+  // 2. wmExplicit: reads ONLY the explicit-choice key (`wm-locale-explicit`).
+  //    Returns undefined when unset so detection falls through to navigator.
+  // 3. navigator: browser preference list.
+  // A source holding an unsupported tag is skipped, not resolved to English.
+  const queryLang = typeof window !== 'undefined' && typeof window.location !== 'undefined'
+    ? readQueryLanguage(window.location.href)
+    : undefined;
+  let explicit: string | null = null;
+  try {
+    explicit = localStorage.getItem(EXPLICIT_LOCALE_KEY);
+  } catch { /* private mode */ }
+  const preferred = pickSupportedLanguage([queryLang, explicit], SUPPORTED_LANGUAGE_SET, normalizeLanguage);
+  return (preferred ?? detectNavigatorLanguage(SUPPORTED_LANGUAGE_SET, normalizeLanguage)) as SupportedLanguage;
+}
+
 // Initialize i18n
 export async function initI18n({ waitForFullTranslation = false }: { waitForFullTranslation?: boolean } = {}): Promise<void> {
-  if (i18next.isInitialized) {
-    const currentLanguage = normalizeLanguage(i18next.language || 'en');
+  if (i18nEngine.isInitialized) {
+    const currentLanguage = normalizeLanguage(i18nEngine.language || 'en');
     await ensureLanguageLoaded(currentLanguage);
-    applyDocumentDirection(i18next.language || currentLanguage);
+    applyDocumentDirection(i18nEngine.language || currentLanguage);
     return;
   }
 
@@ -157,50 +170,15 @@ export async function initI18n({ waitForFullTranslation = false }: { waitForFull
   // (`wm-locale-explicit`) is preserved untouched.
   try { localStorage.removeItem('i18nextLng'); } catch { /* private mode */ }
 
-  // Custom detectors:
-  // - wmQuery honors shareable application-language URLs such as
-  //   /dashboard?lang=fa. These remain base-canonical and are not advertised
-  //   as separately indexable hreflang documents.
-  // - wmExplicit reads ONLY the explicit-choice key. Returns undefined when
-  //   unset so detection falls through to navigator. This replaces the default
-  //   `localStorage` step (which would read i18next's auto-cache key) so a user
-  //   whose browser is French always lands on French unless they've explicitly
-  //   chosen otherwise via Settings → Language.
-  const detector = new LanguageDetector();
-  detector.addDetector({
-    name: 'wmQuery',
-    lookup: () => readQueryLanguage(window.location.href),
-    cacheUserLanguage: () => { /* URL language is explicit per request, not persisted */ },
-  });
-  detector.addDetector({
-    name: 'wmExplicit',
-    lookup: () => {
-      try { return localStorage.getItem(EXPLICIT_LOCALE_KEY) || undefined; }
-      catch { return undefined; }
+  const detectedLanguage = detectInitialLanguage();
+  i18nEngine.init({
+    lng: detectedLanguage,
+    fallbackLng: 'en',
+    resources: {
+      en: enShellTranslation as TranslationDictionary,
     },
-    cacheUserLanguage: () => { /* writes go through explicit changeLanguage() */ },
   });
 
-  await i18next
-    .use(detector)
-    .init({
-      resources: {
-        en: { translation: enShellTranslation as TranslationDictionary },
-      },
-      supportedLngs: [...SUPPORTED_LANGUAGES],
-      nonExplicitSupportedLngs: true,
-      fallbackLng: 'en',
-      debug: import.meta.env.DEV,
-      interpolation: {
-        escapeValue: false, // not needed for these simple strings
-      },
-      detection: {
-        order: ['wmQuery', 'wmExplicit', 'navigator'],
-        caches: [], // never auto-write — only changeLanguage() persists
-      },
-    });
-
-  const detectedLanguage = normalizeLanguage(i18next.language || 'en');
   if (detectedLanguage === 'en') {
     if (waitForFullTranslation) await preloadEnglishTranslation();
     else void preloadEnglishTranslation();
@@ -209,16 +187,15 @@ export async function initI18n({ waitForFullTranslation = false }: { waitForFull
       ensureLanguageLoaded(detectedLanguage),
       ensureLanguageLoaded('en'),
     ]);
-    // Re-trigger translation resolution now that the detected bundle is loaded.
-    await i18next.changeLanguage(detectedLanguage);
+    i18nEngine.changeLanguage(detectedLanguage);
   }
 
-  applyDocumentDirection(i18next.language || detectedLanguage);
+  applyDocumentDirection(i18nEngine.language || detectedLanguage);
 }
 
 // Helper to translate
-export function t(key: string, options?: Record<string, unknown>): string {
-  return i18next.t(key, options);
+export function t(key: string, options?: I18nTranslateOptions): string {
+  return i18nEngine.t(key, options);
 }
 
 // Helper to change language. Persists to the explicit-choice key so the
@@ -234,13 +211,13 @@ export async function changeLanguage(lng: string): Promise<boolean> {
   const normalized = await ensureLanguageLoaded(lng);
   if (!languageChangeGuard.isCurrent(request)) return false;
 
-  await i18next.changeLanguage(normalized);
+  i18nEngine.changeLanguage(normalized);
   if (!languageChangeGuard.isCurrent(request)) return false;
 
   try { localStorage.setItem(EXPLICIT_LOCALE_KEY, normalized); } catch { /* private mode */ }
   applyDocumentDirection(normalized);
   // Drop any `?lang=` from the URL before reloading. `wmQuery` is first in
-  // detection.order, so a stale query param would out-rank the explicit choice
+  // detection order, so a stale query param would out-rank the explicit choice
   // we just persisted and silently revert the language on this very reload.
   try {
     const stripped = stripQueryLanguage(window.location.href);
@@ -254,7 +231,7 @@ export async function changeLanguage(lng: string): Promise<boolean> {
 
 // Helper to get current language (normalized to short code)
 export function getCurrentLanguage(): string {
-  const lang = i18next.language || 'en';
+  const lang = i18nEngine.language || 'en';
   return lang.split('-')[0]!;
 }
 
@@ -269,7 +246,7 @@ export function getCurrentLanguage(): string {
  * the feeds do not.
  */
 export function getCurrentLanguageTag(): string {
-  return normalizeLanguage(i18next.language || 'en');
+  return normalizeLanguage(i18nEngine.language || 'en');
 }
 
 export function getLocale(): string {

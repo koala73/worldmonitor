@@ -752,6 +752,8 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.ok(vercelIgnoreSource.includes("'docs/snapshots/'"));
     for (const path of [
       'docs/docs.json',
+      'scripts/shared/',
+      ':(exclude)scripts/shared/data-test-durations.json',
       'scripts/build-comparison-pages.mjs',
       'scripts/comparison-page-narratives.mjs',
       'scripts/comparison-shortlist.mjs',
@@ -880,6 +882,10 @@ describe('crawlable content corpus deployment contracts', () => {
       const expected = [];
       for (const { paths, status } of [
         { paths: ['scripts/shared/prediction-country-language.json', 'tests/prediction-country-index.test.mjs', 'tests/prediction-country-markets-pools.test.mts'], status: 1 },
+        { paths: ['scripts/shared/news-catalog.json'], status: 1 },
+        { paths: ['scripts/shared/story-identity.js'], status: 1 },
+        { paths: ['scripts/shared/orbital/pass-geometry.js'], status: 1 },
+        { paths: ['scripts/shared/data-test-durations.json'], status: 0 },
         { paths: ['scripts/seed-unrelated.mjs'], status: 0 },
         { paths: ['tests/unrelated.test.mjs'], status: 0 },
       ]) {
@@ -2435,9 +2441,9 @@ describe('docker runtime dependency guardrails', () => {
   it('installs runtime node_modules from a minimal dependency stage', () => {
     assert.match(dockerfileSource, /^FROM\s+node:\d+-alpine@sha256:[a-f0-9]{64}\s+AS\s+runtime-deps$/m);
     assert.match(dockerfileSource, /npm ci --omit=dev --omit=optional --ignore-scripts/);
-    assert.match(dockerfileSource, /COPY --from=runtime-deps \/app\/node_modules \.\/node_modules/);
+    assert.match(dockerfileSource, /COPY --from=runtime-deps (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
     assert.doesNotMatch(dockerfileSource, /npm prune --omit=dev/);
-    assert.doesNotMatch(dockerfileSource, /COPY --from=builder \/app\/node_modules \.\/node_modules/);
+    assert.doesNotMatch(dockerfileSource, /COPY (?:--\S+ )*--from=builder (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
   });
 
   it('keeps raw JS handler packages without copying the full app dependency graph', () => {

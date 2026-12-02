@@ -11,7 +11,7 @@
  * Server and MCP code only. shared/source-provenance.ts is bundled into the
  * browser through src/config/feeds.ts, so the profile is joined here instead.
  */
-import outletProfileData from '../../shared/outlet-profile.json';
+import outletProfileData from '../../scripts/shared/outlet-profile.json';
 
 export const OUTLET_AUDIENCES = ['domestic', 'international', 'diaspora'] as const;
 export type OutletAudience = typeof OUTLET_AUDIENCES[number];

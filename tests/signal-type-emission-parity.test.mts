@@ -88,7 +88,7 @@ interface RuntimeProducer {
 const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   {
     types: ['velocity_spike', 'convergence', 'triangulation'],
-    emitterFile: 'shared/correlation-findings-core.js',
+    emitterFile: 'scripts/shared/correlation-findings-core.js',
     emitterSymbol: /export function detectVelocitySpikes\(/,
     runtimePath: [
       { file: 'src/services/analysis-core.ts', evidence: /detectVelocitySpikes\(/ },
@@ -102,7 +102,7 @@ const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
       'flow_price_divergence',
       'explained_market_move',
     ],
-    emitterFile: 'shared/market-alert-core.js',
+    emitterFile: 'scripts/shared/market-alert-core.js',
     emitterSymbol: /export function detectMarketAlerts\(/,
     runtimePath: [
       { file: 'src/services/analysis-core.ts', evidence: /detectMarketAlerts\(/ },
@@ -111,7 +111,7 @@ const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   },
   {
     types: ['flow_drop'],
-    emitterFile: 'shared/market-alert-core.js',
+    emitterFile: 'scripts/shared/market-alert-core.js',
     emitterSymbol: /export function detectPipelineFlowDrops\(/,
     runtimePath: [
       { file: 'src/services/analysis-core.ts', evidence: /detectPipelineFlowDrops\(/ },
@@ -138,7 +138,7 @@ const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   },
   {
     types: ['military_surge'],
-    emitterFile: 'shared/analysis-military-surge.ts',
+    emitterFile: 'scripts/shared/military-surge-core.js',
     emitterSymbol: /export function surgeAlertToSignal\(/,
     runtimePath: [
       { file: 'src/services/military-surge.ts', evidence: /return surgeAlertToSignalCore\(surge\)/ },

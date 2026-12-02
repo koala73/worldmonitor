@@ -162,7 +162,7 @@ test('Zapier suites have a CI owner on integration and shared registry changes',
     cwd: root, exclude: ['**/node_modules/**'],
   }).filter((path) => statSync(resolve(root, path)).isFile());
   assert.ok(integrationFiles.filter((path) => path.endsWith('.test.js')).length >= 15);
-  const inputs = [...integrationFiles, 'shared/event-triggers.json', workflowPath,
+  const inputs = [...integrationFiles, 'scripts/shared/event-triggers.json', workflowPath,
     'tests/package-test-command-paths.test.mjs', '.github/scripts/deploy-gate.sh'];
   for (const event of ['pull_request', 'push']) {
     const trigger = workflow.on[event];

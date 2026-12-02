@@ -125,6 +125,7 @@ describe("investigation user actions (subscribe, vote, pin)", () => {
       humanSlop: 0,
       agentSignal: 0,
       agentSlop: 0,
+      revision: 1,
     });
 
     // Same clientRequestId returns idempotent result without changing verdict.
@@ -154,6 +155,7 @@ describe("investigation user actions (subscribe, vote, pin)", () => {
       humanSlop: 1,
       agentSignal: 0,
       agentSlop: 0,
+      revision: 2,
     });
 
     // Agent vote for the same user is tallied independently from human votes.
@@ -169,6 +171,7 @@ describe("investigation user actions (subscribe, vote, pin)", () => {
       humanSlop: 1,
       agentSignal: 1,
       agentSlop: 0,
+      revision: 3,
     });
 
     const userState = await t.query(internal.investigations.getUserInvestigationState, {

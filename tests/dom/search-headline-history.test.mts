@@ -1,7 +1,7 @@
 // Cmd+K finds a headline the dashboard no longer holds: the real SearchModal
 // and the real HeadlineHistorySearch provider, with the server answer faked.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import en from '@/locales/en.json';
 
@@ -41,17 +41,16 @@ let selected: SearchResult[];
 let loadedNews: string[];
 let loadedText: Map<string, string>;
 
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
+beforeAll(() => {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({
       lng: 'en',
       fallbackLng: 'en',
-      resources: { en: { translation: en as Record<string, unknown> } },
-      interpolation: { escapeValue: false },
+      resources: { en: en as Record<string, unknown> },
     });
   } else {
-    i18next.addResourceBundle('en', 'translation', en as Record<string, unknown>, true, true);
-    await i18next.changeLanguage('en');
+    i18nEngine.addResourceBundle('en', en as Record<string, unknown>, true, true);
+    i18nEngine.changeLanguage('en');
   }
 });
 

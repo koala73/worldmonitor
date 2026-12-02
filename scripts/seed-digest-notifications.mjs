@@ -26,7 +26,7 @@ import { loadEnvFile } from './_env-file.mjs';
 loadEnvFile(import.meta.url);
 
 const require = createRequire(import.meta.url);
-const DIGEST_DIPLOMACY_DATA = require('../shared/diplomacy-keywords.json');
+const DIGEST_DIPLOMACY_DATA = require('./shared/diplomacy-keywords.json');
 // Watchlist story alerts (#4922 U3): stocks.json feeds the ticker
 // dictionary; loaded via the createRequire JSON pattern this file already
 // uses for diplomacy-keywords.json (avoids the two-sided `with {type:

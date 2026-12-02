@@ -2105,7 +2105,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "TelQuel",
-          "url": "https://telquel.ma/feed",
+          "url": "https://telquel.ma/feed?format=rss",
           "lang": "fr",
           "fetchInAllLanguages": true
         },
@@ -5894,7 +5894,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
       "github": [
         {
           "name": "GitHub Blog",
-          "url": "https://github.blog/feed/"
+          "url": "https://blog.github.com/feed/"
         },
         {
           "name": "Dev Events",

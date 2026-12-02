@@ -2188,7 +2188,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "TelQuel",
-          "url": "https://telquel.ma/feed",
+          "url": "https://telquel.ma/feed?format=rss",
           "lang": "fr",
           "fetchInAllLanguages": true
         },
@@ -5891,7 +5891,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
       "github": [
         {
           "name": "GitHub Blog",
-          "url": "https://github.blog/feed/"
+          "url": "https://blog.github.com/feed/"
         },
         {
           "name": "GitHub Trending",

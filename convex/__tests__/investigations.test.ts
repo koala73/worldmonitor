@@ -9,6 +9,7 @@ import {
   canTransitionInvestigationStatus,
   validateDeclarativeSensorSpec,
 } from "../../shared/investigation-domain";
+import { subtractVoteTallies } from "../investigations";
 
 const modules = import.meta.glob("../**/*.ts");
 const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
@@ -734,6 +735,12 @@ describe("convex/http investigation relay secret separation", () => {
       }),
     );
 
+    // Never-voted tallies report revision 0 so the server can cache them.
+    const unvoted = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_tally_incremental",
+    });
+    expect(unvoted?.voteTallies).toEqual({ humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 0 });
+
     const v1 = await t.mutation(internal.investigations.voteInvestigation, {
       userId: "user_pro_1",
       investigationId: "inv_tally_incremental",
@@ -741,7 +748,7 @@ describe("convex/http investigation relay secret separation", () => {
       verdict: "signal",
       clientRequestId: "req-1",
     });
-    expect(v1.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+    expect(v1.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 1 });
 
     // Idempotent replay does not double-count
     const v1Replay = await t.mutation(internal.investigations.voteInvestigation, {
@@ -752,7 +759,7 @@ describe("convex/http investigation relay secret separation", () => {
       clientRequestId: "req-1",
     });
     expect(v1Replay.idempotent).toBe(true);
-    expect(v1Replay.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 });
+    expect(v1Replay.tallies).toEqual({ humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 1 });
 
     // Flip human vote from signal -> slop and add separate agent signal vote
     const v2 = await t.mutation(internal.investigations.voteInvestigation, {
@@ -762,7 +769,7 @@ describe("convex/http investigation relay secret separation", () => {
       verdict: "slop",
       clientRequestId: "req-2",
     });
-    expect(v2.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 0, agentSlop: 0 });
+    expect(v2.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 0, agentSlop: 0, revision: 2 });
 
     const v3 = await t.mutation(internal.investigations.voteInvestigation, {
       userId: "user_pro_1",
@@ -771,12 +778,24 @@ describe("convex/http investigation relay secret separation", () => {
       verdict: "signal",
       clientRequestId: "req-3",
     });
-    expect(v3.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
+    expect(v3.tallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0, revision: 3 });
 
     const fetched = await t.query(internal.investigations.getByInvestigationId, {
       investigationId: "inv_tally_incremental",
     });
-    expect(fetched?.investigation.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
-    expect(fetched?.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0 });
+    expect(fetched?.investigation.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0, revision: 3 });
+    expect(fetched?.voteTallies).toEqual({ humanSignal: 0, humanSlop: 1, agentSignal: 1, agentSlop: 0, revision: 3 });
+  });
+
+  test("account deletion subtracts a user's votes and still advances the tally revision", () => {
+    expect(subtractVoteTallies(
+      { humanSignal: 2, humanSlop: 1, agentSignal: 1, agentSlop: 0, revision: 7 },
+      { humanSignal: 1, humanSlop: 0, agentSignal: 2, agentSlop: 0 },
+    )).toEqual({ humanSignal: 1, humanSlop: 1, agentSignal: 0, agentSlop: 0, revision: 8 });
+    // Tallies stored before the revision counter existed start at 1.
+    expect(subtractVoteTallies(
+      { humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 },
+      { humanSignal: 1, humanSlop: 0, agentSignal: 0, agentSlop: 0 },
+    )).toEqual({ humanSignal: 0, humanSlop: 0, agentSignal: 0, agentSlop: 0, revision: 1 });
   });
 });

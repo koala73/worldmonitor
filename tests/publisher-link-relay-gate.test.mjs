@@ -47,8 +47,8 @@ describe('publisher-link relay gate (#8398)', () => {
     assert.equal(gateRelayStoryLink('javascript:alert(1)', 'reuters'), '');
   });
 
-  it('stays in sync with PUBLISHER_FAMILY_DOMAINS in shared/publisher-families.js', () => {
-    const src = readFileSync(new URL('../shared/publisher-families.js', import.meta.url), 'utf8');
+  it('stays in sync with PUBLISHER_FAMILY_DOMAINS in scripts/shared/publisher-families.js', () => {
+    const src = readFileSync(new URL('../scripts/shared/publisher-families.js', import.meta.url), 'utf8');
     const tableMatch = src.match(/const PUBLISHER_FAMILY_DOMAINS = Object\.freeze\(\{([\s\S]*?)\n\}\);/);
     assert.ok(tableMatch, 'curated domain table found in shared/publisher-families.js');
     const sharedTable = {};
@@ -79,7 +79,7 @@ describe('publisher-link relay gate (#8398)', () => {
     // ingest allows it — a silent divergence. Parse both tables from the
     // shared source and require full label coverage.
     const relay = require('../scripts/lib/publisher-link-relay-gate.cjs');
-    const src = readFileSync(new URL('../shared/publisher-families.js', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../scripts/shared/publisher-families.js', import.meta.url), 'utf8');
     const dataMatch = src.match(/const PUBLISHER_FAMILY_DATA = \{([\s\S]*?)\n\};/);
     assert.ok(dataMatch, 'curated family data found in shared/publisher-families.js');
     // Simpler: extract family ids that have a domain-table entry.
