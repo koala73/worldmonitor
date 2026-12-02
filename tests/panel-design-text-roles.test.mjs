@@ -275,6 +275,18 @@ describe('panel reading text has one size', () => {
     }
   });
 
+  it('keeps the News and Markets axis labels at a fixed size, since the chart margins are fixed', () => {
+    // The chart's gutters and date spacing are sized for 10px labels; scaling the labels with the
+    // text setting overlaps the dates and overflows the value gutter at 200%.
+    const src = readFileSync(join(ROOT, 'src/components/NewsMarketCorrelationPanel.ts'), 'utf8');
+    const labels = src.match(/<text [^`]*?>\$\{/g) ?? [];
+    assert.ok(labels.length >= 2, 'finds the axis labels');
+    for (const l of labels) {
+      assert.match(l, /font-size:var\(--fs-xs\)/, 'axis label uses --fs-xs');
+      assert.doesNotMatch(l, /wm-panel-effective-scale/, 'axis label does not scale with the text setting');
+    }
+  });
+
   it('keeps words off the number sizes in the panels fixed by this batch', () => {
     // 14px and up is for numbers. These rules once set sentences there.
     for (const sel of ['.risk-no-data-title', '.posture-loading-title', '.cp-seeding-title', '.trade-revenue-headline']) {
