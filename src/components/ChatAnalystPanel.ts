@@ -847,6 +847,9 @@ export class ChatAnalystPanel extends Panel {
             chip.className = 'chat-action-chip chat-action-chip--control chat-action-chip--undone';
             chip.textContent = `Undone: ${label}`;
             replaceChildren(row, chip);
+          } else if (outcome === 'wrong_tab') {
+            undoBtn.disabled = false;
+            undoBtn.title = 'Switch back to the tab where this was done, then Undo.';
           } else if (outcome === 'superseded') {
             undoBtn.textContent = 'Can\u2019t undo';
             undoBtn.title = 'The dashboard changed after this action. Undo would discard that change.';

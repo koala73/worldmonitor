@@ -218,8 +218,11 @@ export type AgentBusActionParseResult =
  */
 export type AnalystActionExecutionTier = 'auto_undo' | 'confirm' | 'handoff';
 
-/** `superseded`: the dashboard no longer shows what the action produced, so reverting would discard a later change. */
-export type AnalystUndoOutcome = 'undone' | 'superseded' | 'failed';
+/**
+ * `superseded`: the dashboard no longer shows what the action produced, so reverting would discard a later change.
+ * `wrong_tab`: the action belongs to another workspace tab; Undo works again once the user is back on it.
+ */
+export type AnalystUndoOutcome = 'undone' | 'superseded' | 'wrong_tab' | 'failed';
 
 export const ANALYST_ACTION_EXECUTION_TIER: Readonly<
   Record<AgentBusAction['type'], AnalystActionExecutionTier>
