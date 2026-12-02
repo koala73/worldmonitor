@@ -840,3 +840,15 @@ test('readXlsxFirstSheet refuses a workbook whose declared expansion exceeds its
   zip.writeUInt32LE(1_500_000_000, cd + 24);
   assert.throws(() => readXlsxFirstSheet(zip), /document expands past/);
 });
+
+test('readXlsxFirstSheet caps the padded width of the rows it builds', () => {
+  // Each 25-byte <row><c r="XFD.."/></row> pads a row to 16,384 slots, so the
+  // ZIP budget alone does not bound what this reader allocates.
+  const rows = Array.from({ length: 3_000 }, (_, i) => `<row r="${i + 1}"><c r="XFD${i + 1}" t="inlineStr"><is><t>x</t></is></c></row>`).join('');
+  const zip = zipSync({
+    'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
+  });
+  assert.throws(() => readXlsxFirstSheet(zip), /worksheet exceeds/);
+});

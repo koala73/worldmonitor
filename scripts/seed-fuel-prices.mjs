@@ -529,6 +529,9 @@ const COMCOM_FUEL_PAGE = `${COMCOM_ORIGIN}/regulated-industries/fuel/quarterly-m
 const HONEST_UA = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
 const NZ_MAX_AGE_DAYS = 35;
 const XLSX_MAX_COLUMNS = 16_384;
+// Rows are padded to their rightmost cell, so cap the summed width: a 25-byte
+// far-right cell otherwise costs 16,384 slots.
+const XLSX_MAX_ROW_SLOTS = 5_000_000;
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
 export function latestComComFuelDataUrl(html) {
@@ -578,6 +581,7 @@ export function readXlsxFirstSheet(bytes) {
   if (!sheet) throw new Error(`worksheet ${sheetPath} missing`);
   const shared = [...(part('xl/sharedStrings.xml') ?? '').matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map(m => joinedText(m[1]));
   const rows = [];
+  let slots = 0;
   for (const rowMatch of sheet.matchAll(/<(?:\w+:)?row\b[^>]*>([\s\S]*?)<\/(?:\w+:)?row>/g)) {
     const row = [];
     let position = 0;
@@ -596,6 +600,10 @@ export function readXlsxFirstSheet(bytes) {
       if (type === 's' && raw != null) value = shared[Number(raw)] ?? '';
       else if (type === 'inlineStr') value = joinedText(body);
       else if (raw != null) value = xmlText(raw);
+      if (col >= row.length) {
+        slots += col + 1 - row.length;
+        if (slots > XLSX_MAX_ROW_SLOTS) throw new Error(`worksheet exceeds ${XLSX_MAX_ROW_SLOTS} cells`);
+      }
       while (row.length < col) row.push('');
       row[col] = value;
     }
