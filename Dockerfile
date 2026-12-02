@@ -133,7 +133,10 @@ COPY --chown=appuser:appgroup docker/validate-session-secret.mjs /app/validate-s
 # API server
 COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/local-api-server.mjs ./local-api-server.mjs
 COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/package.json ./package.json
-COPY --from=builder --chown=appuser:appgroup /app/shared/llm-health-providers.js /app/shared/desktop-key-access.js /app/shared/selfhost-relay-paths.js /app/shared/ema-issuer.js ./shared/
+COPY --from=builder --chown=appuser:appgroup /app/shared/llm-health-providers.js ./shared/llm-health-providers.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/desktop-key-access.js ./shared/desktop-key-access.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/selfhost-relay-paths.js ./shared/selfhost-relay-paths.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/ema-issuer.js ./shared/ema-issuer.js
 
 # Static data files used by handlers at runtime
 COPY --from=builder --chown=appuser:appgroup /app/data ./data
