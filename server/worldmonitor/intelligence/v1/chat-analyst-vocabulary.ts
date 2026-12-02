@@ -1,10 +1,10 @@
 /**
- * The names WM Analyst recognizes in a dashboard command. Panel names come
- * from the catalog (shared/dashboard-vocabulary.generated.ts) and country
- * names from shared/country-mention.js. A name matches only as a whole
- * phrase, so "Market Implications" can never fall back to "Markets".
+ * The names WM Analyst recognizes in a dashboard command. Panel names and map
+ * layer labels come from the catalogs (shared/dashboard-vocabulary.generated.ts)
+ * and country names from shared/country-mention.js. A name matches only as a
+ * whole phrase, so "Market Implications" can never fall back to "Markets".
  */
-import { DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
+import { DASHBOARD_LAYER_LABELS, DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
 import { resolveGeoScope } from './chat-analyst-geo-scope';
 
 // No catalog name comes close; the cap keeps lookups on user text cheap.
@@ -96,6 +96,22 @@ const PANEL_BY_PHRASE: ReadonlyMap<string, PanelName> = (() => {
 export function lookupPanel(text: string): PanelName | undefined {
   if (text.length > MAX_PHRASE_LENGTH) return undefined;
   return PANEL_BY_PHRASE.get(normalizePhrase(text));
+}
+
+export interface LayerName {
+  key: string;
+  /** The label the user typed: the registry label or the English UI label. */
+  name: string;
+}
+
+const LAYER_BY_PHRASE: ReadonlyMap<string, LayerName> = new Map(
+  Object.entries(DASHBOARD_LAYER_LABELS).flatMap(([key, labels]) =>
+    labels.map((name) => [normalizePhrase(name), { key, name }] as const)),
+);
+
+export function lookupLayer(text: string): LayerName | undefined {
+  if (text.length > MAX_PHRASE_LENGTH) return undefined;
+  return LAYER_BY_PHRASE.get(normalizePhrase(text));
 }
 
 export interface CountryName {

@@ -11,8 +11,15 @@
  */
 
 import { parseAgentBusAction, type AgentBusAction } from '../../../../shared/agent-bus-actions';
-import type { DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
-import { lookupCountry, lookupPanel, type CountryName, type PanelName } from './chat-analyst-vocabulary';
+import { MAX_LAYER_ACTION_TARGETS, type DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
+import {
+  lookupCountry,
+  lookupLayer,
+  lookupPanel,
+  type CountryName,
+  type LayerName,
+  type PanelName,
+} from './chat-analyst-vocabulary';
 
 export { ANALYST_PANEL_INTENTS } from './chat-analyst-vocabulary';
 
@@ -81,9 +88,11 @@ const OPEN_PANEL_VERB_SOURCE =
 const FOCUS_PANEL_VERB_SOURCE = 'focus\\s+on';
 const ENABLE_PANEL_VERB_SOURCE = '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
 const MAP_MOVE_VERB_SOURCE = '(?:zoom|pan|fly|cent(?:er|re))';
+const LAYER_ON_VERB_SOURCE = '(?:show(?:\\s+(?:me|us))?|display|turn\\s+on|switch\\s+on|enable|add|activate)';
+const LAYER_OFF_VERB_SOURCE = '(?:hide|turn\\s+off|switch\\s+off|disable|remove|deactivate)';
 
 const COMMAND_VERB_SOURCE =
-  `(?:${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE}|${MAP_MOVE_VERB_SOURCE}|move|focus|pin|save)`;
+  `(?:${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE}|${MAP_MOVE_VERB_SOURCE}|${LAYER_OFF_VERB_SOURCE}|move|focus|pin|save)`;
 const COMMAND_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b`, 'i');
 const MAP_MOVE_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${MAP_MOVE_VERB_SOURCE}\\b`, 'i');
 
@@ -136,10 +145,50 @@ function parsePanelClause(clause: string): PanelCommand | null {
   return { kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open', panel };
 }
 
+const LAYER_CLAUSE_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}(?:(?<on>${LAYER_ON_VERB_SOURCE})|${LAYER_OFF_VERB_SOURCE})\\s+(?<object>\\S.*)$`,
+  'is',
+);
+// A layer command calls its target a layer or puts it on the map: "Turn on the
+// Fires layer", "Show Fires on the map". "Turn on the Fires layer in Ukraine"
+// asks for more than a layer switch, so it names nothing.
+const MAP_PLACE_SOURCE = '(?:on|onto|to|from|off|in)\\s+(?:the\\s+|my\\s+)?(?:map|globe)';
+const LAYER_OBJECT_RE = new RegExp(
+  `^(?<list>.+?)(?:\\s+(?:layers?|overlays?)(?:\\s+${MAP_PLACE_SOURCE})?|\\s+${MAP_PLACE_SOURCE})$`,
+  'is',
+);
+const LAYER_LIST_SEPARATOR_RE = /\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/i;
+const LAYER_NOUN_TAIL_RE = /\s+(?:layers?|overlays?)$/i;
+
+interface LayerCommand {
+  on: boolean;
+  layers: LayerName[];
+  /** Where the layer names sit in the clause. */
+  namesStart: number;
+  namesEnd: number;
+}
+
+// Every item of the list must be a layer label, so "Turn on the Fires and
+// Ukraine layers" switches nothing.
+function parseLayerClause(clause: string): LayerCommand | null {
+  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.object) return null;
+  const list = LAYER_OBJECT_RE.exec(groups.object.replace(TRAILING_FILLER_RE, ''))?.groups?.list;
+  if (!list) return null;
+  const layers: LayerName[] = [];
+  for (const item of list.split(LAYER_LIST_SEPARATOR_RE)) {
+    const layer = lookupLayer(item.replace(LEADING_DETERMINER_RE, '').replace(LAYER_NOUN_TAIL_RE, ''));
+    if (!layer) return null;
+    layers.push(layer);
+  }
+  const namesStart = clause.length - groups.object.length;
+  return { on: groups.on !== undefined, layers, namesStart, namesEnd: namesStart + list.length };
+}
+
 // A chain point splits only when what follows is itself a command, so "Open
 // markets and open borders are under pressure" stays one clause of analysis.
 function isChainedCommand(clause: string): boolean {
-  if (MAP_MOVE_START_RE.test(clause) || parsePanelClause(clause)) return true;
+  if (MAP_MOVE_START_RE.test(clause) || parsePanelClause(clause) || parseLayerClause(clause)) return true;
   return COMMAND_START_RE.test(clause)
     && (isMapCommand(clause) || OPEN_SETTINGS_COMMAND_RE.test(clause) || INVESTIGATION_ID_IN_TEXT_RE.test(clause));
 }
@@ -419,6 +468,26 @@ function buildPanelAction(query: string): AgentBusAction | null {
   return null;
 }
 
+// "Show Middle East Strikes on the map" switches a layer; it does not move the
+// map to the Middle East. The rest of a layer command still counts, so "Show
+// the Fires layer on the map and zoom to Ukraine" keeps its map noun.
+function withoutLayerNames(sentence: string): string {
+  const command = stripLeadingInterjection(sentence);
+  if (!COMMAND_START_RE.test(command)) return sentence;
+  let masked = command;
+  let from = 0;
+  for (const clause of commandClauses(command)) {
+    const start = command.indexOf(clause, from);
+    from = start + clause.length;
+    const layer = parseLayerClause(clause);
+    if (!layer) continue;
+    masked = masked.slice(0, start + layer.namesStart)
+      + ' '.repeat(layer.namesEnd - layer.namesStart)
+      + masked.slice(start + layer.namesEnd);
+  }
+  return masked;
+}
+
 function buildMapMoveAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   // The command lives in one sentence; a map verb inside a question
@@ -427,8 +496,9 @@ function buildMapMoveAction(query: string): AgentBusAction | null {
   // the map to Europe"), skipping sentences that are questions.
   let target: MapTarget | undefined;
   for (const sentence of splitSentences(stripLeadingInterjection(query))) {
-    if (!isMapCommand(sentence) || isAnalyticalQuestion(sentence)) continue;
-    target = mapTarget(mapCommandClause(sentence));
+    const command = withoutLayerNames(sentence);
+    if (!isMapCommand(command) || isAnalyticalQuestion(command)) continue;
+    target = mapTarget(mapCommandClause(command));
     if (target) break;
   }
   if (!target) return null;
@@ -445,6 +515,49 @@ function buildMapMoveAction(query: string): AgentBusAction | null {
     label: target.view.label,
     view: target.view.view,
     reason: 'Analyst inferred an explicit map view request.',
+  });
+}
+
+function layerList(names: readonly string[]): string {
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function layersLabel(on: readonly string[], off: readonly string[]): string {
+  const noun = on.length + off.length === 1 ? 'layer' : 'layers';
+  const label = on.length && off.length
+    ? `Show ${layerList(on)}, hide ${layerList(off)}`
+    : `${on.length ? 'Show' : 'Hide'} the ${layerList(on.length ? on : off)} ${noun}`;
+  return label.length <= 96 ? label : `Update ${on.length + off.length} map layers`;
+}
+
+// One action for every layer the message switches. A layer asked both on and
+// off is dropped, and a list longer than the action accepts is declined rather
+// than cut short.
+function buildLayersAction(query: string): AgentBusAction | null {
+  const requested = new Map<string, { name: string; on: boolean }>();
+  const contradicted = new Set<string>();
+  for (const clauses of commandSentenceClauses(query)) {
+    for (const clause of clauses) {
+      const command = parseLayerClause(clause);
+      if (!command) continue;
+      for (const layer of command.layers) {
+        const earlier = requested.get(layer.key);
+        if (!earlier) requested.set(layer.key, { name: layer.name, on: command.on });
+        else if (earlier.on !== command.on) contradicted.add(layer.key);
+      }
+    }
+  }
+  for (const key of contradicted) requested.delete(key);
+  if (requested.size === 0 || requested.size > MAX_LAYER_ACTION_TARGETS) return null;
+  const entries = [...requested];
+  return validatedAction({
+    type: 'set_layers',
+    label: layersLabel(
+      entries.filter(([, layer]) => layer.on).map(([, layer]) => layer.name),
+      entries.filter(([, layer]) => !layer.on).map(([, layer]) => layer.name),
+    ),
+    layers: Object.fromEntries(entries.map(([key, layer]) => [key, layer.on])),
+    reason: 'Analyst inferred an explicit map layer request.',
   });
 }
 
@@ -548,6 +661,7 @@ export function buildActionEvents(query: string): AgentBusAction[] {
     buildInvestigationAction(query),
     panelAction,
     mapMove,
+    buildLayersAction(query),
     buildOpenSettingsAction(query),
     buildOpenBillingAction(query),
     buildSuggestWidgetAction(query),

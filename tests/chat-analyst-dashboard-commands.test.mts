@@ -339,6 +339,9 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Open Fires', ['open_panel:satellite-fires']],
       ['Zoom the map to Ukraine and turn on the Fires layer', ['focus_country:UA', 'set_layers:fires=true']],
       ['Turn on the Fires layer and zoom the map to Europe', ['set_view:eu', 'set_layers:fires=true']],
+      ['Show the Fires layer on the map and zoom to Ukraine', ['focus_country:UA', 'set_layers:fires=true']],
+      // No "map" or "globe": the layer command alone does not license a move.
+      ['Turn on the Fires layer and zoom to Ukraine', ['set_layers:fires=true']],
     ]), []);
   });
 
@@ -357,6 +360,7 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Turn on the Fires and Aviation layers', ['set_layers:fires=true,flights=true']],
       ['Turn on Fires, Aviation and Protests on the map', ['set_layers:fires=true,flights=true,protests=true']],
       ['Turn on the Fires layer and hide the Aviation layer', ['set_layers:fires=true,flights=false']],
+      ['Show the Fires layer and the Aviation layer', ['set_layers:fires=true,flights=true']],
       ['Turn on the Fires layer and turn off the Fires layer', []],
     ]), []);
   });
