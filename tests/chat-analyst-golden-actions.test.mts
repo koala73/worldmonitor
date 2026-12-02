@@ -632,7 +632,9 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     assert.match(help, /Refunds: .*non-refundable except/);
     assert.match(help, /Refunds: .*Beta, preview, and experimental features are excluded/);
     // The notice is World Monitor's duty, not a deadline for the user ("after 30 days' notice" read as one).
-    assert.match(help, /Refunds: .*World Monitor gives at least 30 days' notice/);
+    // Both refund cases carry the notice, each on its own clause.
+    assert.match(help, /permanently degrades a feature[^)]*\(World Monitor gives at least 30 days' notice/);
+    assert.match(help, /cancel before it takes effect \(World Monitor gives at least 30 days' notice/);
     assert.doesNotMatch(help, /after 30 days' notice/);
     assert.match(help, /Enterprise seats are set by the signed agreement/);
     assert.match(help, /https:\/\/www\.worldmonitor\.app\/docs\/terms/);
