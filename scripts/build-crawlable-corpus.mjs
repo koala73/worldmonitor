@@ -4282,7 +4282,7 @@ ${liveGrid}
           })}
           <button class="refresh" type="button" data-live-refresh disabled>Refresh live data</button>
         </div>
-        <noscript><p>Enable JavaScript to load the live reading. ${hasPulse ? `The published ${escapeHtml(country.name)} pulse remains available without JavaScript.` : `The ${escapeHtml(country.name)} structural resilience snapshot remains available without JavaScript.`}</p></noscript>
+        <noscript><p>Enable JavaScript to load the live reading. ${hasPulse ? `The published ${escapeHtml(country.name)} pulse needs no JavaScript.` : `The ${escapeHtml(country.name)} resilience snapshot needs no JavaScript.`}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(mapUrl)}">Open ${escapeHtml(country.name)} on the live map →</a>
 ${renderCountryDevelopments({ countryCode: country.code, countryName: country.name, developments, ciiEntry, pulse })}
@@ -5878,7 +5878,7 @@ ${countryRows}
           })}
           <button class="refresh" type="button" data-live-refresh disabled>Refresh live data</button>
         </div>
-        <noscript><p>Enable JavaScript to refresh current monthly summaries. ${hasPulse ? `The published ${escapeHtml(crisis.title)} pulse remains available without JavaScript.` : `The ${escapeHtml(crisis.title)} tracker scope and methodology remain available without JavaScript.`}</p></noscript>
+        <noscript><p>Enable JavaScript to refresh current monthly summaries. ${hasPulse ? `The published ${escapeHtml(crisis.title)} pulse needs no JavaScript.` : `The ${escapeHtml(crisis.title)} tracker scope and methodology need no JavaScript.`}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(dashboardUrl)}">Investigate this crisis in World Monitor →</a>
 ${snapshotSection}
