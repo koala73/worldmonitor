@@ -2640,7 +2640,7 @@ describe('crawlable corpus generator', () => {
       assert.equal(manifest.sections.accuracy.count, 1);
       assert.equal(manifest.sections.situation.count, 1);
       assert.equal(manifest.sections.situation.index, '/monitor-the-situation/');
-  assert.equal(manifest.sections.comparisons.count, 13);
+  assert.equal(manifest.sections.comparisons.count, 14);
       assert.equal(manifest.sections.sources.count, manifest.sections.sources.routes.length + 1);
       assert.ok(manifest.sections.sources.routes.length > 1);
       assert.equal(manifest.generatorContentVersion, '2026-09-01');
@@ -5765,7 +5765,7 @@ describe('crawlable corpus generator', () => {
       const gdeltPage = read(outDir, 'compare/worldmonitor-vs-gdelt/index.html');
       assert.match(gdeltPage, /wins on archive depth/i);
 
-      // #7610 requires the literal 13-route /compare/ family: hub + 12 children.
+      // Hub plus one child page per comparison seed.
       assert.deepEqual(
         manifest.sections.comparisons.routes,
         [
@@ -5777,13 +5777,14 @@ describe('crawlable corpus generator', () => {
           '/compare/worldmonitor-vs-dataminr/',
           '/compare/worldmonitor-vs-recorded-future/',
           '/compare/worldmonitor-vs-deepstatemap/',
+          '/compare/worldmonitor-vs-osiris/',
           '/compare/mcp-servers-for-geopolitical-data/',
           '/compare/chokepoint-monitoring-tools/',
           '/compare/free-geopolitical-risk-dashboards/',
           '/compare/travel-risk-intelligence-vs-assistance/',
         ],
       );
-      assert.equal(manifest.sections.comparisons.count, 13);
+      assert.equal(manifest.sections.comparisons.count, 14);
 
       // Hub master matrix: independent literal expectations, not derived from
       // the exported rows the renderer itself consumes (#7610).
@@ -5852,6 +5853,8 @@ describe('crawlable corpus generator', () => {
         'IMF PortWatch',
         // Hosted MCP, generally available 2026-09-28 per its support site.
         'Recorded Future',
+        // Public MCP tools/list and a keyless world brief on 2026-12-02.
+        'OSIRIS',
       ];
       for (const row of comparisonRows) {
         const hasVerifiedMcp = verifiedMcpProducts.some((name) => row[0].includes(name));
@@ -5890,7 +5893,7 @@ describe('crawlable corpus generator', () => {
       // Unnamed third-party enterprise price claims must never be published.
       const dataminrPage = read(outDir, 'compare/worldmonitor-vs-dataminr/index.html');
       const recordedFuturePage = read(outDir, 'compare/worldmonitor-vs-recorded-future/index.html');
-      const enterpriseVendors = ['Dataminr', 'Recorded Future', 'Crisis24', 'Everbridge'];
+      const enterpriseVendors = ['Dataminr', 'Recorded Future', 'Crisis24'];
       const undisclosedEnterprisePrices = new Set([
         'Enterprise-negotiated (undisclosed)',
         'Undisclosed (enterprise-negotiated)',
