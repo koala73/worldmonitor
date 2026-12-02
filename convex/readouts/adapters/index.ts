@@ -148,6 +148,7 @@ export interface FetchJsonOptions {
   perRequestTimeoutMs?: number;
   maxRetries?: number;
   userAgent?: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -156,7 +157,7 @@ export interface FetchJsonOptions {
  *   HTTP >= 500, and mid-body read failures.
  * - NEVER retries HTTP 4xx (checked before reading body so tokens/secrets in
  *   error responses are never read or leaked).
- * - NEVER retries JSON parse errors.
+ * - NEVER retries JSON parse errors or caller-initiated aborts.
  */
 export async function fetchJsonWithPolicy<T = unknown>(opts: FetchJsonOptions): Promise<T> {
   const fetchImpl = opts.fetchImpl ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
@@ -165,86 +166,122 @@ export async function fetchJsonWithPolicy<T = unknown>(opts: FetchJsonOptions): 
   const userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (opts.signal?.aborted) {
+      throw new AdapterFetchError("aborted", `${opts.label} aborted`, false);
+    }
     const remaining = opts.deadlineMs - Date.now();
     if (remaining <= 0) {
       throw new AdapterFetchError("deadline_exceeded", `${opts.label} exceeded time budget`, true);
     }
     const timeoutMs = Math.max(50, Math.min(perReqTimeout, remaining));
-    let res: Response;
-    try {
-      res = await fetchImpl(opts.url, {
-        method: opts.method ?? "GET",
-        headers: {
-          "User-Agent": userAgent,
-          ...(opts.headers ?? {}),
-        },
-        body: opts.body,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (err) {
-      const errName = err instanceof Error ? err.name : "Error";
-      const isTimeout = errName === "TimeoutError" || errName === "AbortError";
-      if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
-        continue;
+    let requestSignal: AbortSignal;
+    let cleanupSignal: (() => void) | undefined;
+    if (opts.signal) {
+      if (typeof AbortSignal.any === "function") {
+        requestSignal = AbortSignal.any([AbortSignal.timeout(timeoutMs), opts.signal]);
+      } else {
+        const ctrl = new AbortController();
+        const onAbort = () => ctrl.abort(opts.signal?.reason);
+        const timer = setTimeout(() => ctrl.abort(new DOMException("Timeout", "TimeoutError")), timeoutMs);
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+        cleanupSignal = () => {
+          clearTimeout(timer);
+          opts.signal?.removeEventListener("abort", onAbort);
+        };
+        requestSignal = ctrl.signal;
       }
-      throw new AdapterFetchError(
-        isTimeout ? "timeout" : "network_error",
-        `${opts.label} ${isTimeout ? "timed out" : `network error (${errName})`}`,
-        true,
-      );
+    } else {
+      requestSignal = AbortSignal.timeout(timeoutMs);
     }
 
-    if (res.status >= 400 && res.status < 500) {
-      // Never retry 4xx and never echo response body (prevents auth token leaks).
+    try {
+      let res: Response;
       try {
-        await res.body?.cancel();
-      } catch {
-        // ignore cancel failure
+        res = await fetchImpl(opts.url, {
+          method: opts.method ?? "GET",
+          headers: {
+            "User-Agent": userAgent,
+            ...(opts.headers ?? {}),
+          },
+          body: opts.body,
+          signal: requestSignal,
+        });
+      } catch (err) {
+        if (opts.signal?.aborted) {
+          throw new AdapterFetchError("aborted", `${opts.label} aborted`, false);
+        }
+        const errName = err instanceof Error ? err.name : "Error";
+        const isTimeout = errName === "TimeoutError" || errName === "AbortError";
+        if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
+          continue;
+        }
+        throw new AdapterFetchError(
+          isTimeout ? "timeout" : "network_error",
+          `${opts.label} ${isTimeout ? "timed out" : `network error (${errName})`}`,
+          true,
+        );
       }
-      throw new AdapterFetchError(
-        `http_${res.status}`,
-        `${opts.label} returned HTTP ${res.status}`,
-        false,
-        res.status,
-      );
-    }
 
-    if (!res.ok) {
+      if (res.status >= 400 && res.status < 500) {
+        // Never retry 4xx and never echo response body (prevents auth token leaks).
+        try {
+          await res.body?.cancel();
+        } catch {
+          // ignore cancel failure
+        }
+        throw new AdapterFetchError(
+          `http_${res.status}`,
+          `${opts.label} returned HTTP ${res.status}`,
+          false,
+          res.status,
+        );
+      }
+
+      if (!res.ok) {
+        try {
+          await res.body?.cancel();
+        } catch {
+          // ignore cancel failure
+        }
+        if (opts.signal?.aborted) {
+          throw new AdapterFetchError("aborted", `${opts.label} aborted`, false);
+        }
+        if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
+          continue;
+        }
+        throw new AdapterFetchError(
+          `http_${res.status}`,
+          `${opts.label} returned HTTP ${res.status}`,
+          true,
+          res.status,
+        );
+      }
+
+      let text: string;
       try {
-        await res.body?.cancel();
+        text = await res.text();
+      } catch (err) {
+        if (opts.signal?.aborted) {
+          throw new AdapterFetchError("aborted", `${opts.label} aborted`, false);
+        }
+        const errName = err instanceof Error ? err.name : "Error";
+        if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
+          continue;
+        }
+        throw new AdapterFetchError(
+          "body_read_error",
+          `${opts.label} response read failed (${errName})`,
+          true,
+        );
+      }
+
+      try {
+        return JSON.parse(text) as T;
       } catch {
-        // ignore cancel failure
+        throw new AdapterFetchError("invalid_json", `${opts.label} returned invalid JSON`, false);
       }
-      if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
-        continue;
-      }
-      throw new AdapterFetchError(
-        `http_${res.status}`,
-        `${opts.label} returned HTTP ${res.status}`,
-        true,
-        res.status,
-      );
-    }
-
-    let text: string;
-    try {
-      text = await res.text();
-    } catch (err) {
-      const errName = err instanceof Error ? err.name : "Error";
-      if (attempt < maxRetries && opts.deadlineMs - Date.now() > 100) {
-        continue;
-      }
-      throw new AdapterFetchError(
-        "body_read_error",
-        `${opts.label} response read failed (${errName})`,
-        true,
-      );
-    }
-
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      throw new AdapterFetchError("invalid_json", `${opts.label} returned invalid JSON`, false);
+    } finally {
+      cleanupSignal?.();
     }
   }
 

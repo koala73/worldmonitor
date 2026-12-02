@@ -106,10 +106,78 @@ function requireNonNegativeExpandedCount(val: unknown, label: string): number {
   return requireNonNegativeFinite(val, label);
 }
 
+const SLICE_CONCURRENCY = 2;
+const SUBQUERY_CONCURRENCY = 2;
+
+async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  abortController: AbortController,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (abortController.signal.aborted) {
+    throw abortController.signal.reason ?? new AdapterFetchError("aborted", "umami batch aborted", false);
+  }
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+
+  return new Promise<R[]>((resolve, reject) => {
+    let settled = false;
+    let activeWorkers = workerCount;
+
+    const fail = (err: unknown) => {
+      if (!abortController.signal.aborted) {
+        abortController.abort(err);
+      }
+      if (!settled) {
+        settled = true;
+        reject(abortController.signal.reason ?? err);
+      }
+    };
+
+    const runWorker = async () => {
+      try {
+        while (!abortController.signal.aborted) {
+          const idx = nextIdx++;
+          if (idx >= items.length) break;
+          const value = await fn(items[idx]!, idx);
+          if (abortController.signal.aborted) break;
+          results[idx] = value;
+        }
+      } catch (err) {
+        fail(err);
+      } finally {
+        activeWorkers--;
+        if (activeWorkers === 0 && !settled) {
+          if (abortController.signal.aborted) {
+            settled = true;
+            reject(
+              abortController.signal.reason ??
+                new AdapterFetchError("aborted", "umami batch aborted", false),
+            );
+          } else {
+            settled = true;
+            resolve(results);
+          }
+        }
+      }
+    };
+
+    for (let w = 0; w < workerCount; w++) {
+      void runWorker();
+    }
+  });
+}
+
 /**
- * Fetches Umami event counts (and optional `surface` property splits) one UTC
- * day at a time. Umami's `endAt` is inclusive, so every slice requests
- * `endAt = slice.endMs - 1` to avoid double-counting boundary milliseconds.
+ * Fetches Umami event counts (and optional `surface` / custom property splits
+ * and exact path metrics) one UTC day at a time, running day slices and
+ * per-day secondary reads with small bounded concurrency so multi-day
+ * interactive MCP queries stay well inside Edge/Convex time budgets without
+ * overloading Umami Postgres. Umami's `endAt` is inclusive, so every slice
+ * requests `endAt = slice.endMs - 1` to avoid double-counting boundary ms.
  * Fails all-or-nothing on any slice error so partial numbers never leak.
  */
 export async function fetchUmamiDailyEvents(
@@ -172,7 +240,8 @@ export async function fetchUmamiDailyEvents(
     const PATH_PAGE_LIMIT = 500;
     const MAX_PATH_PAGES = 10;
 
-    for (const slice of slices) {
+    const batchAbort = new AbortController();
+    const sliceResults = await runWithConcurrency(slices, SLICE_CONCURRENCY, batchAbort, async (slice) => {
       const startAt = slice.startMs;
       const endAt = Math.max(slice.startMs, slice.endMs - 1);
       const metricsUrl =
@@ -186,6 +255,7 @@ export async function fetchUmamiDailyEvents(
         deadlineMs,
         perRequestTimeoutMs: perReqTimeoutMs,
         userAgent: UMAMI_UA,
+        signal: batchAbort.signal,
       });
 
       if (!Array.isArray(rows)) {
@@ -200,156 +270,200 @@ export async function fetchUmamiDailyEvents(
         }
       }
 
-      const bySurface: Record<string, UmamiSurfaceCounts> = {};
-      for (const eventName of params.eventNames) {
-        const eventCount = counts[eventName] ?? 0;
-        totals[eventName] = (totals[eventName] ?? 0) + eventCount;
-        bySurface[eventName] = { dashboard: 0, proPage: 0 };
-
-        if (params.includeSurfaceSplit && eventCount > 0) {
-          const surfUrl =
-            `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
-            `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(eventName)}&propertyName=surface`;
-          const surfRows = await fetchJsonWithPolicy<unknown>({
-            url: surfUrl,
-            headers: authHeaders,
-            label: `umami surface (${slice.day} ${eventName})`,
-            fetchImpl: params.fetchImpl,
-            deadlineMs,
-            perRequestTimeoutMs: perReqTimeoutMs,
-            userAgent: UMAMI_UA,
-          });
-          if (!Array.isArray(surfRows)) {
-            throw new AdapterFetchError(
-              "unexpected_shape",
-              `umami surface (${slice.day} ${eventName}) not an array`,
-              false,
-            );
-          }
-          for (const entry of surfRows as UmamiPropertyItem[]) {
-            const total = requireNonNegativeFinite(
-              entry?.total,
-              `umami surface (${slice.day} ${eventName})`,
-            );
-            if (entry?.value === "dashboard") {
-              bySurface[eventName].dashboard += total;
-              totalsBySurface[eventName]!.dashboard += total;
-            } else if (entry?.value === "pro-page") {
-              bySurface[eventName].proPage += total;
-              totalsBySurface[eventName]!.proPage += total;
-            }
-          }
-        }
-      }
-
+      const bySurface: Record<string, UmamiSurfaceCounts> = Object.fromEntries(
+        params.eventNames.map((e) => [e, { dashboard: 0, proPage: 0 }]),
+      );
       const byProperty: Record<string, Record<string, Record<string, number>>> = {};
       for (const split of propertySplits) {
         byProperty[split.event] ??= {};
         byProperty[split.event]![split.propertyName] ??= {};
-        const eventCount = counts[split.event] ?? 0;
-        if (eventCount <= 0) continue;
-        const propUrl =
-          `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
-          `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(split.event)}` +
-          `&propertyName=${encodeURIComponent(split.propertyName)}`;
-        const propRows = await fetchJsonWithPolicy<unknown>({
-          url: propUrl,
-          headers: authHeaders,
-          label: `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
-          fetchImpl: params.fetchImpl,
-          deadlineMs,
-          perRequestTimeoutMs: perReqTimeoutMs,
-          userAgent: UMAMI_UA,
-        });
-        if (!Array.isArray(propRows)) {
-          throw new AdapterFetchError(
-            "unexpected_shape",
-            `umami prop (${slice.day} ${split.event}.${split.propertyName}) not an array`,
-            false,
-          );
-        }
-        const dayBucket = byProperty[split.event]![split.propertyName]!;
-        const totalBucket = totalsByProperty[split.event]![split.propertyName]!;
-        for (const entry of propRows as UmamiPropertyItem[]) {
-          if (entry?.value === undefined || entry?.value === null) continue;
-          const total = requireNonNegativeFinite(
-            entry.total,
-            `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
-          );
-          const key = String(entry.value);
-          dayBucket[key] = (dayBucket[key] ?? 0) + total;
-          totalBucket[key] = (totalBucket[key] ?? 0) + total;
+      }
+      const pathMetrics: Record<string, UmamiPathMetrics> = Object.fromEntries(
+        exactPaths.map((p) => [p, { visits: 0, visitors: 0, pageviews: 0 }]),
+      );
+
+      let slicePathTruncated = false;
+      const sliceTruncationNotes: string[] = [];
+
+      const subTasks: Array<() => Promise<void>> = [];
+
+      if (params.includeSurfaceSplit) {
+        for (const eventName of params.eventNames) {
+          if ((counts[eventName] ?? 0) <= 0) continue;
+          subTasks.push(async () => {
+            const surfUrl =
+              `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
+              `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(eventName)}&propertyName=surface`;
+            const surfRows = await fetchJsonWithPolicy<unknown>({
+              url: surfUrl,
+              headers: authHeaders,
+              label: `umami surface (${slice.day} ${eventName})`,
+              fetchImpl: params.fetchImpl,
+              deadlineMs,
+              perRequestTimeoutMs: perReqTimeoutMs,
+              userAgent: UMAMI_UA,
+              signal: batchAbort.signal,
+            });
+            if (!Array.isArray(surfRows)) {
+              throw new AdapterFetchError(
+                "unexpected_shape",
+                `umami surface (${slice.day} ${eventName}) not an array`,
+                false,
+              );
+            }
+            for (const entry of surfRows as UmamiPropertyItem[]) {
+              const total = requireNonNegativeFinite(
+                entry?.total,
+                `umami surface (${slice.day} ${eventName})`,
+              );
+              if (entry?.value === "dashboard") {
+                bySurface[eventName]!.dashboard += total;
+              } else if (entry?.value === "pro-page") {
+                bySurface[eventName]!.proPage += total;
+              }
+            }
+          });
         }
       }
 
-      const pathMetrics: Record<string, UmamiPathMetrics> = {};
-      if (exactPaths.length > 0) {
-        for (const p of exactPaths) {
-          pathMetrics[p] = { visits: 0, visitors: 0, pageviews: 0 };
-        }
-        const foundPaths = new Set<string>();
-        let page = 0;
-        let lastPageFull = false;
-        while (page < MAX_PATH_PAGES && foundPaths.size < wantedPathSet.size) {
-          const offset = page * PATH_PAGE_LIMIT;
-          const offsetParam = offset > 0 ? `&offset=${offset}` : "";
-          const pathUrl =
-            `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics/expanded` +
-            `?type=path&startAt=${startAt}&endAt=${endAt}&limit=${PATH_PAGE_LIMIT}${offsetParam}`;
-          const pathRows = await fetchJsonWithPolicy<unknown>({
-            url: pathUrl,
+      for (const split of propertySplits) {
+        if ((counts[split.event] ?? 0) <= 0) continue;
+        subTasks.push(async () => {
+          const propUrl =
+            `${origin}/api/websites/${encodeURIComponent(websiteId)}/event-data/values` +
+            `?startAt=${startAt}&endAt=${endAt}&event=${encodeURIComponent(split.event)}` +
+            `&propertyName=${encodeURIComponent(split.propertyName)}`;
+          const propRows = await fetchJsonWithPolicy<unknown>({
+            url: propUrl,
             headers: authHeaders,
-            label: `umami path (${slice.day}${offset > 0 ? ` offset=${offset}` : ""})`,
+            label: `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
             fetchImpl: params.fetchImpl,
             deadlineMs,
             perRequestTimeoutMs: perReqTimeoutMs,
             userAgent: UMAMI_UA,
+            signal: batchAbort.signal,
           });
-          if (!Array.isArray(pathRows)) {
+          if (!Array.isArray(propRows)) {
             throw new AdapterFetchError(
               "unexpected_shape",
-              `umami path (${slice.day}) not an array`,
+              `umami prop (${slice.day} ${split.event}.${split.propertyName}) not an array`,
               false,
             );
           }
-          for (const row of pathRows as UmamiExpandedPathItem[]) {
-            if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
-            foundPaths.add(row.name);
-            const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
-            const visitors = requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
-            const pageviews = requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
-            const dayEntry = pathMetrics[row.name]!;
-            dayEntry.visits += visits;
-            dayEntry.visitors += visitors;
-            dayEntry.pageviews += pageviews;
-            const totalEntry = totalsByPath[row.name]!;
-            totalEntry.visits += visits;
-            totalEntry.visitors += visitors;
-            totalEntry.pageviews += pageviews;
+          const dayBucket = byProperty[split.event]![split.propertyName]!;
+          for (const entry of propRows as UmamiPropertyItem[]) {
+            if (entry?.value === undefined || entry?.value === null) continue;
+            const total = requireNonNegativeFinite(
+              entry.total,
+              `umami prop (${slice.day} ${split.event}.${split.propertyName})`,
+            );
+            const key = String(entry.value);
+            dayBucket[key] = (dayBucket[key] ?? 0) + total;
           }
-          lastPageFull = pathRows.length >= PATH_PAGE_LIMIT;
-          if (!lastPageFull) break;
-          page++;
-        }
-        if (lastPageFull && foundPaths.size < wantedPathSet.size) {
-          pathPaginationTruncated = true;
-          const missing = exactPaths.filter((p) => !foundPaths.has(p)).join(", ");
-          pathTruncationNotes.push(
-            `umami path (${slice.day}) hit ${MAX_PATH_PAGES * PATH_PAGE_LIMIT}-row cap without finding: ${missing}`,
-          );
-        }
+        });
       }
 
-      days.push({
-        day: slice.day,
-        startMs: slice.startMs,
-        endMs: slice.endMs,
-        isFullDay: slice.isFullDay,
-        counts,
-        bySurface,
-        ...(propertySplits.length > 0 ? { byProperty } : {}),
-        ...(exactPaths.length > 0 ? { pathMetrics } : {}),
-      });
+      if (exactPaths.length > 0) {
+        subTasks.push(async () => {
+          const foundPaths = new Set<string>();
+          let page = 0;
+          let lastPageFull = false;
+          while (!batchAbort.signal.aborted && page < MAX_PATH_PAGES && foundPaths.size < wantedPathSet.size) {
+            const offset = page * PATH_PAGE_LIMIT;
+            const offsetParam = offset > 0 ? `&offset=${offset}` : "";
+            const pathUrl =
+              `${origin}/api/websites/${encodeURIComponent(websiteId)}/metrics/expanded` +
+              `?type=path&startAt=${startAt}&endAt=${endAt}&limit=${PATH_PAGE_LIMIT}${offsetParam}`;
+            const pathRows = await fetchJsonWithPolicy<unknown>({
+              url: pathUrl,
+              headers: authHeaders,
+              label: `umami path (${slice.day}${offset > 0 ? ` offset=${offset}` : ""})`,
+              fetchImpl: params.fetchImpl,
+              deadlineMs,
+              perRequestTimeoutMs: perReqTimeoutMs,
+              userAgent: UMAMI_UA,
+              signal: batchAbort.signal,
+            });
+            if (!Array.isArray(pathRows)) {
+              throw new AdapterFetchError(
+                "unexpected_shape",
+                `umami path (${slice.day}) not an array`,
+                false,
+              );
+            }
+            for (const row of pathRows as UmamiExpandedPathItem[]) {
+              if (typeof row?.name !== "string" || !wantedPathSet.has(row.name)) continue;
+              foundPaths.add(row.name);
+              const visits = requireNonNegativeExpandedCount(row.visits, `umami path (${slice.day} ${row.name}) visits`);
+              const visitors = requireNonNegativeExpandedCount(row.visitors, `umami path (${slice.day} ${row.name}) visitors`);
+              const pageviews = requireNonNegativeExpandedCount(row.pageviews, `umami path (${slice.day} ${row.name}) pageviews`);
+              const dayEntry = pathMetrics[row.name]!;
+              dayEntry.visits += visits;
+              dayEntry.visitors += visitors;
+              dayEntry.pageviews += pageviews;
+            }
+            lastPageFull = pathRows.length >= PATH_PAGE_LIMIT;
+            if (!lastPageFull) break;
+            page++;
+          }
+          if (lastPageFull && foundPaths.size < wantedPathSet.size) {
+            slicePathTruncated = true;
+            const missing = exactPaths.filter((p) => !foundPaths.has(p)).join(", ");
+            sliceTruncationNotes.push(
+              `umami path (${slice.day}) hit ${MAX_PATH_PAGES * PATH_PAGE_LIMIT}-row cap without finding: ${missing}`,
+            );
+          }
+        });
+      }
+
+      await runWithConcurrency(subTasks, SUBQUERY_CONCURRENCY, batchAbort, (task) => task());
+
+      return {
+        row: {
+          day: slice.day,
+          startMs: slice.startMs,
+          endMs: slice.endMs,
+          isFullDay: slice.isFullDay,
+          counts,
+          bySurface,
+          ...(propertySplits.length > 0 ? { byProperty } : {}),
+          ...(exactPaths.length > 0 ? { pathMetrics } : {}),
+        },
+        slicePathTruncated,
+        sliceTruncationNotes,
+      };
+    });
+
+    for (const { row, slicePathTruncated, sliceTruncationNotes } of sliceResults) {
+      days.push(row);
+      for (const eventName of params.eventNames) {
+        totals[eventName] = (totals[eventName] ?? 0) + (row.counts[eventName] ?? 0);
+        totalsBySurface[eventName]!.dashboard += row.bySurface[eventName]?.dashboard ?? 0;
+        totalsBySurface[eventName]!.proPage += row.bySurface[eventName]?.proPage ?? 0;
+      }
+      if (row.byProperty) {
+        for (const split of propertySplits) {
+          const dayBucket = row.byProperty[split.event]?.[split.propertyName] ?? {};
+          const totalBucket = totalsByProperty[split.event]![split.propertyName]!;
+          for (const [k, v] of Object.entries(dayBucket)) {
+            totalBucket[k] = (totalBucket[k] ?? 0) + v;
+          }
+        }
+      }
+      if (row.pathMetrics) {
+        for (const p of exactPaths) {
+          const dayEntry = row.pathMetrics[p];
+          if (!dayEntry) continue;
+          const totalEntry = totalsByPath[p]!;
+          totalEntry.visits += dayEntry.visits;
+          totalEntry.visitors += dayEntry.visitors;
+          totalEntry.pageviews += dayEntry.pageviews;
+        }
+      }
+      if (slicePathTruncated) {
+        pathPaginationTruncated = true;
+        pathTruncationNotes.push(...sliceTruncationNotes);
+      }
     }
 
     return okAdapterResult(

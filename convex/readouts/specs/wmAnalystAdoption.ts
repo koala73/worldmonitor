@@ -31,12 +31,24 @@ export const ANALYST_USAGE_EVENTS = [
 export const ANALYST_USAGE_PROPERTY_SPLITS = [
   { event: "analyst-question-sent", propertyName: "tier" },
   { event: "analyst-entry-click", propertyName: "tier" },
+  { event: "analyst-entry-click", propertyName: "surface" },
+  { event: "analyst-entry-click", propertyName: "angle" },
   { event: "gate-hit", propertyName: "feature" },
 ] as const;
 
 function fmtPct(num: number, denom: number): string {
   if (denom <= 0) return "n/a";
   return `${((num / denom) * 100).toFixed(1)}%`;
+}
+
+function formatBreakdown(counts: Record<string, number>): string {
+  return (
+    Object.entries(counts)
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(" · ") || "none"
+  );
 }
 
 export function evaluateWmAnalystAdoption(
@@ -111,6 +123,8 @@ export function evaluateWmAnalystAdoption(
   const questionsByTier = props["analyst-question-sent"]?.tier ?? {};
   const entryClicksTotal = totals["analyst-entry-click"] ?? 0;
   const entryByTier = props["analyst-entry-click"]?.tier ?? {};
+  const entryBySurface = props["analyst-entry-click"]?.surface ?? {};
+  const entryByAngle = props["analyst-entry-click"]?.angle ?? {};
   const gateByFeature = props["gate-hit"]?.feature ?? {};
   const chatAnalystGateHits = gateByFeature["panel:chat-analyst"] ?? gateByFeature["chat-analyst"] ?? 0;
 
@@ -188,16 +202,10 @@ export function evaluateWmAnalystAdoption(
       ? `${lockedGateSharePct.toFixed(1)}% (${questionsTotal} Qs)`
       : `n/a (${questionsTotal} Qs)`;
 
-  const tierSummary =
-    Object.entries(questionsByTier)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${k}=${v}`)
-      .join(" · ") || "none";
-  const entryTierSummary =
-    Object.entries(entryByTier)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${k}=${v}`)
-      .join(" · ") || "none";
+  const tierSummary = formatBreakdown(questionsByTier);
+  const entryTierSummary = formatBreakdown(entryByTier);
+  const entrySurfaceSummary = formatBreakdown(entryBySurface);
+  const entryAngleSummary = formatBreakdown(entryByAngle);
 
   const detailSlots: DetailSlot[] = [
     {
@@ -213,6 +221,8 @@ export function evaluateWmAnalystAdoption(
           label: "Dock opens (all tiers, events)",
           value: `${entryClicksTotal} (${dockOpensPer100Visits !== null ? `${dockOpensPer100Visits.toFixed(1)}/100 visits · ` : ""}${entryTierSummary})`,
         },
+        { label: "Entry surfaces", value: entrySurfaceSummary },
+        ...(entryAngleSummary !== "none" ? [{ label: "Entry angles", value: entryAngleSummary }] : []),
         { label: "Questions sent", value: `${questionsTotal} (${tierSummary})` },
         {
           label: "Active paying subs",

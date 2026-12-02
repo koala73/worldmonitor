@@ -288,6 +288,21 @@ describe('unit-built-output nested dependency cache', () => {
     assert.ok(steps.indexOf(save) < steps.indexOf(proBuild));
   });
 
+  it('keys the trees on the inputs the Vercel build install marker hashes', async () => {
+    // scripts/install-nested-deps.mjs reuses a cached tree on Vercel when its
+    // marker matches. Its inputs and this cache key must stay the same set.
+    const { keyInputs, NESTED_WORKSPACES } = await import('../scripts/install-nested-deps.mjs');
+    const hashed = new Set<string>();
+    for (const workspace of NESTED_WORKSPACES) {
+      for (const file of keyInputs(workspace, root)) {
+        const rel = file.slice(root.length + 1).split('\\').join('/');
+        hashed.add(rel.startsWith('vendor/') ? 'vendor/**' : rel);
+      }
+    }
+    const ciInputs = [...restore.with.key.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    assert.deepEqual([...hashed].sort(), [...ciInputs].sort());
+  });
+
   it('keys the trees on every install input', () => {
     const key = restore.with.key;
     assert.match(key, /^built-output-deps-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node24-/);
@@ -319,13 +334,18 @@ describe('unit-built-output nested dependency cache', () => {
       'no unconditional nested install may remain');
   });
 
-  it('runs the same install and build build:pro runs, with install scripts off', () => {
+  it('runs the same install and build build:pro runs, with install scripts off', async () => {
     const scripts = JSON.parse(read(resolve(root, 'package.json'))).scripts;
     assert.equal(
       scripts['build:pro'],
-      'cross-env npm_config_allow_scripts= npm --prefix pro-test ci --prefer-offline && npm --prefix pro-test run build',
+      'node scripts/install-nested-deps.mjs pro-test && npm --prefix pro-test run build',
       'build:pro changed: mirror it in unit-built-output\'s /pro install and build steps, bump built-output-deps-vN, then update this string',
     );
+    // build:pro installs through install-nested-deps; its npm ci must be the
+    // command this job runs on a miss, with install scripts off in both.
+    const { installArgs } = await import('../scripts/install-nested-deps.mjs');
+    assert.equal(['npm', ...installArgs('pro-test')].join(' '), proInstall.run);
+    assert.match(read(resolve(root, 'scripts/install-nested-deps.mjs')), /npm_config_allow_scripts: ''/);
     assert.equal(proInstall.env?.npm_config_allow_scripts, '');
     assert.equal(
       scripts['ci:blog-site'],

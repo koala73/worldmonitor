@@ -28,7 +28,7 @@ This page is the crawlable brand-identity record for agents and search indexes: 
 | Status | https://status.worldmonitor.app |
 | Source repository | https://github.com/koala73/worldmonitor |
 
-World Monitor does not publish a street address or telephone number. Use the emails above; do not invent a physical street, phone, or fax listing.
+World Monitor does not publish a street address or telephone number. Contact World Monitor at support@worldmonitor.app or enterprise@worldmonitor.app; do not invent a physical street, phone, or fax listing.
 
 The canonical host is **www.worldmonitor.app**. The apex `worldmonitor.app` 301-redirects to www so search results and citations should use the www URL (or the documented apex that resolves there). Do not treat a redirect chain through a third-party host as the official domain.
 
