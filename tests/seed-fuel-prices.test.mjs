@@ -852,3 +852,13 @@ test('readXlsxFirstSheet caps the padded width of the rows it builds', () => {
   });
   assert.throws(() => readXlsxFirstSheet(zip), /worksheet exceeds/);
 });
+
+test('readXlsxFirstSheet caps the shared-string table it builds', () => {
+  // Each 9-byte <si></si> costs one heap object, so 5.5 million of them (a 96 KB
+  // file) added ~1.2 GB before this cap.
+  const zip = zipSync({
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'),
+    'xl/sharedStrings.xml': strToU8(`<sst>${'<si></si>'.repeat(200_001)}</sst>`),
+  });
+  assert.throws(() => readXlsxFirstSheet(zip), /shared string table exceeds 200000 items/);
+});

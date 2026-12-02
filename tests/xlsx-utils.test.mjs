@@ -285,6 +285,42 @@ describe('scripts/_xlsx-utils.mjs', () => {
     assert.throws(() => readXlsxWorkbook(repeat(50), { maxExpandedBytes: sheetBytes * 3 }), /workbook ZIP expands past/);
   });
 
+  it('bounds the heap of the parse itself: a hyperlink range costs a cell per spanned cell', () => {
+    // SheetJS creates a cell object for every cell a <hyperlink ref> spans, whatever the
+    // read options, so inflated bytes say nothing about what the parse allocates.
+    const files = unzipSync(buildXlsx([['Data', [['a', 1]]]]));
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+    const linked = Buffer.from(zipSync({
+      ...files,
+      'xl/worksheets/sheet1.xml': strToU8(sheet.replace('</worksheet>', '<hyperlinks><hyperlink ref="A1:Z20000" location="Data!A1"/></hyperlinks></worksheet>')),
+    }));
+    assert.equal(readXlsxWorkbook(buildXlsx([['Data', [['a', 1]]]]), { maxParseHeapMb: 64 }).SheetNames[0], 'Data');
+    assert.throws(() => readXlsxWorkbook(linked, { maxParseHeapMb: 64 }), /workbook parse exceeded 64 MB of heap/);
+  });
+
+  it('bounds defined names wherever content types put the workbook part', () => {
+    // SheetJS finds the workbook through [Content_Types].xml, so a cap keyed on the
+    // path xl/workbook.xml would miss a names-heavy workbook moved to xl/main.xml.
+    const files = unzipSync(buildXlsx([['Data', [['a', 1]]]]));
+    const move = (names) => {
+      const moved = { ...files };
+      delete moved['xl/workbook.xml'];
+      delete moved['xl/_rels/workbook.xml.rels'];
+      moved['xl/main.xml'] = strToU8(strFromU8(files['xl/workbook.xml']).replace('</workbook>', `${names}</workbook>`));
+      moved['xl/_rels/main.xml.rels'] = files['xl/_rels/workbook.xml.rels'];
+      moved['[Content_Types].xml'] = strToU8(strFromU8(files['[Content_Types].xml']).replace('/xl/workbook.xml', '/xl/main.xml'));
+      moved['_rels/.rels'] = strToU8(strFromU8(files['_rels/.rels']).replace('xl/workbook.xml', 'xl/main.xml'));
+      return Buffer.from(zipSync(moved, { level: 9 }));
+    };
+    assert.equal(readXlsxWorkbook(move('')).SheetNames[0], 'Data');
+    const names = `<definedNames>${'<definedName name="a">B</definedName>'.repeat(400_000)}</definedNames>`;
+    assert.throws(() => readXlsxWorkbook(move(names), { maxParseHeapMb: 64 }), /workbook parse exceeded 64 MB of heap/);
+  });
+
+  it('bounds the wall time of the parse', () => {
+    assert.throws(() => readXlsxWorkbook(buildXlsx([['Data', [['a', 1]]]]), { maxParseMs: 1 }), /workbook parse exceeded 1 ms/);
+  });
+
   it('rejects central records that share one local header', () => {
     // Many directory records resolving to one local header (with a long name) make SheetJS
     // build one name string per record while no data is inflated.

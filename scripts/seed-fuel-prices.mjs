@@ -532,6 +532,9 @@ const XLSX_MAX_COLUMNS = 16_384;
 // Rows are padded to their rightmost cell, so cap the summed width: a 25-byte
 // far-right cell otherwise costs 16,384 slots.
 const XLSX_MAX_ROW_SLOTS = 5_000_000;
+// Each shared-string item is a heap object, so a 47 MB table of empty items
+// adds over a gigabyte. ComCom's workbooks hold a few thousand.
+const XLSX_MAX_SHARED_STRINGS = 200_000;
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
 export function latestComComFuelDataUrl(html) {
@@ -579,7 +582,11 @@ export function readXlsxFirstSheet(bytes) {
   }
   const sheet = part(sheetPath);
   if (!sheet) throw new Error(`worksheet ${sheetPath} missing`);
-  const shared = [...(part('xl/sharedStrings.xml') ?? '').matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map(m => joinedText(m[1]));
+  const shared = [];
+  for (const item of (part('xl/sharedStrings.xml') ?? '').matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)) {
+    if (shared.length >= XLSX_MAX_SHARED_STRINGS) throw new Error(`shared string table exceeds ${XLSX_MAX_SHARED_STRINGS} items`);
+    shared.push(joinedText(item[1]));
+  }
   const rows = [];
   let slots = 0;
   for (const rowMatch of sheet.matchAll(/<(?:\w+:)?row\b[^>]*>([\s\S]*?)<\/(?:\w+:)?row>/g)) {

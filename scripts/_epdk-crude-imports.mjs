@@ -158,14 +158,23 @@ function cellValue(attrs, body, sharedStrings) {
  * a 514 KB annex with ~2,100 merged ranges.
  */
 const XLSX_PARTS_READ = /^xl\/(?:workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/;
+// Each shared string and merged cell costs heap, and one A1:XFD1048576 merge
+// asks for 17 billion cells. The 2026-08 annex holds 556 shared strings and
+// ~900k merged cells, most of them in full-width title rows.
+const XLSX_MAX_SHARED_STRINGS = 200_000;
+const XLSX_MAX_MERGED_CELLS = 2_000_000;
 
 async function xlsxSheetRows(buffer) {
   // fflate inflates every entry it is not filtered away from; skip media and
   // other parts this reader never looks at.
   const files = unzipSync(new Uint8Array(buffer), { filter: (file) => XLSX_PARTS_READ.test(file.name) });
   const read = (path) => (files[path] ? strFromU8(files[path]) : null);
-  const sstXml = read('xl/sharedStrings.xml');
-  const sharedStrings = sstXml ? [...xmlElements(sstXml, 'si')].map((si) => runText(si.body ?? '')) : [];
+  const sharedStrings = [];
+  for (const si of xmlElements(read('xl/sharedStrings.xml') ?? '', 'si')) {
+    if (sharedStrings.length >= XLSX_MAX_SHARED_STRINGS) throw new Error(`shared string table exceeds ${XLSX_MAX_SHARED_STRINGS} items`);
+    sharedStrings.push(runText(si.body ?? ''));
+  }
+  let mergedCells = 0;
   const relsXml = read('xl/_rels/workbook.xml.rels') ?? '';
   const targets = new Map([...xmlElements(relsXml, 'Relationship')].map((r) => [xmlAttr(r.attrs, 'Id'), xmlAttr(r.attrs, 'Target')]));
   const sheets = [];
@@ -191,6 +200,8 @@ async function xlsxSheetRows(buffer) {
       if (!from || !to) continue;
       const master = rows.get(from.row)?.[from.col - 1];
       if (master === undefined) continue;
+      mergedCells += Math.max(0, to.row - from.row + 1) * Math.max(0, to.col - from.col + 1);
+      if (mergedCells > XLSX_MAX_MERGED_CELLS) throw new Error(`merged cells exceed ${XLSX_MAX_MERGED_CELLS}`);
       for (let r = from.row; r <= to.row; r++) {
         if (!rows.has(r)) rows.set(r, []);
         for (let col = from.col; col <= to.col; col++) rows.get(r)[col - 1] = master;

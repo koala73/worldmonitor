@@ -1,10 +1,27 @@
+import { spawnSync } from 'node:child_process';
 import { inflateRawSync } from 'node:zlib';
 import * as XLSX from '@e965/xlsx';
 
 const MAX_EXCEL_ROW = 1_048_575;
 const MAX_EXCEL_COL = 16_383;
 const DEFAULT_MAX_EXPANDED_BYTES = 100_000_000;
+// The heaviest live workbook (BoE 2016-2024, 9 MB) parses in about 2 s within 128 MB.
+const DEFAULT_MAX_PARSE_HEAP_MB = 256;
+const DEFAULT_MAX_PARSE_MS = 60_000;
 const EOCD_SEARCH_WINDOW = 65_557;
+const XLSX_URL = import.meta.resolve('@e965/xlsx');
+// Runs in a child: parse stdin with the given options, report a parse error on
+// stdout with exit code 2, and discard the workbook.
+const PARSE_PROBE = `
+const XLSX = await import(process.argv[1]);
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+try {
+  XLSX.read(new Uint8Array(Buffer.concat(chunks)), JSON.parse(process.argv[2]));
+} catch (err) {
+  process.stdout.write(String(err?.message ?? err));
+  process.exitCode = 2;
+}`;
 
 function hasZip64Extra(view, at, length) {
   const end = at + length;
@@ -108,22 +125,44 @@ function assertXlsxZipWithin(input, maxBytes) {
 }
 
 /**
+ * Throws unless SheetJS can parse `input` with `readOptions` within `maxHeapMb`
+ * of heap and `maxMs` of wall time (CWE-400, CWE-789). What SheetJS allocates
+ * follows the elements it reads, not the bytes they inflate to: every cell a
+ * <hyperlink ref> spans becomes a cell object, so 2 KB can ask for 17 billion,
+ * and defined names, styles, relationships and shared strings cost 66 to 450
+ * bytes of heap per tag. SheetJS also finds parts through content types and
+ * relationships rather than fixed paths. So no count taken before the parse
+ * bounds it; the same parse runs first in a child process that is killed at
+ * either limit, and the caller parses only after the child finished.
+ */
+function assertParseWithin(input, readOptions, maxHeapMb, maxMs) {
+  const run = spawnSync(process.execPath, [
+    `--max-old-space-size=${maxHeapMb}`, '--input-type=module', '-e', PARSE_PROBE, XLSX_URL, JSON.stringify(readOptions),
+  ], { input, timeout: maxMs, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 });
+  if (run.status === 0) return;
+  if (run.error?.code === 'ETIMEDOUT') throw new Error(`workbook parse exceeded ${maxMs} ms`);
+  if (run.error) throw run.error;
+  if (run.status === 2) throw new Error(run.stdout.toString() || 'workbook parse failed');
+  throw new Error(`workbook parse exceeded ${maxHeapMb} MB of heap (${run.signal ?? `exit ${run.status}`})`);
+}
+
+/**
  * Parse an XLSX buffer/Uint8Array with UTC dates and minimal metadata overhead.
- * Rejects anything that is not a ZIP, and any ZIP that would expand past
- * `maxExpandedBytes` (default 100 MB) inside SheetJS.
+ * Rejects anything that is not a ZIP, any ZIP that would expand past
+ * `maxExpandedBytes` (default 100 MB) inside SheetJS, and any workbook whose
+ * parse needs more than `maxParseHeapMb` (default 256) of heap or
+ * `maxParseMs` (default 60 s).
  */
 export function readXlsxWorkbook(bytes, options = {}) {
-  const { maxExpandedBytes = DEFAULT_MAX_EXPANDED_BYTES, ...xlsxOptions } = options;
+  const {
+    maxExpandedBytes = DEFAULT_MAX_EXPANDED_BYTES,
+    maxParseHeapMb = DEFAULT_MAX_PARSE_HEAP_MB,
+    maxParseMs = DEFAULT_MAX_PARSE_MS,
+    ...xlsxOptions
+  } = options;
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const { largestPart } = assertXlsxZipWithin(input, maxExpandedBytes);
-  // SheetJS parses a worksheet part once per <sheet> that references it, so the
-  // ZIP total undercounts a workbook that lists one large part many times.
-  // Charge every listed sheet at the largest part's size before the full parse.
-  const sheetCount = XLSX.read(input, { type: 'array', bookSheets: true }).SheetNames.length;
-  if (sheetCount * largestPart > maxExpandedBytes) {
-    throw new Error(`workbook ZIP expands past ${maxExpandedBytes} bytes`);
-  }
-  return XLSX.read(input, {
+  const readOptions = {
     type: 'array',
     cellDates: true,
     UTC: true,
@@ -132,7 +171,16 @@ export function readXlsxWorkbook(bytes, options = {}) {
     cellStyles: false,
     dense: false,
     ...xlsxOptions,
-  });
+  };
+  assertParseWithin(input, readOptions, maxParseHeapMb, maxParseMs);
+  // SheetJS parses a worksheet part once per <sheet> that references it, so the
+  // ZIP total undercounts a workbook that lists one large part many times.
+  // Charge every listed sheet at the largest part's size before the full parse.
+  const sheetCount = XLSX.read(input, { type: 'array', bookSheets: true }).SheetNames.length;
+  if (sheetCount * largestPart > maxExpandedBytes) {
+    throw new Error(`workbook ZIP expands past ${maxExpandedBytes} bytes`);
+  }
+  return XLSX.read(input, readOptions);
 }
 
 export function xlsxCellValue(cell, { preserveErrors = false } = {}) {

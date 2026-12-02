@@ -325,6 +325,29 @@ describe('EPDK crude import tables', () => {
     ]);
   });
 
+  it('caps the merged cells it expands: one A1:XFD1048576 merge would ask for 17 billion', async () => {
+    const buf = await rawXlsx({
+      sharedStrings: [],
+      sheets: [{
+        name: 'S',
+        target: 'worksheets/sheet1.xml',
+        rows: '<row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row>',
+        tail: '<mergeCells count="1"><mergeCell ref="A1:XFD1048576"/></mergeCells>',
+      }],
+    });
+    await assert.rejects(tablesFromXlsx(buf), /merged cells exceed 2000000/);
+  });
+
+  it('caps the shared-string table it builds', async () => {
+    // Each 9-byte <si></si> is a heap object: 5.5 million of them (a 97 KB file)
+    // reached ~830 MB before this cap.
+    const buf = await rawXlsx({
+      sharedStrings: Array.from({ length: 200_001 }, () => ''),
+      sheets: [{ name: 'S', target: 'worksheets/sheet1.xml', rows: '<row r="1"><c r="A1" t="s"><v>0</v></c></row>' }],
+    });
+    await assert.rejects(tablesFromXlsx(buf), /shared string table exceeds 200000 items/);
+  });
+
   it('parses a real 2026 Excel annex inside a 128 MB heap', () => {
     // The 2026-08 annex: ~80k cells and ~2,100 merged ranges in 514 KB.
     // ExcelJS could not load it in a 256 MB heap; with the bundle's 8 GB heap
