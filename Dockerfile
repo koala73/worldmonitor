@@ -24,6 +24,17 @@ COPY vendor/stream-json/ ./vendor/stream-json/
 COPY vendor/vercel-og/ ./vendor/vercel-og/
 RUN npm ci --ignore-scripts
 
+# Install pro-test's own lockfile before the full source copy, so an app change
+# reuses this layer instead of reinstalling it. Its install key hashes every
+# file under vendor/ and every npm_config_* setting, so this copies all of
+# vendor/ and runs under npm exec, which sets the same npm_config_* values as
+# the `npm run build:pro` below. That step then logs "reusing node_modules
+# installed from the same inputs" instead of running npm ci again.
+COPY vendor/ ./vendor/
+COPY scripts/install-nested-deps.mjs ./scripts/install-nested-deps.mjs
+COPY pro-test/package.json pro-test/package-lock.json pro-test/.npmrc ./pro-test/
+RUN npm exec -c 'node scripts/install-nested-deps.mjs pro-test'
+
 # Copy full source
 COPY . .
 
@@ -88,50 +99,53 @@ RUN npm ci --omit=dev --omit=optional --ignore-scripts
 # ── Stage 3: Runtime ─────────────────────────────────────────────────────────
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS final
 
-# nginx + supervisord
+# nginx + supervisord, the non-root user, and the writable dirs it needs.
+# /app is created here, owned by appuser, and every COPY into it below sets
+# the owner with --chown. A trailing `chown -R /app` would instead rewrite the
+# whole tree (node_modules included) into a new layer on every build.
 RUN apk add --no-cache nginx supervisor gettext && \
-    mkdir -p /tmp/nginx-client-body /tmp/nginx-proxy /tmp/nginx-fastcgi \
+    addgroup -S appgroup && adduser -S appuser -G appgroup && \
+    mkdir -p /app /tmp/nginx-client-body /tmp/nginx-proxy /tmp/nginx-fastcgi \
              /tmp/nginx-uwsgi /tmp/nginx-scgi /var/log/supervisor && \
-    addgroup -S appgroup && adduser -S appuser -G appgroup
+    chown -R appuser:appgroup /app /tmp/nginx-client-body /tmp/nginx-proxy \
+             /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi /var/log/supervisor \
+             /var/lib/nginx /var/log/nginx
 
 WORKDIR /app
-
-# API server
-COPY --from=builder /app/src-tauri/sidecar/local-api-server.mjs ./local-api-server.mjs
-COPY --from=builder /app/src-tauri/sidecar/package.json ./package.json
-COPY --from=builder /app/shared/llm-health-providers.js ./shared/llm-health-providers.js
-COPY --from=builder /app/shared/desktop-key-access.js ./shared/desktop-key-access.js
-COPY --from=builder /app/shared/selfhost-relay-paths.js ./shared/selfhost-relay-paths.js
-COPY --from=builder /app/shared/ema-issuer.js ./shared/ema-issuer.js
 ENV LOCAL_API_RESOURCE_DIR=/app
+
+# The COPYs below run from least to most often changed, so a source edit
+# rebuilds only the last few layers.
 
 # Minimal runtime node_modules — required by raw .js handlers that aren't
 # bundled by build-handlers.mjs. Without this the Node sidecar dispatches
 # those routes, fails to resolve package imports like @upstash/ratelimit,
 # and returns 502 "missing dependency".
-COPY --from=runtime-deps /app/node_modules ./node_modules
-
-# API handler modules (JS originals + compiled TS bundles)
-COPY --from=builder /app/api ./api
-
-# Static data files used by handlers at runtime
-COPY --from=builder /app/data ./data
-
-# Built frontend static files
-COPY --from=builder /app/dist /usr/share/nginx/html
+COPY --from=runtime-deps --chown=appuser:appgroup /app/node_modules ./node_modules
 
 # Nginx + supervisord configs
 COPY docker/nginx.conf /etc/nginx/nginx.conf.template
 COPY docker/supervisord.conf /etc/supervisor/conf.d/worldmonitor.conf
-COPY docker/entrypoint.sh /app/entrypoint.sh
-COPY docker/render-nginx-realip.mjs /app/render-nginx-realip.mjs
-COPY docker/validate-session-secret.mjs /app/validate-session-secret.mjs
-RUN chmod +x /app/entrypoint.sh
+COPY --chown=appuser:appgroup --chmod=755 docker/entrypoint.sh /app/entrypoint.sh
+COPY --chown=appuser:appgroup docker/render-nginx-realip.mjs /app/render-nginx-realip.mjs
+COPY --chown=appuser:appgroup docker/validate-session-secret.mjs /app/validate-session-secret.mjs
 
-# Ensure writable dirs for non-root
-RUN chown -R appuser:appgroup /app /tmp/nginx-client-body /tmp/nginx-proxy \
-    /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi /var/log/supervisor \
-    /var/lib/nginx /var/log/nginx
+# API server
+COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/local-api-server.mjs ./local-api-server.mjs
+COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/package.json ./package.json
+COPY --from=builder --chown=appuser:appgroup /app/shared/llm-health-providers.js ./shared/llm-health-providers.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/desktop-key-access.js ./shared/desktop-key-access.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/selfhost-relay-paths.js ./shared/selfhost-relay-paths.js
+COPY --from=builder --chown=appuser:appgroup /app/shared/ema-issuer.js ./shared/ema-issuer.js
+
+# Static data files used by handlers at runtime
+COPY --from=builder --chown=appuser:appgroup /app/data ./data
+
+# API handler modules (JS originals + compiled TS bundles)
+COPY --from=builder --chown=appuser:appgroup /app/api ./api
+
+# Built frontend static files
+COPY --from=builder /app/dist /usr/share/nginx/html
 
 USER appuser
 
