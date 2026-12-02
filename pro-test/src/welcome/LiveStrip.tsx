@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { motion } from 'motion/react';
 import { Newspaper, ShieldAlert, Anchor, LineChart } from 'lucide-react';
 import { t } from '../i18n';
 import { CardLinkArrow, cardLinkFocusRing } from './CardLink';
@@ -219,17 +218,11 @@ export const LiveStrip = () => {
   return (
     <section className="py-16 px-6 border-y border-wm-border bg-wm-bg relative">
       <div className="max-w-7xl mx-auto">
-        <motion.div
-          initial={false}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: '-80px' }}
-          transition={{ duration: 0.5 }}
-          className="mb-8"
-        >
+        <div className="mb-8">
           <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
           <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
           <p className="mt-3 text-sm text-wm-muted">{t('welcome.live.subtitle')}</p>
-        </motion.div>
+        </div>
 
         <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
           <Card icon={<Newspaper className="w-4 h-4" aria-hidden="true" />} title={t('welcome.live.cardHeadlines')} live={teasers.headlines.live} capturedAt={teasers.capturedAt}>

@@ -3,7 +3,7 @@
  * its image when the popup closes or another popup replaces it, and a late
  * answer for the previous object must never paint into the current popup.
  */
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchiveImageResult } from '@/services/orbital/archive-image';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
@@ -38,9 +38,9 @@ const imagery = (datetime = '2026-11-14T10:00:00Z'): ObjectImagery => ({
 const okImage = (objectUrl: string, release: () => void): ArchiveImageResult => ({ status: 'ok', image: { objectUrl, index: 0, release } });
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: en as Record<string, unknown> } }, interpolation: { escapeValue: false } });
+beforeAll(() => {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({ lng: 'en', fallbackLng: 'en', resources: { en: en as Record<string, unknown> } });
   }
 });
 beforeEach(() => {

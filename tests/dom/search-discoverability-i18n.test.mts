@@ -2,7 +2,7 @@
  * The #11544 starter chips and static market rows must render in the selected
  * language. Queries stay English because command keywords are English.
  */
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SearchManager } from '@/app/search-manager';
 import { SearchModal } from '@/components/SearchModal';
@@ -26,13 +26,13 @@ describe('search discoverability strings in German (#11544)', () => {
   let container: HTMLDivElement;
   let modal: SearchModal;
 
-  beforeAll(async () => {
-    if (!i18next.isInitialized) {
-      await i18next.init({ lng: 'de', fallbackLng: 'en', resources: {}, interpolation: { escapeValue: false } });
+  beforeAll(() => {
+    if (!i18nEngine.isInitialized) {
+      i18nEngine.init({ lng: 'de', fallbackLng: 'en', resources: {} });
     }
-    i18next.addResourceBundle('en', 'translation', en, true, true);
-    i18next.addResourceBundle('de', 'translation', de, true, true);
-    await i18next.changeLanguage('de');
+    i18nEngine.addResourceBundle('en', en, true, true);
+    i18nEngine.addResourceBundle('de', de, true, true);
+    i18nEngine.changeLanguage('de');
   });
 
   beforeEach(() => {
