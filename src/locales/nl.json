@@ -5908,6 +5908,34 @@
           "removeSelf": "U kunt uw eigen seat niet verwijderen. Neem contact op met support om de beheerder te wijzigen.",
           "tooMany": "Nodig maximaal 10 personen tegelijk uit.",
           "rateLimited": "U hebt het maximum aantal uitnodigingen per dag verzonden. Probeer het morgen opnieuw."
+        },
+        "ema": {
+          "heading": "Aanmelden via Claude",
+          "statusOn": "Aan",
+          "statusOff": "Uit",
+          "turnOn": "Aanzetten",
+          "turnOff": "Uitzetten",
+          "description": "Met Enterprise Managed Auth kunnen leden van uw Claude-organisatie World Monitor in Claude verbinden zonder aparte aanmelding. Alleen Claude-uitgegeven aanmeldingen; leden krijgen alleen-lezen toegang.",
+          "setupGuide": "Configuratiehandleiding",
+          "tenantId": "Tenant-ID",
+          "copy": "Kopiëren",
+          "copied": "Tenant-ID gekopieerd",
+          "copyFailed": "Kon de tenant-ID niet kopiëren",
+          "issuersLabel": "Vertrouwde Claude-uitgevers",
+          "noIssuers": "Nog geen uitgevers. Klik op ‘Connect’ in de instellingen voor automatisch verbinden van Claude, of plak hier de URL van de Claude-uitgever.",
+          "issuerLabel": "URL van Claude-uitgever",
+          "add": "Toevoegen",
+          "added": "Uitgever toegevoegd",
+          "removed": "Uitgever verwijderd",
+          "confirmRemove": "{{issuer}} niet meer vertrouwen? Leden die zich daarmee hebben aangemeld, behouden maximaal een uur toegang.",
+          "confirmTurnOff": "Aanmelden via Claude uitzetten? Leden die zich al hebben aangemeld, behouden maximaal een uur toegang.",
+          "errors": {
+            "invalid": "Voer een URL van een Claude-uitgever in met de indeling https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Een ander World Monitor-account vertrouwt deze uitgever al. Neem contact op met ondersteuning.",
+            "limit": "Dit account vertrouwt al het maximum van 10 uitgevers. Verwijder er eerst een.",
+            "failed": "Kon aanmelden via Claude niet bijwerken. Probeer het opnieuw.",
+            "loadFailed": "Kon de instellingen voor aanmelden via Claude niet laden."
+          }
         }
       },
       "switchYearly": {

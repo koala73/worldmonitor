@@ -5908,6 +5908,34 @@
           "removeSelf": "Kendi koltuğunuzu kaldıramazsınız. Yöneticiyi değiştirmek için desteğe başvurun.",
           "tooMany": "Aynı anda en fazla 10 kişiye davet gönderin.",
           "rateLimited": "Bir gün içinde izin verilen en fazla daveti gönderdiniz. Yarın tekrar deneyin."
+        },
+        "ema": {
+          "heading": "Claude'dan oturum aç",
+          "statusOn": "Açık",
+          "statusOff": "Kapalı",
+          "turnOn": "Aç",
+          "turnOff": "Kapat",
+          "description": "Enterprise Managed Auth ile Claude kuruluşunuzun üyeleri, ayrı bir oturum açma işlemi olmadan Claude'da World Monitor'u bağlayabilir. Yalnızca Claude tarafından verilen oturum açmalar; üyeler salt okunur erişim alır.",
+          "setupGuide": "Kurulum kılavuzu",
+          "tenantId": "Kiracı Kimliği",
+          "copy": "Kopyala",
+          "copied": "Kiracı Kimliği kopyalandı",
+          "copyFailed": "Kiracı Kimliği kopyalanamadı",
+          "issuersLabel": "Güvenilen Claude yayınlayanlar",
+          "noIssuers": "Henüz yayınlayan yok. Claude'un otomatik bağlantı kurulumunda \"Connect\" düğmesine tıklayın veya Claude yayınlayan URL'sini buraya yapıştırın.",
+          "issuerLabel": "Claude yayınlayan URL'si",
+          "add": "Ekle",
+          "added": "Yayınlayan eklendi",
+          "removed": "Yayınlayan kaldırıldı",
+          "confirmRemove": "{{issuer}} için güven kaldırılsın mı? Bu yayınlayan üzerinden oturum açan üyeler erişimlerini en fazla bir saat daha korur.",
+          "confirmTurnOff": "Claude'dan oturum açma kapatılsın mı? Zaten oturum açmış üyeler erişimlerini en fazla bir saat daha korur.",
+          "errors": {
+            "invalid": "https://identity.anthropic.com/issuers/<issuer-id> biçiminde bir Claude yayınlayan URL'si girin.",
+            "inUse": "Başka bir World Monitor hesabı zaten bu yayınlayana güveniyor. Destek ekibiyle iletişim kurun.",
+            "limit": "Bu hesap zaten izin verilen en fazla 10 yayınlayana güveniyor. Lütfen önce birini kaldırın.",
+            "failed": "Claude'dan oturum açma güncellenemedi. Lütfen tekrar deneyin.",
+            "loadFailed": "Claude'dan oturum açma ayarları yüklenemedi."
+          }
         }
       },
       "switchYearly": {

@@ -4346,10 +4346,12 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.registration_endpoint, `https://${host}/oauth/register`);
       assert.deepEqual(json.code_challenge_methods_supported, ['S256']);
       assert.deepEqual(json.token_endpoint_auth_methods_supported, ['none']);
-      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write', 'ema_issuer:manage']);
+      // Enterprise Managed Auth: Claude exchanges an identity assertion here.
+      assert.ok(json.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:jwt-bearer'));
 
       // WorkOS auth.md agent_auth discovery block (only `anonymous` is honest —
-      // WM has no ID-JAG identity endpoint, so identity_assertion is not advertised).
+      // WM has no auth.md identity endpoint, so identity_assertion is not advertised).
       assert.ok(json.agent_auth, `agent_auth block present for ${host}`);
       // ora.ai compares skill with the /auth.md published on the scanned domain,
       // so every host names the apex copy. The apex serves it because /auth.md

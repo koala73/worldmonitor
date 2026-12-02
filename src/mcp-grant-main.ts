@@ -387,11 +387,27 @@ async function loadContextAttempt(
   if (display.showLocalhostWarning) show('localhostWarn');
   else hide('localhostWarn');
   const writeCheckbox = document.getElementById('approveWriteScope') as HTMLInputElement | null;
-  if (ctx.requests_write_scope === true) {
+  // Enterprise Managed Auth express setup replaces the data-access card: it
+  // names the workspace and what approval turns on. The context endpoint
+  // refuses non-admins, so this card only ever renders for an admin.
+  const emaSetup = ctx.requests_ema_setup === true;
+  setText('consentAction', emaSetup ? ' wants to set up Enterprise Managed Auth' : ' wants access');
+  setText('emaWorkspaceName', emaSetup ? ctx.workspace_name ?? 'your Enterprise account' : '');
+  if (emaSetup) {
+    setText('scopeLabel', 'Enterprise admin setup');
+    hide('dataScopeList');
+    show('emaSetupBlock');
+    hide('writeScopeBlock');
+    if (writeCheckbox) writeCheckbox.checked = false;
+  } else if (ctx.requests_write_scope === true) {
+    show('dataScopeList');
+    hide('emaSetupBlock');
     setText('scopeLabel', 'Read access to');
     show('writeScopeBlock');
     if (writeCheckbox) writeCheckbox.checked = false;
   } else {
+    show('dataScopeList');
+    hide('emaSetupBlock');
     setText('scopeLabel', 'Read-only access to');
     hide('writeScopeBlock');
     if (writeCheckbox) writeCheckbox.checked = false;
@@ -426,13 +442,17 @@ async function onAuthorizeClick(nonce: string): Promise<void> {
   const approveWriteScope = Boolean(
     writeCheckbox && !($('writeScopeBlock').hidden) && writeCheckbox.checked,
   );
+  // The setup approval travels only from the card that described it.
+  const approveEmaSetup = !($('emaSetupBlock').hidden);
   try {
     resp = await authedFetch('/api/internal/mcp-grant-mint', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        approveWriteScope ? { nonce, approve_write_scope: true } : { nonce },
-      ),
+      body: JSON.stringify({
+        nonce,
+        ...(approveWriteScope ? { approve_write_scope: true } : {}),
+        ...(approveEmaSetup ? { approve_ema_setup: true } : {}),
+      }),
     });
   } catch {
     reenable();

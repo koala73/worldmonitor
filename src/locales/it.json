@@ -5945,6 +5945,34 @@
           "removeSelf": "Non puoi rimuovere il tuo posto. Contatta il supporto per cambiare l'amministratore.",
           "tooMany": "Invita fino a 10 persone alla volta.",
           "rateLimited": "Hai inviato il massimo numero di inviti consentiti in un giorno. Riprova domani."
+        },
+        "ema": {
+          "heading": "Accedi da Claude",
+          "statusOn": "Attivo",
+          "statusOff": "Inattivo",
+          "turnOn": "Attiva",
+          "turnOff": "Disattiva",
+          "description": "Con Enterprise Managed Auth, i membri della tua organizzazione Claude collegano World Monitor a Claude senza un accesso separato. Solo accessi emessi da Claude; i membri ottengono accesso in sola lettura.",
+          "setupGuide": "Guida di configurazione",
+          "tenantId": "ID tenant",
+          "copy": "Copia",
+          "copied": "ID tenant copiato",
+          "copyFailed": "Impossibile copiare l'ID tenant",
+          "issuersLabel": "Emittenti Claude attendibili",
+          "noIssuers": "Nessun emittente ancora. Fai clic su \"Connect\" nella configurazione della connessione automatica di Claude, oppure incolla qui l'URL dell'emittente Claude.",
+          "issuerLabel": "URL emittente Claude",
+          "add": "Aggiungi",
+          "added": "Emittente aggiunto",
+          "removed": "Emittente rimosso",
+          "confirmRemove": "Smettere di considerare attendibile {{issuer}}? I membri che hanno effettuato l'accesso tramite questo mantengono l'accesso fino a un'ora.",
+          "confirmTurnOff": "Disattivare l'accesso da Claude? I membri che hanno già effettuato l'accesso mantengono l'accesso fino a un'ora.",
+          "errors": {
+            "invalid": "Inserisci un URL emittente Claude nel formato https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Un altro account World Monitor considera già attendibile questo emittente. Contatta il supporto.",
+            "limit": "Questo account considera già attendibili il massimo di 10 emittenti. Rimuovine uno prima.",
+            "failed": "Impossibile aggiornare l'accesso da Claude. Riprova.",
+            "loadFailed": "Impossibile caricare le impostazioni di accesso da Claude."
+          }
         }
       },
       "switchYearly": {

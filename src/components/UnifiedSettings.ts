@@ -646,6 +646,24 @@ export class UnifiedSettings {
         return;
       }
 
+      if (target.closest('.enterprise-ema-toggle-btn')) {
+        void this.enterpriseSeatsSection.handleEmaToggle();
+        return;
+      }
+      if (target.closest('.enterprise-ema-add-btn')) {
+        void this.enterpriseSeatsSection.handleEmaAdd();
+        return;
+      }
+      if (target.closest('.enterprise-ema-copy-btn')) {
+        void this.enterpriseSeatsSection.handleEmaCopyTenant();
+        return;
+      }
+      const emaRemoveBtn = target.closest<HTMLElement>('.enterprise-ema-remove-btn');
+      if (emaRemoveBtn?.dataset.issuer) {
+        void this.enterpriseSeatsSection.handleEmaRemove(emaRemoveBtn.dataset.issuer);
+        return;
+      }
+
       const agentControl = target.closest<HTMLElement>('[data-agent-connect]');
       // Resolve against the catalog so only closed ids reach analytics.
       const agentClient = MCP_AGENT_CLIENTS.find((c) => c.id === agentControl?.dataset.agentConnect);
@@ -711,6 +729,8 @@ export class UnifiedSettings {
         this.sourceFilter = target.value;
         this.renderSourcesGrid();
         this.updateSourcesCounter();
+      } else if (target.matches('.enterprise-ema-issuer-input')) {
+        this.enterpriseSeatsSection.setEmaDraft(target.value);
       }
     });
 

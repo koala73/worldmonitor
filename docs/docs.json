@@ -377,6 +377,7 @@
                   "mcp-jmespath",
                   "mcp-error-catalog",
                   "api-oauth",
+                  "enterprise-managed-auth",
                   "api-notifications"
                 ]
               }
@@ -1030,6 +1031,7 @@
                   "zh/mcp-jmespath",
                   "zh/mcp-error-catalog",
                   "zh/api-oauth",
+                  "zh/enterprise-managed-auth",
                   "zh/api-notifications"
                 ]
               }

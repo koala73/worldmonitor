@@ -327,7 +327,7 @@ describe('mcp-grant page routes denials through the shared classifier', () => {
 
     const html = readFileSync(resolve(root, 'mcp-grant.html'), 'utf8');
     assert.match(html, /<main class="card" id="card">/);
-    assert.match(html, /<h1 class="client-name"><span id="clientName"><\/span> wants access<\/h1>/);
+    assert.match(html, /<h1 class="client-name"><span id="clientName"><\/span><span id="consentAction"> wants access<\/span><\/h1>/);
     assert.match(html, /<h1 class="client-name" id="errorTitle"/);
     assert.match(html, /id="mintError" role="alert"/);
     assert.match(html, /id="errorTitle"/);

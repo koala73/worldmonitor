@@ -21,6 +21,7 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { authorizeProHandler } from '../api/oauth/authorize-pro.ts';
@@ -894,5 +895,96 @@ describe('authorizeProHandler — opt-in mcp:write scope consent', () => {
     const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
     assert.equal(res.status, 400);
     assert.ok((await res.text()).includes('Authorization Mismatch'));
+  });
+});
+
+// ===========================================================================
+// Enterprise Managed Auth express setup (`ema_issuer:manage`)
+// ===========================================================================
+
+describe('authorizeProHandler — Enterprise Managed Auth setup', () => {
+  const CLAUDE_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/oauth-cimd/live-documents.json', import.meta.url), 'utf8'));
+  const claudeFetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url !== CLAUDE_CLIENT) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify(FIXTURE.documents[CLAUDE_CLIENT].body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const EMA_NONCE = {
+    ...BASE_NONCE_REDIS,
+    client_id: CLAUDE_CLIENT,
+    requested_scope: 'ema_issuer:manage',
+    iss: 'https://api.worldmonitor.app',
+  };
+  const ADMIN = async () => ({ kind: 'admin', accountId: 'acct_1', accountName: 'Acme' });
+
+  async function emaDeps({ nonce = EMA_NONCE, grant = { ...BASE_GRANT_REDIS, emaAccountId: 'acct_1' }, context = ADMIN } = {}) {
+    const contextCalls = [];
+    const made = await makeDeps({
+      fetchClientMetadata: claudeFetch,
+      getEmaSetupContext: async (userId) => { contextCalls.push(userId); return context(userId); },
+    });
+    made.grantRedis.set(`oauth:nonce:${NONCE}`, nonce);
+    made.grantRedis.set(`mcp-grant:${NONCE}`, grant);
+    return { ...made, contextCalls };
+  }
+
+  it('writes an ema_setup code and redirects to Claude with code, state and iss; issues no MCP token', async () => {
+    const grant = await makeGrantToken({ emaAccountId: 'acct_1' });
+    const { deps, setExCalls, issueCalls, contextCalls } = await emaDeps();
+    const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+    assert.equal(res.status, 302, await res.clone().text());
+    const loc = new URL(res.headers.get('Location'));
+    assert.equal(loc.origin + loc.pathname, REDIRECT_URI);
+    assert.equal(loc.searchParams.get('code'), FIXED_CODE);
+    assert.equal(loc.searchParams.get('state'), 'state_round_trip_value');
+    assert.equal(loc.searchParams.get('iss'), 'https://api.worldmonitor.app');
+
+    const codeWrite = setExCalls.find((c) => c.key === `oauth:code:${FIXED_CODE}`);
+    assert.deepEqual(codeWrite.value, {
+      kind: 'ema_setup',
+      userId: USER_ID,
+      accountId: 'acct_1',
+      client_id: CLAUDE_CLIENT,
+      redirect_uri: REDIRECT_URI,
+      code_challenge: CODE_CHALLENGE,
+      scope: 'ema_issuer:manage',
+      iss: 'https://api.worldmonitor.app',
+    });
+    assert.equal(issueCalls.length, 0, 'setup never mints an MCP token row');
+    assert.deepEqual(contextCalls, [USER_ID]);
+  });
+
+  it('refuses when the approver no longer administers the granted account', async () => {
+    for (const context of [async () => ({ kind: 'not_admin' }), async () => ({ kind: 'admin', accountId: 'acct_2', accountName: 'Other' })]) {
+      const grant = await makeGrantToken({ emaAccountId: 'acct_1' });
+      const { deps, setExCalls } = await emaDeps({ context });
+      const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+      assert.equal(res.status, 403);
+      assert.equal(setExCalls.filter((c) => c.key.startsWith('oauth:code:')).length, 0);
+    }
+  });
+
+  it('refuses a setup grant on an ordinary nonce, and an ordinary grant on a setup nonce', async () => {
+    const setupGrant = await makeGrantToken({ emaAccountId: 'acct_1' });
+    const plain = await emaDeps({ nonce: { ...EMA_NONCE, requested_scope: 'mcp' } });
+    const r1 = await authorizeProHandler(makeReq({ nonce: NONCE, grant: setupGrant }), plain.deps);
+    assert.match(await r1.text(), /Authorization Mismatch/);
+    assert.equal(plain.issueCalls.length, 0);
+
+    const ordinaryGrant = await makeGrantToken();
+    const setup = await emaDeps({ grant: BASE_GRANT_REDIS });
+    const r2 = await authorizeProHandler(makeReq({ nonce: NONCE, grant: ordinaryGrant }), setup.deps);
+    assert.match(await r2.text(), /Authorization Mismatch/);
+    assert.equal(setup.issueCalls.length, 0);
+    assert.equal(setup.setExCalls.filter((c) => c.key.startsWith('oauth:code:')).length, 0);
+  });
+
+  it('refuses a grant whose emaAccountId differs from the stored grant', async () => {
+    const grant = await makeGrantToken({ emaAccountId: 'acct_other' });
+    const { deps, contextCalls } = await emaDeps();
+    const res = await authorizeProHandler(makeReq({ nonce: NONCE, grant }), deps);
+    assert.match(await res.text(), /Authorization Mismatch/);
+    assert.equal(contextCalls.length, 0);
   });
 });

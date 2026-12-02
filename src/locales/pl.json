@@ -5982,6 +5982,34 @@
           "removeSelf": "Nie możesz usunąć własnego miejsca. Skontaktuj się z pomocą techniczną, aby zmienić administratora.",
           "tooMany": "Zaproś maksymalnie 10 osób jednocześnie.",
           "rateLimited": "Osiągnięto dzienny limit wysłanych zaproszeń. Spróbuj ponownie jutro."
+        },
+        "ema": {
+          "heading": "Logowanie z Claude",
+          "statusOn": "Włączone",
+          "statusOff": "Wyłączone",
+          "turnOn": "Włącz",
+          "turnOff": "Wyłącz",
+          "description": "Dzięki Enterprise Managed Auth członkowie Twojej organizacji Claude łączą się z World Monitor w Claude bez osobnego logowania. Tylko logowania wydane przez Claude; członkowie uzyskują dostęp tylko do odczytu.",
+          "setupGuide": "Przewodnik konfiguracji",
+          "tenantId": "ID dzierżawcy",
+          "copy": "Kopiuj",
+          "copied": "ID dzierżawcy skopiowane",
+          "copyFailed": "Nie można skopiować ID dzierżawcy",
+          "issuersLabel": "Zaufani wydawcy Claude",
+          "noIssuers": "Brak wydawców. Kliknij „Connect” w konfiguracji automatycznego łączenia w Claude lub wklej tutaj adres URL wydawcy Claude.",
+          "issuerLabel": "Adres URL wydawcy Claude",
+          "add": "Dodaj",
+          "added": "Wydawca dodany",
+          "removed": "Wydawca usunięty",
+          "confirmRemove": "Przestać ufać {{issuer}}? Członkowie, którzy zalogowali się przez niego, zachowają dostęp jeszcze przez maksymalnie godzinę.",
+          "confirmTurnOff": "Wyłączyć logowanie z Claude? Członkowie, którzy już się zalogowali, zachowają dostęp jeszcze przez maksymalnie godzinę.",
+          "errors": {
+            "invalid": "Wpisz adres URL wydawcy Claude w formacie https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Inne konto World Monitor już ufa temu wydawcy. Skontaktuj się z pomocą techniczną.",
+            "limit": "To konto już ufa maksymalnej liczbie 10 wydawców. Najpierw usuń jednego.",
+            "failed": "Nie można zaktualizować logowania z Claude. Spróbuj ponownie.",
+            "loadFailed": "Nie można załadować ustawień logowania z Claude."
+          }
         }
       },
       "switchYearly": {

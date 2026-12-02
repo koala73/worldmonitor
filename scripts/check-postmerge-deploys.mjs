@@ -89,6 +89,7 @@ export const MONITORED_WORKFLOWS = Object.freeze([
       'shared/tab-scope.ts',
       'shared/dashboard-tab-sync.ts',
       'shared/desktop-key-access.js',
+      'shared/ema-issuer.js',
       'shared/legal.ts',
       'shared/agent-client-source.js',
       'shared/ui-languages.js',

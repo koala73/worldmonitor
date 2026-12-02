@@ -5917,6 +5917,34 @@
           "removeSelf": "You cannot remove your own seat. Contact support to change the admin.",
           "tooMany": "Invite up to 10 people at a time.",
           "rateLimited": "You have sent the most invites allowed in a day. Try again tomorrow."
+        },
+        "ema": {
+          "heading": "Sign in from Claude",
+          "statusOn": "On",
+          "statusOff": "Off",
+          "turnOn": "Turn on",
+          "turnOff": "Turn off",
+          "description": "With Enterprise Managed Auth, members of your Claude organization connect World Monitor in Claude without a separate sign-in. Claude-issued sign-ins only; members get read-only access.",
+          "setupGuide": "Setup guide",
+          "tenantId": "Tenant ID",
+          "copy": "Copy",
+          "copied": "Tenant ID copied",
+          "copyFailed": "Could not copy the tenant ID",
+          "issuersLabel": "Trusted Claude issuers",
+          "noIssuers": "No issuers yet. Click Connect in Claude's auto-connect setup, or paste the Claude issuer URL here.",
+          "issuerLabel": "Claude issuer URL",
+          "add": "Add",
+          "added": "Issuer added",
+          "removed": "Issuer removed",
+          "confirmRemove": "Stop trusting {{issuer}}? Members who signed in through it keep access for up to an hour.",
+          "confirmTurnOff": "Turn off sign-in from Claude? Members who already signed in keep access for up to an hour.",
+          "errors": {
+            "invalid": "Enter a Claude issuer URL in the form https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Another World Monitor account already trusts this issuer. Contact support.",
+            "limit": "This account already trusts the maximum of 10 issuers. Remove one first.",
+            "failed": "Could not update sign-in from Claude. Try again.",
+            "loadFailed": "Could not load the sign-in from Claude settings."
+          }
         }
       }
     },
