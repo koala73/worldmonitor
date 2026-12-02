@@ -344,6 +344,12 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
     assert.equal(prepaint({ 'map-col-width': '99%' }).width, `${bound('MAP_COL_MAX_PERCENT')}%`);
     assert.equal(prepaint({}).width, undefined);
 
+    // Both columns sit in row 1, as in the app. Without an explicit row, a
+    // right-side map (column 3, first in the DOM) pushes the panels to row 2.
+    for (const sel of ['\\.skeleton-map', '\\.skeleton-grid']) {
+      assert.deepEqual(declarations(ruleBody(wideBlock(html, 'index.html'), sel), 'grid-row'), ['1'], `${sel} needs grid-row:1`);
+    }
+
     // A saved right-side map is mirrored too.
     assert.ok(prepaint({ 'map-side': 'right' }).classes.has('wm-map-right'));
     assert.ok(!prepaint({ 'map-side': 'left' }).classes.has('wm-map-right'));

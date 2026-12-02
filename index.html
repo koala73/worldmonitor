@@ -439,8 +439,8 @@
          pins the track list to the app rule. */
       @media (min-width:1440px){
         .skeleton-main{display:grid;grid-template-columns:min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px)) 6px 1fr;grid-template-rows:minmax(0,1fr);margin-bottom:28px;padding-bottom:4px}
-        .skeleton-map{grid-column:1;height:auto;min-height:0}
-        .skeleton-grid{grid-column:3;min-height:0;overflow:hidden;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+        .skeleton-map{grid-column:1;grid-row:1;height:auto;min-height:0}
+        .skeleton-grid{grid-column:3;grid-row:1;min-height:0;overflow:hidden;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
         html.wm-map-right .skeleton-main{grid-template-columns:1fr 6px min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px))}
         html.wm-map-right .skeleton-map{grid-column:3}
         html.wm-map-right .skeleton-grid{grid-column:1}
