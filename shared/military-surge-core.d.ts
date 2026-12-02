@@ -98,6 +98,8 @@ export interface MilitarySurgeEngineOptions {
   newsContext?: MilitarySurgeNewsContext | null;
   /** Theater activity samples carried over from an earlier run; the engine appends to these arrays. */
   activityHistory?: ReadonlyMap<string, TheaterActivity[]>;
+  /** Activity samples kept per theater (default 200). Pass Infinity when the caller prunes to the baseline window itself. */
+  maxSamples?: number;
 }
 
 export declare const SENSITIVE_REGIONS: GeoRegion[];

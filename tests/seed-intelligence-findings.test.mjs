@@ -14,6 +14,7 @@ import {
   serializeTopicHistory,
   severityForConfidence,
 } from '../scripts/seed-intelligence-findings.mjs';
+import { THEATERS } from '../scripts/shared/military-surge-core.js';
 
 const NOW = Date.parse('2026-12-02T10:00:00.000Z');
 const SOURCE_TYPES = JSON.parse(readFileSync(new URL('../scripts/shared/source-types.json', import.meta.url), 'utf8'));
@@ -327,26 +328,32 @@ describe('seed-intelligence-findings', () => {
 const AL_UDEID = { lat: 25.2793, lon: 51.5224 };
 const RAMSTEIN = { lat: 49.4369, lon: 7.6003 };
 
-function flightsAt(fetchedAt, { count = 6, at = AL_UDEID, aircraftType = 'transport', operator = 'usaf', source = 'adsb.lol' } = {}) {
+// Shaped like the seeded snapshot: the provider is on `sourceMeta.source` and
+// the snapshot names its coverage.
+function flightsAt(fetchedAt, { count = 6, at = AL_UDEID, aircraftType = 'transport', operator = 'usaf', source = 'adsb.lol', coverage = 'global', idPrefix = 'ae' } = {}) {
   return {
     fetchedAt,
+    coverage,
     flights: Array.from({ length: count }, (_, i) => ({
-      id: `ae${i}`,
+      id: `${idPrefix}${i}`,
       callsign: `RCH${100 + i}`,
       aircraftType,
       aircraftModel: 'C-17',
       operator,
       lat: at.lat + i * 0.01,
       lon: at.lon,
-      source,
+      sourceMeta: { source },
     })),
   };
 }
 
 // Snapshots the producer already counted, in a theater other than the one a
-// test surges in, so the system is past its warm-up.
+// test surges in, spread over more than a day so the system is past its
+// warm-up.
+const WARM_SPACING = 5 * HOUR;
+const warmTimes = (nowMs, snapshots = 6) => Array.from({ length: snapshots }, (_, i) => nowMs - (i + 1) * WARM_SPACING);
 function warmHistory(nowMs, snapshots = 6, theaterId = 'europe-west') {
-  const rows = Array.from({ length: snapshots }, (_, i) => [nowMs - (i + 1) * HOUR, 1, 0, 0, 1]);
+  const rows = warmTimes(nowMs, snapshots).map((t) => [t, 1, 0, 0, 1]);
   return JSON.stringify({ fetchedAt: nowMs - HOUR, recordedAt: nowMs - HOUR, theaters: { [theaterId]: rows } });
 }
 
@@ -412,10 +419,10 @@ describe('seed-intelligence-findings military', () => {
   });
 
   it('a regional snapshot raises no surge and stays out of the baseline, but still raises foreign presence', async () => {
-    const sampleTimes = Array.from({ length: 6 }, (_, i) => NOW - (i + 1) * HOUR);
+    const sampleTimes = warmTimes(NOW);
     const history = JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters: { 'middle-east': sampleTimes.map((t) => [t, 1, 0, 0, 1]) } });
     const { redis, store } = fakeRedis(new Map([
-      [MILITARY_FLIGHTS_KEY, JSON.stringify({ ...flightsAt(NOW - 60_000, { count: 8 }), coverage: 'regional' })],
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 8, coverage: 'regional' }))],
       [MILITARY_HISTORY_KEY, history],
     ]), { nowMs: NOW });
     const tick = await runTick(redis, { nowMs: NOW, editions: [] });
@@ -426,8 +433,11 @@ describe('seed-intelligence-findings military', () => {
   it('raises no surge until the producer has counted enough snapshots, then takes a busy theater as its own baseline', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     let last;
+    // Every 3 hours: the sixth snapshot is counted at 15 h, and the counted
+    // snapshots first span a day at 24 h, by which point the busy theater is
+    // its own baseline.
     for (let n = 0; n < 10; n += 1) {
-      const t = NOW + n * 30 * 60_000;
+      const t = NOW + n * 3 * HOUR;
       clock.nowMs = t;
       store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(t - 60_000)));
       last = await runTick(redis, { nowMs: t, editions: [] });
@@ -474,7 +484,7 @@ describe('seed-intelligence-findings military', () => {
   });
 
   it('a theater with flights in only some counted snapshots is judged on all of them, not the default baseline', async () => {
-    const times = Array.from({ length: 6 }, (_, i) => NOW - (i + 1) * HOUR);
+    const times = warmTimes(NOW);
     const { redis, queue } = fakeRedis(new Map([
       [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 10 }))],
       [MILITARY_HISTORY_KEY, JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters: {
@@ -515,18 +525,21 @@ describe('seed-intelligence-findings military', () => {
     assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
   });
 
-  it('a concentration that left and came back is announced again, even inside the same 6-hour bucket', async () => {
+  it('a concentration that was seen gone for over 2 h and came back is announced again, even inside the same 6-hour bucket', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     const tick = async (t, flights) => {
       clock.nowMs = t;
       store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flights));
       await runTick(redis, { nowMs: t, editions: [] });
     };
-    // 06:10, 06:40 and 09:00 UTC all fall in the 06:00-12:00 bucket.
+    // 06:10 and 09:00 UTC fall in the same 06:00-12:00 bucket.
     const start = NOW - 3 * HOUR - 50 * 60_000;
     assert.equal(findingIdFor('x', 'y', start), findingIdFor('x', 'y', NOW - HOUR));
     await tick(start, flightsAt(start, { count: 3, aircraftType: 'fighter' }));
-    await tick(start + 30 * 60_000, flightsAt(start + 30 * 60_000, { count: 1, aircraftType: 'other', at: RAMSTEIN }));
+    // Fresh snapshots every 10 minutes show it gone for 2 h 40 min.
+    for (let t = start + 10 * 60_000; t < NOW - HOUR; t += 10 * 60_000) {
+      await tick(t, flightsAt(t, { count: 1, aircraftType: 'other', at: RAMSTEIN }));
+    }
     await tick(NOW - HOUR, flightsAt(NOW - HOUR, { count: 3, aircraftType: 'fighter' }));
     const presences = queue.filter((e) => e.payload.findingType === 'foreign_presence');
     assert.equal(presences.length, 2);
@@ -542,6 +555,100 @@ describe('seed-intelligence-findings military', () => {
     assert.ok(tick.findings.length > 0);
     assert.ok(text.includes('GOOGLXB'), 'the callsign keeps its letters and digits');
     assert.ok(!/goo\.gl|<b>/i.test(text), 'no link or markup survives');
+  });
+
+  it('a concentration out of sight for over 2 h behind stale snapshots is not announced again', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    const tick = async (t, flights) => {
+      clock.nowMs = t;
+      if (flights) store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flights));
+      return runTick(redis, { nowMs: t, editions: [] });
+    };
+    for (let t = NOW; t <= NOW + 30 * 60_000; t += 5 * 60_000) await tick(t, flightsAt(t - 60_000));
+    // The flights seeder stalls: its last snapshot goes stale and stays there.
+    const stallEnd = NOW + 30 * 60_000 + 2 * HOUR + 30 * 60_000;
+    let skipped = 0;
+    for (let t = NOW + 35 * 60_000; t < stallEnd; t += 5 * 60_000) {
+      if (!(await tick(t)).militaryEvaluated) skipped += 1;
+    }
+    assert.ok(skipped * 5 * 60_000 > 2 * HOUR, 'the snapshot was stale for over 2 h of ticks');
+    await tick(stallEnd, flightsAt(stallEnd - 60_000));
+    assert.equal(queue.filter((e) => e.payload.findingType === 'foreign_presence').length, 1);
+  });
+
+  it('a surge out of sight for over 2 h behind regional snapshots is not announced again', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map([[MILITARY_HISTORY_KEY, warmHistory(NOW)]]), { nowMs: NOW });
+    const tick = async (t, coverage) => {
+      clock.nowMs = t;
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(t - 60_000, { count: 8, coverage })));
+      await runTick(redis, { nowMs: t, editions: [] });
+    };
+    await tick(NOW, 'global');
+    for (let t = NOW + 5 * 60_000; t < NOW + 2 * HOUR + 15 * 60_000; t += 5 * 60_000) await tick(t, 'regional');
+    await tick(NOW + 2 * HOUR + 15 * 60_000, 'global');
+    assert.equal(queue.filter((e) => e.payload.findingType === 'military_surge').length, 1);
+  });
+
+  it('a failure in the military check leaves the news findings of the tick intact', async () => {
+    const { redis: base, queue } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith(STORY))]]), { nowMs: NOW });
+    const redis = async (command) => {
+      if (command[0] === 'GET' && command[1] === MILITARY_FLIGHTS_KEY) throw new Error('redis timeout');
+      return base(command);
+    };
+    const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+    assert.equal(tick.editionsEvaluated, 1);
+    assert.equal(tick.militaryEvaluated, false);
+    assert.ok(tick.published > 0);
+    assert.ok(queue.length > 0);
+  });
+
+  it('a military finding that failed to queue keeps its snapshot out of the baseline, and the next tick queues it', async () => {
+    const { redis: base, queue, store, clock } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW)],
+    ]), { nowMs: NOW });
+    let failPush = true;
+    const redis = async (command) => {
+      if (command[0] === 'LPUSH' && failPush) throw new Error('queue down');
+      return base(command);
+    };
+    const history = store.get(MILITARY_HISTORY_KEY);
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.equal(queue.length, 0);
+    assert.equal(store.get(MILITARY_HISTORY_KEY), history);
+    failPush = false;
+    clock.nowMs = NOW + 5 * 60_000;
+    await runTick(redis, { nowMs: clock.nowMs, editions: [] });
+    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+  });
+
+  it('half an hour of quiet snapshots is not yet a baseline: a normal ramp after it raises no surge', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    for (let n = 0; n < 7; n += 1) {
+      const t = NOW + n * 5 * 60_000;
+      clock.nowMs = t;
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(t - 60_000, { count: n < 6 ? 1 : 5, at: RAMSTEIN, operator: 'luftwaffe' })));
+      await runTick(redis, { nowMs: t, editions: [] });
+    }
+    assert.equal(queue.filter((e) => e.payload.findingType === 'military_surge').length, 0);
+  });
+
+  it('keeps every counted snapshot of the 48 h window, past the engine\'s 200-sample cap, while every theater is busy', async () => {
+    const { redis, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    const centers = THEATERS.map((t) => ({ lat: t.centerLat, lon: t.centerLon }));
+    const ticks = 260;
+    for (let n = 0; n < ticks; n += 1) {
+      const t = NOW + n * 5 * 60_000;
+      clock.nowMs = t;
+      const flights = centers.flatMap((at, i) => flightsAt(t - 60_000, { count: 1, at, operator: 'other', idPrefix: `t${i}-` }).flights);
+      store.set(MILITARY_FLIGHTS_KEY, JSON.stringify({ fetchedAt: t - 60_000, coverage: 'global', flights }));
+      await runTick(redis, { nowMs: t, editions: [] });
+    }
+    const stored = JSON.parse(store.get(MILITARY_HISTORY_KEY));
+    for (const { id } of THEATERS) {
+      assert.equal(stored.theaters[id].length, ticks, id);
+      assert.ok(stored.theaters[id].every(([, , , , total]) => total === 1), `${id} counts its own flight in every snapshot`);
+    }
   });
 
   it('checks nothing on a stale snapshot or on flights only OpenSky reported', async () => {

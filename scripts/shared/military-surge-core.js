@@ -388,6 +388,10 @@ export class MilitarySurgeEngine {
     this.newsContext = options.newsContext ?? null;
     this.lastCleanup = this.now();
     this.activityHistory = new Map(options.activityHistory);
+    // Samples kept per theater. A dashboard tab holds 200 (about 17 h of
+    // 5-minute fetches); a caller that prunes to the baseline window itself
+    // passes Infinity so the whole window counts.
+    this.maxSamples = options.maxSamples ?? 200;
   }
 
   calculateBaseline(theaterId) {
@@ -485,7 +489,7 @@ export class MilitarySurgeEngine {
 
       const history = this.activityHistory.get(theaterId) || [];
       history.push(activity);
-      if (history.length > 200) history.shift();
+      if (history.length > this.maxSamples) history.shift();
       this.activityHistory.set(theaterId, history);
 
       const baseline = this.calculateBaseline(theaterId);
