@@ -159,6 +159,16 @@ const ENTRIES = [
       `The MCP server exposes ${WM.mcpTools} and is listed on the [official MCP Registry](https://registry.modelcontextprotocol.io/). The [MCP quickstart](/docs/mcp-quickstart) connects Claude Desktop or another AI client. The code is open source under AGPL-3.0 on [GitHub](https://github.com/koala73/worldmonitor). World Monitor has no analyst desk, no alerting SLA and no assistance service, so it does not replace Dataminr or Crisis24 where those matter.`,
     ],
     bestSuitedFor: 'analysts, small teams and developers who want a live multi-domain map today and an API or MCP server at a published price, without a sales call.',
+    pros: [
+      'Free multi-domain dashboard with no signup or credit card, covering conflict, maritime AIS, aviation, markets, cyber and climate.',
+      `Published self-serve prices across Pro (${WM.pro}), Pro Business (${WM.proBusiness}), API Starter (${WM.apiStarter}) and API Business (${WM.apiBusiness}).`,
+      `${WM.mcpTools} listed on the official MCP Registry, REST API, official SDKs (npm, PyPI, RubyGems, Go) and AGPL-3.0 open-source code on GitHub.`,
+    ],
+    cons: [
+      'No 24/7 analyst desk, no contractual availability SLA and no traveler evacuation or assistance coordination.',
+      'No ACLED dataset on worldmonitor.app; conflict signals use UCDP and GDELT.',
+    ],
+    skipIf: 'You require a contractual alerting SLA, an enterprise analyst desk, or duty-of-care assistance delivery.',
     pricing: {
       cell: `$0 dashboard; Pro ${WM.pro}; API Starter ${WM.apiStarter} (${WM.starterDaily} req/day)`,
       model: 'Self-serve',
@@ -190,6 +200,16 @@ const ENTRIES = [
       'A REST API comes with enterprise contracts. We have not verified an MCP server for Dataminr, so the MCP cell says unverified. Dataminr does not publish seat terms, and no free tier is published. Analysts outside the security team who only need context can use a self-serve map alongside it.',
     ],
     bestSuitedFor: 'security and risk teams that need real-time alerts under a contractual SLA and have budget for an enterprise contract.',
+    pros: [
+      'Real-time proprietary event detection built on public and social data.',
+      'Enterprise contracts include a published service-level agreement committing to 99% monthly availability.',
+      'Includes a REST API on enterprise contracts for GSOC and executive-briefing workflows.',
+    ],
+    cons: [
+      'No published list pricing or self-serve checkout; no published free tier.',
+      'Seat terms, latency figures, archive depth and MCP support are not published.',
+    ],
+    skipIf: 'You need a free tier, transparent self-serve pricing, or a multi-domain dashboard you can launch without procurement.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
@@ -224,6 +244,15 @@ const ENTRIES = [
       "Recorded Future made a hosted MCP server generally available in September 2026, documented on its [support site](https://support.recordedfuture.com/hc/en-us/articles/55744099282963-Recorded-Future-MCP-Overview). It is included at no extra cost on packages with unlimited integration users, and each tool call is limited to the caller's entitlements. A [free browser extension](https://go.recordedfuture.com/browser-extension) is available, and G-Cloud reseller listings offer a free sandbox. The price guide sells seats in a five-user base with extra users priced one by one, so confirm the seat count in the written quote. The contract size makes Recorded Future a hard first purchase for a small team. It fits an organization that already runs a threat intelligence program.",
     ],
     bestSuitedFor: 'enterprise security teams that want cyber and geopolitical threat intelligence from one vendor and can run a procurement cycle.',
+    pros: [
+      'Combines cyber threat, physical threat, geopolitical risk, country risk and travel safety in one continuous intelligence platform.',
+      'Offers a documented REST API, a hosted MCP server for enterprise customers, a free browser extension and a free G-Cloud sandbox.',
+    ],
+    cons: [
+      'No self-serve list prices on its own site; five-user base contracts carry enterprise procurement overhead.',
+      'Collection sources are proprietary and not itemized for independent feed-level verification.',
+    ],
+    skipIf: 'You are a solo analyst, small team, or developer looking for self-serve pricing under a few hundred dollars a month.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
@@ -259,6 +288,15 @@ const ENTRIES = [
       'Choose Seerist when a team of five or more analysts needs one risk analysis platform and the budget is set per team. A single analyst, or a developer who wants to prototype an agent, would still pay for five seats on that listing, far more than a self-serve plan costs. The [corporate security buyer guide](/blog/best/risk-intelligence-platforms-for-corporate-security-teams/) covers how risk teams weigh that tradeoff.',
     ],
     bestSuitedFor: 'analyst teams of five or more that want a dedicated risk analysis workspace at a known marketplace price.',
+    pros: [
+      'Publishes a fixed AWS Marketplace floor price ($75,000 per 12 months for 5 named users) for easier procurement budgeting.',
+      'Documents REST endpoints and server-sent events for geopolitical and security risk workflows.',
+    ],
+    cons: [
+      'Minimum five-seat entry cost with no published free tier or single-user self-serve SKU.',
+      'Update latency, source mix, archive depth and MCP server availability are not published.',
+    ],
+    skipIf: 'You are a solo user or small developer team that cannot justify a five-seat minimum marketplace contract.',
     pricing: {
       cell: '$75,000/yr for 5 named users (AWS Marketplace listing)',
       model: 'Sales-led',
@@ -286,6 +324,15 @@ const ENTRIES = [
       'Buy Crisis24 for the response side of travel security. A travel team that also wants wider awareness of conflict, aviation and markets can run a self-serve dashboard alongside the retainer. World Monitor does not coordinate assistance, so it works next to Crisis24 rather than in place of it. [Travel risk intelligence vs assistance](/compare/travel-risk-intelligence-vs-assistance/) explains where the two jobs split, and the [travel manager buyer guide](/blog/best/travel-risk-tools-for-travel-managers/) compares the tools that travel programs shortlist.',
     ],
     bestSuitedFor: 'travel and security managers who must keep employees safe abroad and need assistance coordination behind the alerts.',
+    pros: [
+      'Pairs 24/7 analyst-written travel risk alerts with on-the-ground duty-of-care assistance coordination.',
+      'Documents a REST API through its developer portal for enterprise travel-risk integrations.',
+    ],
+    cons: [
+      'Enterprise-negotiated pricing with no published list rates, seat terms, or free trial.',
+      'No public MCP documentation verified for self-serve AI agent workflows.',
+    ],
+    skipIf: 'You need open-source code, multi-domain market/maritime correlation, or self-serve monitoring without a duty-of-care retainer.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
@@ -316,6 +363,15 @@ const ENTRIES = [
       'The flat fee is the reason to shortlist Factal. Per-seat pricing gets expensive for a large desk, and a team fee removes that problem. The tradeoff is price discovery, because a small team cannot see the cost before the call. Newsrooms and humanitarian teams that already work from shared alerts get the most from the model.',
     ],
     bestSuitedFor: 'newsrooms and humanitarian teams with many users, and life-saving NGOs that qualify for free access.',
+    pros: [
+      'Flat fee per team covers unlimited users, notifications and location assets without per-seat penalties.',
+      'Free unlimited service for eligible life-saving NGOs and a 30-day free trial for other teams, with historical data back to 2018.',
+    ],
+    cons: [
+      'No published dollar pricing on factal.com; requires a sales conversation to learn the team fee.',
+      'Update latency, source list and MCP support are not published.',
+    ],
+    skipIf: 'You need transparent published pricing before talking to sales or want multi-domain market, maritime and aviation layers.',
     pricing: {
       cell: NOT_PUBLISHED,
       model: 'Sales-led',
@@ -351,6 +407,15 @@ const ENTRIES = [
       'Liveuamap does not publish a latency figure. Recent events are free, and earlier history is on PRO. Coverage centers on conflict and security news, so a team that also watches shipping, flights or markets needs a second tool. We have not verified an MCP server for Liveuamap, so the MCP cell says unverified. The product is proprietary and funded by ads, and each plan applies per account. A reader who follows one conflict closely gets a fast, familiar map for little money.',
     ],
     bestSuitedFor: 'readers and students who want a familiar conflict map for a few dollars a month, or a small API quota at a published price.',
+    pros: [
+      'Free public conflict map with no signup, plus the lowest paid tiers on this list (PRO from $7/mo, ad-free $9.54 per half-year).',
+      'Well-known regional map variants for following individual conflict theaters.',
+    ],
+    cons: [
+      'Conflict-centered scope: does not fuse maritime AIS, aviation, markets, or infrastructure layers.',
+      'API Pro costs $150/mo for 200 req/day, which is tighter per dollar than self-serve multi-domain APIs; MCP status is unverified.',
+    ],
+    skipIf: 'You need shipping, aviation, markets and cyber on one canvas, or higher daily API volume for programmatic monitoring.',
     pricing: {
       cell: 'Free; PRO from $7/mo; API Pro $150/mo (200 req/day); Enterprise from $1,000/mo',
       model: 'Self-serve',
@@ -391,6 +456,15 @@ const ENTRIES = [
       'The service is proprietary, and its MCP client and Python SDK are published on GitHub under Apache-2.0. The vendor [lists its data sources](https://offnadir-delta.com/data-sources), and look-back runs 30 days on Starter and the full record on Pro. [MCP servers for geopolitical data](/compare/mcp-servers-for-geopolitical-data/) compares it with other servers that AI agents can call.',
     ],
     bestSuitedFor: 'researchers and small teams that want satellite-linked events with API and MCP access at a published price, free for personal use and from $59 a month for commercial work.',
+    pros: [
+      'Attaches satellite observability metadata (Sentinel-1, Sentinel-2, NISAR, VIIRS) and source reports to each geolocated event.',
+      'Documented REST API and hosted MCP server on every plan including Free ($0, 200 tokens/mo), with Apache-2.0 MCP client and Python SDK.',
+    ],
+    cons: [
+      'Free ($0) and Starter ($19/mo) are limited to personal, educational and non-commercial use; Free only shows events up to the previous day.',
+      'Focused on geolocated events rather than a multi-domain live market, maritime AIS and aviation dashboard.',
+    ],
+    skipIf: 'You want an open-source self-hostable dashboard, live vessel and flight tracking, or commercial use under $59/mo.',
     pricing: {
       cell: 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial use); Team $199/mo (6 members); Team Plus $499/mo (20 members)',
       model: 'Self-serve',
@@ -569,7 +643,14 @@ function pageProse(seed) {
     seed.definition.heading, ...seed.definition.paragraphs,
     seed.ranking.heading, seed.ranking.intro, ...seed.ranking.criteria.flat(),
     seed.entriesHeading,
-    ...seed.entries.flatMap((entry) => [entry.bestFor, ...entry.paragraphs, entry.bestSuitedFor]),
+    ...seed.entries.flatMap((entry) => [
+      entry.bestFor,
+      ...entry.paragraphs,
+      entry.bestSuitedFor,
+      ...(entry.pros ?? []),
+      ...(entry.cons ?? []),
+      ...(entry.skipIf ? [entry.skipIf] : []),
+    ]),
     seed.useCaseIntro, ...seed.useCases.flatMap((row) => [row.useCase, row.recommended, row.why, row.runnerUp]),
     seed.concessionIntro, ...seed.concessions.flat(), ...seed.faqs.flat(), ...seed.cta.paragraphs,
   ];
@@ -610,12 +691,16 @@ export function shortlistPage(seed) {
   for (const entry of seed.entries) {
     const words = wordCount([...entry.paragraphs, entry.bestSuitedFor].join(' '));
     if (words < 200 || words > 300) fail(`${entry.name} entry must be 200-300 words, got ${words}`);
+    if (!Array.isArray(entry.pros) || entry.pros.length < 2) fail(`${entry.name} needs at least 2 pros`);
+    if (!Array.isArray(entry.cons) || entry.cons.length < 2) fail(`${entry.name} needs at least 2 cons`);
+    if (typeof entry.skipIf !== 'string' || !entry.skipIf.trim()) fail(`${entry.name} needs a skipIf note`);
     for (const [label, cell] of SHORTLIST_MATRIX_COLUMNS) {
       const value = cell(entry);
       if (typeof value !== 'string' || !value.trim()) fail(`${entry.name} is missing its "${label}" cell`);
     }
     const { pricing } = entry;
-    const proseAmounts = [...entry.paragraphs, entry.bestSuitedFor].flatMap((value) => String(value).match(PROSE_AMOUNT_RE) ?? []);
+    const evalProse = [...entry.paragraphs, entry.bestSuitedFor, ...entry.pros, ...entry.cons, entry.skipIf];
+    const proseAmounts = evalProse.flatMap((value) => String(value).match(PROSE_AMOUNT_RE) ?? []);
     if (entry.name === WORLD_MONITOR) {
       const stray = proseAmounts.filter((amount) => !isCatalogAmount(amount));
       if (stray.length) fail(`World Monitor prose prices must come from the product catalog, got ${stray.join(', ')}`);
@@ -624,7 +709,7 @@ export function shortlistPage(seed) {
     } else {
       // Every competitor amount needs a source that cites it. World Monitor's own
       // catalog prices may appear in a comparison sentence; the catalog is their source.
-      const found = amountsIn([...entry.paragraphs, entry.bestSuitedFor, ...SHORTLIST_MATRIX_COLUMNS.slice(1).map(([, cell]) => cell(entry))], productNames);
+      const found = amountsIn([...evalProse, ...SHORTLIST_MATRIX_COLUMNS.slice(1).map(([, cell]) => cell(entry))], productNames);
       const printed = found.map(({ amount }) => amount);
       const cited = new Set((pricing.sources ?? []).flatMap((source) => source.amounts ?? []));
       const uncited = [...new Set(found.filter(({ amount, exempt }) => !exempt && !cited.has(amount)).map(({ amount }) => amount))];
@@ -652,7 +737,17 @@ export function shortlistPage(seed) {
   // World Monitor's own entry, its CTA and the use-case rows it wins are about World Monitor;
   // a row's runner-up names a rival, so it stays outside.
   const worldMonitorRows = seed.useCases.filter((row) => row.recommended.startsWith(WORLD_MONITOR)).flatMap((row) => [row.recommended, row.why]);
-  const worldMonitorText = new Set([seed.entries[0].bestFor, ...seed.entries[0].paragraphs, seed.entries[0].bestSuitedFor, ...seed.cta.paragraphs, ...worldMonitorRows]);
+  const wmEntry = seed.entries[0];
+  const worldMonitorText = new Set([
+    wmEntry.bestFor,
+    ...wmEntry.paragraphs,
+    wmEntry.bestSuitedFor,
+    ...(wmEntry.pros ?? []),
+    ...(wmEntry.cons ?? []),
+    ...(wmEntry.skipIf ? [wmEntry.skipIf] : []),
+    ...seed.cta.paragraphs,
+    ...worldMonitorRows,
+  ]);
   const pageAmounts = [
     ...amountsIn(pageProse(seed).filter((value) => !worldMonitorText.has(value)), productNames),
     ...amountsIn([...worldMonitorText], productNames, { aboutWorldMonitor: true }),
@@ -700,6 +795,11 @@ function renderEntry(entry, rank, checkedOn, escapeHtml) {
     `      <h3 data-rank="${rank}">${rank}. ${escapeHtml(entry.name)}, best for ${escapeHtml(entry.bestFor)}</h3>`,
     ...entry.paragraphs.map((paragraph) => `      <p>${inline(paragraph)}</p>`),
     `      <p><strong>Best suited for:</strong> ${inline(entry.bestSuitedFor)}</p>`,
+    '      <ul data-entry-eval>',
+    `        <li><strong>Pros:</strong> ${inline(entry.pros.join(' '))}</li>`,
+    `        <li><strong>Cons:</strong> ${inline(entry.cons.join(' '))}</li>`,
+    `        <li><strong>Skip if:</strong> ${inline(entry.skipIf)}</li>`,
+    '      </ul>',
     ...(sources.length
       ? [`      <p class="source" data-price-source>${sources.length > 1 ? 'Price sources' : 'Price source'}: ${joinLinks(sources, (source) => `<a href="${escapeHtml(source.url)}" rel="noopener noreferrer">${escapeHtml(source.label)}</a>`)}. Checked ${escapeHtml(checkedOn)}.</p>`]
       : []),
