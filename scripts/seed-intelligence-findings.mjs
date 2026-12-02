@@ -54,7 +54,15 @@ const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_T
 
 const digestKeyFor = (edition) => `news:digest:v1:${edition}:en`;
 const topicHistoryKeyFor = (edition) => `${TOPIC_HISTORY_KEY_PREFIX}:${edition}`;
-export const seenKeyFor = (edition, findingId) => `${SEEN_KEY_PREFIX}:${edition}:${findingId}`;
+// The seen claim includes severity so a finding that strengthens to critical
+// inside its bucket reaches critical-only rules; the relay's per-user
+// coalesceKey dedup stops a second send to anyone who already got it.
+export const seenKeyFor = (edition, findingId, severity) => `${SEEN_KEY_PREFIX}:${edition}:${findingId}:${severity}`;
+// Maps one article of a story to the finding already raised for it, so the
+// story keeps its finding when the digest drops its oldest article (which
+// renames the cluster).
+const memberKeyFor = (edition, type, link, nowMs) =>
+  `${SEEN_KEY_PREFIX}:${edition}:member:${type}:${Math.floor(nowMs / FINDING_BUCKET_MS)}:${createHash('sha256').update(link).digest('hex').slice(0, 24)}`;
 
 export function findingIdFor(type, subject, nowMs) {
   const bucket = Math.floor(nowMs / FINDING_BUCKET_MS);
@@ -102,7 +110,7 @@ export function serializeTopicHistory(history) {
   return out;
 }
 
-function finding(signal, subject, edition, nowMs, link) {
+function finding(signal, subject, edition, nowMs, link, memberLinks = []) {
   const findingId = findingIdFor(signal.type, subject, nowMs);
   return {
     findingId,
@@ -114,6 +122,7 @@ function finding(signal, subject, edition, nowMs, link) {
     severity: severityForConfidence(signal.confidence),
     relatedTopics: signal.data?.relatedTopics ?? [],
     ...(link ? { link } : {}),
+    memberLinks,
     detectedAt: nowMs,
   };
 }
@@ -134,7 +143,8 @@ export function detectEditionFindings({ edition, digest, previousHistory, nowMs 
       ...detectConvergence([cluster], sourceTypeFor, notSeen, noop, nowMs),
       ...detectTriangulation([cluster], sourceTypeFor, notSeen, noop, nowMs),
     ];
-    for (const signal of signals) findings.push(finding(signal, cluster.id, edition, nowMs, cluster.primaryLink));
+    const memberLinks = [...new Set(cluster.allItems.map((item) => item.link).filter(Boolean))];
+    for (const signal of signals) findings.push(finding(signal, cluster.id, edition, nowMs, cluster.primaryLink, memberLinks));
   }
   const newsTopics = extractTopics(clusters);
   for (const signal of detectVelocitySpikes(newsTopics, previousHistory, notSeen, noop, nowMs)) {
@@ -167,16 +177,28 @@ export function findingEvent(f) {
  * Claims each finding's seen key and queues the claimed ones. A failed push
  * releases its claim so the next tick retries it.
  */
+/** Reuses the finding id an earlier tick gave any article of this story. */
+async function adoptStoryFindingId(f, redis) {
+  const keys = f.memberLinks.map((link) => memberKeyFor(f.edition, f.findingType, link, f.detectedAt));
+  for (const key of keys) {
+    const earlier = await redis(['GET', key]);
+    if (typeof earlier === 'string' && earlier) { f.findingId = earlier; break; }
+  }
+  for (const key of keys) await redis(['SET', key, f.findingId, 'EX', SEEN_TTL_SECONDS]);
+}
+
 export async function publishNewFindings(findings, redis) {
   let published = 0;
   for (const f of findings) {
-    const claimed = await redis(['SET', seenKeyFor(f.edition, f.findingId), '1', 'NX', 'EX', SEEN_TTL_SECONDS]);
+    if (f.memberLinks?.length) await adoptStoryFindingId(f, redis);
+    const seenKey = seenKeyFor(f.edition, f.findingId, f.severity);
+    const claimed = await redis(['SET', seenKey, '1', 'NX', 'EX', SEEN_TTL_SECONDS]);
     if (claimed !== 'OK') continue;
     try {
       await redis(['LPUSH', EVENTS_QUEUE_KEY, JSON.stringify(findingEvent(f))]);
       published += 1;
     } catch (err) {
-      await redis(['DEL', seenKeyFor(f.edition, f.findingId)]).catch(() => {});
+      await redis(['DEL', seenKey]).catch(() => {});
       console.warn(`  [Findings] LPUSH failed for ${f.findingType} ${f.findingId}: ${err?.message || err}`);
     }
   }
@@ -209,7 +231,7 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS }
     published += queued;
     all.push(...findings);
   }
-  return { generatedAt: nowMs, published, findings: all };
+  return { generatedAt: nowMs, published, findings: all.map(({ memberLinks: _members, ...f }) => f) };
 }
 
 function liveRedis() {

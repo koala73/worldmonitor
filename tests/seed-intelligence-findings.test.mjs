@@ -7,6 +7,7 @@ import {
   EVENTS_QUEUE_KEY,
   findingIdFor,
   parseTopicHistory,
+  publishNewFindings,
   runTick,
   serializeTopicHistory,
   severityForConfidence,
@@ -67,6 +68,28 @@ describe('seed-intelligence-findings', () => {
     assert.equal(EVENTS_QUEUE_KEY, 'wm:events:queue');
   });
 
+  it('keeps the same finding when the digest drops the story\'s oldest article', async () => {
+    const extra = { source: sourceOfType('wire'), title: TITLE, link: 'https://example.com/story-oldest', published_at: new Date(NOW - 40 * 60_000).toISOString() };
+    const { redis, queue, store } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith([...STORY, extra]))]]));
+    const first = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+    store.set('news:digest:v1:full:en', JSON.stringify(digestWith(STORY)));
+    const second = await runTick(redis, { nowMs: NOW + 5 * 60_000, editions: ['full'] });
+    assert.equal(first.published, 2);
+    assert.equal(second.published, 0);
+    assert.equal(queue.length, 2);
+    assert.deepEqual(second.findings.map((f) => f.findingId).sort(), first.findings.map((f) => f.findingId).sort());
+    assert.equal('memberLinks' in second.findings[0], false);
+  });
+
+  it('a finding that strengthens to critical in its bucket is queued again under the same id', async () => {
+    const { redis, queue } = fakeRedis();
+    const base = { findingId: 'f1', findingType: 'velocity_spike', edition: 'full', title: 'News Velocity Spike', description: 'x', confidence: 0.8, severity: 'high', detectedAt: NOW, memberLinks: [] };
+    assert.equal(await publishNewFindings([{ ...base }], redis), 1);
+    assert.equal(await publishNewFindings([{ ...base }], redis), 0);
+    assert.equal(await publishNewFindings([{ ...base, confidence: 0.95, severity: 'critical' }], redis), 1);
+    assert.deepEqual(queue.map((e) => [e.severity, e.payload.coalesceKey]), [['high', 'f1'], ['critical', 'f1']]);
+  });
+
   it('a finding id is stable for its type, subject and 6-hour bucket', () => {
     assert.equal(findingIdFor('convergence', 'c1', NOW), findingIdFor('convergence', 'c1', NOW + 60_000));
     assert.notEqual(findingIdFor('convergence', 'c1', NOW), findingIdFor('triangulation', 'c1', NOW));
@@ -89,7 +112,7 @@ describe('seed-intelligence-findings', () => {
     };
     const tick = await runTick(failingPush, { nowMs: NOW, editions: ['full'] });
     assert.equal(tick.published, 0);
-    assert.equal([...store.keys()].filter((k) => k.startsWith('correlation:findings:seen:v1:')).length, 0);
+    assert.equal([...store.keys()].filter((k) => k.startsWith('correlation:findings:seen:v1:') && !k.includes(':member:')).length, 0);
   });
 
   it('round-trips the topic history and drops topics with no coverage', () => {
