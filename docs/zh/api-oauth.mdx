@@ -122,7 +122,7 @@ Access 与 refresh 令牌为不透明 UUID。所有令牌端点响应均包含 `
 
 ## Enterprise Managed Auth
 
-[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) 让 Claude 无需浏览器即可为 World Monitor 企业账户成员登录。仅接受 Claude 颁发的断言。管理员指南见[从 Claude 登录](/zh/enterprise-managed-auth)。
+[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) 让 Claude 无需浏览器即可为 World Monitor 企业账户成员登录。仅接受 Claude 颁发的断言。管理员指南见[从 Claude 登录（Enterprise Managed Auth）](/zh/enterprise-managed-auth)。
 
 **Grant 类型:`urn:ietf:params:oauth:grant-type:jwt-bearer`**([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)):
 ```
@@ -132,7 +132,7 @@ client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
 resource=<可选:MCP 服务器 URL>
 ```
 
-断言必须使用 ES256 或 RS256 签名,密钥发布于 `<iss>/.well-known/openid-configuration` → `jwks_uri`;`iss` 形如 `https://identity.anthropic.com/issuers/<issuer-id>`,且必须由 `aud_tenant`(企业账户的租户 ID)所指的工作区注册。`aud` 必须等于本服务器的 `issuer`,`client_id` 必须与请求一致,`exp`/`iat` 允许 60 秒时钟偏差。每个 `jti` 只接受一次。成员为已验证邮箱与断言 `email` 相同的账户席位。
+断言必须使用 ES256 或 RS256 签名,密钥发布于 `<iss>/.well-known/openid-configuration` → `jwks_uri`;`iss` 形如 `https://identity.anthropic.com/issuers/<issuer-id>`,且必须注册于唯一一个启用了 EMA 的有效企业账户(若提供 `aud_tenant`,则必须与该账户匹配)。`aud` 必须等于本服务器的 `issuer`,`client_id` 必须与请求一致,`exp`/`iat` 允许 60 秒时钟偏差。每个 `jti` 只接受一次。成员为已验证主邮箱与断言 `email` 相同的有效账户席位。
 
 响应为 1 小时有效、scope 为 `mcp_pro` 的访问令牌,不含刷新令牌;过期后 Claude 会交换新的断言。这些令牌为只读:写入工具需要 `mcp:write`。断言失败返回 `invalid_grant`,未知 `resource` 返回 `invalid_target`,查询服务中断返回带 `Retry-After` 的 `503`。
 
@@ -140,7 +140,7 @@ resource=<可选:MCP 服务器 URL>
 
 ### 快速设置
 
-由 Claude 的客户端和重定向 URI 单独请求 `scope=ema_issuer:manage` 即开始管理员设置。有效企业账户的管理员在登录时批准后,授权码交换会返回一个 5 分钟有效、只能使用一次的设置令牌以及 `ema_setup_endpoint`:
+`/.well-known/oauth-authorization-server` 在 `scopes_supported` 中声明 `ema_issuer:manage`。由 Claude 的客户端和重定向 URI 单独请求 `scope=ema_issuer:manage` 即开始管理员设置(与其他 scope 混用时会回退为普通登录)。有效企业账户的管理员在登录时批准后,授权码交换会返回一个 5 分钟有效、只能使用一次的设置令牌以及 `ema_setup_endpoint`:
 
 ```http
 PUT /oauth/ema/trusted-issuer

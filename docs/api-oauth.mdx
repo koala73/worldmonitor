@@ -134,7 +134,7 @@ Access and refresh tokens are opaque UUIDs. All token-endpoint responses include
 
 ## Enterprise Managed Auth
 
-[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) lets Claude sign members of a World Monitor Enterprise account in without a browser. Only Claude-issued assertions are accepted. The admin guide is [Sign in from Claude](/enterprise-managed-auth).
+[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) lets Claude sign members of a World Monitor Enterprise account in without a browser. Only Claude-issued assertions are accepted. The admin guide is [Enterprise Managed Auth for Claude](/enterprise-managed-auth).
 
 **Grant type: `urn:ietf:params:oauth:grant-type:jwt-bearer`** ([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)):
 ```
@@ -144,7 +144,7 @@ client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
 resource=<optional: the MCP server URL>
 ```
 
-The assertion must be signed with ES256 or RS256 by a key published at `<iss>/.well-known/openid-configuration` → `jwks_uri`, where `iss` is `https://identity.anthropic.com/issuers/<issuer-id>` and is registered by exactly the workspace named by `aud_tenant` (the Enterprise account's tenant ID). `aud` must equal this server's `issuer`, `client_id` must match the request, and `exp`/`iat` allow 60 seconds of clock skew. Each `jti` is accepted once. The member is the account seat whose verified email matches the assertion's `email`.
+The assertion must be signed with ES256 or RS256 by a key published at `<iss>/.well-known/openid-configuration` → `jwks_uri`, where `iss` is `https://identity.anthropic.com/issuers/<issuer-id>` and is registered to a single active Enterprise account (when `aud_tenant` is present, it must name that account). `aud` must equal this server's `issuer`, `client_id` must match the request, and `exp`/`iat` allow 60 seconds of clock skew. Each `jti` is accepted once. The member is the active account seat whose verified primary email matches the assertion's `email`.
 
 The response is a 1-hour access token with scope `mcp_pro` and no refresh token; Claude exchanges a new assertion when it expires. These tokens are read-only: write tools need `mcp:write`. Assertion failures return `invalid_grant`, an unknown `resource` returns `invalid_target`, and lookup outages return `503` with `Retry-After`.
 
@@ -152,7 +152,7 @@ The response is a 1-hour access token with scope `mcp_pro` and no refresh token;
 
 ### Express setup
 
-Requesting `scope=ema_issuer:manage` alone, from Claude's client and redirect URI, starts admin setup. An admin of an active Enterprise account approves it at sign-in, and the code exchange returns a 5-minute, single-use setup token plus `ema_setup_endpoint`:
+`/.well-known/oauth-authorization-server` advertises `ema_issuer:manage` in `scopes_supported`. Requesting `scope=ema_issuer:manage` alone, from Claude's client and redirect URI, starts admin setup (mixing it with other scopes falls back to ordinary sign-in). An admin of an active Enterprise account approves it at sign-in, and the code exchange returns a 5-minute, single-use setup token plus `ema_setup_endpoint`:
 
 ```http
 PUT /oauth/ema/trusted-issuer

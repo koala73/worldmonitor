@@ -648,12 +648,13 @@ async function handleAuthorizationCode(
   }
 
   const accessUuid = deps.randomUuid();
-  const refreshUuid = deps.randomUuid();
-  const familyId = deps.randomUuid();
 
   if (codeData.kind === 'ema_setup') {
     return issueEmaSetupToken(codeData, accessUuid, deps);
   }
+
+  const refreshUuid = deps.randomUuid();
+  const familyId = deps.randomUuid();
 
   // Pro records carry `userId` + `mcpTokenId`; API-key records carry a hash.
   if (codeData.kind === 'pro') {

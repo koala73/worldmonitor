@@ -558,7 +558,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "zh/methodology/chokepoints": {"datePublished":"2026-07-11","dateModified":"2026-11-25"},
   "zh/methodology/cii-risk-scores": {"datePublished":"2026-07-11","dateModified":"2026-10-21"},
   "zh/methodology/country-history": {"datePublished":"2026-10-20","dateModified":"2026-11-02"},
-  "zh/methodology/country-resilience-index": {"datePublished":"2026-07-11","dateModified":"2026-12-01"},
+  "zh/methodology/country-resilience-index": {"datePublished":"2026-07-11","dateModified":"2026-12-02"},
   "zh/methodology/defense-industrial-base": {"datePublished":"2026-08-31","dateModified":"2026-09-12"},
   "zh/methodology/demographics-capability": {"datePublished":"2026-08-31","dateModified":"2026-09-12"},
   "zh/methodology/disease-alert-level": {"datePublished":"2026-07-11","dateModified":"2026-11-25"},
