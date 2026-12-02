@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { MACHINE_READABLE_URLS } from '../scripts/build-sitemap.mjs';
 import { nonDefaultLandingLocales } from '../shared/indexable-landing-locales.ts';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 function readFileSync(path, options) {
   const content = originalReadFileSync(path, options);
   if (typeof content === 'string') {
@@ -6358,6 +6359,36 @@ describe('Google Connected Apps verification route', () => {
   it('would catch a wildcard rule that does not name the file', () => {
     for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
       assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// @vercel/node compiles each TypeScript function with the nearest tsconfig.json.
+// api/tsconfig.json keeps that build off the root browser config (which
+// type-checks all of src/ per function) without changing emitted code.
+describe('Vercel function TypeScript config', () => {
+  const rawCompilerOptions = (path) => {
+    const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
+    assert.equal(error, undefined, `${path} must parse`);
+    return config;
+  };
+
+  it('compiles functions without type checking or the browser program', () => {
+    const config = rawCompilerOptions('api/tsconfig.json');
+    assert.equal(config.extends, '../tsconfig.json');
+    assert.equal(config.compilerOptions.noCheck, true);
+    assert.deepEqual(config.files, []);
+    assert.deepEqual(config.include, []);
+  });
+
+  it('pins the emit options the builder would otherwise default', () => {
+    // The builder reads these before resolving `extends`; a missing one becomes
+    // ES2021 or NodeNext and changes the deployed function code.
+    const api = rawCompilerOptions('api/tsconfig.json').compilerOptions;
+    const root = rawCompilerOptions('tsconfig.json').compilerOptions;
+    for (const option of ['target', 'module', 'esModuleInterop']) {
+      assert.notEqual(api[option], undefined, `api/tsconfig.json must set ${option}`);
+      assert.equal(api[option], root[option], `api/tsconfig.json ${option} must match tsconfig.json`);
     }
   });
 });
