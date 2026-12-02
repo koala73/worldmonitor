@@ -472,7 +472,16 @@ export function detectMilitaryFindings({ flights, previousHistory, nowMs, surges
   for (const alert of engine.detectForeignMilitaryPresence(flights)) {
     findings.push(militaryFinding(foreignPresenceToSignal(alert), 'foreign_presence', alert.id, nowMs, operatorCountryCode(alert.operator)));
   }
-  return { findings, history: engine.activityHistory };
+  // The engine only records a theater that has flights; every theater gets
+  // this snapshot, as zero activity if it had none, so a snapshot with no
+  // flights in any theater still counts toward the warm-up and the baselines.
+  const history = engine.activityHistory;
+  for (const { id: theaterId } of THEATERS) {
+    const samples = history.get(theaterId) ?? [];
+    if (samples.some((s) => s.timestamp === nowMs)) continue;
+    history.set(theaterId, [...samples, { theaterId, timestamp: nowMs, transportCount: 0, fighterCount: 0, reconCount: 0, totalMilitary: 0, flightIds: [] }]);
+  }
+  return { findings, history };
 }
 
 /**

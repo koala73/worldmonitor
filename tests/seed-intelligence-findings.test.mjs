@@ -487,6 +487,22 @@ describe('seed-intelligence-findings military', () => {
     assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
   });
 
+  it('a snapshot with flights in no theater still counts toward the warm-up, as zero activity', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map([
+      // Brasilia, outside every surge theater.
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 2, at: { lat: -15.8, lon: -47.9 } }))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW, 5)],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    const stored = JSON.parse(store.get(MILITARY_HISTORY_KEY));
+    assert.deepEqual(stored.theaters['middle-east'].at(-1), [NOW, 0, 0, 0, 0]);
+
+    clock.nowMs = NOW + 10 * 60_000;
+    store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(clock.nowMs - 60_000, { count: 8 })));
+    await runTick(redis, { nowMs: clock.nowMs, editions: [] });
+    assert.ok(queue.some((e) => e.payload.findingType === 'military_surge'), 'the sixth counted snapshot opens the warm-up');
+  });
+
   it('five counted snapshots are one short of the warm-up, on the first check and on the rerun', async () => {
     const { redis, queue, clock } = fakeRedis(new Map([
       [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 8 }))],
