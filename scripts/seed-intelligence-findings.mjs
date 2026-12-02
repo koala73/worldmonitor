@@ -36,6 +36,7 @@ import {
   foreignPresenceToSignal,
   operatorCountryCode,
   surgeAlertToSignal,
+  BASELINE_MIN_SAMPLES,
   BASELINE_WINDOW_HOURS,
 } from './shared/military-surge-core.js';
 import { clusterNewsCore, effectivePubDateMs } from './shared/news-clustering-core.js';
@@ -92,9 +93,16 @@ const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_T
 const digestKeyFor = (edition) => `news:digest:v1:${edition}:en`;
 const topicHistoryKeyFor = (edition) => `${TOPIC_HISTORY_KEY_PREFIX}:${edition}`;
 // The seen claim includes severity so a finding that strengthens to critical
-// inside its bucket reaches critical-only rules; the relay's per-user
-// coalesceKey dedup stops a second send to anyone who already got it.
+// inside its bucket reaches critical-only rules. A finding is only queued
+// again at a severity above every one it was already queued at: a finding
+// that weakens, or flips back, stays quiet, since the relay's per-user
+// coalesceKey dedup only lasts 30 minutes.
 export const seenKeyFor = (edition, findingId, severity) => `${SEEN_KEY_PREFIX}:${edition}:${findingId}:${severity}`;
+const SEVERITY_RANK = ['medium', 'high', 'critical'];
+const severityAndAbove = (severity) => {
+  const i = SEVERITY_RANK.indexOf(severity);
+  return i < 0 ? [severity] : SEVERITY_RANK.slice(i);
+};
 const shortHash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 24);
 // Maps one article of a story to the finding already raised for it, so the
 // story keeps its finding when the digest drops its oldest article (which
@@ -294,13 +302,20 @@ export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
   await assignFindingIds(findings, redis);
   if (findings.length === 0) return 0;
-  const seenKeys = findings.map((f) => seenKeyFor(f.edition, f.findingId, f.severity));
-  const seen = await redis(['MGET', ...seenKeys]);
+  // Each finding's claim at its own severity, then its claims above it.
+  const keysFor = findings.map((f) => severityAndAbove(f.severity).map((sev) => seenKeyFor(f.edition, f.findingId, sev)));
+  const flat = keysFor.flat();
+  const seen = await redis(['MGET', ...flat]);
+  const seenValue = new Map(flat.map((key, i) => [key, Array.isArray(seen) ? seen[i] : null]));
   for (const [i, f] of findings.entries()) {
-    const seenKey = seenKeys[i];
-    const prior = Array.isArray(seen) ? seen[i] : null;
-    if (prior != null) {
-      if (Number(prior) <= f.detectedAt - SEEN_REFRESH_MS) await redis(['SET', seenKey, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
+    const [seenKey] = keysFor[i];
+    // Already queued at this severity or a higher one. The claim that covers
+    // it is kept alive, so a finding that stays weaker does not outlive it.
+    const covering = keysFor[i].filter((key) => seenValue.get(key) != null);
+    if (covering.length) {
+      for (const key of covering) {
+        if (Number(seenValue.get(key)) <= f.detectedAt - SEEN_REFRESH_MS) await redis(['SET', key, String(f.detectedAt), 'EX', SEEN_TTL_SECONDS]);
+      }
       continue;
     }
     const claimed = await redis(['SET', seenKey, 'pending', 'NX', 'EX', CLAIM_PENDING_TTL_SECONDS]);
@@ -401,15 +416,35 @@ function militaryFinding(signal, findingType, subject, nowMs, countryCode) {
 }
 
 /**
+ * Whether the stored activity is a baseline yet: the producer has counted at
+ * least BASELINE_MIN_SAMPLES snapshots inside the window. Snapshots are
+ * counted across all theaters, since a theater only gets a sample when it has
+ * flights, and a theater that is usually empty must still be able to surge.
+ */
+export function militaryBaselineReady(previousHistory, nowMs) {
+  const cutoff = nowMs - BASELINE_WINDOW_HOURS * 60 * 60 * 1000;
+  const snapshots = new Set();
+  for (const samples of previousHistory.values()) {
+    for (const s of samples) if (s.timestamp >= cutoff && s.timestamp < nowMs) snapshots.add(s.timestamp);
+  }
+  return snapshots.size >= BASELINE_MIN_SAMPLES;
+}
+
+/**
  * The military findings one flight snapshot raises, and the theater activity
  * to store for the next. The engine starts from the stored activity, so a
  * theater's baseline spans runs the way it spans fetches in a dashboard tab.
+ * Until the stored activity is a baseline (first deploy, or the history key
+ * lost), the engine compares against a fixed default, so no surge is raised;
+ * the snapshot still counts toward the warm-up. Foreign presence compares
+ * against fixed thresholds, not the baseline, so it is raised throughout.
  */
 export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
+  const baselineReady = militaryBaselineReady(previousHistory, nowMs);
   const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: previousHistory });
   const findings = [];
   for (const surge of engine.analyzeFlightsForSurge(flights)) {
-    findings.push(militaryFinding(surgeAlertToSignal(surge), 'military_surge', surge.id, nowMs));
+    if (baselineReady) findings.push(militaryFinding(surgeAlertToSignal(surge), 'military_surge', surge.id, nowMs));
   }
   for (const alert of engine.detectForeignMilitaryPresence(flights)) {
     findings.push(militaryFinding(foreignPresenceToSignal(alert), 'foreign_presence', alert.id, nowMs, operatorCountryCode(alert.operator)));

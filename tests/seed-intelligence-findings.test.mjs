@@ -135,6 +135,33 @@ describe('seed-intelligence-findings', () => {
     assert.deepEqual(queue.map((e) => [e.severity, e.payload.coalesceKey]), [['high', 'f1'], ['critical', 'f1']]);
   });
 
+  it('a finding that weakens, or flips back to a severity it already passed, is not queued again', async () => {
+    const { redis, queue, clock } = fakeRedis();
+    const base = { findingId: 'f1', findingType: 'military_surge', edition: 'full', title: 'Military Airlift Surge', description: 'x', confidence: 0.9, detectedAt: NOW, memberLinks: [] };
+    // Each step is an hour apart, past the relay's 30-minute dedup.
+    const at = (n, severity) => { clock.nowMs = NOW + n * HOUR; return { ...base, severity, detectedAt: clock.nowMs }; };
+    assert.equal(await publishNewFindings([at(0, 'critical')], redis), 1);
+    assert.equal(await publishNewFindings([at(1, 'high')], redis), 0);
+    assert.equal(await publishNewFindings([at(2, 'medium')], redis), 0);
+
+    assert.equal(await publishNewFindings([{ ...at(3, 'medium'), findingId: 'f2' }], redis), 1);
+    assert.equal(await publishNewFindings([{ ...at(4, 'high'), findingId: 'f2' }], redis), 1);
+    assert.equal(await publishNewFindings([{ ...at(5, 'medium'), findingId: 'f2' }], redis), 0);
+    assert.equal(await publishNewFindings([{ ...at(6, 'high'), findingId: 'f2' }], redis), 0);
+    assert.deepEqual(queue.map((e) => `${e.payload.findingId}:${e.severity}`), ['f1:critical', 'f2:medium', 'f2:high']);
+  });
+
+  it('a lower severity keeps the higher claim alive, so it does not lapse and re-send', async () => {
+    const { redis, queue, clock } = fakeRedis();
+    const base = { findingId: 'f1', findingType: 'foreign_presence', edition: 'full', title: 'Foreign Military Presence', description: 'x', confidence: 0.9, memberLinks: [] };
+    const at = (days, severity) => { clock.nowMs = NOW + days * 24 * HOUR; return { ...base, severity, detectedAt: clock.nowMs }; };
+    assert.equal(await publishNewFindings([at(0, 'critical')], redis), 1);
+    assert.equal(await publishNewFindings([at(2, 'medium')], redis), 0);
+    // Past the 5-day seen TTL of the first claim.
+    assert.equal(await publishNewFindings([at(6, 'medium')], redis), 0);
+    assert.equal(queue.length, 1);
+  });
+
   it('a finding id is stable for its type, subject and 6-hour bucket', () => {
     assert.equal(findingIdFor('convergence', 'c1', NOW), findingIdFor('convergence', 'c1', NOW + 60_000));
     assert.notEqual(findingIdFor('convergence', 'c1', NOW), findingIdFor('triangulation', 'c1', NOW));
@@ -306,9 +333,19 @@ function flightsAt(fetchedAt, { count = 6, at = AL_UDEID, aircraftType = 'transp
   };
 }
 
+// Snapshots the producer already counted, in a theater other than the one a
+// test surges in, so the system is past its warm-up.
+function warmHistory(nowMs, snapshots = 6, theaterId = 'europe-west') {
+  const rows = Array.from({ length: snapshots }, (_, i) => [nowMs - (i + 1) * HOUR, 1, 0, 0, 1]);
+  return JSON.stringify({ fetchedAt: nowMs - HOUR, recordedAt: nowMs - HOUR, theaters: { [theaterId]: rows } });
+}
+
 describe('seed-intelligence-findings military', () => {
   it('raises a surge and a foreign presence for the full edition, once per snapshot', async () => {
-    const { redis, queue, store, clock } = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000))]]), { nowMs: NOW });
+    const { redis, queue, store, clock } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW)],
+    ]), { nowMs: NOW });
     const first = await runTick(redis, { nowMs: NOW, editions: [] });
     assert.equal(first.militaryEvaluated, true);
     assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
@@ -341,7 +378,9 @@ describe('seed-intelligence-findings military', () => {
   it('a snapshot that outlives a tick keeps the severity it was first raised with', async () => {
     // The oldest sample leaves the 48 h window before the rerun; the rerun must
     // not fall back to the default baseline because of it.
-    const sampleTimes = [NOW - HOUR, NOW - 2 * HOUR, NOW - 3 * HOUR, NOW - 4 * HOUR, NOW - 48 * HOUR + 60_000];
+    // Six counted snapshots is exactly the warm-up, so dropping the oldest
+    // would also mute the surge on the rerun.
+    const sampleTimes = [NOW - HOUR, NOW - 2 * HOUR, NOW - 3 * HOUR, NOW - 4 * HOUR, NOW - 5 * HOUR, NOW - 48 * HOUR + 60_000];
     const theaters = { 'middle-east': sampleTimes.map((t) => [t, 1, 0, 0, 1]) };
     const { redis, queue, clock } = fakeRedis(new Map([
       [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 8 }))],
@@ -349,7 +388,7 @@ describe('seed-intelligence-findings military', () => {
     ]), { nowMs: NOW });
     const severities = (tick) => tick.findings.map((f) => `${f.findingType}:${f.severity}`).sort();
     const first = await runTick(redis, { nowMs: NOW, editions: [] });
-    assert.ok(severities(first).includes('military_surge:high'), severities(first).join());
+    assert.ok(severities(first).includes('military_surge:critical'), severities(first).join());
     clock.nowMs = NOW + 5 * 60_000;
     const rerun = await runTick(redis, { nowMs: clock.nowMs, editions: [] });
     assert.deepEqual(severities(rerun), severities(first));
@@ -357,7 +396,7 @@ describe('seed-intelligence-findings military', () => {
     assert.equal(queue.length, first.published);
   });
 
-  it('a busy theater is announced once, and stops reading as a surge once its baseline catches up', async () => {
+  it('raises no surge until the producer has counted enough snapshots, then takes a busy theater as its own baseline', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     let last;
     for (let n = 0; n < 10; n += 1) {
@@ -366,8 +405,37 @@ describe('seed-intelligence-findings military', () => {
       store.set(MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(t - 60_000)));
       last = await runTick(redis, { nowMs: t, editions: [] });
     }
-    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
     assert.deepEqual(last.findings.map((f) => f.findingType), ['foreign_presence']);
+  });
+
+  it('a lost history raises no surge, even for a theater far above the default baseline', async () => {
+    const { redis, queue, store } = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 12 }))]]), { nowMs: NOW });
+    const tick = await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.equal(tick.militaryEvaluated, true);
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
+    assert.deepEqual(JSON.parse(store.get(MILITARY_HISTORY_KEY)).theaters['middle-east'], [[NOW, 12, 0, 0, 12]], 'the snapshot still counts toward the warm-up');
+  });
+
+  it('once warmed up, a theater with no flights on record surges when aircraft arrive', async () => {
+    const { redis, queue } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 8 }))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW)],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['foreign_presence', 'military_surge']);
+  });
+
+  it('five counted snapshots are one short of the warm-up, on the first check and on the rerun', async () => {
+    const { redis, queue, clock } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 60_000, { count: 8 }))],
+      [MILITARY_HISTORY_KEY, warmHistory(NOW, 5)],
+    ]), { nowMs: NOW });
+    await runTick(redis, { nowMs: NOW, editions: [] });
+    clock.nowMs = NOW + 5 * 60_000;
+    const rerun = await runTick(redis, { nowMs: clock.nowMs, editions: [] });
+    assert.deepEqual(rerun.findings.map((f) => f.findingType), ['foreign_presence']);
+    assert.deepEqual(queue.map((e) => e.payload.findingType), ['foreign_presence']);
   });
 
   it('a concentration that left and came back is announced again, even inside the same 6-hour bucket', async () => {
