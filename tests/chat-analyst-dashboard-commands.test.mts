@@ -419,6 +419,21 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
     ]), []);
   });
 
+  it('keeps the map move of a chain that opens with a panel or layer command and ends in a question mark', () => {
+    assert.deepEqual(mismatches([
+      ['Hide the Fires layer and zoom the map to Ukraine?', ['focus_country:UA', 'set_layers:fires=false']],
+      ['Show the Fires layer and zoom the map to Ukraine?', ['focus_country:UA', 'set_layers:fires=true']],
+      ['Can you hide the Fires layer and zoom the map to Ukraine?', ['focus_country:UA', 'set_layers:fires=false']],
+      ['Open Markets and zoom the map to Ukraine?', ['open_panel:markets', 'focus_country:UA']],
+      ['Hide the Fires layer and zoom the map to Ukraine. Why is it burning?', ['focus_country:UA', 'set_layers:fires=false']],
+      ['How do I hide the Fires layer and zoom the map to Ukraine?', []],
+      ['Should I hide the Fires layer and zoom the map to Ukraine?', []],
+      ['Open markets. What does the map of Europe show?', []],
+      ['Open Markets. How do I open settings?', []],
+      ['What changed in Ukraine? Zoom the map to Ukraine.', []],
+    ]), []);
+  });
+
   it('opens a bare panel name when a request for analysis follows it', () => {
     assert.deepEqual(mismatches([
       ['Open Markets, then tell me what moved', ['open_panel:markets']],
@@ -437,7 +452,11 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
       ['Show Europe', []],
       ['Show me Africa', []],
       ['Show Asia-Pacific', []],
+      ['Show me the Europe', []],
+      ['Display the Middle East', []],
+      ['Show the Asia-Pacific', []],
       ['Open Europe', ['open_panel:europe']],
+      ['Open the Europe', ['open_panel:europe']],
       ['Show the Europe panel', ['open_panel:europe']],
       ['Show Europe on the map', ['set_view:eu']],
       ['Show me Markets', ['open_panel:markets']],
