@@ -1873,6 +1873,9 @@
           "path": "scripts/seed-wb-indicators.mjs"
         },
         {
+          "path": "scripts/shared/wgi-source-provenance.js"
+        },
+        {
           "path": "server/worldmonitor/economic/v1/list-world-bank-indicators.ts"
         },
         {

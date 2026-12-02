@@ -35,7 +35,7 @@ function makeDirectory() {
     'scripts/generate-country-bboxes.cjs', 'scripts/generate-iso3-maps.cjs',
     'scripts/build-country-names.cjs', 'scripts/build-news-places.mjs',
     'scripts/build-outbreak-places.mjs', 'public/data/countries.geojson',
-    'scripts/shared/country-names.json', 'scripts/shared/country-names.json',
+    'scripts/shared/country-names.json',
     'scripts/data/outbreak-places.json',
   ]) cpSync(join(ROOT, file), join(directory, file));
   writeFileSync(join(directory, 'words'), '');

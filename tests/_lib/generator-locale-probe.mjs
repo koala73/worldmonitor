@@ -27,7 +27,7 @@ run('build-outbreak-places.mjs', [join(directory, 'cities'), join(directory, 'ad
 
 const artifacts = {};
 for (const path of [
-  'scripts/shared/country-bboxes.json', 'scripts/shared/country-bboxes.json',
+  'scripts/shared/country-bboxes.json',
   'shared/country-bboxes.js', 'shared/country-bboxes.d.ts',
   'scripts/shared/iso3-to-iso2.json', 'scripts/shared/iso2-to-iso3.json',
   'shared/iso2-to-iso3.js', 'shared/iso2-to-iso3.d.ts',

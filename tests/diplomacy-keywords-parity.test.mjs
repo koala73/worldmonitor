@@ -73,14 +73,12 @@ test('shared/brief-filter.js sources keywords from canonical JSON', async () => 
 
 test('scripts/_clustering.mjs sources keywords from canonical JSON', async () => {
   const src = await readFromRoot('scripts/_clustering.mjs');
-  // Either `./shared/diplomacy-keywords.json` (scripts/shared mirror)
-  // or `../scripts/shared/diplomacy-keywords.json` (root) is acceptable.
-  // _clustering.mjs uses the mirror because seed-insights.mjs deploys
-  // via nixpacks with rootDirectory=scripts. The mirror is enforced
-  // byte-identical by tests/edge-functions.test.mjs.
+  // `_clustering.mjs` loads `./shared/diplomacy-keywords.json` directly so it
+  // resolves identically from repo root and from Railway Nixpacks containers
+  // built with rootDirectory=scripts.
   assert.match(
     src,
-    /require\(\s*['"]\.{1,2}\/shared\/diplomacy-keywords\.json['"]\s*\)/,
+    /require\(\s*['"]\.\/shared\/diplomacy-keywords\.json['"]\s*\)/,
     '_clustering.mjs must require the canonical JSON',
   );
   assert.doesNotMatch(
@@ -97,14 +95,11 @@ test('scripts/_clustering.mjs sources keywords from canonical JSON', async () =>
 
 test('scripts/seed-digest-notifications.mjs sources keywords from canonical JSON', async () => {
   const src = await readFromRoot('scripts/seed-digest-notifications.mjs');
-  // Either `./shared/...` (scripts/shared mirror) or `../shared/...`
-  // (root). seed-digest-notifications runs under Dockerfile.digest-
-  // notifications which COPYs root shared/ explicitly, so `../shared/`
-  // is fine. Accepting both forms keeps the test robust to a future
-  // Docker-vs-nixpacks repackaging.
+  // `seed-digest-notifications.mjs` loads the canonical `./shared/diplomacy-keywords.json`
+  // copied into Dockerfile.digest-notifications.
   assert.match(
     src,
-    /require\(\s*['"]\.{1,2}\/shared\/diplomacy-keywords\.json['"]\s*\)/,
+    /require\(\s*['"]\.\/shared\/diplomacy-keywords\.json['"]\s*\)/,
     'seed-digest-notifications.mjs must require the canonical JSON',
   );
   assert.doesNotMatch(

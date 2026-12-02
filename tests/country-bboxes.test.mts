@@ -16,7 +16,7 @@ test('the bbox generator preserves dateline containment and all committed copies
       cpSync(new URL(path, root), join(dir, path));
     }
     execFileSync(process.execPath, [join(dir, 'scripts/generate-country-bboxes.cjs')]);
-    for (const path of ['shared/country-bboxes.js', 'scripts/shared/country-bboxes.json', 'shared/country-bboxes.d.ts', 'scripts/shared/country-bboxes.json']) {
+    for (const path of ['shared/country-bboxes.js', 'shared/country-bboxes.d.ts', 'scripts/shared/country-bboxes.json']) {
       assert.equal(readFileSync(join(dir, path), 'utf8'), readFileSync(new URL(path, root), 'utf8'), path);
     }
     const generated = JSON.parse(readFileSync(join(dir, 'scripts/shared/country-bboxes.json'), 'utf8'));

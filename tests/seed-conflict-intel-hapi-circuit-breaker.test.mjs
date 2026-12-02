@@ -309,13 +309,6 @@ test('every crisis-tracker registry country reaches the HAPI aggregation filter'
   }
 });
 
-test('the crisis registry resolves to the single canonical scripts/shared copy', () => {
-  assert.equal(
-    readFileSync(new URL('../scripts/shared/crawlable-crises.json', import.meta.url), 'utf8'),
-    readFileSync(CRISIS_REGISTRY_PATH, 'utf8'),
-  );
-});
-
 test('HAPI bulk URL requests national totals for the current and previous month', () => {
   const url = new URL(buildHapiConflictEventsUrl({ nowMs: NOW }));
 

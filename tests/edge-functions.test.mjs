@@ -81,9 +81,13 @@ describe('scripts/shared/ has no mirrored duplicates of shared/', () => {
     const nonDelegated = [];
     for (const rel of sameName) {
       if (rel.endsWith('.json')) continue;
-      const sharedSource = readFileSync(join(sharedDir, rel), 'utf8');
-      const scriptsSource = readFileSync(join(scriptsSharedDir, rel), 'utf8');
-      if (sharedSource === scriptsSource || !sharedSource.includes(`scripts/shared/${rel}`)) {
+      const sharedSource = readFileSync(join(sharedDir, rel), 'utf8').trim();
+      const target = `${'../'.repeat(rel.split('/').length)}scripts/shared/${rel}`;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardingPattern = new RegExp(
+        `^(?:export\\s+\\*\\s+from\\s+['"]${escapedTarget}['"]|export\\s+\\{[\\w\\s,]+\\}\\s+from\\s+['"]${escapedTarget}['"]|module\\.exports\\s*=\\s*require\\(['"]${escapedTarget}['"]\\));?$`,
+      );
+      if (!forwardingPattern.test(sharedSource)) {
         nonDelegated.push(rel);
       }
     }

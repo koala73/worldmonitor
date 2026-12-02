@@ -22,9 +22,15 @@ describe('scripts/shared/orbital canonical modules', () => {
     assert.deepEqual(readdirSync(MIRROR_DIR).sort(), files, 'scripts/shared/orbital/ should hold every shared runtime orbital .js module');
     for (const file of files) {
       const wrapper = readFileSync(new URL(file, CANONICAL_DIR), 'utf8').trim();
-      assert.ok(
-        wrapper.includes(`../../scripts/shared/orbital/${file}`),
-        `shared/orbital/${file} must re-export from ../../scripts/shared/orbital/${file}`,
+      const target = `../../scripts/shared/orbital/${file}`;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardingPattern = new RegExp(
+        `^(?:export\\s+\\*\\s+from\\s+['"]${escapedTarget}['"]|export\\s+\\{[\\w\\s,]+\\}\\s+from\\s+['"]${escapedTarget}['"]);?$`,
+      );
+      assert.match(
+        wrapper,
+        forwardingPattern,
+        `shared/orbital/${file} must contain only a forwarding re-export from ${target}`,
       );
     }
   });

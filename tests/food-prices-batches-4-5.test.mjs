@@ -311,9 +311,13 @@ test('CPI-only sources traverse the real collector; empty, changed and future re
   assert.throws(() => mergeFoodSnapshot({ contexts: [context] }, { observations: [], contexts: [{ ...context, referenceDate: '2026-09-01' }] }), /regressed/);
 });
 
-test('all new sources have identical browser/worker registration and real collectors', () => {
+test('all new sources are registered in scripts/shared/food-price-sources.json with real collectors', () => {
   const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
-  assert.deepEqual(JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url))), sources);
+  assert.match(
+    readFileSync(new URL('../server/worldmonitor/economic/v1/food-prices.ts', import.meta.url), 'utf8'),
+    /from\s+['"]\.\.\/\.\.\/\.\.\/\.\.\/scripts\/shared\/food-price-sources\.json['"]/,
+    'server food-prices consumer must load the canonical scripts/shared/food-price-sources.json',
+  );
   const ids = [...Object.keys(FEWS_COUNTRIES), 'twmoa', 'geostat', 'pricecatcher', 'mcba', 'cso', 'statec', ...Object.keys(FOAG_CUBES), 'csblv', 'makstat'];
   assert.equal(ids.length, 15);
   for (const id of ids) {
