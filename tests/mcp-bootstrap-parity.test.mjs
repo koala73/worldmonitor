@@ -222,6 +222,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'operational: persistent forecast resolution working ledger with raw per-forecast evidence and audit receipt state. Exposed through health and the sanitized get_forecast_scorecard archive view; raw ledger access remains private.'],
   ['forecast:calibration-map:v1',
     'operational: calibration map (#7070) written by seed-forecast-resolutions and read by seed-forecasts while its activation gate is eligible; the published probabilities reach MCP through the forecast tools, and its forward evaluation is internal to the scorecard, so no MCP tool.'],
+  ['correlation:findings:v1',
+    'operational: latest server-generated intelligence findings (#11687) written by seed-intelligence-findings; each finding is delivered as an intelligence_finding alert and the snapshot is surfaced through health, not a queryable MCP slice.'],
   ['correlation:market-alerts:ledger:v1',
     'operational: raw per-alert working ledger (#8867) written by seed-market-alert-ledger, surfaced through health and summarized by correlation:market-alerts:scorecard:v1; the row-level evidence is not a queryable MCP slice.'],
   ['forecast:bets:history:v1',
