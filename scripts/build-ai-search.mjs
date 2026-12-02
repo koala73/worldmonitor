@@ -107,7 +107,7 @@ export function buildCoverageBullets({ stats, resilience }) {
     // Two different "feed" counts exist and the homepage publishes the other
     // one, so this bullet names both rather than leaving an agent to reconcile
     // 724 against a hero stat of 461.
-    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} feed-publishing hosts in the provider count, since one host can back several feed definitions`,
+    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} news & OSINT feed hosts among the ${count(attribution.activeHosts)} observed source hosts, since one host can back several feed definitions`,
     // "Freshness-tracked" is a different axis from the source catalog's signal
     // domains, and the two sat adjacent with no definition — an agent could
     // reasonably have collapsed them into one grouping. Name the axis. No

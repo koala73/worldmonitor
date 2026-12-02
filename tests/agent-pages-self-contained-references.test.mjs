@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const POSITIONAL = /\b(above|below)\b(?!\s+(?:the|a|an|its|their|that|this|zero|\$|`|\d))/gi;
+const POSITIONAL = /\b(above|below)\b(?![ \t]+(?:(?:the|a|an|its|their|that|this|zero)\b|\$|`|\d))/gi;
 
 function findPositionalReferences(text) {
   const prose = text.replace(/```[\s\S]*?```/g, '');
@@ -52,6 +52,10 @@ describe('agent-facing copy names its referents instead of pointing above or bel
     assert.equal(findPositionalReferences('Usage above the quota is rejected.').length, 0);
     assert.equal(findPositionalReferences('green below 20; lines above 0 add duties').length, 0);
     assert.equal(findPositionalReferences('Values above `100` are clamped.').length, 0);
+    assert.equal(findPositionalReferences('The figures above are current.').length, 1);
+    assert.equal(findPositionalReferences('The endpoints below accept requests.').length, 1);
+    assert.equal(findPositionalReferences('Use the endpoints listed below and retry.').length, 1);
+    assert.equal(findPositionalReferences('Use the links above\nThe dashboard is free.').length, 1);
   });
 
   for (const file of agentMarkdownPages()) {
@@ -62,6 +66,6 @@ describe('agent-facing copy names its referents instead of pointing above or bel
 
   it('pro-test/src/locales/en.json', () => {
     const en = JSON.parse(readFileSync(join(ROOT, 'pro-test/src/locales/en.json'), 'utf8'));
-    assert.deepEqual(findPositionalReferences(stringsOf(en).join('\n')), []);
+    assert.deepEqual(stringsOf(en).flatMap((value) => findPositionalReferences(value)), []);
   });
 });
