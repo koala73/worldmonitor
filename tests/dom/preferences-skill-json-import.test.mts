@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderPreferenceSection } from '@/services/preferences-content';
 import { loadFrameworkLibrary } from '@/services/analysis-framework-store';
 
@@ -57,6 +57,53 @@ describe('skill JSON import', () => {
       const saved = loadFrameworkLibrary().filter(f => !f.isBuiltIn);
       expect(saved).toHaveLength(1);
       expect(saved[0]).toMatchObject({ name: 'Imported skill', description: '', systemPromptAppend: 'Focus on supply chains.' });
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('skill import from agentskills.io', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
+
+  function mountFetchImport(body: unknown) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+    const preferences = renderPreferenceSection('ai', { isDesktopApp: false });
+    const container = document.createElement('div');
+    container.innerHTML = `<input id="fwAgentskillsUrl" value="https://agentskills.io/skills/test"><button id="fwFetchBtn">Fetch</button>
+      <div id="fwAgentskillsPreview" style="display:none"><div id="fwPreviewName"></div><div id="fwPreviewDesc"></div><button id="fwAgentskillsSaveBtn">Save</button></div>
+      <div id="fwAgentskillsError" style="display:none"></div>`;
+    document.body.appendChild(container);
+    const detach = preferences.attach(container);
+    const q = (sel: string) => container.querySelector<HTMLElement>(sel)!;
+    q('#fwFetchBtn').click();
+    return { q, cleanup: () => { detach(); container.remove(); } };
+  }
+
+  it('says a fetched body that is not a skill has no instructions, and shows no preview', async () => {
+    for (const body of [null, { instructions: 42 }]) {
+      const { q, cleanup } = mountFetchImport(body);
+      try {
+        await vi.waitFor(() => expect(q('#fwAgentskillsError').style.display, JSON.stringify(body)).toBe('block'));
+        expect(q('#fwAgentskillsError').textContent).toMatch(/no instructions/);
+        expect(q('#fwAgentskillsPreview').style.display).toBe('none');
+      } finally {
+        cleanup();
+      }
+    }
+  });
+
+  it('previews a fetched skill and saves its fields, with defaults for a name or description that is not text', async () => {
+    const { q, cleanup } = mountFetchImport({ name: 9, description: { x: 1 }, instructions: 'Weigh shipping risk.' });
+    try {
+      await vi.waitFor(() => expect(q('#fwAgentskillsPreview').style.display).toBe('block'));
+      expect(q('#fwPreviewName').textContent).toBe('Unnamed skill');
+      expect(q('#fwPreviewDesc').textContent).toBe('Weigh shipping risk.');
+      q('#fwAgentskillsSaveBtn').click();
+      const saved = loadFrameworkLibrary().filter(f => !f.isBuiltIn);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ name: 'Unnamed skill', description: '', systemPromptAppend: 'Weigh shipping risk.' });
     } finally {
       cleanup();
     }
