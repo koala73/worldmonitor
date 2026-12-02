@@ -104,6 +104,7 @@ async function loadRealChangeLanguage(): Promise<ChangeLanguage> {
         return engine;
       }
       export function detectNavigatorLanguage(){ return 'en'; }
+      export function pickSupportedLanguage(){ return null; }
     `],
     ['@/bootstrap/sentry-defer', 'export function enqueueSentryCall(){}'],
     ['@/shared/language-tags', 'export function resolveLanguageTag(value){ return value; }'],
