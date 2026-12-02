@@ -460,9 +460,10 @@ export function withEmptyTheaters(previousHistory) {
  * lost), the engine compares against a fixed default, so no surge is raised;
  * the snapshot still counts toward the warm-up. Foreign presence compares
  * against fixed thresholds, not the baseline, so it is raised throughout.
+ * `surges: false` checks foreign presence only.
  */
-export function detectMilitaryFindings({ flights, previousHistory, nowMs }) {
-  const baselineReady = militaryBaselineReady(previousHistory, nowMs);
+export function detectMilitaryFindings({ flights, previousHistory, nowMs, surges = true }) {
+  const baselineReady = surges && militaryBaselineReady(previousHistory, nowMs);
   const engine = new MilitarySurgeEngine({ now: () => nowMs, activityHistory: withEmptyTheaters(previousHistory) });
   const findings = [];
   for (const surge of engine.analyzeFlightsForSurge(flights)) {
@@ -505,10 +506,14 @@ export async function runMilitaryTick(redis, nowMs) {
   const previousHistory = counted
     ? new Map([...stored.history].map(([id, samples]) => [id, samples.filter((s) => s.timestamp < evaluatedAt)]))
     : stored.history;
-  const { findings, history } = detectMilitaryFindings({ flights, previousHistory, nowMs: evaluatedAt });
+  // A regional snapshot (adsb.lol down, regional sources only) misses whole
+  // theaters, so it neither joins the baseline nor raises surges; the
+  // concentrations it does see are still real.
+  const regional = data.coverage === 'regional';
+  const { findings, history } = detectMilitaryFindings({ flights, previousHistory, nowMs: evaluatedAt, surges: !regional });
   const failed = [];
   const published = await publishNewFindings(findings, redis, failed);
-  if (!counted && failed.length === 0) {
+  if (!counted && !regional && failed.length === 0) {
     await redis(['SET', MILITARY_HISTORY_KEY, JSON.stringify(serializeMilitaryHistory(history, fetchedAt, nowMs)), 'EX', MILITARY_HISTORY_TTL_SECONDS]);
   }
   console.log(`  [Findings] military: ${flights.length} flights, ${findings.length} findings, ${published} new`);

@@ -411,6 +411,18 @@ describe('seed-intelligence-findings military', () => {
     assert.equal(queue.length, first.published);
   });
 
+  it('a regional snapshot raises no surge and stays out of the baseline, but still raises foreign presence', async () => {
+    const sampleTimes = Array.from({ length: 6 }, (_, i) => NOW - (i + 1) * HOUR);
+    const history = JSON.stringify({ fetchedAt: NOW - HOUR, recordedAt: NOW - HOUR, theaters: { 'middle-east': sampleTimes.map((t) => [t, 1, 0, 0, 1]) } });
+    const { redis, store } = fakeRedis(new Map([
+      [MILITARY_FLIGHTS_KEY, JSON.stringify({ ...flightsAt(NOW - 60_000, { count: 8 }), coverage: 'regional' })],
+      [MILITARY_HISTORY_KEY, history],
+    ]), { nowMs: NOW });
+    const tick = await runTick(redis, { nowMs: NOW, editions: [] });
+    assert.deepEqual(tick.findings.map((f) => f.findingType), ['foreign_presence']);
+    assert.equal(store.get(MILITARY_HISTORY_KEY), history, 'a regional snapshot is not counted');
+  });
+
   it('raises no surge until the producer has counted enough snapshots, then takes a busy theater as its own baseline', async () => {
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
     let last;
