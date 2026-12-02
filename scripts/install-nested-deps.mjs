@@ -91,34 +91,51 @@ export function installKey(workspace, root = ROOT, env = process.env) {
   return hash.digest('hex');
 }
 
+function runNpmCi(workspace, root, env) {
+  const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', installArgs(workspace), {
+    cwd: root,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+    env: { ...env, npm_config_allow_scripts: '' },
+  });
+  return result.status ?? 1;
+}
+
+/**
+ * Reuses `<root>/<workspace>/node_modules` when its marker matches the current
+ * install key, otherwise runs `install` and records the key only after it
+ * succeeds. Returns 'reused', 'installed', or the failing exit status.
+ */
+export function ensureInstalled(workspace, { root = ROOT, env = process.env, install = runNpmCi, log = console.log } = {}) {
+  const nodeModules = join(root, workspace, 'node_modules');
+  const marker = join(nodeModules, MARKER_NAME);
+  const key = installKey(workspace, root, env);
+  const recorded = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : null;
+
+  if (recorded === key) {
+    log(`[install-nested-deps] ${workspace}: reusing node_modules installed from the same inputs`);
+    return 'reused';
+  }
+  log(`[install-nested-deps] ${workspace}: ${
+    !existsSync(nodeModules) ? 'no node_modules' : recorded ? 'inputs changed' : 'node_modules has no install marker'
+  }, running npm ci`);
+
+  // A failed or interrupted install must not leave a marker that vouches for it.
+  rmSync(marker, { force: true });
+  const status = install(workspace, root, env);
+  if (status !== 0) return status;
+  writeFileSync(marker, `${key}\n`);
+  return 'installed';
+}
+
 function main() {
   const workspace = process.argv[2];
   if (!NESTED_WORKSPACES.includes(workspace)) {
     console.error(`usage: install-nested-deps.mjs <${NESTED_WORKSPACES.join('|')}>`);
     process.exit(2);
   }
-  const nodeModules = join(ROOT, workspace, 'node_modules');
-  const marker = join(nodeModules, MARKER_NAME);
-  const key = installKey(workspace);
-  const recorded = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : null;
-
-  if (recorded === key) {
-    console.log(`[install-nested-deps] ${workspace}: reusing node_modules installed from the same inputs`);
-    return;
-  }
-  console.log(`[install-nested-deps] ${workspace}: ${
-    !existsSync(nodeModules) ? 'no node_modules' : recorded ? 'inputs changed' : 'node_modules has no install marker'
-  }, running npm ci`);
-
-  rmSync(marker, { force: true });
-  const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', installArgs(workspace), {
-    cwd: ROOT,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-    env: { ...process.env, npm_config_allow_scripts: '' },
-  });
-  if (result.status !== 0) process.exit(result.status ?? 1);
-  writeFileSync(marker, `${key}\n`);
+  const outcome = ensureInstalled(workspace);
+  if (typeof outcome === 'number') process.exit(outcome);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
