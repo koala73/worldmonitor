@@ -90,7 +90,7 @@ GET /api/v2/shipping/route-intelligence?fromIso2=AE&toIso2=NL&cargoType=tanker&h
 - `callbackUrl` —— 必填，仅限 HTTPS，不得解析为私有/回环地址（注册时有 SSRF 防护）。
 - `chokepointIds` —— 可选。省略或传入空数组则订阅**所有**已注册的咽喉要道。未知 ID 返回 `400`。
 - `alertThreshold` —— 数值 0-100（默认 `50`）。超出此范围的值返回 `400` 校验响应，描述为 `alertThreshold must be between 0 and 100`。
-- `eventType` —— 可选。省略时为 `chokepoint.disruption`。事件及其阈值、冷却、载荷结构和 id 规则统一定义在事件注册表 [`shared/event-triggers.json`](https://github.com/koala73/worldmonitor/blob/main/shared/event-triggers.json) 中；[Zapier 集成](https://github.com/koala73/worldmonitor/tree/main/integrations/zapier)读取同一文件。
+- `eventType` —— 可选。省略时为 `chokepoint.disruption`。事件及其阈值、冷却、载荷结构和 id 规则统一定义在事件注册表 [`scripts/shared/event-triggers.json`](https://github.com/koala73/worldmonitor/blob/main/scripts/shared/event-triggers.json) 中；[Zapier 集成](https://github.com/koala73/worldmonitor/tree/main/integrations/zapier)读取同一文件。
 
 | `eventType` | 类型 | 触发条件 | 范围字段 |
 | --- | --- | --- | --- |

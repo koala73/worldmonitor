@@ -210,8 +210,8 @@ export const SOURCE_CATALOG_LASTMOD_PATHS = Object.freeze([
   'scripts/crawlable-sources-search.mjs',
   'scripts/source-catalog-identity.mjs',
   'shared/source-geography.json',
-  'shared/publisher-families.js',
-  'shared/publisher-name.js',
+  'scripts/shared/publisher-families.js',
+  'scripts/shared/publisher-name.js',
   CRISIS_REGISTRY_PATH,
   ...FEED_DECLARATION_FILES,
 ]);

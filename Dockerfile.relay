@@ -196,7 +196,7 @@ COPY scripts/shared/other-tokens.json ./scripts/shared/other-tokens.json
 COPY scripts/shared/rss-allowed-domains.json ./scripts/shared/rss-allowed-domains.json
 COPY scripts/shared/source-tiers.json ./scripts/shared/source-tiers.json
 COPY scripts/shared/news-catalog.json ./scripts/shared/news-catalog.json
-# Edition list for the classify loop, generated from shared/news-catalog.json.
+# Edition list for the classify loop, generated from scripts/shared/news-catalog.json.
 COPY scripts/shared/news-digest-editions.json ./scripts/shared/news-digest-editions.json
 COPY scripts/shared/news-digest-warm-cells.json ./scripts/shared/news-digest-warm-cells.json
 # A missing inventory artifact fails the image build before relay startup.

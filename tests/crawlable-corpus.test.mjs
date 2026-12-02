@@ -2395,8 +2395,8 @@ describe('crawlable corpus generator', () => {
       'scripts/crawlable-sources-search.mjs',
       'scripts/source-catalog-identity.mjs',
       'shared/source-geography.json',
-      'shared/publisher-families.js',
-      'shared/publisher-name.js',
+      'scripts/shared/publisher-families.js',
+      'scripts/shared/publisher-name.js',
       'scripts/shared/crawlable-crises.json',
       'scripts/shared/news-catalog.json',
     ]);

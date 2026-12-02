@@ -38,9 +38,10 @@ import { sha256 } from '@noble/hashes/sha256';
  * token ("12th sanctions package" vs "13th sanctions package") are not
  * separable by similarity alone; the 96h ingest window bounds the damage.
  *
- * Mirrored byte-for-byte to scripts/shared/story-identity.js (enforced by
- * tests/scripts-shared-mirror.test.mjs — Railway seed bundles deploy with
- * rootDirectory=scripts and cannot see repo-root shared/).
+ * This file is the canonical copy: Railway seed bundles deploy with
+ * rootDirectory=scripts and cannot see repo-root shared/, so
+ * shared/story-identity.js stays a one-line re-export of it (enforced by
+ * tests/edge-functions.test.mjs).
  */
 
 const DIM = 512;
