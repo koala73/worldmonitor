@@ -175,26 +175,30 @@ export function evaluateWmAnalystAdoption(
     needsAction = isFinal;
     cause = `Insufficient /dashboard sample (${dashboardVisits} visits < ${ANALYST_MIN_DASHBOARD_VISITS})`;
     if (isFinal) nextAction = "Review #11508 (insufficient dashboard session sample)";
+  } else if (!isFinal) {
+    verdict = "INCONCLUSIVE";
+    needsAction = false;
+    cause = `Day ${elapsedDays}/${ANALYST_ADOPTION_WINDOW_DAYS}: locked-panel exposure ${lockedGateSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock opens)`;
   } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT && questionsTotal > 0) {
     verdict = "PASS";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% vs ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline (${questionsTotal} questions sent, ${entryClicksTotal} dock opens)`;
-    if (isFinal) nextAction = "Record #11508 14-day adoption results and close issue";
+    nextAction = "Record #11508 14-day adoption results and close issue";
   } else if (lockedGateSharePct <= ANALYST_BASELINE_SESSION_SHARE_PCT) {
     verdict = "KILL";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% did not beat ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline`;
-    if (isFinal) nextAction = "Review #11508 dock visibility — no lift over 5.6% baseline";
+    nextAction = "Review #11508 dock visibility — no lift over 5.6% baseline";
   } else if (lockedGateSharePct >= ANALYST_PASS_SESSION_SHARE_PCT) {
     verdict = "INCONCLUSIVE";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% met the ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line, but 0 analyst-question-sent events prevented PASS`;
-    if (isFinal) nextAction = "Verify analyst-question-sent telemetry and review #11508 adoption before closing";
+    nextAction = "Verify analyst-question-sent telemetry and review #11508 adoption before closing";
   } else {
     verdict = "INCONCLUSIVE";
-    needsAction = isFinal;
+    needsAction = true;
     cause = `Non-paying locked-panel exposure ${lockedGateSharePct.toFixed(1)}% (above ${ANALYST_BASELINE_SESSION_SHARE_PCT}% baseline, below ${ANALYST_PASS_SESSION_SHARE_PCT}% pass line; ${questionsTotal} questions sent)`;
-    if (isFinal) nextAction = "Record #11508 14-day adoption results and decide next dock iteration";
+    nextAction = "Record #11508 14-day adoption results and decide next dock iteration";
   }
 
   const primaryValue =

@@ -162,6 +162,7 @@ export function evaluateProCheckoutChooser(
   const startsProPage = startSurface["pro-page"] ?? umami.totalsBySurface["checkout-start"]?.proPage ?? 0;
   const startsProResume = startSurface["pro-resume"] ?? 0;
   const startsDashboard = startSurface.dashboard ?? umami.totalsBySurface["checkout-start"]?.dashboard ?? 0;
+  const startsDashboardResume = startSurface["dashboard-resume"] ?? 0;
   const chooserShown = totals["checkout-chooser-shown"] ?? 0;
   const choiceSplit = props["checkout-auth-choice"]?.choice ?? {};
   const choiceSignUp = choiceSplit["sign-up"] ?? 0;
@@ -264,7 +265,9 @@ export function evaluateProCheckoutChooser(
       rows: [
         {
           label: "checkout-start",
-          value: `pro-page=${startsProPage} · pro-resume=${startsProResume} · dashboard=${startsDashboard}`,
+          value:
+            `pro-page=${startsProPage} · pro-resume=${startsProResume} · dashboard=${startsDashboard}` +
+            (startsDashboardResume > 0 ? ` · dashboard-resume=${startsDashboardResume}` : ""),
         },
         { label: "chooser-shown (pro-page)", value: String(chooserShown) },
         {
