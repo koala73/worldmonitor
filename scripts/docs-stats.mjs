@@ -1077,7 +1077,7 @@ function computeStats({ sourceAttribution: suppliedAttribution } = {}) {
 
   // ---- Feed definitions (shared/news-catalog.json) ----
   // One record per feed; a feed placed in several categories counts once.
-  const feedDefinitions = JSON.parse(read('shared/news-catalog.json')).feeds.length;
+  const feedDefinitions = JSON.parse(read('scripts/shared/news-catalog.json')).feeds.length;
 
   // ---- Source attribution inventory (scripts/server/api/src URL contracts) ----
   // Keep this separate from the feed-label count: one provider can expose

@@ -1,7 +1,7 @@
 'use strict';
 
 const { gateRelayStoryLink } = require('./publisher-link-relay-gate.cjs');
-const NEWS_CATALOG = require('../../shared/news-catalog.json');
+const NEWS_CATALOG = require('../shared/news-catalog.json');
 const { headlineInOtherLanguage } = require('./headline-language.cjs');
 
 // The relay classifies the English digest, which also carries local-language

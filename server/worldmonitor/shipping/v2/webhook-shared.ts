@@ -1,7 +1,7 @@
 import { ApiError } from '../../../../src/generated/server/worldmonitor/shipping/v2/service_server';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
 import { isBlockedResolvedAddress } from '../../../_shared/ip-address-classification';
-import eventTriggers from '../../../../shared/event-triggers.json';
+import eventTriggers from '../../../../scripts/shared/event-triggers.json';
 import type { StoredWebhookScope } from './webhook-scope';
 
 export const WEBHOOK_TTL = 86400 * 30; // 30 days

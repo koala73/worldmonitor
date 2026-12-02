@@ -187,8 +187,8 @@ const CII_MOVEMENT_RECENCY_CLAIMS = Object.freeze([
   'available approximate 24-hour movement',
   'available 24-hour movement',
 ]);
-const COUNTRY_NAMES_PATH = 'shared/country-names.json';
-const COUNTRY_REGIONS_PATH = 'shared/iso2-to-region.json';
+const COUNTRY_NAMES_PATH = 'scripts/shared/country-names.json';
+const COUNTRY_REGIONS_PATH = 'scripts/shared/iso2-to-region.json';
 const MICROSTATE_TERRITORIES_PATH = 'server/worldmonitor/resilience/v1/cohorts/microstate-territories.json';
 const CHOKEPOINT_REGISTRY_PATH = 'src/config/chokepoint-registry.ts';
 const TRADE_ROUTES_PATH = 'src/config/trade-routes.ts';
@@ -196,10 +196,10 @@ const GLOSSARY_DATA_PATH = 'blog-site/src/data/glossary.ts';
 const CHANGELOG_PATH = 'CHANGELOG.md';
 const LIVE_TOOLS_SCRIPT_PATH = 'scripts/crawlable-live-tools.mjs';
 const COUNTRY_BBOXES_PATH = 'shared/country-bboxes.js';
-const CRISIS_REGISTRY_PATH = 'shared/crawlable-crises.json';
+const CRISIS_REGISTRY_PATH = 'scripts/shared/crawlable-crises.json';
 // Resolvable provenance for crisis scope citations: the registry is a repo
 // file, so pages link the versioned blob URL instead of the bare repo path.
-const CRISIS_REGISTRY_URL = 'https://github.com/koala73/worldmonitor/blob/main/shared/crawlable-crises.json';
+const CRISIS_REGISTRY_URL = 'https://github.com/koala73/worldmonitor/blob/main/scripts/shared/crawlable-crises.json';
 const CRISIS_EDITORIAL_PATH = 'scripts/data/crisis-editorial.json';
 const RESEARCH_REPORTS_INDEX_PATH = 'shared/research-reports/index.mjs';
 const SOURCE_ATTRIBUTION_MANIFEST_PATH = 'shared/source-attribution-manifest.json';
@@ -210,8 +210,8 @@ export const SOURCE_CATALOG_LASTMOD_PATHS = Object.freeze([
   'scripts/crawlable-sources-search.mjs',
   'scripts/source-catalog-identity.mjs',
   'shared/source-geography.json',
-  'shared/publisher-families.js',
-  'shared/publisher-name.js',
+  'scripts/shared/publisher-families.js',
+  'scripts/shared/publisher-name.js',
   CRISIS_REGISTRY_PATH,
   ...FEED_DECLARATION_FILES,
 ]);

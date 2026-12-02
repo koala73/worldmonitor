@@ -1145,7 +1145,7 @@ test('a late government food-price release stays out of Sentry for a month past 
 
 test('every food-price source gets the government release grace', () => {
   const { GOVERNMENT_RELEASE_KEYS, SEED_META } = __testing__;
-  const sources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url), 'utf8'));
+  const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url), 'utf8'));
   const graced = [...GOVERNMENT_RELEASE_KEYS].map((name) => SEED_META[name]?.key).sort();
   assert.deepEqual(graced, sources.map((source) => `seed-meta:economic:food-prices-${source.id}`).sort());
 });

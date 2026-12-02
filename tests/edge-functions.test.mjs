@@ -46,89 +46,12 @@ const allApiFiles = trackedApiSources.map((file) => ({
   path: join(root, file),
 }));
 
-describe('scripts/shared/ stays in sync with shared/', () => {
-  // Explicit allowlist of runtime files mirrored into scripts/shared/ for
-  // Railway `nixpacks-root-scripts` services (whose container root IS scripts/).
-  // Keep this list minimal: repo-root scripts, Dockerfiles, browser/edge-only
-  // assets, and .d.ts files must NOT be mirrored here. For new code shared
-  // with Nixpacks workers, prefer placing the single canonical file directly
-  // in scripts/shared/ (matching shared/country-sanctions-signals.mjs).
-  const NIXPACKS_MIRRORED_FILES = [
-    'ai-tokens.json',
-    'article-url.js',
-    'brief-claim-rules.js',
-    'brief-llm-core.js',
-    'china-corporate-disclosure-policy.js',
-    'commodities.json',
-    'compare-and-delete-script.cjs',
-    'correlation-findings-core.d.ts',
-    'correlation-findings-core.js',
-    'correlation-runtime-mode.js',
-    'country-bboxes.json',
-    'country-mention.js',
-    'country-name-to-iso2.cjs',
-    'country-names.json',
-    'crawlable-crises.json',
-    'crypto.json',
-    'defi-tokens.json',
-    'diplomacy-keywords.json',
-    'entity-extraction-core.js',
-    'entity-registry.js',
-    'etfs.json',
-    'event-triggers.json',
-    'food-price-sources.json',
-    'gdelt-tension-pairs.json',
-    'geography.js',
-    'grid-disruption-clock.js',
-    'grocery-basket.json',
-    'gulf.json',
-    'hapi-app-identifier.json',
-    'hormuz-crisis.js',
-    'investigation-domain-core.js',
-    'iso2-to-iso3.json',
-    'iso2-to-region.json',
-    'iso3-to-iso2.json',
-    'market-alert-core.js',
-    'media-framing.js',
-    'news-catalog.json',
-    'news-clustering-core.js',
-    'oil-trade-windows.js',
-    'orbital/country-rollup.js',
-    'orbital/coverage.js',
-    'orbital/flag-record.js',
-    'orbital/land-coast-mask.data.js',
-    'orbital/mission-coverage.data.js',
-    'orbital/pass-geometry.js',
-    'orbital/sensor-profiles.js',
-    'orbital/sun.js',
-    'orbital/tiers.js',
-    'other-tokens.json',
-    'outlet-profile.json',
-    'physical-divergence-contract.js',
-    'physical-divergence-staleness.js',
-    'publisher-families.js',
-    'publisher-name.js',
-    'rss-allowed-domains.json',
-    'source-tiers.json',
-    'stablecoin-classifier.cjs',
-    'stablecoins.json',
-    'story-identity.js',
-    'syndication.js',
-    'text-analysis-core.js',
-    'un-to-iso2.json',
-    'wgi-indicator-keys.json',
-    'wire-reprints.js',
-    'world-bank-rpc-cache.js',
-  ];
-  // Same-name files that are NOT byte-identical mirrors:
-  // - country-sanctions-signals.mjs: shared/ is a 1-line re-export of scripts/shared/
-  // - wgi-source-provenance.js: scripts/shared/ carries only the producer-side ID helper
-  const NON_MIRROR_SAME_NAME = new Set([
-    'country-sanctions-signals.mjs',
-    'wgi-source-provenance.js',
-  ]);
-  const allowedMirrors = new Set(NIXPACKS_MIRRORED_FILES);
-
+describe('scripts/shared/ has no mirrored duplicates of shared/', () => {
+  // Railway `nixpacks-root-scripts` services build with `rootDirectory: scripts`,
+  // so anything shared between those workers and the rest of the repo lives once
+  // in `scripts/shared/`. Same-name JS/CJS/MJS entries in `shared/` must be thin
+  // re-exports pointing at `scripts/shared/`, and JSON data files must never be
+  // duplicated in both directories.
   const listRelFiles = (dir, prefix = '') => {
     const out = [];
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -139,25 +62,39 @@ describe('scripts/shared/ stays in sync with shared/', () => {
     return out;
   };
 
-  for (const file of NIXPACKS_MIRRORED_FILES) {
-    it(`scripts/shared/${file} matches shared/${file}`, () => {
-      const srcPath = join(scriptsSharedDir, file);
-      assert.ok(existsSync(srcPath), `scripts/shared/${file} is missing — run: cp shared/${file} scripts/shared/${file}`);
-      const original = readFileSync(join(sharedDir, file), 'utf8');
-      const copy = readFileSync(srcPath, 'utf8');
-      assert.strictEqual(copy, original, `scripts/shared/${file} is out of sync with shared/${file} — run: cp shared/${file} scripts/shared/${file}`);
-    });
-  }
+  const sharedFiles = listRelFiles(sharedDir);
+  const sharedSet = new Set(sharedFiles);
+  const sameName = listRelFiles(scriptsSharedDir)
+    .filter((rel) => sharedSet.has(rel))
+    .sort();
 
-  it('no untracked duplicate of shared/ exists in scripts/shared/', () => {
-    const sharedSet = new Set(listRelFiles(sharedDir));
-    const unexpected = listRelFiles(scriptsSharedDir)
-      .filter((rel) => sharedSet.has(rel) && !allowedMirrors.has(rel) && !NON_MIRROR_SAME_NAME.has(rel))
-      .sort();
+  it('no JSON data file is duplicated in both shared/ and scripts/shared/', () => {
+    const dupJson = sameName.filter((rel) => rel.endsWith('.json'));
     assert.deepStrictEqual(
-      unexpected,
+      dupJson,
       [],
-      `Unregistered duplicate(s) in scripts/shared/ — keep canonical in scripts/shared/ (with a re-export in shared/ if needed) or add to NIXPACKS_MIRRORED_FILES: ${unexpected.join(', ')}`,
+      `Duplicate JSON file(s) in shared/ and scripts/shared/ — keep canonical copy in scripts/shared/ only: ${dupJson.join(', ')}`,
+    );
+  });
+
+  it('every same-name code file in shared/ delegates to scripts/shared/ instead of duplicating it', () => {
+    const nonDelegated = [];
+    for (const rel of sameName) {
+      if (rel.endsWith('.json')) continue;
+      const sharedSource = readFileSync(join(sharedDir, rel), 'utf8').trim();
+      const target = `${'../'.repeat(rel.split('/').length)}scripts/shared/${rel}`;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardingPattern = new RegExp(
+        `^(?:export\\s+\\*\\s+from\\s+['"]${escapedTarget}['"]|export\\s+\\{[\\w\\s,]+\\}\\s+from\\s+['"]${escapedTarget}['"]|module\\.exports\\s*=\\s*require\\(['"]${escapedTarget}['"]\\));?$`,
+      );
+      if (!forwardingPattern.test(sharedSource)) {
+        nonDelegated.push(rel);
+      }
+    }
+    assert.deepStrictEqual(
+      nonDelegated,
+      [],
+      `Duplicate code file(s) in shared/ and scripts/shared/ — re-export from ../scripts/shared/<file> instead of maintaining two copies: ${nonDelegated.join(', ')}`,
     );
   });
 });
@@ -170,15 +107,14 @@ describe('Edge Function shared helpers resolve', () => {
     // Content parity, not just a smoke check. api/_rss-allowed-domains.js is a
     // hand-maintained literal mirror of the shared JSON (Vercel edge esbuild
     // cannot import JSON via import attributes, and api/*.js cannot import from
-    // ../shared), so this assertion is the only thing stopping it drifting from
-    // the source of truth. A domain added to shared/ but missed here 403s in the
-    // edge proxy while every other consumer works — the same silent-drift class
-    // the scripts/shared/ check above already guards against.
-    const shared = JSON.parse(readFileSync(join(sharedDir, 'rss-allowed-domains.json'), 'utf8'));
+    // ../scripts/shared), so this assertion is the only thing stopping it drifting
+    // from the source of truth. A domain added to scripts/shared/ but missed here
+    // 403s in the edge proxy while every other consumer works.
+    const shared = JSON.parse(readFileSync(join(scriptsSharedDir, 'rss-allowed-domains.json'), 'utf8'));
     assert.deepStrictEqual(
       domains,
       shared,
-      'api/_rss-allowed-domains.js is out of sync with shared/rss-allowed-domains.json — ' +
+      'api/_rss-allowed-domains.js is out of sync with scripts/shared/rss-allowed-domains.json — ' +
         'update the literal array in api/_rss-allowed-domains.js to match',
     );
   });

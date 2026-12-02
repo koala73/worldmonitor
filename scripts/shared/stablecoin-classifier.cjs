@@ -13,9 +13,9 @@
 // which writer ran last.
 //
 // CJS deliberately: require()-able from the relay, importable from ESM via
-// Node's CJS named-export detection, and bundleable from TS. Mirrored
-// byte-for-byte at scripts/shared/stablecoin-classifier.cjs for the Railway
-// rootDirectory=scripts deploys (locked by tests/scripts-shared-mirror.test.mjs).
+// Node's CJS named-export detection, and bundleable from TS. Canonical copy
+// for the Railway rootDirectory=scripts deploys; shared/stablecoin-classifier.cjs
+// re-exports it (locked by tests/edge-functions.test.mjs).
 
 // Sibling resolution works in BOTH homes: shared/stablecoins.json and
 // scripts/shared/stablecoins.json are themselves mirror-locked.

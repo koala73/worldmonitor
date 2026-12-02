@@ -98,7 +98,7 @@ describe('Times of India licensed India feed', () => {
     assert.equal(entry.attribution, `Credit ${SOURCE} and link to the original item.`);
     assert.deepEqual(
       entry.references.map((reference) => reference.path).sort(),
-      ['shared/news-catalog.json'],
+      ['scripts/shared/news-catalog.json'],
     );
     assert.doesNotMatch(
       `${entry.license} ${entry.attribution}`,

@@ -263,7 +263,7 @@ describe('optional country news coverage', () => {
   });
 
   it('uses the language of the verified content, including feeds with incorrect publisher language tags', () => {
-    const profiles = JSON.parse(readFileSync('shared/outlet-profile.json', 'utf8'));
+    const profiles = JSON.parse(readFileSync('scripts/shared/outlet-profile.json', 'utf8'));
     const languages = {
       Franceinfo: 'fr', 'Le Soir': 'fr', Sme: 'sk', TA3: 'sk',
       'Al Mada Newspaper': 'ar', 'Bahrain Mirror': 'ar', 'Carta de Moçambique': 'pt',
@@ -291,7 +291,7 @@ describe('optional country news coverage', () => {
   });
 
   it('records publisher countries and government ownership separately from coverage', () => {
-    const profiles = JSON.parse(readFileSync('shared/outlet-profile.json', 'utf8'));
+    const profiles = JSON.parse(readFileSync('scripts/shared/outlet-profile.json', 'utf8'));
     assert.equal(resolveHostOrigin('www.larepublica.co'), 'CO');
     assert.equal(profiles['La República Colombia'].country, 'CO');
     assert.equal(resolveHostOrigin('n1info.hr'), profiles['N1 Croatia'].country);

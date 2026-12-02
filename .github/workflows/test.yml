@@ -223,7 +223,7 @@ jobs:
           echo "code=$( [ "$CODE" -gt 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
           ZAPIER=$(printf '%s\n' "$FILES" | awk '
             /^integrations\/zapier\// { count++; next }
-            /^shared\/event-triggers\.json$/ { count++; next }
+            /^scripts\/shared\/event-triggers\.json$/ { count++; next }
             /^tests\/package-test-command-paths\.test\.mjs$/ { count++; next }
             /^\.github\/workflows\/test\.yml$/ { count++; next }
             /^\.github\/scripts\/deploy-gate\.sh$/ { count++; next }

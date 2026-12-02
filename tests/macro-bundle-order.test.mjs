@@ -15,7 +15,7 @@ const education = { label: 'Education', timeoutMs: 300_000 };
 const retry = new Date('2026-11-05T10:00:00Z');
 
 test('each macro source receives an admissible lead slot even if every earlier due job always times out', () => {
-  const foodSources = JSON.parse(readFileSync(new URL('../shared/food-price-sources.json', import.meta.url)));
+  const foodSources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url)));
   assert.equal(macro.filter(s => s.label.startsWith('Food-')).length, foodSources.length);
   const admitted = new Set();
   for (let turn = 0; turn < macro.length; turn++) {

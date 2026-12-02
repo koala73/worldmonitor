@@ -455,7 +455,7 @@ describe('daily recorder', () => {
 });
 
 describe('pair registry', () => {
-  const pairs = JSON.parse(readFileSync(new URL('../shared/gdelt-tension-pairs.json', import.meta.url), 'utf8'));
+  const pairs = JSON.parse(readFileSync(new URL('../scripts/shared/gdelt-tension-pairs.json', import.meta.url), 'utf8'));
   const flights = readFileSync(new URL('../scripts/seed-military-flights.mjs', import.meta.url), 'utf8');
   // The theater table moved into the shared posture rule both writers import.
   const rule = readFileSync(new URL('../scripts/shared/theater-posture.js', import.meta.url), 'utf8');

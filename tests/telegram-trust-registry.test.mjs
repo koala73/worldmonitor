@@ -49,7 +49,7 @@ const telegramChannels = JSON.parse(
   readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8'),
 );
 const sourceTiers = JSON.parse(
-  readFileSync(join(repoRoot, 'shared/source-tiers.json'), 'utf8'),
+  readFileSync(join(repoRoot, 'scripts/shared/source-tiers.json'), 'utf8'),
 );
 const aisRelaySrc = readFileSync(join(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');
 

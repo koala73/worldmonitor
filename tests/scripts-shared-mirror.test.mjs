@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 
-// Byte-for-byte mirror parity between `shared/` and `scripts/shared/` is owned
-// in one place by tests/edge-functions.test.mjs (NIXPACKS_MIRRORED_FILES).
+// `scripts/shared/` is canonical and `shared/` only re-exports it; that rule is
+// owned by tests/edge-functions.test.mjs.
 // This suite owns the ESM module marker and scripts-root containment checks.
 describe('scripts/shared/ ESM package marker', () => {
   it('scripts/shared has a package.json marking it as ESM', () => {

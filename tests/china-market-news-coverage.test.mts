@@ -11,6 +11,7 @@ import {
 import { buildBrowserCategoryFeeds } from '../shared/news-catalog.ts';
 import { __testing__ as digestTesting } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { SOURCE_PROPAGANDA_RISK } from '../shared/source-provenance.ts';
+import { getSourceTier } from '../server/_shared/source-tiers.ts';
 import { parseMiitNews, renderMiitRss } from '../api/miit-news.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -149,11 +150,13 @@ describe('China client/server news digest parity (#5272)', () => {
   }
 
   it('keeps China source-tier and state-affiliation disclosures intact', () => {
-    const tiers = readJson<Record<string, number>>('shared/source-tiers.json');
+    const tiers = readJson<Record<string, number>>('scripts/shared/source-tiers.json');
     assert.equal(tiers['MIIT (China)'], 1);
     assert.equal(tiers['MOFCOM (China)'], 1);
     assert.equal(tiers.Xinhua, 3);
-    assert.equal(readText('scripts/shared/source-tiers.json'), readText('shared/source-tiers.json'));
+    assert.equal(getSourceTier('MIIT (China)'), 1);
+    assert.equal(getSourceTier('MOFCOM (China)'), 1);
+    assert.equal(getSourceTier('Xinhua'), 3);
     assert.equal(SOURCE_PROPAGANDA_RISK.Xinhua?.risk, 'high');
     assert.equal(SOURCE_PROPAGANDA_RISK.Xinhua?.stateAffiliated, 'China');
   });
