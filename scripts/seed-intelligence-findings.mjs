@@ -342,6 +342,9 @@ export async function publishNewFindings(findings, redis, failed = []) {
 }
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
+// A callsign is broadcaster-chosen text that reaches alert titles, so keep only
+// what ADS-B can carry: eight letters or digits.
+const adsbCallsign = (value) => text(value).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 const isOpenSky = (source) => /^opensky(?:$|[\s\-_:])/i.test(source);
 
 /**
@@ -361,7 +364,7 @@ export function surgeFlights(payload) {
     const model = text(raw.aircraftModel);
     flights.push({
       id: text(raw.id) || text(raw.hexCode) || `flight-${flights.length}`,
-      callsign: text(raw.callsign),
+      callsign: adsbCallsign(raw.callsign),
       aircraftType: text(raw.aircraftType) || 'unknown',
       operator: text(raw.operator) || 'unknown',
       lat,

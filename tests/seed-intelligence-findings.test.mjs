@@ -533,6 +533,17 @@ describe('seed-intelligence-findings military', () => {
     assert.notEqual(presences[0].payload.findingId, presences[1].payload.findingId);
   });
 
+  it('keeps a broadcast callsign to ADS-B characters before it reaches an alert', async () => {
+    const snapshot = flightsAt(NOW - 60_000, { count: 8 });
+    snapshot.flights[0].callsign = 'goo.gl/x <b>';
+    const { redis } = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(snapshot)]]), { nowMs: NOW });
+    const tick = await runTick(redis, { nowMs: NOW, editions: [] });
+    const text = JSON.stringify(tick.findings);
+    assert.ok(tick.findings.length > 0);
+    assert.ok(text.includes('GOOGLXB'), 'the callsign keeps its letters and digits');
+    assert.ok(!/goo\.gl|<b>/i.test(text), 'no link or markup survives');
+  });
+
   it('checks nothing on a stale snapshot or on flights only OpenSky reported', async () => {
     const stale = fakeRedis(new Map([[MILITARY_FLIGHTS_KEY, JSON.stringify(flightsAt(NOW - 20 * 60_000))]]), { nowMs: NOW });
     assert.equal((await runTick(stale.redis, { nowMs: NOW, editions: [] })).militaryEvaluated, false);
