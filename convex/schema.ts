@@ -304,6 +304,8 @@ export default defineSchema({
     // Watched-site ids (shared/watched-sites.ts) for the opt-in watched-site
     // alerts. Empty/absent → none: the list is the user's own watch list.
     orbitalSites: v.optional(v.array(v.string())),
+    // `intelligence_finding` (Intelligence findings) is opted into through eventTypes
+    // alone and has no scope field: every correlation finding the server raises.
     // Opt-in `reservoir_level_alert` (Strategic Water Levels): the reservoirs the user
     // follows and when to alert on them, a level below a share of the reservoir's
     // measured range or a drop beyond its seasonal baseline. Empty/absent

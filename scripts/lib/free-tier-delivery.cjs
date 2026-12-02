@@ -25,16 +25,17 @@ function freeTierAllowsEvent(tier, eventSeverity) {
 }
 
 // Event types the free ladder does not include at all: Orbital Watch
-// watched-site alerts and reservoir level alerts are Pro-only outright
-// (convex/alertRules.ts assertOrbitalAlertEntitlement and
-// assertReservoirAlertEntitlement; mirrors ORBITAL_SITE_ALERT_EVENT_TYPES +
-// RESERVOIR_ALERT_EVENT_TYPE in shared/alert-rule-shape.ts — keep them in
+// watched-site alerts, reservoir level alerts and intelligence findings are
+// Pro-only outright (convex/alertRules.ts assertOrbitalAlertEntitlement,
+// assertReservoirAlertEntitlement and assertIntelligenceFindingEntitlement;
+// mirrors ORBITAL_SITE_ALERT_EVENT_TYPES, RESERVOIR_ALERT_EVENT_TYPE and
+// INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts — keep them in
 // step). Those gates run once, at write time, so delivery must re-apply the
 // set or a later-downgraded account keeps the paid stream on its leftover
 // rule: these opt-in types bypass the realtime sensitivity gate and carry no
 // country attribution, so the severity and scope rungs alone cannot be
 // relied on to stop them.
-const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert']);
+const FREE_EXCLUDED_EVENT_TYPES = new Set(['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding']);
 
 /** Whether a rule owner at `tier` may receive events of this type at all. */
 function freeTierAllowsEventType(tier, eventType) {
