@@ -189,6 +189,18 @@ describe('seed-intelligence-findings', () => {
     assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['convergence', 'triangulation']);
   });
 
+  it('a story that keeps qualifying past the seen TTL is not announced again', async () => {
+    const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: NOW });
+    for (let n = 0; n <= 6 * 24; n += 1) {
+      const t = NOW + n * HOUR;
+      clock.nowMs = t;
+      const rolling = STORY.map((item, i) => ({ ...item, link: `https://example.com/rolling-${n + i}`, published_at: new Date(t - (10 + i) * 60_000).toISOString() }));
+      store.set('news:digest:v1:full:en', JSON.stringify(digestWith(rolling, t)));
+      await runTick(redis, { nowMs: t, editions: ['full'] });
+    }
+    assert.deepEqual(queue.map((e) => e.payload.findingType).sort(), ['convergence', 'triangulation']);
+  });
+
   it('a velocity spike that stays high across bucket boundaries alerts once', async () => {
     const start = NOW + 5 * HOUR + 55 * 60_000;
     const { redis, queue, store, clock } = fakeRedis(new Map(), { nowMs: start });
