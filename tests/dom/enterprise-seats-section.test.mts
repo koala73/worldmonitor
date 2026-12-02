@@ -266,4 +266,53 @@ describe('EnterpriseSeatsSection — sign in from Claude', () => {
     expect(emaBlock()!.textContent).toContain('Another World Monitor account already trusts this issuer');
     expect(root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value).toBe(ISSUER);
   });
+
+  it('ignores a stale concurrent loadEma response that resolves after a newer EMA toggle', async () => {
+    view = adminView();
+    ema = { tenantId: 'acct_123', enabled: false, issuers: [] };
+    await section.load();
+
+    let releaseStaleEma: (value: EnterpriseEmaSettings) => void = () => {};
+    getEnterpriseEmaSettings.mockImplementationOnce(
+      () => new Promise<EnterpriseEmaSettings>((resolve) => { releaseStaleEma = resolve; }),
+    );
+    const staleLoad = section.load();
+    await vi.waitFor(() => expect(getEnterpriseEmaSettings).toHaveBeenCalledTimes(2));
+
+    await section.handleEmaToggle();
+    expect(emaBlock()!.querySelector('.enterprise-ema-toggle-btn')!.textContent).toBe('Turn off');
+
+    releaseStaleEma({ tenantId: 'acct_123', enabled: false, issuers: [] });
+    await staleLoad;
+    expect(emaBlock()!.querySelector('.enterprise-ema-toggle-btn')!.textContent).toBe('Turn off');
+  });
+
+  it('clears a stale EMA error once a subsequent reload succeeds', async () => {
+    view = adminView();
+    ema = { tenantId: 'acct_123', enabled: true, issuers: [] };
+    getEnterpriseEmaSettings.mockRejectedValueOnce(new Error('transient'));
+    await section.load();
+    expect(emaBlock()!.textContent).toContain('Could not load');
+
+    await section.load();
+    expect(emaBlock()!.textContent).not.toContain('Could not load');
+    expect(emaBlock()!.textContent).toContain('acct_123');
+  });
+
+  it('keeps an unsaved issuer draft across background refreshes and seat removals', async () => {
+    view = adminView();
+    ema = { tenantId: 'acct_123', enabled: true, issuers: [] };
+    await section.load();
+    const input = () => root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!;
+    input().value = ISSUER;
+
+    await section.load();
+    expect(input().value).toBe(ISSUER);
+
+    await section.handleRemove('m2');
+    expect(input().value).toBe(ISSUER);
+
+    section.setEmaDraft(OTHER_ISSUER);
+    expect(section.renderContent()).toContain(OTHER_ISSUER);
+  });
 });

@@ -62,6 +62,7 @@ export class EnterpriseSeatsSection {
   private readonly removingIds = new Set<string>();
   // Enterprise Managed Auth, loaded for the admin only.
   private ema: EnterpriseEmaSettings | null | undefined;
+  private emaGeneration = 0;
   private emaBusy = false;
   private emaError = '';
   // The issuer being added, kept so a refused add does not clear the input.
@@ -70,8 +71,18 @@ export class EnterpriseSeatsSection {
   /** `overlay` is the settings modal root; content renders into `#usEnterpriseSeats`. */
   constructor(private readonly overlay: HTMLElement) {}
 
+  setEmaDraft(value: string): void {
+    this.emaDraft = value;
+  }
+
+  private captureEmaDraft(): void {
+    const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+    if (input) this.emaDraft = input.value;
+  }
+
   resetForAccountChange(): void {
     this.accountGeneration += 1;
+    this.emaGeneration += 1;
     this.view = undefined;
     this.loading = false;
     this.reloadQueued = false;
@@ -81,7 +92,7 @@ export class EnterpriseSeatsSection {
     this.emaBusy = false;
     this.emaError = '';
     this.emaDraft = '';
-    this.renderInPlace();
+    this.renderInPlace(false);
   }
 
   async load(): Promise<void> {
@@ -90,14 +101,22 @@ export class EnterpriseSeatsSection {
       return;
     }
     const generation = this.accountGeneration;
+    const emaGenAtStart = this.emaGeneration;
     this.loading = true;
     this.error = '';
     try {
       const view = await listEnterpriseSeats();
       if (generation !== this.accountGeneration) return;
       this.view = view;
-      if (view?.isAdmin) await this.loadEma(generation);
-      else this.ema = null;
+      if (view?.isAdmin) {
+        // Do not overwrite an in-flight or newer EMA mutation with a stale fetch.
+        if (!this.emaBusy && emaGenAtStart === this.emaGeneration) {
+          await this.loadEma(generation, emaGenAtStart);
+        }
+      } else {
+        this.ema = null;
+        this.emaError = '';
+      }
     } catch (err) {
       if (generation !== this.accountGeneration) return;
       // Keep a confirmed view on a failed refresh; the error shows inside it.
@@ -114,18 +133,20 @@ export class EnterpriseSeatsSection {
     }
   }
 
-  private async loadEma(generation: number): Promise<void> {
+  private async loadEma(generation: number, emaGeneration = this.emaGeneration): Promise<void> {
     try {
       const ema = await getEnterpriseEmaSettings();
-      if (generation !== this.accountGeneration) return;
+      if (generation !== this.accountGeneration || emaGeneration !== this.emaGeneration) return;
       this.ema = ema;
+      this.emaError = '';
     } catch (err) {
-      if (generation !== this.accountGeneration) return;
+      if (generation !== this.accountGeneration || emaGeneration !== this.emaGeneration) return;
       this.emaError = errorMessage(err, 'settings.account.enterpriseSeats.ema.errors.loadFailed');
     }
   }
 
-  renderInPlace(): void {
+  renderInPlace(preserveDraft = true): void {
+    if (preserveDraft) this.captureEmaDraft();
     const container = this.overlay.querySelector('#usEnterpriseSeats');
     if (container) {
       setTrustedHtml(container, trustedHtml(this.renderContent(), 'enterprise seats section'));
@@ -221,9 +242,10 @@ export class EnterpriseSeatsSection {
   private async runEmaChange(change: () => Promise<unknown>, success?: string): Promise<void> {
     const generation = this.accountGeneration;
     if (this.emaBusy) return;
+    this.emaGeneration += 1;
+    const emaGen = this.emaGeneration;
     // The section re-renders below; keep whatever the admin typed or pasted.
-    const input = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
-    if (input) this.emaDraft = input.value;
+    this.captureEmaDraft();
     this.emaBusy = true;
     this.emaError = '';
     this.renderInPlace();
@@ -231,7 +253,7 @@ export class EnterpriseSeatsSection {
       await change();
       if (generation !== this.accountGeneration) return;
       if (success) showToast(t(success));
-      await this.loadEma(generation);
+      await this.loadEma(generation, emaGen);
     } catch (err) {
       if (generation !== this.accountGeneration) return;
       this.emaError = errorMessage(err, 'settings.account.enterpriseSeats.ema.errors.failed');
@@ -256,6 +278,8 @@ export class EnterpriseSeatsSection {
     await this.runEmaChange(async () => {
       await addEnterpriseEmaIssuer(issuer);
       this.emaDraft = '';
+      const liveInput = this.overlay.querySelector<HTMLInputElement>('.enterprise-ema-issuer-input');
+      if (liveInput) liveInput.value = '';
     }, 'settings.account.enterpriseSeats.ema.added');
   }
 

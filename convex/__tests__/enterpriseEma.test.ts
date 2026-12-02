@@ -326,6 +326,43 @@ describe("member exchange", () => {
     });
     expect(await exchange(t, { email: "member@acme.com" })).toEqual({ ok: false, reason: "no_member" });
   });
+
+  test("resolves active seats without a users row (seat email, customer email, or userId-only seat)", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+
+    // 1. Active seat matched via enterpriseMembers.email (e.g. acceptInvite before users:ensureRecord)
+    const invitedId = "user_ema_invited";
+    await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: invitedId });
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("enterpriseMembers").withIndex("by_userId", (q) => q.eq("userId", invitedId)).first();
+      await ctx.db.patch(row!._id, { email: "invited@acme.com" });
+    });
+    clerk[invitedId] = clerkUser(invitedId, "invited@acme.com");
+    expect(await exchange(t, { email: "invited@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: invitedId });
+
+    // 2. Active seat provisioned via addMemberByUserId with neither users row nor seat email
+    const directId = "user_ema_direct";
+    await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: directId });
+    clerk[directId] = clerkUser(directId, "direct@acme.com");
+    expect(await exchange(t, { email: "direct@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: directId });
+  });
+
+  test("resolves an active seat whose Clerk primary email changed or collided with a stale users row", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+
+    // Member changed their Clerk primary email without reopening the dashboard to refresh users.normalizedEmail
+    clerk[MEMBER] = clerkUser(MEMBER, "new-corp@acme.com");
+    expect(await exchange(t, { email: "new-corp@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: MEMBER });
+
+    // A second seat has the recycled address in users.normalizedEmail AND Clerk, while MEMBER still has the stale users row
+    const secondId = "user_ema_second";
+    await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: secondId });
+    await addUser(t, secondId, "member@acme.com");
+    clerk[secondId] = clerkUser(secondId, "member@acme.com");
+    expect(await exchange(t, { email: "member@acme.com", audTenant: accountId })).toMatchObject({ ok: true, userId: secondId });
+  });
 });
 
 describe("edge HTTP routes", () => {

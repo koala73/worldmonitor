@@ -460,27 +460,84 @@ async function resolveEmaAccount(
   return account && emaUsable(account, now) ? account : null;
 }
 
-/** The single active member of the account whose account email is `email`. */
-async function emaMemberByEmail(
+const MAX_EMA_FALLBACK_SEATS = 20;
+
+async function isActiveAccountMember(
+  ctx: ReadCtx,
+  accountId: Id<"enterpriseAccounts">,
+  userId: string,
+): Promise<boolean> {
+  const memberships = await ctx.db
+    .query("enterpriseMembers")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .collect();
+  return memberships.some((m) => m.accountId === accountId && m.status === "active");
+}
+
+/**
+ * Active members of `accountId` whose stored email in `users`, `enterpriseMembers`,
+ * or `customers` matches `email` (lowercased). When none match by stored email —
+ * for example a seat provisioned by userId without a `users` row, or a member who
+ * updated their Clerk primary email without reopening the dashboard — returns the
+ * account's active seat userIds (when within `MAX_EMA_FALLBACK_SEATS`) so
+ * `exchangeEmaAssertion` can check their live verified Clerk primary email.
+ */
+async function emaMemberCandidates(
   ctx: ReadCtx,
   accountId: Id<"enterpriseAccounts">,
   email: string,
-): Promise<string | null> {
+): Promise<{ candidates: string[]; usedFallback: boolean }> {
+  const matches = new Set<string>();
+
   const users = await ctx.db
     .query("users")
     .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", email))
     .collect();
-  const matches = new Set<string>();
   for (const user of users) {
-    const memberships = await ctx.db
-      .query("enterpriseMembers")
-      .withIndex("by_userId", (q) => q.eq("userId", user.userId))
-      .collect();
-    if (memberships.some((m) => m.accountId === accountId && m.status === "active")) {
+    if (await isActiveAccountMember(ctx, accountId, user.userId)) {
       matches.add(user.userId);
     }
   }
-  return matches.size === 1 ? [...matches][0]! : null;
+
+  const membersByEmail = await ctx.db
+    .query("enterpriseMembers")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .collect();
+  for (const member of membersByEmail) {
+    if (member.accountId === accountId && member.status === "active" && typeof member.userId === "string") {
+      matches.add(member.userId);
+    }
+  }
+
+  const customers = await ctx.db
+    .query("customers")
+    .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email))
+    .collect();
+  for (const customer of customers) {
+    if (!matches.has(customer.userId) && (await isActiveAccountMember(ctx, accountId, customer.userId))) {
+      matches.add(customer.userId);
+    }
+  }
+
+  if (matches.size > 0) {
+    return { candidates: [...matches], usedFallback: false };
+  }
+
+  const accountMembers = await ctx.db
+    .query("enterpriseMembers")
+    .withIndex("by_accountId", (q) => q.eq("accountId", accountId))
+    .collect();
+  const activeUserIds = [
+    ...new Set(
+      accountMembers
+        .filter((m): m is typeof m & { userId: string } => m.status === "active" && typeof m.userId === "string")
+        .map((m) => m.userId),
+    ),
+  ];
+  if (activeUserIds.length > 0 && activeUserIds.length <= MAX_EMA_FALLBACK_SEATS) {
+    return { candidates: activeUserIds, usedFallback: true };
+  }
+  return { candidates: [], usedFallback: false };
 }
 
 const emaAssertionArgs = {
@@ -503,13 +560,13 @@ export const findEmaMember = internalQuery({
   handler: async (ctx, args) => {
     const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
     if (!account) return null;
-    const userId = await emaMemberByEmail(ctx, account._id, args.email.toLowerCase());
-    return userId ? { accountId: account._id, userId } : null;
+    const { candidates, usedFallback } = await emaMemberCandidates(ctx, account._id, args.email.toLowerCase());
+    return candidates.length > 0 ? { accountId: account._id, candidates, usedFallback } : null;
   },
 });
 
 /**
- * Re-resolves the workspace and member inside the write, then returns the
+ * Re-resolves the workspace and active seat inside the write, then returns the
  * member's EMA grant for this client, issuing one through the shared Pro MCP
  * gate only when none is active. Claude re-exchanges about hourly and the
  * grant cap is five rows per user, so a row per exchange would rotate away the
@@ -517,7 +574,8 @@ export const findEmaMember = internalQuery({
  */
 export const issueOrReuseEmaMcpToken = internalMutation({
   args: {
-    ...emaAssertionArgs,
+    issuer: v.string(),
+    audTenant: v.optional(v.string()),
     accountId: v.id("enterpriseAccounts"),
     userId: v.string(),
     clientId: v.string(),
@@ -526,8 +584,10 @@ export const issueOrReuseEmaMcpToken = internalMutation({
   handler: async (ctx, args) => {
     const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
     if (!account || account._id !== args.accountId) return { ok: false as const, reason: "no_member" as const };
-    const userId = await emaMemberByEmail(ctx, account._id, args.email.toLowerCase());
-    if (userId !== args.userId) return { ok: false as const, reason: "no_member" as const };
+    const { userId } = args;
+    if (!(await isActiveAccountMember(ctx, account._id, userId))) {
+      return { ok: false as const, reason: "no_member" as const };
+    }
     // Before either branch: deletion removes the grant, seat and user rows in
     // later batches, so a reused grant must not outlive the request.
     if (await isAccountDeleting(ctx, userId)) return { ok: false as const, reason: "no_member" as const };
@@ -579,19 +639,31 @@ export const exchangeEmaAssertion = internalAction({
       email,
     });
     if (!found) return { ok: false, reason: "no_member" };
-    let verified: string | undefined;
+    let checked: Array<{ userId: string; verified: string | undefined }>;
     try {
-      verified = await lookupVerifiedAccountEmail(found.userId, { allowMissingUser: true });
+      checked = await Promise.all(
+        found.candidates.map(async (userId) => ({
+          userId,
+          verified: await lookupVerifiedAccountEmail(userId, { allowMissingUser: true }),
+        })),
+      );
     } catch {
       return { ok: false, reason: "transient" };
     }
-    if (!verified || verified.toLowerCase() !== email) return { ok: false, reason: "unverified_email" };
+    const verifiedMatches = checked
+      .filter((entry) => entry.verified && entry.verified.toLowerCase() === email)
+      .map((entry) => entry.userId);
+    if (verifiedMatches.length !== 1) {
+      return {
+        ok: false,
+        reason: !found.usedFallback && verifiedMatches.length === 0 ? "unverified_email" : "no_member",
+      };
+    }
     return await ctx.runMutation(internal.enterpriseSeats.issueOrReuseEmaMcpToken, {
       issuer: args.issuer,
       audTenant: args.audTenant,
-      email,
       accountId: found.accountId,
-      userId: found.userId,
+      userId: verifiedMatches[0]!,
       clientId: args.clientId,
       name: args.name,
     });

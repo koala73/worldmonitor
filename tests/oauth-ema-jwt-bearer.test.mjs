@@ -115,6 +115,13 @@ function makeRedis() {
       const [op, key, value, ...rest] = cmd;
       if (String(op).toUpperCase() === 'DEL') return { result: store.delete(key) ? 1 : 0 };
       if (String(op).toUpperCase() !== 'SET') return { result: 'OK' };
+      const exIdx = rest.indexOf('EX');
+      if (exIdx !== -1) {
+        const ttl = rest[exIdx + 1];
+        if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl <= 0) {
+          return { error: 'ERR value is not an integer or out of range' };
+        }
+      }
       if (rest.includes('NX') && store.has(key)) return { result: null };
       store.set(key, value);
       return { result: 'OK' };
@@ -212,9 +219,15 @@ describe('jwt-bearer grant: success', () => {
     assert.equal('audTenant' in ctx.convex.exchange[0], false);
   });
 
-  it('accepts an assertion within the 60-second clock skew', async () => {
+  it('accepts an assertion within the 60-second clock skew and rounds fractional exp for Redis EX', async () => {
     const { res } = await call({ assertion: await sign(baseClaims({ exp: NOW - 30, iat: NOW + 30 })) });
     assert.equal(res.status, 200);
+
+    const ctx = makeDeps();
+    const fractional = await call({ assertion: await sign(baseClaims({ exp: NOW + 120.4 })) }, ctx);
+    assert.equal(fractional.res.status, 200, JSON.stringify(fractional.body));
+    const jtiSet = ctx.redis.ops.find((c) => String(c[1]).startsWith('oauth:ema-jti:'));
+    assert.deepEqual(jtiSet.slice(3), ['NX', 'EX', 121 + 60]);
   });
 
   it('fetches issuer keys only from the issuer document, never following redirects', async () => {
@@ -379,12 +392,22 @@ describe('jwt-bearer grant: refusals', () => {
   });
 
   it('answers 503 with Retry-After for transient failures', async () => {
+    const truncatedDiscovery = () => new Response('{"issuer":', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const timedOutDiscoveryBody = () => ({
+      ok: true,
+      status: 200,
+      type: 'basic',
+      json: async () => { throw new DOMException('The operation timed out', 'TimeoutError'); },
+    });
     const cases = [
       makeDeps({ resolve: () => ({ kind: 'transient' }) }),
       makeDeps({ exchange: () => ({ kind: 'transient' }) }),
       makeDeps({ fetch: makeFetch({ [`${ISSUER}/.well-known/openid-configuration`]: () => new Response('', { status: 502 }) }) }),
+      makeDeps({ fetch: makeFetch({ [`${ISSUER}/.well-known/openid-configuration`]: truncatedDiscovery }) }),
+      makeDeps({ fetch: makeFetch({ [`${ISSUER}/.well-known/openid-configuration`]: timedOutDiscoveryBody }) }),
       makeDeps({ fetch: makeFetch({ [JWKS_URI]: () => new Response('', { status: 500 }) }) }),
       makeDeps({ redisPipeline: async () => null }),
+      makeDeps({ redisPipeline: async () => [{ error: 'READONLY You can not write against a read only replica.' }] }),
     ];
     for (const ctx of cases) {
       __resetEmaKeySetsForTest();

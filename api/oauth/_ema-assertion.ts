@@ -7,7 +7,7 @@
  * Two passes over the same claim rules:
  *   1. `precheckAssertion` reads the UNVERIFIED header and payload and refuses
  *      anything that cannot pass, before the caller spends a Convex lookup or
- *      a key fetch on it. The issuer shape check pins key fetches to
+ *      a key fetch on it. The issuer shape check pins discovery fetches to
  *      identity.anthropic.com.
  *   2. `verifyAssertion` verifies the signature with jose against the
  *      issuer's published keys and re-applies every claim rule to the
@@ -159,8 +159,13 @@ export async function loadIssuerKeySet(
   if (isRedirect(resp)) return { ok: false };
   if (resp.status >= 500 || resp.status === 429) return { ok: 'transient' };
   if (!resp.ok) return { ok: false };
-  const doc = await resp.json().catch(() => null) as { issuer?: unknown; jwks_uri?: unknown } | null;
-  if (!doc || doc.issuer !== iss || typeof doc.jwks_uri !== 'string') return { ok: false };
+  let doc: { issuer?: unknown; jwks_uri?: unknown } | null;
+  try {
+    doc = (await resp.json()) as { issuer?: unknown; jwks_uri?: unknown } | null;
+  } catch {
+    return { ok: 'transient' };
+  }
+  if (!doc || typeof doc !== 'object' || doc.issuer !== iss || typeof doc.jwks_uri !== 'string') return { ok: false };
   let jwksUrl: URL;
   try {
     jwksUrl = new URL(doc.jwks_uri);

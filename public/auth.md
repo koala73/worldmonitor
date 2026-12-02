@@ -54,9 +54,9 @@ asserting a user identity; a human consents interactively at authorization (see
 - **`api_key`** — *not* anonymous: a signed-in user mints it from the dashboard,
   so it carries that identity. For headless, server-to-server use.
 
-**`identity_assertion` is not supported.** No pre-issued identity assertion (e.g.
-an `urn:ietf:params:oauth:token-type:id-jag` id-jag token) is exchanged for
-credentials — there is no identity or token-exchange endpoint.
+**`identity_assertion` is not supported** (no auth.md identity endpoint).
+Claude Enterprise Managed Auth exchanges `oauth-id-jag+jwt` (`id-jag`)
+assertions via `jwt-bearer` at `/oauth/token`.
 
 ## Register
 
@@ -107,8 +107,8 @@ The same credentials authorize the REST API. Catalog:
   `WWW-Authenticate: Bearer … resource_metadata="…"` — restart at
   [Discover](#discover). Over MCP the JSON-RPC code is `-32001`.
 - **400** — `invalid_redirect_uri` (outside the allowlist),
-  `unsupported_grant_type` (only `authorization_code` / `refresh_token` /
-  `client_credentials`), or `invalid_grant` (expired/consumed/revoked token).
+  `unsupported_grant_type` (`authorization_code` / `refresh_token` /
+  `client_credentials` / `jwt-bearer`), or `invalid_grant` (expired/revoked).
 - **429** — registration/token endpoints are rate-limited per IP; back off.
 
 ## Revocation

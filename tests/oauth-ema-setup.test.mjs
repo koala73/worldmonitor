@@ -24,6 +24,9 @@ const ISSUER = 'https://identity.anthropic.com/issuers/test123';
 const VERIFIER = 'v'.repeat(64);
 const CHALLENGE = crypto.createHash('sha256').update(VERIFIER).digest('base64url');
 
+const NOW_MS = 1_800_000_000_000;
+const NOW_SECONDS = Math.floor(NOW_MS / 1000);
+
 function makeRedis() {
   const store = new Map();
   const ops = [];
@@ -36,6 +39,13 @@ function makeRedis() {
       const v = store.get(key);
       store.delete(key);
       return JSON.parse(v);
+    },
+    redisRestore: async (key, value, ttlSeconds) => {
+      assert.ok(Number.isInteger(ttlSeconds) && ttlSeconds > 0, `expected positive integer TTL, got ${ttlSeconds}`);
+      ops.push(['SET', key, JSON.stringify(value), 'NX', 'EX', ttlSeconds]);
+      if (store.has(key)) return false;
+      store.set(key, JSON.stringify(value));
+      return true;
     },
     redisPipeline: async (commands) => commands.map((cmd) => {
       ops.push(cmd);
@@ -61,6 +71,7 @@ function tokenDeps(redis) {
     randomUuid: () => `uuid-${++n}`,
     randomPointerId: () => 'ptr',
     fetchClientMetadata: claudeFetch,
+    nowMs: () => NOW_MS,
   };
 }
 
@@ -100,17 +111,20 @@ function putIssuer(token, body, method = 'PUT') {
   });
 }
 
-function setupDeps(redis, applySetup) {
+function setupDeps(redis, applySetup, overrides = {}) {
   const calls = [];
   return {
     calls,
     deps: {
       rateLimit: async () => null,
       redisGetDel: redis.redisGetDel,
+      redisRestore: redis.redisRestore,
+      nowMs: () => NOW_MS + 10_000,
       applySetup: async (...args) => {
         calls.push(args);
         return applySetup ? applySetup(...args) : { kind: 'ok', audTenant: 'acct_1' };
       },
+      ...overrides,
     },
   };
 }
@@ -139,7 +153,7 @@ describe('ema_setup code exchange', () => {
     assert.ok(!keys.some((k) => k.startsWith('oauth:token:') || k.startsWith('oauth:refresh:')),
       'a setup token is never an MCP access token');
     const record = JSON.parse(redis.store.get(`oauth:ema-setup:${body.access_token}`));
-    assert.deepEqual(record, { userId: 'admin_1', accountId: 'acct_1', client_id: CLAUDE_CLIENT });
+    assert.deepEqual(record, { userId: 'admin_1', accountId: 'acct_1', client_id: CLAUDE_CLIENT, expiresAt: NOW_SECONDS + 300 });
     const set = redis.ops.find((c) => c[1] === `oauth:ema-setup:${body.access_token}`);
     assert.deepEqual(set.slice(3), ['EX', 300]);
   });
@@ -202,13 +216,39 @@ describe('PUT /oauth/ema/trusted-issuer', () => {
     }
   });
 
-  it('answers 503 when Convex or Redis is unavailable', async () => {
+  it('answers 503 with Retry-After and lets the retry succeed when Convex fails transiently', async () => {
     const redis = makeRedis();
     const token = await issueSetupToken(redis);
-    const { deps } = setupDeps(redis, () => ({ kind: 'transient' }));
+    let attempts = 0;
+    const { deps, calls } = setupDeps(redis, () => {
+      attempts += 1;
+      return attempts === 1 ? { kind: 'transient' } : { kind: 'ok', audTenant: 'acct_1' };
+    });
+    const first = await trustedIssuerHandler(putIssuer(token, { ema_issuer: ISSUER }), deps);
+    assert.equal(first.status, 503);
+    assert.equal(first.headers.get('retry-after'), '5');
+    assert.ok(redis.store.has(`oauth:ema-setup:${token}`), 'transient Convex failure restores the setup token');
+
+    const retry = await trustedIssuerHandler(putIssuer(token, { ema_issuer: ISSUER }), deps);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), { aud_tenant: 'acct_1' });
+    assert.equal(calls.length, 2);
+    assert.equal(redis.store.has(`oauth:ema-setup:${token}`), false, 'successful retry spends the token');
+
+    const replay = await trustedIssuerHandler(putIssuer(token, { ema_issuer: ISSUER }), deps);
+    assert.equal(replay.status, 401);
+  });
+
+  it('omits Retry-After when the setup token cannot be restored after a transient failure', async () => {
+    const redis = makeRedis();
+    const token = await issueSetupToken(redis);
+    const { deps } = setupDeps(redis, () => ({ kind: 'transient' }), {
+      redisRestore: async () => false,
+    });
     const res = await trustedIssuerHandler(putIssuer(token, { ema_issuer: ISSUER }), deps);
     assert.equal(res.status, 503);
-    assert.equal(res.headers.get('retry-after'), '5');
+    assert.equal(res.headers.get('retry-after'), null);
+    assert.match((await res.json()).error_description, /Run setup again/);
 
     const down = await trustedIssuerHandler(putIssuer('t', { ema_issuer: ISSUER }), {
       rateLimit: async () => null,
@@ -216,6 +256,7 @@ describe('PUT /oauth/ema/trusted-issuer', () => {
       applySetup: async () => assert.fail('not reached'),
     });
     assert.equal(down.status, 503);
+    assert.equal(down.headers.get('retry-after'), '5');
   });
 
   it('rate-limits per IP before reading or spending the token', async () => {

@@ -1051,11 +1051,12 @@ async function issueEmaSetupToken(
   accessUuid: string,
   deps: TokenHandlerDeps,
 ): Promise<Response> {
+  const expiresAt = Math.floor((deps.nowMs ?? Date.now)() / 1000) + EMA_SETUP_TOKEN_TTL_SECONDS;
   const results = await deps.redisPipeline([
     [
       'SET',
       `${EMA_SETUP_TOKEN_PREFIX}${accessUuid}`,
-      JSON.stringify({ userId: codeData.userId, accountId: codeData.accountId, client_id: codeData.client_id }),
+      JSON.stringify({ userId: codeData.userId, accountId: codeData.accountId, client_id: codeData.client_id, expiresAt }),
       'EX',
       EMA_SETUP_TOKEN_TTL_SECONDS,
     ],
@@ -1179,11 +1180,13 @@ async function handleJwtBearer(
   // Replay: each jti once per issuer, remembered until exp plus clock skew.
   // Claimed last, just before the exchange, and released when the exchange
   // fails transiently, so the retry a 503 invites can succeed.
-  const ttl = Math.max(1, claims.exp + CLOCK_SKEW_SECONDS - rules.nowSeconds);
+  const ttl = Math.max(1, Math.ceil(claims.exp + CLOCK_SKEW_SECONDS - rules.nowSeconds));
   const jtiKey = `${EMA_JTI_PREFIX}${await hashHex(`${claims.iss}\n${claims.jti}`)}`;
   const claimed = await deps.redisPipeline([['SET', jtiKey, '1', 'NX', 'EX', ttl]]);
-  if (!Array.isArray(claimed)) return temporaryAuthFailure();
-  if (claimed[0]?.result !== 'OK') return emaInvalidGrant('The assertion was already used');
+  if (!Array.isArray(claimed) || !claimed[0] || typeof claimed[0].error === 'string') {
+    return temporaryAuthFailure();
+  }
+  if (claimed[0].result !== 'OK') return emaInvalidGrant('The assertion was already used');
   const releaseJti = async (): Promise<void> => {
     await deps.redisPipeline([['DEL', jtiKey]]).catch(() => null);
   };

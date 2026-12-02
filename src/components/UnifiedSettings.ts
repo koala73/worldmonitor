@@ -729,6 +729,8 @@ export class UnifiedSettings {
         this.sourceFilter = target.value;
         this.renderSourcesGrid();
         this.updateSourcesCounter();
+      } else if (target.matches('.enterprise-ema-issuer-input')) {
+        this.enterpriseSeatsSection.setEmaDraft(target.value);
       }
     });
 
