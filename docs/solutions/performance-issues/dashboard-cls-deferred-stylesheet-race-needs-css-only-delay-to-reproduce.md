@@ -37,7 +37,7 @@ The dashboard stylesheet ships as a non-blocking `media="print"` link so the boo
 
 `PanelLayoutManager.init` awaits `whenDashboardStylesReady()` (`src/bootstrap/dashboard-styles.ts`) before `renderLayout()`. It resolves at once when no deferred link exists or the sheet is already applied, on `load` or `error`, and after a 10 second cap. PR #11716.
 
-To reproduce the race, build for production and delay only the stylesheet:
+To reproduce the race, build the revision before the fix (`ba53f487de`, the base of PR #11716) for production and delay only the stylesheet. The same procedure on a fixed revision verifies the fix instead: the skeleton holds and nothing moves.
 
 ```js
 await page.route(/\/assets\/dashboard-styles-.*\.css/, async (route) => {
