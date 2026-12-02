@@ -68,6 +68,10 @@ beforeEach(() => {
         assert.equal(command[1], REVOKED_URLS_KEY);
         return failRevocations ? { error: 'fixture read failure' } : { result: revoked };
       }
+      if (command[0] === 'MGET') {
+        reads += command.length - 1;
+        return { result: command.slice(1).map((key) => (cache.has(key) ? JSON.stringify(cache.get(key)) : null)) };
+      }
       assert.equal(command[0], 'GET', 'the search is read-only');
       reads++;
       return { result: cache.has(command[1]!) ? JSON.stringify(cache.get(command[1]!)) : null };

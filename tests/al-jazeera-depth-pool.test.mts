@@ -84,6 +84,7 @@ function stubFetch(publisher: Record<string, string>, fetched: string[] = []) {
           assert.equal(command[1], REVOKED_URLS_KEY);
           return { result: revoked };
         }
+        if (command[0] === 'MGET') return { result: command.slice(1).map((k) => (cache.has(k) ? JSON.stringify(cache.get(k)) : null)) };
         if (command[0] === 'GET') return { result: cache.has(command[1]!) ? JSON.stringify(cache.get(command[1]!)) : null };
         return { result: 'OK' };
       }));
@@ -139,12 +140,12 @@ describe('Al Jazeera claim-pool depth feed', () => {
 
   it('starts depth warming before the batches and awaits it only after them', () => {
     const src = readFileSync(new URL('../server/worldmonitor/news/v1/list-feed-digest.ts', import.meta.url), 'utf8');
-    const start = src.indexOf('const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal);');
+    const start = src.indexOf('const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, prefetched);');
     const batches = src.indexOf('const attempts = await runFeedAttemptBatches(');
     const settle = src.indexOf('await depthWarming;');
     assert.ok(start > 0 && start < batches && batches < settle, 'warm, then run batches, then settle');
     const attempt = src.slice(batches, settle);
-    assert.match(attempt, /fetchAndParseRss\(feed, variant, deadlineController\.signal\)/);
+    assert.match(attempt, /fetchFeedOnce\(feed\)/);
     assert.doesNotMatch(attempt, /depth/i, 'no batch attempt waits on a depth fetch');
   });
 

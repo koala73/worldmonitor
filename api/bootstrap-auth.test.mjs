@@ -66,7 +66,7 @@ async function withMockedBootstrapAuth({
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (commands[0]?.[0] === 'GET') {
+      if (commands[0]?.[0] === 'GET' || commands[0]?.[0] === 'MGET') {
         if (bootstrapPipelineBody !== undefined) {
           return new Response(JSON.stringify(bootstrapPipelineBody), {
             status: 200,
@@ -79,7 +79,9 @@ async function withMockedBootstrapAuth({
             headers: { 'Content-Type': 'application/json' },
           });
         }
-        return new Response(JSON.stringify(commands.map(() => ({ result: null }))), {
+        return new Response(JSON.stringify(commands.map((cmd) => (
+          cmd[0] === 'MGET' ? { result: cmd.slice(1).map(() => null) } : { result: null }
+        ))), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -800,7 +802,7 @@ function makePublicOnDemandRequest(keys = 'cyberThreats', headers = {}) {
 // returns `result: null` (a miss). After #6784 a miss is no-store; tests that
 // pin the publisher-sized CDN shield must seed a body.
 function presentOnDemandPipelineBody(value = { records: [] }) {
-  return [{ result: JSON.stringify(value) }];
+  return [{ result: [JSON.stringify(value)] }];
 }
 
 test('public on-demand key URL is CDN-shielded and anonymous', async () => {
@@ -1092,6 +1094,7 @@ async function withDesktopBootstrapAuth({ keys, entitlements, seed = {}, failDes
     const [verb, key, ...args] = command;
     switch (String(verb).toUpperCase()) {
       case 'GET': return { result: redis.get(key) ?? null };
+      case 'MGET': return { result: [key, ...args].map((k) => redis.get(k) ?? null) };
       case 'SET': redis.set(key, String(args[0])); return { result: 'OK' };
       case 'DEL': return { result: redis.delete(key) ? 1 : 0 };
       case 'INCR': { const next = Number(redis.get(key) ?? 0) + 1; redis.set(key, String(next)); return { result: next }; }

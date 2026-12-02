@@ -588,7 +588,16 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
 }
 
 /**
- * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
+ * Max keys per MGET command in batch reads. Upstash enforces its 50 MiB limit
+ * per command (not per pipeline), and bills each MGET as 1 command regardless of
+ * key count. At 100 keys/chunk, even multi-KB feed/bootstrap values stay well
+ * under the 50 MiB ceiling while cutting billed commands up to 100x.
+ */
+const MGET_CHUNK_SIZE = 100;
+
+/**
+ * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
+ * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
  * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
  */
 export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
@@ -613,7 +622,11 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
   if (!url || !token) return result;
 
   try {
-    const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
+    const chunks: string[][] = [];
+    for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+      chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+    }
+    const pipeline = chunks.map((chunk) => ['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]);
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
       headers: {
@@ -629,16 +642,21 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
       return result;
     }
 
-    const data = (await resp.json()) as Array<{ result?: string }>;
-    for (let i = 0; i < keys.length; i++) {
-      const rawResult = data[i]?.result;
-      if (rawResult) {
+    const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
+    for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+      const entry = data[chunkIdx];
+      if (!entry || entry.error || !Array.isArray(entry.result)) continue;
+      const chunk = chunks[chunkIdx]!;
+      const values = entry.result as Array<string | null | undefined>;
+      for (let i = 0; i < chunk.length; i++) {
+        const rawResult = values[i];
+        if (typeof rawResult !== 'string' || rawResult.length === 0) continue;
         try {
           const parsed = JSON.parse(rawResult);
           if (parsed === NEG_SENTINEL) continue;
           // Envelope-aware: unwrap contract-mode canonical keys; legacy values
           // pass through.
-          result.set(keys[i]!, unwrapEnvelope(parsed).data);
+          result.set(chunk[i]!, unwrapEnvelope(parsed).data);
         } catch {
           /* skip malformed */
         }
@@ -675,11 +693,15 @@ function normalizePipelineCommand(command: RedisPipelineCommand, raw: boolean): 
   if (raw || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
   if (typeof verb !== 'string' || typeof key !== 'string') return [...command];
-  if (verb.toUpperCase() === 'EVAL') {
+  const upperVerb = verb.toUpperCase();
+  if (upperVerb === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
     const keys = rest.slice(1, keyCount + 1).map((item) => typeof item === 'string' ? prefixKey(item) : item);
     return [verb, key, rest[0]!, ...keys, ...rest.slice(keyCount + 1)];
+  }
+  if (upperVerb === 'MGET') {
+    return [verb, ...command.slice(1).map((item) => (typeof item === 'string' ? prefixKey(item) : item))];
   }
   return [verb, prefixKey(key), ...rest];
 }

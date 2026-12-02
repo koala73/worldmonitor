@@ -405,12 +405,15 @@ describe('redis caching behavior', { concurrency: 1 }, () => {
     globalThis.fetch = async (_url, init = {}) => {
       pipelineCalls += 1;
       const pipeline = JSON.parse(String(init.body));
-      assert.equal(pipeline.length, 3);
-      assert.deepEqual(pipeline.map((cmd) => cmd[0]), ['GET', 'GET', 'GET']);
+      assert.deepEqual(pipeline, [['MGET', 'k1', 'k2', 'k3']]);
       return jsonResponse([
-        { result: JSON.stringify({ details: { id: 'a1' } }) },
-        { result: '{ malformed json' },
-        { result: JSON.stringify({ details: { id: 'c3' } }) },
+        {
+          result: [
+            JSON.stringify({ details: { id: 'a1' } }),
+            '{ malformed json',
+            JSON.stringify({ details: { id: 'c3' } }),
+          ],
+        },
       ]);
     };
 
@@ -420,6 +423,47 @@ describe('redis caching behavior', { concurrency: 1 }, () => {
       assert.deepEqual(map.get('k1'), { details: { id: 'a1' } });
       assert.equal(map.has('k2'), false, 'malformed JSON entry should be skipped');
       assert.deepEqual(map.get('k3'), { details: { id: 'c3' } });
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('chunks large getCachedJsonBatch requests into 100-key MGET commands and prefixes every key in runRedisPipeline MGET', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_SHA: '1234567890abcdef',
+    });
+    const originalFetch = globalThis.fetch;
+    const seenPipelines = [];
+
+    globalThis.fetch = async (_url, init = {}) => {
+      const pipeline = JSON.parse(String(init.body));
+      seenPipelines.push(pipeline);
+      return jsonResponse(pipeline.map(([, ...keys]) => ({
+        result: keys.map((k) => JSON.stringify({ key: k })),
+      })));
+    };
+
+    try {
+      const keys = Array.from({ length: 105 }, (_, i) => `k${i}`);
+      const map = await redis.getCachedJsonBatch(keys);
+      assert.equal(seenPipelines.length, 1);
+      assert.equal(seenPipelines[0].length, 2, '105 keys should split into two MGET chunks (100 + 5)');
+      assert.equal(seenPipelines[0][0][0], 'MGET');
+      assert.equal(seenPipelines[0][0].length, 101);
+      assert.equal(seenPipelines[0][1][0], 'MGET');
+      assert.equal(seenPipelines[0][1].length, 6);
+      assert.equal(map.size, 105);
+      assert.deepEqual(map.get('k104'), { key: 'preview:12345678:k104' });
+
+      await redis.runRedisPipeline([['MGET', 'a', 'b', 'c']]);
+      assert.deepEqual(seenPipelines[1], [
+        ['MGET', 'preview:12345678:a', 'preview:12345678:b', 'preview:12345678:c'],
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();

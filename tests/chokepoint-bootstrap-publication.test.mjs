@@ -15,9 +15,12 @@ test('bootstrap origin and tier publisher withhold legacy advice without changin
   const fetchFn = async (input, init) => {
     assert.equal(String(input), 'https://redis.test/pipeline');
     const commands = JSON.parse(init.body);
-    return Response.json(commands.map(([command, key]) => {
-      assert.equal(command, 'GET');
-      return { result: key === 'supply_chain:chokepoints:v4' ? JSON.stringify(capture.body) : null };
+    return Response.json(commands.map(([command, ...keys]) => {
+      assert.ok(command === 'GET' || command === 'MGET');
+      if (command === 'MGET') {
+        return { result: keys.map(key => (key === 'supply_chain:chokepoints:v4' ? JSON.stringify(capture.body) : null)) };
+      }
+      return { result: keys[0] === 'supply_chain:chokepoints:v4' ? JSON.stringify(capture.body) : null };
     }));
   };
   globalThis.fetch = fetchFn;

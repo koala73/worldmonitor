@@ -19,6 +19,36 @@ describe('publicRpcFetch', () => {
     );
   });
 
+  it('allows canonical sorted list-source-items queries through the shared public cache contract', () => {
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=BBC+World&sources=Reuters&lang=en&public=1',
+      ),
+      true,
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&sources=BBC+World&lang=en&public=1',
+      ),
+      false,
+      'unsorted sources must not fragment the public CDN key space',
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&sources=Reuters&lang=en&public=1',
+      ),
+      false,
+      'duplicate sources must not fragment the public CDN key space',
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        'https://api.worldmonitor.app/api/news/v1/list-source-items?editions=full&category=europe&sources=Reuters&lang=en',
+      ),
+      false,
+      'requests without public=1 stay credentialed',
+    );
+  });
+
   it('keeps the allowlist-only transport scoped to the displacement summary call', () => {
     const source = readFileSync(new URL('../src/services/displacement/index.ts', import.meta.url), 'utf8');
 

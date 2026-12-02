@@ -194,9 +194,13 @@ describe('getCapitalFlows handler', () => {
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       assert.match(String(url), /\/pipeline$/);
       const commands = JSON.parse(String(init?.body)) as string[][];
-      pipelined = commands.map(([, key]) => key);
+      pipelined = commands.flatMap(([op, ...keys]) => (op === 'MGET' ? keys : [keys[0]!]));
       const values: Record<string, unknown> = { [CAPITAL_FLOWS_KEY]: SEED, [CAPITAL_FLOWS_PAIRS_KEY]: PAIRS };
-      return new Response(JSON.stringify(commands.map(([, key]) => ({ result: values[key] == null ? null : envelope(values[key]) }))));
+      return new Response(JSON.stringify(commands.map(([op, ...keys]) => (
+        op === 'MGET'
+          ? { result: keys.map((key) => (values[key] == null ? null : envelope(values[key]))) }
+          : { result: values[keys[0]!] == null ? null : envelope(values[keys[0]!]) }
+      ))));
     }) as typeof fetch;
     const res = await getCapitalFlows({} as never, { country: 'GB', includeSeries: false, counterpart: 'AE' });
     assert.deepEqual(pipelined.sort(), [CAPITAL_FLOWS_PAIRS_KEY, CAPITAL_FLOWS_KEY].sort());

@@ -1184,15 +1184,20 @@ export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
+  prefetchedCache?: ReadonlyMap<string, unknown>,
 ): Promise<ParseResult> {
   // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
   const cacheKey = rssFeedCacheKey(variant, feed.url);
 
   try {
-    // Read the cache on every call. A cached zero-item parse is the throttle.
-    // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
-    // within 5 minutes hits cache instead of upstream.
-    const cached = (await getCachedJson(cacheKey)) as ParseResult | null;
+    // Read the cache on every call. When buildDigest already pre-fetched all
+    // feed keys in one chunked MGET batch (prefetchedCache), reuse that result
+    // instead of issuing N individual HTTP GETs. A cached zero-item parse is
+    // the throttle: setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next
+    // request within 5 minutes hits cache instead of upstream.
+    const cached = (prefetchedCache !== undefined
+      ? (prefetchedCache.get(cacheKey) ?? null)
+      : await getCachedJson(cacheKey)) as ParseResult | null;
     if (cached) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
@@ -2481,7 +2486,7 @@ async function readAdoptionState(
     }
 
     const adoptionResults = await runRedisTransaction([
-      ...chunk.map((h) => ['GET', STORY_ALIAS_KEY(h)]),
+      ['MGET', ...chunk.map((h) => STORY_ALIAS_KEY(h))],
       ...chunk.map((h) => ['HMGET', STORY_TRACK_KEY(h), 'firstSeen', 'lastSeen', 'anchorEligible']),
     ], false, timeoutMs);
 
@@ -2494,7 +2499,7 @@ async function readAdoptionState(
       break;
     }
 
-    const expectedLength = chunk.length * 2;
+    const expectedLength = chunk.length + 1;
     const complete = Array.isArray(adoptionResults)
       && adoptionResults.length === expectedLength
       && adoptionResults.every(isCompleteRedisResult);
@@ -2511,9 +2516,11 @@ async function readAdoptionState(
     // A successful Redis response can still contain an unexpected command
     // shape. Treat that as an unconfirmed chunk, not as a cache miss that is
     // safe to combine with other members in the same cluster.
-    const aliases = adoptionResults.slice(0, chunk.length);
-    const tracks = adoptionResults.slice(chunk.length);
-    const validShapes = aliases.every(({ result }) => result === null || typeof result === 'string')
+    const aliasValues = adoptionResults[0]!.result;
+    const tracks = adoptionResults.slice(1);
+    const validShapes = Array.isArray(aliasValues)
+      && aliasValues.length === chunk.length
+      && aliasValues.every((value) => value === null || typeof value === 'string')
       && tracks.every(({ result }) => Array.isArray(result) && result.length >= 3);
     if (!validShapes) {
       console.warn('[digest] story adoption chunk returned invalid Redis value shapes');
@@ -2526,13 +2533,13 @@ async function readAdoptionState(
     // never becomes trusted merely because firstSeen is old.
     const trackRowByHash = new Map<string, unknown[]>();
     for (let i = 0; i < chunk.length; i++) {
-      const row = adoptionResults[chunk.length + i]!.result;
+      const row = tracks[i]!.result;
       trackRowByHash.set(chunk[i]!, row as unknown[]);
     }
 
     const nonSelfAliasByHash = new Map<string, string>();
     for (let i = 0; i < chunk.length; i++) {
-      const target = adoptionResults[i]!.result;
+      const target = aliasValues[i];
       const row = trackRowByHash.get(chunk[i]!)!;
       // Self-aliases are useful only when their own track is fresh and
       // explicitly eligible. Non-self aliases are held until the target's own
@@ -3617,16 +3624,26 @@ async function writeStoryTracking(
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
     const commands: Array<Array<string | number>> = [];
     const evidenceBatchCommands: Array<Array<string | number>> = [];
+    const accZaddMembers: Array<string | number> = [];
+    const batchPeakByHash = new Map<string, number>();
+    const batchSourcesByHash = new Map<string, Set<string>>();
+    const nowStr = String(now);
+    const ttl = STORY_TTL;
 
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i]!;
       const hash = hashes[batchStart + i]!;
       const trackKey = STORY_TRACK_KEY(hash);
-      const sourcesKey = STORY_SOURCES_KEY(hash);
-      const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const nowStr = String(now);
-      const ttl = STORY_TTL;
+
+      const prevPeak = batchPeakByHash.get(hash);
+      if (prevPeak === undefined || score > prevPeak) batchPeakByHash.set(hash, score);
+      let sourceSet = batchSourcesByHash.get(hash);
+      if (!sourceSet) {
+        sourceSet = new Set<string>();
+        batchSourcesByHash.set(hash, sourceSet);
+      }
+      sourceSet.add(item.source);
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
@@ -3644,30 +3661,29 @@ async function writeStoryTracking(
           && hsetFieldsWithEligibility[anchorFieldAt + 1] === '1';
         const label = labelByHash?.get(hash);
         const corroboration = corroborationByHash?.get(hash);
+        const baseFields = anchorFieldAt >= 0
+          ? [
+            ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
+            ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
+          ]
+          : hsetFieldsWithEligibility;
+        // Eligibility is monotonic: an eligible mention upgrades the stamp on
+        // the existing HSET (saving one command), while an ineligible mention
+        // uses HSETNX so it can initialize 0 without erasing a prior 1.
         const hsetFields = [
-          ...(anchorFieldAt >= 0
-            ? [
-              ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
-              ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
-            ]
-            : hsetFieldsWithEligibility),
+          ...baseFields,
+          ...(anchorEligible ? ['anchorEligible', '1'] : []),
           ...(label ? [STORY_LABEL_FIELD, label] : []),
           ...(corroboration ? [STORY_CORROBORATION_FIELD(variant, lang), corroboration] : []),
         ];
         commands.push(
           ['HINCRBY', trackKey, 'mentionCount', '1'],
           ['HSET', trackKey, ...hsetFields],
-          // Eligibility is monotonic: an eligible mention upgrades the stamp,
-          // while an ineligible mention can initialize it to 0 without
-          // erasing a prior 1. Exactly one command handles the field, keeping
-          // every Redis request inside the hard command budget.
-          anchorEligible
-            ? ['HSET', trackKey, 'anchorEligible', '1']
-            : ['HSETNX', trackKey, 'anchorEligible', '0'],
+          ...(anchorEligible ? [] : [['HSETNX', trackKey, 'anchorEligible', '0']]),
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
-          ['ZADD', accKey, nowStr, hash],
         );
+        accZaddMembers.push(nowStr, hash);
         // #7082 dual publication: forecast judging needs this story for up
         // to 14 days, beyond the accumulator's retention contract. The
         // evidence archive member is self-contained (title/link/description
@@ -3714,15 +3730,23 @@ async function writeStoryTracking(
         const aliasMembers = memberHashesByFinal?.get(hash);
         if (aliasMembers?.size) aliasMembersByFinal.set(hash, new Set(aliasMembers));
       }
+    }
 
+    if (accZaddMembers.length > 0) {
+      commands.push(['ZADD', accKey, ...accZaddMembers]);
+    }
+    for (const [hash, maxScore] of batchPeakByHash) {
+      const sourcesKey = STORY_SOURCES_KEY(hash);
+      const peakKey = STORY_PEAK_KEY(hash);
+      const sources = [...(batchSourcesByHash.get(hash) ?? [])];
       commands.push(
-        ['ZADD', peakKey, 'GT', score, 'peak'],
-        ['SADD', sourcesKey, item.source],
+        ['ZADD', peakKey, 'GT', maxScore, 'peak'],
+        ['SADD', sourcesKey, ...sources],
         // #4924 review P2 (TTL ordering): EXPIRE must follow the SADD/ZADD
         // that CREATE these keys — EXPIRE on a missing key is a no-op, so
         // the pre-block ordering left brand-new story:sources/story:peak
-        // keys persistent forever. Idempotent per member; kept adjacent to
-        // the creating writes so no future reorder can reopen the leak.
+        // keys persistent forever. Emitted once per unique hash per batch
+        // after the creating writes so no future reorder can reopen the leak.
         ['EXPIRE', sourcesKey, ttl],
         ['EXPIRE', peakKey, ttl],
       );
@@ -3935,11 +3959,21 @@ async function writeStoryTracking(
  * so a slow depth fetch never holds back a digest feed; the build's deadline
  * signal bounds it, and a failure is ignored. Its items never reach the digest.
  */
-async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal): Promise<void> {
+async function warmDepthFeeds(
+  entries: DigestFeedEntry[],
+  variant: string,
+  signal: AbortSignal,
+  prefetchedCache?: ReadonlyMap<string, unknown>,
+): Promise<void> {
   if (variant !== 'full') return;
-  await Promise.allSettled(entries.flatMap(({ feed }) => feed.depthUrl
-    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal)]
-    : []));
+  const seenDepthUrls = new Set<string>();
+  const depthFeeds: ServerFeed[] = [];
+  for (const { feed } of entries) {
+    if (!feed.depthUrl || seenDepthUrls.has(feed.depthUrl)) continue;
+    seenDepthUrls.add(feed.depthUrl);
+    depthFeeds.push({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) });
+  }
+  await Promise.allSettled(depthFeeds.map((depthFeed) => fetchAndParseRss(depthFeed, variant, signal, prefetchedCache)));
 }
 
 function buildDigestFeedBatches(variant: string, lang: string): {
@@ -4013,7 +4047,28 @@ async function buildDigest(
 
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
-    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal);
+    // Pre-fetch every unique feed cache entry (main + depthUrl) in one chunked
+    // MGET round-trip instead of N individual HTTP GETs in fetchAndParseRss.
+    const uniqueFeedKeys = [...new Set([
+      ...allEntries.map(({ feed }) => rssFeedCacheKey(variant, feed.url)),
+      ...(variant === 'full'
+        ? allEntries.flatMap(({ feed }) => (feed.depthUrl ? [rssFeedCacheKey(variant, feed.depthUrl)] : []))
+        : []),
+    ])];
+    const prefetchedFeedCache = await getCachedJsonBatch(uniqueFeedKeys);
+    const prefetched = prefetchedFeedCache.size > 0 ? prefetchedFeedCache : undefined;
+    const inFlightByCacheKey = new Map<string, Promise<ParseResult>>();
+    const fetchFeedOnce = (feed: ServerFeed): Promise<ParseResult> => {
+      const cacheKey = rssFeedCacheKey(variant, feed.url);
+      let pending = inFlightByCacheKey.get(cacheKey);
+      if (!pending) {
+        pending = fetchAndParseRss(feed, variant, deadlineController.signal, prefetched);
+        inFlightByCacheKey.set(cacheKey, pending);
+      }
+      return pending;
+    };
+
+    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, prefetched);
 
     const results = new Map<string, ParsedItem[]>();
     const buildStart = Date.now();
@@ -4023,7 +4078,7 @@ async function buildDigest(
       deadlineController.signal,
       async (entry) => {
         const { category, feed } = entry;
-        const result = await fetchAndParseRss(feed, variant, deadlineController.signal);
+        const result = await fetchFeedOnce(feed);
         const outcome = classifyFeedAttempt(true, result.attempt ?? {
           source: 'cache', failure: null, negativeCache: false,
         }, {

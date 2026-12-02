@@ -206,9 +206,10 @@ describe('news story tracking pipeline command budget', () => {
     const anchorStamp = requests.flatMap(({ commands }) => commands).find((command) =>
       command[0] === 'HSET'
       && String(command[1]).includes('story:track:v1:canonical')
-      && command[2] === 'anchorEligible',
+      && command.includes('anchorEligible'),
     );
-    assert.equal(anchorStamp?.[3], '1');
+    const anchorIdx = anchorStamp ? anchorStamp.indexOf('anchorEligible') : -1;
+    assert.equal(anchorIdx >= 2 ? anchorStamp?.[anchorIdx + 1] : undefined, '1');
   });
 
   it('keeps full-cluster eligibility when the trusted member is outside the displayed slice', async () => {
@@ -234,8 +235,9 @@ describe('news story tracking pipeline command budget', () => {
     const anchorStamp = requests.flatMap(({ commands }) => commands).find((command) =>
       command[0] === 'HSET'
       && String(command[1]).includes('story:track:v1:canonical')
-      && command[2] === 'anchorEligible',
+      && command.includes('anchorEligible'),
     );
-    assert.equal(anchorStamp?.[3], '1');
+    const anchorIdx = anchorStamp ? anchorStamp.indexOf('anchorEligible') : -1;
+    assert.equal(anchorIdx >= 2 ? anchorStamp?.[anchorIdx + 1] : undefined, '1');
   });
 });

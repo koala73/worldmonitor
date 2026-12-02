@@ -70,6 +70,11 @@ beforeEach(() => {
     assert.equal(target, 'https://redis.example.test/pipeline', 'never build a digest or fetch a publisher');
     const batch = JSON.parse(String(init?.body)) as string[][];
     return Response.json(batch.map(command => {
+      if (command[0] === 'MGET') {
+        const keys = command.slice(1);
+        reads.push(...keys);
+        return { result: keys.map(k => (cache.has(k) ? JSON.stringify(cache.get(k)) : null)) };
+      }
       if (command[0] === 'GET') {
         reads.push(command[1]!);
         return { result: cache.has(command[1]!) ? JSON.stringify(cache.get(command[1]!)) : null };
@@ -115,8 +120,10 @@ describe('ListSourceItems', () => {
       [EUROPE_B!.name]: 'missing',
       'No Such Source': 'unplaced',
     });
-    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'an incomplete read is not cached');
+    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1', 'an incomplete read with no found sources or unplaced names is not cached');
     feedRow('full', EUROPE_A!, 1);
+    const partial = await request({ category: 'europe', sources: [EUROPE_A!.name, EUROPE_B!.name] });
+    assert.equal(drainResponseHeaders(partial.req)?.['X-No-Cache'], undefined, 'a partial read with valid catalog sources stays CDN-cacheable');
     const complete = await request({ category: 'europe', sources: [EUROPE_A!.name] });
     assert.equal(drainResponseHeaders(complete.req)?.['X-No-Cache'], undefined, 'a read that found every source is cacheable');
   });
