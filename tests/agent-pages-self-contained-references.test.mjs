@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const POSITIONAL = /\b(above|below)\b(?![ \t]+(?:(?:the|a|an|its|their|that|this|zero)\b|\$|`|\d))/gi;
+const POSITIONAL = /\b(above|below)\b(?![ \t]+(?:the\b(?![ \t]+(?:following|preceding|next|previous)\b)|(?:a|an|its|their|that|this|zero)\b|\$|`|\d))/gi;
 
 function findPositionalReferences(text) {
   const prose = text.replace(/```[\s\S]*?```/g, '');
@@ -56,6 +56,7 @@ describe('agent-facing copy names its referents instead of pointing above or bel
     assert.equal(findPositionalReferences('The endpoints below accept requests.').length, 1);
     assert.equal(findPositionalReferences('Use the endpoints listed below and retry.').length, 1);
     assert.equal(findPositionalReferences('Use the links above\nThe dashboard is free.').length, 1);
+    assert.equal(findPositionalReferences('The endpoints above the following table accept requests.').length, 1);
   });
 
   for (const file of agentMarkdownPages()) {
