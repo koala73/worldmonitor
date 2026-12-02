@@ -174,12 +174,7 @@ const ALLOWED = {
     ].map((s) => [`src/styles/country-deep-dive.css ${s}`, COUNTRY])),
     ...Object.fromEntries([
       '[data-tv-mode] .counter-label', '[data-tv-mode] .counter-value', '[data-tv-mode] .panel-content', '[data-tv-mode] .panel-title',
-      '[data-tv-mode] .positive-card-title', '[data-variant="happy"] .digest-card-number', '[data-variant="happy"] .digest-card-source',
-      '[data-variant="happy"] .digest-card-summary', '[data-variant="happy"] .digest-card-title', '[data-variant="happy"] .hero-card-location-btn',
-      '[data-variant="happy"] .hero-card-time', '[data-variant="happy"] .hero-card-title', '[data-variant="happy"] .ticker-item',
-      "[data-variant='happy'] .counter-icon", "[data-variant='happy'] .counter-label", "[data-variant='happy'] .counter-source",
-      "[data-variant='happy'] .progress-chart-badge", "[data-variant='happy'] .progress-chart-container .tick text",
-      "[data-variant='happy'] .progress-chart-label", "[data-variant='happy'] .progress-chart-tooltip", "[data-variant='happy'] .progress-chart-unit",
+      '[data-tv-mode] .positive-card-title', "[data-variant='happy'] .counter-icon",
     ].map((s) => [`src/styles/happy-theme.css ${s}`, HAPPY])),
     ...Object.fromEntries([
       '.analyst-floating-intent', '.analyst-floating-loading', '.analyst-floating-status', '.analyst-hud-name', '.analyst-hud-open',
@@ -203,7 +198,6 @@ const ALLOWED = {
 const STRAY_CAPS_TRACKING = {
   'src/styles/main.css': 62, // map labels, popups, search, settings, header, modals
   'src/styles/country-deep-dive.css': 11,
-  'src/styles/happy-theme.css': 6,
   'src/styles/route-explorer.css': 5,
   'src/styles/orbital-watch.css': 5,
   'src/styles/settings-window.css': 4, // the standalone settings window
@@ -221,10 +215,8 @@ const LITERAL_WEIGHT = {
   'src/styles/main.css': 249, // header, map labels and controls, popups, search, settings, modals, toasts, onboarding
   'src/styles/country-deep-dive.css': 59,
   'src/styles/settings-window.css': 23,
-  'src/styles/happy-theme.css': 17,
   'src/styles/route-explorer.css': 14,
   'src/styles/embed.css': 7,
-  'src/styles/investigation-war-room.css': 7,
   'src/styles/orbital-watch.css': 7,
   'src/styles/orbital-image-viewer.css': 5,
   'src/styles/plugin-market.css': 2,
@@ -254,7 +246,7 @@ const LITERAL_WEIGHT = {
 const OFF_SCALE = {
   'src/styles/main.css': 132, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
-  'src/styles/happy-theme.css': 25,
+  'src/styles/happy-theme.css': 6, // TV mode, read from across a room
   'src/styles/route-explorer.css': 20,
   'src/styles/settings-window.css': 19,
   'src/styles/orbital-watch.css': 5,
@@ -290,8 +282,7 @@ const LITERAL_SIZE = {
   'src/styles/aircraft-emergencies.css': 2,
   'src/styles/country-deep-dive.css': 203,
   'src/styles/embed.css': 12,
-  'src/styles/happy-theme.css': 45,
-  'src/styles/investigation-war-room.css': 10,
+  'src/styles/happy-theme.css': 7, // TV mode (read from across a room) and the counter glyph
   'src/styles/main.css': 737, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
   'src/styles/map-context-menu.css': 1,
   'src/styles/orbital-image-viewer.css': 8,
@@ -317,9 +308,8 @@ const LITERAL_SIZE = {
   'src/components/Map.ts': 9,
   'src/components/MapPopup.ts': 38,
   'src/components/ProActivationChip.ts': 3,
-  'src/components/ProgressChartsPanel.ts': 6, // Happy variant
   'src/components/SignupLifecycleOverlay.ts': 12,
-  'src/components/SpeciesComebackPanel.ts': 3, // Happy variant
+  'src/components/SpeciesComebackPanel.ts': 1, // the placeholder emoji
   'src/components/TechReadinessPanel.ts': 1, // the loading hourglass glyph
   'src/components/WatchlistEditor.ts': 7,
   'src/components/about-you-card-styles.ts': 7,
@@ -397,6 +387,14 @@ describe('panel type scale', () => {
   it('sizes text with tokens, outside the listed files', () => {
     const found = counts(DECLS.filter((d) => d.prop === 'font-size' && sizePx(d.value) !== null).map((d) => d.file));
     assert.deepEqual(found, LITERAL_SIZE, 'use a role token (calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))), and lower the count when one is fixed');
+  });
+
+  it('keeps fixed sizes in the Happy panels and the War Room to TV mode and glyphs', () => {
+    const fixed = DECLS.filter((d) => /happy-theme|investigation-war-room|ProgressChartsPanel|SpeciesComebackPanel/.test(d.file)
+      && d.prop === 'font-size' && sizePx(d.value) !== null)
+      .map((d) => `${d.file.split('/').pop()} ${d.selector}`)
+      .filter((s) => !/\[data-tv-mode\]|\.counter-icon|SpeciesComebackPanel\.ts inline/.test(s));
+    assert.deepEqual(fixed, [], 'size Happy and War Room panel text with the role tokens; only TV mode and glyphs keep a fixed size');
   });
 
   it('sets panel weights with tokens, outside the listed files', () => {
