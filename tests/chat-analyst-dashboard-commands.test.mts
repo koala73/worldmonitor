@@ -764,6 +764,10 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
       ['Make a chart of oil prices, then tell me how to interpret it', ['suggest-widget']],
       ['Create a graph of gold prices and show me how to read it', ['suggest-widget']],
       ['Build a dashboard and explain how to open settings', ['suggest-widget']],
+      ['Make a chart of oil prices and explain how to open settings and zoom the map to Japan', ['suggest-widget']],
+      ['Give me a chart of Brent, then explain how to pin inv_abc123', ['suggest-widget']],
+      // Only the whole message shows that this one is about a price chart.
+      ['Chart Brent. Show me how to plot price trends.', ['suggest-widget']],
       ['Show me how to chart oil prices', []],
       ['Show me how to read this. Show me a chart of oil prices.', []],
       ['Open Markets. Show me how to chart oil prices.', ['open_panel:markets']],
