@@ -143,5 +143,10 @@ describe('MCP supply chain freight projection', () => {
       const result = await run({}, undefined, null, { [key]: { fetchedAt: Date.now() - (maxStaleMin + 1) * 60_000 } });
       assert.equal(result.stale, true);
     }
+    // Freight-only callers must not be marked stale when hormuz_monitor metadata is absent or stale.
+    const freightOnly = await run({ dataset: ['freight-rates'] }, undefined, null, {
+      'seed-meta:supply_chain:hormuz_monitor': null,
+    });
+    assert.equal(freightOnly.stale, false);
   });
 });

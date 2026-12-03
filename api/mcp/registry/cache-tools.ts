@@ -3586,7 +3586,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Supply-chain pressure and trade flows',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY/carrier shipping-stress proxy, monthly customs revenue, UN COMTRADE flows, and 30-min Hormuz/Bab AIS flows (with Fujairah/STS bypass). Freight includes FRED levels and history plus SSE change %, direction and z-scores (>=12 baseline points); SSE raw levels and Baltic indices excluded. GSCPI is monthly and revisable. Stale: freight 19h, customs/GSCPI 2d. Paid plan; cache read, weight 1.',
+    description: 'Seeded supply-chain/trade data: freight (FRED + SSE %/direction/z-score >=12 pts; no SSE raw/Baltic), NY Fed GSCPI, BDRY stress, customs, COMTRADE flows, and 30m Hormuz/Bab AIS flows (Fujairah/STS bypass). Stale: hormuz_monitor 2h, freight 19h, customs/GSCPI 2d. Paid; weight 1.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3603,7 +3603,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: 'string',
           description: 'Reporting (declaring) country of COMTRADE flows: its numeric Comtrade reporter code, matched exactly (e.g. "156" for China), or text contained in its name, ignoring case (e.g. "China"). Applies to flows only.',
         },
-        limit: { type: 'number', description: 'Maximum items per list (carriers, months, flows, freight indices and GSCPI observations); GSCPI keeps its newest months in chronological order. Omitted keeps 30; 0 keeps every item.' },
+        limit: { type: 'number', description: 'Max items per list (GSCPI keeps newest). Default 30; 0 for all.' },
       },
       required: [],
     },
@@ -3688,6 +3688,16 @@ export const CACHE_TOOLS: ToolDef[] = [
         const count = Math.floor(limit);
         series.observations = count > 0 ? series.observations.slice(-count) : [];
       }
+      const hm = data.hormuz_monitor as Record<string, Record<string, unknown>> | null;
+      if (hm) {
+        capNested(hm, 'hormuz', 'recentCrossings', limit);
+        capNested(hm, 'bab', 'recentCrossings', limit);
+        const h = hm.hormuz as Record<string, unknown> | undefined;
+        if (h) {
+          capNested(h, 'bypass', 'activeCalls', limit);
+          capNested(h, 'bypass', 'stsTransfers', limit);
+        }
+      }
       return selectDatasets(data, argStrList(params.dataset));
     },
     _project: projectSupplyChainData,
@@ -3700,6 +3710,9 @@ export const CACHE_TOOLS: ToolDef[] = [
       'economic:fred:v1:GSCPI:0',
       'supply_chain:hormuz_monitor:v1',
     ],
+    _datasetKeys: {
+      hormuz_monitor: ['supply_chain:hormuz_monitor:v1', 'seed-meta:supply_chain:hormuz_monitor'],
+    },
     _freshnessChecks: [
       { key: 'seed-meta:trade:customs-revenue', maxStaleMin: 2880 },
       { key: 'seed-meta:supply_chain:shipping', maxStaleMin: 1140, honorContentAge: true },

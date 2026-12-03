@@ -237,11 +237,13 @@ function balanceTerm(row: ProductBalanceRow, attributed: boolean): string {
   return `${row.label} ${kbd(balance.outputLossKbd)} + ${imports} − ${exports} = ${kbd(balance.shortfallKbd)} of ${kbd(flows.demandKbd)} (${balance.deficitPct.toFixed(1)}%)`;
 }
 
-export function formatObservedHormuzBypassNote(rawMonitor: unknown): string | null {
+const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+
+export function formatObservedHormuzBypassNote(rawMonitor: unknown, nowMs = Date.now()): string | null {
   if (!rawMonitor || typeof rawMonitor !== 'object') return null;
   const env = rawMonitor as Record<string, unknown>;
   const blob = (
-    env.data && typeof env.data === 'object' && 'schemaVersion' in env
+    env.data && typeof env.data === 'object' && '_seed' in env
       ? env.data
       : env
   ) as {
@@ -255,6 +257,8 @@ export function formatObservedHormuzBypassNote(rawMonitor: unknown): string | nu
       };
     };
   };
+  const pollMs = typeof blob.lastPoll === 'string' && blob.lastPoll.trim() ? Date.parse(blob.lastPoll) : NaN;
+  if (!Number.isFinite(pollMs) || pollMs <= 0 || nowMs - pollMs > HORMUZ_MONITOR_MAX_AGE_MS) return null;
   const f = blob.hormuz?.flows;
   if (!f) return null;
   const parseFlow = (v: unknown): number | null => (
@@ -265,9 +269,7 @@ export function formatObservedHormuzBypassNote(rawMonitor: unknown): string | nu
   const sts = parseFlow(f.stsExports7dAvgMbd);
   const total = parseFlow(f.totalMeasured7dAvgMbd);
   if (strait === null || fujairah === null || sts === null || total === null) return null;
-  const asOf = typeof blob.lastPoll === 'string' && blob.lastPoll.length >= 10
-    ? `, as of ${blob.lastPoll.slice(0, 10)}`
-    : '';
+  const asOf = `, as of ${new Date(pollMs).toISOString().slice(0, 10)}`;
   return `Hormuz bypass live AIS observation (7d avg, hormuz.data-tracking.net${asOf}): ${strait.toFixed(2)} mb/d strait + ${fujairah.toFixed(2)} mb/d Fujairah + ${sts.toFixed(2)} mb/d Gulf of Oman STS = ${total.toFixed(2)} mb/d leaving the Gulf (AIS lower bound; context only, does not alter the modeled bypass shares).`;
 }
 
