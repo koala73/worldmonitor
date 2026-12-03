@@ -59,6 +59,7 @@ export interface ChokepointInfo {
   warRiskTier: WarRiskTier;
   navigationalWarningsAvailable: boolean;
   aisSnapshotAvailable: boolean;
+  liveMonitor?: ChokepointLiveMonitor;
 }
 
 export interface DirectionalDwt {
@@ -115,6 +116,14 @@ export interface FlowEstimate {
   hazardAlertLevel: string;
   hazardAlertName: string;
   latestDate: string;
+}
+
+export interface ChokepointLiveMonitor {
+  in24h: number;
+  out24h: number;
+  oil7d: number;
+  bypass7d: number;
+  darkOut: number;
 }
 
 export interface GetChokepointHistoryRequest {

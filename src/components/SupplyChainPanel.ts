@@ -683,6 +683,26 @@ export class SupplyChainPanel extends Panel {
             })() : FLOW_SUPPORTED_IDS.has(cp.id) ? `<div class="sc-metric-row" style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));opacity:0.7">
                 <span>${t('components.supplyChain.flowUnavailable')}</span>
               </div>` : ''}
+            ${cp.liveMonitor ? (() => {
+              const lm = cp.liveMonitor;
+              const isHormuz = cp.id === 'hormuz_strait';
+              const crossings24h = lm.in24h + lm.out24h;
+              const total7d = lm.oil7d + lm.bypass7d;
+              const dirText = isHormuz
+                ? `${lm.in24h} in · ${lm.out24h} out`
+                : `${lm.in24h} N · ${lm.out24h} S`;
+              const flowDetail = isHormuz
+                ? `Oil 7d: ${lm.oil7d.toFixed(2)} strait + ${lm.bypass7d.toFixed(2)} Fujairah/STS bypass = ${total7d.toFixed(2)} mb/d`
+                : `Oil 7d avg: ${lm.oil7d.toFixed(2)} mb/d`;
+              const subDetail = isHormuz && lm.darkOut > 0
+                ? `Dark-gap outbound (24h): ${lm.darkOut} · hormuz.data-tracking.net`
+                : 'Live AIS crossing monitor · hormuz.data-tracking.net';
+              return `<div class="sc-live-monitor" style="margin:6px 0;padding:6px 8px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-variant-numeric:tabular-nums">
+                <div style="margin-bottom:3px;color:var(--text);font-weight:var(--fw-strong)">Live AIS Monitor (30m) · ${crossings24h} crossings (${escapeHtml(dirText)})</div>
+                <div>${escapeHtml(flowDetail)}</div>
+                <div style="opacity:0.85">${escapeHtml(subDetail)}</div>
+              </div>`;
+            })() : ''}
             ${cp.description ? `<div class="trade-description">${escapeHtml(cp.description)}</div>` : ''}
             <div class="trade-affected">${cp.affectedRoutes.slice(0, 3).map(r => escapeHtml(r)).join(', ')}</div>
             ${chartPlaceholder}

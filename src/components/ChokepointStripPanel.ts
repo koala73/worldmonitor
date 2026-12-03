@@ -38,6 +38,10 @@ function shortName(id: string): string {
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
+  const liveTotal = cp.liveMonitor ? cp.liveMonitor.oil7d + cp.liveMonitor.bypass7d : 0;
+  if (cp.id === 'hormuz_strait' && liveTotal > 0 && (!est || est.currentMbd < 1)) {
+    return `${liveTotal.toFixed(1)} mb/d (w/ bypass)`;
+  }
   if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') return '—';
   const pct = est.baselineMbd > 0 ? Math.round((est.currentMbd / est.baselineMbd) * 100) : null;
   if (pct == null) return t('components.chokepointStrip.flow.mbd', { value: est.currentMbd.toFixed(1) });
