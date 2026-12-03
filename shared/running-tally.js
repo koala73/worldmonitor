@@ -29,10 +29,18 @@ const MULTI_DAY_SPAN = String.raw`(?:${MULTI_DAY} days|(?:7[2-9]|[89]\d|[1-9]\d{
 // Plural and uncountable mass-action campaign nouns only — singular "attack" or
 // "strike" can describe one continuous assault ("two-day attack"), not a recap.
 const CONFLICT_CAMPAIGN = String.raw`(?:attacks|strikes|airstrikes|drone strikes|missile strikes|rocket strikes|shelling|bombardment|bombings|raids|barrages|clashes|fighting|violence|hostilities)`;
-// Stay inside the tally's own clause when matching bare "in <N> days" so a
-// future subordinate clause ("as NATO summit begins in three days") never
-// suppresses a new strike.
-const SAME_CLAUSE_GAP = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)[^,.;:]){0,40}`;
+const TALLY_COUNT = String.raw`(?:${COUNT}|hundreds|thousands|dozens|scores)`;
+const TALLY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|attacked|strikes|struck|airstrikes|bombs|blasts|shells|rockets|tankers|ships|vessels)`;
+const TALLY_VERB = String.raw`(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck|leav(?:es?|ing)|left|claim(?:s|ed|ing)?)`;
+// Stay inside the tally's own clause so neither a semicolon/comma boundary
+// ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
+// subordinate clause ("as NATO summit begins in three days") suppresses a new strike.
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)[^,.;:])`;
+const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
+const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
+// Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
+// "bombs Beirut during three days of mourning" stays critical.
+const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN})`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not
@@ -59,16 +67,17 @@ const RUNNING_TOTAL = [
   /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
   /\bin (?:one|a single) (?:week|month|year)\b/i,
   // Multi-day cumulative windows ("over past three days", "in the last 3 days",
-  // "over the past few days", "over past 72 hours", "in three days of strikes").
-  // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
-  // "bombs Beirut during three days of mourning" stays critical; bare "in <N>
-  // days" requires a same-clause tally so future clauses stay critical.
-  new RegExp(String.raw`\b(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}\b`, 'i'),
-  new RegExp(String.raw`\bover ${MULTI_DAY_SPAN}\b`, 'i'),
-  new RegExp(String.raw`\b(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b`, 'i'),
+  // "over the past few days", "over past 72 hours", "in three days of strikes",
+  // "Three Tankers Attacked in Two Days"). Require a same-clause cumulative
+  // count or leading recap subject so background windows ("Russian drones hit
+  // Kyiv after lull in attacks over past three days") and cross-clause future
+  // counts ("Russia strikes Kyiv; NATO to deploy 200 troops in three days")
+  // stay critical.
+  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
   new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+(?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b`, 'i'),
-  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|attacked|strikes|struck|bombs|blasts|shells|rockets|tankers|ships|vessels)\b${SAME_CLAUSE_GAP}\bin ${MULTI_DAY_SPAN}\b`, 'i'),
-  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck)\b.{0,40}\b${COUNT}\b${SAME_CLAUSE_GAP}\bin ${MULTI_DAY_SPAN}\b`, 'i'),
+  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}\b(?:${TALLY_COUNT}|death toll)\b`, 'i'),
   new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),

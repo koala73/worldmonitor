@@ -46,6 +46,9 @@ const RUNNING_TOTALS = [
   'Russia fires 200 drones at Ukraine in two days',
   'Russian attacks on Kyiv kill 19, injure about 160 over past 72 hours',
   '25 killed in Gaza in the past 72 hours',
+  '25 civilians killed in Russian drone and missile attacks on Kyiv over past three days',
+  'Over the past three days, Russian attacks on Kyiv killed 19 and injured 160',
+  'Gaza death toll over past three days reaches 40',
 ];
 
 const NEW_EVENTS = [
@@ -105,6 +108,9 @@ const NEW_EVENTS = [
   'Niger: Bandits kill 52 in two-day attack',
   'Russia strikes Kyiv killing 10 as NATO summit begins in three days',
   'Russia bombs Kyiv, killing 10, ahead of NATO summit in three days',
+  'Russia strikes Kyiv; NATO to deploy 200 troops in three days',
+  'Russian drones hit Kyiv after lull in attacks over past three days',
+  'Russian drones hit Kyiv after 10 strikes over past three days',
   'Israel bombs Beirut during three days of national mourning',
   'IRGC reports three oil tanker explosions in Strait of Hormuz in one day',
 ];
