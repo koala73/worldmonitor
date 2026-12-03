@@ -187,10 +187,10 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
       <table style="width:100%;border-collapse:collapse;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">
         <thead>
           <tr style="color:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));text-transform:uppercase">
-            <th style="text-align:left;font-weight:500;padding-bottom:3px">Route</th>
-            <th style="text-align:right;font-weight:500;padding:0 6px 3px">24h</th>
-            <th style="text-align:right;font-weight:500;padding:0 6px 3px">7d avg</th>
-            <th style="text-align:right;font-weight:500;padding-bottom:3px">vs pre-war</th>
+            <th style="text-align:left;font-weight:var(--fw-strong);padding-bottom:3px">Route</th>
+            <th style="text-align:right;font-weight:var(--fw-strong);padding:0 6px 3px">24h</th>
+            <th style="text-align:right;font-weight:var(--fw-strong);padding:0 6px 3px">7d avg</th>
+            <th style="text-align:right;font-weight:var(--fw-strong);padding-bottom:3px">vs pre-war</th>
           </tr>
         </thead>
         <tbody>${rowHtml}</tbody>
