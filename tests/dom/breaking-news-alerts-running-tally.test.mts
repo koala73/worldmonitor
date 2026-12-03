@@ -44,6 +44,22 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
     expect(await alertLevelFor('Watch: Israeli attack on residential building in Gaza City wounds children')).toEqual(['high']);
   });
 
+  it('a moment clip wrapper', async () => {
+    expect(await alertLevelFor('Moment missile hits central Kyiv')).toEqual(['high']);
+  });
+
+  it('a trailing news bulletin suffix', async () => {
+    expect(await alertLevelFor('Deadly strikes on Ukraine as NATO meets | Morning News Bulletin 3 December 2026 - SBS')).toEqual(['high']);
+  });
+
+  it('a rhetorical question analysis headline', async () => {
+    expect(await alertLevelFor('Hormuz turns into war zone: 69 US drones lost, 15 ships hit despite US protection. Is America losing its grip on the strait?')).toEqual(['high']);
+  });
+
+  it('a cumulative ceasefire tally', async () => {
+    expect(await alertLevelFor('Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire - TASS')).toEqual(['high']);
+  });
+
   it('a new attack stays critical', async () => {
     expect(await alertLevelFor('Israeli strike on Gaza school shelter kills 14, civil defence says')).toEqual(['critical']);
   });

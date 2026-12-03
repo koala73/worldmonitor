@@ -44,7 +44,14 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
+  // Four-digit-plus cumulative tolls over a whole war or ceasefire window
+  // ("Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire").
+  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|taken|abducted|missing)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
 ];
+
+const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/i;
+const CEASEFIRE_MENTION_RE = /\b(?:ceasefire|truce)\b/i;
+const CEASEFIRE_EVENT_RE = /\b(?:ceasefire|truce)\s+(?:collapses?|collapsed|ends?|ended|begins?|began|starts?|started|takes?\s+effect|took\s+effect|breaks?|broke|broken|violated|reached|announced|agreed|signed|deal|pact)\b/i;
 
 const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
@@ -62,11 +69,17 @@ const NEW_EVENT = [
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
-  /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
+  /\b(?:coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
+  CEASEFIRE_EVENT_RE,
 ];
 
 export function isRunningTally(title) {
   if (typeof title !== 'string') return false;
   const text = title.slice(0, MAX_TITLE_CHARS);
-  return RUNNING_TOTAL.some((re) => re.test(text)) && !NEW_EVENT.some((re) => re.test(text));
+  if (!RUNNING_TOTAL.some((re) => re.test(text))) return false;
+  if (NEW_EVENT.some((re) => re.test(text))) return false;
+  // A ceasefire/truce mention stays a new-event exemption unless it is only the
+  // cumulative time window ("killed during Gaza ceasefire").
+  if (CEASEFIRE_MENTION_RE.test(text) && !CEASEFIRE_WINDOW_RE.test(text)) return false;
+  return true;
 }

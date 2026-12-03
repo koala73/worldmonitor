@@ -25,6 +25,8 @@ const RUNNING_TOTALS = [
   'Israeli shelling kills 200 in Gaza so far this month',
   'Russian bombardment kills 150 civilians this month',
   '200 killed in Israeli bombardment this month',
+  'Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire - TASS',
+  'As many as 38,000 children taken from Ukraine to Russia during war, report finds',
 ];
 
 const NEW_EVENTS = [
@@ -61,6 +63,8 @@ const NEW_EVENTS = [
   'Death toll in RSF assault on El Fasher rises to 1,500',
   'Death toll after Myanmar earthquake rises to 2,000',
   'Israel and Hamas agree ceasefire after war that killed 70,000 since October 7',
+  'Gaza ceasefire collapses after 1,700 killed during Gaza ceasefire',
+  '15 civilians killed during Gaza ceasefire in overnight strike',
 ];
 
 describe('isRunningTally', () => {

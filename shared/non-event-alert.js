@@ -14,9 +14,17 @@ const MAX_TITLE_CHARS = 300;
 const RECAP_OR_BRIEF_PREFIX_RE =
   /^\s*(?:(?:morning|afternoon|evening|midday|daily|weekly|weekend|nightly)[\s_\-\u2013\u2014]+(?:recap|brief(?:ing)?|roundup|digest|wrap(?:-?up)?|bulletin)|(?:news\s+)?(?:recap|roundup|wrap(?:-?up)?))\s*[:|\u2013\u2014-]/i;
 
+// Periodic bulletin/roundup slot appended after a separator ("Deadly strikes on
+// Ukraine as NATO meets | Morning News Bulletin 3 December 2026 - SBS").
+const RECAP_OR_BRIEF_SUFFIX_RE =
+  /(?:\||\s+[\u2013\u2014-])\s*(?:(?:morning|afternoon|evening|midday|daily|weekly|weekend|nightly)[\s_\-\u2013\u2014]+(?:news[\s_\-\u2013\u2014]+)?(?:recap|brief(?:ing)?|roundup|digest|wrap(?:-?up)?|bulletin)|news[\s_\-\u2013\u2014]+(?:recap|roundup|bulletin|digest))\b/i;
+
 const VIDEO_WRAPPER_RE = [
   /^\s*(?:watch|video)\s*[:|\u2013\u2014-]/i,
   /^\s*(?:video|footage|clip|photos?|pictures?)\s+(?:shows?|captures?|emerges?|surfaces?)\b/i,
+  // Viral clip wrappers ("Moment missile hits central Kyiv", "The moment blast
+  // rocks port") circulate hours after the event and are never wire alerts.
+  /^\s*(?:the\s+)?moment\s+/i,
 ];
 
 // WordPress tag/category archives ("... Archives - TV ONE USA") and literal
@@ -75,6 +83,30 @@ const HISTORICAL_CONTEXTUAL_RE = [
 const LIVE_EVENT_CONTEXT_RE =
   /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading|ceasefire|coup)\b/i;
 
+// Analytical / rhetorical questions ("Hormuz turns into war zone... Is America
+// losing its grip on the strait?", "Explosions on two tankers—is the Strait of
+// Hormuz becoming increasingly dangerous? - The Business Standard") are not
+// breaking event reports. Strip a short trailing outlet credit (<= 6 words, no
+// breaking verb) so Google News publisher suffixes do not mask the trailing '?'.
+const TRAILING_CREDIT_RE = /\s+[-\u2013\u2014|]\s+([^-\u2013\u2014|]{1,60})$/;
+const QUESTION_END_RE = /\?["'\u201d\u2019)\]]*$/;
+const NON_CREDIT_EVENT_VERB_RE =
+  /\b(?:strik(?:es?|ing)|struck|attack(?:s|ed|ing)?|killed|wounded|injured|sunk|downed|explod(?:es?|ed)|blasts?)\b/i;
+
+function isQuestionHeadline(text) {
+  let body = text.trim();
+  const credit = TRAILING_CREDIT_RE.exec(body);
+  if (credit) {
+    const tail = credit[1].trim();
+    const words = tail.split(/\s+/);
+    if (words.length <= 6 && !LIVE_EVENT_CONTEXT_RE.test(tail) && !NON_CREDIT_EVENT_VERB_RE.test(tail)) {
+      const prefix = body.slice(0, credit.index).trim();
+      if (prefix) body = prefix;
+    }
+  }
+  return QUESTION_END_RE.test(body);
+}
+
 function hasOpinionUrlSegment(link) {
   if (typeof link !== 'string' || link.length === 0) return false;
   try {
@@ -92,9 +124,11 @@ export function isNonEventAlertHeadline(title, link) {
 
   if (classifyEphemeralLiveCoverage({ title: text })) return true;
   if (RECAP_OR_BRIEF_PREFIX_RE.test(text)) return true;
+  if (RECAP_OR_BRIEF_SUFFIX_RE.test(text)) return true;
   if (VIDEO_WRAPPER_RE.some((re) => re.test(text))) return true;
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
+  if (isQuestionHeadline(text)) return true;
   if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
