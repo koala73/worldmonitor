@@ -53,12 +53,13 @@ export function primeNewsDigest(): void {
 }
 
 /**
- * How much of the digest deadline the primed request has already used. Once
- * headers have arrived the request has delivered and its body read gets the
- * whole budget.
+ * How much of the digest deadline the primed request for `url` has already
+ * used. Once headers have arrived the request has delivered and its body read
+ * gets the whole budget. A request for another digest (a language switch)
+ * aborts the prime and fetches afresh, so it gets the whole budget too.
  */
-export function primedNewsDigestBudgetUsedMs(): number {
-  if (!primed || primed.respondedAt !== null) return 0;
+export function primedNewsDigestBudgetUsedMs(url: string): number {
+  if (!primed || primed.url !== url || primed.respondedAt !== null) return 0;
   return performance.now() - primed.startedAt;
 }
 

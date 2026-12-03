@@ -12,7 +12,7 @@ import { build } from 'esbuild';
 type Harness = {
   primeNewsDigest: () => void;
   adoptPrimedNewsDigest: (url: string, signal: AbortSignal) => Promise<Response> | null;
-  primedNewsDigestBudgetUsedMs: () => number;
+  primedNewsDigestBudgetUsedMs: (url: string) => number;
   newsDigestUrl: (variant: string, language: string) => string;
   resetPrimedNewsDigestForTests: () => void;
 };
@@ -108,13 +108,13 @@ describe('news digest prefetch', () => {
   it('charges the elapsed wait against the deadline only until headers arrive', async () => {
     let respond!: (r: Response) => void;
     stubFetch(() => new Promise<Response>((r) => { respond = r; }));
-    assert.equal(harness.primedNewsDigestBudgetUsedMs(), 0, 'no primed request spends no budget');
+    assert.equal(harness.primedNewsDigestBudgetUsedMs(harness.newsDigestUrl('full', 'en')), 0, 'no primed request spends no budget');
     harness.primeNewsDigest();
     await new Promise((r) => setTimeout(r, 20));
-    assert.ok(harness.primedNewsDigestBudgetUsedMs() >= 15);
+    assert.ok(harness.primedNewsDigestBudgetUsedMs(harness.newsDigestUrl('full', 'en')) >= 15);
     respond(digestResponse());
     await new Promise((r) => setTimeout(r, 0));
-    assert.equal(harness.primedNewsDigestBudgetUsedMs(), 0);
+    assert.equal(harness.primedNewsDigestBudgetUsedMs(harness.newsDigestUrl('full', 'en')), 0);
   });
 
   it('does not surface an unadopted failure as an unhandled rejection', async () => {
@@ -129,6 +129,15 @@ describe('news digest prefetch', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
+  });
+
+  it('charges the primed wait only against a request for the same digest', async () => {
+    stubFetch(() => new Promise<Response>(() => undefined));
+    harness.primeNewsDigest();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(harness.primedNewsDigestBudgetUsedMs(harness.newsDigestUrl('full', 'en')) >= 15);
+    assert.equal(harness.primedNewsDigestBudgetUsedMs(harness.newsDigestUrl('full', 'fr')), 0,
+      'a language switch fetches afresh and gets the full deadline');
   });
 
   it('drops a failed primed request so the loader fetches afresh', async () => {

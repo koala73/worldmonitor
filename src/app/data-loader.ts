@@ -846,10 +846,11 @@ export class DataLoaderManager implements AppModule {
     let deadline: AbortSignal | null = null;
     try {
       markLcpDebug('wm:data:feed-digest-start');
-      // The entry script may already have started this request
-      // (news-digest-prefetch.ts); its elapsed wait counts against the deadline.
-      deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs()));
+      // App.init may already have started this request (news-digest-prefetch.ts);
+      // its elapsed wait counts against the deadline. A prime for another
+      // digest is not adopted, so the fresh request keeps the full deadline.
       const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
+      deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
       if (!resp.ok) throw new DigestHttpError(resp);
       const data = await resp.json() as ListFeedDigestResponse;

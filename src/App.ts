@@ -72,6 +72,7 @@ import { clearPanelSpans, invalidatePanelStorageCacheForKeys } from '@/utils/pan
 import type { OrbitalShareLink } from '@/utils/urlState';
 import { isMissionPromptUrlEligible } from '@/services/mission-presets';
 import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
+import { openStockDeepLink } from '@/app/stock-deep-link';
 import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
@@ -4320,8 +4321,7 @@ export class App {
         this.stockDeepLinkTimer = window.setTimeout(() => {
           this.stockDeepLinkTimer = null;
           if (this.state.isDestroyed) return;
-          void import('@/features/stock-research/stock-research-overlay')
-            .then(({ openStockResearchOverlay }) => openStockResearchOverlay(stockSymbol));
+          void openStockDeepLink(stockSymbol, () => this.state.isDestroyed, showToast);
         }, DEEP_LINK_INITIAL_DELAY_MS);
         return;
       }
