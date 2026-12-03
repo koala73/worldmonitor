@@ -109,6 +109,12 @@ describe('DeckGL tooltips', () => {
     expect(notam).toContain(fr.components.deckgl.notam.kinds.danger);
     expect(notam).toContain(fr.components.deckgl.notam.permanent);
     expect(notam).toContain(i18nEngine.t('components.deckgl.notam.groundTo', { to: i18nEngine.t('components.deckgl.notam.feet', { value: (5000).toLocaleString('fr') }) }));
+    const endsAt = Date.UTC(2031, 2, 8, 12);
+    const notamRow = { id: 'n2', kind: 'danger', number: 'H2/31', lower: 'SFC', upper: 'FL050', startsAt: now - 3_600_000, endsAt };
+    expect(deckText('notam-airspace-markers', { row: notamRow })).toContain(new Date(endsAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
+    useLanguage('en');
+    expect(deckText('notam-airspace-markers', { row: notamRow })).toContain('Until 8 Mar 2031');
+    useLanguage('fr');
     const no2 = deckText('no2-activity-clusters', {
       id: 'c1', kind: 'cluster', label: 'Ruhr', countryCode: null, state: 'weakening', changePercent: -12.5,
       windowStart: '2026-11-01', windowEnd: '2026-11-28', validDays: 20, baselineYears: [], exclusion: null,

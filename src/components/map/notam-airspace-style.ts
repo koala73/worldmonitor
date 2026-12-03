@@ -89,7 +89,8 @@ function clock(ms: number): string {
 function day(ms: number, nowMs: number, locale: string | undefined): string {
   const d = new Date(ms);
   const sameYear = d.getUTCFullYear() === new Date(nowMs).getUTCFullYear();
-  if (locale) {
+  // English keeps the day-first aviation form ("8 Dec") the tooltip always used.
+  if (locale && !/^en\b/.test(locale)) {
     return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }) });
   }
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${sameYear ? '' : ` ${d.getUTCFullYear()}`}`;

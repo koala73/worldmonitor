@@ -5703,7 +5703,7 @@ export class DeckGLMap {
         const ciiEntry = ciiCode ? this.ciiScoresMap.get(ciiCode as string) : undefined;
         if (!ciiEntry) return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.noCiiData')}</span></div>` };
         const levelColor = DeckGLMap.CII_LEVEL_HEX[ciiEntry.level] ?? '#888';
-        return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/>${t('components.deckgl.layers.ciiChoropleth')}: <span style="color:${levelColor};font-weight:600">${numericLabel(ciiEntry.score)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">${text(popupSeverityLabel(ciiEntry.level, { upper: false }))}</span></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/>${t('components.deckgl.layers.ciiChoropleth')}: <span style="color:${levelColor};font-weight:600">${numericLabel(ciiEntry.score)}/${numericLabel(100)}</span><br/><span style="text-transform:capitalize;opacity:.7">${text(popupSeverityLabel(ciiEntry.level, { upper: false }))}</span></div>` };
       }
       case 'resilience-choropleth-layer': {
         const resilienceCode = obj.properties?.['ISO3166-1-Alpha-2'];
@@ -5725,7 +5725,7 @@ export class DeckGLMap {
             ? `<br/><span style="opacity:.7">${t('components.deckgl.tooltip.outsideHeadlineRanking')}</span>`
             : '';
         return {
-          html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/>${t('countryHistory.resilience')}: <span style="color:${levelColor};font-weight:600">${numericLabel(resilienceEntry.overallScore, 1)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.visualBand')}: ${text(popupSeverityLabel(visualBand, { upper: false }))}</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.apiLevel')}: ${text(popupSeverityLabel(serverLevel, { upper: false }))}</span>${confidenceNote}</div>`,
+          html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/>${t('countryHistory.resilience')}: <span style="color:${levelColor};font-weight:600">${numericLabel(resilienceEntry.overallScore, 1)}/${numericLabel(100)}</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.visualBand')}: ${text(popupSeverityLabel(visualBand, { upper: false }))}</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.apiLevel')}: ${text(popupSeverityLabel(serverLevel, { upper: false }))}</span>${confidenceNote}</div>`,
         };
       }
       case 'species-recovery-layer': {
@@ -6759,8 +6759,8 @@ export class DeckGLMap {
       <div style="display:flex;align-items:center;gap:2px;margin-top:2px;">
         <div style="width:100%;height:8px;border-radius:3px;background:linear-gradient(to right,#28b33e,#dcc030,#e87425,#dc2626,#7f1d1d);"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:0.7;margin-top:1px;">
-        <span>0</span><span>31</span><span>51</span><span>66</span><span>81</span><span>100</span>
+      <div style="display:flex;direction:ltr;justify-content:space-between;font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:0.7;margin-top:1px;">
+        ${[0, 31, 51, 66, 81, 100].map((tick) => `<span>${tick.toLocaleString(getLocale())}</span>`).join('')}
       </div>
     `, "legacy direct innerHTML migration"));
     legend.appendChild(ciiLegend);

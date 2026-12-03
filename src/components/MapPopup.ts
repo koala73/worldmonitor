@@ -671,7 +671,7 @@ export class MapPopup {
         ${cp ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;margin-bottom:6px">${escapeHtml(cp.name)}</div>` : ''}
         <div style="display:flex;gap:10px;margin-bottom:6px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));opacity:.6">${t('popups.mapPopup.disruption')}</span>
-          <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${scoreColor}">${disruptionScore}/100</span>
+          <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${scoreColor}">${Number(disruptionScore).toLocaleString(getLocale())}/${(100).toLocaleString(getLocale())}</span>
         </div>
         <div style="display:flex;gap:10px;margin-bottom:6px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));opacity:.6">${t('popups.mapPopup.warRisk')}</span>

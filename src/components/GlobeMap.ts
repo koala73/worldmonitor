@@ -1129,7 +1129,7 @@ export class GlobeMap {
         return 0.005;
       })
       .polygonLabel((d: GlobePolygon) => {
-        if (d._kind === 'cii') return `<b>${escapeHtml(d.name)}</b><br/>${t('components.deckgl.layers.ciiChoropleth')}: ${Number.isFinite(Number(d.score)) ? Number(d.score).toLocaleString(getLocale()) : '—'}/100 (${escapeHtml(severityLabel(d.level, { upper: false }))})`;
+        if (d._kind === 'cii') return `<b>${escapeHtml(d.name)}</b><br/>${t('components.deckgl.layers.ciiChoropleth')}: ${Number.isFinite(Number(d.score)) ? Number(d.score).toLocaleString(getLocale()) : '—'}/${(100).toLocaleString(getLocale())} (${escapeHtml(severityLabel(d.level, { upper: false }))})`;
         if (d._kind === 'conflict') {
           let label = `<b>${escapeHtml(d.name)}</b>`;
           if (d.parties?.length) label += `<br/>${t('components.deckgl.tooltip.parties')}: ${d.parties.map(p => escapeHtml(p)).join(', ')}`;

@@ -128,3 +128,9 @@
 [dir="rtl"] .maplibregl-ctrl-scale {
   direction: ltr;
 }
+
+/* The layer list's scrollbar sits on the left under RTL, over the per-layer
+   info buttons; keep them clear of it. */
+[dir="rtl"] .deckgl-layer-toggles .toggle-list {
+  padding-left: 12px;
+}
