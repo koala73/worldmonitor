@@ -64,6 +64,7 @@ const NEW_EVENTS = [
   'Death toll after Myanmar earthquake rises to 2,000',
   'Israel and Hamas agree ceasefire after war that killed 70,000 since October 7',
   'Gaza ceasefire collapses after 1,700 killed during Gaza ceasefire',
+  'Gaza ceasefire extended after 1,700 killed during truce',
   '15 civilians killed during Gaza ceasefire in overnight strike',
 ];
 

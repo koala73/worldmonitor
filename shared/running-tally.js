@@ -49,9 +49,8 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|taken|abducted|missing)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
 ];
 
-const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/i;
+const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/gi;
 const CEASEFIRE_MENTION_RE = /\b(?:ceasefire|truce)\b/i;
-const CEASEFIRE_EVENT_RE = /\b(?:ceasefire|truce)\s+(?:collapses?|collapsed|ends?|ended|begins?|began|starts?|started|takes?\s+effect|took\s+effect|breaks?|broke|broken|violated|reached|announced|agreed|signed|deal|pact)\b/i;
 
 const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
@@ -70,7 +69,6 @@ const NEW_EVENT = [
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   /\b(?:coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
-  CEASEFIRE_EVENT_RE,
 ];
 
 export function isRunningTally(title) {
@@ -78,8 +76,9 @@ export function isRunningTally(title) {
   const text = title.slice(0, MAX_TITLE_CHARS);
   if (!RUNNING_TOTAL.some((re) => re.test(text))) return false;
   if (NEW_EVENT.some((re) => re.test(text))) return false;
-  // A ceasefire/truce mention stays a new-event exemption unless it is only the
-  // cumulative time window ("killed during Gaza ceasefire").
-  if (CEASEFIRE_MENTION_RE.test(text) && !CEASEFIRE_WINDOW_RE.test(text)) return false;
+  // Blank only the cumulative time-window phrase ("during Gaza ceasefire",
+  // "during truce") so a separate ceasefire event in the same headline
+  // ("Gaza ceasefire extended after 1,700 killed during truce") still exempts it.
+  if (CEASEFIRE_MENTION_RE.test(text.replace(CEASEFIRE_WINDOW_RE, ' '))) return false;
   return true;
 }

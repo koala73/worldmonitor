@@ -86,23 +86,36 @@ const LIVE_EVENT_CONTEXT_RE =
 // Analytical / rhetorical questions ("Hormuz turns into war zone... Is America
 // losing its grip on the strait?", "Explosions on two tankers—is the Strait of
 // Hormuz becoming increasingly dangerous? - The Business Standard") are not
-// breaking event reports. Strip a short trailing outlet credit (<= 6 words, no
-// breaking verb) so Google News publisher suffixes do not mask the trailing '?'.
+// breaking event reports. Strip only a confirmed trailing publisher credit or
+// format tag (exact publisher match, bare host/URL, or known outlet/format
+// noun) so an event clause after a dash ("Can the truce hold? - Houthis sink
+// tanker") is never discarded.
 const TRAILING_CREDIT_RE = /\s+[-\u2013\u2014|]\s+([^-\u2013\u2014|]{1,60})$/;
 const QUESTION_END_RE = /\?["'\u201d\u2019)\]]*$/;
-const NON_CREDIT_EVENT_VERB_RE =
-  /\b(?:strik(?:es?|ing)|struck|attack(?:s|ed|ing)?|killed|wounded|injured|sunk|downed|explod(?:es?|ed)|blasts?)\b/i;
+const PUBLISHER_CREDIT_RE =
+  /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|cnbc|nbc|cbs|abc|npr|pbs|sbs|afp|ap|dw|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online|video|opinion|analysis|explainer|podcast)\b|^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/i;
 
-function isQuestionHeadline(text) {
+function normalizeCredit(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+
+function isConfirmedPublisherCredit(tail, publisher) {
+  const normalizedTail = normalizeCredit(tail);
+  if (!normalizedTail) return false;
+  const normalizedPublisher = normalizeCredit(publisher);
+  if (normalizedPublisher && normalizedTail === normalizedPublisher) return true;
+  const words = normalizedTail.split(' ');
+  return words.length <= 6
+    && !LIVE_EVENT_CONTEXT_RE.test(normalizedTail)
+    && PUBLISHER_CREDIT_RE.test(normalizedTail);
+}
+
+function isQuestionHeadline(text, publisher) {
   let body = text.trim();
   const credit = TRAILING_CREDIT_RE.exec(body);
-  if (credit) {
-    const tail = credit[1].trim();
-    const words = tail.split(/\s+/);
-    if (words.length <= 6 && !LIVE_EVENT_CONTEXT_RE.test(tail) && !NON_CREDIT_EVENT_VERB_RE.test(tail)) {
-      const prefix = body.slice(0, credit.index).trim();
-      if (prefix) body = prefix;
-    }
+  if (credit && isConfirmedPublisherCredit(credit[1], publisher)) {
+    const prefix = body.slice(0, credit.index).trim();
+    if (prefix) body = prefix;
   }
   return QUESTION_END_RE.test(body);
 }
@@ -117,7 +130,7 @@ function hasOpinionUrlSegment(link) {
   }
 }
 
-export function isNonEventAlertHeadline(title, link) {
+export function isNonEventAlertHeadline(title, link, publisher) {
   if (typeof title !== 'string') return false;
   const text = title.slice(0, MAX_TITLE_CHARS);
   if (!text.trim()) return false;
@@ -128,7 +141,7 @@ export function isNonEventAlertHeadline(title, link) {
   if (VIDEO_WRAPPER_RE.some((re) => re.test(text))) return true;
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
-  if (isQuestionHeadline(text)) return true;
+  if (isQuestionHeadline(text, publisher)) return true;
   if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;

@@ -18,6 +18,7 @@ const NON_EVENTS = [
   ['Hormuz turns into war zone: 69 US drones lost, 15 ships hit despite US protection. Is America losing its grip on the strait?', undefined],
   ['Explosions on two tankers—is the Strait of Hormuz becoming increasingly dangerous? - The Business Standard', undefined],
   ['Is Russia about to send a nuclear weapon into space? - video', undefined],
+  ['The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ', undefined, 'Цензор.НЕТ'],
   ['two-oil-tankers-hit-sea-mines-strait-of-hormuz-catch-fire-iran-frees-vessels Archives - TV ONE USA', undefined],
   ['Strait of Hormuz Archives - Shipping Daily', undefined],
   ['WATCH LIVE: White House press briefing on Middle East', undefined],
@@ -59,20 +60,21 @@ const BREAKING_EVENTS = [
   ['‘Not an accident’: Russian missiles hit Poland as Ukraine’s allies wrap first major postwar force drill', 'https://www.defensenews.com/2026/12/01/poland'],
   ['Can the ceasefire hold? - Russia launches 100 missiles at Kyiv', 'https://example.com/world/kyiv-strikes'],
   ['Can the ceasefire hold? - Russia strikes Kyiv', 'https://example.com/world/kyiv-strikes-2'],
+  ['Can the truce hold? - Houthis sink tanker', 'https://example.com/world/hormuz-sink'],
   ['Who hit the tanker? Iran strikes second vessel in Hormuz', 'https://example.com/world/hormuz'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
 ];
 
 describe('isNonEventAlertHeadline', () => {
-  for (const [title, link] of NON_EVENTS) {
+  for (const [title, link, publisher] of NON_EVENTS) {
     it(`flags non-event: ${title.slice(0, 70)}`, () => {
-      assert.equal(isNonEventAlertHeadline(title, link), true);
+      assert.equal(isNonEventAlertHeadline(title, link, publisher), true);
     });
   }
 
-  for (const [title, link] of BREAKING_EVENTS) {
+  for (const [title, link, publisher] of BREAKING_EVENTS) {
     it(`keeps breaking event: ${title.slice(0, 70)}`, () => {
-      assert.equal(isNonEventAlertHeadline(title, link), false);
+      assert.equal(isNonEventAlertHeadline(title, link, publisher), false);
     });
   }
 
