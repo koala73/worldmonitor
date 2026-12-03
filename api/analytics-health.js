@@ -473,6 +473,15 @@ export async function recordCollectorHealthAggregates(
     }
     if (planWriteError) {
       allOk = false;
+      // If a failing report suffered a partial pipeline write error (e.g.
+      // writes succeeded while failures errored), mark this bucket ineligible
+      // for baseline finalization so the next window cannot treat an absent
+      // failures counter as zero failures and train the baseline on it.
+      if (plan.report.failures > 0) {
+        await pipeline([
+          ['SET', baselineFinalizationKey(plan.bucket, plan.report.cohort), '0', 'EX', String(BASELINE_KEY_TTL_SECONDS)],
+        ], 2_000);
+      }
       continue;
     }
 

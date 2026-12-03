@@ -299,4 +299,58 @@ describe('digest-accumulator-cache', () => {
     assert.equal(second.incomplete, false, 'retry after recovery succeeds completely');
     assert.deepEqual(second.trackResults[1], { result: ['title', 'Title', 'severity', 'high'] });
   });
+
+  it('keeps a recovered overlapping-hash track result during sequential watchlist scan', async () => {
+    let failFirstSharedRead = true;
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') {
+        if (args[1].includes(':full:')) return ['shared1', '9000'];
+        if (args[1].includes(':finance:')) return ['shared1', '9000'];
+        return [];
+      }
+      if (args[0] === 'SET') return 'OK';
+      if (args[0] === 'LPUSH') return 1;
+      throw new Error(`unexpected ${args[0]}`);
+    };
+    const upstashPipeline = async (commands) => {
+      if (commands[0]?.[0] === 'HMGET') {
+        return commands.map((cmd) => {
+          if (failFirstSharedRead && cmd[1] === 'story:track:v1:shared1') {
+            failFirstSharedRead = false;
+            return { error: 'ERR transient full:en row failure' };
+          }
+          return {
+            result: cmd.slice(2).map((field) => {
+              if (field === 'title') return 'Microsoft earnings beat';
+              if (field === 'currentScore') return '80';
+              if (field === 'severity') return 'high';
+              if (field === 'link') return 'https://www.reuters.com/markets/story';
+              return null;
+            }),
+          };
+        });
+      }
+      if (commands[0]?.[0] === 'SMEMBERS') {
+        return commands.map(() => ({ result: ['Reuters'] }));
+      }
+      throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+    const dictionary = buildTickerDictionary([{ symbol: 'MSFT', name: 'Microsoft' }]);
+    const scanResult = await scanAndEnqueueWatchlistStoryEvents(10_000, {
+      env: { WATCHLIST_STORY_SCORE_MIN: '69' },
+      upstashRest,
+      accumulatorCache: cache,
+      fieldsForAccumulator: () => [...BASE_STORY_TRACK_FIELDS],
+      tickerDictionary: dictionary,
+      logger: { log() {}, warn() {} },
+    });
+
+    assert.equal(scanResult.enqueued, 1, 'recovered finance:en read must replace empty full:en row');
+  });
 });

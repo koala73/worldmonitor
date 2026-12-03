@@ -100,14 +100,23 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
         }
         windows.push(win);
       }
+      const hashIndexByHash = new Map();
       trackResults = [];
       for (const win of windows) {
         for (let i = 0; i < win.hashes.length; i++) {
           const h = win.hashes[i];
-          if (typeof h === 'string' && h.length > 0 && !seenHashes.has(h)) {
-            seenHashes.add(h);
+          if (typeof h !== 'string' || h.length === 0) continue;
+          const existingIdx = hashIndexByHash.get(h);
+          if (existingIdx === undefined) {
+            hashIndexByHash.set(h, hashes.length);
             hashes.push(h);
             trackResults.push(win.trackResults[i]);
+          } else if (
+            (!Array.isArray(trackResults[existingIdx]?.result) || trackResults[existingIdx].result.length === 0)
+            && Array.isArray(win.trackResults[i]?.result)
+            && win.trackResults[i].result.length > 0
+          ) {
+            trackResults[existingIdx] = win.trackResults[i];
           }
         }
       }

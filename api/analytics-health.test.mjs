@@ -672,20 +672,26 @@ describe('recordCollectorHealthAggregate', () => {
     assert.equal(recorded, false);
   });
 
-  it('fails closed when Redis errors on the window counters', async () => {
+  it('fails closed when Redis errors on the window counters and excludes the bucket from baseline training', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
     results[2] = { error: 'ERR backend unavailable' };
-    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 
-  it('fails closed when Redis errors while incrementing the window', async () => {
+  it('fails closed when Redis errors while incrementing the window and excludes the bucket from baseline training', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
     results[0] = { error: 'ERR write unavailable' };
-    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
     assert.equal(captures.length, 0);
+    assert.deepEqual(calls[1], [
+      ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
+    ]);
   });
 
   it('fails closed when Redis errors on the MGET read', async () => {
