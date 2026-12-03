@@ -53,7 +53,7 @@ function stripLeadingInterjection(query: string): string {
 }
 
 const DIRECT_COMMAND_PREFIX_RE =
-  /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:map|globe|settings?|preferences?)\b)/i;
+  /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|(?:investigation\s+)?inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:(?:map|globe|settings?|preferences?)\b|(?:investigation\s+)?inv[_-]))/i;
 
 function isAnalyticalQuestion(rawQuery: string): boolean {
   const query = stripLeadingInterjection(rawQuery);
@@ -126,10 +126,14 @@ const DASHBOARD_TAIL_RE =
 const PANEL_NOUN_RE =
   /^(?<name>.+?)\s+panels?(?=$|\s*[,;:.!?—–(]|\s+(?:and|then|to|on|onto|in|into|for|please|now|so|with|back)\b)/i;
 const LEADING_DETERMINER_RE = /^(?:the|my|our|a|an|this)\s+/i;
-// A request for analysis may follow a bare name: "Open Markets, then tell me
-// what moved". Any other tail keeps the whole object as the name.
-const REQUEST_AFTER_NAME_RE =
-  /^(?<name>.+?)(?:\s*,\s*(?:and\s+)?then|\s+and\s+then|\s+then|\s+and)\s+(?:(?:tell|give|show|brief|walk)\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\b/i;
+// A request for analysis that follows a command: "…, then tell me", "… and
+// explain".
+const ANALYSIS_REQUEST_SOURCE =
+  '(?:\\s*,\\s*(?:and\\s+)?then|\\s+and\\s+then|\\s+then|\\s+and)\\s+(?:(?:tell|give|show|brief|walk)\\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\\b';
+const ANALYSIS_REQUEST_RE = new RegExp(ANALYSIS_REQUEST_SOURCE, 'i');
+// A request may follow a bare name: "Open Markets, then tell me what moved".
+// Any other tail keeps the whole object as the name.
+const REQUEST_AFTER_NAME_RE = new RegExp(`^(?<name>.+?)${ANALYSIS_REQUEST_SOURCE}`, 'i');
 const SHOW_VERB_RE = /^(?:show|display)\b/i;
 
 interface PanelCommand {
@@ -170,11 +174,21 @@ function parsePanelClause(clause: string): PanelCommand | null {
 
 const QUESTION_SENTENCE_RE = /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did)\b|\?\s*$/i;
 
+function isQuestionSentence(rawSentence: string): boolean {
+  const sentence = stripLeadingInterjection(rawSentence);
+  return !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence);
+}
+
 // "Open markets. What do they mean for trade?" reads as analysis.
 function hasQuestionSentence(query: string): boolean {
-  return splitSentences(stripLeadingInterjection(query))
-    .map(stripLeadingInterjection)
-    .some((sentence) => !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence));
+  return splitSentences(stripLeadingInterjection(query)).some(isQuestionSentence);
+}
+
+// The sentences a settings or investigation command can sit in. "Open the
+// Markets panel. How do I open notification settings?" asks about Settings
+// and opens only the panel.
+function withoutQuestionSentences(query: string): string {
+  return splitSentences(query).filter((sentence) => !isQuestionSentence(sentence)).join(' ');
 }
 
 const LAYER_CLAUSE_RE = new RegExp(
@@ -202,10 +216,8 @@ interface LayerCommand {
 
 // Every item of the list must be a layer label, so "Turn on the Fires and
 // Ukraine layers" switches nothing.
-function parseLayerClause(clause: string): LayerCommand | null {
-  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
-  if (!groups?.object) return null;
-  const list = LAYER_OBJECT_RE.exec(groups.object.replace(TRAILING_FILLER_RE, ''))?.groups?.list;
+function namedLayers(object: string): { list: string; layers: LayerName[] } | null {
+  const list = LAYER_OBJECT_RE.exec(object)?.groups?.list;
   if (!list) return null;
   const layers: LayerName[] = [];
   for (const item of list.split(LAYER_LIST_SEPARATOR_RE)) {
@@ -213,8 +225,19 @@ function parseLayerClause(clause: string): LayerCommand | null {
     if (!layer) return null;
     layers.push(layer);
   }
+  return { list, layers };
+}
+
+function parseLayerClause(clause: string): LayerCommand | null {
+  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.object) return null;
+  const object = groups.object.replace(TRAILING_FILLER_RE, '');
+  // A request for analysis may follow the layers: "Hide the Fires layer, then
+  // tell me what changed on the map".
+  const named = namedLayers(object) ?? namedLayers(REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? '');
+  if (!named) return null;
   const namesStart = clause.length - groups.object.length;
-  return { on: groups.on !== undefined, layers, namesStart, namesEnd: namesStart + list.length };
+  return { on: groups.on !== undefined, layers: named.layers, namesStart, namesEnd: namesStart + named.list.length };
 }
 
 // A chain point splits only when what follows is itself a command, so "Open
@@ -248,6 +271,52 @@ function commandClauses(sentence: string): string[] {
   return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
 }
 
+// A sentence that opens with a command, up to the first request the how-to
+// gate reads as a question ("explain how to…", "show me what…"). "Open Markets
+// and explain how to read it" asks how to read the panel, so the question is
+// for the reply and the panel opens. Such a request takes the rest of the
+// sentence: "…explain how to open settings and zoom the map" asks how to do
+// both. "Show me how to open Markets" has no command before its question and
+// stays whole. A chart request counts as a command here: "Make a chart of oil
+// prices and explain how to read it".
+function withoutExplanatoryRequests(sentence: string): string {
+  const lead = sentence.length - stripLeadingInterjection(sentence).length;
+  const body = sentence.slice(lead);
+  if (!COMMAND_START_RE.test(body) && !EXPLICIT_CHART_REQUEST_RE.test(body)) return sentence;
+  let commandsEnd = 0;
+  for (const { start, end } of commandClauseSpans(body)) {
+    const clause = body.slice(start, end);
+    const request = ANALYSIS_REQUEST_RE.exec(clause);
+    // "…, then show me how to open settings" is itself the request.
+    if (ANALYTICAL_SHOW_CLAUSE_RE.test(request ? clause.slice(0, request.index) : clause)) break;
+    if (request && ANALYTICAL_SHOW_CLAUSE_RE.test(clause.slice(request.index))) {
+      commandsEnd = start + request.index;
+      break;
+    }
+    commandsEnd = end;
+  }
+  if (commandsEnd === 0 || commandsEnd === body.length) return sentence;
+  const commands = body.slice(0, commandsEnd).replace(/[\s,;—–-]+$/, '');
+  // The request took the full stop, which still ends the sentence.
+  const ended = /[.?!]\s*$/.test(body) && !/[.?!]$/.test(commands);
+  return sentence.slice(0, lead) + commands + (ended ? '.' : '');
+}
+
+// The message as the command grammar reads it.
+function commandText(query: string): string {
+  return splitSentences(query).map(withoutExplanatoryRequests).join(' ');
+}
+
+// A sentence that is still a how-to question has no command before its
+// question, so after the opening sentence it is for the reply: "Open
+// notification settings. Show me how to set up alerts." A message that opens
+// with one stays a question.
+function withoutHowToSentences(text: string): string {
+  return splitSentences(text)
+    .filter((sentence, index) => index === 0 || !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence))
+    .join(' ');
+}
+
 // The panel and layer grammars already act on a message that opens this way,
 // so the map gate must not read it as analysis because it ends in a question
 // mark or a question follows: "Hide the Fires layer and zoom the map to
@@ -273,7 +342,7 @@ const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
 const PIN_INVESTIGATION_RE =
   /\b(?:pin|save)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:pin|save)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
 const OPEN_INVESTIGATION_RE =
-  /\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
+  /\b(?:open|show(?:\s+(?:me|us))?|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:open|show(?:\s+(?:me|us))?|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
 
 const VIEW_INTENTS = [
   { view: 'global', label: 'Show global map', pattern: /\b(global|world(?:wide)?)\b/i },
@@ -643,10 +712,17 @@ function buildLayersAction(query: string): AgentBusAction | null {
   });
 }
 
+function opensSettings(query: string): boolean {
+  return !isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(withoutQuestionSentences(query));
+}
+
 function buildOpenSettingsAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  if (!OPEN_SETTINGS_COMMAND_RE.test(query)) return null;
-  const matched = SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(query));
+  if (!opensSettings(query)) return null;
+  const commands = withoutQuestionSentences(query);
+  // The section the command names wins over one the rest of the message
+  // mentions: "Turn on notifications and open display settings".
+  const section = (text: string) => SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(text));
+  const matched = section(OPEN_SETTINGS_COMMAND_RE.exec(commands)?.[0] ?? '') ?? section(commands);
   return validatedAction({
     type: 'open_settings',
     label: matched?.label ?? 'Open Settings',
@@ -658,9 +734,7 @@ function buildOpenSettingsAction(query: string): AgentBusAction | null {
 function buildOpenBillingAction(query: string): AgentBusAction | null {
   // If user gave a direct imperative "open account/billing settings", let
   // open_settings handle it rather than emitting duplicate handoff chips.
-  if (!isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(query)) {
-    return null;
-  }
+  if (opensSettings(query)) return null;
   if (BILLING_MANAGE_QUESTION_RE.test(query)) {
     return validatedAction({
       type: 'open_billing',
@@ -694,36 +768,49 @@ const EXPLICIT_CHART_REQUEST_RE =
 // "Chart oil prices?" — a chart verb opening the message is a command.
 const CHART_VERB_COMMAND_RE = /^\s*(?:please\s+)?(?:chart|graph|plot|visuali[sz]e)\b/i;
 
-function buildSuggestWidgetAction(query: string): AgentBusAction | null {
-  const stripped = stripLeadingInterjection(query);
+function wantsChart(text: string): boolean {
+  const stripped = stripLeadingInterjection(text);
   // "Show me the AI Regulation Dashboard" names a panel, not a new chart.
   const explicitSubject = EXPLICIT_CHART_REQUEST_RE.exec(stripped)?.groups?.subject;
-  const wantsChart =
-    (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
-    || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(query))
-    || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
-  if (!wantsChart) return null;
+  return (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(text))
+    || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(text))
+    || ((VISUAL_INTENT_RE.test(text) || PRICE_SERIES_RE.test(text)) && !isAnalyticalQuestion(text));
+}
+
+// `commands` is the message without the how-to requests that follow a command,
+// so "Show me a chart of oil prices and explain how to read it" still asks for
+// the chart.
+function buildSuggestWidgetAction(query: string, commands: string): AgentBusAction | null {
+  if (!wantsChart(query) && !wantsChart(commands)) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
+}
+
+// The id a pin or open command names. A command that names none ("Pin the
+// investigation and open inv_abc123") takes the first id in the message.
+function commandedInvestigation(command: RegExp, text: string): string | null {
+  const matched = command.exec(text)?.[0];
+  if (matched === undefined) return null;
+  return (INVESTIGATION_ID_IN_TEXT_RE.exec(matched) ?? INVESTIGATION_ID_IN_TEXT_RE.exec(text))?.[0].toLowerCase() ?? null;
 }
 
 function buildInvestigationAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
-  const match = INVESTIGATION_ID_IN_TEXT_RE.exec(query);
-  if (!match) return null;
-  const investigationId = match[0].toLowerCase();
-  if (PIN_INVESTIGATION_RE.test(query)) {
+  const commands = withoutQuestionSentences(query);
+  const pinned = commandedInvestigation(PIN_INVESTIGATION_RE, commands);
+  if (pinned) {
     return validatedAction({
       type: 'pin_investigation',
-      label: `Pin ${investigationId}`,
-      investigationId,
+      label: `Pin ${pinned}`,
+      investigationId: pinned,
       reason: 'Click to pin this investigation to your War Room workspace.',
     });
   }
-  if (OPEN_INVESTIGATION_RE.test(query)) {
+  const opened = commandedInvestigation(OPEN_INVESTIGATION_RE, commands);
+  if (opened) {
     return validatedAction({
       type: 'open_investigation',
-      label: `Open ${investigationId}`,
-      investigationId,
+      label: `Open ${opened}`,
+      investigationId: opened,
       reason: 'Analyst inferred an explicit investigation War Room request.',
     });
   }
@@ -733,19 +820,30 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
 const MAP_PANEL_ID = 'map';
 
 export function buildActionEvents(query: string): AgentBusAction[] {
-  const mapMove = buildMapMoveAction(query);
+  // Commands read the message without a how-to request that follows them.
+  // Billing help answers such a request, so it reads all of the message. The
+  // chart offer reads both.
+  const command = commandText(query);
+  // The investigation, map and settings builders gate on the whole message, so
+  // they also read it without a how-to question in a sentence of its own. The
+  // panel grammar reads that sentence to tell a command from analysis.
+  const gated = withoutHowToSentences(command);
+  const mapMove = buildMapMoveAction(gated);
   // A map command already brings the map into view, so "Show me the global
   // map" moves the map instead of also opening the panel named "Global Map".
-  const panel = buildPanelAction(query);
+  const panel = buildPanelAction(command);
   const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
+  const settings = buildOpenSettingsAction(gated);
+  // The billing chip leads to Account settings, so one of the two is enough.
+  const opensAccount = settings?.type === 'open_settings' && settings.section === 'account';
 
   return [
-    buildInvestigationAction(query),
+    buildInvestigationAction(gated),
     panelAction,
     mapMove,
-    buildLayersAction(query),
-    buildOpenSettingsAction(query),
-    buildOpenBillingAction(query),
-    buildSuggestWidgetAction(query),
+    buildLayersAction(command),
+    settings,
+    opensAccount ? null : buildOpenBillingAction(query),
+    buildSuggestWidgetAction(query, gated),
   ].filter((action): action is AgentBusAction => action !== null);
 }

@@ -554,6 +554,352 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
   });
 });
 
+// A request for analysis after a command is for the reply, whatever it asks.
+// "Open Markets and explain how to read it" asks how to read the panel, not
+// how to open it, so the panel still opens.
+describe('WM Analyst dashboard commands — a request for analysis after the command', () => {
+  const TAILS = [
+    ' and explain how to read it.',
+    ', then tell me how to interpret it',
+    ' and show me what moved',
+    ' then show me why it matters?',
+    ', and then explain what it means',
+  ];
+  for (const tail of TAILS) {
+    it(`opens the named panel: Open the <name> panel${tail}`, () => {
+      expectEach(PANEL_NAMES, ['', (n) => `Open the ${n} panel${tail}`], (id) => [`open_panel:${id}`]);
+    });
+    it(`opens a longer bare name: Pull up <name>${tail}`, () => {
+      expectEach(LONGER_PANEL_NAMES, ['', (n) => `Pull up ${n}${tail}`], (id) => [`open_panel:${id}`]);
+    });
+    it(`turns the named layer on: Turn on the <label> layer${tail}`, () => {
+      expectEach(LAYER_LABELS, ['', (n) => `Turn on the ${n} layer${tail}`], (key) => [`set_layers:${key}=true`]);
+    });
+    it(`turns the named layer off: Hide the <label> layer${tail}`, () => {
+      expectEach(LAYER_LABELS, ['', (n) => `Hide the ${n} layer${tail}`], (key) => [`set_layers:${key}=false`]);
+    });
+    it(`focuses the named country: Zoom the map to <country>${tail}`, () => {
+      expectEach(COUNTRIES, ['', (n) => `Zoom the map to ${n}${tail}`], (iso2) => [`focus_country:${iso2}`]);
+    });
+  }
+
+  it('runs settings, investigation, polite and chained commands the same way', () => {
+    const breadth = summarize('Open Market Breadth');
+    const ukraine = summarize('Zoom the map to Ukraine');
+    const conflict = summarize('Turn on the Conflict Zones layer');
+    assert.deepEqual([breadth.length, ukraine.length, conflict.length], [1, 1, 1]);
+    assert.deepEqual(mismatches([
+      ['Open notification settings and explain how to set up alerts', ['open_settings:notifications']],
+      ['Open investigation inv_abc123 and explain how to read it', ['open_investigation']],
+      ['Can you open Market Breadth and explain how to read it?', breadth],
+      ['Open Market Breadth and explain how to read it. Zoom the map to Ukraine.', [...breadth, ...ukraine]],
+      ['Zoom the map to Ukraine, then turn on the Conflict Zones layer and explain what it shows', [...ukraine, ...conflict]],
+    ]), []);
+  });
+
+  // "Explain how to open settings and zoom the map" asks how to do both, so
+  // nothing after the request is a command, however it is joined.
+  it('ends the command at the request, whatever the request goes on to name', () => {
+    const markets = ['open_panel:markets'];
+    assert.deepEqual(mismatches([
+      ['Open Markets and explain how to open settings and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it, then zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to hide the Fires layer and turn on the Conflict Zones layer', markets],
+      ['Open Markets and show me how to open settings and pin inv_abc123', markets],
+      ['Open Markets, then show me how to open settings and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it; then hide the Fires layer', markets],
+    ]), []);
+  });
+
+  it('reads the layers before a request that ends on the map', () => {
+    const fires = summarize('Hide the Fires layer');
+    const both = summarize('Turn on the Conflict Zones and Fires layers');
+    assert.deepEqual([fires.length, both.length], [1, 1]);
+    assert.deepEqual(mismatches([
+      ['Hide the Fires layer, then tell me what changed on the map.', fires],
+      ['Hide the Fires layer on the map, then tell me what changed on the map', fires],
+      ['Turn on the Conflict Zones and Fires layers on the map and explain what they show on the map', both],
+      ['Hide the Fires and Ukraine layers, then tell me what changed on the map', []],
+    ]), []);
+  });
+
+  it('leaves a question in its own sentence to the reply', () => {
+    const breadth = summarize('Open Market Breadth');
+    assert.deepEqual(breadth.length, 1);
+    assert.deepEqual(mismatches([
+      ['Open the Market Breadth panel and explain how to read it. How do I open notification settings?', breadth],
+      ['Open the Market Breadth panel. How do I open notification settings?', breadth],
+      ['Open the Markets panel. How do I open investigation inv_abc123?', ['open_panel:markets']],
+      ['Open the Markets panel. Did anyone pin inv_abc123?', ['open_panel:markets']],
+      ['Open the Markets panel. Can you open notification settings?', ['open_panel:markets', 'open_settings:notifications']],
+      ['Open the Markets panel. Then open investigation inv_abc123', ['open_investigation', 'open_panel:markets']],
+      ['Open the Markets panel. How do I cancel my subscription?', ['open_panel:markets', 'open_billing']],
+    ]), []);
+  });
+
+  it('runs a command when the how-to request is its own sentence', () => {
+    const ukraine = summarize('Zoom the map to Ukraine');
+    const fires = summarize('Hide the Fires layer');
+    assert.deepEqual([ukraine.length, fires.length], [1, 1]);
+    assert.deepEqual(mismatches([
+      ['Open notification settings. How to set up alerts?', ['open_settings:notifications']],
+      ['Open notification settings. Show me how to set up alerts.', ['open_settings:notifications']],
+      ['Open investigation inv_abc123. Show me how to read it.', ['open_investigation']],
+      ['Zoom the map to Ukraine. Show me how to read the layers.', ukraine],
+      ['Hide the Fires layer. Show me how to read the map.', fires],
+      ['Open the Markets panel. Show me how to read it.', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to open notification settings.', ['open_panel:markets']],
+      ['Open the Markets panel. Can you show me how to open notification settings?', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to pin inv_abc123', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to zoom the map to Asia.', ['open_panel:markets']],
+      ['Show me how to open notification settings.', []],
+      ['How to pin inv_abc123?', []],
+    ]), []);
+    // A message that opens with a how-to question stays a question for the
+    // settings, investigation and map builders, as it was before.
+    assert.deepEqual(mismatches([
+      ['Show me how to open notification settings. Then zoom the map to Ukraine.', []],
+      ['Show me how to open notification settings. Open display settings.', []],
+      ['Show me how to read the map. I need to know whether I should zoom the map to Asia.', []],
+      ['Show me how to read it. Open investigation inv_abc123', []],
+    ]), []);
+  });
+
+  it('opens the settings section its own command names', () => {
+    const account = summarize('Open account settings');
+    assert.deepEqual(account.length, 1);
+    assert.deepEqual(mismatches([
+      ['Open account settings and turn on the display layer', account],
+      ['Turn on notifications and open display settings', ['open_settings:display']],
+      ['Open notification settings and show the theme', ['open_settings:notifications']],
+      ['Open account settings and explain how to change the theme.', account],
+      ['Open display settings', ['open_settings:display']],
+      ['Open settings for dark mode', ['open_settings:display']],
+      ['Go to settings and change the theme', ['open_settings:display']],
+    ]), []);
+  });
+
+  it('pins or opens the investigation its own command names', () => {
+    const investigation = (query: string) =>
+      buildActionEvents(query).flatMap((action) =>
+        action.type === 'pin_investigation' || action.type === 'open_investigation'
+          ? [`${action.type}:${action.investigationId}`]
+          : []);
+    assert.deepEqual(
+      [
+        'Open investigation inv_abc123 and pin inv_def456',
+        'Open investigation inv_abc123 and pin inv_def456 and explain how to read them',
+        'Pin inv_def456 and open inv_abc123',
+        'Pin the investigation and open inv_abc123',
+        'Open my investigation inv_abc123. Is inv_def456 related?',
+      ].map(investigation),
+      [
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_abc123'],
+        ['open_investigation:inv_abc123'],
+      ],
+    );
+  });
+
+  it('keeps the request away from the settings, map and chart matchers', () => {
+    assert.deepEqual(mismatches([
+      ['Open Markets and explain how to open settings', ['open_panel:markets']],
+      ['Open Markets and show me how to open settings', ['open_panel:markets']],
+      ['Open Markets and show me how to zoom the map to Asia', ['open_panel:markets']],
+      ['Open Markets and tell me how to chart oil prices', ['open_panel:markets']],
+      ['Zoom the map to Ukraine and show me where the fighting is', ['focus_country:UA']],
+    ]), []);
+  });
+
+  it('still offers what the request itself asks of billing or a chart', () => {
+    assert.deepEqual(mismatches([
+      ['Open Markets and tell me how to cancel my subscription', ['open_panel:markets', 'open_billing']],
+      ['Open Markets and show me a chart of oil prices', ['open_panel:markets', 'suggest-widget']],
+      ['Open notification settings and tell me how to cancel my subscription', ['open_settings:notifications', 'open_billing']],
+      ['Go to settings, then tell me how to cancel my subscription', [...summarize('Go to settings'), 'open_billing']],
+    ]), []);
+  });
+
+  // The billing chip leads to Account settings, so one of the two is enough.
+  it('offers no billing chip beside an Account settings command', () => {
+    assert.deepEqual(mismatches([
+      ['Open account settings and tell me how to cancel my subscription', ['open_settings:account']],
+      ['Open billing settings and explain how to cancel my subscription', ['open_settings:account']],
+      ['Open account settings. Show me how to cancel my subscription.', ['open_settings:account']],
+      ['Open account settings. How do I cancel my subscription?', ['open_settings:account']],
+    ]), []);
+  });
+
+  it('runs an investigation command that ends in a question mark', () => {
+    const cases: Array<[string, string[]]> = [];
+    for (const name of ['inv_abc123', 'investigation inv_abc123', 'the investigation inv_abc123', 'my investigation inv_abc123']) {
+      for (const tail of ['', '?', ' and tell me what changed?', ', then explain what it means?']) {
+        for (const verb of ['Open', 'Pull up', 'Bring up', 'Go to', 'Show', 'Show me', 'Focus on']) {
+          cases.push([`${verb} ${name}${tail}`, ['open_investigation']]);
+        }
+        for (const verb of ['Pin', 'Save']) cases.push([`${verb} ${name}${tail}`, ['pin_investigation']]);
+      }
+    }
+    assert.deepEqual(mismatches(cases), []);
+    assert.deepEqual(mismatches([
+      ['Is investigation inv_abc123 still open?', []],
+      ['What does investigation inv_abc123 show?', []],
+      ['Did anyone open investigation inv_abc123?', []],
+      ['Open investigation into what changed?', []],
+    ]), []);
+  });
+
+  it('offers the chart a chart request asks for before a how-to request', () => {
+    assert.deepEqual(mismatches([
+      ['Show me a chart of oil prices and explain how to read it', ['suggest-widget']],
+      ['Show me a chart of oil prices, then tell me how to interpret it', ['suggest-widget']],
+      ['Can you show me a graph of gold prices and show me how to read it?', ['suggest-widget']],
+      ['Show me a chart of oil prices. Show me how to read it.', ['suggest-widget']],
+      ['Open Markets and explain how to read it. Show me a chart of oil prices.', ['open_panel:markets', 'suggest-widget']],
+      ['Chart oil prices and explain how to read it', ['suggest-widget']],
+      ['Give me a visualization of gas prices and explain how to read it', ['suggest-widget']],
+      ['Make a chart of oil prices, then tell me how to interpret it', ['suggest-widget']],
+      ['Create a graph of gold prices and show me how to read it', ['suggest-widget']],
+      ['Build a dashboard and explain how to open settings', ['suggest-widget']],
+      ['Make a chart of oil prices and explain how to open settings and zoom the map to Japan', ['suggest-widget']],
+      ['Give me a chart of Brent, then explain how to pin inv_abc123', ['suggest-widget']],
+      // Only the whole message shows that this one is about a price chart.
+      ['Chart Brent. Show me how to plot price trends.', ['suggest-widget']],
+      ['Show me how to chart oil prices', []],
+      ['Show me how to read this. Show me a chart of oil prices.', []],
+      ['Open Markets. Show me how to chart oil prices.', ['open_panel:markets']],
+      ['Open Markets and explain how to read it and show me a chart of oil prices', ['open_panel:markets']],
+    ]), []);
+  });
+
+  it('still reads a how-to about the command itself as a question', () => {
+    assert.deepEqual(mismatches([
+      ['Show me how to open Markets and explain why', []],
+      ['Could you show me how to open the Forecasts panel?', []],
+      ['Can you show me how to open notification settings?', []],
+      ['Tell me about Iran and explain how to open the Markets panel', []],
+      ['How to open the Markets panel?', []],
+      ['Where can I open Market Breadth?', []],
+      ['Open borders and explain how to price the risk', []],
+      ['Open Markets and show restraint is the message from the Fed', []],
+    ]), []);
+  });
+
+  // The request is cut only from a sentence that opens with a command. Cut from
+  // these, the words before it would reach the settings, investigation and map
+  // matchers.
+  it('leaves a sentence that does not open with a command whole', () => {
+    assert.deepEqual(mismatches([
+      ['I wonder if you could open settings and explain how to use them', []],
+      ['I would open notification settings and explain how to set alerts', []],
+      ['Maybe pin inv_abc123 and explain how to read it', []],
+      ['We should open investigation inv_abc123 and tell me how to share it', []],
+      ['Traders zoom the map to Asia and explain how to read it', []],
+    ]), []);
+  });
+});
+
+// The settings, investigation and map builders search more of the message than
+// one clause. A change that lets a new kind of message through their question
+// gates can make them act on a part that is not a command. Each part below
+// names its own panel, section, layer, country, investigation or chart, so an action
+// that no command part asks for is visible.
+describe('WM Analyst dashboard commands — only a command part produces an action', () => {
+  function targets(query: string): string[] {
+    return buildActionEvents(query).flatMap((action) => {
+      switch (action.type) {
+        case 'open_panel': return [`panel:${action.panelId}`];
+        case 'open_settings': return [`settings:${action.section ?? ''}`];
+        case 'set_layers': return Object.entries(action.layers).map(([key, on]) => `layer:${key}=${on}`);
+        case 'focus_country': return [`country:${action.iso2}`];
+        case 'set_view': return [`view:${action.view}`];
+        case 'open_investigation': return [`open:${action.investigationId}`];
+        case 'pin_investigation': return [`pin:${action.investigationId}`];
+        default: return [action.type];
+      }
+    });
+  }
+
+  const COMMANDS = [
+    'Open the Markets panel', 'Open display settings', 'Open investigation inv_abc123', 'Pin inv_def456',
+    'Zoom the map to Ukraine', 'Hide the Fires layer', 'Turn on the Conflict Zones layer', 'Can you open the Market Breadth panel',
+  ];
+  // Some how-to requests name two steps: both belong to the question.
+  const HOW_TOS = [
+    'explain how to open account settings and zoom the map to Japan', 'show me how to pin inv_zzz999 and hide the Military Bases layer',
+    'tell me how to zoom the map to Egypt', 'explain how to open the Forecasts panel', 'show me how to hide the Pipelines layer',
+    'show me what moved in Brazil', 'show me why inv_yyy888 matters', 'show me how to chart gold prices',
+  ];
+  const PLAIN_REQUESTS = ['tell me what changed in my notifications', 'explain what it means', 'summarize the outlook for Germany'];
+  const QUESTIONS = [
+    'How do I open sources settings?', 'Did anyone pin inv_qqq111?', 'What is happening in Taiwan?', 'How do I open the Crypto panel?',
+    'Show me how to open map settings.', 'How to zoom the map to Egypt?', 'Where can I hide the Pipelines layer?',
+  ];
+  // What the parts above name, as commands. If one stops resolving, the part
+  // that names it can no longer show a leak.
+  const NAMED_ELSEWHERE = [
+    'Open account settings', 'Open sources settings', 'Open map settings', 'Open notification settings', 'Pin inv_zzz999',
+    'Open the Forecasts panel', 'Open the Crypto panel', 'Hide the Military Bases layer', 'Hide the Pipelines layer',
+    'Zoom the map to Japan', 'Zoom the map to Egypt', 'Zoom the map to Brazil', 'Zoom the map to Germany', 'Zoom the map to Taiwan',
+    'Chart gold prices',
+  ];
+  const lower = (text: string) => text.replace(/^[A-Z]/, (letter) => letter.toLowerCase());
+  const upper = (text: string) => text.replace(/^[a-z]/, (letter) => letter.toUpperCase());
+  const asSentence = (howTo: string) => upper(howTo.replace(/^(?:explain|tell me)/, 'show me'));
+
+  it('uses parts that are commands, and parts that are not', () => {
+    assert.deepEqual([...COMMANDS, ...NAMED_ELSEWHERE].filter((command) => targets(command).length !== 1), []);
+    assert.deepEqual([...HOW_TOS, ...PLAIN_REQUESTS, ...QUESTIONS].filter((part) => targets(upper(part)).length > 0), []);
+  });
+
+  it('emits no action that a command part does not ask for', () => {
+    const messages: Array<{ query: string; commands: string[] }> = [];
+    for (const first of COMMANDS) {
+      for (const second of COMMANDS) {
+        if (first === second) continue;
+        const commands = [first, second];
+        for (const howTo of HOW_TOS) {
+          messages.push(
+            { query: `${first} and ${howTo} and ${lower(second)}`, commands },
+            { query: `${first} and ${howTo}, then ${lower(second)}`, commands },
+            { query: `${first}, then ${lower(second)} and ${howTo}`, commands },
+            { query: `${first} and ${howTo}. ${second}.`, commands },
+            { query: `${asSentence(howTo)}. ${first}, then ${lower(second)}`, commands },
+          );
+        }
+        for (const request of PLAIN_REQUESTS) {
+          messages.push({ query: `${first} and ${request} and ${lower(second)}`, commands });
+        }
+        for (const question of QUESTIONS) {
+          messages.push(
+            { query: `${first}. ${question} ${second}.`, commands },
+            { query: `${question} ${first}, then ${lower(second)}`, commands },
+          );
+        }
+      }
+      for (const howTo of HOW_TOS) {
+        for (const question of QUESTIONS) {
+          messages.push(
+            { query: `${first} and ${howTo}. ${question}`, commands: [first] },
+            { query: `${question} ${first} and ${howTo}`, commands: [first] },
+            { query: `${first}. ${asSentence(howTo)}. ${question}`, commands: [first] },
+          );
+        }
+      }
+    }
+    const unasked = messages.flatMap(({ query, commands }) => {
+      const asked = new Set(commands.flatMap(targets));
+      const extra = targets(query).filter((target) => !asked.has(target));
+      return extra.length ? [`"${query}" emits ${extra.join(', ')}, which no command in it asks for`] : [];
+    });
+    assert.deepEqual(unasked.slice(0, 10), []);
+    assert.equal(unasked.length, 0);
+  });
+});
+
 describe('WM Analyst dashboard commands — chip labels and the reply prompt', () => {
   function baseCtx(): AnalystContext {
     return {
