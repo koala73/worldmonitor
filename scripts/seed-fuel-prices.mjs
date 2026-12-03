@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import ExcelJS from 'exceljs';
 import { unzipSync, strFromU8 } from 'fflate';
+import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
+import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
 import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
@@ -352,33 +353,28 @@ async function fetchEU_CSV() {
     });
 
     const buf = Buffer.from(await resp.arrayBuffer());
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buf);
-    const sheetNames = workbook.worksheets.map(ws => ws.name);
+    const workbook = readXlsxWorkbook(buf);
+    const sheetNames = workbook.SheetNames;
     console.log(`  [EU] XLSX sheets: ${sheetNames.join(', ')}`);
 
     // Find the "with taxes" sheet, or fall back to first sheet
     const sheetName = sheetNames.find(n => /with.tax/i.test(n))
       ?? sheetNames.find(n => /price/i.test(n))
       ?? sheetNames[0];
-    const sheet = workbook.getWorksheet(sheetName);
+    const sheet = workbook.Sheets[sheetName];
 
     // Convert to array-of-arrays (like xlsx's header:1 mode)
-    const rows = [];
-    sheet.eachRow({ includeEmpty: true }, (row) => {
-      rows.push(row.values.slice(1).map(v => {
+    const rows = xlsxSheetRows(sheet, { maxRows: 20_000, maxCols: 512, includeEmptyRows: true }).map((row) =>
+      row.map(v => {
         if (v == null) return '';
         if (v instanceof Date) {
           const d = v.getUTCDate().toString().padStart(2, '0');
           const m = (v.getUTCMonth() + 1).toString().padStart(2, '0');
           return `${d}/${m}/${v.getUTCFullYear()}`;
         }
-        if (typeof v === 'object' && Array.isArray(v.richText)) {
-          return v.richText.map(rt => rt.text ?? '').join('');
-        }
         return String(v);
-      }));
-    });
+      }),
+    );
 
     // EU Oil Bulletin XLSX format (confirmed from live file):
     // Row 0: "in EUR" | "Euro-super 95 (I)" | "Gas oil automobile..." | ...  ← column headers
@@ -533,6 +529,12 @@ const COMCOM_FUEL_PAGE = `${COMCOM_ORIGIN}/regulated-industries/fuel/quarterly-m
 const HONEST_UA = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
 const NZ_MAX_AGE_DAYS = 35;
 const XLSX_MAX_COLUMNS = 16_384;
+// Rows are padded to their rightmost cell, so cap the summed width: a 25-byte
+// far-right cell otherwise costs 16,384 slots.
+const XLSX_MAX_ROW_SLOTS = 5_000_000;
+// Each shared-string item is a heap object, so a 47 MB table of empty items
+// adds over a gigabyte. ComCom's workbooks hold a few thousand.
+const XLSX_MAX_SHARED_STRINGS = 200_000;
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
 export function latestComComFuelDataUrl(html) {
@@ -561,8 +563,22 @@ function joinedText(xml) {
 // Reads the first worksheet as rows of strings. ExcelJS cannot load workbooks whose
 // SpreadsheetML elements carry a namespace prefix (<x:worksheet>, as the OpenXML SDK
 // writes them), so this reads the parts directly and accepts either form.
-export function readXlsxFirstSheet(bytes) {
-  const files = unzipSync(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+const XLSX_FIRST_SHEET_PARTS = /^xl\/(?:workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/;
+
+// Every element this reader walks costs heap (one <si> with millions of text
+// runs, millions of rows), so the read runs in a heap- and time-capped child.
+export function readXlsxFirstSheet(bytes, limits) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // Bound the archive before piping it anywhere: unzipSync preallocates declared sizes.
+  assertZipExpansionWithin(Buffer.from(input.buffer, input.byteOffset, input.byteLength), 50_000_000);
+  return callBounded(import.meta.url, 'parseXlsxFirstSheet', input, [], limits);
+}
+
+export function parseXlsxFirstSheet(bytes) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // unzipSync preallocates each entry's declared size, so bound the archive first.
+  assertZipExpansionWithin(Buffer.from(input.buffer, input.byteOffset, input.byteLength), 50_000_000);
+  const files = unzipSync(input, { filter: (file) => XLSX_FIRST_SHEET_PARTS.test(file.name) });
   const part = name => (files[name] ? strFromU8(files[name]) : null);
   let sheetPath = 'xl/worksheets/sheet1.xml';
   const workbook = part('xl/workbook.xml');
@@ -575,8 +591,13 @@ export function readXlsxFirstSheet(bytes) {
   }
   const sheet = part(sheetPath);
   if (!sheet) throw new Error(`worksheet ${sheetPath} missing`);
-  const shared = [...(part('xl/sharedStrings.xml') ?? '').matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map(m => joinedText(m[1]));
+  const shared = [];
+  for (const item of (part('xl/sharedStrings.xml') ?? '').matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)) {
+    if (shared.length >= XLSX_MAX_SHARED_STRINGS) throw new Error(`shared string table exceeds ${XLSX_MAX_SHARED_STRINGS} items`);
+    shared.push(joinedText(item[1]));
+  }
   const rows = [];
+  let slots = 0;
   for (const rowMatch of sheet.matchAll(/<(?:\w+:)?row\b[^>]*>([\s\S]*?)<\/(?:\w+:)?row>/g)) {
     const row = [];
     let position = 0;
@@ -595,6 +616,10 @@ export function readXlsxFirstSheet(bytes) {
       if (type === 's' && raw != null) value = shared[Number(raw)] ?? '';
       else if (type === 'inlineStr') value = joinedText(body);
       else if (raw != null) value = xmlText(raw);
+      if (col >= row.length) {
+        slots += col + 1 - row.length;
+        if (slots > XLSX_MAX_ROW_SLOTS) throw new Error(`worksheet exceeds ${XLSX_MAX_ROW_SLOTS} cells`);
+      }
       while (row.length < col) row.push('');
       row[col] = value;
     }

@@ -830,13 +830,16 @@ export const confirmProActivationPresentation = mutation({
   },
 });
 
-// One progress write per allowed step, plus one extra for a mid-flow
-// permission denial (the alerts step flushes its `blocked` outcome the instant
-// the browser refuses, before the user advances past it — #5617), plus one
-// final write on exit. Keep the cap derived from the same validator used by the
-// mutation and schema so their accepted step set cannot drift from this bound.
+// One progress write per allowed step, plus one for the client-only About-you
+// step (#10043: the wizard records progress when it resolves, though its
+// outcome is never persisted), plus one extra for a mid-flow permission denial
+// (the alerts step flushes its `blocked` outcome the instant the browser
+// refuses, before the user advances past it — #5617), plus one final write on
+// exit. Keep the cap derived from the same validator used by the mutation and
+// schema so their accepted step set cannot drift from this bound.
+const CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT = 1;
 const MAX_PRO_ACTIVATION_OUTCOME_REVISION =
-  proActivationStepIdValidator.members.length + 2;
+  proActivationStepIdValidator.members.length + CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT + 2;
 const MAX_PRO_ACTIVATION_SESSION_FUTURE_SKEW_MS = 5 * 60 * 1000;
 // Bounds the per-row list of skew-refused nonces; one subscription sees a
 // handful of day-0 sessions, so older entries are dropped first.

@@ -14432,6 +14432,9 @@ button.popup-link {
   display: flex;
   flex-direction: column;
   width: 100%;
+  /* Fixed, not content-sized: the sheet is bottom-anchored, so a height that
+     follows the result count moves its top edge and the input on every search. */
+  height: min(78vh, 720px);
   max-height: min(78vh, 720px);
   padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
   overflow: hidden;

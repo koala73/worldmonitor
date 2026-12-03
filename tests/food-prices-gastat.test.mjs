@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { collect, parseGastat, workbookUrl } from '../scripts/lib/food-prices-adapters/gastat.mjs';
 import { collectFoodSource } from '../scripts/lib/food-prices-fetch.mjs';
 import { mergeFoodSnapshot } from '../scripts/lib/food-prices-seed.mjs';
@@ -13,12 +13,13 @@ const dated = (date, offset) => new Date(date.getTime() + offset * 86400000).toI
 const edit = (pick, change) => [rows.map((row, i) => (pick(row, i) ? change([...row]) : row))];
 const named = name => row => String(row[9] ?? '').trim() === name;
 
-async function workbook(sheet = rows) {
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet('Contents').addRow(['Average prices of goods and services, Oct 2026']);
-  const table = book.addWorksheet('1');
-  for (const row of sheet) table.addRow(row);
-  return Buffer.from(await book.xlsx.writeBuffer());
+async function workbook(sheet = rows, merges = []) {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Average prices of goods and services, Oct 2026']], { UTC: true }), 'Contents');
+  const table = XLSX.utils.aoa_to_sheet(sheet, { UTC: true });
+  if (merges.length > 0) table['!merges'] = merges;
+  XLSX.utils.book_append_sheet(book, table, '1');
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
 test('GASTAT keeps the kingdom-wide food and beverage prices of the newest month', () => {
@@ -95,4 +96,25 @@ test('GASTAT runs end to end on the publisher host and merges as a monthly repor
   // The missing-month redirect stays on the publisher; a redirect elsewhere is refused.
   await assert.rejects(collectFoodSource('gastat', { now: NOW, pause: async () => {},
     fetchFn: async () => new Response(null, { status: 302, headers: { location: 'https://example.com/apgstables' } }) }), /left its publisher/);
+});
+
+test('GASTAT preserves vertically merged header labels when reading real XLSX merges', async () => {
+  const mergedRows = rows.map((row, idx) => {
+    const copy = [...row];
+    if (idx >= 3 && idx <= 6) {
+      copy[8] = null;
+      copy[9] = null;
+    }
+    return copy;
+  });
+  const bytes = await workbook(mergedRows, [
+    { s: { r: 2, c: 8 }, e: { r: 6, c: 8 } },
+    { s: { r: 2, c: 9 }, e: { r: 6, c: 9 } },
+  ]);
+  const result = await collectFoodSource('gastat', {
+    now: NOW,
+    pause: async () => {},
+    fetchFn: async () => new Response(bytes, { headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } }),
+  });
+  assert.equal(result.observations.length, 100);
 });

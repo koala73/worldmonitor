@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import ExcelJS from 'exceljs';
+import * as XLSX from '@e965/xlsx';
 import { zipSync, strToU8 } from 'fflate';
 import { parseCREStationPrices, validateFuel, withFuelRetry, fetchUS_EIA, regionalFuelEntries, FUEL_FX_CURRENCIES, latestComComFuelDataUrl, readXlsxFirstSheet, parseNzComComFuel } from '../scripts/seed-fuel-prices.mjs';
 import { SHARED_FX_FALLBACKS } from '../scripts/_seed-utils.mjs';
@@ -14,16 +14,18 @@ const fuelFixture = name => JSON.parse(readFileSync(new URL(`./fixtures/fuel-pri
 const FUEL_NOW = Date.parse('2026-11-05T00:00:00Z');
 
 async function fuelDateBulletin() {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('With taxes');
-  sheet.addRow(['in EUR', 'Euro-super 95 (I)', 'Gas oil automobile']);
-  sheet.addRow(['24/11/2026', '1000 l', '1000 l']);
   const countries = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia',
     'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Ireland',
     'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland',
     'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden'];
-  for (const country of countries) sheet.addRow([country, 1500, 1400]);
-  return Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64');
+  const rows = [
+    ['in EUR', 'Euro-super 95 (I)', 'Gas oil automobile'],
+    ['24/11/2026', '1000 l', '1000 l'],
+    ...countries.map(country => [country, 1500, 1400]),
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), 'With taxes');
+  return Buffer.from(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', UTC: true })).toString('base64');
 }
 
 function runFuelDateSeed({ now, bulletin, spain, previous = null, previousWeek = null, regular = 24, diesel = 26, mxn = 0.05, lockBusy = false, previousWeekReadFails = false, expectedFailure }) {
@@ -828,4 +830,46 @@ test('Canada asks the WDS for its vector and needs no credentials', async () => 
   assert.deepEqual(calls[0].body, [{ vectorId: STATCAN_FUEL_VECTOR_ID, latestN: 3 }]);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].gasoline.localPrice, 1.796);
+});
+
+test('readXlsxFirstSheet refuses a workbook whose declared expansion exceeds its budget', () => {
+  // fflate's unzipSync preallocates each entry's declared uncompressed size, so a
+  // tiny file declaring a 1.5 GB worksheet must be rejected before it unzips.
+  const zip = Buffer.from(zipSync({ 'xl/worksheets/sheet1.xml': strToU8('<worksheet/>') }));
+  const cd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  zip.writeUInt32LE(1_500_000_000, cd + 24);
+  assert.throws(() => readXlsxFirstSheet(zip), /document expands past/);
+});
+
+test('readXlsxFirstSheet caps the padded width of the rows it builds', () => {
+  // Each 25-byte <row><c r="XFD.."/></row> pads a row to 16,384 slots, so the
+  // ZIP budget alone does not bound what this reader allocates.
+  const rows = Array.from({ length: 3_000 }, (_, i) => `<row r="${i + 1}"><c r="XFD${i + 1}" t="inlineStr"><is><t>x</t></is></c></row>`).join('');
+  const zip = zipSync({
+    'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
+  });
+  assert.throws(() => readXlsxFirstSheet(zip), /worksheet exceeds/);
+});
+
+test('readXlsxFirstSheet caps the shared-string table it builds', () => {
+  // Each 9-byte <si></si> costs one heap object, so 5.5 million of them (a 96 KB
+  // file) added ~1.2 GB before this cap.
+  const zip = zipSync({
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'),
+    'xl/sharedStrings.xml': strToU8(`<sst>${'<si></si>'.repeat(200_001)}</sst>`),
+  });
+  assert.throws(() => readXlsxFirstSheet(zip), /shared string table exceeds 200000 items/);
+});
+
+test('readXlsxFirstSheet bounds the heap of the whole read, not each structure', () => {
+  // One <si> of a million empty runs passes the item and byte caps but cost
+  // ~200 bytes of heap per run in the reader.
+  const zip = zipSync({
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'),
+    'xl/sharedStrings.xml': strToU8(`<sst><si>${'<t></t>'.repeat(1_000_000)}</si></sst>`),
+  });
+  assert.deepEqual(readXlsxFirstSheet(COMCOM_XLSX, { maxHeapMb: 64 }).length > 0, true);
+  assert.throws(() => readXlsxFirstSheet(zip, { maxHeapMb: 64 }), /document parse exceeded 64 MB of heap/);
 });

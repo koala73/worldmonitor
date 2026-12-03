@@ -154,6 +154,44 @@ describe('ChatAnalystPanel simplified UI', () => {
     panel.destroy();
   });
 
+  it('auto-applies a streamed country focus and holds a layer change behind a confirm chip', async () => {
+    const panel = new ChatAnalystPanel();
+    const root = panel.getElement();
+    document.body.append(root);
+
+    const handler = vi.fn((action: { type: string }) => ({
+      ok: true,
+      status: 'applied' as const,
+      actionType: action.type as 'focus_country',
+      label: action.type === 'focus_country' ? 'Focus Ukraine' : 'Show Pipelines',
+      message: 'Done',
+      targets: [],
+      undo: async () => 'undone' as const,
+    }));
+    panel.setDashboardActionHandler(handler);
+
+    vi.mocked(premiumFetch).mockResolvedValue(streamResponse('Moving to Ukraine.', [
+      { type: 'focus_country', label: 'Focus Ukraine', iso2: 'UA' },
+      { type: 'set_layers', label: 'Show Pipelines', layers: { pipelines: true } },
+    ]));
+    await panel.send('Zoom the map to Ukraine and turn on the pipelines layer');
+    await Promise.resolve();
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0]![0]).toMatchObject({ type: 'focus_country', iso2: 'UA' });
+    expect(root.querySelector('.chat-action-undo-btn')).not.toBeNull();
+
+    const confirmBtn = root.querySelector<HTMLButtonElement>('.chat-action-chip--confirm')!;
+    expect(confirmBtn.textContent).toContain('Show Pipelines');
+    confirmBtn.click();
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledTimes(2);
+    });
+    expect(handler.mock.calls[1]![0]).toMatchObject({ type: 'set_layers', layers: { pipelines: true } });
+
+    panel.destroy();
+  });
+
   it('keeps a tab-bound Undo retryable and says which tab it needs', async () => {
     const panel = new ChatAnalystPanel();
     const root = panel.getElement();

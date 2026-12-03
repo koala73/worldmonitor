@@ -10,6 +10,7 @@ import { registerWebMcpTools, type WebMcpAppBindings } from '@/services/webmcp';
 import { safeStorageRemove } from '@/utils/safe-storage';
 import { enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
 import { renderBootFailureScreen } from '@/bootstrap/boot-failure';
+import { activateDeferredDashboardStyles } from '@/bootstrap/dashboard-styles';
 import { registerClsReporting } from '@/bootstrap/cls-report';
 import { registerInpReporting } from '@/bootstrap/inp-report';
 import { registerLcpReporting } from '@/bootstrap/lcp-report';
@@ -32,24 +33,10 @@ if (SITE_VARIANT === 'happy') {
   void loadVariantThemeStylesheet('happy', () => import('./styles/happy-theme.css'));
 }
 
-// Activate the deferred dashboard app stylesheet. The build
-// (deferDashboardStylesheetLinks in vite.config.ts) emits the large dashboard
-// CSS as <link media="print" data-wm-deferred-style="dashboard"> + a <noscript>
-// blocking copy, so it does not block first paint; flipping media to "all" here
-// applies it once main.js runs. The selector below MUST stay in lockstep with
-// the attribute/value the build writes (data-wm-deferred-style="dashboard" +
-// media="print"). No-JS users get the <noscript> fallback; if main.js fails to
-// execute (e.g. an /assets 404 after a redeploy) the wm-sw-nuke handler in
-// index.html reloads. Kept as the first body statement so it runs before the
-// rest of startup.
-function activateDeferredDashboardStyles(): void {
-  document
-    .querySelectorAll<HTMLLinkElement>('link[data-wm-deferred-style="dashboard"][media="print"]')
-    .forEach((link) => {
-      link.media = 'all';
-    });
-}
-
+// Apply the deferred dashboard stylesheet (see bootstrap/dashboard-styles.ts).
+// If main.js fails to execute (e.g. an /assets 404 after a redeploy) the
+// wm-sw-nuke handler in index.html reloads. Kept as the first body statement so
+// it runs before the rest of startup.
 activateDeferredDashboardStyles();
 installLcpAttributionDebug();
 

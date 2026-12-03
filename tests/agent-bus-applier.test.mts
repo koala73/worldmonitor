@@ -6,6 +6,7 @@ import type { AppContext } from '../src/app/app-context.ts';
 import { noteInvestigationOpenRequested } from '../src/services/investigation-state.ts';
 import type { MapLayers, PanelConfig } from '../src/types/index.ts';
 import { DASHBOARD_TIME_RANGES } from '../shared/agent-bus-contract.ts';
+import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions.ts';
 
 function makePanel() {
   let showCalls = 0;
@@ -1647,5 +1648,60 @@ describe('agent bus applier', () => {
     assert.equal(third.ok, true);
     assert.equal(await third.undo!(), 'undone');
     assert.equal(revealRestores, 1, 'successful Undo restores reveal placement once');
+  });
+});
+
+describe('agent bus applier — actions the analyst server emits', () => {
+  function only(query: string) {
+    const actions = buildActionEvents(query);
+    assert.equal(actions.length, 1, query);
+    return actions[0]!;
+  }
+
+  it('turns a panel that is switched off into a panel_disabled denial the chat recovers from', () => {
+    const ctx = makeCtx({
+      panelSettings: { 'market-breadth': { name: 'Market Breadth', enabled: false } },
+    });
+    const result = applyAgentBusAction(ctx, only('Open Market Breadth'), entitled);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'panel_disabled');
+  });
+
+  it('opens a catalog panel that is live and enabled', () => {
+    const panel = makePanel();
+    const ctx = makeCtx({
+      panels: { 'market-breadth': panel.panel as never },
+      panelSettings: { 'market-breadth': { name: 'Market Breadth', enabled: true } },
+    });
+    const result = applyAgentBusAction(ctx, only('Open Market Breadth'), entitled);
+
+    assert.equal(result.ok, true);
+    assert.equal(panel.showCalls, 1);
+  });
+
+  it('focuses the country a map command names', async () => {
+    const ctx = makeCtx();
+    const result = await applyAgentBusAction(ctx, only('Zoom the map to Ukraine'), {
+      ...entitled,
+      getCountryMapFocus: (iso2) => iso2 === 'UA'
+        ? { iso2: 'UA', lat: 48.4, lon: 31.2, zoom: 5, bbox: [22.1, 44.4, 40.2, 52.4] }
+        : null,
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      (ctx.map as { _calls: { setCenterCalls: Array<[number, number, number | undefined]> } })._calls.setCenterCalls,
+      [[48.4, 31.2, 5]],
+    );
+  });
+
+  it('switches the layer a layer command names', () => {
+    const ctx = makeCtx();
+    const result = applyAgentBusAction(ctx, only('Turn on the Conflict Zones layer'), entitled);
+
+    assert.equal(result.ok, true);
+    assert.equal(ctx.mapLayers.conflicts, true);
+    assert.deepEqual(result.targets.map((target) => [target.target, target.status]), [['conflicts', 'applied']]);
   });
 });

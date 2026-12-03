@@ -1,4 +1,3 @@
-import { unzipSync } from 'fflate';
 import { monthlyRoute } from './border-route-arrivals.mjs';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -24,36 +23,24 @@ const FRONTEX_ROUTES = {
 };
 
 export async function parseFrontex(bytes) {
-  let expandedSize = 0;
-  unzipSync(new Uint8Array(bytes), { filter: file => {
-    expandedSize += file.originalSize;
-    if (expandedSize > 50_000_000) throw new Error('Frontex workbook exceeds size budget');
-    return false;
-  } });
-  const { default: ExcelJS } = await import('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  const sheet = book.getWorksheet('Detections_of_IBC');
-  let headerRow = 0;
-  sheet?.eachRow((row, index) => {
-    if (headerRow) return;
-    const values = row.values;
-    if (values?.[1] === 'Route' && values?.[2] === 'Border type or inland' && values?.[3] === 'Nationality') headerRow = index;
-  });
-  const headers = headerRow ? sheet.getRow(headerRow).values : null;
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { sheets: ['Detections_of_IBC'], maxExpandedBytes: 50_000_000 });
+  const sheet = book.Sheets.Detections_of_IBC;
+  const rows = xlsxSheetRows(sheet, { maxRows: 20_000, maxCols: 512 });
+  const headerIndex = rows.findIndex(values => values?.[0] === 'Route' && values?.[1] === 'Border type or inland' && values?.[2] === 'Nationality');
+  const headers = headerIndex >= 0 ? rows[headerIndex] : null;
   if (!headers) throw new Error('invalid Frontex headers');
-  const columns = Array.from(headers.slice(4), (value, i) => {
+  const columns = Array.from(headers.slice(3), (value, i) => {
     const match = String(value).match(/^([A-Z]{3})(20\d{2})$/);
     const month = MONTHS.indexOf(match?.[1]);
     if (!match || month < 0) throw new Error('invalid Frontex month');
-    return { column: i + 4, date: endOfMonth(Number(match[2]), month) };
+    return { column: i + 3, date: endOfMonth(Number(match[2]), month) };
   });
   if (!columns.length || new Set(columns.map(c => c.date)).size !== columns.length) throw new Error('invalid Frontex periods');
   const totals = new Map();
   const seen = new Set();
-  sheet.eachRow((row, i) => {
-    if (i <= headerRow) return;
-    const [route, border, nationality] = [1, 2, 3].map(c => row.getCell(c).text.trim());
+  for (const row of rows.slice(headerIndex + 1)) {
+    const [route, border, nationality] = [0, 1, 2].map(c => String(row[c] ?? '').trim());
     if (!Object.hasOwn(FRONTEX_ROUTES, route) || !['Sea', 'Land', 'Inland'].includes(border) || !nationality || /^(?:grand )?total$/i.test(nationality)) throw new Error('invalid Frontex route row');
     const key = `${route}|${border}|${nationality}`;
     if (seen.has(key)) throw new Error('duplicate Frontex nationality row');
@@ -61,10 +48,10 @@ export async function parseFrontex(bytes) {
     if (!totals.has(route)) totals.set(route, columns.map(c => ({ date: c.date, count: 0 })));
     for (const [index, { column }] of columns.entries()) {
       const point = totals.get(route)[index];
-      point.count += observation(row.getCell(column).value);
+      point.count += observation(row[column]);
       if (!Number.isSafeInteger(point.count)) throw new Error('invalid Frontex route total');
     }
-  });
+  }
   if (!totals.size) throw new Error('no Frontex observations');
   return [...totals].map(([name, points]) => ({ ...FRONTEX_ROUTES[name], kind: 'encounter', measure: 'monthly', ...monthlyRoute(points), surge: false }));
 }

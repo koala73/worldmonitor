@@ -301,6 +301,70 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
     );
   });
 
+  it('wide skeleton mirrors the split map/panels layout of the app', () => {
+    // At 1440px and up the app lays the map beside the panels. A stacked
+    // skeleton (full-width map over the panels) moved both at the swap.
+    const wideBlock = (source, label) => {
+      const start = source.indexOf('@media (min-width:1440px)') !== -1
+        ? source.indexOf('@media (min-width:1440px)')
+        : source.indexOf('@media (min-width: 1440px)');
+      assert.notEqual(start, -1, `Expected a min-width:1440px block in ${label}`);
+      const open = source.indexOf('{', start);
+      return source.slice(open + 1, matchingBraceIndex(source, open));
+    };
+    const appTracks = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content'), 'grid-template-columns')[0];
+    const skeletonTracks = declarations(ruleBody(wideBlock(html, 'index.html'), '\\.skeleton-main'), 'grid-template-columns')[0];
+    assert.ok(appTracks && skeletonTracks, 'Expected split track lists in both main.css and the skeleton');
+    assert.equal(
+      skeletonTracks.replace('--wm-skeleton-map-col', '--map-col-width'),
+      appTracks.replace(/,\s+/g, ','),
+      'The skeleton split must use the same track list as .main-content at 1440px',
+    );
+
+    // A saved map width reaches the skeleton before first paint.
+    const script = html.match(/<script data-wm-map-prepaint>([\s\S]*?)<\/script>/);
+    const prepaint = (stored) => {
+      const props = new Map();
+      const classes = new Set();
+      runInNewContext(script[1], {
+        document: {
+          documentElement: {
+            classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+            style: { setProperty: (name, value) => props.set(name, value) },
+          },
+        },
+        localStorage: { getItem: (key) => stored[key] ?? null },
+      });
+      return { width: props.get('--wm-skeleton-map-col'), classes };
+    };
+    const splitLayout = readFileSync(join(root, 'src', 'app', 'split-layout.ts'), 'utf-8');
+    const bound = (name) => splitLayout.match(new RegExp(`${name} = (\\d+)`))[1];
+    assert.equal(prepaint({ 'map-col-width': '45%' }).width, '45%');
+    assert.equal(prepaint({ 'map-col-width': '2%' }).width, `${bound('MAP_COL_MIN_PERCENT')}%`);
+    assert.equal(prepaint({ 'map-col-width': '99%' }).width, `${bound('MAP_COL_MAX_PERCENT')}%`);
+    assert.equal(prepaint({}).width, undefined);
+
+    // Both columns sit in row 1, as in the app. Without an explicit row, a
+    // right-side map (column 3, first in the DOM) pushes the panels to row 2.
+    for (const sel of ['\\.skeleton-map', '\\.skeleton-grid']) {
+      assert.deepEqual(declarations(ruleBody(wideBlock(html, 'index.html'), sel), 'grid-row'), ['1'], `${sel} needs grid-row:1`);
+    }
+
+    // A saved right-side map is mirrored too.
+    assert.ok(prepaint({ 'map-side': 'right' }).classes.has('wm-map-right'));
+    assert.ok(!prepaint({ 'map-side': 'left' }).classes.has('wm-map-right'));
+    const appRight = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content\\.map-right:not\\(\\.map-hidden\\)'), 'grid-template-columns')[0];
+    const skeletonRight = declarations(ruleBody(wideBlock(html, 'index.html'), 'html\\.wm-map-right \\.skeleton-main'), 'grid-template-columns')[0];
+    assert.equal(skeletonRight.replace('--wm-skeleton-map-col', '--map-col-width'), appRight.replace(/,\s+/g, ','));
+  });
+
+  it('mobile skeleton reserves the analyst strip and chip nav above the panels', () => {
+    const breakpoint = mobileBreakpoint();
+    const grid = mediaRuleAtBreakpoint(html, breakpoint, '\\.skeleton-grid');
+    assert.ok(grid, 'Expected a mobile .skeleton-grid rule');
+    assert.deepEqual(declarations(grid, 'margin-top'), ['94px']);
+  });
+
   it('collapsed cohort: #mapSection is CREATED with .collapsed when the pref is set (#5159)', () => {
     // The pre-paint html.wm-map-collapsed critical CSS can only cover the boot
     // SKELETON: main.css sets the expanded mobile .map-section height with
