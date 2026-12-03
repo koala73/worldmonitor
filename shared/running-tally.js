@@ -49,7 +49,9 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|taken|abducted|missing)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
 ];
 
-const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/gi;
+// Stop at the first ceasefire/truce token so a later ceasefire event in the
+// same headline ("1,700 killed during truce as ceasefire collapses") survives.
+const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:(?!(?:ceasefire|truce)\b)[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/gi;
 const CEASEFIRE_MENTION_RE = /\b(?:ceasefire|truce)\b/i;
 
 const NEW_EVENT = [
