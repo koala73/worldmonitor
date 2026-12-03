@@ -1260,6 +1260,27 @@ export const VARIANT_PANEL_OVERRIDES: Partial<Record<string, Partial<Record<stri
  * Returns the effective panel config for a given key and variant,
  * applying variant-specific display overrides (name, premium, etc.).
  */
+/**
+ * The name a panel shows for a variant, in the language of `translate`. A
+ * variant rename in VARIANT_PANEL_OVERRIDES wins over the generic
+ * `panels.<key>` string.
+ */
+export function resolvePanelDisplayName(
+  panelKey: string,
+  variant: string,
+  translate: (key: string) => string,
+  fallback: string = panelKey,
+): string {
+  const translated = (lookup: string): string | null => {
+    const value = translate(lookup);
+    return value === lookup ? null : value;
+  };
+  const camelKey = panelKey.replace(/-([a-z])/g, (_match, group: string) => group.toUpperCase());
+  const overrideName = VARIANT_PANEL_OVERRIDES[variant]?.[panelKey]?.name;
+  if (overrideName) return translated(`panelVariants.${variant}.${camelKey}`) ?? overrideName;
+  return translated(`panels.${camelKey}`) ?? fallback;
+}
+
 export function getEffectivePanelConfig(key: string, variant: string): PanelConfig {
   const base = getVariantPanelConfigs(variant)?.[key] ?? ALL_PANELS[key];
   if (!base) return { name: key, enabled: false, priority: 2 };

@@ -213,8 +213,8 @@ export type AgentBusActionParseResult =
  *
  * Keyed exhaustively by AgentBusAction['type'] so adding a new action without
  * classifying its blast radius is a TypeScript error. The analyst server's
- * buildActionEvents does not yet emit focus_country, set_time_range,
- * set_layers or set_map_mode; their tiers apply once it does.
+ * buildActionEvents does not yet emit set_time_range or set_map_mode; their
+ * tiers apply once it does.
  */
 export type AnalystActionExecutionTier = 'auto_undo' | 'confirm' | 'handoff';
 

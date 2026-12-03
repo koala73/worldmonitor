@@ -11,40 +11,23 @@
  */
 
 import { parseAgentBusAction, type AgentBusAction } from '../../../../shared/agent-bus-actions';
-import type { DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
+import { MAX_LAYER_ACTION_TARGETS, type DashboardSettingsSection } from '../../../../shared/agent-bus-contract';
+import {
+  lookupCountry,
+  lookupLayer,
+  lookupPanel,
+  normalizePhrase,
+  type CountryName,
+  type LayerName,
+  type PanelName,
+} from './chat-analyst-vocabulary';
+
+export { ANALYST_PANEL_INTENTS } from './chat-analyst-vocabulary';
 
 // Matches compound visual keywords to avoid false-positives on bare nouns
 // (e.g. "UN Charter", "GDP", "chart a course", or "add panel to my dashboard").
 export const VISUAL_INTENT_RE =
   /\b(chart(\s+\w+)?\s+(prices?|data|rates?|trends?|performance|comparison|history)|graph(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|plot(\s+\w+)?\s+(prices?|data|rates?|trends?|performance)|visuali[sz]e|(show|give|get|make|build|create)\s+(me\s+)?(a\s+)?(custom\s+)?(chart|graph|plot|dashboard|trend|visualization)|price\s+chart|compare\s+(prices?|rates?|data|performance)|candlestick)\b/i;
-
-interface PanelIntent {
-  panelId: string;
-  name: string;
-  /** Exact regex source for the panel noun phrase (no outer slashes). */
-  nounSource: string;
-}
-
-/**
- * Canonical panel catalog allowlist for WM Analyst navigation & enablement.
- * Every panelId must exist in ALL_PANELS (verified by tests).
- */
-export const ANALYST_PANEL_INTENTS: readonly PanelIntent[] = [
-  { panelId: 'strategic-risk', name: 'Strategic Risk', nounSource: '(?:strategic\\s+risk|risk\\s+panel)' },
-  { panelId: 'forecast', name: 'Forecasts', nounSource: '(?:forecasts?|prediction\\s+markets?)(?:\\s+panel)?' },
-  { panelId: 'cii', name: 'CII', nounSource: '(?:cii|country\\s+instability(?:\\s+index)?|instability\\s+index)(?:\\s+panel)?' },
-  { panelId: 'markets', name: 'Markets', nounSource: '(?:markets?(?:\\s+panel)?|macro\\s+panel|finance\\s+panel)' },
-  { panelId: 'commodities', name: 'Commodities', nounSource: '(?:commodit(?:y|ies)(?:\\s+panel)?)' },
-  { panelId: 'macro-signals', name: 'Macro Signals', nounSource: '(?:macro\\s+signals?(?:\\s+panel)?)' },
-  { panelId: 'polymarket', name: 'Predictions', nounSource: '(?:polymarket(?:\\s+panel)?)' },
-  { panelId: 'economic', name: 'Economic Indicators', nounSource: '(?:economic\\s+indicators?(?:\\s+panel)?)' },
-  { panelId: 'deduction', name: 'Deduction', nounSource: '(?:deduction(?:\\s+panel)?|reasoning\\s+panel|hypothesis\\s+panel)' },
-  { panelId: 'regional-intelligence', name: 'Regional Intelligence', nounSource: '(?:regional\\s+intelligence|regional\\s+brief)(?:\\s+panel)?' },
-  { panelId: 'investigation-war-room', name: 'Investigation War Room', nounSource: '(?:war\\s+room|living\\s+investigations?|investigation\\s+panel)' },
-  { panelId: 'live-news', name: 'Live News', nounSource: '(?:live\\s+news(?:\\s+panel)?)' },
-  { panelId: 'crypto', name: 'Crypto', nounSource: '(?:crypto(?:\\s+panel)?)' },
-  { panelId: 'intel', name: 'Intel Feed', nounSource: '(?:intel(?:\\s+feed)?\\s+panel)' },
-] as const;
 
 // Analytical questions frequently contain "show" / "open" / "focus" alongside
 // domain nouns ("What do prediction markets show for Iran?", "Show me how
@@ -92,14 +75,199 @@ function isAnalyticalQuestion(rawQuery: string): boolean {
   return /\?\s*$/.test(query);
 }
 
-const COMMAND_PREFIX_SOURCE =
-  '(?:(?:please\\s+)?|(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+to\\s+)|(?:let(?:[\'’]s|s)\\s+))';
-
-const ENABLE_PANEL_VERB_SOURCE =
-  '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
+// A dashboard command opens its sentence with a verb, after an optional polite
+// lead ("Can you …", "I'd like to …", "Let's …").
+const COMMAND_LEAD_SOURCE =
+  '(?:(?:please|just|also|now|then|and|so)\\s+)*'
+  + '(?:(?:can|could|would|will)\\s+(?:you|we)\\s+(?:please\\s+)?|(?:i\\s+(?:want|would\\s+like)|i[\'’]d\\s+like)\\s+(?:you\\s+)?to\\s+|let(?:[\'’]s|s)\\s+)?'
+  + '(?:(?:please|just)\\s+)?';
 
 const OPEN_PANEL_VERB_SOURCE =
-  '(?:open|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|focus(?:\\s+on)?|show(?:\\s+me)?)';
+  '(?:open(?:\\s+up)?|pull\\s+up|bring\\s+up|go\\s+to|switch\\s+to|jump\\s+to|navigate\\s+to|take\\s+me\\s+to|show(?:\\s+(?:me|us))?|display)';
+// "Focus on" is mostly analysis ("Focus on markets: how did they react?"), so
+// it opens a panel only when the word "panel" follows the name.
+const FOCUS_PANEL_VERB_SOURCE = 'focus\\s+on';
+const ENABLE_PANEL_VERB_SOURCE = '(?:add|enable|turn\\s+on|switch\\s+on|activate|restore)';
+const MAP_MOVE_VERB_SOURCE = '(?:zoom|pan|fly|cent(?:er|re))';
+const LAYER_ON_VERB_SOURCE = '(?:show(?:\\s+(?:me|us))?|display|turn\\s+on|switch\\s+on|enable|add|activate)';
+const LAYER_OFF_VERB_SOURCE = '(?:hide|turn\\s+off|switch\\s+off|disable|remove|deactivate)';
+
+const COMMAND_VERB_SOURCE =
+  `(?:${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE}|${MAP_MOVE_VERB_SOURCE}|${LAYER_OFF_VERB_SOURCE}|move|focus|pin|save)`;
+const COMMAND_START_RE = new RegExp(`^\\s*${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b`, 'i');
+// A map verb opens a command when a direction or the map follows it ("zoom to
+// Ukraine", "pan the map", "pan left"), not a noun ("Zoom shares fell").
+const MAP_MOVE_FOLLOWER_SOURCE =
+  '(?:the|my|in|out|back|over|across|around|away|to|towards?|on|onto|into|there|here|left|right|up|down|north|south|east|west|way|further|farther|closer|slightly|a\\s+(?:bit|little))';
+const MAP_MOVE_START_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}${MAP_MOVE_VERB_SOURCE}(?:\\s+${MAP_MOVE_FOLLOWER_SOURCE}\\b|[\\s.!?]*$)`,
+  'i',
+);
+
+// Where a second command may begin: "…, then zoom", "… and open", "…; hide",
+// "… — pan", "…, turn on".
+const CHAIN_POINT_RE = new RegExp(
+  `(?:\\s*[;—–]\\s*|\\s+-\\s+|\\s*,\\s*(?:and\\s+)?then\\s+|,?\\s+and(?:\\s+then)?\\s+|\\s+then\\s+|\\s*,\\s*)(?=${COMMAND_LEAD_SOURCE}${COMMAND_VERB_SOURCE}\\b)`,
+  'gi',
+);
+
+const PANEL_CLAUSE_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}(?<verb>${OPEN_PANEL_VERB_SOURCE}|${FOCUS_PANEL_VERB_SOURCE}|${ENABLE_PANEL_VERB_SOURCE})\\s+(?<object>\\S.*)$`,
+  'is',
+);
+const ENABLE_PANEL_VERB_RE = new RegExp(`^${ENABLE_PANEL_VERB_SOURCE}$`, 'i');
+const FOCUS_PANEL_VERB_RE = new RegExp(`^${FOCUS_PANEL_VERB_SOURCE}$`, 'i');
+
+const TRAILING_FILLER_RE = /(?:[\s.,;:?!]|\b(?:please|now|for\s+me)\b)+$/i;
+const DASHBOARD_TAIL_RE =
+  /\s+(?:back\s+)?(?:to|on|onto|in|into)\s+(?:my|the|our)\s+(?:dashboard|screen|workspace|layout)$|\s+back$/i;
+// "the Forecasts panel, the CII panel etc." names Forecasts. The word "panel"
+// marks the end of the name, so text after it may continue the sentence.
+const PANEL_NOUN_RE =
+  /^(?<name>.+?)\s+panels?(?=$|\s*[,;:.!?—–(]|\s+(?:and|then|to|on|onto|in|into|for|please|now|so|with|back)\b)/i;
+const LEADING_DETERMINER_RE = /^(?:the|my|our|a|an|this)\s+/i;
+// A request for analysis may follow a bare name: "Open Markets, then tell me
+// what moved". Any other tail keeps the whole object as the name.
+const REQUEST_AFTER_NAME_RE =
+  /^(?<name>.+?)(?:\s*,\s*(?:and\s+)?then|\s+and\s+then|\s+then|\s+and)\s+(?:(?:tell|give|show|brief|walk)\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\b/i;
+const SHOW_VERB_RE = /^(?:show|display)\b/i;
+
+interface PanelCommand {
+  kind: 'open' | 'enable';
+  panel: PanelName;
+  /** One word names the panel and the command does not call it a panel. */
+  oneBareWord: boolean;
+}
+
+function lookupWithDeterminer(phrase: string): PanelName | undefined {
+  const bare = phrase.replace(LEADING_DETERMINER_RE, '');
+  return lookupPanel(phrase) ?? (bare !== phrase ? lookupPanel(bare) : undefined);
+}
+
+// Without the word "panel", the name must be the whole object of the verb, so
+// "Open markets and free trade are under pressure" names nothing.
+function parsePanelClause(clause: string): PanelCommand | null {
+  const groups = PANEL_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.verb || !groups.object) return null;
+  const verb = groups.verb.replace(/\s+/g, ' ');
+  const object = groups.object.replace(TRAILING_FILLER_RE, '').replace(DASHBOARD_TAIL_RE, '');
+  const named = PANEL_NOUN_RE.exec(object)?.groups?.name;
+  if (!named && FOCUS_PANEL_VERB_RE.test(verb)) return null;
+  const bare = lookupWithDeterminer(object) ? object : REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? object;
+  // "Show Europe" and "Display the Middle East" could ask for the map or for
+  // the panel, so they open neither.
+  if (!named && SHOW_VERB_RE.test(verb) && isRegionName(bare.replace(LEADING_DETERMINER_RE, ''))) return null;
+  const panel = named
+    ? lookupWithDeterminer(`${named} panel`) ?? lookupWithDeterminer(named)
+    : lookupWithDeterminer(bare);
+  if (!panel) return null;
+  return {
+    kind: ENABLE_PANEL_VERB_RE.test(verb) ? 'enable' : 'open',
+    panel,
+    oneBareWord: !named && !normalizePhrase(lookupPanel(bare) ? bare : bare.replace(LEADING_DETERMINER_RE, '')).includes(' '),
+  };
+}
+
+const QUESTION_SENTENCE_RE = /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did)\b|\?\s*$/i;
+
+// "Open markets. What do they mean for trade?" reads as analysis.
+function hasQuestionSentence(query: string): boolean {
+  return splitSentences(stripLeadingInterjection(query))
+    .map(stripLeadingInterjection)
+    .some((sentence) => !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence));
+}
+
+const LAYER_CLAUSE_RE = new RegExp(
+  `^\\s*${COMMAND_LEAD_SOURCE}(?:(?<on>${LAYER_ON_VERB_SOURCE})|${LAYER_OFF_VERB_SOURCE})\\s+(?<object>\\S.*)$`,
+  'is',
+);
+// A layer command calls its target a layer or puts it on the map: "Turn on the
+// Fires layer", "Show Fires on the map". "Turn on the Fires layer in Ukraine"
+// asks for more than a layer switch, so it names nothing.
+const MAP_PLACE_SOURCE = '(?:on|onto|to|from|off|in)\\s+(?:the\\s+|my\\s+)?(?:map|globe)';
+const LAYER_OBJECT_RE = new RegExp(
+  `^(?<list>.+?)(?:\\s+(?:layers?|overlays?)(?:\\s+${MAP_PLACE_SOURCE})?|\\s+${MAP_PLACE_SOURCE})$`,
+  'is',
+);
+const LAYER_LIST_SEPARATOR_RE = /\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+/i;
+const LAYER_NOUN_TAIL_RE = /\s+(?:layers?|overlays?)$/i;
+
+interface LayerCommand {
+  on: boolean;
+  layers: LayerName[];
+  /** Where the layer names sit in the clause. */
+  namesStart: number;
+  namesEnd: number;
+}
+
+// Every item of the list must be a layer label, so "Turn on the Fires and
+// Ukraine layers" switches nothing.
+function parseLayerClause(clause: string): LayerCommand | null {
+  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.object) return null;
+  const list = LAYER_OBJECT_RE.exec(groups.object.replace(TRAILING_FILLER_RE, ''))?.groups?.list;
+  if (!list) return null;
+  const layers: LayerName[] = [];
+  for (const item of list.split(LAYER_LIST_SEPARATOR_RE)) {
+    const layer = lookupLayer(item.replace(LEADING_DETERMINER_RE, '').replace(LAYER_NOUN_TAIL_RE, ''));
+    if (!layer) return null;
+    layers.push(layer);
+  }
+  const namesStart = clause.length - groups.object.length;
+  return { on: groups.on !== undefined, layers, namesStart, namesEnd: namesStart + list.length };
+}
+
+// A chain point splits only when what follows is itself a command, so "Open
+// markets, open borders" and "Open markets and open borders are under
+// pressure" each stay one clause of analysis.
+function isChainedCommand(clause: string): boolean {
+  if (MAP_MOVE_START_RE.test(clause) || parsePanelClause(clause) || parseLayerClause(clause)) return true;
+  return COMMAND_START_RE.test(clause)
+    && (isMapCommand(clause) || OPEN_SETTINGS_COMMAND_RE.test(clause) || INVESTIGATION_ID_IN_TEXT_RE.test(clause));
+}
+
+interface ClauseSpan {
+  start: number;
+  end: number;
+}
+
+function commandClauseSpans(sentence: string): ClauseSpan[] {
+  const spans: ClauseSpan[] = [];
+  let end = sentence.length;
+  for (const point of [...sentence.matchAll(CHAIN_POINT_RE)].reverse()) {
+    const start = point.index + point[0].length;
+    if (!isChainedCommand(sentence.slice(start, end))) continue;
+    spans.unshift({ start, end });
+    end = point.index;
+  }
+  spans.unshift({ start: 0, end });
+  return spans;
+}
+
+function commandClauses(sentence: string): string[] {
+  return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
+}
+
+// The panel and layer grammars already act on a message that opens this way,
+// so the map gate must not read it as analysis because it ends in a question
+// mark or a question follows: "Hide the Fires layer and zoom the map to
+// Ukraine?" asks for both changes.
+function opensWithParsedCommand(text: string): boolean {
+  const sentence = stripLeadingInterjection(splitSentences(stripLeadingInterjection(text))[0] ?? '');
+  if (!COMMAND_START_RE.test(sentence) || ANALYTICAL_SHOW_CLAUSE_RE.test(sentence)) return false;
+  const first = commandClauses(sentence)[0] ?? '';
+  return parsePanelClause(first) !== null || parseLayerClause(first) !== null;
+}
+
+// Sentences that open with a command, split into their chained commands. A
+// question sentence beside them ("Open Markets. What changed?") is skipped,
+// never mined for verbs ("How do I open the Markets panel and add Crypto?").
+function commandSentenceClauses(query: string): string[][] {
+  return splitSentences(stripLeadingInterjection(query))
+    .map(stripLeadingInterjection)
+    .filter((sentence) => COMMAND_START_RE.test(sentence) && !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence))
+    .map(commandClauses);
+}
 
 const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
 const PIN_INVESTIGATION_RE =
@@ -119,36 +287,111 @@ const VIEW_INTENTS = [
   { view: 'oceania', label: 'Show Oceania', pattern: /\b(oceania|australia|new\s+zealand|pacific)\b/i },
 ] as const;
 
+function isRegionName(text: string): boolean {
+  const rest = VIEW_INTENTS.reduce(
+    (left, { pattern }) => left.replace(new RegExp(pattern.source, `${pattern.flags}g`), ' '),
+    text,
+  );
+  return !/[\p{L}\p{N}]/u.test(rest);
+}
+
+// "Show me the global map" moves the map, but "Show me the Global Map panel"
+// and "Show Global Map reacting to the news" name a panel or ask for analysis,
+// so the show/switch form needs the map noun to end the phrase.
 const MAP_VIEW_RE =
-  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'-]+\s+){1,4}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+  /\b(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)\b|\b(?:show(?:\s+(?:me|us))?|zoom|pan|fly|center|move|focus)\s+(?:the\s+)?(?:[\w.'’&()-]+\s+){1,6}on\s+(?:the\s+)?(?:map|globe)\b|\b(?:show(?:\s+(?:me|us))?|switch(?:\s+to)?)\s+(?:the\s+)?(?:(?:[A-Za-z.]+\s+){0,2})?(?:map(?:\s+view)?|globe)(?=\s*$|\s*[.,;:!?—–]|\s+-\s|\s+(?:of|to|from|and|then|with|for|in|on|over|at|please|now)\b)|\b(?:map|globe)\b[^.?!;]*?(?:,\s*|\band\s+|\bthen\s+)(?:zoom|pan|fly|center)\s+(?:in\s+)?(?:to|on|over)\b/i;
+
+// "Focus on Global Map" names a panel, so its verb does not open the map
+// grammar; "Focus on the map of Europe" and "Focus on world map" still do.
+const FOCUS_ON_MAP_RE = /\bfocus\s+on\s+((?:[A-Za-z.]+\s+)?(?:map(?:\s+view)?|globe))\b/gi;
+
+// "Show Türkiye on the map": the map grammar reads unaccented letters.
+function isMapCommand(text: string): boolean {
+  const folded = text.normalize('NFKD').replace(/\p{Diacritic}/gu, '');
+  return MAP_VIEW_RE.test(folded.replace(FOCUS_ON_MAP_RE, (phrase, object: string) =>
+    lookupPanel(object) ? `${' '.repeat(phrase.length - object.length)}${object}` : phrase));
+}
 
 // Map destination, in order of precedence:
+//   "show X on the map"       -> X ("Show Ukraine on the map")
 //   "from X to Y"             -> Y ("Zoom the map from the U.S. to Asia")
 //   movement preposition + Y  -> Y ("Pan the Pacific map to Asia")
 //   first clause of command   -> "Show Europe on the map, then summarize Asia"
-// Each candidate stops at the next clause break so a follow-up cannot win.
+// The first clause of a panel command names a destination only beside a
+// movement clause: "Open the Europe panel and zoom the map" moves to Europe,
+// "Open the Europe panel and tell me if I should zoom the map to Ukraine" does not.
+// A country must be the whole destination; otherwise the first region named
+// wins. Each candidate stops at the next clause break so a follow-up cannot
+// win, except that a country name may span one ("Bosnia and Herzegovina").
 const CLAUSE_BREAK_RE = /[,;]|\b(?:then|and)\b/i;
+const CLAUSE_BREAKS_RE = new RegExp(CLAUSE_BREAK_RE.source, 'gi');
 const FROM_TO_TARGET_RE = /\bfrom\b.*?\bto\s+(.+)/i;
 const PREPOSITION_TARGET_RE =
-  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:to|on|over|onto|into|of)\s+(.+)/i;
+  /\b(?:zoom|pan|fly|center|move|focus|show|switch)\b[^?!;]*?\b(?:over\s+to|to|on|over|onto|into|of)\s+(.+)/i;
+const ON_MAP_TAIL_RE = /\s+(?:on|in)\s+(?:the\s+|my\s+)?(?:map|globe)$/i;
 
-// A movement clause opens with the verb, optionally after a polite prefix, so
-// "summarize what forecasts show for Europe" is not a map movement.
-const MOVEMENT_VERB_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+|let(?:['’]s|s)\s+)?(?:just\s+)?(?:zoom|pan|fly|center|move|focus|show|switch)\b/i;
+// A movement clause opens with the verb, after the lead any command may take,
+// so "summarize what forecasts show for Europe" is not a map movement.
+const MOVEMENT_LEAD_SOURCE = `^\\s*${COMMAND_LEAD_SOURCE}`;
+const MOVEMENT_VERB_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}(?:zoom|pan|fly|center|move|focus|show|switch)\\b`, 'i');
+const SHOW_OBJECT_RE = new RegExp(`${MOVEMENT_LEAD_SOURCE}show(?:\\s+(?:me|us))?\\s+`, 'i');
 
-function mapTargetView(clause: string): (typeof VIEW_INTENTS)[number] | undefined {
+type ViewIntent = (typeof VIEW_INTENTS)[number];
+type MapTarget = { country: CountryName } | { view: ViewIntent };
+
+// The United States keeps the Americas view the map has always used for it.
+function focusableCountry(text: string): CountryName | undefined {
+  const country = lookupCountry(text);
+  return country?.iso2 === 'US' ? undefined : country;
+}
+
+// The country that `tail` opens with, trying the longest span first.
+function countryAt(tail: string, needsMapNoun: boolean): CountryName | undefined {
+  const ends = [...tail.matchAll(CLAUSE_BREAKS_RE)].map((m) => m.index).concat(tail.length).sort((a, b) => b - a);
+  for (const end of ends) {
+    const candidate = tail.slice(0, end).replace(TRAILING_FILLER_RE, '');
+    if (needsMapNoun && !ON_MAP_TAIL_RE.test(candidate)) continue;
+    const country = focusableCountry(candidate.replace(ON_MAP_TAIL_RE, ''));
+    if (country) return country;
+  }
+  return undefined;
+}
+
+function clauseParts(clause: string): Array<{ text: string; start: number }> {
+  const parts: Array<{ text: string; start: number }> = [];
+  let start = 0;
+  for (const point of clause.matchAll(CLAUSE_BREAKS_RE)) {
+    parts.push({ text: clause.slice(start, point.index), start });
+    start = point.index + point[0].length;
+  }
+  parts.push({ text: clause.slice(start), start });
+  return parts;
+}
+
+function mapTarget(clause: string): MapTarget | undefined {
   // Check clauses with a movement verb in order so "Show the map and zoom to Asia"
   // advances past "Show the map", while a follow-up without a movement verb
   // (", then summarize flights from Asia to Africa") cannot supply the route.
-  const parts = clause.split(CLAUSE_BREAK_RE);
-  for (const part of parts) {
+  const parts = clauseParts(clause);
+  let moves = false;
+  for (const { text: part, start } of parts) {
     if (!MOVEMENT_VERB_RE.test(part)) continue;
-    const target = (FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part))?.[1];
-    const intent = (target ? firstNamedView(target) : undefined) ?? firstNamedView(part);
-    if (intent) return intent;
+    moves = true;
+    const shown = SHOW_OBJECT_RE.exec(part);
+    const route = FROM_TO_TARGET_RE.exec(part) ?? PREPOSITION_TARGET_RE.exec(part);
+    const routeTarget = route?.[1];
+    const country = (shown ? countryAt(clause.slice(start + shown[0].length), true) : undefined)
+      ?? (route && routeTarget
+        ? countryAt(clause.slice(start + route.index + route[0].length - routeTarget.length), false)
+        : undefined);
+    if (country) return { country };
+    const view = (routeTarget ? firstNamedView(routeTarget) : undefined) ?? firstNamedView(part);
+    if (view) return { view };
   }
-  return firstNamedView(parts[0] ?? clause);
+  const first = parts[0]?.text ?? clause;
+  if (!moves && parsePanelClause(first)) return undefined;
+  const view = firstNamedView(first);
+  return view ? { view } : undefined;
 }
 
 // Sentences end at . ? ! followed by whitespace, in either case ("…panel. does
@@ -163,8 +406,8 @@ function splitSentences(text: string): string[] {
 
 // The region named first wins, so a follow-up that mentions another region
 // ("Zoom the map to Asia. Any news about Europe?") cannot override it.
-function firstNamedView(text: string): (typeof VIEW_INTENTS)[number] | undefined {
-  let best: { intent: (typeof VIEW_INTENTS)[number]; index: number } | undefined;
+function firstNamedView(text: string): ViewIntent | undefined {
+  let best: { intent: ViewIntent; index: number } | undefined;
   for (const intent of VIEW_INTENTS) {
     const index = text.search(intent.pattern);
     if (index >= 0 && (!best || index < best.index)) best = { intent, index };
@@ -269,75 +512,134 @@ function validatedAction(input: unknown): AgentBusAction | null {
   return parsed.ok ? parsed.action : null;
 }
 
-function buildEnablePanelAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  for (const candidate of ANALYST_PANEL_INTENTS) {
-    // Direct imperative: "add the Forecasts panel", "enable Strategic Risk",
-    // "turn on Markets panel", "can you add CII to my dashboard"
-    const directRe = new RegExp(
-      `^\\s*${COMMAND_PREFIX_SOURCE}${ENABLE_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+|a\\s+)?${candidate.nounSource}(?:\\s+panel)?\\b`,
-      'i',
-    );
-    if (directRe.test(stripLeadingInterjection(query))) {
-      return validatedAction({
-        type: 'enable_panel',
-        label: `Enable & open ${candidate.name}`,
-        panelId: candidate.panelId,
-        openAfter: true,
-        reason: 'Click to enable and open this panel on your dashboard.',
-      });
+function buildPanelAction(query: string): AgentBusAction | null {
+  const besideQuestion = hasQuestionSentence(query);
+  for (const clauses of commandSentenceClauses(query)) {
+    for (const clause of clauses) {
+      const command = parsePanelClause(clause);
+      if (!command) continue;
+      // "Open markets. What do they mean for trade?" may not be a command. A
+      // second command in its sentence settles that it is one.
+      if (command.oneBareWord && besideQuestion && clauses.length === 1) continue;
+      const { panelId, name } = command.panel;
+      return command.kind === 'enable'
+        ? validatedAction({
+          type: 'enable_panel',
+          label: `Enable & open ${name}`,
+          panelId,
+          openAfter: true,
+          reason: 'Click to enable and open this panel on your dashboard.',
+        })
+        : validatedAction({
+          type: 'open_panel',
+          label: `Open ${name}`,
+          panelId,
+          reason: 'Analyst inferred an explicit panel focus request.',
+        });
     }
   }
   return null;
 }
 
-function buildOpenPanelAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  for (const candidate of ANALYST_PANEL_INTENTS) {
-    const directRe = new RegExp(
-      `\\b${OPEN_PANEL_VERB_SOURCE}\\s+(?:the\\s+|my\\s+)?${candidate.nounSource}\\b`,
-      'i',
-    );
-    if (directRe.test(query)) {
-      // Guard bare "markets" / "forecasts" inside analytical phrases such as
-      // "show markets reacting to..." or "focus on markets impact" unless
-      // paired with an explicit non-analytical verb or "panel".
-      if (
-        /\b(?:markets?|forecasts?|commodities|crypto)\b/i.test(query)
-        && !/\bpanel\b/i.test(query)
-        && /\b(?:show(?:\s+me)?|focus(?:\s+on)?)\s+(?:the\s+|my\s+)?(?:markets?|forecasts?|commodities|crypto)\s+(?:react\w*|impact\w*|mov\w*|out\w*|risk\w*|trend\w*|data|pric\w*|after|since|for|in|on|during)\b/i.test(query)
-      ) {
-        continue;
-      }
-      return validatedAction({
-        type: 'open_panel',
-        label: `Open ${candidate.name}`,
-        panelId: candidate.panelId,
-        reason: 'Analyst inferred an explicit panel focus request.',
-      });
-    }
-  }
-  return null;
+function overwrite(text: string, start: number, end: number, fill: string): string {
+  return text.slice(0, start) + fill.padEnd(end - start) + text.slice(end);
 }
 
-function buildSetViewAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
+// The sentence as the map grammar reads it, at the same length.
+// Layer names are blanked: "Show Middle East Strikes on the map" switches a
+// layer and does not move the map to the Middle East. The rest of a layer
+// command still counts, so "Show the Fires layer on the map and zoom to
+// Ukraine" keeps its map noun.
+// A chain separator the map grammar does not read becomes ";", so the
+// destination in "Zoom the map to Ukraine — turn on the Fires layer" ends at
+// Ukraine.
+function forMapGrammar(sentence: string): string {
+  const command = stripLeadingInterjection(sentence);
+  if (!COMMAND_START_RE.test(command)) return sentence;
+  let text = command;
+  let previousEnd = 0;
+  for (const { start, end } of commandClauseSpans(command)) {
+    if (start > previousEnd && !CLAUSE_BREAK_RE.test(command.slice(previousEnd, start))) {
+      text = overwrite(text, previousEnd, start, ';');
+    }
+    previousEnd = end;
+    const layer = parseLayerClause(command.slice(start, end));
+    if (layer) text = overwrite(text, start + layer.namesStart, start + layer.namesEnd, '');
+  }
+  return text;
+}
+
+function buildMapMoveAction(query: string): AgentBusAction | null {
+  if (isAnalyticalQuestion(query) && !opensWithParsedCommand(query)) return null;
   // The command lives in one sentence; a map verb inside a question
   // ("Does the dashboard zoom the map to Asia?") is not a command.
-  // Take the first map sentence that names a region ("Show the map. Pan the
-  // map to Europe"), skipping sentences that are questions.
-  let intent: (typeof VIEW_INTENTS)[number] | undefined;
+  // Take the first map sentence that names a destination ("Show the map. Pan
+  // the map to Europe"), skipping sentences that are questions.
+  let target: MapTarget | undefined;
   for (const sentence of splitSentences(stripLeadingInterjection(query))) {
-    if (!MAP_VIEW_RE.test(sentence) || isAnalyticalQuestion(sentence)) continue;
-    intent = mapTargetView(mapCommandClause(sentence));
-    if (intent) break;
+    const command = forMapGrammar(sentence);
+    if (!isMapCommand(command)) continue;
+    if (isAnalyticalQuestion(command) && !opensWithParsedCommand(sentence)) continue;
+    target = mapTarget(mapCommandClause(command));
+    if (target) break;
   }
-  if (!intent) return null;
+  if (!target) return null;
+  if ('country' in target) {
+    return validatedAction({
+      type: 'focus_country',
+      label: `Focus map on ${target.country.name}`,
+      iso2: target.country.iso2,
+      reason: 'Analyst inferred an explicit map focus request.',
+    });
+  }
   return validatedAction({
     type: 'set_view',
-    label: intent.label,
-    view: intent.view,
+    label: target.view.label,
+    view: target.view.view,
     reason: 'Analyst inferred an explicit map view request.',
+  });
+}
+
+function layerList(names: readonly string[]): string {
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function layersLabel(on: readonly string[], off: readonly string[]): string {
+  const noun = on.length + off.length === 1 ? 'layer' : 'layers';
+  const label = on.length && off.length
+    ? `Show ${layerList(on)}, hide ${layerList(off)}`
+    : `${on.length ? 'Show' : 'Hide'} the ${layerList(on.length ? on : off)} ${noun}`;
+  return label.length <= 96 ? label : `Update ${on.length + off.length} map layers`;
+}
+
+// One action for every layer the message switches. A layer asked both on and
+// off is dropped, and a list longer than the action accepts is declined rather
+// than cut short.
+function buildLayersAction(query: string): AgentBusAction | null {
+  const requested = new Map<string, { name: string; on: boolean }>();
+  const contradicted = new Set<string>();
+  for (const clauses of commandSentenceClauses(query)) {
+    for (const clause of clauses) {
+      const command = parseLayerClause(clause);
+      if (!command) continue;
+      for (const layer of command.layers) {
+        const earlier = requested.get(layer.key);
+        if (!earlier) requested.set(layer.key, { name: layer.name, on: command.on });
+        else if (earlier.on !== command.on) contradicted.add(layer.key);
+      }
+    }
+  }
+  for (const key of contradicted) requested.delete(key);
+  if (requested.size === 0 || requested.size > MAX_LAYER_ACTION_TARGETS) return null;
+  const entries = [...requested];
+  return validatedAction({
+    type: 'set_layers',
+    label: layersLabel(
+      entries.filter(([, layer]) => layer.on).map(([, layer]) => layer.name),
+      entries.filter(([, layer]) => !layer.on).map(([, layer]) => layer.name),
+    ),
+    layers: Object.fromEntries(entries.map(([key, layer]) => [key, layer.on])),
+    reason: 'Analyst inferred an explicit map layer request.',
   });
 }
 
@@ -387,15 +689,17 @@ const PRICE_SERIES_RE = /\bprice\s+(?:history|over\s+time|comparison|trends?)\b/
 // us a chart?" is analysis. Other visual phrases only count outside questions,
 // so "What does the oil price chart indicate about demand?" stays analysis.
 const EXPLICIT_CHART_REQUEST_RE =
-  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard)\b/i;
+  /^\s*(?:please\s+)?(?:(?:can|could|would|will|may)\s+(?:you|we|i)\s+(?:please\s+)?)?(?:(?:i\s+(?:want|would\s+like)|i['’]d\s+like)\s+(?:you\s+)?to\s+)?(?:show|give|get|make|build|create|draw)\s+(?:me\s+|us\s+)?(?:(?:a|an|the)\s+)?(?<subject>(?:(?!(?:how|what|why|when|where|who|which|whether|if)\b)[\w-]+\s+){0,2}(?:chart|graph|plot|visualization|dashboard))\b/i;
 
 // "Chart oil prices?" — a chart verb opening the message is a command.
 const CHART_VERB_COMMAND_RE = /^\s*(?:please\s+)?(?:chart|graph|plot|visuali[sz]e)\b/i;
 
 function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   const stripped = stripLeadingInterjection(query);
+  // "Show me the AI Regulation Dashboard" names a panel, not a new chart.
+  const explicitSubject = EXPLICIT_CHART_REQUEST_RE.exec(stripped)?.groups?.subject;
   const wantsChart =
-    (EXPLICIT_CHART_REQUEST_RE.test(stripped) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
+    (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
     || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(query))
     || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
   if (!wantsChart) return null;
@@ -426,19 +730,22 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
   return null;
 }
 
+const MAP_PANEL_ID = 'map';
+
 export function buildActionEvents(query: string): AgentBusAction[] {
-  const enablePanel = buildEnablePanelAction(query);
-  const openPanel = enablePanel ? null : buildOpenPanelAction(query);
-  const openSettings = buildOpenSettingsAction(query);
-  const openBilling = buildOpenBillingAction(query);
+  const mapMove = buildMapMoveAction(query);
+  // A map command already brings the map into view, so "Show me the global
+  // map" moves the map instead of also opening the panel named "Global Map".
+  const panel = buildPanelAction(query);
+  const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
 
   return [
     buildInvestigationAction(query),
-    enablePanel,
-    openPanel,
-    buildSetViewAction(query),
-    openSettings,
-    openBilling,
+    panelAction,
+    mapMove,
+    buildLayersAction(query),
+    buildOpenSettingsAction(query),
+    buildOpenBillingAction(query),
     buildSuggestWidgetAction(query),
   ].filter((action): action is AgentBusAction => action !== null);
 }
