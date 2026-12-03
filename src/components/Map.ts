@@ -72,7 +72,7 @@ import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-pr
 import { TIME_RANGE_MS, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
-import { initI18n, t } from '@/services/i18n';
+import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
@@ -639,9 +639,9 @@ export class MapComponent {
     controls.className = 'map-controls';
     this.controlsEl = controls;
     setTrustedHtml(controls, trustedHtml(`
-      <button class="map-control-btn" data-action="zoom-in" aria-label="Zoom in">+</button>
-      <button class="map-control-btn" data-action="zoom-out" aria-label="Zoom out">−</button>
-      <button class="map-control-btn" data-action="reset" aria-label="Reset rotation">⟲</button>
+      <button class="map-control-btn" data-action="zoom-in" aria-label="${t('components.deckgl.zoomIn')}">+</button>
+      <button class="map-control-btn" data-action="zoom-out" aria-label="${t('components.deckgl.zoomOut')}">−</button>
+      <button class="map-control-btn" data-action="reset" aria-label="${t('components.deckgl.resetView')}">⟲</button>
     `, "legacy direct innerHTML migration"));
 
     controls.addEventListener('click', (e) => {
@@ -667,11 +667,11 @@ export class MapComponent {
       { value: '24h', label: '24H' },
       { value: '48h', label: '48H' },
       { value: '7d', label: '7D' },
-      { value: 'all', label: 'ALL' },
+      { value: 'all', label: t('components.deckgl.timeAll').toLocaleUpperCase(getCurrentLanguageTag()) },
     ];
 
     setTrustedHtml(slider, trustedHtml(`
-      <span class="time-slider-label">TIME RANGE</span>
+      <span class="time-slider-label">${t('components.deckgl.timeRange').toLocaleUpperCase(getCurrentLanguageTag())}</span>
       <div class="time-slider-buttons">
         ${ranges
         .map(
@@ -834,7 +834,7 @@ export class MapComponent {
 
     layers.forEach((layer) => {
       const layerLabel = this.getLayerControlLabel(layer);
-      const explainLabel = `Explain ${layerLabel} layer`;
+      const explainLabel = t('components.deckgl.explainLayer', { layer: layerLabel });
       const row = document.createElement('div');
       row.className = 'layer-toggle-row';
       row.dataset.layer = layer;
@@ -966,7 +966,7 @@ export class MapComponent {
     const helpHeader = `
       <div class="layer-help-header">
         <span>${t('components.deckgl.layerHelp.title')}</span>
-        <button class="layer-help-close" aria-label="Close">×</button>
+        <button class="layer-help-close" aria-label="${t('common.close')}">×</button>
       </div>
     `;
 
@@ -2540,10 +2540,8 @@ export class MapComponent {
       }
       this.container.appendChild(summary);
     }
-    summary.textContent = `${shown}/${total} markers`;
-    // Untranslated literal, matching the per-layer badge and its existing i18n
-    // follow-up.
-    summary.title = `Showing ${shown} of ${total} markers — the most significant, and those nearest the current view. The map caps markers per layer to keep interaction responsive; pan or zoom to bring others in.`;
+    summary.textContent = t('components.deckgl.markerBudget', { shown, total });
+    summary.title = t('components.deckgl.markerBudgetHint', { shown, total });
   }
 
   /** Markers this render pass drew, and what the budget withheld (#7112). */
@@ -3557,7 +3555,7 @@ export class MapComponent {
         div.style.top = `${pos[1]}px`;
         div.style.zIndex = center.type === 'global' ? '45' : '35';
         div.textContent = icon;
-        div.title = `${center.name} Financial Center`;
+        div.title = t('components.deckgl.tooltip.namedFinancialCenter', { name: center.name });
 
         if ((this.state.zoom >= 2 && center.type === 'global') || this.state.zoom >= 3) {
           const label = document.createElement('span');
@@ -3928,7 +3926,7 @@ export class MapComponent {
           const darkIndicator = document.createElement('div');
           darkIndicator.className = 'dark-vessel-indicator';
           darkIndicator.textContent = '⚠️';
-          darkIndicator.title = 'AIS Signal Lost';
+          darkIndicator.title = t('popups.militaryVessel.aisDark');
           div.appendChild(darkIndicator);
         }
 
@@ -4196,8 +4194,8 @@ export class MapComponent {
       div.style.left = `${cluster.pos[0]}px`;
       div.style.top = `${cluster.pos[1]}px`;
       div.title = isCluster
-        ? `${primary.country}: ${cluster.items.length} conflict events${fatalities > 0 ? `, ${fatalities} fatalities` : ''}`
-        : `${primary.country}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${primary.fatalities} fatalities` : ''}`;
+        ? `${countryLabel(primary.country)}: ${t('components.deckgl.tooltip.conflictEventsCount', { count: cluster.items.length })}${fatalities > 0 ? `, ${t('components.deckgl.tooltip.fatalitiesCount', { count: fatalities })}` : ''}`
+        : `${countryLabel(primary.country)}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${t('components.deckgl.tooltip.fatalitiesCount', { count: primary.fatalities })}` : ''}`;
 
       if (isCluster) {
         const badge = document.createElement('span');
@@ -4230,7 +4228,7 @@ export class MapComponent {
     ].join(';');
     const closeBtn = document.createElement('button');
     closeBtn.style.cssText = 'position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;';
-    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.setAttribute('aria-label', t('common.close'));
     closeBtn.textContent = '×';
     closeBtn.addEventListener('click', () => tooltip.remove());
     tooltip.appendChild(closeBtn);
@@ -4254,19 +4252,19 @@ export class MapComponent {
 
     const title = document.createElement('div');
     title.style.cssText = 'font-weight:bold;color:#00d4ff;padding-right:18px;';
-    title.textContent = `\u{1F4F7} ${cam.title || cam.category || 'Webcam'}`;
+    title.textContent = `\u{1F4F7} ${cam.title || cam.category || t('components.deckgl.tooltip.webcam')}`;
     tooltip.appendChild(title);
 
     const meta = document.createElement('div');
     meta.style.cssText = 'opacity:0.7;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-top:2px;';
-    meta.textContent = [cam.country, cam.category].filter(Boolean).join(' \u00B7 ');
+    meta.textContent = [cam.country && countryLabel(cam.country), cam.category].filter(Boolean).join(' \u00B7 ');
     if (meta.textContent) tooltip.appendChild(meta);
 
     const previewDiv = document.createElement('div');
     previewDiv.style.marginTop = '6px';
     const loadingSpan = document.createElement('span');
     loadingSpan.style.cssText = 'opacity:0.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
-    loadingSpan.textContent = 'Loading preview...';
+    loadingSpan.textContent = t('components.deckgl.webcam.loadingPreview');
     previewDiv.appendChild(loadingSpan);
     tooltip.appendChild(previewDiv);
 
@@ -4276,7 +4274,7 @@ export class MapComponent {
       link.target = '_blank';
       link.rel = 'noopener';
       link.style.cssText = 'display:block;margin-top:4px;color:#00d4ff;font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-decoration:none;';
-      link.textContent = 'Open on Windy \u2197';
+      link.textContent = t('components.deckgl.webcam.openOnWindy');
       tooltip.appendChild(link);
     }
 
@@ -4296,7 +4294,7 @@ export class MapComponent {
           } else {
             const span = document.createElement('span');
             span.style.cssText = 'opacity:0.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
-            span.textContent = 'Preview unavailable';
+            span.textContent = t('components.deckgl.webcam.previewUnavailable');
             previewDiv.appendChild(span);
           }
 
@@ -4323,7 +4321,7 @@ export class MapComponent {
 
     const header = document.createElement('div');
     header.style.cssText = 'font-weight:bold;color:#00d4ff;padding-right:18px;';
-    header.textContent = `\u{1F4F7} ${cam.count} webcams — loading...`;
+    header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.countLoading', { count: cam.count })}`;
     tooltip.appendChild(header);
 
     this.placeWebcamTooltip(tooltip, clientX, clientY);
@@ -4337,7 +4335,7 @@ export class MapComponent {
       }).then(result => {
         if (!tooltip.isConnected) return;
         const webcams = result.webcams.slice(0, 20);
-        header.textContent = `\u{1F4F7} ${webcams.length} webcams`;
+        header.textContent = `\u{1F4F7} ${t('components.deckgl.tooltip.webcamsCount', { count: webcams.length })}`;
 
         const list = document.createElement('div');
         list.style.cssText = 'max-height:200px;overflow-y:auto;margin-top:6px;';
@@ -4345,7 +4343,7 @@ export class MapComponent {
           const item = document.createElement('div');
           item.style.cssText = 'padding:3px 2px;cursor:pointer;color:#aaa;border-bottom:1px solid rgba(255,255,255,0.08);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
           const nameSpan = document.createElement('span');
-          nameSpan.textContent = webcam.title || webcam.category || 'Webcam';
+          nameSpan.textContent = webcam.title || webcam.category || t('components.deckgl.tooltip.webcam');
           item.appendChild(nameSpan);
           if (webcam.country) {
             const cc = document.createElement('span');
@@ -4364,7 +4362,7 @@ export class MapComponent {
         tooltip.appendChild(list);
       }).catch(() => {
         if (!tooltip.isConnected) return;
-        header.textContent = '\u{1F4F7} Failed to load webcam list';
+        header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
       });
     });
   }
@@ -4607,16 +4605,16 @@ export class MapComponent {
       // LOW: Default when no significant activity
       if (hasBreaking || matchedCount >= 4 || score >= 10) {
         spot.level = 'high';
-        spot.status = hasBreaking ? 'BREAKING NEWS' : 'High activity';
+        spot.activity = hasBreaking ? 'breaking' : 'high';
       } else if (matchedCount >= 2 || score >= 4) {
         spot.level = 'elevated';
-        spot.status = 'Elevated activity';
+        spot.activity = 'elevated';
       } else if (matchedCount >= 1) {
         spot.level = 'low';
-        spot.status = 'Recent mentions';
+        spot.activity = 'recent';
       } else {
         spot.level = 'low';
-        spot.status = 'Monitoring';
+        spot.activity = 'monitoring';
       }
 
       // Update dynamic escalation score

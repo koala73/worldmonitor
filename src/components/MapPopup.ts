@@ -1,4 +1,4 @@
-import type { ConflictZone, Hotspot, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
+import type { ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
 import type { TradeRouteSegment } from '@/config/trade-routes';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
@@ -121,6 +121,14 @@ function formatMilitaryFlightSource(source: string | undefined): string {
     : escapeHtml(source);
   return `${escapeHtml(t('popups.source'))}: ${renderedSource}`;
 }
+
+const HOTSPOT_ACTIVITY_LABELS: Record<HotspotActivity, () => string> = {
+  breaking: () => t('popups.hotspotActivity.breaking'),
+  high: () => t('popups.hotspotActivity.high'),
+  elevated: () => t('popups.hotspotActivity.elevated'),
+  recent: () => t('popups.hotspotActivity.recent'),
+  monitoring: () => t('popups.monitoring'),
+};
 
 function fmtUtcTime(utc: string | undefined): string {
   if (!utc) return '\u2014';
@@ -1374,7 +1382,7 @@ export class MapPopup {
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.status')}</span>
-            <span class="stat-value">${escapeHtml(hotspot.status || t('popups.monitoring'))}</span>
+            <span class="stat-value">${escapeHtml(HOTSPOT_ACTIVITY_LABELS[hotspot.activity ?? 'monitoring']())}</span>
           </div>
         </div>
         ${whyItMattersSection}
@@ -3442,7 +3450,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const flagEmoji = countryCode ? this.getFlagEmoji(countryCode) : '';
 
     const lastSeenStr = vessel.lastAisUpdate
-      ? `${new Date(vessel.lastAisUpdate).toLocaleString(getLocale())}${vessel.aisGapMinutes ? ` (${vessel.aisGapMinutes}m ago)` : ''}`
+      ? `${new Date(vessel.lastAisUpdate).toLocaleString(getLocale())}${vessel.aisGapMinutes ? ` (${t('popups.timeAgo.m', { count: vessel.aisGapMinutes })})` : ''}`
       : t('popups.unknown');
 
     const recentTrack = vessel.track && vessel.track.length > 0

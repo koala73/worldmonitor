@@ -1148,7 +1148,14 @@
         "conflict": "Konfliktzone",
         "diseaseAlert": "Krankheitsalarm",
         "diseaseWarning": "Krankheitswarnung",
-        "diseaseWatch": "Krankheitsbeobachtung"
+        "diseaseWatch": "Krankheitsbeobachtung",
+        "resilienceVeryLow": "Resilienz: Sehr niedrig",
+        "resilienceLow": "Resilienz: Niedrig",
+        "resilienceModerate": "Resilienz: Mittel",
+        "resilienceHigh": "Resilienz: Hoch",
+        "resilienceVeryHigh": "Resilienz: Sehr hoch",
+        "breakthrough": "Durchbruch",
+        "happyCountry": "Zufriedenes Land"
       },
       "timeAll": "Alle",
       "layers": {
@@ -1244,7 +1251,68 @@
         "lastMonth": "letzten Monat",
         "sourceUnhcrOdp": "Quelle: UNHCR Operational Data Portal",
         "displaced": "Vertriebene",
-        "sourceIdmc": "Quelle: IDMC"
+        "sourceIdmc": "Quelle: IDMC",
+        "forecastTrack": "Prognostizierte Bahn",
+        "pastTrack": "Vergangene Bahn",
+        "forecastCone": "Prognostizierter Unsicherheitskegel",
+        "notObservedFootprint": "Kein beobachteter Sturmfußabdruck",
+        "imdCyclone": "IMD-Zyklon",
+        "forecastWindRadii": "Prognostizierte Windradien {{threshold}} kt",
+        "imdSource": "India Meteorological Department · kein beobachteter Fußabdruck",
+        "vsBaseline": "{{delta}} gegenüber Basiswert",
+        "notamClosure": "NOTAM-SPERRUNG",
+        "noNo2Region": "Keine NO2-Aktivitätsregion",
+        "plantTypes": {
+          "smelter": "Schmelzwerk",
+          "refinery": "Raffinerie",
+          "separation": "Trennanlage",
+          "processing": "Verarbeitungsanlage"
+        },
+        "gpsJamming": "GPS-Störung",
+        "trafficAnomaly": "Verkehrsanomalie",
+        "positiveEvent": "Positives Ereignis",
+        "happiness": "Zufriedenheit",
+        "noCiiData": "Keine Daten zur Landesinstabilität",
+        "noResilienceData": "Keine Resilienz-Daten",
+        "insufficientData": "Unzureichende Daten",
+        "lowConfidence": "Geringe Konfidenz",
+        "outsideHeadlineRanking": "Außerhalb der Hauptrangliste",
+        "visualBand": "Visuelle Stufe",
+        "apiLevel": "API-Stufe",
+        "renewable": "Erneuerbar",
+        "resolution": "Auflösung",
+        "webcam": "Webcam",
+        "parties": "Parteien",
+        "casualties": "Opfer",
+        "escalation": "Eskalation: {{score}}/5",
+        "usniInPort": "im Hafen, laut USNI",
+        "usniApprox": "ungefähr, laut USNI",
+        "activity": "Aktivität",
+        "ddosTarget": "DDoS-Ziel: {{country}}",
+        "attackTrafficShare": "{{share}} des Angriffsverkehrs",
+        "wildfire": "Waldbrand",
+        "brightness": "Helligkeit",
+        "versus": "{{a}} gegen {{b}}",
+        "displacement": "Vertreibung",
+        "refugees": "Flüchtlinge",
+        "level": "Stufe",
+        "launchFrequency": "Startfrequenz",
+        "avgDelay": "durchschn. {{minutes}} min",
+        "noUcdpData": "Keine UCDP-Daten gefunden.",
+        "historyLoadFailed": "Verlauf konnte nicht geladen werden.",
+        "namedFinancialCenter": "Finanzzentrum {{name}}",
+        "basesCount_one": "{{count}} Stützpunkt",
+        "basesCount_other": "{{count}} Stützpunkte",
+        "cases_one": "{{count}} Fall",
+        "cases_other": "{{count}} Fälle",
+        "sourcesReporting_one": "{{count}} Quelle meldet",
+        "sourcesReporting_other": "{{count}} Quellen melden",
+        "webcamsCount_one": "{{count}} Webcam",
+        "webcamsCount_other": "{{count}} Webcams",
+        "conflictEventsCount_one": "{{count}} Konfliktereignis",
+        "conflictEventsCount_other": "{{count}} Konfliktereignisse",
+        "fatalitiesCount_one": "{{count}} Todesfall",
+        "fatalitiesCount_other": "{{count}} Todesfälle"
       },
       "layerHelp": {
         "title": "Leitfaden zu Kartenebenen",
@@ -1333,6 +1401,24 @@
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
         }
+      },
+      "explainLayer": "Ebene {{layer}} erklären",
+      "timeRange": "Zeitraum",
+      "markerBudget": "{{shown}}/{{total}} Marker",
+      "markerBudgetHint": "Es werden {{shown}} von {{total}} Markern angezeigt – die bedeutendsten und die nächsten zur aktuellen Ansicht. Die Karte begrenzt Marker pro Ebene, um die Interaktivität zu bewahren; verschieben oder zoomen Sie, um weitere anzuzeigen.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Webcam-Markerstil umschalten",
+      "webcamIconMode": "Symbol-Modus",
+      "webcamEmojiMode": "Emoji-Modus",
+      "webcam": {
+        "openOnWindy": "Auf Windy öffnen ↗",
+        "poweredByWindy": "Bereitgestellt von Windy",
+        "previewUnavailable": "Vorschau nicht verfügbar",
+        "loadingPreview": "Vorschau wird geladen…",
+        "loadingList": "Liste wird geladen…",
+        "listFailed": "Webcam-Liste konnte nicht geladen werden",
+        "countLoading_one": "{{count}} Webcam – wird geladen…",
+        "countLoading_other": "{{count}} Webcams – werden geladen…"
       }
     },
     "climate": {
@@ -4430,6 +4516,12 @@
         "death": "Todesfälle",
         "encounter": "Grenzkontakte"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Eilmeldungen",
+      "high": "Hohe Aktivität",
+      "elevated": "Erhöhte Aktivität",
+      "recent": "Aktuelle Erwähnungen"
     }
   },
   "signals": {

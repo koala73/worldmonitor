@@ -1556,7 +1556,14 @@
         "conflict": "Conflict Zone",
         "diseaseAlert": "Disease Alert",
         "diseaseWarning": "Disease Warning",
-        "diseaseWatch": "Disease Watch"
+        "diseaseWatch": "Disease Watch",
+        "resilienceVeryLow": "Resilience: Very low",
+        "resilienceLow": "Resilience: Low",
+        "resilienceModerate": "Resilience: Moderate",
+        "resilienceHigh": "Resilience: High",
+        "resilienceVeryHigh": "Resilience: Very high",
+        "breakthrough": "Breakthrough",
+        "happyCountry": "Happy country"
       },
       "layerGuide": "Layer Guide",
       "layerWarningTitle": "Performance notice",
@@ -1662,7 +1669,68 @@
         "lastMonth": "last month",
         "sourceUnhcrOdp": "Source: UNHCR Operational Data Portal",
         "displaced": "displaced",
-        "sourceIdmc": "Source: IDMC"
+        "sourceIdmc": "Source: IDMC",
+        "basesCount_one": "{{count}} base",
+        "basesCount_other": "{{count}} bases",
+        "forecastTrack": "Forecast track",
+        "pastTrack": "Past track",
+        "forecastCone": "Forecast cone of uncertainty",
+        "notObservedFootprint": "Not an observed storm footprint",
+        "imdCyclone": "IMD cyclone",
+        "forecastWindRadii": "Forecast wind radii {{threshold}} kt",
+        "imdSource": "India Meteorological Department · not an observed footprint",
+        "cases_one": "{{count}} case",
+        "cases_other": "{{count}} cases",
+        "vsBaseline": "{{delta}} vs baseline",
+        "notamClosure": "NOTAM CLOSURE",
+        "noNo2Region": "No NO2 activity region",
+        "plantTypes": {
+          "smelter": "Smelter",
+          "refinery": "Refinery",
+          "separation": "Separation plant",
+          "processing": "Processing plant"
+        },
+        "gpsJamming": "GPS jamming",
+        "trafficAnomaly": "Traffic anomaly",
+        "positiveEvent": "Positive event",
+        "sourcesReporting_one": "{{count}} source reporting",
+        "sourcesReporting_other": "{{count}} sources reporting",
+        "happiness": "Happiness",
+        "noCiiData": "No country instability data",
+        "noResilienceData": "No resilience data",
+        "insufficientData": "Insufficient data",
+        "lowConfidence": "Low confidence",
+        "outsideHeadlineRanking": "Outside headline ranking",
+        "visualBand": "Visual band",
+        "apiLevel": "API level",
+        "renewable": "Renewable",
+        "resolution": "Resolution",
+        "webcamsCount_one": "{{count}} webcam",
+        "webcamsCount_other": "{{count}} webcams",
+        "webcam": "Webcam",
+        "parties": "Parties",
+        "casualties": "Casualties",
+        "escalation": "Escalation: {{score}}/5",
+        "usniInPort": "in port, per USNI",
+        "usniApprox": "approximate, per USNI",
+        "activity": "Activity",
+        "ddosTarget": "DDoS target: {{country}}",
+        "attackTrafficShare": "{{share}} of attack traffic",
+        "wildfire": "Wildfire",
+        "brightness": "Brightness",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Displacement",
+        "refugees": "Refugees",
+        "level": "Level",
+        "launchFrequency": "Launch frequency",
+        "avgDelay": "avg {{minutes}} min",
+        "noUcdpData": "No UCDP data found.",
+        "historyLoadFailed": "Could not load history.",
+        "conflictEventsCount_one": "{{count}} conflict event",
+        "conflictEventsCount_other": "{{count}} conflict events",
+        "fatalitiesCount_one": "{{count}} fatality",
+        "fatalitiesCount_other": "{{count}} fatalities",
+        "namedFinancialCenter": "{{name}} financial center"
       },
       "layerHelp": {
         "title": "Map Layers Guide",
@@ -1751,6 +1819,24 @@
         "notes": {
           "timeAffects": "Affects: Earthquakes, Weather, Protests, Outages"
         }
+      },
+      "explainLayer": "Explain {{layer}} layer",
+      "timeRange": "Time range",
+      "markerBudget": "{{shown}}/{{total}} markers",
+      "markerBudgetHint": "Showing {{shown}} of {{total}} markers — the most significant, and those nearest the current view. The map caps markers per layer to keep interaction responsive; pan or zoom to bring others in.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Toggle webcam marker style",
+      "webcamIconMode": "icon mode",
+      "webcamEmojiMode": "emoji mode",
+      "webcam": {
+        "openOnWindy": "Open on Windy ↗",
+        "poweredByWindy": "Powered by Windy",
+        "previewUnavailable": "Preview unavailable",
+        "loadingPreview": "Loading preview…",
+        "loadingList": "Loading list…",
+        "countLoading_one": "{{count}} webcam — loading…",
+        "countLoading_other": "{{count}} webcams — loading…",
+        "listFailed": "Failed to load webcam list"
       }
     },
     "cii": {
@@ -4545,6 +4631,12 @@
         "death": "Deaths",
         "encounter": "Encounters"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Breaking news",
+      "high": "High activity",
+      "elevated": "Elevated activity",
+      "recent": "Recent mentions"
     }
   },
   "signals": {

@@ -95,7 +95,7 @@ import { getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
 import { isHollowStatus, reservoirHeadline, reservoirTone, reservoirToneRgb, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
-import { countryLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
+import { countryLabel, severityLabel as popupSeverityLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
 import { debounce, rafSchedule, getCurrentTheme } from '@/utils/index';
 import { createIdleAwareFrameProvider } from '@/utils/idle-aware-frame-provider';
 import { isInputPending, scheduleYield } from '@/utils/after-paint';
@@ -5456,7 +5456,7 @@ export class DeckGLMap {
       case 'bases-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${country(obj.country)}${obj.kind ? ` · ${text(obj.kind)}` : ''}</div>` };
       case 'bases-cluster-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${numericLabel(obj.count)} bases</strong></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(t('components.deckgl.tooltip.basesCount', { count: Number(obj.count) }))}</strong></div>` };
       case 'nuclear-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.type)}</div>` };
       case 'datacenters-layer':
@@ -5500,15 +5500,15 @@ export class DeckGLMap {
       case 'natural-events-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${text(obj.category || t('components.deckgl.tooltip.naturalEvent'))}</div>` };
       case 'storm-centers-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName || obj.title)}</strong><br/>${text(obj.classification || '')} ${obj.windKt ? numericLabel(obj.windKt) + ` kt${obj.windAveragingPeriodMinutes ? ` (${numericLabel(obj.windAveragingPeriodMinutes)}-minute mean)` : ''}` : ''}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName || obj.title)}</strong><br/>${text(obj.classification || '')} ${obj.windKt ? numericLabel(obj.windKt) + ` kt${obj.windAveragingPeriodMinutes ? ` (${text(t('popups.mapPopup.natural.minuteMean', { count: Number(obj.windAveragingPeriodMinutes) }))})` : ''}` : ''}</div>` };
       case 'storm-forecast-track-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>${t('popups.naturalEvent.classification')}: Forecast Track</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>${t('popups.naturalEvent.classification')}: ${t('components.deckgl.tooltip.forecastTrack')}</div>` };
       case 'storm-past-track-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>Past Track (${numericLabel(obj.windKt)} kt)</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>${t('components.deckgl.tooltip.pastTrack')} (${numericLabel(obj.windKt)} kt)</div>` };
       case 'storm-cone-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>Forecast cone of uncertainty<br/><small>Not an observed storm footprint</small></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName)}</strong><br/>${t('components.deckgl.tooltip.forecastCone')}<br/><small>${t('components.deckgl.tooltip.notObservedFootprint')}</small></div>` };
       case 'storm-imd-wind-radii-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName || 'IMD cyclone')}</strong><br/>Forecast wind radii ${text(String(obj.thresholdKt || ''))} kt<br/><small>India Meteorological Department · not an observed footprint</small></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.stormName || t('components.deckgl.tooltip.imdCyclone'))}</strong><br/>${text(t('components.deckgl.tooltip.forecastWindRadii', { threshold: String(obj.thresholdKt || '') }))}<br/><small>${t('components.deckgl.tooltip.imdSource')}</small></div>` };
       case 'ais-density-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.layers.shipTraffic')}</strong><br/>${t('popups.intensity')}: ${text(obj.intensity)}</div>` };
       case 'waterways-layer':
@@ -5539,7 +5539,7 @@ export class DeckGLMap {
         const item = (obj as { item: DiseaseOutbreakItem }).item;
         if (!item) return null;
         const lvlColor = item.alertLevel === 'alert' ? '#e74c3c' : item.alertLevel === 'warning' ? '#e67e22' : '#f1c40f';
-        const casesHtml = item.cases ? ` | ${text(item.cases)} case${item.cases !== 1 ? 's' : ''}` : '';
+        const casesHtml = item.cases ? ` | ${text(t('components.deckgl.tooltip.cases', { count: Number(item.cases) }))}` : '';
         const dateStr = new Date(item.publishedAt).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
         const metaHtml = `<br/><span style="opacity:.6;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${text(item.sourceName || '')} | ${dateStr}${casesHtml}</span>`;
         const summaryHtml = item.summary ? `<br/><span style="opacity:.75">${text(item.summary.slice(0, 100))}${item.summary.length > 100 ? '…' : ''}</span>` : '';
@@ -5548,9 +5548,10 @@ export class DeckGLMap {
       case 'radiation-watch-layer': {
         const severityLabel = obj.severity === 'spike' ? t('components.deckgl.layers.radiationSpike') : t('components.deckgl.layers.radiationElevated');
         const delta = Number(obj.delta || 0);
-        const confidence = String(obj.confidence || 'low').toUpperCase();
-        const corroboration = obj.corroborated ? 'CONFIRMED' : obj.conflictingSources ? 'CONFLICTING' : confidence;
-        return { html: `<div class="deckgl-tooltip"><strong>${severityLabel}</strong><br/>${text(obj.location)}<br/>${Number(obj.value).toFixed(1)} ${text(obj.unit)} · ${delta >= 0 ? '+' : ''}${delta.toFixed(1)} vs baseline<br/>${text(corroboration)}</div>` };
+        const corroboration = obj.corroborated
+          ? t('popups.mapPopup.radiation.confirmed')
+          : obj.conflictingSources ? t('popups.mapPopup.radiation.conflictingSources') : popupSeverityLabel(String(obj.confidence || 'low'));
+        return { html: `<div class="deckgl-tooltip"><strong>${severityLabel}</strong><br/>${text(obj.location)}<br/>${numericLabel(obj.value, 1)} ${text(obj.unit)} · ${text(t('components.deckgl.tooltip.vsBaseline', { delta: `${delta >= 0 ? '+' : ''}${numericLabel(delta, 1)}` }))}<br/>${text(corroboration)}</div>` };
       }
       case 'spaceports-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${obj.country ? country(obj.country) : t('components.deckgl.layers.spaceports')}</div>` };
@@ -5561,7 +5562,7 @@ export class DeckGLMap {
       case 'flight-delays-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)} (${text(obj.iata)})</strong><br/>${text(obj.severity)}: ${text(obj.reason)}</div>` };
       case 'notam-overlay-layer':
-        return { html: `<div class="deckgl-tooltip"><strong style="color:#ff2828;">&#9888; NOTAM CLOSURE</strong><br/>${text(obj.name)} (${text(obj.iata)})<br/><span style="opacity:.7">${text((obj.reason || '').slice(0, 100))}</span></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong style="color:#ff2828;">&#9888; ${t('components.deckgl.tooltip.notamClosure')}</strong><br/>${text(obj.name)} (${text(obj.iata)})<br/><span style="opacity:.7">${text((obj.reason || '').slice(0, 100))}</span></div>` };
       case 'notam-airspace-polygons':
       case 'notam-airspace-circles':
       case 'notam-airspace-markers':
@@ -5569,7 +5570,7 @@ export class DeckGLMap {
       case 'no2-activity-countries': {
         const code = obj.properties?.['ISO3166-1-Alpha-2'] as string | undefined;
         const region = code ? this.no2CountryRegions.get(code) : undefined;
-        if (!region) return { html: `<div class="deckgl-tooltip"><strong>${obj.properties?.name ? country(obj.properties.name, code) : t('popups.unknown')}</strong><br/><span style="opacity:.7">No NO2 activity region</span></div>` };
+        if (!region) return { html: `<div class="deckgl-tooltip"><strong>${obj.properties?.name ? country(obj.properties.name, code) : t('popups.unknown')}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.noNo2Region')}</span></div>` };
         return { html: no2ActivityTooltip(region, this.no2Activity?.attribution ?? '', text) };
       }
       case 'no2-activity-clusters':
@@ -5581,12 +5582,16 @@ export class DeckGLMap {
       case 'minerals-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.mineral)} - ${country(obj.country)}<br/>${text(obj.operator)}</div>` };
       case 'mining-sites-layer': {
-        const statusLabel = obj.status === 'producing' ? '⛏️ Producing' : obj.status === 'development' ? '🔧 Development' : '🔍 Exploration';
+        const statusIcon = obj.status === 'producing' ? '⛏️' : obj.status === 'development' ? '🔧' : '🔍';
+        const statusLabel = `${statusIcon} ${text(popupStatusLabel(String(obj.status || 'exploration'), { upper: false }))}`;
         const outputStr = obj.annualOutput ? `<br/><span style="opacity:.75">${text(obj.annualOutput)}</span>` : '';
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.mineral)} · ${country(obj.country)}<br/>${statusLabel}${outputStr}</div>` };
       }
       case 'processing-plants-layer': {
-        const typeLabel = obj.type === 'smelter' ? '🏭 Smelter' : obj.type === 'refinery' ? '⚗️ Refinery' : obj.type === 'separation' ? '🧪 Separation' : '🏗️ Processing';
+        const typeLabel = obj.type === 'smelter' ? `🏭 ${t('components.deckgl.tooltip.plantTypes.smelter')}`
+          : obj.type === 'refinery' ? `⚗️ ${t('components.deckgl.tooltip.plantTypes.refinery')}`
+          : obj.type === 'separation' ? `🧪 ${t('components.deckgl.tooltip.plantTypes.separation')}`
+          : `🏗️ ${t('components.deckgl.tooltip.plantTypes.processing')}`;
         const capacityStr = obj.capacityTpa ? `<br/><span style="opacity:.75">${text(String((obj.capacityTpa / 1000).toFixed(0)))}k t/yr</span>` : '';
         const mineralLabel = obj.mineral ?? (Array.isArray(obj.materials) ? obj.materials.join(', ') : '');
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(mineralLabel)} · ${country(obj.country)}<br/>${typeLabel}${capacityStr}</div>` };
@@ -5623,7 +5628,7 @@ export class DeckGLMap {
       case 'internal-displacement-routes-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.originName)} → ${text(obj.destinationName)}</strong><br/>${numericLabel(obj.idps)} ${t('components.deckgl.tooltip.internallyDisplaced')}<br/>${text(obj.operation)} · ${text(obj.reportingDate)}<br/>${t('components.deckgl.tooltip.sourceIomDtm')}</div>` };
       case 'gps-jamming-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>GPS Jamming</strong><br/>${text(obj.level)} · aircraft affected: ${numericLabel(obj.pct, 1)}%<br/>H3: ${text(obj.h3)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.tooltip.gpsJamming')}</strong><br/>${text(popupSeverityLabel(String(obj.level ?? ''), { upper: false }))} · ${t('popups.gpsJamming.navPerformance')}: ${numericLabel(obj.pct, 1)}%<br/>H3: ${text(obj.h3)}</div>` };
       case 'cable-advisories-layer': {
         const cableName = UNDERSEA_CABLES.find(c => c.id === obj.cableId)?.name || obj.cableId;
         return { html: `<div class="deckgl-tooltip"><strong>${text(cableName)}</strong><br/>${text(obj.severity || t('components.deckgl.tooltip.advisory'))}<br/>${text(obj.description)}</div>` };
@@ -5661,7 +5666,7 @@ export class DeckGLMap {
       case 'outages-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title || t('components.deckgl.tooltip.internetOutage'))}</strong><br/>${country(obj.country)}</div>` };
       case 'traffic-anomalies-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type || 'Traffic Anomaly')}</strong><br/>${text(obj.locationName || obj.asnName || '')}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type || t('components.deckgl.tooltip.trafficAnomaly'))}</strong><br/>${text(obj.locationName || obj.asnName || '')}</div>` };
       case 'ddos-locations-layer':
         return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong><br/>${text(obj.percentage ? numericLabel(obj.percentage, 1) + '%' : '')}</div>` };
       case 'cyber-threats-layer':
@@ -5673,8 +5678,8 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>📰 ${t('components.deckgl.tooltip.news')}</strong><br/>${text(obj.title?.slice(0, 80) || '')}${coverage ? `<br/>${coverage}` : ''}</div>` };
       }
       case 'positive-events-layer': {
-        const catLabel = obj.category ? obj.category.replace(/-/g, ' & ') : 'Positive Event';
-        const countInfo = obj.count > 1 ? `<br/><span style="opacity:.7">${numericLabel(obj.count)} sources reporting</span>` : '';
+        const catLabel = obj.category ? obj.category.replace(/-/g, ' & ') : t('components.deckgl.tooltip.positiveEvent');
+        const countInfo = obj.count > 1 ? `<br/><span style="opacity:.7">${text(t('components.deckgl.tooltip.sourcesReporting', { count: Number(obj.count) }))}</span>` : '';
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/><span style="text-transform:capitalize">${text(catLabel)}</span>${countInfo}</div>` };
       }
       case 'kindness-layer':
@@ -5683,45 +5688,45 @@ export class DeckGLMap {
         const hcCode = obj.properties?.['ISO3166-1-Alpha-2'];
         const hcName = obj.properties?.name ? country(obj.properties.name, hcCode) : t('popups.unknown');
         const hcScore = hcCode ? this.happinessScores.get(hcCode as string) : undefined;
-        const hcScoreStr = hcScore != null ? numericLabel(hcScore, 1) : 'No data';
-        return { html: `<div class="deckgl-tooltip"><strong>${hcName}</strong><br/>Happiness: ${hcScoreStr}/10${hcScore != null ? `<br/><span style="opacity:.7">${text(this.happinessSource)} (${numericLabel(this.happinessYear, 0)})</span>` : ''}</div>` };
+        const hcScoreStr = hcScore != null ? numericLabel(hcScore, 1) : t('popups.mapPopup.noData');
+        return { html: `<div class="deckgl-tooltip"><strong>${hcName}</strong><br/>${t('components.deckgl.tooltip.happiness')}: ${hcScoreStr}/10${hcScore != null ? `<br/><span style="opacity:.7">${text(this.happinessSource)} (${numericLabel(this.happinessYear, 0)})</span>` : ''}</div>` };
       }
       case 'cii-choropleth-layer': {
         const ciiCode = obj.properties?.['ISO3166-1-Alpha-2'];
         const ciiName = obj.properties?.name ? country(obj.properties.name, ciiCode) : t('popups.unknown');
         const ciiEntry = ciiCode ? this.ciiScoresMap.get(ciiCode as string) : undefined;
-        if (!ciiEntry) return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/><span style="opacity:.7">No country instability data</span></div>` };
+        if (!ciiEntry) return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.noCiiData')}</span></div>` };
         const levelColor = DeckGLMap.CII_LEVEL_HEX[ciiEntry.level] ?? '#888';
-        return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/>Country instability: <span style="color:${levelColor};font-weight:600">${numericLabel(ciiEntry.score)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">${text(ciiEntry.level)}</span></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${ciiName}</strong><br/>${t('components.deckgl.layers.ciiChoropleth')}: <span style="color:${levelColor};font-weight:600">${numericLabel(ciiEntry.score)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">${text(popupSeverityLabel(ciiEntry.level, { upper: false }))}</span></div>` };
       }
       case 'resilience-choropleth-layer': {
         const resilienceCode = obj.properties?.['ISO3166-1-Alpha-2'];
         const resilienceName = obj.properties?.name ? country(obj.properties.name, resilienceCode) : t('popups.unknown');
         const resilienceEntry = resilienceCode ? this.resilienceScoresMap.get(resilienceCode as string) : undefined;
         if (!resilienceEntry) {
-          return { html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/><span style="opacity:.7">No resilience data</span></div>` };
+          return { html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.noResilienceData')}</span></div>` };
         }
         if (resilienceEntry.level === 'insufficient_data') {
-          return { html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/><span style="opacity:.7">Insufficient data</span></div>` };
+          return { html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.insufficientData')}</span></div>` };
         }
         const [red, green, blue] = RESILIENCE_CHOROPLETH_COLORS[resilienceEntry.level];
         const levelColor = `rgb(${red}, ${green}, ${blue})`;
         const visualBand = formatResilienceChoroplethLevel(resilienceEntry.level);
         const serverLevel = formatResilienceServerLevel(resilienceEntry.serverLevel);
         const confidenceNote = resilienceEntry.lowConfidence
-          ? '<br/><span style="opacity:.7">Low confidence</span>'
+          ? `<br/><span style="opacity:.7">${t('components.deckgl.tooltip.lowConfidence')}</span>`
           : resilienceEntry.outsideHeadlineRanking
-            ? '<br/><span style="opacity:.7">Outside headline ranking</span>'
+            ? `<br/><span style="opacity:.7">${t('components.deckgl.tooltip.outsideHeadlineRanking')}</span>`
             : '';
         return {
-          html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/>Resilience: <span style="color:${levelColor};font-weight:600">${numericLabel(resilienceEntry.overallScore, 1)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">Visual band: ${text(visualBand)}</span><br/><span style="text-transform:capitalize;opacity:.7">API level: ${text(serverLevel)}</span>${confidenceNote}</div>`,
+          html: `<div class="deckgl-tooltip"><strong>${resilienceName}</strong><br/>${t('countryHistory.resilience')}: <span style="color:${levelColor};font-weight:600">${numericLabel(resilienceEntry.overallScore, 1)}/100</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.visualBand')}: ${text(popupSeverityLabel(visualBand, { upper: false }))}</span><br/><span style="text-transform:capitalize;opacity:.7">${t('components.deckgl.tooltip.apiLevel')}: ${text(popupSeverityLabel(serverLevel, { upper: false }))}</span>${confidenceNote}</div>`,
         };
       }
       case 'species-recovery-layer': {
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.commonName)}</strong><br/>${text(obj.recoveryZone?.name ?? obj.region)}<br/><span style="opacity:.7">Status: ${text(obj.recoveryStatus)}</span></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.commonName)}</strong><br/>${text(obj.recoveryZone?.name ?? obj.region)}<br/><span style="opacity:.7">${t('popups.status')}: ${text(obj.recoveryStatus)}</span></div>` };
       }
       case 'renewable-installations-layer': {
-        const riTypeLabel = obj.type ? String(obj.type).charAt(0).toUpperCase() + String(obj.type).slice(1) : 'Renewable';
+        const riTypeLabel = obj.type ? String(obj.type).charAt(0).toUpperCase() + String(obj.type).slice(1) : t('components.deckgl.tooltip.renewable');
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(riTypeLabel)} &middot; ${numericLabel(obj.capacityMW)} MW<br/><span style="opacity:.7">${country(obj.country)} &middot; ${numericLabel(obj.year, 0)}</span></div>` };
       }
       case 'gulf-investments-layer': {
@@ -5742,7 +5747,7 @@ export class DeckGLMap {
         };
       }
       case 'satellite-imagery-layer': {
-        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(obj.datetime)}<br/>Res: ${numericLabel(obj.resolutionM)}m \u00B7 ${text(obj.mode)}`;
+        let imgHtml = `<div class="deckgl-tooltip"><strong>&#128752; ${text(obj.satellite)}</strong><br/>${text(obj.datetime)}<br/>${t('components.deckgl.tooltip.resolution')}: ${numericLabel(obj.resolutionM)} m \u00B7 ${text(obj.mode)}`;
         if (isAllowedPreviewUrl(obj.previewUrl)) {
           const safeHref = escapeHtml(new URL(obj.previewUrl).href);
           imgHtml += `<br><img src="${safeHref}" referrerpolicy="no-referrer" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
@@ -5752,8 +5757,8 @@ export class DeckGLMap {
       }
       case 'webcam-layer': {
         const label = 'count' in obj
-          ? `${numericLabel(obj.count)} webcams`
-          : (obj.title || obj.name || 'Webcam');
+          ? t('components.deckgl.tooltip.webcamsCount', { count: Number(obj.count) })
+          : (obj.title || obj.name || t('components.deckgl.tooltip.webcam'));
         return { html: `<div class="deckgl-tooltip"><strong>${text(label)}</strong></div>` };
       }
       default:
@@ -6298,7 +6303,7 @@ export class DeckGLMap {
       label: resolveLayerLabel(def, t),
       icon: def.icon,
       premium: def.premium,
-      explainLabel: escapeHtml(`Explain ${resolveLayerLabel(def, t)} layer`),
+      explainLabel: escapeHtml(t('components.deckgl.explainLayer', { layer: resolveLayerLabel(def, t) })),
       hasExplanation: hasCuratedLayerExplanation(def.key),
     }));
 
@@ -6520,7 +6525,7 @@ export class DeckGLMap {
     const helpHeader = `
       <div class="layer-help-header">
         <span>${t('components.deckgl.layerHelp.title')}</span>
-        <button class="layer-help-close" aria-label="Close">×</button>
+        <button class="layer-help-close" aria-label="${t('common.close')}">×</button>
       </div>
     `;
 
@@ -6682,11 +6687,11 @@ export class DeckGLMap {
 
     const isLight = getCurrentTheme() === 'light';
     const resilienceLegendItems: { shape: string; label: string; layerKey: keyof MapLayers }[] = [
-      { shape: shapes.square('rgb(239, 68, 68)'), label: 'Resilience: Very Low', layerKey: 'resilienceScore' },
-      { shape: shapes.square('rgb(249, 115, 22)'), label: 'Resilience: Low', layerKey: 'resilienceScore' },
-      { shape: shapes.square('rgb(234, 179, 8)'), label: 'Resilience: Moderate', layerKey: 'resilienceScore' },
-      { shape: shapes.square('rgb(132, 204, 22)'), label: 'Resilience: High', layerKey: 'resilienceScore' },
-      { shape: shapes.square('rgb(34, 197, 94)'), label: 'Resilience: Very High', layerKey: 'resilienceScore' },
+      { shape: shapes.square('rgb(239, 68, 68)'), label: t('components.deckgl.legend.resilienceVeryLow'), layerKey: 'resilienceScore' },
+      { shape: shapes.square('rgb(249, 115, 22)'), label: t('components.deckgl.legend.resilienceLow'), layerKey: 'resilienceScore' },
+      { shape: shapes.square('rgb(234, 179, 8)'), label: t('components.deckgl.legend.resilienceModerate'), layerKey: 'resilienceScore' },
+      { shape: shapes.square('rgb(132, 204, 22)'), label: t('components.deckgl.legend.resilienceHigh'), layerKey: 'resilienceScore' },
+      { shape: shapes.square('rgb(34, 197, 94)'), label: t('components.deckgl.legend.resilienceVeryHigh'), layerKey: 'resilienceScore' },
     ];
     const legendItems: { shape: string; label: string; layerKey: keyof MapLayers }[] = SITE_VARIANT === 'tech'
       ? [
@@ -6704,9 +6709,9 @@ export class DeckGLMap {
         ]
         : SITE_VARIANT === 'happy'
           ? [
-            { shape: shapes.circle('rgb(34, 197, 94)'), label: 'Positive Event', layerKey: 'positiveEvents' },
-            { shape: shapes.circle('rgb(234, 179, 8)'), label: 'Breakthrough', layerKey: 'positiveEvents' },
-            { shape: shapes.square('rgb(34, 180, 100)'), label: 'Happy Country', layerKey: 'happiness' },
+            { shape: shapes.circle('rgb(34, 197, 94)'), label: t('components.deckgl.tooltip.positiveEvent'), layerKey: 'positiveEvents' },
+            { shape: shapes.circle('rgb(234, 179, 8)'), label: t('components.deckgl.legend.breakthrough'), layerKey: 'positiveEvents' },
+            { shape: shapes.square('rgb(34, 180, 100)'), label: t('components.deckgl.legend.happyCountry'), layerKey: 'happiness' },
             { shape: shapes.circle('rgb(231, 76, 60)'), label: t('components.deckgl.legend.diseaseAlert'), layerKey: 'diseaseOutbreaks' },
             { shape: shapes.circle('rgb(230, 126, 34)'), label: t('components.deckgl.legend.diseaseWarning'), layerKey: 'diseaseOutbreaks' },
             { shape: shapes.circle('rgb(241, 196, 15)'), label: t('components.deckgl.legend.diseaseWatch'), layerKey: 'diseaseOutbreaks' },
