@@ -78,11 +78,15 @@ function deriveStatusFromLiveMonitor(monitor) {
 }
 
 const MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+const MONITOR_MAX_FUTURE_SKEW_MS = 15 * 60 * 1000;
 
 function isMonitorFresh(liveMonitor, now = Date.now()) {
   if (!liveMonitor?.lastPoll) return false;
   const pollMs = Date.parse(liveMonitor.lastPoll);
-  return Number.isFinite(pollMs) && pollMs > 0 && now - pollMs <= MONITOR_MAX_AGE_MS;
+  return Number.isFinite(pollMs)
+    && pollMs > 0
+    && pollMs <= now + MONITOR_MAX_FUTURE_SKEW_MS
+    && now - pollMs <= MONITOR_MAX_AGE_MS;
 }
 
 function extractLiveMonitorSlice(rawMonitor, now = Date.now()) {
@@ -153,6 +157,7 @@ function mergePayloads(wtoRaw, monitorRaw, now = Date.now()) {
 
   const computedLiveStatus = liveMonitor ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
   if (!wto) {
+    if (liveMonitor.stale) return null;
     return {
       fetchedAt: liveMonitor.fetchedAt,
       updatedDate: null,

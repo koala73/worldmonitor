@@ -211,10 +211,14 @@ function normalizeStsExportsDaily(raw) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function isRecentTimestamp(ts, anchorMs, windowMs = BYPASS_RECENT_WINDOW_MS) {
+function isRecentTimestamp(candidates, anchorMs, windowMs = BYPASS_RECENT_WINDOW_MS) {
   if (!Number.isFinite(anchorMs)) return true;
-  const ms = typeof ts === 'string' && ts.trim() ? Date.parse(ts) : NaN;
-  return Number.isFinite(ms) && anchorMs - ms <= windowMs;
+  const list = Array.isArray(candidates) ? candidates : [candidates];
+  for (const ts of list) {
+    const ms = typeof ts === 'string' && ts.trim() ? Date.parse(ts) : NaN;
+    if (Number.isFinite(ms)) return anchorMs - ms <= windowMs;
+  }
+  return false;
 }
 
 function normalizeFujairahCalls(raw, sanctions, anchorMs) {
@@ -226,7 +230,7 @@ function normalizeFujairahCalls(raw, sanctions, anchorMs) {
     // Upstream classifies midsize port calls separately and excludes them from oil bypass counts.
     if (status === 'port_midsize') continue;
     const isActive = status === 'loading' || status === 'laden' || !str(c?.left);
-    if (!isActive && !isRecentTimestamp(c?.left ?? c?.arrived, anchorMs)) continue;
+    if (!isActive && !isRecentTimestamp([c?.left, c?.arrived], anchorMs)) continue;
     const lat = parseCoord(c?.lat, -90, 90);
     const lon = parseCoord(c?.lon, -180, 180);
     if (lat === null || lon === null) continue;
@@ -265,7 +269,7 @@ function normalizeStsTransfers(raw, sanctions, anchorMs) {
   for (const t of transfers) {
     if (out.length >= 40) break;
     const open = Boolean(t?.open);
-    if (!open && !isRecentTimestamp(t?.end ?? t?.start, anchorMs)) continue;
+    if (!open && !isRecentTimestamp([t?.departed, t?.end, t?.start], anchorMs)) continue;
     const lat = parseCoord(t?.lat, -90, 90);
     const lon = parseCoord(t?.lon, -180, 180);
     if (lat === null || lon === null) continue;

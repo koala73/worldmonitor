@@ -518,18 +518,22 @@ export class HormuzPanel extends Panel {
     const live = d.liveMonitor;
     const sTone = statusTone(d.status);
     const hasWtoCharts = d.charts.length > 0;
-    const defaultTab: HormuzTab = live && !live.stale ? 'live' : (hasWtoCharts ? 'wto' : 'live');
+    const liveChartsList = live ? buildLiveCharts(live) : [];
+    const hasLiveCharts = liveChartsList.length > 0;
+    const defaultTab: HormuzTab = live && !live.stale && hasLiveCharts ? 'live' : (hasWtoCharts ? 'wto' : 'live');
     const selectedTab = this.activeTab ?? defaultTab;
-    const effectiveTab: HormuzTab = live ? (selectedTab === 'wto' && hasWtoCharts ? 'wto' : 'live') : 'wto';
+    const effectiveTab: HormuzTab = hasLiveCharts
+      ? (selectedTab === 'wto' && hasWtoCharts ? 'wto' : 'live')
+      : (hasWtoCharts ? 'wto' : 'live');
 
+    const unavailableHtml = `<div style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));padding:8px 0">${escapeHtml(t('components.hormuzTracker.chartUnavailable'))}</div>`;
     const wtoCharts = hasWtoCharts
       ? d.charts.map((c, i) => renderChart(c, i)).join('')
-      : `<div style="color:var(--text-dim);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));padding:8px 0">${escapeHtml(t('components.hormuzTracker.chartUnavailable'))}</div>`;
+      : unavailableHtml;
 
-    const liveChartsList = live ? buildLiveCharts(live) : [];
-    const liveCharts = liveChartsList.length
+    const liveCharts = hasLiveCharts
       ? liveChartsList.map((item, i) => renderChart(item.chart, i, item.unit, LIVE_CHART_COLORS, item.decimals)).join('')
-      : wtoCharts;
+      : unavailableHtml;
 
     // The charts refresh daily; WTO's written commentary does not. Lead with the
     // live AIS poll when present, then the newest daily data date.
@@ -544,7 +548,7 @@ export class HormuzPanel extends Panel {
     ].filter(Boolean).join(' · ');
     const dateStr = dateLabels ? `<span style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(dateLabels)}</span>` : '';
 
-    const tabBar = live && hasWtoCharts ? `
+    const tabBar = hasLiveCharts && hasWtoCharts ? `
       <div class="hz-tabs">
         <button type="button" class="hz-tab" data-hz-tab="live" aria-pressed="${effectiveTab === 'live'}">Live Flows (30d)</button>
         <button type="button" class="hz-tab" data-hz-tab="wto" aria-pressed="${effectiveTab === 'wto'}">WTO Indexes</button>
@@ -596,9 +600,20 @@ export class HormuzPanel extends Panel {
         </div>
       </div>`;
 
+    const focusedTabRaw = !immediate && !afterUpdate && document.activeElement instanceof HTMLElement
+      && this.element?.contains(document.activeElement)
+      ? document.activeElement.closest<HTMLButtonElement>('[data-hz-tab]')?.dataset.hzTab
+      : undefined;
+    const focusedTab: HormuzTab | undefined = focusedTabRaw === 'live' || focusedTabRaw === 'wto' ? focusedTabRaw : undefined;
+    const commitCallback = afterUpdate ?? (focusedTab
+      ? () => {
+          this.element?.querySelector<HTMLButtonElement>(`[data-hz-tab="${focusedTab}"]`)?.focus();
+        }
+      : undefined);
+
     const safe = unsafeRawHtml(html, 'legacy Panel.setContent() migration');
-    if (immediate) this.setSafeContentImmediate(safe, afterUpdate);
-    else this.setSafeContent(safe);
+    if (immediate) this.setSafeContentImmediate(safe, commitCallback);
+    else this.setSafeContent(safe, commitCallback);
   }
 
   private renderDependencies(): string {

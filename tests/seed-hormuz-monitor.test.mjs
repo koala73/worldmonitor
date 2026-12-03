@@ -248,12 +248,14 @@ describe('seed-hormuz-monitor', () => {
     );
     fx.bypass.sts.transfers.push(
       { area: 'OLD STS', lat: 24.4, lon: 57.5, open: false, start: '2026-10-28T00:00:00Z', end: '2026-10-30T00:00:00Z', barrels: 1_000_000 },
+      { area: 'RECENT DEPARTED STS', lat: 24.5, lon: 57.6, open: false, start: '2026-11-23T00:00:00Z', end: '2026-11-25T00:00:00Z', departed: '2026-12-02T00:00:00Z', barrels: 1_500_000, big: { name: 'EXPORT VLCC' } },
       { area: 'NULL COORD STS', lat: null, lon: 57.5, open: true, start: '2026-12-02T00:00:00Z', end: null, barrels: 1_000_000 },
     );
     const payload = normalizeMonitorPayload(fx, null, 1_796_268_000_000);
     assert.equal(payload.hormuz.bypass.activeCalls.length, 1);
     assert.equal(payload.hormuz.bypass.activeCalls[0].name, 'THALATTA');
-    assert.equal(payload.hormuz.bypass.stsTransfers.length, 1);
+    assert.equal(payload.hormuz.bypass.stsTransfers.length, 2);
     assert.equal(payload.hormuz.bypass.stsTransfers[0].big.name, 'TOKIWA');
+    assert.equal(payload.hormuz.bypass.stsTransfers[1].area, 'RECENT DEPARTED STS');
   });
 });
