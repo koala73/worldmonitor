@@ -698,7 +698,7 @@ export class SupplyChainPanel extends Panel {
                 ? `Dark-gap outbound (24h): ${lm.darkOut} · hormuz.data-tracking.net`
                 : 'Live AIS crossing monitor · hormuz.data-tracking.net';
               return `<div class="sc-live-monitor" style="margin:6px 0;padding:6px 8px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-variant-numeric:tabular-nums">
-                <div style="margin-bottom:3px;color:var(--text);font-weight:var(--fw-strong)">Live AIS Monitor (30m) · ${crossings24h} crossings (${escapeHtml(dirText)})</div>
+                <div style="margin-bottom:3px;color:var(--text);font-weight:var(--fw-strong)">Live AIS Monitor (refreshes every 30m) · ${crossings24h} crossings in 24h (${escapeHtml(dirText)})</div>
                 <div>${escapeHtml(flowDetail)}</div>
                 <div style="opacity:0.85">${escapeHtml(subDetail)}</div>
               </div>`;

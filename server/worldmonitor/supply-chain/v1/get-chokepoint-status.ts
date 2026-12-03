@@ -458,14 +458,30 @@ const finite = (v: unknown, fallback = 0): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-export function buildChokepointLiveMonitor(cpId: string, rawMonitor: unknown): ChokepointLiveMonitor | undefined {
+const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+
+function isMonitorFresh(lastPoll: string | undefined, fetchedAt: unknown, nowMs: number): boolean {
+  const pollMs = typeof lastPoll === 'string' && lastPoll.trim() ? Date.parse(lastPoll) : NaN;
+  const ts = Number.isFinite(pollMs) && pollMs > 0
+    ? pollMs
+    : (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt) && fetchedAt > 0 ? fetchedAt : NaN);
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts <= HORMUZ_MONITOR_MAX_AGE_MS;
+}
+
+export function buildChokepointLiveMonitor(
+  cpId: string,
+  rawMonitor: unknown,
+  nowMs = Date.now(),
+): ChokepointLiveMonitor | undefined {
   if (!rawMonitor || typeof rawMonitor !== 'object') return undefined;
   const maybeEnv = rawMonitor as Record<string, unknown>;
   const blob = (maybeEnv.data && typeof maybeEnv.data === 'object' && 'schemaVersion' in maybeEnv
     ? maybeEnv.data
-    : maybeEnv) as HormuzMonitorBlob;
+    : maybeEnv) as HormuzMonitorBlob & { fetchedAt?: unknown };
 
   if (cpId === 'hormuz_strait') {
+    if (!isMonitorFresh(blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
     const s = blob.hormuz?.summary;
     const f = blob.hormuz?.flows;
     if (!s || !f) return undefined;
@@ -480,6 +496,7 @@ export function buildChokepointLiveMonitor(cpId: string, rawMonitor: unknown): C
   }
 
   if (cpId === 'bab_el_mandeb') {
+    if (!isMonitorFresh(blob.bab?.lastPoll ?? blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
     const s = blob.bab?.summary;
     if (!s) return undefined;
     return {

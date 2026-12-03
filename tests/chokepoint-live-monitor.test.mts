@@ -44,9 +44,11 @@ const SAMPLE_MONITOR_BLOB = {
   },
 };
 
+const FRESH_NOW_MS = Date.parse('2026-12-03T04:00:00Z');
+
 describe('buildChokepointLiveMonitor', () => {
   it('maps Hormuz live flows, combined bypass total, and dark-gap counts onto hormuz_strait', () => {
-    const out = buildChokepointLiveMonitor('hormuz_strait', SAMPLE_MONITOR_BLOB);
+    const out = buildChokepointLiveMonitor('hormuz_strait', SAMPLE_MONITOR_BLOB, FRESH_NOW_MS);
     assert.ok(out);
     assert.equal(out.in24h, 7);
     assert.equal(out.out24h, 14);
@@ -56,7 +58,7 @@ describe('buildChokepointLiveMonitor', () => {
   });
 
   it('maps Bab el-Mandeb directional crossings and oil mb/d onto bab_el_mandeb', () => {
-    const out = buildChokepointLiveMonitor('bab_el_mandeb', SAMPLE_MONITOR_BLOB);
+    const out = buildChokepointLiveMonitor('bab_el_mandeb', SAMPLE_MONITOR_BLOB, FRESH_NOW_MS);
     assert.ok(out);
     assert.equal(out.in24h, 17);
     assert.equal(out.out24h, 10);
@@ -64,8 +66,14 @@ describe('buildChokepointLiveMonitor', () => {
     assert.equal(out.bypass7d, 0);
   });
 
+  it('returns undefined for stale monitor snapshots (>6h old)', () => {
+    const staleNowMs = Date.parse('2026-12-03T12:00:00Z');
+    assert.equal(buildChokepointLiveMonitor('hormuz_strait', SAMPLE_MONITOR_BLOB, staleNowMs), undefined);
+    assert.equal(buildChokepointLiveMonitor('bab_el_mandeb', SAMPLE_MONITOR_BLOB, staleNowMs), undefined);
+  });
+
   it('returns undefined for unsupported chokepoints or absent monitor payload', () => {
-    assert.equal(buildChokepointLiveMonitor('suez', SAMPLE_MONITOR_BLOB), undefined);
-    assert.equal(buildChokepointLiveMonitor('hormuz_strait', null), undefined);
+    assert.equal(buildChokepointLiveMonitor('suez', SAMPLE_MONITOR_BLOB, FRESH_NOW_MS), undefined);
+    assert.equal(buildChokepointLiveMonitor('hormuz_strait', null, FRESH_NOW_MS), undefined);
   });
 });
