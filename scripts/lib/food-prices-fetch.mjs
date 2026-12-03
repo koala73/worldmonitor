@@ -52,24 +52,14 @@ const MAX_SHEET_ROWS = 20_000;
 const MAX_SHEET_COLUMNS = 512;
 
 export async function readWorkbook(bytes) {
-  const { unzipSync } = await import('fflate');
-  let expanded = 0;
-  unzipSync(new Uint8Array(bytes), { filter: file => {
-    expanded += file.originalSize;
-    if (expanded > 50_000_000) throw new Error('food workbook exceeds expansion limit');
-    return false;
-  } });
-  const { default: ExcelJS } = await import('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  return book.worksheets.map(sheet => {
-    // includeEmpty materialises one array per row up to the last used row, so a lone far-away cell
-    // would allocate a million rows; refuse the sheet first (CWE-770).
-    if (sheet.rowCount > MAX_SHEET_ROWS || sheet.columnCount > MAX_SHEET_COLUMNS) throw new Error('food workbook sheet exceeds size limit');
-    const rows = [];
-    sheet.eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1).map(cell => cell?.result ?? cell)));
-    return rows;
-  });
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { maxExpandedBytes: 50_000_000 });
+  return book.SheetNames.map(name => xlsxSheetRows(book.Sheets[name], {
+    maxRows: MAX_SHEET_ROWS,
+    maxCols: MAX_SHEET_COLUMNS,
+    includeEmptyRows: true,
+    sizeLimitError: 'food workbook sheet exceeds size limit',
+  }));
 }
 
 // Finds each opening tag, then the next </a> through a forward-only pointer, so an anchor that never

@@ -22,7 +22,7 @@ Zapier npm lockfiles where the reported packages occur.
 | [minimatch amplification](https://github.com/advisories/GHSA-g3hv-75wg-m249) | The advisory updated November 4 excludes versions below 7. Preserve 3.x and 5.x. Replace affected 9.x/10.x instances with patched 11.x. |
 | [glob cancellation bypass](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) | Scope overrides to affected 10.x/11.x/13.x consumers and select 14.0.2. Preserve unaffected glob 7.x. Check synchronous/asynchronous globbing and abort behavior through Sentry and Workbox resolutions. |
 | [deepmerge returned-object prototype poisoning](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) | Reproduced with null-prototype targets, own prototype keys, and null nested targets. No patched release is listed. Backport own-data-property writes to all three merge destinations; preserve the 4.x API. This issue concerns returned objects, not global Object.prototype pollution. |
-| [uuid output buffer bounds](https://github.com/advisories/GHSA-w5hq-g745-h8pq) | Select 11.1.1 for the affected 8.x/11.x consumers. jayson and ExcelJS use the preserved v4 API without output buffers. Verify that v3/v5 reject undersized output buffers and that v4 generation still works. |
+| [uuid output buffer bounds](https://github.com/advisories/GHSA-w5hq-g745-h8pq) | Select 11.1.1 for the affected 8.x/11.x consumers. jayson and ExcelJS (ExcelJS was later removed in #11709) use the preserved v4 API without output buffers. Verify that v3/v5 reject undersized output buffers and that v4 generation still works. |
 
 The existing dependency backport documentation records provenance, licenses, and
 removal conditions. Docker install stages copy the deepmerge source before npm

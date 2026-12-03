@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
-import { createRequire } from 'node:module';
 import { inflateRawSync } from 'node:zlib';
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { readBoundedResponseBytes } from './_china-exchange-transport.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
+import { readXlsxWorkbook, xlsxIndexedRows } from './_xlsx-utils.mjs';
 
 loadEnvFile(import.meta.url);
-
-const require = createRequire(import.meta.url);
 
 const GLD_KEY = 'market:gold-etf-flows:v1';
 const GLD_TTL = 86400;
@@ -19,8 +17,8 @@ const GLD_TTL = 86400;
 // broke the original CSV parser with "Parsed only 0 rows" on every run.
 //
 // The new endpoint serves the full history as XLSX (~530 KB, sheet "US GLD
-// Historical Archive", ~5500 rows). Parse with exceljs (already in scripts
-// package deps).
+// Historical Archive", ~5500 rows). Parsed with @e965/xlsx through
+// scripts/_xlsx-utils.mjs.
 const GLD_API_BASE = 'https://api.spdrgoldshares.com/api/v1';
 const GLD_ORIGIN = 'https://www.spdrgoldshares.com';
 const GLD_HIST_URL = `${GLD_API_BASE}/historical-archive?product=gld&exchange=NYSE&lang=en`;
@@ -59,9 +57,9 @@ function parseSpdrDate(raw) {
  * Parse the XLSX historical archive into an ascending-by-date array of
  * `{ date, tonnes, aum, nav }` records. Exposed for unit tests.
  */
-// The archive is ~530 KB and inflates to a few MB. ExcelJS inflates every
-// entry in memory, and JSZip acts on each entry's declared size, so a small
-// download could otherwise expand without bound.
+// The archive is ~530 KB and inflates to a few MB. A ZIP parser inflates
+// every entry in memory and may preallocate each entry's declared size, so a
+// small download could otherwise expand without bound.
 export const MAX_GLD_ARCHIVE_BYTES = 20 * 1024 * 1024;
 export const MAX_GLD_XLSX_EXPANDED_BYTES = 200 * 1024 * 1024;
 
@@ -90,8 +88,8 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
     }
   }
   if (eocd === -1) throw notAZip('no end of central directory');
-  // JSZip reads a different directory when any end-record field is at its
-  // maximum (its ZIP64 branch) or when a ZIP64 locator precedes the record.
+  // ZIP readers switch to a different directory when an end-record field is
+  // at its maximum or a ZIP64 locator precedes the record; refuse both.
   const disks = [buf.readUInt16LE(eocd + 4), buf.readUInt16LE(eocd + 6)];
   const counts = [buf.readUInt16LE(eocd + 8), buf.readUInt16LE(eocd + 10)];
   const dirSize = buf.readUInt32LE(eocd + 12);
@@ -100,12 +98,14 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
     || (eocd >= 20 && buf.readUInt32LE(eocd - 20) === 0x07064b50)) {
     throw notAZip('ZIP64 archives are not accepted');
   }
-  // JSZip shifts every offset by any gap between the directory's declared end
-  // and the end record (bytes prepended to the archive). Refuse that layout so
-  // the offsets read here are the ones it uses.
+  // Some readers shift every offset by any gap between the directory's
+  // declared end and the end record (bytes prepended to the archive). Refuse
+  // that layout so the offsets read here are the only ones a reader can use.
   if (dirOffset + dirSize !== eocd) throw notAZip('central directory does not end at the end record');
-  // JSZip walks the records by signature and ignores the declared count, so
-  // walk them the same way and refuse an archive whose count disagrees.
+  // Walk the records by signature and refuse an archive whose declared count
+  // disagrees, so neither a count-walking nor a signature-walking reader sees
+  // an entry this check skipped. readXlsxWorkbook then re-checks the archive
+  // the way SheetJS itself reads it.
   const count = counts[1];
   let at = dirOffset;
   let declared = 0;
@@ -142,26 +142,30 @@ export function assertXlsxExpansionWithin(buf, maxBytes = MAX_GLD_XLSX_EXPANDED_
 
 export async function parseGldArchiveXlsx(xlsxBuffer) {
   assertXlsxExpansionWithin(xlsxBuffer);
-  const ExcelJS = require('exceljs');
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(xlsxBuffer);
-  const ws = wb.worksheets.find(w => w.name !== 'Disclaimer') || wb.worksheets[1] || wb.worksheets[0];
-  if (!ws || ws.rowCount < 10) return [];
+  const wb = readXlsxWorkbook(xlsxBuffer);
+  const wsName = wb.SheetNames.find(n => n !== 'Disclaimer') || wb.SheetNames[1] || wb.SheetNames[0];
+  const { rowCount, rows } = xlsxIndexedRows(wsName ? wb.Sheets[wsName] : null, {
+    maxRows: 25_000,
+    maxCols: 64,
+    sizeLimitError: 'GLD workbook sheet exceeds size limit',
+  });
+  if (!wsName || rowCount < 10) return [];
 
   // Column layout (header row 1; observed 2026-04):
   //   1 Date | 2 Closing Price | 3 Ounces/Share | 4 NAV/Share | 5 IOPV | 6 Mid
   //   7 Premium/Discount | 8 Volume | 9 Total Ounces | 10 Tonnes | 11 Total NAV USD
-  const COL_DATE = 1, COL_NAV = 2, COL_TONNES = 10, COL_AUM = 11;
+  const COL_DATE = 1, COL_NAV = 4, COL_TONNES = 10, COL_AUM = 11;
 
   const out = [];
-  for (let r = 2; r <= ws.rowCount; r++) {
-    const row = ws.getRow(r);
-    const date = parseSpdrDate(row.getCell(COL_DATE).value);
+  for (let r = 2; r <= rowCount; r++) {
+    const row = rows.get(r);
+    if (!row) continue;
+    const date = parseSpdrDate(row.get(COL_DATE));
     if (!date) continue;
-    const tonnes = parseSpdrNumber(row.getCell(COL_TONNES).value);
+    const tonnes = parseSpdrNumber(row.get(COL_TONNES));
     if (!Number.isFinite(tonnes) || tonnes <= 0) continue;
-    const aum = parseSpdrNumber(row.getCell(COL_AUM).value);
-    const nav = parseSpdrNumber(row.getCell(COL_NAV).value);
+    const aum = parseSpdrNumber(row.get(COL_AUM));
+    const nav = parseSpdrNumber(row.get(COL_NAV));
     out.push({
       date,
       tonnes,

@@ -246,15 +246,18 @@ describe('Fiji FCCC fuel prices', () => {
 
 describe('Guatemala MEM fuel prices', () => {
   const capture = json('mem-daily.json');
-  // ExcelJS reads date cells as Date objects; the fixture stores them as { date }.
+  // SheetJS reads date cells as Date objects; the fixture stores them as { date }.
   const sheetRows = () => capture.rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
   const city = label => `${label}; Guatemala City`;
-  const workbook = async (rows = sheetRows()) => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet(capture.sheet);
-    rows.forEach(row => sheet.addRow(row));
-    return Buffer.from(await book.xlsx.writeBuffer());
+  const workbook = async (rows = sheetRows(), merges = [], errorCells = []) => {
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet(rows, { UTC: true });
+    if (merges.length > 0) sheet['!merges'] = merges;
+    // Excel error cells (#N/A is code 0x2A), as a broken formula in the publisher's sheet leaves them.
+    for (const { r, c } of errorCells) sheet[XLSX.utils.encode_cell({ r, c })] = { t: 'e', v: 0x2a, w: '#N/A' };
+    XLSX.utils.book_append_sheet(book, sheet, capture.sheet);
+    return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   };
   // Serves the upload folder: listed files answer HEAD and GET, anything else is 404.
   function uploads(files, overrides = {}) {
@@ -332,6 +335,26 @@ describe('Guatemala MEM fuel prices', () => {
     const { fetchFn } = uploads({}, { [memWorkbookUrl(2026, 11, 2026, 0)]: new Response('', { status: 403 }), [oct]: new Response(null) });
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /mem provider HTTP 403/);
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn: uploads({}).fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /Missing MEM daily price workbook/);
+  });
+
+  it('preserves horizontally merged GLP header cells when reading MEM workbooks', async () => {
+    const rows = sheetRows();
+    rows[6][7] = null;
+    const bytes = await workbook(rows, [{ s: { r: 6, c: 6 }, e: { r: 6, c: 7 } }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    const data = await fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') });
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP 25 lb cylinder')), 126);
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP')), 5.04);
+  });
+
+  it('fails on an Excel error cell in a price column instead of reading it as a blank day', async () => {
+    const rows = sheetRows();
+    const r = rows.findLastIndex(row => row[0] instanceof Date);
+    const bytes = await workbook(rows, [], [{ r, c: 2 }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') }), /Invalid energy measurement/);
   });
 });
 

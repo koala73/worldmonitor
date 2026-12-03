@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { deflateRawSync } from 'node:zlib';
+import * as XLSX from '@e965/xlsx';
 
 import {
   MAX_GLD_ARCHIVE_BYTES,
@@ -12,27 +12,26 @@ import {
   readGldArchive,
 } from '../scripts/seed-gold-etf-flows.mjs';
 
-// exceljs lives in scripts/node_modules (not the repo root) — resolve from
-// the scripts package the seeder itself ships from.
-const require = createRequire(new URL('../scripts/package.json', import.meta.url));
-
 // Build a synthetic XLSX in memory that mirrors the real SPDR layout:
 //   sheet "US GLD Historical Archive"
 //   row 1 = headers; col 1=Date, 2=Close, 10=Tonnes, 11=AUM
 async function buildSyntheticXlsx(rows, sheetName = 'US GLD Historical Archive') {
-  const ExcelJS = require('exceljs');
-  const wb = new ExcelJS.Workbook();
-  wb.addWorksheet('Disclaimer').addRow(['SPDR GOLD SHARES DISCLAIMER — synthetic test data']);
-  const ws = wb.addWorksheet(sheetName);
-  ws.addRow([
-    'Date', 'Closing Price', 'Ounces of Gold per Share', 'NAV/Share',
-    'IOPV', 'Mid', 'Premium/Discount', 'Volume',
-    'Total Ounces', 'Tonnes of Gold', 'Total Net Asset Value',
-  ]);
-  for (const r of rows) {
-    ws.addRow([r.date, r.nav ?? 0, 0, 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]);
-  }
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.aoa_to_sheet([['SPDR GOLD SHARES DISCLAIMER — synthetic test data']], { UTC: true }),
+    'Disclaimer',
+  );
+  const aoa = [
+    [
+      'Date', 'Closing Price', 'Ounces of Gold per Share', 'NAV/Share',
+      'IOPV', 'Mid', 'Premium/Discount', 'Volume',
+      'Total Ounces', 'Tonnes of Gold', 'Total Net Asset Value',
+    ],
+    ...rows.map((r) => [r.date, r.close ?? 0, 0, r.nav ?? 0, 0, 0, 0, 0, 0, r.tonnes ?? 0, r.aum ?? 0]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa, { UTC: true }), sheetName);
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 
 // Parser guards on rowCount < 10 to reject nearly-empty sheets; tests that
@@ -59,7 +58,7 @@ async function buildHistoricalXlsx(n, { tonnesBase = 900, aumBase = 90e9, navBas
 }
 
 describe('seed-gold-etf-flows: parseGldArchiveXlsx', () => {
-  it('parses the real SPDR column layout (Date=1, Close=2, Tonnes=10, AUM=11)', async () => {
+  it('parses the real SPDR column layout (Date=1, NAV=4, Tonnes=10, AUM=11)', async () => {
     const buf = await buildHistoricalXlsx(15);
     const rows = await parseGldArchiveXlsx(buf);
     assert.equal(rows.length, 15);
@@ -69,6 +68,14 @@ describe('seed-gold-etf-flows: parseGldArchiveXlsx', () => {
     assert.ok(rows[0].tonnes > 0);
     assert.ok(rows[0].aum > 0);
     assert.ok(rows[0].nav > 0);
+  });
+
+  it('reads NAV/Share (column 4), not the closing price (column 2)', async () => {
+    const buf = await buildSyntheticXlsx(
+      Array.from({ length: 11 }, (_, i) => ({ date: `${String(i + 1).padStart(2,'0')}-Nov-2026`, close: 330.62, nav: 332.71, tonnes: 900, aum: 1e8 })),
+    );
+    const rows = await parseGldArchiveXlsx(buf);
+    assert.equal(rows.at(-1).nav, 332.71);
   });
 
   it('accepts "DD-MMM-YYYY" dates (real SPDR format)', async () => {
@@ -142,7 +149,7 @@ function buildZip(data, { declaredSize = data.length, method = 0, entryCount = 1
 }
 
 describe('seed-gold-etf-flows: archive size limits', () => {
-  it('rejects an archive whose entries declare more than the expansion cap, before ExcelJS inflates it', async () => {
+  it('rejects an archive whose entries declare more than the expansion cap, before the XLSX parser inflates it', async () => {
     const started = performance.now();
     await assert.rejects(
       parseGldArchiveXlsx(buildZip(Buffer.from('<x/>'), { declaredSize: 1_000_000_000 })),
@@ -157,7 +164,7 @@ describe('seed-gold-etf-flows: archive size limits', () => {
   });
 
   it('checks every central-directory record, not just the count the archive claims', () => {
-    // JSZip walks the records by signature and ignores this count.
+    // A reader that walks records by signature ignores this count.
     const bomb = (entryCount) => buildZip(Buffer.alloc(4 * 1024 * 1024), { declaredSize: 100, method: 8, entryCount });
     assert.throws(() => assertXlsxExpansionWithin(bomb(0), 1024 * 1024));
     assert.throws(() => assertXlsxExpansionWithin(bomb(2), 1024 * 1024));
@@ -166,10 +173,10 @@ describe('seed-gold-etf-flows: archive size limits', () => {
     assert.doesNotThrow(() => assertXlsxExpansionWithin(small(1)));
   });
 
-  it('refuses a directory JSZip would locate differently from the end record', () => {
-    // A MAX-valued field sends JSZip down its ZIP64 branch, which reads a
-    // different directory; a size that does not reach the end record makes it
-    // shift every offset by the gap.
+  it('refuses a directory a ZIP reader could locate differently from the end record', () => {
+    // A MAX-valued field sends a reader down its ZIP64 branch, which reads a
+    // different directory; a size that does not reach the end record makes
+    // some readers shift every offset by the gap.
     const small = (patchEnd) => buildZip(Buffer.from('<x/>'), { patchEnd });
     assert.throws(() => assertXlsxExpansionWithin(small((end) => end.writeUInt16LE(0xFFFF, 4))), /ZIP64/);
     assert.throws(() => assertXlsxExpansionWithin(small((end) => end.writeUInt32LE(end.readUInt32LE(12) + 4, 12))), /does not end at/);

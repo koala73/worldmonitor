@@ -78,7 +78,7 @@ function sourceFetch(url, options) {
 }
 
 // ZIP headers are not trusted: inflate each entry with a bounded output
-// before ExcelJS inflates the same bytes without one.
+// before the XLSX parser inflates the same bytes without one.
 function assertWorkbookWithinBudget(bytes, source) {
   try {
     assertZipExpansionWithin(bytes, 50_000_000);
@@ -86,47 +86,27 @@ function assertWorkbookWithinBudget(bytes, source) {
     throw new Error(/expands past/.test(err.message) ? `${source} workbook exceeds size budget` : `${source} workbook is ${err.message}`);
   }
 }
-const cellValue = cell => (cell.value && typeof cell.value === 'object' && !(cell.value instanceof Date)
-  ? ('result' in cell.value ? cell.value.result : 'richText' in cell.value ? cell.value.richText.map(r => r.text).join('') : cell.value)
-  : cell.value);
-
 // Loads one worksheet as arrays of cell values within the first SHEET_COLUMNS.
 async function readSheetRows(bytes, sheetName, source) {
   assertWorkbookWithinBudget(bytes, source);
-  const { default: ExcelJS } = await import('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  const sheet = book.getWorksheet(sheetName);
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('./_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { sheets: [sheetName] });
+  const sheet = book.Sheets[sheetName];
   if (!sheet) throw new Error(`Missing ${source} price sheet`);
-  // ExcelJS indexes row values by column, so copying row.values would
-  // allocate up to a far-right cell. Copy only cells within the price table.
-  const sheetRows = [];
-  sheet.eachRow(row => {
-    const values = [];
-    row.eachCell((cell, column) => { if (column <= SHEET_COLUMNS) values[column - 1] = cellValue(cell); });
-    sheetRows.push(Array.from(values));
-  });
-  return sheetRows;
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
-// Streams only the first worksheet. The NPA ex-pump workbook keeps one sheet
-// per publication day (hundreds of sheets, ~3 MB); loading it whole costs
-// about 600 MB, streaming the newest sheet about 160 MB.
+// Parses only the first worksheet (`sheets: 0`). The NPA ex-pump workbook keeps
+// one sheet per publication day (hundreds of sheets, ~3 MB); parsing only the
+// first sheet avoids materialising the rest of the workbook.
 async function readFirstSheetRows(bytes, source) {
   assertWorkbookWithinBudget(bytes, source);
-  const { default: ExcelJS } = await import('exceljs');
-  const { Readable } = await import('node:stream');
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from([bytes]), { worksheets: 'emit', sharedStrings: 'cache', hyperlinks: 'ignore', styles: 'ignore', entries: 'emit' });
-  for await (const sheet of reader) {
-    const sheetRows = [];
-    for await (const row of sheet) {
-      const values = [];
-      row.eachCell((cell, column) => { if (column <= SHEET_COLUMNS) values[column - 1] = cellValue(cell); });
-      sheetRows.push(Array.from(values));
-    }
-    return sheetRows;
-  }
-  throw new Error(`Missing ${source} worksheet`);
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('./_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { sheets: 0 });
+  const firstName = book.SheetNames[0];
+  const sheet = firstName ? book.Sheets[firstName] : null;
+  if (!sheet) throw new Error(`Missing ${source} worksheet`);
+  return xlsxSheetRows(sheet, { clipCols: SHEET_COLUMNS, preserveErrors: true });
 }
 
 // `pdfReader` is an injection seam for tests ONLY: it receives the downloaded
