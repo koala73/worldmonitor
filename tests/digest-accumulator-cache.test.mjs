@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  BASE_STORY_TRACK_FIELDS,
+  createDigestAccumulatorCache,
+  parseZRangeWithScores,
+} from '../scripts/lib/digest-accumulator-cache.mjs';
+import { readStoryTracksChunked } from '../scripts/lib/story-track-batch-reader.mjs';
+import { scanAndEnqueueWatchlistStoryEvents } from '../scripts/lib/watchlist-story-scan.mjs';
+import { buildTickerDictionary } from '../shared/ticker-extract.js';
+
+describe('digest-accumulator-cache', () => {
+  it('parses ZRANGEBYSCORE WITHSCORES pairs and ignores malformed entries', () => {
+    assert.deepEqual(parseZRangeWithScores(['h1', '1000', 'h2', '2000', '', '3000', 'h3', 'NaN']), [
+      { hash: 'h1', scoreMs: 1000 },
+      { hash: 'h2', scoreMs: 2000 },
+    ]);
+    assert.equal(parseZRangeWithScores(null), null);
+  });
+
+  it('loads each accumulator and story hash once across users with distinct lastSentAt windows and widens incrementally', async () => {
+    const zrangeCalls = [];
+    const hmgetCalls = [];
+    const smembersCalls = [];
+
+    const zset = new Map([
+      ['digest:accumulator:v1:full:en', [
+        { hash: 'old-week', scoreMs: 1_000 },
+        { hash: 'day-a', scoreMs: 5_000 },
+        { hash: 'day-b', scoreMs: 8_000 },
+      ]],
+    ]);
+    const tracks = new Map([
+      ['old-week', { title: 'Weekly story', currentScore: '80', severity: 'high', 'corroboration:full:en': '2' }],
+      ['day-a', { title: 'Daily story A', currentScore: '75', severity: 'high', 'corroboration:full:en': '3' }],
+      ['day-b', { title: 'Daily story B', currentScore: '90', severity: 'critical', 'corroboration:full:en': '4' }],
+    ]);
+    const sources = new Map([
+      ['day-a', ['Reuters', 'AP']],
+      ['day-b', ['BBC']],
+    ]);
+
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') {
+        zrangeCalls.push(args);
+        assert.equal(args[4], 'WITHSCORES');
+        const min = Number(args[2]);
+        const max = Number(args[3]);
+        return (zset.get(args[1]) ?? [])
+          .filter((e) => e.scoreMs >= min && e.scoreMs <= max)
+          .flatMap((e) => [e.hash, String(e.scoreMs)]);
+      }
+      throw new Error(`unexpected upstashRest: ${args.join(' ')}`);
+    };
+
+    const upstashPipeline = async (commands) => {
+      if (commands[0]?.[0] === 'HMGET') {
+        hmgetCalls.push(commands);
+        return commands.map((cmd) => {
+          const hash = cmd[1].replace('story:track:v1:', '');
+          const row = tracks.get(hash) ?? {};
+          return { result: cmd.slice(2).map((field) => row[field] ?? null) };
+        });
+      }
+      if (commands[0]?.[0] === 'SMEMBERS') {
+        smembersCalls.push(commands);
+        return commands.map((cmd) => {
+          const hash = cmd[1].replace('story:sources:v1:', '');
+          return { result: sources.get(hash) ?? [] };
+        });
+      }
+      throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+
+    const fields = [...BASE_STORY_TRACK_FIELDS, 'corroboration:full:en'];
+
+    // User 1: 24h window [4_000, 10_000] -> loads day-a and day-b.
+    const w1 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 4_000, 10_000, fields);
+    assert.deepEqual(w1?.hashes, ['day-a', 'day-b']);
+    assert.equal(zrangeCalls.length, 1);
+    assert.equal(hmgetCalls.length, 1);
+    assert.equal(hmgetCalls[0].length, 2);
+
+    // User 2: narrower window [6_000, 10_000] (different ms lastSentAt) -> 0 Redis calls!
+    const w2 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 6_000, 10_000, fields);
+    assert.deepEqual(w2?.hashes, ['day-b']);
+    assert.equal(zrangeCalls.length, 1, 'narrower window must not re-query ZRANGEBYSCORE');
+    assert.equal(hmgetCalls.length, 1, 'narrower window must not re-fetch HMGET');
+
+    // User 3: wider weekly window [0, 10_000] -> widens only [0, 4_000] and HMGETs only old-week!
+    const w3 = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, fields);
+    assert.deepEqual(w3?.hashes, ['old-week', 'day-a', 'day-b']);
+    assert.equal(zrangeCalls.length, 2);
+    assert.deepEqual(zrangeCalls[1].slice(2, 4), ['0', '4000']);
+    assert.equal(hmgetCalls.length, 2);
+    assert.equal(hmgetCalls[1].length, 1, 'only newly discovered hash old-week should be HMGET-fetched');
+    assert.equal(hmgetCalls[1][0][1], 'story:track:v1:old-week');
+
+    // Sources cache fetches each hash at most once across calls.
+    const s1 = await cache.getSourcesForHashes(['day-a', 'day-b']);
+    assert.deepEqual(s1.get('day-a'), ['Reuters', 'AP']);
+    assert.equal(smembersCalls.length, 1);
+    const s2 = await cache.getSourcesForHashes(['day-a', 'day-b']);
+    assert.deepEqual(s2.get('day-b'), ['BBC']);
+    assert.equal(smembersCalls.length, 1, 'repeat source lookups must hit in-memory cache');
+  });
+
+  it('preserves bail-on-failure (returns null) when a track chunk fails and does not cache unconfirmed hashes', async () => {
+    let failTrackRead = true;
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') return ['h1', '5000'];
+      throw new Error(`unexpected ${args[0]}`);
+    };
+    const upstashPipeline = async (commands) => {
+      if (failTrackRead) return [];
+      return commands.map(() => ({ result: ['Title 1'] }));
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+
+    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, ['title']);
+    assert.equal(first, null, 'chunk failure must bail with null');
+
+    failTrackRead = false;
+    const retry = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 0, 10_000, ['title']);
+    assert.deepEqual(retry?.hashes, ['h1']);
+    assert.deepEqual(retry?.trackResults[0]?.result, ['title', 'Title 1']);
+  });
+
+  it('shares loaded tracks and sources between watchlist scan and subsequent digest builds', async () => {
+    let hmgetExecutions = 0;
+    let smembersExecutions = 0;
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') {
+        return args[1].includes(':full:') ? ['h1', '9000'] : [];
+      }
+      if (args[0] === 'SET') return 'OK';
+      if (args[0] === 'LPUSH') return 1;
+      throw new Error(`unexpected ${args[0]}`);
+    };
+    const upstashPipeline = async (commands) => {
+      if (commands[0]?.[0] === 'HMGET') {
+        hmgetExecutions += 1;
+        return commands.map((cmd) => ({
+          result: cmd.slice(2).map((field) => {
+            if (field === 'title') return 'Microsoft faces antitrust probe';
+            if (field === 'currentScore') return '82';
+            if (field === 'severity') return 'high';
+            if (field === 'link') return 'https://www.reuters.com/technology/msft';
+            return null;
+          }),
+        }));
+      }
+      if (commands[0]?.[0] === 'SMEMBERS') {
+        smembersExecutions += 1;
+        return commands.map(() => ({ result: ['Reuters'] }));
+      }
+      throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+    const fullFields = [...BASE_STORY_TRACK_FIELDS, 'corroboration:full:en'];
+    const dictionary = buildTickerDictionary([{ symbol: 'MSFT', name: 'Microsoft' }]);
+
+    const scanResult = await scanAndEnqueueWatchlistStoryEvents(10_000, {
+      env: { WATCHLIST_STORY_SCORE_MIN: '69' },
+      upstashRest,
+      accumulatorCache: cache,
+      fieldsForAccumulator: () => fullFields,
+      tickerDictionary: dictionary,
+      logger: { log() {}, warn() {} },
+    });
+    assert.equal(scanResult.enqueued, 1);
+    assert.equal(hmgetExecutions, 1);
+    assert.equal(smembersExecutions, 1);
+
+    // Subsequent digest read on the same full:en window pays zero HMGET and zero SMEMBERS!
+    const digestWin = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 5_000, 10_000, fullFields);
+    assert.deepEqual(digestWin?.hashes, ['h1']);
+    const digestSources = await cache.getSourcesForHashes(['h1']);
+    assert.deepEqual(digestSources.get('h1'), ['Reuters']);
+    assert.equal(hmgetExecutions, 1);
+    assert.equal(smembersExecutions, 1);
+  });
+});

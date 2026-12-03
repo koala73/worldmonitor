@@ -248,11 +248,15 @@ function normalizePipelineCommand(command, raw) {
   if (raw || !Array.isArray(command) || command.length < 2) return [...command];
   const [verb, key, ...rest] = command;
   if (typeof verb !== 'string' || typeof key !== 'string') return [...command];
-  if (verb.toUpperCase() === 'EVAL') {
+  const upperVerb = verb.toUpperCase();
+  if (upperVerb === 'EVAL') {
     const keyCount = Number(rest[0]);
     if (!Number.isInteger(keyCount) || keyCount < 0 || rest.length < keyCount + 1) return [...command];
     const keys = rest.slice(1, keyCount + 1).map((item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item));
     return [verb, key, rest[0], ...keys, ...rest.slice(keyCount + 1)];
+  }
+  if (upperVerb === 'MGET') {
+    return [verb, ...command.slice(1).map((item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item))];
   }
   return [verb, applyRedisKeyPrefix(key), ...rest];
 }

@@ -84,6 +84,7 @@ import {
   applyDigestScoreFloor,
   createDigestMemo,
   carouselUrlsFrom,
+  digestMemoKey,
   digestWindowStartMs,
   getDigestScoreMin,
   pickWinningCandidateWithPool,
@@ -151,6 +152,10 @@ import {
 } from './lib/digest-corroboration.mjs';
 import { buildTickerDictionary } from '../shared/ticker-extract.js';
 import { scanAndEnqueueWatchlistStoryEvents as scanWatchlistStoryEvents } from './lib/watchlist-story-scan.mjs';
+import {
+  BASE_STORY_TRACK_FIELDS,
+  createDigestAccumulatorCache,
+} from './lib/digest-accumulator-cache.mjs';
 
 const EPHEMERAL_LIVE_LOG_TITLE_SAMPLE_LIMIT = 5;
 const EPHEMERAL_LIVE_LOG_TITLE_MAX_CHARS = 160;
@@ -483,6 +488,45 @@ async function upstashPipeline(commands) {
   return res.json();
 }
 
+const MGET_CHUNK_SIZE = 100;
+
+/**
+ * Chunked raw MGET via Upstash pipeline (100 keys/command). Returns a Map of
+ * key -> string|null when every chunk succeeds, or null on any chunk/transport
+ * failure so callers can preserve their existing fallback semantics.
+ *
+ * @param {readonly string[]} keys
+ * @param {number} [timeoutMs=5000]
+ * @returns {Promise<Map<string, string | null> | null>}
+ */
+async function mgetStringsRaw(keys, timeoutMs = 5_000) {
+  const unique = [...new Set(keys.filter((k) => typeof k === 'string' && k.length > 0))];
+  const out = new Map();
+  if (unique.length === 0) return out;
+  const chunks = [];
+  for (let offset = 0; offset < unique.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(unique.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const results = await redisPipeline(
+    chunks.map((chunk) => ['MGET', ...chunk]),
+    timeoutMs,
+    true,
+  );
+  if (!Array.isArray(results) || results.length !== chunks.length) return null;
+  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
+    const entry = results[chunkIdx];
+    const chunk = chunks[chunkIdx];
+    if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) {
+      return null;
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      const value = entry.result[i];
+      out.set(chunk[i], typeof value === 'string' ? value : null);
+    }
+  }
+  return out;
+}
+
 function compactDigestLastRunReason(reason) {
   return String(reason ?? 'unknown').replace(/\s+/g, ' ').trim().slice(0, 240);
 }
@@ -550,14 +594,27 @@ function toLocalHour(nowMs, timezone) {
  * @param {{ userId: string; variant?: string }} rule
  * @returns {Promise<number | null>}
  */
+const runLastSentCache = new Map();
+
+function parseLastSentAtRaw(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.sentAt === 'number' ? parsed.sentAt : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getLastSentAt(rule) {
   if (!rule?.userId || !rule.variant) return null;
   const key = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
+  if (runLastSentCache.has(key)) return runLastSentCache.get(key);
   try {
     const raw = await upstashRest('GET', key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return typeof parsed.sentAt === 'number' ? parsed.sentAt : null;
+    const sentAt = parseLastSentAtRaw(raw);
+    runLastSentCache.set(key, sentAt);
+    return sentAt;
   } catch {
     return null;
   }
@@ -665,6 +722,26 @@ function matchesSensitivity(ruleSensitivity, severity) {
 // (ais-relay publishNotificationEvent parity).
 
 const WATCHLIST_TICKER_DICTIONARY = buildTickerDictionary(WATCHLIST_STOCKS_DATA?.symbols ?? []);
+let runAccumulatorCache = null;
+
+function getRunAccumulatorCache() {
+  if (!runAccumulatorCache) {
+    runAccumulatorCache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+  }
+  return runAccumulatorCache;
+}
+
+function digestTrackFieldsForAccumulator(accKey) {
+  const parts = String(accKey ?? '').split(':');
+  // digest:accumulator:v1:<variant>:<lang>
+  const variant = parts[3] || 'full';
+  const lang = parts[4] || 'en';
+  return [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)];
+}
 
 /**
  * One watchlist scan per cron tick. Best-effort and self-contained: any
@@ -678,6 +755,8 @@ async function scanAndEnqueueWatchlistStoryEvents(nowMs) {
     upstashRest,
     upstashPipeline,
     readStoryTracksChunked,
+    accumulatorCache: getRunAccumulatorCache(),
+    fieldsForAccumulator: digestTrackFieldsForAccumulator,
     tickerDictionary: WATCHLIST_TICKER_DICTIONARY,
     logger: console,
     scanWindowMs: DIGEST_LOOKBACK_MS,
@@ -753,33 +832,39 @@ function logDigestImportanceObservability(stories, { variant, lang, sensitivity 
 // is imported from the Jaccard module so the text/HTML formatters
 // below keep their current per-story title cleanup.
 
+// Per-run memo of built digest pools keyed by digestMemoKey(rule, windowStartMs)
+// so Pass 1 (compose), the send loop (main), and Pass 2 (brief-only) share one
+// buildDigest result without re-running dedup, embeddings, or replay logs.
+// Transient accumulator read failures (windowData === null) are NOT cached.
+const runBuiltDigestPools = new Map();
+
 async function buildDigest(rule, windowStartMs) {
+  const poolKey = digestMemoKey(rule, windowStartMs);
+  if (runBuiltDigestPools.has(poolKey)) return runBuiltDigestPools.get(poolKey);
+
   const variant = rule.variant ?? 'full';
   const lang = rule.lang ?? 'en';
   const accKey = `digest:accumulator:v1:${variant}:${lang}`;
 
-  const hashes = await upstashRest(
-    'ZRANGEBYSCORE', accKey, String(windowStartMs), String(Date.now()),
+  // Shared per-run accumulator/track cache: each (variant, lang) accumulator
+  // and story:track:v1:<hash> is loaded from Upstash once per 30-min cron tick
+  // across Watchlist + Pass 1 + send loop + Pass 2, regardless of per-user
+  // millisecond lastSentAt timestamps. Returns null on any chunk failure so
+  // the bail-on-failure contract (skipping the tick rather than shipping a
+  // partial digest) stays intact.
+  const windowEndMs = digestRunStartedAtMs ?? Date.now();
+  const windowData = await getRunAccumulatorCache().getAccumulatorWindow(
+    accKey,
+    windowStartMs,
+    windowEndMs,
+    [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
-  if (!Array.isArray(hashes) || hashes.length === 0) return null;
-
-  // null = at least one story-track chunk failed. Returning null here
-  // matches the legacy semantic (single-pipeline failure produced
-  // an empty story list → null buildDigest result → cron skipped
-  // sending the digest for this user/variant). The alternative —
-  // shipping a digest built from only the successfully-fetched
-  // chunks — would silently drop stories AND mark the slot as sent,
-  // suppressing retry on the next tick. See:
-  //   scripts/lib/story-track-batch-reader.mjs (bail-on-failure rationale).
-  const trackResults = await readStoryTracksChunked(hashes, upstashPipeline, {
-    fields: [
-      'title', 'severity', 'publishedAt', 'isOpinion', 'isFeelGood',
-      'isEphemeralLiveCoverage', 'link', 'description', 'mentionCount',
-      'firstSeen', 'lastSeen', 'currentScore', 'category', 'entityCorroborationCount',
-      storyCorroborationField(variant, lang),
-    ],
-  });
-  if (trackResults === null) return null;
+  if (windowData === null) return null;
+  if (windowData.hashes.length === 0) {
+    runBuiltDigestPools.set(poolKey, null);
+    return null;
+  }
+  const { hashes, trackResults } = windowData;
 
   // READ-time freshness cutoff is anchored to the rule's own digest
   // window. Daily user (24h window) → 48h cutoff; weekly user (7d
@@ -942,7 +1027,10 @@ async function buildDigest(rule, windowStartMs) {
     );
   }
 
-  if (stories.length === 0) return null;
+  if (stories.length === 0) {
+    runBuiltDigestPools.set(poolKey, null);
+    return null;
+  }
 
   stories.sort((a, b) => b.currentScore - a.currentScore);
   const cfg = readOrchestratorConfig(process.env);
@@ -984,28 +1072,28 @@ async function buildDigest(rule, windowStartMs) {
   // below. Cost: one Upstash pipeline with ~30 SMEMBERS commands per
   // tick — bounded by the dedup output size (typically 20-30 reps).
   {
-    const preCmds = [];
-    const preIdx = [];
+    const hashesToHydrate = [];
     for (let i = 0; i < dedupedAll.length; i++) {
       dedupedAll[i].sources = [];
-      const hashes = Array.isArray(dedupedAll[i].mergedHashes)
+      const repHashes = Array.isArray(dedupedAll[i].mergedHashes)
         ? dedupedAll[i].mergedHashes
         : [dedupedAll[i].hash];
-      for (const h of hashes) {
-        if (typeof h === 'string' && h.length > 0) {
-          preCmds.push(['SMEMBERS', `story:sources:v1:${h}`]);
-          preIdx.push(i);
-        }
+      for (const h of repHashes) {
+        if (typeof h === 'string' && h.length > 0) hashesToHydrate.push(h);
       }
     }
-    if (preCmds.length > 0) {
+    if (hashesToHydrate.length > 0) {
       try {
-        const preResults = await upstashPipeline(preCmds);
-        for (let j = 0; j < preResults.length; j++) {
-          const arr = preResults[j]?.result ?? [];
-          const target = dedupedAll[preIdx[j]];
-          for (const src of arr) {
-            if (!target.sources.includes(src)) target.sources.push(src);
+        const sourcesByHash = await getRunAccumulatorCache().getSourcesForHashes(hashesToHydrate);
+        for (let i = 0; i < dedupedAll.length; i++) {
+          const repHashes = Array.isArray(dedupedAll[i].mergedHashes)
+            ? dedupedAll[i].mergedHashes
+            : [dedupedAll[i].hash];
+          for (const h of repHashes) {
+            const arr = sourcesByHash.get(h) ?? [];
+            for (const src of arr) {
+              if (!dedupedAll[i].sources.includes(src)) dedupedAll[i].sources.push(src);
+            }
           }
         }
       } catch (err) {
@@ -1058,6 +1146,7 @@ async function buildDigest(rule, windowStartMs) {
           `(DIGEST_SCORE_MIN=${scoreFloor}) — skipping user`,
       );
     }
+    runBuiltDigestPools.set(poolKey, null);
     return null;
   }
   const sliced = deduped.slice(0, DIGEST_MAX_ITEMS);
@@ -1109,6 +1198,7 @@ async function buildDigest(rule, windowStartMs) {
     sensitivity: rule.sensitivity ?? 'high',
   });
 
+  runBuiltDigestPools.set(poolKey, top);
   return top;
 }
 
@@ -1654,6 +1744,58 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', tri
 
 // ── Brief composition (runs once per cron tick, before digest loop) ─────────
 
+async function prefetchLastSentAndAccess(groupedRules) {
+  const lastSentKeys = [];
+  const accessUserIds = [];
+  for (const [userId, candidates] of groupedRules) {
+    const allBriefOnly = candidates.every((r) => r.briefOnly);
+    if (!allBriefOnly && !runDigestAccessCache.has(userId)) {
+      accessUserIds.push(userId);
+    }
+    for (const rule of candidates) {
+      if (!rule.briefOnly && rule.userId && rule.variant) {
+        const key = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
+        if (!runLastSentCache.has(key)) lastSentKeys.push(key);
+      }
+    }
+  }
+  const allKeys = [
+    ...lastSentKeys,
+    ...accessUserIds.flatMap((id) => [`relay:entitlement:${id}`, `relay:digest-trial:${id}`]),
+  ];
+  if (allKeys.length === 0) return;
+
+  try {
+    const values = await mgetStringsRaw(allKeys, 5_000);
+    if (!values) return;
+
+    for (const key of lastSentKeys) {
+      runLastSentCache.set(key, parseLastSentAtRaw(values.get(key) ?? null));
+    }
+    for (const userId of accessUserIds) {
+      const cachedTier = values.get(`relay:entitlement:${userId}`) ?? null;
+      const cachedTrial = values.get(`relay:digest-trial:${userId}`) ?? null;
+      const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
+      if (Number.isFinite(tierNum) && tierNum >= 1) {
+        runDigestAccessCache.set(userId, {
+          tier: tierNum,
+          digestTrialStartedAt: null,
+          digestTrialEndsAt: null,
+        });
+        continue;
+      }
+      const trialParsed = parseTrialCacheValue(cachedTrial);
+      if (Number.isFinite(tierNum) && trialParsed.hit) {
+        runDigestAccessCache.set(userId, {
+          tier: tierNum,
+          digestTrialStartedAt: trialParsed.digestTrialStartedAt,
+          digestTrialEndsAt: trialParsed.digestTrialEndsAt,
+        });
+      }
+    }
+  } catch { /* best-effort prefetch — per-key fallbacks remain intact */ }
+}
+
 /**
  * Write brief:{userId}:{issueSlot} for every eligible user and
  * brief:latest:{userId} as the latest-pointer for share/readback, then
@@ -1721,12 +1863,14 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   // dashboard refresh contract for weekly users on non-due ticks).
   // Codex Round-3 High #1 + Round-4 High #1 + Round-4 Medium #2.
   //
-  // One Upstash GET per rule per tick; with caching across rules of
-  // the same user this is cheap. The send loop in main() reads from
-  // this same map (via getLastSentAt) so compose + send agree on
-  // lastSentAt for every rule.
+  // Prefetch all rule last-sent and user entitlement/trial keys in one
+  // chunked MGET before annotating; both compose and send read from the
+  // same runLastSentCache / runDigestAccessCache so they stay in sync.
+  const groupedRules = [...groupEligibleRulesByUser(rules)];
+  await prefetchLastSentAndAccess(groupedRules);
+
   const annotatedByUser = new Map();
-  for (const [userId, candidates] of groupEligibleRulesByUser(rules)) {
+  for (const [userId, candidates] of groupedRules) {
     const allBriefOnly = candidates.every((r) => r.briefOnly);
     if (!allBriefOnly) {
       // Skip only a KNOWN ineligible account (free, or an ended trial) so an
@@ -2335,8 +2479,9 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
  */
 async function fetchBriefComposeTimes(userIds) {
   if (userIds.length === 0) return new Map();
-  // raw = true: the pointer is a bare seeder-owned key (#7674).
-  const cells = await redisPipeline(userIds.map((id) => ['GET', `brief:latest:${id}`]), 5_000, true);
+  // Chunked MGET (100 keys/command, raw = true bare seeder-owned keys).
+  const values = await mgetStringsRaw(userIds.map((id) => `brief:latest:${id}`), 5_000);
+  const cells = values ? userIds.map((id) => ({ result: values.get(`brief:latest:${id}`) ?? null })) : null;
   const times = briefComposeTimesFromPointerCells(userIds, cells);
   if (!times) {
     console.warn('[digest] brief: brief-only staleness read failed; composing in Convex order this tick');
@@ -2806,6 +2951,28 @@ async function main() {
         // (NOT briefEnvelopeStories) so the compose-miss fallback path
         // also gets U5 coverage. See the cooldownIterableStories
         // construction above for the unified-shape rationale.
+        // Batch all (channel, cluster) delivered-log lookups for this user
+        // into one chunked MGET instead of up to 60 sequential HTTP GETs.
+        const cooldownKeys = [];
+        for (const ch of deliverableChannels) {
+          for (const briefStory of cooldownIterableStories) {
+            const clusterId = typeof briefStory?.clusterId === 'string' ? briefStory.clusterId : '';
+            if (clusterId) {
+              cooldownKeys.push(`digest:sent:v1:${rule.userId}:${ch.channelType}:${ruleIdComposite}:${clusterId}`);
+            }
+          }
+        }
+        let prefetchedCooldownRows = null;
+        if (typeof mgetStringsRaw === 'function') {
+          try {
+            prefetchedCooldownRows = await mgetStringsRaw(cooldownKeys, 5_000);
+          } catch (err) {
+            console.warn(
+              `[digest] U5 cooldown: MGET failed for user=${rule.userId}: ${err?.message ?? err} — treating as no prior delivery`,
+            );
+          }
+        }
+
         for (const ch of deliverableChannels) {
           for (const briefStory of cooldownIterableStories) {
             const clusterId = typeof briefStory?.clusterId === 'string' ? briefStory.clusterId : '';
@@ -2826,7 +2993,9 @@ async function main() {
             // (the evaluator skips the bypass when either side is null).
             let lastDeliveredHeadline = null;
             try {
-              const raw = await upstashRest('GET', key);
+              const raw = prefetchedCooldownRows !== null
+                ? prefetchedCooldownRows.get(key)
+                : await upstashRest('GET', key);
               if (typeof raw === 'string' && raw.length > 0) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') {
@@ -3103,6 +3272,9 @@ async function main() {
         await upstashRest(
           'SET', lastSentKey, JSON.stringify({ sentAt: nowMs }), 'EX', '691200', // 8 days
         );
+        if (typeof runLastSentCache !== 'undefined') {
+          runLastSentCache.set(lastSentKey, nowMs);
+        }
         sentCount++;
         // Story count reports the formatter-shape length (post-cap,
         // post-filter slice) — what the user actually received in their

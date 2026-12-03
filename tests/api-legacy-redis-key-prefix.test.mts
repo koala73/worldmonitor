@@ -135,19 +135,21 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
     stubUpstash();
     await upstash.redisPipeline([
       ['GET', 'app:a'],
+      ['MGET', 'app:e', 'app:f'],
       ['SET', 'app:b', '1', 'EX', '60'],
       ['INCR', 'app:c'],
       ['ZRANGE', 'app:d', '0', '-1'],
     ]);
-    await upstash.redisPipeline([['GET', 'seed:a']], 5_000, true);
+    await upstash.redisPipeline([['GET', 'seed:a'], ['MGET', 'seed:b', 'seed:c']], 5_000, true);
     assert.deepEqual(pipelineBodies, [
       [
         ['GET', `${PREFIX}app:a`],
+        ['MGET', `${PREFIX}app:e`, `${PREFIX}app:f`],
         ['SET', `${PREFIX}app:b`, '1', 'EX', '60'],
         ['INCR', `${PREFIX}app:c`],
         ['ZRANGE', `${PREFIX}app:d`, '0', '-1'],
       ],
-      [['GET', 'seed:a']],
+      [['GET', 'seed:a'], ['MGET', 'seed:b', 'seed:c']],
     ]);
   });
 
