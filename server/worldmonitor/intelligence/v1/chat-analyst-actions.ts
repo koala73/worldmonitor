@@ -126,10 +126,14 @@ const DASHBOARD_TAIL_RE =
 const PANEL_NOUN_RE =
   /^(?<name>.+?)\s+panels?(?=$|\s*[,;:.!?—–(]|\s+(?:and|then|to|on|onto|in|into|for|please|now|so|with|back)\b)/i;
 const LEADING_DETERMINER_RE = /^(?:the|my|our|a|an|this)\s+/i;
-// A request for analysis may follow a bare name: "Open Markets, then tell me
-// what moved". Any other tail keeps the whole object as the name.
-const REQUEST_AFTER_NAME_RE =
-  /^(?<name>.+?)(?:\s*,\s*(?:and\s+)?then|\s+and\s+then|\s+then|\s+and)\s+(?:(?:tell|give|show|brief|walk)\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\b/i;
+// A request for analysis that follows a command: "…, then tell me", "… and
+// explain".
+const ANALYSIS_REQUEST_SOURCE =
+  '(?:\\s*,\\s*(?:and\\s+)?then|\\s+and\\s+then|\\s+then|\\s+and)\\s+(?:(?:tell|give|show|brief|walk)\\s+(?:me|us)|summari[sz]e|explain|analy[sz]e|compare|describe)\\b';
+const ANALYSIS_REQUEST_RE = new RegExp(ANALYSIS_REQUEST_SOURCE, 'i');
+// A request may follow a bare name: "Open Markets, then tell me what moved".
+// Any other tail keeps the whole object as the name.
+const REQUEST_AFTER_NAME_RE = new RegExp(`^(?<name>.+?)${ANALYSIS_REQUEST_SOURCE}`, 'i');
 const SHOW_VERB_RE = /^(?:show|display)\b/i;
 
 interface PanelCommand {
@@ -205,7 +209,11 @@ interface LayerCommand {
 function parseLayerClause(clause: string): LayerCommand | null {
   const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
   if (!groups?.object) return null;
-  const list = LAYER_OBJECT_RE.exec(groups.object.replace(TRAILING_FILLER_RE, ''))?.groups?.list;
+  const object = groups.object.replace(TRAILING_FILLER_RE, '');
+  // A request for analysis may follow the layers: "Hide the Fires layer, then
+  // tell me what changed".
+  const list = (LAYER_OBJECT_RE.exec(object) ?? LAYER_OBJECT_RE.exec(REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? ''))
+    ?.groups?.list;
   if (!list) return null;
   const layers: LayerName[] = [];
   for (const item of list.split(LAYER_LIST_SEPARATOR_RE)) {
@@ -246,6 +254,40 @@ function commandClauseSpans(sentence: string): ClauseSpan[] {
 
 function commandClauses(sentence: string): string[] {
   return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
+}
+
+// A sentence that opens with a command, without the requests that ask how,
+// why or what. "Open Markets and explain how to read it" asks how to read the
+// panel, so the question is for the reply and the panel opens. "Show me how to
+// open Markets" has no command before its question and stays whole.
+function withoutExplanatoryRequests(sentence: string): string {
+  const lead = sentence.length - stripLeadingInterjection(sentence).length;
+  const body = sentence.slice(lead);
+  if (!COMMAND_START_RE.test(body)) return sentence;
+  const spans = commandClauseSpans(body);
+  let kept = body;
+  // Right to left, so the offsets of earlier clauses stay valid.
+  for (const [index, { start, end }] of [...spans.entries()].reverse()) {
+    const clause = body.slice(start, end);
+    const request = ANALYSIS_REQUEST_RE.exec(clause);
+    const command = request ? clause.slice(0, request.index) : clause;
+    const previous = spans[index - 1];
+    if (ANALYTICAL_SHOW_CLAUSE_RE.test(command)) {
+      // "…, then show me how to open settings" is itself the request.
+      if (previous) kept = kept.slice(0, previous.end) + kept.slice(end);
+    } else if (request && ANALYTICAL_SHOW_CLAUSE_RE.test(clause.slice(request.index))) {
+      kept = kept.slice(0, start + request.index) + kept.slice(end);
+    }
+  }
+  if (kept === body) return sentence;
+  // The cut may take the full stop, which still ends the sentence.
+  const ended = /[.?!]\s*$/.test(body) && !/[.?!]\s*$/.test(kept);
+  return sentence.slice(0, lead) + kept.replace(/[\s,;—–-]+$/, '') + (ended ? '.' : '');
+}
+
+// The message as the command grammar reads it.
+function commandText(query: string): string {
+  return splitSentences(query).map(withoutExplanatoryRequests).join(' ');
 }
 
 // The panel and layer grammars already act on a message that opens this way,
@@ -733,18 +775,22 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
 const MAP_PANEL_ID = 'map';
 
 export function buildActionEvents(query: string): AgentBusAction[] {
-  const mapMove = buildMapMoveAction(query);
+  // Commands read the message without a trailing request that asks how, why
+  // or what. Billing help and the chart offer answer such a request, so they
+  // read all of it.
+  const command = commandText(query);
+  const mapMove = buildMapMoveAction(command);
   // A map command already brings the map into view, so "Show me the global
   // map" moves the map instead of also opening the panel named "Global Map".
-  const panel = buildPanelAction(query);
+  const panel = buildPanelAction(command);
   const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
 
   return [
-    buildInvestigationAction(query),
+    buildInvestigationAction(command),
     panelAction,
     mapMove,
-    buildLayersAction(query),
-    buildOpenSettingsAction(query),
+    buildLayersAction(command),
+    buildOpenSettingsAction(command),
     buildOpenBillingAction(query),
     buildSuggestWidgetAction(query),
   ].filter((action): action is AgentBusAction => action !== null);

@@ -554,6 +554,82 @@ describe('WM Analyst dashboard commands — precedence and adversarial phrasing'
   });
 });
 
+// A request for analysis after a command is for the reply, whatever it asks.
+// "Open Markets and explain how to read it" asks how to read the panel, not
+// how to open it, so the panel still opens.
+describe('WM Analyst dashboard commands — a request for analysis after the command', () => {
+  const TAILS = [
+    ' and explain how to read it.',
+    ', then tell me how to interpret it',
+    ' and show me what moved',
+    ' then show me why it matters?',
+    ', and then explain what it means',
+  ];
+  for (const tail of TAILS) {
+    it(`opens the named panel: Open the <name> panel${tail}`, () => {
+      expectEach(PANEL_NAMES, ['', (n) => `Open the ${n} panel${tail}`], (id) => [`open_panel:${id}`]);
+    });
+    it(`opens a longer bare name: Pull up <name>${tail}`, () => {
+      expectEach(LONGER_PANEL_NAMES, ['', (n) => `Pull up ${n}${tail}`], (id) => [`open_panel:${id}`]);
+    });
+    it(`turns the named layer on: Turn on the <label> layer${tail}`, () => {
+      expectEach(LAYER_LABELS, ['', (n) => `Turn on the ${n} layer${tail}`], (key) => [`set_layers:${key}=true`]);
+    });
+    it(`turns the named layer off: Hide the <label> layer${tail}`, () => {
+      expectEach(LAYER_LABELS, ['', (n) => `Hide the ${n} layer${tail}`], (key) => [`set_layers:${key}=false`]);
+    });
+    it(`focuses the named country: Zoom the map to <country>${tail}`, () => {
+      expectEach(COUNTRIES, ['', (n) => `Zoom the map to ${n}${tail}`], (iso2) => [`focus_country:${iso2}`]);
+    });
+  }
+
+  it('runs settings, investigation, polite and chained commands the same way', () => {
+    const breadth = summarize('Open Market Breadth');
+    const ukraine = summarize('Zoom the map to Ukraine');
+    const conflict = summarize('Turn on the Conflict Zones layer');
+    assert.deepEqual([breadth.length, ukraine.length, conflict.length], [1, 1, 1]);
+    assert.deepEqual(mismatches([
+      ['Open notification settings and explain how to set up alerts', ['open_settings:notifications']],
+      ['Open investigation inv_abc123 and explain how to read it', ['open_investigation']],
+      ['Can you open Market Breadth and explain how to read it?', breadth],
+      ['Open Market Breadth and explain how to read it. Zoom the map to Ukraine.', [...breadth, ...ukraine]],
+      ['Open Market Breadth and explain how to read it, then zoom the map to Ukraine', [...breadth, ...ukraine]],
+      ['Open Market Breadth and explain how to read it, then turn on the Conflict Zones layer', [...breadth, ...conflict]],
+      ['Zoom the map to Ukraine, then turn on the Conflict Zones layer and explain what it shows', [...ukraine, ...conflict]],
+    ]), []);
+  });
+
+  it('keeps the request away from the settings, map and chart matchers', () => {
+    assert.deepEqual(mismatches([
+      ['Open Markets and explain how to open settings', ['open_panel:markets']],
+      ['Open Markets and show me how to open settings', ['open_panel:markets']],
+      ['Open Markets and show me how to zoom the map to Asia', ['open_panel:markets']],
+      ['Open Markets and tell me how to chart oil prices', ['open_panel:markets']],
+      ['Zoom the map to Ukraine and show me where the fighting is', ['focus_country:UA']],
+    ]), []);
+  });
+
+  it('still offers what the request itself asks of billing or a chart', () => {
+    assert.deepEqual(mismatches([
+      ['Open Markets and tell me how to cancel my subscription', ['open_panel:markets', 'open_billing']],
+      ['Open Markets and show me a chart of oil prices', ['open_panel:markets', 'suggest-widget']],
+    ]), []);
+  });
+
+  it('still reads a how-to about the command itself as a question', () => {
+    assert.deepEqual(mismatches([
+      ['Show me how to open Markets and explain why', []],
+      ['Could you show me how to open the Forecasts panel?', []],
+      ['Can you show me how to open notification settings?', []],
+      ['Tell me about Iran and explain how to open the Markets panel', []],
+      ['How to open the Markets panel?', []],
+      ['Where can I open Market Breadth?', []],
+      ['Open borders and explain how to price the risk', []],
+      ['Open Markets and show restraint is the message from the Fed', []],
+    ]), []);
+  });
+});
+
 describe('WM Analyst dashboard commands — chip labels and the reply prompt', () => {
   function baseCtx(): AnalystContext {
     return {
