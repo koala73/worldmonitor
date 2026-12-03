@@ -1257,7 +1257,7 @@ export class MapPopup {
           </div>
           <div class="escalation-trend" style="color: ${trendColors[displayTrend] || getCSSColor('--text-dim')}">
             <span class="trend-icon">${trendIcons[displayTrend] || ''}</span>
-            <span class="trend-label">${escapeHtml(displayTrend.toUpperCase())}</span>
+            <span class="trend-label">${escapeHtml((lookupLabel('components.strategicRisk.trends', displayTrend) ?? displayTrend).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
           </div>
           ${dynamicScore?.history && dynamicScore.history.length >= 3 ? (() => {
             const vals = dynamicScore.history.slice(-20).map(h => h.score);

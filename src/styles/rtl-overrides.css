@@ -122,3 +122,9 @@
   margin-right: auto;
   margin-left: 12px;
 }
+
+/* The map scale bar measures left to right; inherited RTL bidi would print
+   "30 km" as "km 30". */
+[dir="rtl"] .maplibregl-ctrl-scale {
+  direction: ltr;
+}

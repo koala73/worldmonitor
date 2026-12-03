@@ -9,6 +9,7 @@ import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
 import { MapPopup } from '@/components/MapPopup';
 import { countryLabel } from '@/components/map-popup-i18n';
+import { formatArticleDate } from '@/services/gdelt-intel';
 import en from '@/locales/en.json';
 import fr from '@/locales/fr.json';
 import ja from '@/locales/ja.json';
@@ -147,6 +148,15 @@ describe('SVG map hotspot popup', () => {
     } as never);
     expect(document.body.textContent).toContain(ja.popups.hotspotActivity.breaking);
     expect(document.body.textContent).not.toContain('Breaking news');
+    expect(document.body.textContent).toContain(ja.components.strategicRisk.trends.stable.toLocaleUpperCase('ja'));
+    expect(document.body.textContent).not.toContain('STABLE');
     popup.hide();
+  });
+
+  it('dates the live intel articles in the reader language', () => {
+    useLanguage('fr');
+    const compact = new Date(Date.now() - 2.5 * 3_600_000).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    expect(formatArticleDate(compact)).toBe(i18nEngine.t('popups.timeAgo.h', { count: 2 }));
+    expect(formatArticleDate(compact)).not.toContain('ago');
   });
 });
