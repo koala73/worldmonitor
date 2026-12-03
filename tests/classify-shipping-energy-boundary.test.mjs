@@ -59,8 +59,10 @@ describe('shipping and energy attack label set', () => {
 
   it('records the critical/high boundary per path', () => {
     // Before #11432 the relay kept 9 and 7 of the 13 (false critical 2 and 1).
-    assert.deepEqual(criticalBoundary('relay-after'), { keptCritical: 13, clearCritical: 13, falseCritical: 2 });
-    assert.deepEqual(criticalBoundary('relay-after-rerun'), { keptCritical: 13, clearCritical: 13, falseCritical: 2 });
+    // After #11432 it kept 13 of 13 with 2 false criticals (two cumulative/multi-day
+    // Hormuz roundups). Requiring a specific new event drops both to high (0 false critical).
+    assert.deepEqual(criticalBoundary('relay-after'), { keptCritical: 13, clearCritical: 13, falseCritical: 0 });
+    assert.deepEqual(criticalBoundary('relay-after-rerun'), { keptCritical: 13, clearCritical: 13, falseCritical: 0 });
     assert.deepEqual(criticalBoundary('rpc-after'), { keptCritical: 13, clearCritical: 13, falseCritical: 4 });
   });
 

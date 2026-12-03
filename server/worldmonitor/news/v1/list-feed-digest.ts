@@ -3129,7 +3129,7 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
       && !item.isOpinion
       && !item.isFeelGood
       && !item.isEphemeralLiveCoverage
-      && !isNonEventAlertHeadline(item.title, item.link))
+      && !isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source))
     .sort((a, b) => b.publishedAt - a.publishedAt)
     .filter(item => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)

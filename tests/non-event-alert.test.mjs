@@ -7,10 +7,20 @@ const NON_EVENTS = [
   ['Daily_Brief: More than 40 #RSF drone strikes kill 19 civilians in #Sudan’s #Blue_Nile State - Addis Standard', undefined],
   ['Morning brief: Ukraine war latest', undefined],
   ['Weekly roundup: Middle East clashes', undefined],
+  ['Deadly strikes on Ukraine as NATO meets | Morning News Bulletin 3 December 2026 - SBS', undefined],
+  ['Strikes rock Kyiv – Evening News Roundup', undefined],
   ['Watch: Israeli attack on residential building in Gaza City wounds children - Middle East Eye', undefined],
   ['VIDEO: Missiles strike warehouse in Odesa', undefined],
   ['Video shows aftermath of deadly air strike at Myanmar wedding venue', undefined],
   ['Footage captures smoke rising over refinery after strike', undefined],
+  ['Moment missile hits central Kyiv', undefined],
+  ['Moment after missile hits Kyiv', undefined],
+  ['The moment explosion rocks Beirut port', undefined],
+  ['Hormuz turns into war zone: 69 US drones lost, 15 ships hit despite US protection. Is America losing its grip on the strait?', undefined],
+  ['Explosions on two tankers—is the Strait of Hormuz becoming increasingly dangerous? - The Business Standard', undefined],
+  ['Is Russia about to send a nuclear weapon into space? - video', undefined],
+  ['The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ', undefined, 'Цензор.НЕТ'],
+  ['The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ', undefined, ['Цензор.НЕТ', 'Ukraine Google News']],
   ['two-oil-tankers-hit-sea-mines-strait-of-hormuz-catch-fire-iran-frees-vessels Archives - TV ONE USA', undefined],
   ['Strait of Hormuz Archives - Shipping Daily', undefined],
   ['WATCH LIVE: White House press briefing on Middle East', undefined],
@@ -49,18 +59,31 @@ const BREAKING_EVENTS = [
   ['Russia attacks Odesa infrastructure, destroying Ukrainian grain on Holodomor Remembrance Day', 'https://kyivindependent.com/odesa'],
   ['Pentagon briefing says surface-to-air missiles intercepted drones over Red Sea', 'https://apnews.com/article/red-sea-drones'],
   ['Iran war live: Tanker on fire in Hormuz as fighting in Yemen continues', 'https://www.aljazeera.com/news/liveblog/iran-war'],
+  ['‘Not an accident’: Russian missiles hit Poland as Ukraine’s allies wrap first major postwar force drill', 'https://www.defensenews.com/2026/12/01/poland'],
+  ['Can the ceasefire hold? - Russia launches 100 missiles at Kyiv', 'https://example.com/world/kyiv-strikes'],
+  ['Can the ceasefire hold? - Russia strikes Kyiv', 'https://example.com/world/kyiv-strikes-2'],
+  ['Can the ceasefire hold? - Russia bombs Kyiv', 'https://example.com/world/kyiv-bombs'],
+  ['Can the ceasefire hold? - Iran attacks US base today', 'https://example.com/world/iran-base'],
+  ['Can the ceasefire hold? - Iran Attacks US Base Today', 'https://example.com/world/iran-base-tc'],
+  ['Will Iran retaliate? - US bombs Fordow, AP', 'https://example.com/world/fordow'],
+  ['Will Iran retaliate? - US Bombs Fordow, AP', 'https://example.com/world/fordow-tc'],
+  ['Can the truce hold? - Houthis sink tanker', 'https://example.com/world/hormuz-sink'],
+  ['Who hit the tanker? Iran strikes second vessel in Hormuz', 'https://example.com/world/hormuz'],
+  ['Moment of truth: Russia invades Moldova', 'https://example.com/world/moldova'],
+  ['Moments after ceasefire takes effect, rockets hit border', 'https://example.com/world/border-rockets'],
+  ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
 ];
 
 describe('isNonEventAlertHeadline', () => {
-  for (const [title, link] of NON_EVENTS) {
+  for (const [title, link, publisher] of NON_EVENTS) {
     it(`flags non-event: ${title.slice(0, 70)}`, () => {
-      assert.equal(isNonEventAlertHeadline(title, link), true);
+      assert.equal(isNonEventAlertHeadline(title, link, publisher), true);
     });
   }
 
-  for (const [title, link] of BREAKING_EVENTS) {
+  for (const [title, link, publisher] of BREAKING_EVENTS) {
     it(`keeps breaking event: ${title.slice(0, 70)}`, () => {
-      assert.equal(isNonEventAlertHeadline(title, link), false);
+      assert.equal(isNonEventAlertHeadline(title, link, publisher), false);
     });
   }
 

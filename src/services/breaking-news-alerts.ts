@@ -299,7 +299,7 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
 
     const notNewEvent = isRunningTally(item.title)
       || isLiveBlogTopicHeader(item.title, item.source)
-      || isNonEventAlertHeadline(item.title, item.link);
+      || isNonEventAlertHeadline(item.title, item.link, [item.publisher, item.originPublisher, item.source]);
     const level = item.threat.level === 'critical' && notNewEvent ? 'high' : item.threat.level;
     if (level !== 'critical' && level !== 'high') continue;
     if (settings.sensitivity === 'critical-only' && level !== 'critical') continue;
