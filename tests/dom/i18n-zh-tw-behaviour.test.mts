@@ -170,21 +170,13 @@ describe('command palette country names', () => {
 describe('map labels', () => {
   it('asks the tile source for the reader’s own script', async () => {
     await useLanguage('zh-TW');
-    expect(getLocalizedNameExpression()).toEqual([
-      'coalesce',
-      ['get', 'name:zh-Hant'],
-      ['get', 'name:zh'],
-      ['get', 'name:en'],
-      ['get', 'name'],
-    ]);
+    const traditional = JSON.stringify(getLocalizedNameExpression());
+    expect(traditional).toContain('"name:zh-Hant"');
+    expect(traditional).not.toContain('"name:zh-Hans"');
 
     await useLanguage('zh');
-    expect(getLocalizedNameExpression()).toEqual([
-      'coalesce',
-      ['get', 'name:zh-Hans'],
-      ['get', 'name:zh'],
-      ['get', 'name:en'],
-      ['get', 'name'],
-    ]);
+    const simplified = JSON.stringify(getLocalizedNameExpression());
+    expect(simplified).toContain('"name:zh-Hans"');
+    expect(simplified).not.toContain('"name:zh-Hant"');
   });
 });

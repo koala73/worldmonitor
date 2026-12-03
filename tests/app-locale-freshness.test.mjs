@@ -58,7 +58,11 @@ const ENGLISH_CEILING = {
   // German term the catalogue already uses for its cyber filter and layer.
   // de 174 -> 175: the Pro strip's promotion badge "Black Friday" is the term
   // German retail uses as written.
-  ar: 359, bg: 250, cs: 292, de: 175, el: 359, es: 433,
+  // de 175 -> 177: the map webcam card and marker toggle add "Webcam" and
+  // "Marker", the German terms the catalogue already uses for both.
+  // de 177 -> 178: the NOTAM tooltip adds the aviation unit "{{value}} ft",
+  // which German aviation writes as is.
+  ar: 359, bg: 250, cs: 292, de: 178, el: 359, es: 433,
   // fr 425 -> 426: "Concentration" (supply vulnerability) and "Normal"
   // (divergence regime) are spelled identically in French. Both are correct
   // translations, not placeholder copies.

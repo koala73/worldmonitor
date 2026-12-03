@@ -132,6 +132,28 @@ Validates the `client_secret` against the deployment's operator key allowlist an
 
 Access and refresh tokens are opaque UUIDs. All token-endpoint responses include `Cache-Control: no-store, Pragma: no-cache`.
 
+### `POST /api/oauth/revoke`
+
+Token revocation ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), also served at `/oauth/revoke`. The AS metadata advertises it as `revocation_endpoint`, with `revocation_endpoint_auth_methods_supported: ["none"]`: public clients call it without a secret.
+
+**Request** (form-encoded):
+```
+token=<access or refresh token>
+token_type_hint=refresh_token
+client_id=<from DCR>
+```
+
+`token_type_hint` (`access_token` or `refresh_token`) and `client_id` are optional. The hint only changes which token type is looked up first; both types are always searched, and an unsupported hint is ignored.
+
+- **Refresh token**: revokes the whole grant. Every access token and rotated refresh token issued from the same authorization becomes invalid immediately, so the client must authorize again.
+- **Access token**: revokes only that access token. The refresh token keeps working.
+- **Unknown, expired or already-revoked token**: still returns `200`, so the endpoint never reveals whether a token was valid.
+- **Mismatched `client_id`**: when `client_id` is sent with a current refresh token, or one rotated away in the last 60 seconds, and does not match the client it was issued to, nothing is revoked and the response is still `200`. An older rotated refresh token revokes the grant without a `client_id` check.
+
+**Responses**: `200` with an empty body on success. `400 invalid_request` when `token` is missing or the body exceeds 8 KB. `405` for methods other than `POST` and `OPTIONS`. `503 server_error` with `Retry-After: 5` when the token store is unavailable; retry the request. Every response except the `OPTIONS` preflight (`204`) includes `Cache-Control: no-store, Pragma: no-cache`.
+
+**Rate limit**: 30 requests / 60 s / IP.
+
 ## Enterprise Managed Auth
 
 [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) lets Claude sign members of a World Monitor Enterprise account in without a browser. Only Claude-issued assertions are accepted. The admin guide is [Enterprise Managed Auth for Claude](/enterprise-managed-auth).

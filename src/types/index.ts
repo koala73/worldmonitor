@@ -318,6 +318,9 @@ export interface HistoricalContext {
   cyclicalRisk?: string;
 }
 
+/** News-activity tier the SVG map derives for a hotspot; MapPopup renders its label. */
+export type HotspotActivity = 'breaking' | 'high' | 'elevated' | 'recent' | 'monitoring';
+
 export interface Hotspot {
   id: string;
   name: string;
@@ -329,7 +332,7 @@ export interface Hotspot {
   agencies?: string[];
   level?: 'low' | 'elevated' | 'high';
   description?: string;
-  status?: string;
+  activity?: HotspotActivity;
   // Escalation indicators (Quick Win #2)
   escalationScore?: 1 | 2 | 3 | 4 | 5;
   escalationTrend?: EscalationTrend;
