@@ -1302,7 +1302,8 @@
         "resilienceHigh": "Ανθεκτικότητα: Υψηλή",
         "resilienceVeryHigh": "Ανθεκτικότητα: Πολύ υψηλή",
         "breakthrough": "Σημαντική πρόοδος",
-        "happyCountry": "Ευτυχισμένη χώρα"
+        "happyCountry": "Ευτυχισμένη χώρα",
+        "instabilityScale": "Κλίμακα αστάθειας"
       },
       "layerGuide": "Οδηγός Επιπέδων",
       "layerWarningTitle": "Σημείωση απόδοσης",
@@ -1494,6 +1495,11 @@
           "wind": "Αιολική",
           "hydro": "Υδροηλεκτρική",
           "geothermal": "Γεωθερμική"
+        },
+        "recoveryStatus": {
+          "recovered": "Ανέκαμψε",
+          "recovering": "Ανάκαμψη σε εξέλιξη",
+          "stabilized": "Σταθεροποιήθηκε"
         }
       },
       "layerHelp": {
@@ -1615,6 +1621,52 @@
         "listFailed": "Αποτυχία φόρτωσης λίστας κάμερας",
         "countLoading_one": "{{count}} κάμερα — φόρτωση…",
         "countLoading_other": "{{count}} κάμερες — φόρτωση…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Εναέριος χώρος κλειστός",
+          "tfr": "Προσωρινή απαγόρευση πτήσης",
+          "prohibited": "Απαγορευμένη περιοχή",
+          "restricted": "Περιοχή με περιορισμούς",
+          "danger": "Περιοχή κινδύνου",
+          "military": "Στρατιωτική περιοχή επιχειρήσεων",
+          "reserved": "Κράτηση εναέριου χώρου",
+          "overflight": "Περιορισμός υπερπτήσης"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft πάνω από το έδαφος",
+        "anyAltitude": "Οποιοδήποτε ύψος",
+        "andHigher": "{{from}} και υψηλότερα",
+        "upTo": "Έως {{to}}",
+        "groundTo": "Έδαφος έως {{to}}",
+        "range": "{{from}} έως {{to}}",
+        "at": "Στο {{at}}",
+        "startsToday": "Ξεκινά σήμερα στις {{time}}",
+        "startsOn": "Ξεκινά {{date}}, {{time}}",
+        "permanent": "Μόνιμο",
+        "todayAt": "σήμερα στις {{time}}",
+        "setTimesUntil": "Σε καθορισμένες ώρες έως {{until}}",
+        "until": "Έως {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Ενισχύεται",
+          "weakening": "Εξασθενεί",
+          "unchanged": "Αμετάβλητο",
+          "pending": "Αναφορά βάσης σε αναμονή",
+          "excluded": "Χωρίς ανάγνωση"
+        },
+        "exclusions": {
+          "requestFailed": "Το αίτημα πηγής απέτυχε",
+          "baselineBackfillPending": "Συμπλήρωση βάσης σε αναμονή",
+          "insufficientValidDays": "Ανεπαρκείς έγκυρες μέρες",
+          "insufficientBaselineYears": "Ανεπαρκή χρόνια βάσης"
+        },
+        "vsPriorYears": "{{state}} {{change}} σε σχέση με προηγούμενα χρόνια",
+        "industrialCluster": "Βιομηχανική συστάδα",
+        "country": "Χώρα",
+        "kindLine": "{{kind}} · Δραστηριότητα NO2",
+        "window": "{{start}} έως {{end}} · {{days}} έγκυρες μέρες"
       }
     },
     "cii": {
@@ -4069,13 +4121,23 @@
     },
     "financialCenter": {
       "gfciRank": "ΚΑΤΑΤΑΞΗ GFCI",
-      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ"
+      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ",
+      "types": {
+        "global": "Παγκόσμιο",
+        "regional": "Περιφερειακό",
+        "offshore": "Υπεράκτιο"
+      }
     },
     "centralBank": {
       "currency": "ΝΟΜΙΣΜΑ"
     },
     "commodityHub": {
-      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ"
+      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ",
+      "types": {
+        "exchange": "Χρηματιστήριο",
+        "port": "Λιμάνι",
+        "refinery": "Διυλιστήριο"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Σχετικά Συμβάντα"

@@ -1260,7 +1260,8 @@
         "resilienceHigh": "المرونة: عالية",
         "resilienceVeryHigh": "المرونة: عالية جداً",
         "breakthrough": "نقطة تحول",
-        "happyCountry": "دولة سعيدة"
+        "happyCountry": "دولة سعيدة",
+        "instabilityScale": "مقياس عدم الاستقرار"
       },
       "layerGuide": "دليل الطبقات",
       "layerWarningTitle": "ملاحظة حول الأداء",
@@ -1476,6 +1477,11 @@
           "wind": "الرياح",
           "hydro": "الطاقة المائية",
           "geothermal": "الطاقة الحرارية الأرضية"
+        },
+        "recoveryStatus": {
+          "recovered": "تعافى",
+          "recovering": "قيد التعافي",
+          "stabilized": "مستقر"
         }
       },
       "layerHelp": {
@@ -1601,6 +1607,52 @@
         "countLoading_few": "{{count}} كاميرات ويب — جاري التحميل…",
         "countLoading_many": "{{count}} كاميرا ويب — جاري التحميل…",
         "countLoading_other": "{{count}} كاميرا ويب — جاري التحميل…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "المجال الجوي مغلق",
+          "tfr": "قيود مؤقتة على الطيران",
+          "prohibited": "منطقة محظورة",
+          "restricted": "منطقة مقيدة",
+          "danger": "منطقة خطر",
+          "military": "منطقة عمليات عسكرية",
+          "reserved": "حجز المجال الجوي",
+          "overflight": "قيود التحليق فوق المنطقة"
+        },
+        "feet": "{{value}} قدم",
+        "feetAboveGround": "{{value}} قدم فوق سطح الأرض",
+        "anyAltitude": "أي ارتفاع",
+        "andHigher": "{{from}} وما فوق",
+        "upTo": "حتى {{to}}",
+        "groundTo": "من سطح الأرض إلى {{to}}",
+        "range": "{{from}} إلى {{to}}",
+        "at": "في {{at}}",
+        "startsToday": "يبدأ اليوم الساعة {{time}}",
+        "startsOn": "يبدأ {{date}}، {{time}}",
+        "permanent": "دائم",
+        "todayAt": "اليوم الساعة {{time}}",
+        "setTimesUntil": "في أوقات محددة حتى {{until}}",
+        "until": "حتى {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "يتزايد",
+          "weakening": "يتراجع",
+          "unchanged": "بدون تغيير",
+          "pending": "خط الأساس في الانتظار",
+          "excluded": "لا توجد قراءة"
+        },
+        "exclusions": {
+          "requestFailed": "فشل طلب المصدر",
+          "baselineBackfillPending": "ملء خط الأساس في الانتظار",
+          "insufficientValidDays": "أيام صحيحة غير كافية",
+          "insufficientBaselineYears": "سنوات خط الأساس غير كافية"
+        },
+        "vsPriorYears": "{{state}} {{change}} مقارنة بالسنوات السابقة",
+        "industrialCluster": "مجمع صناعي",
+        "country": "الدولة",
+        "kindLine": "{{kind}} · نشاط NO2",
+        "window": "{{start}} إلى {{end}} · {{days}} أيام صحيحة"
       }
     },
     "cii": {
@@ -4177,13 +4229,23 @@
     },
     "financialCenter": {
       "gfciRank": "ترتيب GFCI",
-      "specialties": "التخصصات"
+      "specialties": "التخصصات",
+      "types": {
+        "global": "عالمي",
+        "regional": "إقليمي",
+        "offshore": "خارجي"
+      }
     },
     "centralBank": {
       "currency": "العملة"
     },
     "commodityHub": {
-      "commodities": "السلع"
+      "commodities": "السلع",
+      "types": {
+        "exchange": "بورصة",
+        "port": "ميناء",
+        "refinery": "مصفاة"
+      }
     },
     "iranEvent": {
       "relatedEvents": "أحداث ذات صلة"

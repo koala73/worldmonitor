@@ -74,7 +74,7 @@ describe('DeckGL tooltips', () => {
   it('pluralizes the bases cluster count from the catalogue', () => {
     useLanguage('fr');
     expect(deckText('bases-cluster-layer', { count: 1 })).toBe(i18nEngine.t('components.deckgl.tooltip.basesCount', { count: 1 }));
-    expect(deckText('bases-cluster-layer', { count: 3 })).toBe('3 bases');
+    expect(deckText('bases-cluster-layer', { count: 3 })).toBe(i18nEngine.t('components.deckgl.tooltip.basesCount', { count: 3 }));
   });
 
   it('formats decimals and translates evidence labels in Japanese', () => {
@@ -84,7 +84,7 @@ describe('DeckGL tooltips', () => {
     });
     expect(text).toContain(ja.components.deckgl.layers.radiationSpike);
     expect(text).toContain(ja.popups.mapPopup.radiation.confirmed);
-    expect(text).toContain('基準値比 +0.5');
+    expect(text).toContain(i18nEngine.t('components.deckgl.tooltip.vsBaseline', { delta: '+0.5' }));
   });
 
   it('labels renewable, pipeline and fuel enums from the catalogue', () => {
@@ -95,6 +95,27 @@ describe('DeckGL tooltips', () => {
       .toContain(fr.popups.statusValues.flowing.toLocaleUpperCase('fr'));
     expect(deckText('fuel-shortages-layer', { country: 'Germany', product: 'diesel', description: 'x', severity: 'confirmed' }))
       .toContain(fr.popups.levels.confirmed.toLocaleUpperCase('fr'));
+    expect(deckText('financial-centers-layer', { name: 'Jersey', type: 'offshore' }))
+      .toContain(fr.popups.financialCenter.types.offshore);
+  });
+
+  it('phrases NOTAM airspace and NO2 activity in the reader language', () => {
+    useLanguage('fr');
+    const now = Date.now();
+    const notam = deckText('notam-airspace-markers', {
+      row: { id: 'n1', kind: 'danger', number: 'H1/26', lower: 'SFC', upper: 'FL050', startsAt: now - 3_600_000, endsAt: null },
+    });
+    expect(notam).toContain(fr.components.deckgl.notam.kinds.danger);
+    expect(notam).toContain(fr.components.deckgl.notam.permanent);
+    expect(notam).toContain(i18nEngine.t('components.deckgl.notam.groundTo', { to: i18nEngine.t('components.deckgl.notam.feet', { value: (5000).toLocaleString('fr') }) }));
+    const no2 = deckText('no2-activity-clusters', {
+      id: 'c1', kind: 'cluster', label: 'Ruhr', countryCode: null, state: 'weakening', changePercent: -12.5,
+      windowStart: '2026-11-01', windowEnd: '2026-11-28', validDays: 20, baselineYears: [], exclusion: null,
+    });
+    expect(no2).toContain(fr.components.deckgl.no2.industrialCluster);
+    expect(no2).toContain(fr.components.deckgl.no2.states.weakening);
+    expect(no2).toContain('-12,5%');
+    expect(no2).not.toContain('vs prior years');
   });
 });
 

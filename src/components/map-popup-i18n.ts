@@ -51,6 +51,13 @@ export function statusLabel(raw: string | null | undefined, opts: { upper?: bool
   return opts.upper === false ? label : upper(label);
 }
 
+/** Military base operator group (us-nato, china, russia); other groups verbatim. */
+export function baseTypeLabel(raw: string): string {
+  const key = `popups.base.types.${raw}`;
+  const value = t(key);
+  return value && value !== key ? value : raw;
+}
+
 /** MITRE ATT&CK tactic names. */
 export function aptTacticLabel(raw: string): string {
   return lookupLabel('popups.aptTactics', raw) ?? raw;

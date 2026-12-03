@@ -1298,7 +1298,8 @@
         "resilienceHigh": "회복력: 높음",
         "resilienceVeryHigh": "회복력: 매우 높음",
         "breakthrough": "획기적 진전",
-        "happyCountry": "행복한 국가"
+        "happyCountry": "행복한 국가",
+        "instabilityScale": "불안정성 척도"
       },
       "layerGuide": "레이어 가이드",
       "layerWarningTitle": "성능 안내",
@@ -1484,6 +1485,11 @@
           "wind": "풍력",
           "hydro": "수력",
           "geothermal": "지열"
+        },
+        "recoveryStatus": {
+          "recovered": "회복됨",
+          "recovering": "회복 중",
+          "stabilized": "안정화됨"
         }
       },
       "layerHelp": {
@@ -1604,6 +1610,52 @@
         "loadingList": "목록 로드 중…",
         "listFailed": "웹캠 목록을 불러올 수 없습니다",
         "countLoading_other": "{{count}}개 웹캠 — 로드 중…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "공역 폐쇄",
+          "tfr": "임시 비행 제한",
+          "prohibited": "금지 구역",
+          "restricted": "제한 구역",
+          "danger": "위험 구역",
+          "military": "군사 작전 구역",
+          "reserved": "공역 예약",
+          "overflight": "상공 통과 제한"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "지면 {{value}} ft 상공",
+        "anyAltitude": "모든 고도",
+        "andHigher": "{{from}} 이상",
+        "upTo": "{{to}}까지",
+        "groundTo": "지면에서 {{to}}까지",
+        "range": "{{from}}에서 {{to}}까지",
+        "at": "{{at}}에서",
+        "startsToday": "오늘 {{time}}에 시작",
+        "startsOn": "{{date}}, {{time}}에 시작",
+        "permanent": "상시",
+        "todayAt": "오늘 {{time}}",
+        "setTimesUntil": "정해진 시간에 {{until}}까지",
+        "until": "{{until}}까지"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "강화 중",
+          "weakening": "약화 중",
+          "unchanged": "변화 없음",
+          "pending": "기준선 대기 중",
+          "excluded": "측정값 없음"
+        },
+        "exclusions": {
+          "requestFailed": "소스 요청 실패",
+          "baselineBackfillPending": "기준선 보충 대기 중",
+          "insufficientValidDays": "유효 일수 부족",
+          "insufficientBaselineYears": "기준선 연도 부족"
+        },
+        "vsPriorYears": "{{state}} {{change}}(예년 대비)",
+        "industrialCluster": "산업 클러스터",
+        "country": "국가",
+        "kindLine": "{{kind}} · NO2 활동",
+        "window": "{{start}}~{{end}} · 유효 {{days}}일"
       }
     },
     "cii": {
@@ -4040,13 +4092,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI 순위",
-      "specialties": "전문 분야"
+      "specialties": "전문 분야",
+      "types": {
+        "global": "글로벌",
+        "regional": "지역",
+        "offshore": "역외"
+      }
     },
     "centralBank": {
       "currency": "통화"
     },
     "commodityHub": {
-      "commodities": "원자재"
+      "commodities": "원자재",
+      "types": {
+        "exchange": "거래소",
+        "port": "항만",
+        "refinery": "정유소"
+      }
     },
     "iranEvent": {
       "relatedEvents": "관련 사건"

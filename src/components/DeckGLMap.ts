@@ -91,7 +91,7 @@ import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-s
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
 import { tokenizeForMatch, matchKeyword, matchesAnyKeyword, findMatchingKeywords } from '@/utils/keyword-match';
-import { getLocale, initI18n, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
 import { isHollowStatus, reservoirHeadline, reservoirTone, reservoirToneRgb, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
@@ -207,7 +207,7 @@ import { createDeckLoopRecovery } from '@/components/map/deck-loop-recovery';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { ZoomHintGuard } from '@/components/map/zoom-hint-guard';
 import { NOTAM_AIRSPACE_COLORS, notamAirspaceTooltip } from '@/components/map/notam-airspace-style';
-import { NO2_ACTIVITY_LEGEND, no2ActivityFill, no2ActivityTooltip, NO2_ACTIVITY_COLORS } from '@/components/map/no2-activity-style';
+import { NO2_ACTIVITY_LEGEND, no2ActivityFill, no2ActivityTooltip, NO2_ACTIVITY_COLORS, no2StateLabel } from '@/components/map/no2-activity-style';
 import type { No2ActivityRegionView, No2ActivitySnapshot } from '@/services/economic/no2-activity';
 import type { NotamAirspaceRestriction } from '@/services/notam-airspace';
 import { dispatchWebcamLayerClick, resolveWebcamStreamUrl, type WebcamLeafLike } from '@/components/map/webcam-click';
@@ -5428,11 +5428,11 @@ export class DeckGLMap {
       case 'military-vessels-layer':
         return { html: renderMilitaryVesselTooltipHtml(obj, t) };
       case 'military-flights-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.callsign || obj.registration || t('components.deckgl.tooltip.militaryAircraft'))}</strong><br/>${text(obj.type)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.callsign || obj.registration || t('components.deckgl.tooltip.militaryAircraft'))}</strong><br/>${text(lookupLabel('popups.militaryFlight.types', obj.aircraftType) ?? obj.aircraftType)}</div>` };
       case 'military-vessel-clusters-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.vesselCluster'))}</strong><br/>${numericLabel(obj.vesselCount)} ${t('components.deckgl.tooltip.vessels')}<br/>${text(obj.activityType)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.vesselCluster'))}</strong><br/>${numericLabel(obj.vesselCount)} ${t('components.deckgl.tooltip.vessels')}<br/>${text(lookupLabel('popups.militaryCluster.vesselActivity', obj.activityType) ?? obj.activityType)}</div>` };
       case 'military-flight-clusters-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.flightCluster'))}</strong><br/>${numericLabel(obj.flightCount)} ${t('components.deckgl.tooltip.aircraft')}<br/>${text(obj.activityType)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.flightCluster'))}</strong><br/>${numericLabel(obj.flightCount)} ${t('components.deckgl.tooltip.aircraft')}<br/>${text(lookupLabel('popups.militaryCluster.flightActivity', obj.activityType) ?? obj.activityType)}</div>` };
       case 'protests-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${country(obj.country)}</div>` };
       case 'protest-clusters-layer':
@@ -5464,7 +5464,7 @@ export class DeckGLMap {
       case 'bases-cluster-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${countLabel('components.deckgl.tooltip.basesCount', obj.count)}</strong></div>` };
       case 'nuclear-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.type)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(lookupLabel('popups.nuclear.types', obj.type) ?? obj.type)}</div>` };
       case 'datacenters-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.owner)}</div>` };
       case 'cables-layer':
@@ -5524,11 +5524,11 @@ export class DeckGLMap {
       case 'stock-exchanges-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.shortName)}</strong><br/>${text(obj.city)}, ${country(obj.country)}</div>` };
       case 'financial-centers-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.type)} ${t('components.deckgl.tooltip.financialCenter')}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(lookupLabel('popups.financialCenter.types', obj.type) ?? obj.type)} · ${t('components.deckgl.tooltip.financialCenter')}</div>` };
       case 'central-banks-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.shortName)}</strong><br/>${text(obj.city)}, ${country(obj.country)}</div>` };
       case 'commodity-hubs-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.type)} · ${text(obj.city)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(lookupLabel('popups.commodityHub.types', obj.type) ?? obj.type)} · ${text(obj.city)}</div>` };
       case 'startup-hubs-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.city)}</strong><br/>${country(obj.country)}</div>` };
       case 'tech-hqs-layer':
@@ -5563,24 +5563,24 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${obj.country ? country(obj.country) : t('components.deckgl.layers.spaceports')}</div>` };
       case 'ports-layer': {
         const typeIcon = obj.type === 'naval' ? '⚓' : obj.type === 'oil' || obj.type === 'lng' ? '🛢️' : '🏭';
-        return { html: `<div class="deckgl-tooltip"><strong>${typeIcon} ${text(obj.name)}</strong><br/>${text(obj.type || t('components.deckgl.tooltip.port'))} - ${country(obj.country)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${typeIcon} ${text(obj.name)}</strong><br/>${text(lookupLabel('popups.port.types', obj.type) ?? (obj.type || t('components.deckgl.tooltip.port')))} - ${country(obj.country)}</div>` };
       }
       case 'flight-delays-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)} (${text(obj.iata)})</strong><br/>${text(obj.severity)}: ${text(obj.reason)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)} (${text(obj.iata)})</strong><br/>${text(popupSeverityLabel(obj.severity, { upper: false }))}: ${text(obj.reason)}</div>` };
       case 'notam-overlay-layer':
         return { html: `<div class="deckgl-tooltip"><strong style="color:#ff2828;">&#9888; ${t('components.deckgl.tooltip.notamClosure')}</strong><br/>${text(obj.name)} (${text(obj.iata)})<br/><span style="opacity:.7">${text((obj.reason || '').slice(0, 100))}</span></div>` };
       case 'notam-airspace-polygons':
       case 'notam-airspace-circles':
       case 'notam-airspace-markers':
-        return { html: notamAirspaceTooltip((obj.row ?? obj) as NotamAirspaceRestriction, text) };
+        return { html: notamAirspaceTooltip((obj.row ?? obj) as NotamAirspaceRestriction, text, Date.now(), { translate: t, locale: getLocale() }) };
       case 'no2-activity-countries': {
         const code = obj.properties?.['ISO3166-1-Alpha-2'] as string | undefined;
         const region = code ? this.no2CountryRegions.get(code) : undefined;
         if (!region) return { html: `<div class="deckgl-tooltip"><strong>${obj.properties?.name ? country(obj.properties.name, code) : t('popups.unknown')}</strong><br/><span style="opacity:.7">${t('components.deckgl.tooltip.noNo2Region')}</span></div>` };
-        return { html: no2ActivityTooltip(region, this.no2Activity?.attribution ?? '', text) };
+        return { html: no2ActivityTooltip({ ...region, label: countryLabel(region.label, region.countryCode) }, this.no2Activity?.attribution ?? '', text, { translate: t, locale: getLocale() }) };
       }
       case 'no2-activity-clusters':
-        return { html: no2ActivityTooltip(obj as No2ActivityRegionView, this.no2Activity?.attribution ?? '', text) };
+        return { html: no2ActivityTooltip(obj as No2ActivityRegionView, this.no2Activity?.attribution ?? '', text, { translate: t, locale: getLocale() }) };
       case 'aircraft-positions-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.callsign || obj.icao24)}</strong><br/>${numericLabel(obj.altitudeFt)} ft · ${numericLabel(obj.groundSpeedKts)} kts · ${numericLabel(obj.trackDeg, 0)}°</div>` };
       case 'apt-groups-layer':
@@ -5608,7 +5608,7 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>⚓ ${text(obj.name)}</strong><br/>${country(obj.country)}<br/>${text(commoditiesStr)}${volumeStr}</div>` };
       }
       case 'ais-disruptions-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>AIS ${text(obj.type || t('components.deckgl.tooltip.disruption'))}</strong><br/>${text(obj.severity)} ${t('popups.severity')}<br/>${text(obj.description)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type === 'gap_spike' ? t('popups.aisGapSpike') : obj.type === 'chokepoint_congestion' ? t('popups.chokepointCongestion') : `AIS ${obj.type || t('components.deckgl.tooltip.disruption')}`)}</strong><br/>${t('popups.severity')}: ${text(popupSeverityLabel(obj.severity, { upper: false }))}<br/>${text(obj.description)}</div>` };
       case 'ukmto-incidents-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(ukmtoIncidentLabel(obj))}</strong><br/>${text(obj.description)}</div>` };
       case 'reservoir-levels-layer': {
@@ -5637,10 +5637,10 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.tooltip.gpsJamming')}</strong><br/>${text(popupSeverityLabel(String(obj.level ?? ''), { upper: false }))} · ${t('popups.gpsJamming.navPerformance')}: ${numericLabel(obj.pct, 1)}%<br/>H3: ${text(obj.h3)}</div>` };
       case 'cable-advisories-layer': {
         const cableName = UNDERSEA_CABLES.find(c => c.id === obj.cableId)?.name || obj.cableId;
-        return { html: `<div class="deckgl-tooltip"><strong>${text(cableName)}</strong><br/>${text(obj.severity || t('components.deckgl.tooltip.advisory'))}<br/>${text(obj.description)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(cableName)}</strong><br/>${text(obj.severity === 'fault' ? t('popups.cable.fault') : obj.severity ? t('popups.cable.degraded') : t('components.deckgl.tooltip.advisory'))}<br/>${text(obj.description)}</div>` };
       }
       case 'repair-ships-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.repairShip'))}</strong><br/>${text(obj.status)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.repairShip'))}</strong><br/>${text(lookupLabel('popups.repairShip.status', obj.status) ?? obj.status)}</div>` };
       case 'weather-layer': {
         const areaDesc = typeof obj.areaDesc === 'string' ? obj.areaDesc : '';
         const area = areaDesc ? `<br/><small>${text(areaDesc.slice(0, 50))}${areaDesc.length > 50 ? '...' : ''}</small>` : '';
@@ -5648,7 +5648,7 @@ export class DeckGLMap {
         const marine = [obj.wind, obj.seaState, obj.visibility].filter((value) => typeof value === 'string' && value).join(' · ');
         const marineLine = marine ? `<br/><small>${text(marine)}</small>` : '';
         const sourceLine = obj.sourceUrl ? `<br/><small>${text(String(obj.sourceUrl))}</small>` : '';
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.event || t('components.deckgl.layers.weatherAlerts'))}</strong><br/>${text(obj.severity)}${issuedBy}${area}${marineLine}${sourceLine}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.event || t('components.deckgl.layers.weatherAlerts'))}</strong><br/>${text(popupSeverityLabel(obj.severity, { upper: false }))}${issuedBy}${area}${marineLine}${sourceLine}</div>` };
       }
       case 'canada-roads-layer':
       case 'canada-roads-paths-layer': {
@@ -5676,7 +5676,7 @@ export class DeckGLMap {
       case 'ddos-locations-layer':
         return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong><br/>${text(obj.percentage ? numericLabel(obj.percentage, 1) + '%' : '')}</div>` };
       case 'cyber-threats-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${t('popups.cyberThreat.title')}</strong><br/>${text(obj.severity || t('components.deckgl.tooltip.medium'))} · ${obj.country ? country(obj.country) : t('popups.unknown')}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${t('popups.cyberThreat.title')}</strong><br/>${text(popupSeverityLabel(obj.severity || 'medium', { upper: false }))} · ${obj.country ? country(obj.country) : t('popups.unknown')}</div>` };
       case 'iran-events-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.layers.iranAttacks')}: ${text(obj.category || '')}</strong><br/>${text((obj.title || '').slice(0, 80))}</div>` };
       case 'news-locations-layer': {
@@ -5729,7 +5729,7 @@ export class DeckGLMap {
         };
       }
       case 'species-recovery-layer': {
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.commonName)}</strong><br/>${text(obj.recoveryZone?.name ?? obj.region)}<br/><span style="opacity:.7">${t('popups.status')}: ${text(obj.recoveryStatus)}</span></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.commonName)}</strong><br/>${text(obj.recoveryZone?.name ?? obj.region)}<br/><span style="opacity:.7">${t('popups.status')}: ${text(lookupLabel('components.deckgl.tooltip.recoveryStatus', obj.recoveryStatus) ?? obj.recoveryStatus)}</span></div>` };
       }
       case 'renewable-installations-layer': {
         const riTypeLabel = obj.type
@@ -6519,8 +6519,8 @@ export class DeckGLMap {
     const popup = document.createElement('div');
     popup.className = 'layer-help-popup';
 
-    const label = (layerKey: string): string => t(`components.deckgl.layers.${layerKey}`).toUpperCase();
-    const staticLabel = (labelKey: string): string => t(`components.deckgl.layerHelp.labels.${labelKey}`).toUpperCase();
+    const label = (layerKey: string): string => t(`components.deckgl.layers.${layerKey}`).toLocaleUpperCase(getCurrentLanguageTag());
+    const staticLabel = (labelKey: string): string => t(`components.deckgl.layerHelp.labels.${labelKey}`).toLocaleUpperCase(getCurrentLanguageTag());
     const helpItem = (layerLabel: string, descriptionKey: string): string =>
       `<div class="layer-help-item"><span>${layerLabel}</span> ${t(`components.deckgl.layerHelp.descriptions.${descriptionKey}`)}</div>`;
     const helpSection = (titleKey: string, items: string[], noteKey?: string): string => `
@@ -6755,7 +6755,7 @@ export class DeckGLMap {
     ciiLegend.id = 'ciiChoroplethLegend';
     ciiLegend.style.display = this.state.layers.ciiChoropleth ? 'block' : 'none';
     setTrustedHtml(ciiLegend, trustedHtml(`
-      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">INSTABILITY SCALE</span>
+      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.legend.instabilityScale').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
       <div style="display:flex;align-items:center;gap:2px;margin-top:2px;">
         <div style="width:100%;height:8px;border-radius:3px;background:linear-gradient(to right,#28b33e,#dcc030,#e87425,#dc2626,#7f1d1d);"></div>
       </div>
@@ -6773,8 +6773,8 @@ export class DeckGLMap {
     no2Legend.style.display = this.state.layers.no2Activity ? 'block' : 'none';
     const no2Swatch = (state: keyof typeof NO2_ACTIVITY_COLORS) => shapes.square(`rgb(${NO2_ACTIVITY_COLORS[state].join(', ')})`);
     setTrustedHtml(no2Legend, trustedHtml(`
-      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${t('components.deckgl.layers.no2Activity').toUpperCase()}</span>
-      ${NO2_ACTIVITY_LEGEND.map(({ state, label }) => `<span class="legend-item">${no2Swatch(state)}<span class="legend-label">${label}</span></span>`).join('')}
+      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.layers.no2Activity').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      ${NO2_ACTIVITY_LEGEND.map(({ state }) => `<span class="legend-item">${no2Swatch(state)}<span class="legend-label">${escapeHtml(no2StateLabel(state, t))}</span></span>`).join('')}
       <div class="no2-activity-credit" style="font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:0.7;margin-top:2px;">${escapeHtml(this.no2Activity?.attribution ?? 'Contains modified Copernicus Sentinel data')}</div>
     `, "legacy direct innerHTML migration"));
     legend.appendChild(no2Legend);

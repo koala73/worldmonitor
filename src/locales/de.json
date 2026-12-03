@@ -1155,7 +1155,8 @@
         "resilienceHigh": "Resilienz: Hoch",
         "resilienceVeryHigh": "Resilienz: Sehr hoch",
         "breakthrough": "Durchbruch",
-        "happyCountry": "Zufriedenes Land"
+        "happyCountry": "Zufriedenes Land",
+        "instabilityScale": "Instabilitätsskala"
       },
       "timeAll": "Alle",
       "layers": {
@@ -1337,6 +1338,11 @@
           "wind": "Windkraft",
           "hydro": "Wasserkraft",
           "geothermal": "Geothermie"
+        },
+        "recoveryStatus": {
+          "recovered": "Erholt",
+          "recovering": "In Erholung",
+          "stabilized": "Stabilisiert"
         }
       },
       "layerHelp": {
@@ -1444,6 +1450,52 @@
         "listFailed": "Webcam-Liste konnte nicht geladen werden",
         "countLoading_one": "{{count}} Webcam – wird geladen…",
         "countLoading_other": "{{count}} Webcams – werden geladen…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftraum gesperrt",
+          "tfr": "Temporäre Flugbeschränkung",
+          "prohibited": "Sperrgebiet",
+          "restricted": "Beschränktes Gebiet",
+          "danger": "Gefahrenzone",
+          "military": "Militärisches Operationsgebiet",
+          "reserved": "Luftraumreservierung",
+          "overflight": "Überflugbeschränkung"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft über Grund",
+        "anyAltitude": "Beliebige Höhe",
+        "andHigher": "{{from}} und höher",
+        "upTo": "Bis {{to}}",
+        "groundTo": "Boden bis {{to}}",
+        "range": "{{from}} bis {{to}}",
+        "at": "Auf {{at}}",
+        "startsToday": "Beginnt heute um {{time}}",
+        "startsOn": "Beginnt {{date}}, {{time}}",
+        "permanent": "Dauerhaft",
+        "todayAt": "heute um {{time}}",
+        "setTimesUntil": "Zu festgelegten Zeiten bis {{until}}",
+        "until": "Bis {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Verstärkung",
+          "weakening": "Abschwächung",
+          "unchanged": "Unverändert",
+          "pending": "Basislinie ausstehend",
+          "excluded": "Kein Messwert"
+        },
+        "exclusions": {
+          "requestFailed": "Quellanfrage fehlgeschlagen",
+          "baselineBackfillPending": "Nachladen der Basislinie ausstehend",
+          "insufficientValidDays": "Zu wenige gültige Tage",
+          "insufficientBaselineYears": "Zu wenige Basisjahre"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs. Vorjahre",
+        "industrialCluster": "Industriecluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-Aktivität",
+        "window": "{{start}} bis {{end}} · {{days}} gültige Tage"
       }
     },
     "climate": {
@@ -4061,13 +4113,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANG",
-      "specialties": "SCHWERPUNKTE"
+      "specialties": "SCHWERPUNKTE",
+      "types": {
+        "global": "Weltweites Zentrum",
+        "regional": "Regionales Zentrum",
+        "offshore": "Offshore-Zentrum"
+      }
     },
     "centralBank": {
       "currency": "WÄHRUNG"
     },
     "commodityHub": {
-      "commodities": "ROHSTOFFE"
+      "commodities": "ROHSTOFFE",
+      "types": {
+        "exchange": "Börse",
+        "port": "Hafen",
+        "refinery": "Raffinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Verwandte Ereignisse"

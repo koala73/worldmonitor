@@ -1298,7 +1298,8 @@
         "resilienceHigh": "韧性：高",
         "resilienceVeryHigh": "韧性：极高",
         "breakthrough": "突破",
-        "happyCountry": "幸福国家"
+        "happyCountry": "幸福国家",
+        "instabilityScale": "不稳定程度"
       },
       "layerGuide": "图层指南",
       "layerWarningTitle": "性能提示",
@@ -1484,6 +1485,11 @@
           "wind": "风能",
           "hydro": "水力发电",
           "geothermal": "地热能"
+        },
+        "recoveryStatus": {
+          "recovered": "已恢复",
+          "recovering": "恢复中",
+          "stabilized": "已稳定"
         }
       },
       "layerHelp": {
@@ -1604,6 +1610,52 @@
         "loadingList": "加载列表…",
         "listFailed": "加载网络摄像头列表失败",
         "countLoading_other": "{{count}} 个网络摄像头 — 加载中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域关闭",
+          "tfr": "临时飞行限制",
+          "prohibited": "禁区",
+          "restricted": "限制区",
+          "danger": "危险区",
+          "military": "军事活动区",
+          "reserved": "空域预留",
+          "overflight": "飞越限制"
+        },
+        "feet": "{{value}} 英尺",
+        "feetAboveGround": "地面以上 {{value}} 英尺",
+        "anyAltitude": "任何高度",
+        "andHigher": "{{from}} 及以上",
+        "upTo": "至 {{to}}",
+        "groundTo": "地面至 {{to}}",
+        "range": "{{from}} 至 {{to}}",
+        "at": "在 {{at}}",
+        "startsToday": "今天 {{time}} 开始",
+        "startsOn": "{{date}} {{time}} 开始",
+        "permanent": "永久",
+        "todayAt": "今天 {{time}}",
+        "setTimesUntil": "按设定时间至 {{until}}",
+        "until": "至 {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "增强",
+          "weakening": "减弱",
+          "unchanged": "未变化",
+          "pending": "基准待定",
+          "excluded": "无读数"
+        },
+        "exclusions": {
+          "requestFailed": "源请求失败",
+          "baselineBackfillPending": "基准回填待定",
+          "insufficientValidDays": "有效天数不足",
+          "insufficientBaselineYears": "基准年份不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（较往年）",
+        "industrialCluster": "工业集群",
+        "country": "国家",
+        "kindLine": "{{kind}} · NO2 活动",
+        "window": "{{start}} 至 {{end}} · 有效 {{days}} 天"
       }
     },
     "cii": {
@@ -4040,13 +4092,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI排名",
-      "specialties": "专业领域"
+      "specialties": "专业领域",
+      "types": {
+        "global": "全球",
+        "regional": "区域",
+        "offshore": "离岸"
+      }
     },
     "centralBank": {
       "currency": "货币"
     },
     "commodityHub": {
-      "commodities": "大宗商品"
+      "commodities": "大宗商品",
+      "types": {
+        "exchange": "交易所",
+        "port": "港口",
+        "refinery": "炼油厂"
+      }
     },
     "iranEvent": {
       "relatedEvents": "相关事件"

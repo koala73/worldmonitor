@@ -1452,7 +1452,8 @@
         "resilienceHigh": "تاب‌آوری: بالا",
         "resilienceVeryHigh": "تاب‌آوری: بسیار بالا",
         "breakthrough": "نقطه عطف",
-        "happyCountry": "کشور خوشبخت"
+        "happyCountry": "کشور خوشبخت",
+        "instabilityScale": "مقیاس ناپایداری"
       },
       "layerGuide": "راهنمای لایه‌ها",
       "layerWarningTitle": "اطلاعیه کارایی",
@@ -1644,6 +1645,11 @@
           "wind": "بادی",
           "hydro": "آبی",
           "geothermal": "ژئوترمال"
+        },
+        "recoveryStatus": {
+          "recovered": "بهبود یافته",
+          "recovering": "در حال بهبود",
+          "stabilized": "پایدار شد"
         }
       },
       "layerHelp": {
@@ -1765,6 +1771,52 @@
         "listFailed": "بارگذاری فهرست وب‌کم ناموفق بود",
         "countLoading_one": "{{count}} وب‌کم — بارگذاری…",
         "countLoading_other": "{{count}} وب‌کم — بارگذاری…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "حریم هوایی بسته",
+          "tfr": "محدودیت پروازی موقت",
+          "prohibited": "منطقه ممنوع",
+          "restricted": "منطقه محدود",
+          "danger": "منطقه خطرناک",
+          "military": "منطقه عملیات نظامی",
+          "reserved": "رزرو حریم هوایی",
+          "overflight": "محدودیت پروازِ بالای سر"
+        },
+        "feet": "{{value}} فوت",
+        "feetAboveGround": "{{value}} فوت بالای زمین",
+        "anyAltitude": "هر ارتفاعی",
+        "andHigher": "{{from}} و بالاتر",
+        "upTo": "تا {{to}}",
+        "groundTo": "از زمین تا {{to}}",
+        "range": "{{from}} تا {{to}}",
+        "at": "در {{at}}",
+        "startsToday": "شروع امروز ساعت {{time}}",
+        "startsOn": "شروع {{date}}، {{time}}",
+        "permanent": "دائمی",
+        "todayAt": "امروز ساعت {{time}}",
+        "setTimesUntil": "در ساعات تعیین‌شده تا {{until}}",
+        "until": "تا {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "در حال تقویت",
+          "weakening": "در حال تضعیف",
+          "unchanged": "بدون تغییر",
+          "pending": "خط‌پایه در انتظار",
+          "excluded": "بدون داده"
+        },
+        "exclusions": {
+          "requestFailed": "درخواست منبع ناموفق",
+          "baselineBackfillPending": "پرکردنِ خط‌پایه در انتظار",
+          "insufficientValidDays": "روزهای معتبر ناکافی",
+          "insufficientBaselineYears": "سال‌های خط‌پایه ناکافی"
+        },
+        "vsPriorYears": "{{state}} {{change}} درمقایسه با سال‌های قبل",
+        "industrialCluster": "خوشه صنعتی",
+        "country": "کشور",
+        "kindLine": "{{kind}} · فعالیتِ NO2",
+        "window": "{{start}} تا {{end}} · {{days}} روزِ معتبر"
       }
     },
     "cii": {
@@ -4138,13 +4190,23 @@
     },
     "financialCenter": {
       "gfciRank": "رتبه GFCI",
-      "specialties": "تخصص‌ها"
+      "specialties": "تخصص‌ها",
+      "types": {
+        "global": "جهانی",
+        "regional": "منطقه‌ای",
+        "offshore": "خارج‌ساحلی"
+      }
     },
     "centralBank": {
       "currency": "واحد پول"
     },
     "commodityHub": {
-      "commodities": "کالاها"
+      "commodities": "کالاها",
+      "types": {
+        "exchange": "بورس",
+        "port": "بندر",
+        "refinery": "پالایشگاه"
+      }
     },
     "iranEvent": {
       "relatedEvents": "رویدادهای مرتبط"

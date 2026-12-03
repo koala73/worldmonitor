@@ -556,7 +556,8 @@
         "resilienceHigh": "Veerkracht: Hoog",
         "resilienceVeryHigh": "Veerkracht: Zeer hoog",
         "breakthrough": "Doorbraak",
-        "happyCountry": "Gelukkig land"
+        "happyCountry": "Gelukkig land",
+        "instabilityScale": "Instabiliteitsschaal"
       },
       "timeAll": "Alle",
       "layers": {
@@ -738,6 +739,11 @@
           "wind": "Wind",
           "hydro": "Waterkracht",
           "geothermal": "Geothermisch"
+        },
+        "recoveryStatus": {
+          "recovered": "Hersteld",
+          "recovering": "Aan het herstellen",
+          "stabilized": "Gestabiliseerd"
         }
       },
       "layerHelp": {
@@ -859,6 +865,52 @@
         "listFailed": "Webcamlijst kon niet worden geladen",
         "countLoading_one": "{{count}} webcam — laden…",
         "countLoading_other": "{{count}} webcams — laden…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luchtruim gesloten",
+          "tfr": "Tijdelijke vluchtbeperking",
+          "prohibited": "Verboden gebied",
+          "restricted": "Beperkt gebied",
+          "danger": "Gevaargebied",
+          "military": "Militair operatiegebied",
+          "reserved": "Luchtruimreservering",
+          "overflight": "Overvliegbeperking"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft boven de grond",
+        "anyAltitude": "Elke hoogte",
+        "andHigher": "{{from}} en hoger",
+        "upTo": "Tot {{to}}",
+        "groundTo": "Grond tot {{to}}",
+        "range": "{{from}} tot {{to}}",
+        "at": "Op {{at}}",
+        "startsToday": "Begint vandaag om {{time}}",
+        "startsOn": "Start {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "vandaag om {{time}}",
+        "setTimesUntil": "Op ingestelde tijden tot {{until}}",
+        "until": "Tot {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Versterking",
+          "weakening": "Verzwakking",
+          "unchanged": "Onveranderd",
+          "pending": "Baseline in afwachting",
+          "excluded": "Geen meting"
+        },
+        "exclusions": {
+          "requestFailed": "Bronverzoek mislukt",
+          "baselineBackfillPending": "Baseline backfill in afwachting",
+          "insufficientValidDays": "Onvoldoende geldige dagen",
+          "insufficientBaselineYears": "Onvoldoende baseline jaren"
+        },
+        "vsPriorYears": "{{state}} {{change}} vergeleken met vorige jaren",
+        "industrialCluster": "Industrieel cluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-activiteit",
+        "window": "{{start}} tot {{end}} · {{days}} geldige dagen"
       }
     },
     "climate": {
@@ -3641,13 +3693,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANK",
-      "specialties": "SPECIALITEITEN"
+      "specialties": "SPECIALITEITEN",
+      "types": {
+        "global": "Wereldwijd",
+        "regional": "Regionaal",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MUNTEENHEID"
     },
     "commodityHub": {
-      "commodities": "GRONDSTOFFEN"
+      "commodities": "GRONDSTOFFEN",
+      "types": {
+        "exchange": "Beurs",
+        "port": "Haven",
+        "refinery": "Raffinaderij"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Conflictzone",

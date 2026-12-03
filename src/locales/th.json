@@ -1298,7 +1298,8 @@
         "resilienceHigh": "ความยืดหยุ่น: สูง",
         "resilienceVeryHigh": "ความยืดหยุ่น: สูงมาก",
         "breakthrough": "ความก้าวหน้าสำคัญ",
-        "happyCountry": "ประเทศที่มีความสุข"
+        "happyCountry": "ประเทศที่มีความสุข",
+        "instabilityScale": "มาตราความไม่เสถียร"
       },
       "layerGuide": "คู่มือเลเยอร์",
       "layerWarningTitle": "แจ้งเตือนประสิทธิภาพ",
@@ -1484,6 +1485,11 @@
           "wind": "ลม",
           "hydro": "พลังงานน้ำ",
           "geothermal": "ความร้อนใต้พิภพ"
+        },
+        "recoveryStatus": {
+          "recovered": "ฟื้นตัวแล้ว",
+          "recovering": "กำลังฟื้นตัว",
+          "stabilized": "เสถียรแล้ว"
         }
       },
       "layerHelp": {
@@ -1604,6 +1610,52 @@
         "loadingList": "กำลังโหลดรายการ…",
         "listFailed": "ไม่สามารถโหลดรายการกล้องได้",
         "countLoading_other": "{{count}} กล้อง — กำลังโหลด…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "ปิดน่านฟ้า",
+          "tfr": "ข้อจำกัดการบินชั่วคราว",
+          "prohibited": "พื้นที่ห้าม",
+          "restricted": "พื้นที่จำกัด",
+          "danger": "พื้นที่อันตราย",
+          "military": "พื้นที่ปฏิบัติการทางทหาร",
+          "reserved": "การสงวนน่านฟ้า",
+          "overflight": "ข้อจำกัดการบินข้าม"
+        },
+        "feet": "{{value}} ฟุต",
+        "feetAboveGround": "{{value}} ฟุตเหนือพื้นดิน",
+        "anyAltitude": "ความสูงใด ๆ",
+        "andHigher": "{{from}} ขึ้นไป",
+        "upTo": "ถึง {{to}}",
+        "groundTo": "พื้นดินถึง {{to}}",
+        "range": "{{from}} ถึง {{to}}",
+        "at": "ที่ {{at}}",
+        "startsToday": "เริ่มวันนี้เวลา {{time}}",
+        "startsOn": "เริ่ม {{date}} เวลา {{time}}",
+        "permanent": "ถาวร",
+        "todayAt": "วันนี้เวลา {{time}}",
+        "setTimesUntil": "ตามเวลาที่กำหนดจนถึง {{until}}",
+        "until": "จนถึง {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "เพิ่มขึ้น",
+          "weakening": "ลดลง",
+          "unchanged": "ไม่เปลี่ยนแปลง",
+          "pending": "รอค่าอ้างอิง",
+          "excluded": "ไม่มีการอ่านค่า"
+        },
+        "exclusions": {
+          "requestFailed": "ล้มเหลวในการร้องขอแหล่งข้อมูล",
+          "baselineBackfillPending": "รอเติมข้อมูลอ้างอิงย้อนหลัง",
+          "insufficientValidDays": "จำนวนวันที่มีข้อมูลถูกต้องไม่พอ",
+          "insufficientBaselineYears": "ปีอ้างอิงไม่เพียงพอ"
+        },
+        "vsPriorYears": "{{state}} {{change}} เมื่อเทียบกับปีก่อนหน้า",
+        "industrialCluster": "คลัสเตอร์อุตสาหกรรม",
+        "country": "ประเทศ",
+        "kindLine": "{{kind}} · กิจกรรม NO2",
+        "window": "{{start}} ถึง {{end}} · ข้อมูลถูกต้อง {{days}} วัน"
       }
     },
     "cii": {
@@ -4040,13 +4092,23 @@
     },
     "financialCenter": {
       "gfciRank": "อันดับ GFCI",
-      "specialties": "ความเชี่ยวชาญ"
+      "specialties": "ความเชี่ยวชาญ",
+      "types": {
+        "global": "ระดับโลก",
+        "regional": "ระดับภูมิภาค",
+        "offshore": "นอกชายฝั่ง"
+      }
     },
     "centralBank": {
       "currency": "สกุลเงิน"
     },
     "commodityHub": {
-      "commodities": "สินค้าโภคภัณฑ์"
+      "commodities": "สินค้าโภคภัณฑ์",
+      "types": {
+        "exchange": "ตลาดแลกเปลี่ยน",
+        "port": "ท่าเรือ",
+        "refinery": "โรงกลั่น"
+      }
     },
     "iranEvent": {
       "relatedEvents": "เหตุการณ์ที่เกี่ยวข้อง"

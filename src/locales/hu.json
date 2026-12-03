@@ -1452,7 +1452,8 @@
         "resilienceHigh": "Ellenálló képesség: Magas",
         "resilienceVeryHigh": "Ellenálló képesség: Nagyon magas",
         "breakthrough": "Áttörés",
-        "happyCountry": "Boldog ország"
+        "happyCountry": "Boldog ország",
+        "instabilityScale": "Instabilitási skála"
       },
       "layerGuide": "Réteg útmutató",
       "layerWarningTitle": "Teljesítményre vonatkozó figyelmeztetés",
@@ -1644,6 +1645,11 @@
           "wind": "Szélenergia",
           "hydro": "Vízenergia",
           "geothermal": "Geotermikus energia"
+        },
+        "recoveryStatus": {
+          "recovered": "Helyreállítva",
+          "recovering": "Helyreállítás alatt",
+          "stabilized": "Stabilizálva"
         }
       },
       "layerHelp": {
@@ -1765,6 +1771,52 @@
         "listFailed": "Webkamera lista betöltése sikertelen",
         "countLoading_one": "{{count}} webkamera — betöltés…",
         "countLoading_other": "{{count}} webkamera — betöltés…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Légtér lezárva",
+          "tfr": "Ideiglenes repülési korlátozás",
+          "prohibited": "Tiltott terület",
+          "restricted": "Korlátozott terület",
+          "danger": "Veszélyes terület",
+          "military": "Katonai műveleti terület",
+          "reserved": "Légtér foglalás",
+          "overflight": "Átrepülési korlátozás"
+        },
+        "feet": "{{value}} láb",
+        "feetAboveGround": "{{value}} láb a földtől",
+        "anyAltitude": "Bármilyen magasság",
+        "andHigher": "{{from}} és afölött",
+        "upTo": "Legfeljebb: {{to}}",
+        "groundTo": "Talajszinttől: {{to}}",
+        "range": "{{from}} és {{to}} között",
+        "at": "{{at}} magasságban",
+        "startsToday": "Kezdés: ma {{time}}",
+        "startsOn": "Kezdés: {{date}}, {{time}}",
+        "permanent": "Állandó",
+        "todayAt": "ma {{time}}",
+        "setTimesUntil": "Meghatározott időpontokban, vége: {{until}}",
+        "until": "Vége: {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Erősödik",
+          "weakening": "Gyengül",
+          "unchanged": "Változatlan",
+          "pending": "Alapérték függőben",
+          "excluded": "Nincs leolvasás"
+        },
+        "exclusions": {
+          "requestFailed": "Forrás lekérése nem sikerült",
+          "baselineBackfillPending": "Alapérték visszatöltése függőben",
+          "insufficientValidDays": "Nincs elegendő érvényes nap",
+          "insufficientBaselineYears": "Nincs elegendő alapérték év"
+        },
+        "vsPriorYears": "{{state}} {{change}} az előző évekhez képest",
+        "industrialCluster": "Ipari klaszter",
+        "country": "Ország",
+        "kindLine": "{{kind}} · NO2 aktivitás",
+        "window": "{{start}} és {{end}} között · {{days}} érvényes nap"
       }
     },
     "cii": {
@@ -4138,13 +4190,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANGSOR",
-      "specialties": "SZAKTERÜLETEK"
+      "specialties": "SZAKTERÜLETEK",
+      "types": {
+        "global": "Globális",
+        "regional": "Regionális",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ÁRUCIKKEK"
+      "commodities": "ÁRUCIKKEK",
+      "types": {
+        "exchange": "Tőzsde",
+        "port": "Kikötő",
+        "refinery": "Olajfinomító"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Kapcsolódó események"

@@ -1251,7 +1251,8 @@
         "resilienceHigh": "Résilience : Élevée",
         "resilienceVeryHigh": "Résilience : Très élevée",
         "breakthrough": "Avancée décisive",
-        "happyCountry": "Pays heureux"
+        "happyCountry": "Pays heureux",
+        "instabilityScale": "Échelle d'instabilité"
       },
       "layerGuide": "Guide des calques",
       "layerWarningTitle": "Avis de performance",
@@ -1449,6 +1450,11 @@
           "wind": "Éolien",
           "hydro": "Hydroélectricité",
           "geothermal": "Géothermique"
+        },
+        "recoveryStatus": {
+          "recovered": "Rétablie",
+          "recovering": "En rétablissement",
+          "stabilized": "Stabilisée"
         }
       },
       "layerHelp": {
@@ -1571,6 +1577,52 @@
         "countLoading_one": "{{count}} webcam — chargement…",
         "countLoading_many": "{{count}} webcams — chargement…",
         "countLoading_other": "{{count}} webcams — chargement…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Espace aérien fermé",
+          "tfr": "Restriction temporaire de vol",
+          "prohibited": "Zone interdite",
+          "restricted": "Zone réglementée",
+          "danger": "Zone de danger",
+          "military": "Zone d'opérations militaires",
+          "reserved": "Réservation d'espace aérien",
+          "overflight": "Restriction de survol"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft au-dessus du sol",
+        "anyAltitude": "Toute altitude",
+        "andHigher": "{{from}} et plus",
+        "upTo": "Jusqu'à {{to}}",
+        "groundTo": "Du sol à {{to}}",
+        "range": "{{from}} à {{to}}",
+        "at": "À {{at}}",
+        "startsToday": "Commence aujourd'hui à {{time}}",
+        "startsOn": "Commence {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "aujourd'hui à {{time}}",
+        "setTimesUntil": "À horaires définis jusqu'au {{until}}",
+        "until": "Jusqu'au {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Renforcement",
+          "weakening": "Affaiblissement",
+          "unchanged": "Inchangé",
+          "pending": "Référence en attente",
+          "excluded": "Aucune mesure"
+        },
+        "exclusions": {
+          "requestFailed": "Échec de la requête source",
+          "baselineBackfillPending": "Rattrapage de la référence en attente",
+          "insufficientValidDays": "Jours valides insuffisants",
+          "insufficientBaselineYears": "Années de référence insuffisantes"
+        },
+        "vsPriorYears": "{{state}} {{change}} par rapport aux années antérieures",
+        "industrialCluster": "Pôle industriel",
+        "country": "Pays",
+        "kindLine": "{{kind}} · activité NO2",
+        "window": "{{start}} à {{end}} · {{days}} jours valides"
       }
     },
     "cii": {
@@ -4090,13 +4142,23 @@
     },
     "financialCenter": {
       "gfciRank": "Rang du disjoncteur différentiel",
-      "specialties": "SPÉCIALITÉS"
+      "specialties": "SPÉCIALITÉS",
+      "types": {
+        "global": "Mondial",
+        "regional": "Régional",
+        "offshore": "Extraterritorial"
+      }
     },
     "centralBank": {
       "currency": "DEVISE"
     },
     "commodityHub": {
-      "commodities": "PRODUITS"
+      "commodities": "PRODUITS",
+      "types": {
+        "exchange": "Bourse",
+        "port": "Port",
+        "refinery": "Raffinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Événements liés"

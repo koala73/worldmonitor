@@ -1302,7 +1302,8 @@
         "resilienceHigh": "Dayanıklılık: Yüksek",
         "resilienceVeryHigh": "Dayanıklılık: Çok yüksek",
         "breakthrough": "Atılım",
-        "happyCountry": "Mutlu ülke"
+        "happyCountry": "Mutlu ülke",
+        "instabilityScale": "İstikrarsızlık ölçeği"
       },
       "layerGuide": "Katman Rehberi",
       "layerWarningTitle": "Performans bildirimi",
@@ -1494,6 +1495,11 @@
           "wind": "Rüzgar",
           "hydro": "Hidroelektrik",
           "geothermal": "Jeotermal"
+        },
+        "recoveryStatus": {
+          "recovered": "Toparlandı",
+          "recovering": "Toparlanıyor",
+          "stabilized": "Dengelendi"
         }
       },
       "layerHelp": {
@@ -1615,6 +1621,52 @@
         "listFailed": "Web kamerası listesi yüklenemedi",
         "countLoading_one": "{{count}} web kamerası — yükleniyor…",
         "countLoading_other": "{{count}} web kamerası — yükleniyor…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Hava sahası kapalı",
+          "tfr": "Geçici uçuş kısıtlaması",
+          "prohibited": "Yasak alan",
+          "restricted": "Kısıtlı alan",
+          "danger": "Tehlike alanı",
+          "military": "Askeri operasyon alanı",
+          "reserved": "Hava sahası rezervasyonu",
+          "overflight": "Üzerinden uçuş kısıtlaması"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "Yerden {{value}} ft",
+        "anyAltitude": "Her yükseklikte",
+        "andHigher": "{{from}} ve üzeri",
+        "upTo": "En fazla {{to}}",
+        "groundTo": "Yerden {{to}} seviyesine",
+        "range": "{{from}} ile {{to}} arası",
+        "at": "{{at}} seviyesinde",
+        "startsToday": "Başlangıç: bugün {{time}}",
+        "startsOn": "Başlangıç: {{date}}, {{time}}",
+        "permanent": "Sürekli",
+        "todayAt": "bugün {{time}}",
+        "setTimesUntil": "Belirli saatlerde, bitiş: {{until}}",
+        "until": "Bitiş: {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Güçleniyor",
+          "weakening": "Zayıflıyor",
+          "unchanged": "Değişmedi",
+          "pending": "Temel veri bekleniyor",
+          "excluded": "Ölçüm yok"
+        },
+        "exclusions": {
+          "requestFailed": "Kaynak isteği başarısız",
+          "baselineBackfillPending": "Temel veri doldurması bekleniyor",
+          "insufficientValidDays": "Yetersiz geçerli gün",
+          "insufficientBaselineYears": "Yetersiz temel veri yılı"
+        },
+        "vsPriorYears": "{{state}} {{change}} geçen yıllara kıyasla",
+        "industrialCluster": "Endüstriyel küme",
+        "country": "Ülke",
+        "kindLine": "{{kind}} · NO2 aktivitesi",
+        "window": "{{start}} – {{end}} · {{days}} geçerli gün"
       }
     },
     "cii": {
@@ -4069,13 +4121,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI SIRALAMA",
-      "specialties": "UZMANLIKLAR"
+      "specialties": "UZMANLIKLAR",
+      "types": {
+        "global": "Küresel",
+        "regional": "Bölgesel",
+        "offshore": "Denizaşırı"
+      }
     },
     "centralBank": {
       "currency": "PARA BIRIMI"
     },
     "commodityHub": {
-      "commodities": "EMTIALAR"
+      "commodities": "EMTIALAR",
+      "types": {
+        "exchange": "Borsa",
+        "port": "Liman",
+        "refinery": "Rafineri"
+      }
     },
     "iranEvent": {
       "relatedEvents": "İlgili Olaylar"

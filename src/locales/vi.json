@@ -1298,7 +1298,8 @@
         "resilienceHigh": "Khả năng phục hồi: Cao",
         "resilienceVeryHigh": "Khả năng phục hồi: Rất cao",
         "breakthrough": "Bước ngoặt",
-        "happyCountry": "Quốc gia hạnh phúc"
+        "happyCountry": "Quốc gia hạnh phúc",
+        "instabilityScale": "Thang đo độ bất ổn định"
       },
       "layerGuide": "Hướng dẫn Lớp",
       "layerWarningTitle": "Lưu ý về hiệu suất",
@@ -1484,6 +1485,11 @@
           "wind": "Năng lượng gió",
           "hydro": "Thủy điện",
           "geothermal": "Địa nhiệt"
+        },
+        "recoveryStatus": {
+          "recovered": "Đã phục hồi",
+          "recovering": "Đang phục hồi",
+          "stabilized": "Đã ổn định"
         }
       },
       "layerHelp": {
@@ -1604,6 +1610,52 @@
         "loadingList": "Đang tải danh sách…",
         "listFailed": "Không thể tải danh sách webcam",
         "countLoading_other": "{{count}} webcam — đang tải…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Không phận đóng cửa",
+          "tfr": "Hạn chế bay tạm thời",
+          "prohibited": "Khu vực cấm",
+          "restricted": "Khu vực hạn chế",
+          "danger": "Khu vực nguy hiểm",
+          "military": "Khu vực hoạt động quân sự",
+          "reserved": "Đặt trước không phận",
+          "overflight": "Hạn chế bay qua"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft trên mặt đất",
+        "anyAltitude": "Bất kỳ độ cao nào",
+        "andHigher": "{{from}} trở lên",
+        "upTo": "Tối đa {{to}}",
+        "groundTo": "Mặt đất đến {{to}}",
+        "range": "{{from}} đến {{to}}",
+        "at": "Tại {{at}}",
+        "startsToday": "Bắt đầu lúc {{time}} hôm nay",
+        "startsOn": "Bắt đầu {{date}}, {{time}}",
+        "permanent": "Thường trực",
+        "todayAt": "lúc {{time}} hôm nay",
+        "setTimesUntil": "Vào những thời điểm định sẵn cho đến {{until}}",
+        "until": "Cho đến {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Tăng cường",
+          "weakening": "Suy yếu",
+          "unchanged": "Không thay đổi",
+          "pending": "Đang chờ giá trị cơ sở",
+          "excluded": "Không có số đo"
+        },
+        "exclusions": {
+          "requestFailed": "Yêu cầu nguồn thất bại",
+          "baselineBackfillPending": "Đang chờ bổ sung dữ liệu cơ sở",
+          "insufficientValidDays": "Số ngày hợp lệ không đủ",
+          "insufficientBaselineYears": "Số năm cơ sở không đủ"
+        },
+        "vsPriorYears": "{{state}} {{change}} so với các năm trước",
+        "industrialCluster": "Cụm công nghiệp",
+        "country": "Quốc gia",
+        "kindLine": "{{kind}} · Hoạt động NO2",
+        "window": "{{start}} đến {{end}} · {{days}} ngày hợp lệ"
       }
     },
     "cii": {
@@ -4040,13 +4092,23 @@
     },
     "financialCenter": {
       "gfciRank": "XẾP HẠNG GFCI",
-      "specialties": "CHUYÊN MÔN"
+      "specialties": "CHUYÊN MÔN",
+      "types": {
+        "global": "Toàn cầu",
+        "regional": "Khu vực",
+        "offshore": "Ngoài khơi"
+      }
     },
     "centralBank": {
       "currency": "TIỀN TỆ"
     },
     "commodityHub": {
-      "commodities": "HÀNG HÓA"
+      "commodities": "HÀNG HÓA",
+      "types": {
+        "exchange": "Sàn giao dịch",
+        "port": "Cảng",
+        "refinery": "Nhà máy lọc dầu"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Sự kiện Liên quan"

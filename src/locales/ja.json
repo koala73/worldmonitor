@@ -1298,7 +1298,8 @@
         "resilienceHigh": "レジリエンス: 高い",
         "resilienceVeryHigh": "レジリエンス: 非常に高い",
         "breakthrough": "ブレークスルー",
-        "happyCountry": "幸福度の高い国"
+        "happyCountry": "幸福度の高い国",
+        "instabilityScale": "不安定性スケール"
       },
       "layerGuide": "レイヤーガイド",
       "layerWarningTitle": "パフォーマンスに関するお知らせ",
@@ -1484,6 +1485,11 @@
           "wind": "風力",
           "hydro": "水力",
           "geothermal": "地熱"
+        },
+        "recoveryStatus": {
+          "recovered": "回復済み",
+          "recovering": "回復中",
+          "stabilized": "安定"
         }
       },
       "layerHelp": {
@@ -1604,6 +1610,52 @@
         "loadingList": "リスト読み込み中…",
         "listFailed": "ウェブカム リストの読み込みに失敗しました",
         "countLoading_other": "{{count}} 台のウェブカム — 読み込み中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域閉鎖",
+          "tfr": "一時飛行制限",
+          "prohibited": "禁止区域",
+          "restricted": "制限区域",
+          "danger": "危険区域",
+          "military": "軍事運用区域",
+          "reserved": "空域予約",
+          "overflight": "飛行通過制限"
+        },
+        "feet": "{{value}} フィート",
+        "feetAboveGround": "地上から{{value}} フィート",
+        "anyAltitude": "任意の高度",
+        "andHigher": "{{from}} 以上",
+        "upTo": "{{to}} まで",
+        "groundTo": "地上～{{to}}",
+        "range": "{{from}}～{{to}}",
+        "at": "{{at}}",
+        "startsToday": "本日{{time}}開始",
+        "startsOn": "{{date}} {{time}}開始",
+        "permanent": "常設",
+        "todayAt": "本日{{time}}",
+        "setTimesUntil": "指定時刻で{{until}}まで",
+        "until": "{{until}}まで"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "増加",
+          "weakening": "減少",
+          "unchanged": "変化なし",
+          "pending": "ベースライン保留中",
+          "excluded": "測定値なし"
+        },
+        "exclusions": {
+          "requestFailed": "ソースリクエスト失敗",
+          "baselineBackfillPending": "ベースラインバックフィル保留中",
+          "insufficientValidDays": "有効日数不足",
+          "insufficientBaselineYears": "ベースラインの年数不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（前年比）",
+        "industrialCluster": "産業クラスター",
+        "country": "国",
+        "kindLine": "{{kind}}・NO2活動",
+        "window": "{{start}}～{{end}}・有効日数{{days}}日"
       }
     },
     "cii": {
@@ -4040,13 +4092,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCIランク",
-      "specialties": "専門分野"
+      "specialties": "専門分野",
+      "types": {
+        "global": "グローバル",
+        "regional": "地域",
+        "offshore": "オフショア"
+      }
     },
     "centralBank": {
       "currency": "通貨"
     },
     "commodityHub": {
-      "commodities": "コモディティ"
+      "commodities": "コモディティ",
+      "types": {
+        "exchange": "取引所",
+        "port": "港湾",
+        "refinery": "製油所"
+      }
     },
     "iranEvent": {
       "relatedEvents": "関連イベント"

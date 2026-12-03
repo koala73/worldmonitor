@@ -1298,7 +1298,8 @@
         "resilienceHigh": "Odolnost: Vysoká",
         "resilienceVeryHigh": "Odolnost: Velmi vysoká",
         "breakthrough": "Průlom",
-        "happyCountry": "Spokojená země"
+        "happyCountry": "Spokojená země",
+        "instabilityScale": "Stupnice nestability"
       },
       "layerGuide": "Průvodce vrstvami",
       "layerWarningTitle": "Upozornění na výkon",
@@ -1502,6 +1503,11 @@
           "wind": "Větrná",
           "hydro": "Vodní energie",
           "geothermal": "Geotermální"
+        },
+        "recoveryStatus": {
+          "recovered": "Obnoveno",
+          "recovering": "Obnovování",
+          "stabilized": "Stabilizováno"
         }
       },
       "layerHelp": {
@@ -1625,6 +1631,52 @@
         "countLoading_few": "{{count}} webkamery — načítání…",
         "countLoading_many": "{{count}} webkamer — načítání…",
         "countLoading_other": "{{count}} webkamer — načítání…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Vzdušný prostor uzavřen",
+          "tfr": "Dočasné omezení letů",
+          "prohibited": "Zakázaná oblast",
+          "restricted": "Omezená oblast",
+          "danger": "Nebezpečná oblast",
+          "military": "Vojenská operační oblast",
+          "reserved": "Rezervace vzdušného prostoru",
+          "overflight": "Omezení přeletu"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft nad zemí",
+        "anyAltitude": "Jakákoli výška",
+        "andHigher": "{{from}} a vyšší",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od země do {{to}}",
+        "range": "{{from}} až {{to}}",
+        "at": "V {{at}}",
+        "startsToday": "Začíná dnes v {{time}}",
+        "startsOn": "Začíná {{date}}, {{time}}",
+        "permanent": "Trvalé",
+        "todayAt": "dnes v {{time}}",
+        "setTimesUntil": "V určitých časech do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Posilování",
+          "weakening": "Oslabování",
+          "unchanged": "Bez změny",
+          "pending": "Čeká se na základní hodnotu",
+          "excluded": "Bez čtení"
+        },
+        "exclusions": {
+          "requestFailed": "Dotaz na zdroj selhal",
+          "baselineBackfillPending": "Čeká se na doplnění základní hodnoty",
+          "insufficientValidDays": "Nedostatek platných dní",
+          "insufficientBaselineYears": "Nedostatek let pro základní hodnotu"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs předchozí roky",
+        "industrialCluster": "Průmyslový klastr",
+        "country": "Země",
+        "kindLine": "{{kind}} · aktivita NO2",
+        "window": "{{start}} až {{end}} · {{days}} platných dní"
       }
     },
     "cii": {
@@ -4119,13 +4171,23 @@
     },
     "financialCenter": {
       "gfciRank": "POŘADÍ GFCI",
-      "specialties": "SPECIALIZACE"
+      "specialties": "SPECIALIZACE",
+      "types": {
+        "global": "Globální",
+        "regional": "Regionální",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MĚNA"
     },
     "commodityHub": {
-      "commodities": "KOMODITY"
+      "commodities": "KOMODITY",
+      "types": {
+        "exchange": "Burza",
+        "port": "Přístav",
+        "refinery": "Rafinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Související události"

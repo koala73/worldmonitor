@@ -557,7 +557,8 @@
         "resilienceHigh": "Resiliência: Alta",
         "resilienceVeryHigh": "Resiliência: Muito alta",
         "breakthrough": "Avanço",
-        "happyCountry": "País feliz"
+        "happyCountry": "País feliz",
+        "instabilityScale": "Escala de instabilidade"
       },
       "timeAll": "Todos",
       "layers": {
@@ -745,6 +746,11 @@
           "wind": "Eólica",
           "hydro": "Hidrelétrica",
           "geothermal": "Geotérmica"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperado",
+          "recovering": "Em recuperação",
+          "stabilized": "Estabilizado"
         }
       },
       "layerHelp": {
@@ -867,6 +873,52 @@
         "countLoading_one": "{{count}} webcam — carregando…",
         "countLoading_many": "{{count}} webcams — carregando…",
         "countLoading_other": "{{count}} webcams — carregando…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Espaço aéreo fechado",
+          "tfr": "Restrição de voo temporária",
+          "prohibited": "Área proibida",
+          "restricted": "Área restrita",
+          "danger": "Área de perigo",
+          "military": "Área de operações militares",
+          "reserved": "Reserva de espaço aéreo",
+          "overflight": "Restrição de sobrevoo"
+        },
+        "feet": "{{value}} pés",
+        "feetAboveGround": "{{value}} pés acima do solo",
+        "anyAltitude": "Qualquer altitude",
+        "andHigher": "{{from}} e acima",
+        "upTo": "Até {{to}}",
+        "groundTo": "Solo até {{to}}",
+        "range": "{{from}} até {{to}}",
+        "at": "Em {{at}}",
+        "startsToday": "Começa hoje às {{time}}",
+        "startsOn": "Começa {{date}}, {{time}}",
+        "permanent": "Permanente",
+        "todayAt": "hoje às {{time}}",
+        "setTimesUntil": "Em horários definidos até {{until}}",
+        "until": "Até {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificando",
+          "weakening": "Enfraquecendo",
+          "unchanged": "Sem alteração",
+          "pending": "Linha de base pendente",
+          "excluded": "Sem leitura"
+        },
+        "exclusions": {
+          "requestFailed": "Falha na solicitação de fonte",
+          "baselineBackfillPending": "Preenchimento de linha de base pendente",
+          "insufficientValidDays": "Dias válidos insuficientes",
+          "insufficientBaselineYears": "Anos de linha de base insuficientes"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs anos anteriores",
+        "industrialCluster": "Cluster industrial",
+        "country": "País",
+        "kindLine": "{{kind}} · Atividade de NO2",
+        "window": "{{start}} até {{end}} · {{days}} dias válidos"
       }
     },
     "climate": {
@@ -3668,13 +3720,23 @@
     },
     "financialCenter": {
       "gfciRank": "CLASSIFICAÇÃO GFCI",
-      "specialties": "ESPECIALIDADES"
+      "specialties": "ESPECIALIDADES",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MOEDA"
     },
     "commodityHub": {
-      "commodities": "COMMODITIES"
+      "commodities": "COMMODITIES",
+      "types": {
+        "exchange": "Bolsa",
+        "port": "Porto",
+        "refinery": "Refinaria"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Zona de Conflito",

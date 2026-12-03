@@ -47,7 +47,7 @@ import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
-import { countryLabel, lookupLabel, severityLabel, statusLabel } from './map-popup-i18n';
+import { baseTypeLabel, countryLabel, lookupLabel, severityLabel, statusLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
@@ -1760,7 +1760,7 @@ export class GlobeMap {
     } else if (d._kind === 'flight') {
       const compass = headingToCompass(d.heading);
       html = `<span style="font-weight:bold;">✈ ${esc(d.callsign)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}</span>` +
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.militaryFlight.types', d.type) ?? d.type)}</span>` +
              `<br><span style="opacity:.5;">${t('popups.aircraft.heading')}: ${compass} (${Math.round(d.heading ?? 0)}°)</span>`;
     } else if (d._kind === 'vessel') {
       const deployStatus = d.usniDeploymentStatus && d.usniDeploymentStatus !== 'unknown'
@@ -1832,7 +1832,7 @@ export class GlobeMap {
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : '#ffaa00';
       html = `<span style="color:${sc};font-weight:bold;">🛡 ${esc(severityLabel(d.severity))}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}</span>` +
+             `<br><span style="opacity:.7;">${esc(statusLabel(d.type, { upper: false }))}</span>` +
              `<br><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.indicator.slice(0, 40))}</span>`;
     } else if (d._kind === 'fire') {
       html = `<span style="color:#ff6600;font-weight:bold;">🔥 ${t('components.deckgl.tooltip.wildfire')}</span>` +
@@ -1841,7 +1841,7 @@ export class GlobeMap {
     } else if (d._kind === 'protest') {
       const typeColors: Record<string, string> = { riot: '#ff3030', strike: '#44aaff', protest: '#ffaa00' };
       const c = typeColors[d.eventType] ?? '#ffaa00';
-      html = `<span style="color:${c};font-weight:bold;">📢 ${esc(d.eventType)}</span>` +
+      html = `<span style="color:${c};font-weight:bold;">📢 ${esc(statusLabel(d.eventType))}</span>` +
              `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.title.slice(0, 70))}</span>` +
              renderPopupSourceLinks(d.sourceUrls, { limit: 1 });
@@ -1878,11 +1878,11 @@ export class GlobeMap {
              `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('common.loading')}</span></div></details>`;
     } else if (d._kind === 'milbase') {
       html = `<span style="color:#4488ff;font-weight:bold;">🏛 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}${d.country ? ' · ' + country(d.country) : ''}</span>`;
+             `<br><span style="opacity:.7;">${esc(baseTypeLabel(d.type))}${d.country ? ' · ' + country(d.country) : ''}</span>`;
     } else if (d._kind === 'nuclearSite') {
       const nc = d.status === 'active' ? '#ffd700' : d.status === 'construction' ? '#ff8800' : '#888888';
       html = `<span style="color:${nc};font-weight:bold;">☢ ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)} · ${esc(d.status)}</span>`;
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.nuclear.types', d.type) ?? d.type)} · ${esc(statusLabel(d.status, { upper: false }))}</span>`;
       if (d.operationalSince || d.treaties?.length || d.iaeaStatus || d.keyEvents?.length) {
         html += `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 ${t('popups.mapPopup.historicalProfile')}</summary>` +
           `<div style="margin-top:4px;">` +
@@ -1907,7 +1907,7 @@ export class GlobeMap {
     } else if (d._kind === 'economic') {
       const ec = d.type === 'exchange' ? '#ffd700' : d.type === 'central-bank' ? '#4488ff' : '#44cc88';
       html = `<span style="color:${ec};font-weight:bold;">💰 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)} · ${country(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.economic.types', d.type) ?? d.type)} · ${country(d.country)}</span>` +
              (d.description ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.description.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'datacenter') {
       html = `<span style="color:#88aaff;font-weight:bold;">🖥 ${esc(d.name)}</span>` +
@@ -1920,7 +1920,7 @@ export class GlobeMap {
       const mc2 = d.status === 'producing' ? '#cc88ff' : '#8866bb';
       html = `<span style="color:${mc2};font-weight:bold;">💎 ${esc(d.mineral)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.name)} · ${country(d.country)}</span>` +
-             `<br><span style="opacity:.5;">${esc(d.status)}</span>`;
+             `<br><span style="opacity:.5;">${esc(statusLabel(d.status, { upper: false }))}</span>`;
     } else if (d._kind === 'flightDelay') {
       // #3707: 'unknown' = no telemetry. Render desaturated grey (mirrors the
       // marker branch at line 1157) so the tooltip doesn't show yellow for
@@ -1947,14 +1947,14 @@ export class GlobeMap {
     } else if (d._kind === 'repairShip') {
       const sc = d.status === 'on-station' ? '#44ff88' : '#44aaff';
       html = `<span style="color:${sc};font-weight:bold;">🚢 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.status.replace(/-/g, ' '))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.repairShip.status', d.status) ?? d.status.replace(/-/g, ' '))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
              (d.eta ? `<br><span style="opacity:.5;">${t('popups.cableAdvisory.eta')}: ${esc(d.eta)}</span>` : '');
     } else if (d._kind === 'aisDisruption') {
       const sc = d.severity === 'high' ? '#ff2020' : d.severity === 'elevated' ? '#ff8800' : '#44aaff';
       const typeLabel = d.type === 'gap_spike' ? t('popups.aisGapSpike') : t('popups.chokepointCongestion');
       html = `<span style="color:${sc};font-weight:bold;">⛴ ${esc(typeLabel)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.name)}</span>` +
-             `<br><span style="opacity:.5;">${esc(d.severity)} · ${esc(d.description.slice(0, 60))}</span>`;
+             `<br><span style="opacity:.5;">${esc(severityLabel(d.severity, { upper: false }))} · ${esc(d.description.slice(0, 60))}</span>`;
     } else if (d._kind === 'reservoirLevel') {
       const headline = reservoirHeadline(d.reservoir, { t, locale: getLocale(), nowMs: Date.now() });
       html = `<strong>${esc(d.reservoir.name)}</strong><br>${esc(reservoirStatusLabel(d.reservoir, t))} · ${esc(headline)}`;

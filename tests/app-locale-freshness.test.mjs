@@ -60,7 +60,9 @@ const ENGLISH_CEILING = {
   // German retail uses as written.
   // de 175 -> 177: the map webcam card and marker toggle add "Webcam" and
   // "Marker", the German terms the catalogue already uses for both.
-  ar: 359, bg: 250, cs: 292, de: 177, el: 359, es: 433,
+  // de 177 -> 178: the NOTAM tooltip adds the aviation unit "{{value}} ft",
+  // which German aviation writes as is.
+  ar: 359, bg: 250, cs: 292, de: 178, el: 359, es: 433,
   // fr 425 -> 426: "Concentration" (supply vulnerability) and "Normal"
   // (divergence regime) are spelled identically in French. Both are correct
   // translations, not placeholder copies.

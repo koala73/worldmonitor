@@ -1306,7 +1306,8 @@
         "resilienceHigh": "Reziliență: Înaltă",
         "resilienceVeryHigh": "Reziliență: Foarte înaltă",
         "breakthrough": "Progres decisiv",
-        "happyCountry": "Țară fericită"
+        "happyCountry": "Țară fericită",
+        "instabilityScale": "Scara de instabilitate"
       },
       "layerGuide": "Ghid de straturi",
       "layerWarningTitle": "Notificare de performanță",
@@ -1504,6 +1505,11 @@
           "wind": "Eoliană",
           "hydro": "Hidroenergie",
           "geothermal": "Geotermală"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperat",
+          "recovering": "În recuperare",
+          "stabilized": "Stabilizat"
         }
       },
       "layerHelp": {
@@ -1626,6 +1632,52 @@
         "countLoading_one": "{{count}} cameră web — se încarcă…",
         "countLoading_few": "{{count}} camere web — se încarcă…",
         "countLoading_other": "{{count}} de camere web — se încarcă…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Spațiul aerian închis",
+          "tfr": "Restricție temporară de zbor",
+          "prohibited": "Zonă interzisă",
+          "restricted": "Zonă restricționată",
+          "danger": "Zonă de pericol",
+          "military": "Zonă de operații militare",
+          "reserved": "Rezervare spațiu aerian",
+          "overflight": "Restricție de survol"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft deasupra solului",
+        "anyAltitude": "Orice altitudine",
+        "andHigher": "{{from}} și mai sus",
+        "upTo": "Până la {{to}}",
+        "groundTo": "Sol până la {{to}}",
+        "range": "{{from}} la {{to}}",
+        "at": "La {{at}}",
+        "startsToday": "Începe azi la {{time}}",
+        "startsOn": "Începe {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "azi la {{time}}",
+        "setTimesUntil": "La ore stabilite până la {{until}}",
+        "until": "Până la {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificare",
+          "weakening": "Diminuare",
+          "unchanged": "Nemodificat",
+          "pending": "Linie de bază în așteptare",
+          "excluded": "Nicio citire"
+        },
+        "exclusions": {
+          "requestFailed": "Cererea la sursă a eșuat",
+          "baselineBackfillPending": "Umplere linie de bază în așteptare",
+          "insufficientValidDays": "Zile valide insuficiente",
+          "insufficientBaselineYears": "Ani de linie de bază insuficienți"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs ani anteriori",
+        "industrialCluster": "Cluster industrial",
+        "country": "Țară",
+        "kindLine": "{{kind}} · activitate NO2",
+        "window": "{{start}} la {{end}} · {{days}} zile valide"
       }
     },
     "cii": {
@@ -4098,13 +4150,23 @@
     },
     "financialCenter": {
       "gfciRank": "RANK GFCI",
-      "specialties": "SPECIALITATI"
+      "specialties": "SPECIALITATI",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MONETA"
     },
     "commodityHub": {
-      "commodities": "MĂRFURI"
+      "commodities": "MĂRFURI",
+      "types": {
+        "exchange": "Bursă",
+        "port": "Port",
+        "refinery": "Rafinărie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Evenimente conexe"

@@ -1452,7 +1452,8 @@
         "resilienceHigh": "Ustahimilivu: Juu",
         "resilienceVeryHigh": "Ustahimilivu: Juu sana",
         "breakthrough": "Maboresho",
-        "happyCountry": "Nchi yenye furaha"
+        "happyCountry": "Nchi yenye furaha",
+        "instabilityScale": "Kiwango cha kutokuwa na utulivu"
       },
       "layerGuide": "Mwongozo wa Tabaka",
       "layerWarningTitle": "Notisi ya utendaji",
@@ -1644,6 +1645,11 @@
           "wind": "Upepo",
           "hydro": "Nishati ya Maji",
           "geothermal": "Jotoardhi"
+        },
+        "recoveryStatus": {
+          "recovered": "Imepona",
+          "recovering": "Inapona",
+          "stabilized": "Imetulia"
         }
       },
       "layerHelp": {
@@ -1765,6 +1771,52 @@
         "listFailed": "Haiwezi kupakia orodha ya kamera",
         "countLoading_one": "{{count}} kamera — inapakia…",
         "countLoading_other": "{{count}} kamera — inapakia…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Anga imefungwa",
+          "tfr": "Kizuizi cha ndege cha muda",
+          "prohibited": "Eneo lililozuiwa",
+          "restricted": "Eneo lililo na vikwazo",
+          "danger": "Eneo la hatari",
+          "military": "Eneo la uendeshaji wa kijeshi",
+          "reserved": "Anga iliyohifadhiwa",
+          "overflight": "Kizuizi cha kupita juu"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft juu ya ardhi",
+        "anyAltitude": "Urefu wowote",
+        "andHigher": "{{from}} na zaidi",
+        "upTo": "Hadi {{to}}",
+        "groundTo": "Ardhi hadi {{to}}",
+        "range": "{{from}} hadi {{to}}",
+        "at": "Kwenye {{at}}",
+        "startsToday": "Huanza leo saa {{time}}",
+        "startsOn": "Huanza {{date}}, {{time}}",
+        "permanent": "Kudumu",
+        "todayAt": "leo saa {{time}}",
+        "setTimesUntil": "Kwa nyakati zilizowekwa hadi {{until}}",
+        "until": "Hadi {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Inakuwa na nguvu",
+          "weakening": "Inakuwa dhaifu",
+          "unchanged": "Haijabadilika",
+          "pending": "Msingi unasubiriwa",
+          "excluded": "Hakuna usomaji"
+        },
+        "exclusions": {
+          "requestFailed": "Ombi la chanzo likashindwa",
+          "baselineBackfillPending": "Ujazaji wa msingi unasubiriwa",
+          "insufficientValidDays": "Siku halali hazitoshi",
+          "insufficientBaselineYears": "Miaka ya msingi haitoshi"
+        },
+        "vsPriorYears": "{{state}} {{change}} ikilinganishwa na miaka iliyotangulia",
+        "industrialCluster": "Kundi la viwanda",
+        "country": "Nchi",
+        "kindLine": "{{kind}} · Shughuli ya NO2",
+        "window": "{{start}} hadi {{end}} · {{days}} siku halali"
       }
     },
     "cii": {
@@ -4138,13 +4190,23 @@
     },
     "financialCenter": {
       "gfciRank": "NAFASI YA GFCI",
-      "specialties": "WATAALAMU"
+      "specialties": "WATAALAMU",
+      "types": {
+        "global": "Kimataifa",
+        "regional": "Kikanda",
+        "offshore": "Nje ya nchi"
+      }
     },
     "centralBank": {
       "currency": "SARAFU"
     },
     "commodityHub": {
-      "commodities": "BIDHAA"
+      "commodities": "BIDHAA",
+      "types": {
+        "exchange": "Soko la bidhaa",
+        "port": "Bandari",
+        "refinery": "Kituo cha kusafisha"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Matukio Yanayohusiana"

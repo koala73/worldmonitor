@@ -1310,7 +1310,8 @@
         "resilienceHigh": "Устойчивость: высокая",
         "resilienceVeryHigh": "Устойчивость: очень высокая",
         "breakthrough": "Прорыв",
-        "happyCountry": "Счастливая страна"
+        "happyCountry": "Счастливая страна",
+        "instabilityScale": "Шкала нестабильности"
       },
       "layerGuide": "Справочник слоёв",
       "layerWarningTitle": "Уведомление о производительности",
@@ -1514,6 +1515,11 @@
           "wind": "Ветровая",
           "hydro": "Гидроэнергетика",
           "geothermal": "Геотермальная"
+        },
+        "recoveryStatus": {
+          "recovered": "Восстановлено",
+          "recovering": "Восстанавливается",
+          "stabilized": "Стабилизировано"
         }
       },
       "layerHelp": {
@@ -1637,6 +1643,52 @@
         "countLoading_few": "{{count}} веб-камеры — загрузка…",
         "countLoading_many": "{{count}} веб-камер — загрузка…",
         "countLoading_other": "{{count}} веб-камер — загрузка…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Воздушное пространство закрыто",
+          "tfr": "Временное ограничение полетов",
+          "prohibited": "Запрещенная зона",
+          "restricted": "Ограниченная зона",
+          "danger": "Опасная зона",
+          "military": "Зона военных операций",
+          "reserved": "Резервирование воздушного пространства",
+          "overflight": "Ограничение на пролет"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землей",
+        "anyAltitude": "Любая высота",
+        "andHigher": "{{from}} и выше",
+        "upTo": "До {{to}}",
+        "groundTo": "От земли до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Начинается сегодня в {{time}}",
+        "startsOn": "Начинается {{date}}, {{time}}",
+        "permanent": "Постоянно",
+        "todayAt": "сегодня в {{time}}",
+        "setTimesUntil": "В установленное время до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Усиление",
+          "weakening": "Ослабление",
+          "unchanged": "Без изменений",
+          "pending": "Ожидается базовое значение",
+          "excluded": "Нет данных"
+        },
+        "exclusions": {
+          "requestFailed": "Ошибка при запросе данных",
+          "baselineBackfillPending": "Ожидается дозаполнение базовых данных",
+          "insufficientValidDays": "Недостаточно корректных дней",
+          "insufficientBaselineYears": "Недостаточно базовых лет"
+        },
+        "vsPriorYears": "{{state}} {{change}} по сравнению с предыдущими годами",
+        "industrialCluster": "Промышленный кластер",
+        "country": "Страна",
+        "kindLine": "{{kind}} · активность NO2",
+        "window": "{{start}} – {{end}} · корректных дней: {{days}}"
       }
     },
     "cii": {
@@ -4127,13 +4179,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦИАЛИЗАЦИЯ"
+      "specialties": "СПЕЦИАЛИЗАЦИЯ",
+      "types": {
+        "global": "Глобальный",
+        "regional": "Региональный",
+        "offshore": "Офшорный"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ"
+      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ",
+      "types": {
+        "exchange": "Биржа",
+        "port": "Порт",
+        "refinery": "НПЗ"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Связанные события"

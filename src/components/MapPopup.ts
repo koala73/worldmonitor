@@ -58,7 +58,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { loadReservoirLevelsById, loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES, reservoirAtSite } from '@/services/climate/reservoir-context';
-import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
+import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, lookupLabel, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
 
 
 // ── Static HS2 sector breakdown per chokepoint ────────────────────────────────
@@ -3988,7 +3988,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
   private renderFinancialCenterPopup(center: FinancialCenterPopupData): string {
-    const typeLabel = center.type.toUpperCase();
+    const typeLabel = escapeHtml((lookupLabel('popups.financialCenter.types', center.type) ?? center.type).toLocaleUpperCase(getCurrentLanguageTag()));
 
     return `
       <div class="popup-header financial-center">
@@ -4041,7 +4041,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
   private renderCommodityHubPopup(hub: CommodityHubPopupData): string {
-    const typeLabel = hub.type.toUpperCase();
+    const typeLabel = escapeHtml((lookupLabel('popups.commodityHub.types', hub.type) ?? hub.type).toLocaleUpperCase(getCurrentLanguageTag()));
 
     return `
       <div class="popup-header commodity-hub">

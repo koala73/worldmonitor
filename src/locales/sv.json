@@ -556,7 +556,8 @@
         "resilienceHigh": "Motståndskraft: Hög",
         "resilienceVeryHigh": "Motståndskraft: Mycket hög",
         "breakthrough": "Genombrott",
-        "happyCountry": "Lyckligt land"
+        "happyCountry": "Lyckligt land",
+        "instabilityScale": "Instabilitetsskala"
       },
       "timeAll": "Alla",
       "layers": {
@@ -738,6 +739,11 @@
           "wind": "Vind",
           "hydro": "Vattenkraft",
           "geothermal": "Geotermisk"
+        },
+        "recoveryStatus": {
+          "recovered": "Återhämtad",
+          "recovering": "Återhämtar sig",
+          "stabilized": "Stabiliserad"
         }
       },
       "layerHelp": {
@@ -859,6 +865,52 @@
         "listFailed": "Kunde inte läsa in listan över webbkameror",
         "countLoading_one": "{{count}} webbkamera — läses in…",
         "countLoading_other": "{{count}} webbkameror — läses in…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftrum stängt",
+          "tfr": "Tillfällig flygbegränsning",
+          "prohibited": "Förbjudet område",
+          "restricted": "Begränsat område",
+          "danger": "Farligt område",
+          "military": "Militärt verksamhetsområde",
+          "reserved": "Luftrumsreservation",
+          "overflight": "Överflygningsbegränsning"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft över marken",
+        "anyAltitude": "Alla höjder",
+        "andHigher": "{{from}} och högre",
+        "upTo": "Upp till {{to}}",
+        "groundTo": "Från marken till {{to}}",
+        "range": "{{from}} till {{to}}",
+        "at": "Vid {{at}}",
+        "startsToday": "Börjar i dag kl. {{time}}",
+        "startsOn": "Börjar {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "i dag kl. {{time}}",
+        "setTimesUntil": "Vid angivna tider till {{until}}",
+        "until": "Till {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Stärks",
+          "weakening": "Försvagas",
+          "unchanged": "Oförändrad",
+          "pending": "Baslinje saknas ännu",
+          "excluded": "Ingen avläsning"
+        },
+        "exclusions": {
+          "requestFailed": "Källbegäran misslyckades",
+          "baselineBackfillPending": "Baslinjeifyllnad väntande",
+          "insufficientValidDays": "Otillräckligt antal giltiga dagar",
+          "insufficientBaselineYears": "Otillräckligt antal baslinjeår"
+        },
+        "vsPriorYears": "{{state}} {{change}} jämfört med tidigare år",
+        "industrialCluster": "Industrikluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-aktivitet",
+        "window": "{{start}} till {{end}} · {{days}} giltiga dagar"
       }
     },
     "climate": {
@@ -3641,13 +3693,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANKNING",
-      "specialties": "SPECIALITETER"
+      "specialties": "SPECIALITETER",
+      "types": {
+        "global": "Globalt",
+        "regional": "Regionalt",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "HANDELSVAROR"
+      "commodities": "HANDELSVAROR",
+      "types": {
+        "exchange": "Börs",
+        "port": "Hamn",
+        "refinery": "Raffinaderi"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Konfliktzon",

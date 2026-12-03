@@ -1462,7 +1462,8 @@
         "resilienceHigh": "Стійкість: Висока",
         "resilienceVeryHigh": "Стійкість: Дуже висока",
         "breakthrough": "Прорив",
-        "happyCountry": "Щаслива країна"
+        "happyCountry": "Щаслива країна",
+        "instabilityScale": "Шкала нестабільності"
       },
       "layerGuide": "Путівник шарів",
       "layerWarningTitle": "Сповіщення про продуктивність",
@@ -1666,6 +1667,11 @@
           "wind": "Вітрова",
           "hydro": "Гідроенергетика",
           "geothermal": "Геотермальна"
+        },
+        "recoveryStatus": {
+          "recovered": "Відновлено",
+          "recovering": "Відновлюється",
+          "stabilized": "Стабілізовано"
         }
       },
       "layerHelp": {
@@ -1789,6 +1795,52 @@
         "countLoading_few": "{{count}} вебкамери — завантаження…",
         "countLoading_many": "{{count}} вебкамер — завантаження…",
         "countLoading_other": "{{count}} вебкамер — завантаження…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Повітряний простір закритий",
+          "tfr": "Тимчасове обмеження польотів",
+          "prohibited": "Заборонена зона",
+          "restricted": "Обмежена зона",
+          "danger": "Небезпечна зона",
+          "military": "Зона військових операцій",
+          "reserved": "Резервування повітряного простору",
+          "overflight": "Обмеження прольоту"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землею",
+        "anyAltitude": "Будь-яка висота",
+        "andHigher": "{{from}} і вище",
+        "upTo": "До {{to}}",
+        "groundTo": "Від землі до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Починається сьогодні о {{time}}",
+        "startsOn": "Починається {{date}}, {{time}}",
+        "permanent": "Постійно",
+        "todayAt": "сьогодні о {{time}}",
+        "setTimesUntil": "У встановлені часи до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Посилюється",
+          "weakening": "Послаблюється",
+          "unchanged": "Без змін",
+          "pending": "Базовий рівень очікує розрахунку",
+          "excluded": "Немає даних"
+        },
+        "exclusions": {
+          "requestFailed": "Помилка запиту до джерела",
+          "baselineBackfillPending": "Заповнення базових даних у процесі",
+          "insufficientValidDays": "Недостатньо коректних днів",
+          "insufficientBaselineYears": "Недостатньо років базових даних"
+        },
+        "vsPriorYears": "{{state}} {{change}} порівняно з попередніми роками",
+        "industrialCluster": "Промисловий кластер",
+        "country": "Країна",
+        "kindLine": "{{kind}} · активність NO2",
+        "window": "{{start}} – {{end}} · коректних днів: {{days}}"
       }
     },
     "cii": {
@@ -4196,13 +4248,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦІАЛІЗАЦІЯ"
+      "specialties": "СПЕЦІАЛІЗАЦІЯ",
+      "types": {
+        "global": "Глобальний",
+        "regional": "Регіональний",
+        "offshore": "Офшорний"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "ТОВАРИ"
+      "commodities": "ТОВАРИ",
+      "types": {
+        "exchange": "Біржа",
+        "port": "Порт",
+        "refinery": "Нафтопереробний завод"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Пов'язані події"

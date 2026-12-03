@@ -1302,7 +1302,8 @@
         "resilienceHigh": "Устойчивост: Висока",
         "resilienceVeryHigh": "Устойчивост: Много висока",
         "breakthrough": "Пробив",
-        "happyCountry": "Щастлива страна"
+        "happyCountry": "Щастлива страна",
+        "instabilityScale": "Скала на нестабилност"
       },
       "layerGuide": "Ръководство на слои",
       "layerWarningTitle": "Бележка за производителността",
@@ -1494,6 +1495,11 @@
           "wind": "Вятърна енергия",
           "hydro": "Хидроенергия",
           "geothermal": "Геотермална енергия"
+        },
+        "recoveryStatus": {
+          "recovered": "Възстановено",
+          "recovering": "Възстановяване",
+          "stabilized": "Стабилизирано"
         }
       },
       "layerHelp": {
@@ -1615,6 +1621,52 @@
         "listFailed": "Неуспешно зареждане на списък с уебкамери",
         "countLoading_one": "{{count}} уебкамера — зареждане…",
         "countLoading_other": "{{count}} уебкамери — зареждане…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Въздушното пространство е затворено",
+          "tfr": "Временно ограничение на полетите",
+          "prohibited": "Забранена зона",
+          "restricted": "Ограничена зона",
+          "danger": "Опасна зона",
+          "military": "Военна оперативна зона",
+          "reserved": "Резервирано въздушно пространство",
+          "overflight": "Ограничение на прелитането"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft над земята",
+        "anyAltitude": "Всяка височина",
+        "andHigher": "{{from}} и по-нагоре",
+        "upTo": "До {{to}}",
+        "groundTo": "От земята до {{to}}",
+        "range": "{{from}} до {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Започва днес в {{time}}",
+        "startsOn": "Започва {{date}}, {{time}}",
+        "permanent": "Постоянно",
+        "todayAt": "днес в {{time}}",
+        "setTimesUntil": "В определено време до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Укрепване",
+          "weakening": "Отслабване",
+          "unchanged": "Без промяна",
+          "pending": "Базова линия в очакване",
+          "excluded": "Няма отчет"
+        },
+        "exclusions": {
+          "requestFailed": "Запитването към източника е неуспешно",
+          "baselineBackfillPending": "Попълване на базова линия в очакване",
+          "insufficientValidDays": "Недостатъчно валидни дни",
+          "insufficientBaselineYears": "Недостатъчни години на базова линия"
+        },
+        "vsPriorYears": "{{state}} {{change}} спрямо предходните години",
+        "industrialCluster": "Индустриален клъстер",
+        "country": "Държава",
+        "kindLine": "{{kind}} · NO2 активност",
+        "window": "{{start}} до {{end}} · {{days}} валидни дни"
       }
     },
     "cii": {
@@ -4069,13 +4121,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI РАНГ",
-      "specialties": "СПЕЦИАЛНОСТИ"
+      "specialties": "СПЕЦИАЛНОСТИ",
+      "types": {
+        "global": "Глобален",
+        "regional": "Регионален",
+        "offshore": "Офшор"
+      }
     },
     "centralBank": {
       "currency": "ВАЛУТА"
     },
     "commodityHub": {
-      "commodities": "СТОКИ"
+      "commodities": "СТОКИ",
+      "types": {
+        "exchange": "Борса",
+        "port": "Пристанище",
+        "refinery": "Рафинерия"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Свързани събитие"

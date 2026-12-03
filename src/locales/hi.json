@@ -1452,7 +1452,8 @@
         "resilienceHigh": "लचीलापन: अधिक",
         "resilienceVeryHigh": "लचीलापन: बहुत अधिक",
         "breakthrough": "सफलता",
-        "happyCountry": "खुशहाल देश"
+        "happyCountry": "खुशहाल देश",
+        "instabilityScale": "अस्थिरता पैमाना"
       },
       "layerGuide": "लेयर गाइड",
       "layerWarningTitle": "प्रदर्शन सूचना",
@@ -1644,6 +1645,11 @@
           "wind": "पवन",
           "hydro": "जलविद्युत",
           "geothermal": "भूतापीय"
+        },
+        "recoveryStatus": {
+          "recovered": "उबर चुकी",
+          "recovering": "उबर रही है",
+          "stabilized": "स्थिर"
         }
       },
       "layerHelp": {
@@ -1765,6 +1771,52 @@
         "listFailed": "वेबकैम सूची लोड करने में विफल",
         "countLoading_one": "{{count}} वेबकैम — लोड हो रहा है…",
         "countLoading_other": "{{count}} वेबकैम — लोड हो रहे हैं…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "हवाई क्षेत्र बंद",
+          "tfr": "अस्थायी उड़ान प्रतिबंध",
+          "prohibited": "निषिद्ध क्षेत्र",
+          "restricted": "प्रतिबंधित क्षेत्र",
+          "danger": "खतरे का क्षेत्र",
+          "military": "सैन्य संचालन क्षेत्र",
+          "reserved": "हवाई क्षेत्र आरक्षण",
+          "overflight": "ऊपर से उड़ान पर प्रतिबंध"
+        },
+        "feet": "{{value}} फीट",
+        "feetAboveGround": "{{value}} फीट जमीन से ऊपर",
+        "anyAltitude": "किसी भी ऊंचाई पर",
+        "andHigher": "{{from}} और अधिक",
+        "upTo": "{{to}} तक",
+        "groundTo": "जमीन से {{to}} तक",
+        "range": "{{from}} से {{to}} तक",
+        "at": "{{at}} पर",
+        "startsToday": "आज {{time}} बजे शुरू",
+        "startsOn": "{{date}}, {{time}} को शुरू होता है",
+        "permanent": "स्थायी",
+        "todayAt": "आज {{time}} बजे",
+        "setTimesUntil": "निर्धारित समय पर {{until}} तक",
+        "until": "{{until}} तक"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "मजबूत हो रहा है",
+          "weakening": "कमजोर हो रहा है",
+          "unchanged": "अपरिवर्तित",
+          "pending": "आधार रेखा लंबित",
+          "excluded": "कोई रीडिंग नहीं"
+        },
+        "exclusions": {
+          "requestFailed": "स्रोत अनुरोध विफल",
+          "baselineBackfillPending": "आधार रेखा भरना लंबित",
+          "insufficientValidDays": "अपर्याप्त वैध दिन",
+          "insufficientBaselineYears": "अपर्याप्त आधारभूत वर्ष"
+        },
+        "vsPriorYears": "{{state}} {{change}} पिछले वर्षों की तुलना में",
+        "industrialCluster": "औद्योगिक समूह",
+        "country": "देश",
+        "kindLine": "{{kind}} · NO2 गतिविधि",
+        "window": "{{start}} से {{end}} · {{days}} वैध दिन"
       }
     },
     "cii": {
@@ -4138,13 +4190,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI रैंक",
-      "specialties": "विशेषताएं"
+      "specialties": "विशेषताएं",
+      "types": {
+        "global": "वैश्विक",
+        "regional": "क्षेत्रीय",
+        "offshore": "अपतटीय"
+      }
     },
     "centralBank": {
       "currency": "मुद्रा"
     },
     "commodityHub": {
-      "commodities": "वस्तुएँ"
+      "commodities": "वस्तुएँ",
+      "types": {
+        "exchange": "एक्सचेंज",
+        "port": "बंदरगाह",
+        "refinery": "रिफाइनरी"
+      }
     },
     "iranEvent": {
       "relatedEvents": "संबंधित घटनाएं"

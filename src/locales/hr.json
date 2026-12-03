@@ -1460,7 +1460,8 @@
         "resilienceHigh": "Otpornost: Visoka",
         "resilienceVeryHigh": "Otpornost: Vrlo visoka",
         "breakthrough": "Proboj",
-        "happyCountry": "Sretna zemlja"
+        "happyCountry": "Sretna zemlja",
+        "instabilityScale": "Ljestvica nestabilnosti"
       },
       "layerGuide": "Vodič slojeva",
       "layerWarningTitle": "Obavijest o performansama",
@@ -1658,6 +1659,11 @@
           "wind": "Energija vjetra",
           "hydro": "Hidroenergija",
           "geothermal": "Geotermalna energija"
+        },
+        "recoveryStatus": {
+          "recovered": "Oporavljena",
+          "recovering": "U oporavku",
+          "stabilized": "Stabilizirana"
         }
       },
       "layerHelp": {
@@ -1780,6 +1786,52 @@
         "countLoading_one": "{{count}} web-kamera — učitavanje…",
         "countLoading_few": "{{count}} web-kamere — učitavanje…",
         "countLoading_other": "{{count}} web-kamera — učitavanje…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Zračni prostor zatvoren",
+          "tfr": "Privremeno ograničenje leta",
+          "prohibited": "Zabranjeno područje",
+          "restricted": "Ograničeno područje",
+          "danger": "Opasno područje",
+          "military": "Područje vojnih operacija",
+          "reserved": "Rezervacija zračnog prostora",
+          "overflight": "Ograničenje preleta"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft iznad zemlje",
+        "anyAltitude": "Bilo koja visina",
+        "andHigher": "{{from}} i više",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od zemlje do {{to}}",
+        "range": "{{from}} do {{to}}",
+        "at": "Na {{at}}",
+        "startsToday": "Počinje danas u {{time}}",
+        "startsOn": "Počinje {{date}}, {{time}}",
+        "permanent": "Trajno",
+        "todayAt": "danas u {{time}}",
+        "setTimesUntil": "U određenim vremenima do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Pojačavanje",
+          "weakening": "Slabljenje",
+          "unchanged": "Nepromijenjeno",
+          "pending": "Osnovna vrijednost u tijeku",
+          "excluded": "Nema očitanja"
+        },
+        "exclusions": {
+          "requestFailed": "Zahtjev izvoru neuspješan",
+          "baselineBackfillPending": "Osnovna vrijednost u popunjavanju",
+          "insufficientValidDays": "Nedovoljno validnih dana",
+          "insufficientBaselineYears": "Nedovoljno godina za osnovnu vrijednost"
+        },
+        "vsPriorYears": "{{state}} {{change}} u odnosu na prethodne godine",
+        "industrialCluster": "Industrijski klaster",
+        "country": "Država",
+        "kindLine": "{{kind}} · NO2 aktivnost",
+        "window": "{{start}} do {{end}} · {{days}} validnih dana"
       }
     },
     "cii": {
@@ -4173,13 +4225,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANG",
-      "specialties": "SPECIJALIZACIJE"
+      "specialties": "SPECIJALIZACIJE",
+      "types": {
+        "global": "Globalni",
+        "regional": "Regionalni",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ROBE"
+      "commodities": "ROBE",
+      "types": {
+        "exchange": "Burza",
+        "port": "Luka",
+        "refinery": "Rafinerija"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Povezani događaji"
