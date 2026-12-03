@@ -26,6 +26,14 @@ const PREWAR_STRAIT_MBD = 20.0;
 const PREWAR_FUJAIRAH_MBD = 1.2;
 const PREWAR_TOTAL_MBD = 21.2;
 const SANCTIONS_KEY = 'sanctions:entities:v1';
+const BYPASS_RECENT_WINDOW_MS = 7 * 86_400_000;
+
+function parseCoord(v, min, max) {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
 
 export const canonicalKey = 'supply_chain:hormuz_monitor:v1';
 export const activationKey = 'seed-activated:supply-chain:hormuz-monitor';
@@ -72,7 +80,7 @@ export function buildSanctionsLookup(rawEntities) {
     if (Array.isArray(entry.ids)) {
       for (const id of entry.ids) {
         if (typeof id === 'string') {
-          const m = /^imo:(\d{7})$/i.exec(id.trim());
+          const m = /^imo:(\d{7,8})$/i.exec(id.trim());
           if (m) imos.add(m[1]);
         }
       }
@@ -94,7 +102,7 @@ export function isVesselSanctioned(lookup, { imo, name } = {}) {
   if (!lookup?.loaded) return false;
   if (imo) {
     const digits = String(imo).replace(/\D/g, '');
-    if (digits.length === 7 && lookup.imos.has(digits)) return true;
+    if (digits.length >= 7 && digits.length <= 8 && lookup.imos.has(digits)) return true;
   }
   const norm = normalizeVesselName(name);
   return norm.length >= 4 && lookup.names.has(norm);
@@ -203,31 +211,47 @@ function normalizeStsExportsDaily(raw) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function normalizeFujairahCalls(raw, sanctions) {
-  const calls = Array.isArray(raw?.calls) ? raw.calls : [];
-  return calls
-    .filter(c => Number.isFinite(Number(c?.lat)) && Number.isFinite(Number(c?.lon)))
-    .slice(0, 40)
-    .map(c => {
-      const name = str(c.name) ?? 'Unknown';
-      return {
-        name,
-        flag: str(c.flag),
-        dwt: optNum(c.dwt),
-        barrels: Math.max(0, Math.round(num(c.barrels))),
-        hours: round1(num(c.hours)),
-        lat: Number(c.lat),
-        lon: Number(c.lon),
-        status: str(c.status) ?? 'unknown',
-        destination: str(c.destination),
-        arrived: str(c.arrived),
-        left: str(c.left),
-        sanctioned: isVesselSanctioned(sanctions, { name }),
-      };
-    });
+function isRecentTimestamp(ts, anchorMs, windowMs = BYPASS_RECENT_WINDOW_MS) {
+  if (!Number.isFinite(anchorMs)) return true;
+  const ms = typeof ts === 'string' && ts.trim() ? Date.parse(ts) : NaN;
+  return Number.isFinite(ms) && anchorMs - ms <= windowMs;
 }
 
-function normalizeStsTransfers(raw, sanctions) {
+function normalizeFujairahCalls(raw, sanctions, anchorMs) {
+  const calls = Array.isArray(raw?.calls) ? raw.calls : [];
+  const out = [];
+  for (const c of calls) {
+    if (out.length >= 40) break;
+    const status = str(c?.status) ?? 'unknown';
+    // Upstream classifies midsize port calls separately and excludes them from oil bypass counts.
+    if (status === 'port_midsize') continue;
+    const isActive = status === 'loading' || status === 'laden' || !str(c?.left);
+    if (!isActive && !isRecentTimestamp(c?.left ?? c?.arrived, anchorMs)) continue;
+    const lat = parseCoord(c?.lat, -90, 90);
+    const lon = parseCoord(c?.lon, -180, 180);
+    if (lat === null || lon === null) continue;
+    const name = str(c.name) ?? 'Unknown';
+    const mmsi = str(c.ais_mmsi ?? c.mmsi);
+    out.push({
+      name,
+      mmsi,
+      flag: str(c.flag),
+      dwt: optNum(c.dwt),
+      barrels: Math.max(0, Math.round(num(c.barrels))),
+      hours: round1(num(c.hours)),
+      lat,
+      lon,
+      status,
+      destination: str(c.destination),
+      arrived: str(c.arrived),
+      left: str(c.left),
+      sanctioned: isVesselSanctioned(sanctions, { name }),
+    });
+  }
+  return out;
+}
+
+function normalizeStsTransfers(raw, sanctions, anchorMs) {
   const transfers = Array.isArray(raw?.sts?.transfers) ? raw.sts.transfers : [];
   const normalizeShip = (s) => s && typeof s === 'object' ? {
     name: str(s.name) ?? 'Unknown',
@@ -237,34 +261,39 @@ function normalizeStsTransfers(raw, sanctions) {
     category: str(s.category),
   } : null;
 
-  return transfers
-    .filter(t => Number.isFinite(Number(t?.lat)) && Number.isFinite(Number(t?.lon)))
-    .slice(0, 40)
-    .map(t => {
-      const big = normalizeShip(t.big);
-      const small = normalizeShip(t.small);
-      const sanctioned = Boolean(
-        (big && isVesselSanctioned(sanctions, { imo: big.imo, name: big.name })) ||
-        (small && isVesselSanctioned(sanctions, { imo: small.imo, name: small.name })),
-      );
-      return {
-        area: str(t.area) ?? `${Number(t.lat).toFixed(2)}, ${Number(t.lon).toFixed(2)}`,
-        lat: Number(t.lat),
-        lon: Number(t.lon),
-        barrels: Math.max(0, Math.round(num(t.barrels))),
-        newBarrels: Math.max(0, Math.round(num(t.new_barrels))),
-        hours: round1(num(t.hours)),
-        closestM: optNum(t.closest_m),
-        kind: str(t.kind) ?? 'transfer',
-        open: Boolean(t.open),
-        start: str(t.start),
-        end: str(t.end),
-        departed: str(t.departed),
-        big,
-        small,
-        sanctioned,
-      };
+  const out = [];
+  for (const t of transfers) {
+    if (out.length >= 40) break;
+    const open = Boolean(t?.open);
+    if (!open && !isRecentTimestamp(t?.end ?? t?.start, anchorMs)) continue;
+    const lat = parseCoord(t?.lat, -90, 90);
+    const lon = parseCoord(t?.lon, -180, 180);
+    if (lat === null || lon === null) continue;
+    const big = normalizeShip(t.big);
+    const small = normalizeShip(t.small);
+    const sanctioned = Boolean(
+      (big && isVesselSanctioned(sanctions, { imo: big.imo, name: big.name })) ||
+      (small && isVesselSanctioned(sanctions, { imo: small.imo, name: small.name })),
+    );
+    out.push({
+      area: str(t.area) ?? `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
+      lat,
+      lon,
+      barrels: Math.max(0, Math.round(num(t.barrels))),
+      newBarrels: Math.max(0, Math.round(num(t.new_barrels))),
+      hours: round1(num(t.hours)),
+      closestM: optNum(t.closest_m),
+      kind: str(t.kind) ?? 'transfer',
+      open,
+      start: str(t.start),
+      end: str(t.end),
+      departed: str(t.departed),
+      big,
+      small,
+      sanctioned,
     });
+  }
+  return out;
 }
 
 function normalizeCrossingsList(raw, sanctions, limit = 50) {
@@ -306,16 +335,25 @@ function normalizeBabDaily(raw) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function isoDayFromTimestamp(ts) {
+export function lastCompleteUtcDay(ts) {
   if (typeof ts !== 'string' || !ts.trim()) return null;
   const ms = Date.parse(ts);
-  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : null;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  // Upstream daily tables include today's partial UTC day; anchor 7-day averages to
+  // the last complete UTC day so averages don't dip ~14% every midnight UTC.
+  const utcDayStartMs = Date.UTC(
+    new Date(ms).getUTCFullYear(),
+    new Date(ms).getUTCMonth(),
+    new Date(ms).getUTCDate(),
+  );
+  return new Date(utcDayStartMs - 86_400_000).toISOString().slice(0, 10);
 }
 
 export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Date.now()) {
   const { summary, crossingsDaily, oilDaily, gasDaily, bypass, dryCargo, crossings, babSummary, babDaily, babCrossings } = sources ?? {};
   const lastPoll = str(summary?.last_poll);
-  if (!summary || typeof summary !== 'object' || !lastPoll || !Number.isFinite(Date.parse(lastPoll))) {
+  const pollMs = lastPoll ? Date.parse(lastPoll) : NaN;
+  if (!summary || typeof summary !== 'object' || !lastPoll || !Number.isFinite(pollMs) || pollMs <= 0) {
     throw new Error('Invalid Hormuz monitor summary: missing or invalid last_poll');
   }
 
@@ -332,7 +370,7 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
     ? null
     : (sanctions.loaded ? allCrossings.filter(c => c.sanctioned).length : 0);
 
-  const reportingEndDate = isoDayFromTimestamp(lastPoll);
+  const reportingEndDate = lastCompleteUtcDay(lastPoll);
   const strait24hMbd = round2(num(summary.oil_export_barrels) / BBL_PER_MBD);
   const strait7dAvgMbd = round2(trailingWindowAvg(dailyOil, r => r.totalBarrels, 7, reportingEndDate) / BBL_PER_MBD);
   const fujairah24hMbd = round2(num(bypass?.period_barrels) / BBL_PER_MBD);
@@ -349,7 +387,7 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
   const dryCargo7dAvgKt = round1(trailingWindowAvg(dailyDryCargo, r => r.totalTons, 7, reportingEndDate) / KG_PER_KT);
 
   const babDailyNorm = normalizeBabDaily(babDaily);
-  const babEndDate = isoDayFromTimestamp(babSummary?.last_poll) ?? reportingEndDate;
+  const babEndDate = lastCompleteUtcDay(babSummary?.last_poll) ?? reportingEndDate;
   const babOil7dAvgMbd = round2(trailingWindowAvg(babDailyNorm, r => r.oilBarrels, 7, babEndDate) / BBL_PER_MBD);
 
   const bab = babSummary && typeof babSummary === 'object' && str(babSummary.last_poll) ? {
@@ -420,8 +458,8 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
         stsExports: dailyStsExports,
       },
       bypass: {
-        activeCalls: normalizeFujairahCalls(bypass, sanctions),
-        stsTransfers: normalizeStsTransfers(bypass, sanctions),
+        activeCalls: normalizeFujairahCalls(bypass, sanctions, pollMs),
+        stsTransfers: normalizeStsTransfers(bypass, sanctions, pollMs),
       },
       recentCrossings,
       sanctionedCrossings24h,
@@ -439,6 +477,7 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
 async function fetchJson(path, fetchFn = fetch) {
   const response = await fetchFn(`${BASE_URL}${path}`, {
     headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
+    redirect: 'error',
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) {

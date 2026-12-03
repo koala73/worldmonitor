@@ -70,7 +70,7 @@ function makeFixtureSources() {
           {
             area: '23.79, 58.37', lat: 23.7851, lon: 58.3742, barrels: 2085192, new_barrels: 2085192,
             hours: 57, closest_m: 9, kind: 'export', open: false,
-            start: '2026-10-31T07:31:22+00:00', end: '2026-11-02T16:01:24+00:00', departed: '2026-11-03T14:01:25+00:00',
+            start: '2026-11-30T07:31:22+00:00', end: '2026-12-02T16:01:24+00:00', departed: '2026-12-02T18:01:25+00:00',
             big: { name: 'TOKIWA', flag: 'LR', dwt: 312473, imo: null, category: 'Crude Oil Tanker' },
             small: { name: 'DARK SHADOW', flag: 'PA', dwt: 299446, imo: '9722924', category: 'Crude Oil Tanker' },
           },
@@ -228,5 +228,32 @@ describe('seed-hormuz-monitor', () => {
     assert.equal(hormuzMonitorContentMeta({ lastPoll: 'not-a-date' }), null);
     assert.equal(seedOptions.validateFn({ ...payload, lastPoll: 'not-a-date' }), false);
     assert.equal(seedOptions.maxContentAgeMin, 360);
+  });
+
+  it('excludes partial current UTC day from 7-day averages to prevent midnight dips', () => {
+    const fx = makeFixtureSources();
+    // Adding a partial-day 2026-12-03 row must not shift or dilute the 7d average anchored on 2026-12-02
+    fx.bypass.days.push({ day: '2026-12-03', barrels: 100_000, calls: 1 });
+    const payload = normalizeMonitorPayload(fx, null, 1_796_268_000_000);
+    assert.equal(payload.hormuz.flows.fujairah7dAvgMbd, 1);
+  });
+
+  it('filters out port_midsize calls, stale >7d historical records, and null/out-of-bounds coordinates', () => {
+    const fx = makeFixtureSources();
+    fx.bypass.calls.push(
+      { name: 'MIDSIZE NON-BYPASS', lat: 25.1, lon: 56.3, status: 'port_midsize', arrived: '2026-12-02T00:00:00Z', left: '2026-12-02T12:00:00Z', barrels: 0 },
+      { name: 'MONTH OLD CALL', lat: 25.1, lon: 56.3, status: 'counted', arrived: '2026-11-01T00:00:00Z', left: '2026-11-02T00:00:00Z', barrels: 1_000_000 },
+      { name: 'NULL COORD CALL', lat: null, lon: null, status: 'loading', arrived: '2026-12-02T00:00:00Z', left: null, barrels: 500_000 },
+      { name: 'BAD LAT CALL', lat: 95, lon: 56.3, status: 'loading', arrived: '2026-12-02T00:00:00Z', left: null, barrels: 500_000 },
+    );
+    fx.bypass.sts.transfers.push(
+      { area: 'OLD STS', lat: 24.4, lon: 57.5, open: false, start: '2026-10-28T00:00:00Z', end: '2026-10-30T00:00:00Z', barrels: 1_000_000 },
+      { area: 'NULL COORD STS', lat: null, lon: 57.5, open: true, start: '2026-12-02T00:00:00Z', end: null, barrels: 1_000_000 },
+    );
+    const payload = normalizeMonitorPayload(fx, null, 1_796_268_000_000);
+    assert.equal(payload.hormuz.bypass.activeCalls.length, 1);
+    assert.equal(payload.hormuz.bypass.activeCalls[0].name, 'THALATTA');
+    assert.equal(payload.hormuz.bypass.stsTransfers.length, 1);
+    assert.equal(payload.hormuz.bypass.stsTransfers[0].big.name, 'TOKIWA');
   });
 });

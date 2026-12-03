@@ -59,6 +59,7 @@ export interface HormuzLiveDaily {
 export interface HormuzLiveMonitor {
   fetchedAt: number;
   lastPoll: string | null;
+  stale?: boolean;
   summary: HormuzLiveSummary;
   flows: HormuzLiveFlows;
   daily: HormuzLiveDaily;

@@ -650,4 +650,26 @@ describe('HormuzPanel liveMonitor enrichment', () => {
     expect(panel.getElement().textContent).toContain('Shipment index by volume');
     panel.destroy();
   });
+
+  it('defaults to WTO tab and labels live poll as stale when liveMonitor.stale is true', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted',
+      liveMonitor: { ...liveMonitor, stale: true },
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.hz-live-summary')).not.toBeNull());
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('(stale)');
+    expect(text).toContain('STALE (>6h)');
+    expect(text).toContain('Crude oil transit');
+    const wtoBtn = panel.getElement().querySelector<HTMLButtonElement>('[data-hz-tab="wto"]');
+    expect(wtoBtn?.getAttribute('aria-pressed')).toBe('true');
+    panel.destroy();
+  });
 });

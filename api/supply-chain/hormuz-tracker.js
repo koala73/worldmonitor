@@ -56,17 +56,22 @@ function withIsoSeries(data) {
 
 function unwrapPayload(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  return raw.data && typeof raw.data === 'object' && 'schemaVersion' in raw ? raw.data : raw;
+  return raw.data && typeof raw.data === 'object' && '_seed' in raw ? raw.data : raw;
+}
+
+function finiteNum(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 function deriveStatusFromLiveMonitor(monitor) {
   const flows = monitor?.hormuz?.flows;
   const summary = monitor?.hormuz?.summary;
   if (!flows || !summary) return null;
-  const prewar = Number(flows.prewarStraitMbd) || 20;
-  const straitRatio = Number(flows.strait7dAvgMbd) / prewar;
-  const totalRatio = Number(flows.totalMeasured7dAvgMbd) / (Number(flows.prewarTotalMbd) || 21.2);
-  if (summary.totalCrossings === 0 && flows.strait7dAvgMbd === 0) return 'closed';
+  const prewar = finiteNum(flows.prewarStraitMbd, 20) || 20;
+  const straitRatio = finiteNum(flows.strait7dAvgMbd) / prewar;
+  const totalRatio = finiteNum(flows.totalMeasured7dAvgMbd) / (finiteNum(flows.prewarTotalMbd, 21.2) || 21.2);
+  if (finiteNum(summary.totalCrossings) === 0 && finiteNum(flows.strait7dAvgMbd) === 0) return 'closed';
   if (straitRatio < 0.25 || totalRatio < 0.5) return 'disrupted';
   if (straitRatio < 0.7 || totalRatio < 0.85) return 'restricted';
   return 'open';
@@ -80,32 +85,73 @@ function isMonitorFresh(liveMonitor, now = Date.now()) {
   return Number.isFinite(pollMs) && pollMs > 0 && now - pollMs <= MONITOR_MAX_AGE_MS;
 }
 
-function extractLiveMonitorSlice(rawMonitor) {
+function extractLiveMonitorSlice(rawMonitor, now = Date.now()) {
   const monitor = unwrapPayload(rawMonitor);
   if (!monitor?.hormuz?.summary || !monitor?.hormuz?.flows) return null;
-  return {
-    fetchedAt: monitor.fetchedAt ?? Date.now(),
-    lastPoll: monitor.lastPoll ?? null,
-    summary: monitor.hormuz.summary,
-    flows: monitor.hormuz.flows,
+  const s = monitor.hormuz.summary;
+  const f = monitor.hormuz.flows;
+  const lastPoll = typeof monitor.lastPoll === 'string' && monitor.lastPoll.trim() ? monitor.lastPoll.trim() : null;
+  const rawSanctioned = monitor.hormuz.sanctionedCrossings24h;
+  const sanctionedCrossings24h = typeof rawSanctioned === 'number' && Number.isFinite(rawSanctioned)
+    ? Math.max(0, Math.round(rawSanctioned))
+    : null;
+  const slice = {
+    fetchedAt: finiteNum(monitor.fetchedAt, now),
+    lastPoll,
+    stale: false,
+    summary: {
+      periodHours: Math.max(1, Math.round(finiteNum(s.periodHours, 24))),
+      totalCrossings: Math.max(0, Math.round(finiteNum(s.totalCrossings))),
+      inbound: Math.max(0, Math.round(finiteNum(s.inbound))),
+      outbound: Math.max(0, Math.round(finiteNum(s.outbound))),
+      outboundIran: Math.max(0, Math.round(finiteNum(s.outboundIran))),
+      outboundOman: Math.max(0, Math.round(finiteNum(s.outboundOman))),
+      outboundUnidentified: Math.max(0, Math.round(finiteNum(s.outboundUnidentified))),
+      inStrait: Math.max(0, Math.round(finiteNum(s.inStrait))),
+      persianGulfShips: Math.max(0, Math.round(finiteNum(s.persianGulfShips))),
+      gulfOfOmanShips: Math.max(0, Math.round(finiteNum(s.gulfOfOmanShips))),
+      totalShips: Math.max(0, Math.round(finiteNum(s.totalShips))),
+      oilExportBarrels24h: Math.max(0, Math.round(finiteNum(s.oilExportBarrels24h))),
+      oilExportCrudeBarrels24h: Math.max(0, Math.round(finiteNum(s.oilExportCrudeBarrels24h))),
+      oilExportPetrochemBarrels24h: Math.max(0, Math.round(finiteNum(s.oilExportPetrochemBarrels24h))),
+    },
+    flows: {
+      strait24hMbd: finiteNum(f.strait24hMbd),
+      strait7dAvgMbd: finiteNum(f.strait7dAvgMbd),
+      fujairah24hMbd: finiteNum(f.fujairah24hMbd),
+      fujairah7dAvgMbd: finiteNum(f.fujairah7dAvgMbd),
+      stsExports24hMbd: finiteNum(f.stsExports24hMbd),
+      stsExports7dAvgMbd: finiteNum(f.stsExports7dAvgMbd),
+      totalMeasured24hMbd: finiteNum(f.totalMeasured24hMbd),
+      totalMeasured7dAvgMbd: finiteNum(f.totalMeasured7dAvgMbd),
+      prewarStraitMbd: finiteNum(f.prewarStraitMbd, 20),
+      prewarFujairahMbd: finiteNum(f.prewarFujairahMbd, 1.2),
+      prewarTotalMbd: finiteNum(f.prewarTotalMbd, 21.2),
+      gas7dAvgKt: finiteNum(f.gas7dAvgKt),
+      dryCargo24hKt: finiteNum(f.dryCargo24hKt),
+      dryCargo7dAvgKt: finiteNum(f.dryCargo7dAvgKt),
+      dryCargoIn24hKt: finiteNum(f.dryCargoIn24hKt),
+      dryCargoOut24hKt: finiteNum(f.dryCargoOut24hKt),
+    },
     daily: monitor.hormuz.daily ?? { crossings: [], oil: [], gas: [], dryCargo: [], fujairah: [], stsExports: [] },
-    sanctionedCrossings24h: monitor.hormuz.sanctionedCrossings24h ?? null,
-    sanctionsSource: monitor.hormuz.sanctionsSource ?? null,
+    sanctionedCrossings24h,
+    sanctionsSource: typeof monitor.hormuz.sanctionsSource === 'string' ? monitor.hormuz.sanctionsSource : null,
     attribution: monitor.attribution ?? {
       source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
       url: 'https://hormuz.data-tracking.net/',
       license: 'CC BY 4.0',
     },
   };
+  slice.stale = !isMonitorFresh(slice, now);
+  return slice;
 }
 
 function mergePayloads(wtoRaw, monitorRaw, now = Date.now()) {
   const wto = wtoRaw ? withIsoSeries(unwrapPayload(wtoRaw)) : null;
-  const liveMonitor = extractLiveMonitorSlice(monitorRaw);
+  const liveMonitor = extractLiveMonitorSlice(monitorRaw, now);
   if (!wto && !liveMonitor) return null;
 
-  const freshLive = isMonitorFresh(liveMonitor, now);
-  const liveStatus = freshLive ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
+  const computedLiveStatus = liveMonitor ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
   if (!wto) {
     return {
       fetchedAt: liveMonitor.fetchedAt,
@@ -113,7 +159,7 @@ function mergePayloads(wtoRaw, monitorRaw, now = Date.now()) {
       title: null,
       summary: null,
       paragraphs: [],
-      status: liveStatus ?? 'disrupted',
+      status: computedLiveStatus ?? 'disrupted',
       charts: [],
       attribution: {
         source: liveMonitor.attribution.source,
@@ -125,11 +171,11 @@ function mergePayloads(wtoRaw, monitorRaw, now = Date.now()) {
 
   // Prefer live flow status only when live poll is fresh AND WTO commentary is older than 14 days.
   let status = wto.status;
-  if (liveStatus && liveMonitor?.lastPoll) {
+  if (!liveMonitor?.stale && computedLiveStatus && liveMonitor?.lastPoll) {
     const pollMs = Date.parse(liveMonitor.lastPoll);
     const wtoMs = wto.updatedDate ? Date.parse(`${wto.updatedDate}T00:00:00Z`) : NaN;
     if (!Number.isFinite(wtoMs) || (Number.isFinite(pollMs) && pollMs - wtoMs > 14 * 86_400_000)) {
-      status = liveStatus;
+      status = computedLiveStatus;
     }
   }
 

@@ -16,8 +16,51 @@ const ZERO_COLOR = 'color-mix(in srgb, var(--semantic-critical) var(--tint-line)
 
 type HormuzTab = 'live' | 'wto';
 
+function finiteNum(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function formatMbd(value: number): string {
-  return Number.isFinite(value) ? value.toFixed(2) : '0.00';
+  return finiteNum(value).toFixed(2);
+}
+
+function formatInt(value: unknown): string {
+  return Math.max(0, Math.round(finiteNum(value))).toLocaleString('en-US');
+}
+
+function completeDayCutoff(lastPoll: string | null): string | null {
+  if (!lastPoll) return null;
+  const ms = Date.parse(lastPoll);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const utcDayStart = Date.UTC(
+    new Date(ms).getUTCFullYear(),
+    new Date(ms).getUTCMonth(),
+    new Date(ms).getUTCDate(),
+  );
+  return new Date(utcDayStart - 86_400_000).toISOString().slice(0, 10);
+}
+
+function zeroFillDailySeries(
+  byDate: Map<string, number>,
+  cutoffDay: string | null,
+  maxDays = 30,
+): HormuzSeries[] {
+  const dates = [...byDate.keys()]
+    .filter(d => !cutoffDay || d <= cutoffDay)
+    .sort((a, b) => a.localeCompare(b));
+  if (!dates.length) return [];
+  const endDay = cutoffDay && cutoffDay >= dates[dates.length - 1]! ? cutoffDay : dates[dates.length - 1]!;
+  const endMs = Date.parse(`${endDay}T00:00:00Z`);
+  const firstMs = Date.parse(`${dates[0]!}T00:00:00Z`);
+  if (!Number.isFinite(endMs) || !Number.isFinite(firstMs)) return [];
+  const spanDays = Math.min(maxDays, Math.max(1, Math.round((endMs - firstMs) / 86_400_000) + 1));
+  const out: HormuzSeries[] = [];
+  for (let i = spanDays - 1; i >= 0; i--) {
+    const day = new Date(endMs - i * 86_400_000).toISOString().slice(0, 10);
+    out.push({ date: day, value: byDate.get(day) ?? 0 });
+  }
+  return out;
 }
 
 function formatDeltaPct(current: number, prewar: number): { text: string; cls: string } {
@@ -117,28 +160,36 @@ function renderChart(chart: HormuzChart, idx: number, unitOverride?: string, pal
 }
 
 function buildLiveCharts(live: HormuzLiveMonitor): Array<{ chart: HormuzChart; unit: string; decimals: number }> {
-  const byDate = new Map<string, number>();
-  for (const r of live.daily.oil) byDate.set(r.date, (byDate.get(r.date) ?? 0) + r.totalBarrels / 1_000_000);
-  for (const r of live.daily.fujairah) byDate.set(r.date, (byDate.get(r.date) ?? 0) + r.barrels / 1_000_000);
-  for (const r of live.daily.stsExports) byDate.set(r.date, (byDate.get(r.date) ?? 0) + r.barrels / 1_000_000);
-  const totalOilSeries: HormuzSeries[] = [...byDate.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([date, v]) => ({ date, value: Math.round(v * 100) / 100 }));
+  // Drop any in-progress UTC day so the latest bar and headline reflect complete UTC days
+  // (today's rolling activity is already displayed in the 24h flow table above), and
+  // zero-fill missing calendar dates so zero-export days render as zero bars instead of gaps.
+  const cutoffDay = completeDayCutoff(live.lastPoll);
+  const daily = live.daily ?? { crossings: [], oil: [], gas: [], dryCargo: [], fujairah: [], stsExports: [] };
 
-  const fujairahSeries: HormuzSeries[] = live.daily.fujairah.map(r => ({
-    date: r.date,
-    value: Math.round((r.barrels / 1_000_000) * 100) / 100,
-  }));
+  const totalByDate = new Map<string, number>();
+  for (const r of daily.oil ?? []) totalByDate.set(r.date, (totalByDate.get(r.date) ?? 0) + finiteNum(r.totalBarrels) / 1_000_000);
+  for (const r of daily.fujairah ?? []) totalByDate.set(r.date, (totalByDate.get(r.date) ?? 0) + finiteNum(r.barrels) / 1_000_000);
+  for (const r of daily.stsExports ?? []) totalByDate.set(r.date, (totalByDate.get(r.date) ?? 0) + finiteNum(r.barrels) / 1_000_000);
+  for (const [d, v] of totalByDate) totalByDate.set(d, Math.round(v * 100) / 100);
+  const totalOilSeries = zeroFillDailySeries(totalByDate, cutoffDay);
 
-  const crossingsSeries: HormuzSeries[] = live.daily.crossings.map(r => ({
-    date: r.date,
-    value: r.inbound + r.outbound,
-  }));
+  const fujByDate = new Map<string, number>();
+  for (const r of daily.fujairah ?? []) {
+    fujByDate.set(r.date, Math.round((finiteNum(r.barrels) / 1_000_000) * 100) / 100);
+  }
+  const fujairahSeries = zeroFillDailySeries(fujByDate, cutoffDay);
 
-  const dryCargoSeries: HormuzSeries[] = live.daily.dryCargo.map(r => ({
-    date: r.date,
-    value: Math.round(r.totalTons / 100) / 10,
-  }));
+  const crossByDate = new Map<string, number>();
+  for (const r of daily.crossings ?? []) {
+    crossByDate.set(r.date, Math.max(0, Math.round(finiteNum(r.inbound) + finiteNum(r.outbound))));
+  }
+  const crossingsSeries = zeroFillDailySeries(crossByDate, cutoffDay);
+
+  const dryByDate = new Map<string, number>();
+  for (const r of daily.dryCargo ?? []) {
+    dryByDate.set(r.date, Math.round(finiteNum(r.totalTons) / 100) / 10);
+  }
+  const dryCargoSeries = zeroFillDailySeries(dryByDate, cutoffDay);
 
   const list: Array<{ chart: HormuzChart; unit: string; decimals: number }> = [];
   if (totalOilSeries.length) {
@@ -160,10 +211,10 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
   const f = live.flows;
   const s = live.summary;
   const rows: Array<{ label: string; d24: string; d7: string; delta: { text: string; cls: string }; bold?: boolean }> = [
-    { label: 'Through Strait', d24: formatMbd(f.strait24hMbd), d7: formatMbd(f.strait7dAvgMbd), delta: formatDeltaPct(f.strait7dAvgMbd, f.prewarStraitMbd) },
-    { label: 'Fujairah Bypass', d24: formatMbd(f.fujairah24hMbd), d7: formatMbd(f.fujairah7dAvgMbd), delta: formatDeltaPct(f.fujairah7dAvgMbd, f.prewarFujairahMbd) },
+    { label: 'Through Strait', d24: formatMbd(f.strait24hMbd), d7: formatMbd(f.strait7dAvgMbd), delta: formatDeltaPct(finiteNum(f.strait7dAvgMbd), finiteNum(f.prewarStraitMbd)) },
+    { label: 'Fujairah Bypass', d24: formatMbd(f.fujairah24hMbd), d7: formatMbd(f.fujairah7dAvgMbd), delta: formatDeltaPct(finiteNum(f.fujairah7dAvgMbd), finiteNum(f.prewarFujairahMbd)) },
     { label: 'GoO STS Exports', d24: formatMbd(f.stsExports24hMbd), d7: formatMbd(f.stsExports7dAvgMbd), delta: { text: '—', cls: 'hz-delta-flat' } },
-    { label: 'Total Measured', d24: formatMbd(f.totalMeasured24hMbd), d7: formatMbd(f.totalMeasured7dAvgMbd), delta: formatDeltaPct(f.totalMeasured7dAvgMbd, f.prewarTotalMbd), bold: true },
+    { label: 'Total Measured', d24: formatMbd(f.totalMeasured24hMbd), d7: formatMbd(f.totalMeasured7dAvgMbd), delta: formatDeltaPct(finiteNum(f.totalMeasured7dAvgMbd), finiteNum(f.prewarTotalMbd)), bold: true },
   ];
 
   const rowHtml = rows.map(r => `
@@ -174,15 +225,29 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
       <td class="hz-num ${r.delta.cls}">${escapeHtml(r.delta.text)}</td>
     </tr>`).join('');
 
-  const sanctionBadge = (live.sanctionedCrossings24h ?? 0) > 0
-    ? `<span class="hz-sanctioned-badge">Sanctioned 24h: ${live.sanctionedCrossings24h}</span>`
+  const sanctionedCount = Math.max(0, Math.round(finiteNum(live.sanctionedCrossings24h, 0)));
+  const sanctionBadge = sanctionedCount > 0
+    ? `<span class="hz-sanctioned-badge">${escapeHtml(`Sanctioned 24h: ${sanctionedCount}`)}</span>`
+    : '';
+  const totalCrossings = escapeHtml(formatInt(s.totalCrossings));
+  const inbound = escapeHtml(formatInt(s.inbound));
+  const outbound = escapeHtml(formatInt(s.outbound));
+  const outboundIran = escapeHtml(formatInt(s.outboundIran));
+  const outboundOman = escapeHtml(formatInt(s.outboundOman));
+  const outboundDark = escapeHtml(formatInt(s.outboundUnidentified));
+  const gas7d = escapeHtml(finiteNum(f.gas7dAvgKt).toFixed(1));
+  const dry24h = escapeHtml(String(Math.round(finiteNum(f.dryCargo24hKt))));
+  const pgShips = escapeHtml(formatInt(s.persianGulfShips));
+  const gooShips = escapeHtml(formatInt(s.gulfOfOmanShips));
+  const staleTag = live.stale
+    ? '<span class="hz-sanctioned-badge">STALE (&gt;6h)</span>'
     : '';
 
   return `
     <div class="hz-live-summary">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
         <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text)">Oil Leaving the Gulf (mb/d)</span>
-        <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">AIS lower bound</span>
+        <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">AIS lower bound ${staleTag}</span>
       </div>
       <table class="wm-table">
         <thead>
@@ -196,15 +261,15 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
         <tbody>${rowHtml}</tbody>
       </table>
       <div class="hz-live-kpis">
-        <span><strong style="color:var(--text)">${s.totalCrossings}</strong> crossings (${s.inbound} in · ${s.outbound} out)</span>
+        <span><strong style="color:var(--text)">${totalCrossings}</strong> crossings (${inbound} in · ${outbound} out)</span>
         <span>·</span>
-        <span>Lanes: Iran ${s.outboundIran} · Oman ${s.outboundOman} · Dark-gap ${s.outboundUnidentified}</span>
+        <span>Lanes: Iran ${outboundIran} · Oman ${outboundOman} · Dark-gap ${outboundDark}</span>
         <span>·</span>
-        <span>LNG/LPG 7d: <strong style="color:var(--text)">${f.gas7dAvgKt.toFixed(1)} kt</strong></span>
+        <span>LNG/LPG 7d: <strong style="color:var(--text)">${gas7d} kt</strong></span>
         <span>·</span>
-        <span>Dry 24h: <strong style="color:var(--text)">${Math.round(f.dryCargo24hKt)} kt</strong></span>
+        <span>Dry 24h: <strong style="color:var(--text)">${dry24h} kt</strong></span>
         <span>·</span>
-        <span>PG ${s.persianGulfShips.toLocaleString('en-US')} · GoO ${s.gulfOfOmanShips.toLocaleString('en-US')}</span>
+        <span>PG ${pgShips} · GoO ${gooShips}</span>
         ${sanctionBadge}
       </div>
     </div>`;
@@ -238,7 +303,7 @@ export class HormuzPanel extends Panel {
   private data: HormuzTrackerData | null = null;
   // False while a fetch is loading or after it failed, when `data` is an old snapshot.
   private showingData = false;
-  private activeTab: HormuzTab = 'live';
+  private activeTab: HormuzTab | null = null;
   private dependencies: GetChokepointDependenciesResponse | null = null;
   private dependencyState: 'loading' | 'loaded' | 'unavailable' | 'pro-locked' = 'loading';
   private tooltipBound = false;
@@ -453,7 +518,9 @@ export class HormuzPanel extends Panel {
     const live = d.liveMonitor;
     const sTone = statusTone(d.status);
     const hasWtoCharts = d.charts.length > 0;
-    const effectiveTab: HormuzTab = live ? (this.activeTab === 'wto' && hasWtoCharts ? 'wto' : 'live') : 'wto';
+    const defaultTab: HormuzTab = live && !live.stale ? 'live' : (hasWtoCharts ? 'wto' : 'live');
+    const selectedTab = this.activeTab ?? defaultTab;
+    const effectiveTab: HormuzTab = live ? (selectedTab === 'wto' && hasWtoCharts ? 'wto' : 'live') : 'wto';
 
     const wtoCharts = hasWtoCharts
       ? d.charts.map((c, i) => renderChart(c, i)).join('')
@@ -466,7 +533,9 @@ export class HormuzPanel extends Panel {
 
     // The charts refresh daily; WTO's written commentary does not. Lead with the
     // live AIS poll when present, then the newest daily data date.
-    const pollLabel = live?.lastPoll ? `Live poll ${formatPollTime(live.lastPoll)}` : '';
+    const pollLabel = live?.lastPoll
+      ? `Live poll ${formatPollTime(live.lastPoll)}${live.stale ? ' (stale)' : ''}`
+      : '';
     const dataDate = latestSeriesDate(d.charts);
     const dateLabels = [
       pollLabel,
