@@ -1181,5 +1181,304 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
         { now: Date.parse("2026-12-03T06:15:00Z"), specs: [weeklySpec] },
       ),
     ).rejects.toThrow("only permitted for today UTC");
+
+    // Skips weekly spec before its scheduled weekday when no row exists for the week
+    const monBeforeWed = await runSpecRecompute(
+      makeTestCtx(t),
+      { date: "2026-12-07" }, // Monday of 2026-W50; weekly-analyst runs Wednesday
+      { now: Date.parse("2026-12-07T06:00:00Z"), specs: [weeklySpec] },
+    );
+    expect(monBeforeWed.refreshed).toEqual([]);
+    expect(monBeforeWed.skipped).toEqual([
+      { experimentId: "weekly-analyst", reason: "scheduled_weekday_not_reached" },
+    ]);
+
+    // When recompute hits a transient BROKEN error while a non-broken row exists,
+    // it preserves the ledger row and reports it in `skipped` rather than `refreshed`.
+    const brokenSpec = makeStubSpec(
+      "weekly-analyst",
+      { title: "Weekly analyst", cadence: { kind: "weekly", dayOfWeek: "wednesday" } },
+      async (ctx) => ({
+        experimentId: "weekly-analyst",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "BROKEN",
+        phase: "running",
+        needsAction: true,
+        cause: "upstream 503",
+        primaryLabel: "Exposure",
+        primaryValue: "n/a",
+        vsPassKill: "pass >= 10%",
+        windowProgress: "day 4 of 14",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    const preserved = await runSpecRecompute(
+      makeTestCtx(t),
+      { date: "2026-12-03", experimentIds: ["weekly-analyst"] },
+      { now: Date.parse("2026-12-03T06:20:00Z"), specs: [brokenSpec] },
+    );
+    expect(preserved.refreshed).toEqual([]);
+    expect(preserved.skipped).toHaveLength(1);
+    expect(preserved.skipped[0]?.reason).toContain("preserved_existing_non_broken");
+    const storedRow = await t.query(internal.readouts.ledger.getEvaluationByPeriod, {
+      experimentId: "weekly-analyst",
+      period: "2026-W49",
+    });
+    expect(storedRow?.verdict).toBe("INCONCLUSIVE");
+
+    // Uses prior period's snapshot (beforePeriod), never the current week's own snapshot
+    const seenPrevSnapshots: unknown[] = [];
+    const wowSpec = makeStubSpec(
+      "wow-weekly",
+      { title: "WoW weekly", cadence: { kind: "weekly", dayOfWeek: "monday" } },
+      async (ctx) => {
+        seenPrevSnapshots.push(ctx.previousSnapshot);
+        return {
+          experimentId: "wow-weekly",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "running",
+          needsAction: false,
+          primaryLabel: "Count",
+          primaryValue: "10",
+          vsPassKill: ">= 1",
+          windowProgress: "rolling 7d",
+          guardrails: [],
+          snapshot: { week: ctx.period },
+          detailSlots: [],
+          immediateAlerts: [],
+        };
+      },
+    );
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-11-30" }, // 2026-W49
+      {
+        now: Date.parse("2026-11-30T02:00:00Z"),
+        specs: [wowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_w49" }),
+      },
+    );
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-07" }, // 2026-W50
+      {
+        now: Date.parse("2026-12-07T02:00:00Z"),
+        specs: [wowSpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_w50" }),
+      },
+    );
+    await runSpecRecompute(
+      makeTestCtx(t),
+      { date: "2026-12-07", experimentIds: ["wow-weekly"] },
+      { now: Date.parse("2026-12-07T06:00:00Z"), specs: [wowSpec] },
+    );
+    expect(seenPrevSnapshots[2]).toEqual({ week: "2026-W49" });
+  });
+
+  test("core engine: specVersion bump auto-recomputes cached weekly rows, fixed-window guard demotes premature verdicts, and weekly amber carry-overs do not repeat alerts", async () => {
+    const t = convexTest(schema, modules);
+
+    // 1. specVersion bump auto-invalidates stale cached weekly KILL on a non-due weekday
+    const v1Spec = makeStubSpec(
+      "versioned-weekly",
+      { title: "Versioned weekly", cadence: { kind: "weekly", dayOfWeek: "wednesday" }, specVersion: 1 },
+      async (ctx) => ({
+        experimentId: "versioned-weekly",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "KILL",
+        phase: "running",
+        needsAction: true,
+        cause: "old v1 logic",
+        primaryLabel: "Exposure",
+        primaryValue: "5.6%",
+        vsPassKill: ">= 10%",
+        windowProgress: "day 3 of 14",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-02" },
+      {
+        now: Date.parse("2026-12-02T02:00:00Z"),
+        specs: [v1Spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_v1" }),
+      },
+    );
+
+    const v2Spec = makeStubSpec(
+      "versioned-weekly",
+      { title: "Versioned weekly", cadence: { kind: "weekly", dayOfWeek: "wednesday" }, specVersion: 2 },
+      async (ctx) => ({
+        experimentId: "versioned-weekly",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "INCONCLUSIVE",
+        phase: "running",
+        needsAction: false,
+        cause: "new v2 mid-window tracking",
+        primaryLabel: "Exposure",
+        primaryValue: "5.6%",
+        vsPassKill: ">= 10%",
+        windowProgress: "day 4 of 14",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    const thuAutoRefresh = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-03" }, // Thursday (non-due day) auto-recomputes because specVersion 1 -> 2
+      {
+        now: Date.parse("2026-12-03T02:00:00Z"),
+        specs: [v2Spec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_v2" }),
+      },
+    );
+    expect(thuAutoRefresh.renderedData.counts.kill).toBe(0);
+    expect(thuAutoRefresh.renderedData.needsYou).toHaveLength(0);
+    expect(thuAutoRefresh.renderedData.activeRows[0]?.verdict).toBe("INCONCLUSIVE");
+
+    // 2. Engine-level fixed-window guard demotes premature KILL (no red guardrail) mid-window,
+    //    while preserving a genuine red-guardrail KILL.
+    const fixedWindow = {
+      kind: "fixed" as const,
+      startMs: Date.parse("2026-12-01T00:00:00Z"),
+      endMs: Date.parse("2026-12-15T00:00:00Z"),
+      days: 14,
+    };
+    const prematureFixedKill = makeStubSpec(
+      "fixed-premature",
+      { title: "Fixed premature", window: fixedWindow, retireOnFinal: true },
+      async (ctx) => ({
+        experimentId: "fixed-premature",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "KILL",
+        phase: "running",
+        needsAction: true,
+        cause: "day 3 below threshold",
+        primaryLabel: "Lift",
+        primaryValue: "+1%",
+        vsPassKill: ">= +10%",
+        windowProgress: "day 3 of 14",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    const safetyBreachFixedKill = makeStubSpec(
+      "fixed-safety-breach",
+      { title: "Fixed safety breach", window: fixedWindow, retireOnFinal: true },
+      async (ctx) => ({
+        experimentId: "fixed-safety-breach",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "KILL",
+        phase: "running",
+        needsAction: true,
+        cause: "lost critical story",
+        primaryLabel: "Lost",
+        primaryValue: "1",
+        vsPassKill: "0 lost",
+        windowProgress: "day 3 of 14",
+        guardrails: [
+          {
+            id: "lost_critical",
+            label: "Lost critical",
+            severity: "red",
+            triggered: true,
+            summary: "1 lost critical",
+          },
+        ],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    const midWindowCheck = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-04" },
+      {
+        now: Date.parse("2026-12-04T02:00:00Z"),
+        specs: [prematureFixedKill, safetyBreachFixedKill],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_fixed" }),
+      },
+    );
+    const demotedRow = midWindowCheck.renderedData.activeRows.find(
+      (r) => r.experimentId === "fixed-premature",
+    );
+    const breachRow = midWindowCheck.renderedData.activeRows.find(
+      (r) => r.experimentId === "fixed-safety-breach",
+    );
+    expect(demotedRow?.verdict).toBe("INCONCLUSIVE");
+    expect(breachRow?.verdict).toBe("KILL");
+    expect(midWindowCheck.renderedData.needsYou.map((n) => n.experimentId)).toEqual([
+      "fixed-safety-breach",
+    ]);
+
+    // 3. Weekly non-final amber INCONCLUSIVE appears in Needs You on its scheduled weekday
+    //    and does NOT repeat [ALERT] / Needs You on carry-over days.
+    const amberWeekly = makeStubSpec(
+      "amber-weekly",
+      { title: "Amber weekly", cadence: { kind: "weekly", dayOfWeek: "thursday" } },
+      async (ctx) => ({
+        experimentId: "amber-weekly",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: "INCONCLUSIVE",
+        phase: "running",
+        needsAction: true,
+        cause: "marginals span target",
+        nextAction: "Check joint query",
+        primaryLabel: "Rate",
+        primaryValue: "<=2.6%",
+        vsPassKill: "< 1%",
+        windowProgress: "rolling 7d",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+    const thuAmber = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-10" }, // Thursday of 2026-W50
+      {
+        now: Date.parse("2026-12-10T02:00:00Z"),
+        specs: [amberWeekly],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_thu_amber" }),
+      },
+    );
+    expect(thuAmber.renderedData.needsYou).toHaveLength(1);
+    expect(thuAmber.renderedData.counts.inconclusiveAction).toBe(1);
+    expect(thuAmber.subject).toContain("1 inconclusive");
+
+    const friCarryover = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-11" }, // Friday carry-over
+      {
+        now: Date.parse("2026-12-11T02:00:00Z"),
+        specs: [amberWeekly],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_fri_amber" }),
+      },
+    );
+    expect(friCarryover.renderedData.needsYou).toHaveLength(0);
+    expect(friCarryover.renderedData.counts.inconclusiveAction).toBe(0);
+    expect(friCarryover.subject).toContain("1 running");
+    expect(friCarryover.renderedData.activeRows[0]?.verdict).toBe("INCONCLUSIVE");
   });
 });

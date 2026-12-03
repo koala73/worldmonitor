@@ -459,7 +459,7 @@ export function evaluateAlertPreclassifierLoss(
         statusText,
       ];
     }),
-    note: "Each UTC day settles 36h after midnight and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.",
+    note: "Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.",
   });
 
   const allLostCritical = auditedRows.flatMap((r) =>

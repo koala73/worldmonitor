@@ -137,6 +137,8 @@ export interface SpecEvaluation {
   experimentId: string;
   period: string;
   evaluatedAt: number;
+  /** Evaluator logic version stamped by dispatch; bumps trigger automatic weekly cache invalidation. */
+  specVersion?: number;
   verdict: ReadoutVerdict;
   phase: ReadoutPhase;
   needsAction: boolean;
@@ -177,6 +179,8 @@ export interface SpecMetadata {
   minimumSample: string;
   dataSources: AdapterKind[];
   cadence: SpecCadence;
+  /** Increment when changing verdict/decision logic so cached weekly rows auto-recompute on next digest. */
+  specVersion?: number;
 }
 
 export interface SpecRunContext {
