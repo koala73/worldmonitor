@@ -613,7 +613,11 @@ async function getLastSentAt(rule) {
   try {
     const raw = await upstashRest('GET', key);
     const sentAt = parseLastSentAtRaw(raw);
-    runLastSentCache.set(key, sentAt);
+    // Only cache confirmed timestamps from single-key GET: upstashRest returns
+    // null on both misses and HTTP 500s, so caching null here would suppress
+    // retry on the send pass (confirmed misses from MGET prefetch are still
+    // cached in prefetchLastSentAndAccess).
+    if (sentAt !== null) runLastSentCache.set(key, sentAt);
     return sentAt;
   } catch {
     return null;
@@ -860,8 +864,9 @@ async function buildDigest(rule, windowStartMs) {
     [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
   if (windowData === null) return null;
+  const cacheablePool = !windowData.incomplete;
   if (windowData.hashes.length === 0) {
-    runBuiltDigestPools.set(poolKey, null);
+    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
     return null;
   }
   const { hashes, trackResults } = windowData;
@@ -1028,7 +1033,7 @@ async function buildDigest(rule, windowStartMs) {
   }
 
   if (stories.length === 0) {
-    runBuiltDigestPools.set(poolKey, null);
+    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
     return null;
   }
 
@@ -1146,7 +1151,7 @@ async function buildDigest(rule, windowStartMs) {
           `(DIGEST_SCORE_MIN=${scoreFloor}) — skipping user`,
       );
     }
-    runBuiltDigestPools.set(poolKey, null);
+    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
     return null;
   }
   const sliced = deduped.slice(0, DIGEST_MAX_ITEMS);
@@ -1198,7 +1203,7 @@ async function buildDigest(rule, windowStartMs) {
     sensitivity: rule.sensitivity ?? 'high',
   });
 
-  runBuiltDigestPools.set(poolKey, top);
+  if (cacheablePool) runBuiltDigestPools.set(poolKey, top);
   return top;
 }
 

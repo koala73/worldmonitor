@@ -727,6 +727,20 @@ function buildCollectorHealthReport(
   return { cohort, writes, manualTimeoutWrites, failures, failureKind, bucket };
 }
 
+/** Matches MAX_COUNTER_DELTA in api/analytics-health.js so one oversized cohort cannot fail valid cohorts in a batch. */
+const MAX_HEALTH_COUNTER_DELTA = 600;
+
+function isWithinHealthReportBounds(report: CollectorHealthReport): boolean {
+  return (
+    report.writes >= 1
+    && report.writes <= MAX_HEALTH_COUNTER_DELTA
+    && report.manualTimeoutWrites >= 0
+    && report.manualTimeoutWrites <= report.writes
+    && report.failures >= 0
+    && report.failures <= report.writes
+  );
+}
+
 /**
  * Publish each cohort's unreported window delta. Rollover sends the completed
  * window; pagehide sends a short session's current window. Healthy deltas carry
@@ -740,13 +754,24 @@ function reportPendingCollectorHealthDeltas(): void {
     if (report) reports.push(report);
   }
   if (reports.length === 0) return;
-  if (reports.length > 1 && collectorHealthReporter === defaultCollectorHealthReporter) {
-    try {
-      void Promise.resolve(sendCollectorHealthPayload(collectorHealthEndpoint, { reports })).catch(() => {});
-    } catch {
-      // Best effort. The next window starts independently.
+  if (collectorHealthReporter === defaultCollectorHealthReporter) {
+    const batchable = reports.filter(isWithinHealthReportBounds);
+    const individual = reports.filter((r) => !isWithinHealthReportBounds(r));
+    if (batchable.length > 1) {
+      try {
+        void Promise.resolve(sendCollectorHealthPayload(collectorHealthEndpoint, { reports: batchable })).catch(() => {});
+      } catch {
+        // Best effort. The next window starts independently.
+      }
+      for (const report of individual) {
+        try {
+          void Promise.resolve(collectorHealthReporter(report)).catch(() => {});
+        } catch {
+          // Best effort. The next window starts independently.
+        }
+      }
+      return;
     }
-    return;
   }
   for (const report of reports) {
     try {

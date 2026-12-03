@@ -85,17 +85,20 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
 
     if (accumulatorCache) {
       const windowStartMs = nowMs - scanWindowMs;
-      const windows = await Promise.all(
-        accumulators.map((accKey) => {
-          const fields = typeof fieldsForAccumulator === 'function'
-            ? fieldsForAccumulator(accKey)
-            : ['title', 'currentScore', 'description', 'link'];
-          return accumulatorCache.getAccumulatorWindow(accKey, windowStartMs, nowMs, fields);
-        }),
-      );
-      if (windows.some((w) => w === null)) {
-        logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
-        return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+      // Load accumulators sequentially so hashes present in multiple
+      // accumulators (e.g. full:en and finance:en) populate the shared
+      // track cache on the first pass instead of fetching base fields twice.
+      const windows = [];
+      for (const accKey of accumulators) {
+        const fields = typeof fieldsForAccumulator === 'function'
+          ? fieldsForAccumulator(accKey)
+          : ['title', 'currentScore', 'description', 'link'];
+        const win = await accumulatorCache.getAccumulatorWindow(accKey, windowStartMs, nowMs, fields);
+        if (win === null) {
+          logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
+          return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+        }
+        windows.push(win);
       }
       trackResults = [];
       for (const win of windows) {

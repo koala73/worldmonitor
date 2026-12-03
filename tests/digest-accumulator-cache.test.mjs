@@ -197,4 +197,106 @@ describe('digest-accumulator-cache', () => {
     assert.equal(hmgetExecutions, 1);
     assert.equal(smembersExecutions, 1);
   });
+
+  it('deduplicates overlapping story hashes across watchlist accumulators without refetching base fields', async () => {
+    const hmgetCalls = [];
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') {
+        if (args[1].includes(':full:')) return ['shared1', '9000'];
+        if (args[1].includes(':finance:')) return ['shared1', '9000', 'finOnly', '9500'];
+        return [];
+      }
+      if (args[0] === 'SET') return 'OK';
+      if (args[0] === 'LPUSH') return 1;
+      throw new Error(`unexpected ${args[0]}`);
+    };
+    const upstashPipeline = async (commands) => {
+      if (commands[0]?.[0] === 'HMGET') {
+        for (const cmd of commands) {
+          hmgetCalls.push({ key: cmd[1], fields: cmd.slice(2) });
+        }
+        return commands.map((cmd) => ({
+          result: cmd.slice(2).map((field) => {
+            if (field === 'title') return cmd[1].endsWith('shared1') ? 'Microsoft earnings beat' : 'Nvidia chip demand surges';
+            if (field === 'currentScore') return '80';
+            if (field === 'severity') return 'high';
+            if (field === 'link') return 'https://www.reuters.com/markets/story';
+            if (field.startsWith('corroboration:')) return 'corroborated|2';
+            return null;
+          }),
+        }));
+      }
+      if (commands[0]?.[0] === 'SMEMBERS') {
+        return commands.map(() => ({ result: ['Reuters'] }));
+      }
+      throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+    const fieldsForAccumulator = (accKey) => {
+      const variant = accKey.split(':')[3];
+      return [...BASE_STORY_TRACK_FIELDS, `corroboration:${variant}:en`];
+    };
+    const dictionary = buildTickerDictionary([
+      { symbol: 'MSFT', name: 'Microsoft' },
+      { symbol: 'NVDA', name: 'Nvidia' },
+    ]);
+
+    const scanResult = await scanAndEnqueueWatchlistStoryEvents(10_000, {
+      env: { WATCHLIST_STORY_SCORE_MIN: '69' },
+      upstashRest,
+      accumulatorCache: cache,
+      fieldsForAccumulator,
+      tickerDictionary: dictionary,
+      logger: { log() {}, warn() {} },
+    });
+
+    assert.equal(scanResult.enqueued, 2);
+    const sharedReads = hmgetCalls.filter((c) => c.key === 'story:track:v1:shared1');
+    assert.equal(sharedReads.length, 2, 'shared1 fetched once for full:en base+corroboration, then only corroboration:finance:en');
+    assert.ok(sharedReads[0].fields.includes('title'));
+    assert.deepEqual(
+      sharedReads[1].fields,
+      ['corroboration:finance:en'],
+      'overlapping hash must not re-fetch BASE_STORY_TRACK_FIELDS on the second accumulator',
+    );
+    const finOnlyReads = hmgetCalls.filter((c) => c.key === 'story:track:v1:finOnly');
+    assert.equal(finOnlyReads.length, 1);
+    assert.ok(finOnlyReads[0].fields.includes('title'));
+    assert.ok(finOnlyReads[0].fields.includes('corroboration:finance:en'));
+  });
+
+  it('marks window incomplete on per-row HMGET errors and retries failed hashes on next call', async () => {
+    let failOnce = true;
+    const upstashRest = async () => ['h1', '1000', 'h2', '2000'];
+    const upstashPipeline = async (commands) => {
+      return commands.map((cmd) => {
+        if (failOnce && cmd[1] === 'story:track:v1:h2') {
+          failOnce = false;
+          return { error: 'ERR transient row error' };
+        }
+        return { result: ['Title', 'high'] };
+      });
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+
+    const first = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 3000, ['title', 'severity']);
+    assert.ok(first !== null);
+    assert.equal(first.incomplete, true, 'per-row HMGET error must flag window as incomplete');
+    assert.deepEqual(first.trackResults[1], { result: [] });
+
+    const second = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 3000, ['title', 'severity']);
+    assert.ok(second !== null);
+    assert.equal(second.incomplete, false, 'retry after recovery succeeds completely');
+    assert.deepEqual(second.trackResults[1], { result: ['title', 'Title', 'severity', 'high'] });
+  });
 });

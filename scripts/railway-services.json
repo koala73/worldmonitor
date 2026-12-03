@@ -394,6 +394,7 @@
       "scripts/lib/brief-url-sign.mjs",
       "scripts/lib/corroboration-text.cjs",
       "scripts/lib/crypto.cjs",
+      "scripts/lib/digest-accumulator-cache.mjs",
       "scripts/lib/digest-channel-content.mjs",
       "scripts/lib/digest-cooldown-config.mjs",
       "scripts/lib/digest-cooldown-decision.mjs",

@@ -15,9 +15,10 @@ const {
 } = await import('./analytics-health.js');
 
 /**
- * Shape a pipeline reply the way the endpoint reads it (`INCRBY` + `EXPIRE`
- * per non-zero delta, followed by one `MGET` over zero-delta current counters,
- * previous window, baseline, streak, and baseline-finalized marker).
+ * Shape a pipeline reply the way the endpoint reads it (`INCRBY` for non-zero
+ * deltas, `EXPIRE` on all three counter keys in lockstep, followed by one
+ * atomic `MGET` reading current-window counters, previous window, baseline,
+ * streak, and baseline-finalized marker).
  */
 function pipelineResults({
   writes,
@@ -34,30 +35,33 @@ function pipelineResults({
 }) {
   const mgetVal = (value) => (value === null ? null : String(value));
   const replies = [{ result: writes }, { result: 1 }];
-  const mgetValues = [];
 
   if ((report.manualTimeoutWrites ?? 0) > 0) {
     replies.push({ result: manualTimeoutWrites }, { result: 1 });
   } else {
-    mgetValues.push(mgetVal(manualTimeoutWrites));
+    replies.push({ result: manualTimeoutWrites > 0 ? 1 : 0 });
   }
 
   if (report.failures > 0) {
     replies.push({ result: failures }, { result: 1 });
   } else {
-    mgetValues.push(mgetVal(failures));
+    replies.push({ result: failures > 0 ? 1 : 0 });
   }
 
-  mgetValues.push(
-    mgetVal(previousWrites),
-    mgetVal(previousFailures),
-    mgetVal(baselineWrites),
-    mgetVal(baselineFailures),
-    mgetVal(baselineWindows),
-    streak,
-    finalized,
-  );
-  replies.push({ result: mgetValues });
+  replies.push({
+    result: [
+      mgetVal(writes),
+      mgetVal(manualTimeoutWrites),
+      mgetVal(failures),
+      mgetVal(previousWrites),
+      mgetVal(previousFailures),
+      mgetVal(baselineWrites),
+      mgetVal(baselineFailures),
+      mgetVal(baselineWindows),
+      streak,
+      finalized,
+    ],
+  });
   return replies;
 }
 
@@ -293,7 +297,7 @@ describe('advanceBreachStreak', () => {
 });
 
 describe('recordCollectorHealthAggregate', () => {
-  it('uses INCRBY replies directly and one MGET for explicit previous-window, baseline, streak, and finalization keys', async () => {
+  it('reads current-window counters, previous window, baseline, streak, and finalization in one atomic MGET', async () => {
     const report = {
       cohort: 'event',
       writes: 3,
@@ -316,6 +320,9 @@ describe('recordCollectorHealthAggregate', () => {
       ['EXPIRE', `${p}:1000:event:failures`, '120'],
       [
         'MGET',
+        `${p}:1000:event:writes`,
+        `${p}:1000:event:manual-timeout-writes`,
+        `${p}:1000:event:failures`,
         `${p}:999:event:writes`,
         `${p}:999:event:failures`,
         `${p}:day:-1:hour:16:event:writes`,
@@ -332,7 +339,7 @@ describe('recordCollectorHealthAggregate', () => {
     );
   });
 
-  it('costs only 3 Redis commands on a healthy zero-failure report and skips SET NX when already finalized', async () => {
+  it('skips zero-delta INCRBYs, refreshes counter TTLs in lockstep, and skips SET NX when already finalized', async () => {
     const healthyReport = {
       cohort: 'event',
       writes: 5,
@@ -359,8 +366,11 @@ describe('recordCollectorHealthAggregate', () => {
     assert.deepEqual(calls[0], [
       ['INCRBY', `${p}:1001:event:writes`, '5'],
       ['EXPIRE', `${p}:1001:event:writes`, '120'],
+      ['EXPIRE', `${p}:1001:event:manual-timeout-writes`, '120'],
+      ['EXPIRE', `${p}:1001:event:failures`, '120'],
       [
         'MGET',
+        `${p}:1001:event:writes`,
         `${p}:1001:event:manual-timeout-writes`,
         `${p}:1001:event:failures`,
         `${p}:1000:event:writes`,
@@ -417,18 +427,71 @@ describe('recordCollectorHealthAggregate', () => {
         return [
           { result: 400 },
           { result: 1 },
+          { result: 0 },
+          { result: 0 },
           { result: 100 },
           { result: 1 },
-          { result: mgetCmd.slice(1).map((key) => (key.includes(':baseline-finalized:') ? '1' : null)) },
+          { result: 0 },
+          { result: 0 },
+          {
+            result: mgetCmd.slice(1).map((key) => {
+              if (key.endsWith(':1001:event:writes')) return '400';
+              if (key.endsWith(':1001:identify:writes')) return '100';
+              if (key.includes(':baseline-finalized:')) return '1';
+              return null;
+            }),
+          },
         ];
       },
       captureSilentError: () => {},
     });
     assert.equal(ok, true);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].length, 5, '2x (INCRBY + EXPIRE) + 1 shared MGET');
-    assert.equal(calls[0][4][0], 'MGET');
-    assert.equal(calls[0][4].length - 1, 18, '9 keys per healthy cohort in one MGET');
+    assert.equal(calls[0].length, 9, '2x (INCRBY + 3 EXPIREs) + 1 shared MGET');
+    assert.equal(calls[0][8][0], 'MGET');
+    assert.equal(calls[0][8].length - 1, 20, '10 keys per cohort in one atomic MGET');
+  });
+
+  it('continues evaluating healthy cohorts when an unrelated cohort has a command-level write error', async () => {
+    const captures = [];
+    const entries = [
+      { report: { cohort: 'event', writes: 4, manualTimeoutWrites: 0, failures: 0, failureKind: 'none' }, bucket: 1_002 },
+      { report: { cohort: 'identify', writes: 1, manualTimeoutWrites: 0, failures: 1, failureKind: 'network' }, bucket: 1_002 },
+    ];
+    const ok = await recordCollectorHealthAggregates(entries, undefined, {
+      redisPipeline: async (commands) => {
+        const last = commands[commands.length - 1];
+        if (last?.[0] === 'MGET') {
+          return [
+            { error: 'ERR event increment failed' },
+            { result: 1 },
+            { result: 0 },
+            { result: 0 },
+            { result: 200 },
+            { result: 1 },
+            { result: 0 },
+            { result: 190 },
+            { result: 1 },
+            {
+              result: last.slice(1).map((key) => {
+                if (key.endsWith(':1002:identify:writes')) return '200';
+                if (key.endsWith(':1002:identify:failures')) return '190';
+                if (key.endsWith(':identify:streak')) return '2:1001';
+                return null;
+              }),
+            },
+          ];
+        }
+        if (commands[0]?.[0] === 'EVAL') {
+          return [{ result: 'CLAIMED:3' }];
+        }
+        throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+      },
+      captureSilentError: (error, options) => captures.push({ error, options }),
+    });
+    assert.equal(ok, false, 'batch overall status still reports failure because event errored');
+    assert.equal(captures.length, 1, 'unrelated identify cohort must still claim and emit its breach alert');
+    assert.equal(captures[0].options.tags.healthCohort, 'identify');
   });
 
   it('does not admit an already-breached previous window to the baseline', async () => {

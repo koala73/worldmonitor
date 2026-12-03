@@ -161,31 +161,44 @@ export function createDigestAccumulatorCache({
     const hashes = matching.map((entry) => entry.hash);
     if (hashes.length === 0) return { hashes: [], trackResults: [] };
 
-    const missingHashes = [];
-    const missingFieldSet = new Set();
+    // Group missing hashes by their exact missing field set so hashes that
+    // already have base fields from another accumulator only fetch the new
+    // field(s) (e.g. a variant corroboration field) instead of re-reading all
+    // 14 base fields alongside newly discovered hashes.
+    /** @type {Map<string, { fields: string[], hashes: string[] }>} */
+    const missingGroups = new Map();
     for (const hash of hashes) {
       const loaded = loadedFieldsByHash.get(hash);
-      let hashMissing = false;
+      const hashMissingFields = [];
       for (const field of fields) {
         if (!loaded || !loaded.has(field)) {
-          hashMissing = true;
-          missingFieldSet.add(field);
+          hashMissingFields.push(field);
         }
       }
-      if (hashMissing) missingHashes.push(hash);
+      if (hashMissingFields.length === 0) continue;
+      const groupKey = hashMissingFields.join('\0');
+      let group = missingGroups.get(groupKey);
+      if (!group) {
+        group = { fields: hashMissingFields, hashes: [] };
+        missingGroups.set(groupKey, group);
+      }
+      group.hashes.push(hash);
     }
 
-    if (missingHashes.length > 0) {
-      const fieldsToFetch = fields.filter((field) => missingFieldSet.has(field));
-      const rawResults = await readStoryTracksChunked(missingHashes, upstashPipeline, {
+    let hasRowError = false;
+    for (const { fields: fieldsToFetch, hashes: groupHashes } of missingGroups.values()) {
+      const rawResults = await readStoryTracksChunked(groupHashes, upstashPipeline, {
         fields: fieldsToFetch,
       });
       if (rawResults === null) return null;
 
-      for (let i = 0; i < missingHashes.length; i++) {
+      for (let i = 0; i < groupHashes.length; i++) {
         const row = rawResults[i];
-        if (!row || row.error) continue;
-        const hash = missingHashes[i];
+        if (!row || row.error) {
+          hasRowError = true;
+          continue;
+        }
+        const hash = groupHashes[i];
         let track = trackByHash.get(hash);
         if (!track) {
           track = Object.create(null);
@@ -214,7 +227,7 @@ export function createDigestAccumulatorCache({
       return { result: flat };
     });
 
-    return { hashes, trackResults };
+    return { hashes, trackResults, incomplete: hasRowError };
   }
 
   /**

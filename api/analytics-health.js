@@ -378,12 +378,16 @@ export async function recordCollectorHealthAggregates(
   };
 
   // Build one combined pipeline across all cohorts in this request:
-  //   - INCRBY + EXPIRE only for non-zero deltas (INCRBY returns the new total,
-  //     eliminating the three redundant GETs on writes/manual-timeout/failures).
-  //   - One shared MGET for all zero-delta current counters, previous window,
-  //     previous-day baseline, breach streak, and baseline-finalized marker
-  //     (skipping the follow-up SET NX round trip once the previous window is
-  //     already finalized).
+  //   - INCRBY only for non-zero deltas.
+  //   - Always refresh EXPIRE on writes, manual-timeout-writes, and failures
+  //     in lockstep (EXPIRE on a missing key is a no-op returning 0) so a
+  //     delayed zero-delta report cannot extend writes past an existing
+  //     failures key and let an outage window train the baseline as healthy.
+  //   - One shared MGET reading all current-window counters (writes,
+  //     manual-timeout-writes, failures) from the same atomic Redis snapshot
+  //     alongside previous window, previous-day baseline, breach streak, and
+  //     baseline-finalized marker (skipping the follow-up SET NX round trip
+  //     once the previous window is already finalized).
   const plans = entries.map(({ report, bucket }) => {
     const writesKey = redisKey(bucket, report.cohort, 'writes');
     const manualTimeoutWritesKey = redisKey(bucket, report.cohort, 'manual-timeout-writes');
@@ -394,36 +398,24 @@ export async function recordCollectorHealthAggregates(
     const previousBucket = bucket - 1;
     const manualTimeoutDelta = report.manualTimeoutWrites ?? 0;
 
-    const writesCmdIdx = commands.length;
+    const cmdStartIdx = commands.length;
     commands.push(
       ['INCRBY', writesKey, String(report.writes)],
       ['EXPIRE', writesKey, String(HEALTH_KEY_TTL_SECONDS)],
     );
-
-    let manualTimeoutCmdIdx = null;
-    let manualTimeoutMgetIdx = null;
     if (manualTimeoutDelta > 0) {
-      manualTimeoutCmdIdx = commands.length;
-      commands.push(
-        ['INCRBY', manualTimeoutWritesKey, String(manualTimeoutDelta)],
-        ['EXPIRE', manualTimeoutWritesKey, String(HEALTH_KEY_TTL_SECONDS)],
-      );
-    } else {
-      manualTimeoutMgetIdx = addMgetKey(manualTimeoutWritesKey);
+      commands.push(['INCRBY', manualTimeoutWritesKey, String(manualTimeoutDelta)]);
     }
-
-    let failuresCmdIdx = null;
-    let failuresMgetIdx = null;
+    commands.push(['EXPIRE', manualTimeoutWritesKey, String(HEALTH_KEY_TTL_SECONDS)]);
     if (report.failures > 0) {
-      failuresCmdIdx = commands.length;
-      commands.push(
-        ['INCRBY', failuresKey, String(report.failures)],
-        ['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)],
-      );
-    } else {
-      failuresMgetIdx = addMgetKey(failuresKey);
+      commands.push(['INCRBY', failuresKey, String(report.failures)]);
     }
+    commands.push(['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)]);
+    const cmdEndIdx = commands.length;
 
+    const writesMgetIdx = addMgetKey(writesKey);
+    const manualTimeoutMgetIdx = addMgetKey(manualTimeoutWritesKey);
+    const failuresMgetIdx = addMgetKey(failuresKey);
     const prevWritesIdx = addMgetKey(redisKey(previousBucket, report.cohort, 'writes'));
     const prevFailuresIdx = addMgetKey(redisKey(previousBucket, report.cohort, 'failures'));
     const baseWritesIdx = addMgetKey(baselineKey(today - 1, hour, report.cohort, 'writes'));
@@ -438,10 +430,10 @@ export async function recordCollectorHealthAggregates(
       hour,
       streakKey,
       previousBucket,
-      writesCmdIdx,
-      manualTimeoutCmdIdx,
+      cmdStartIdx,
+      cmdEndIdx,
+      writesMgetIdx,
       manualTimeoutMgetIdx,
-      failuresCmdIdx,
       failuresMgetIdx,
       prevWritesIdx,
       prevFailuresIdx,
@@ -458,24 +450,36 @@ export async function recordCollectorHealthAggregates(
 
   const results = await pipeline(commands, 2_500);
   if (!Array.isArray(results) || results.length < commands.length) return false;
-  if (results.some(hasEntryError)) return false;
 
   const mgetEntry = results[mgetCmdIdx];
-  if (!mgetEntry || !Array.isArray(mgetEntry.result) || mgetEntry.result.length !== mgetKeys.length) {
+  if (
+    !mgetEntry
+    || hasEntryError(mgetEntry)
+    || !Array.isArray(mgetEntry.result)
+    || mgetEntry.result.length !== mgetKeys.length
+  ) {
     return false;
   }
   const mgetValues = mgetEntry.result;
 
   let allOk = true;
   for (const plan of plans) {
+    let planWriteError = false;
+    for (let i = plan.cmdStartIdx; i < plan.cmdEndIdx; i++) {
+      if (hasEntryError(results[i])) {
+        planWriteError = true;
+        break;
+      }
+    }
+    if (planWriteError) {
+      allOk = false;
+      continue;
+    }
+
     const { report, bucket, hour, streakKey, previousBucket } = plan;
-    const writes = counterResult(results[plan.writesCmdIdx]);
-    const manualTimeoutWrites = plan.manualTimeoutCmdIdx !== null
-      ? counterResult(results[plan.manualTimeoutCmdIdx])
-      : counterValue(mgetValues[plan.manualTimeoutMgetIdx], 0);
-    const failures = plan.failuresCmdIdx !== null
-      ? counterResult(results[plan.failuresCmdIdx])
-      : counterValue(mgetValues[plan.failuresMgetIdx], 0);
+    const writes = counterValue(mgetValues[plan.writesMgetIdx], null);
+    const manualTimeoutWrites = counterValue(mgetValues[plan.manualTimeoutMgetIdx], 0);
+    const failures = counterValue(mgetValues[plan.failuresMgetIdx], 0);
     if (writes === null || manualTimeoutWrites === null || failures === null) {
       allOk = false;
       continue;

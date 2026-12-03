@@ -3105,6 +3105,7 @@ describe('collector timeout mechanism observability (#6289)', { concurrency: fal
 
   it('batches multiple pending cohorts into one /api/analytics-health POST on pagehide', async () => {
     const originalGlobalFetch = globalThis.fetch;
+    const originalDateNow = Date.now;
     const lifecycle = stubPageLifecycle('visible');
     const healthBodies: Array<Record<string, unknown>> = [];
     const stub = ((input: RequestInfo | URL, init?: RequestInit) => {
@@ -3114,6 +3115,7 @@ describe('collector timeout mechanism observability (#6289)', { concurrency: fal
       }
       return Promise.resolve(collectorResponse(true, 200, RECEIPT_BODY));
     }) as typeof window.fetch;
+    Date.now = () => 1_700_000_040_000;
     window.fetch = stub;
     globalThis.fetch = stub;
     installCollectorFetchGate();
@@ -3136,6 +3138,7 @@ describe('collector timeout mechanism observability (#6289)', { concurrency: fal
       assert.deepEqual(reports.map((r) => r.writes), [1, 1]);
       assert.deepEqual(reports.map((r) => r.failures), [0, 0]);
     } finally {
+      Date.now = originalDateNow;
       globalThis.fetch = originalGlobalFetch;
       lifecycle.restore();
     }
