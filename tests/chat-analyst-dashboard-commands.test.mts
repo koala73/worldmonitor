@@ -638,6 +638,42 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
     ]), []);
   });
 
+  it('runs a command when the how-to request is its own sentence', () => {
+    const ukraine = summarize('Zoom the map to Ukraine');
+    const fires = summarize('Hide the Fires layer');
+    assert.deepEqual([ukraine.length, fires.length], [1, 1]);
+    assert.deepEqual(mismatches([
+      ['Open notification settings. How to set up alerts?', ['open_settings:notifications']],
+      ['Open notification settings. Show me how to set up alerts.', ['open_settings:notifications']],
+      ['Open investigation inv_abc123. Show me how to read it.', ['open_investigation']],
+      ['Zoom the map to Ukraine. Show me how to read the layers.', ukraine],
+      ['Hide the Fires layer. Show me how to read the map.', fires],
+      ['Open the Markets panel. Show me how to read it.', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to open notification settings.', ['open_panel:markets']],
+      ['Open the Markets panel. Can you show me how to open notification settings?', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to pin inv_abc123', ['open_panel:markets']],
+      ['Open the Markets panel. Show me how to zoom the map to Asia.', ['open_panel:markets']],
+      ['Show me how to open notification settings.', []],
+      ['How to pin inv_abc123?', []],
+      ['Show me how to open notification settings. Then zoom the map to Ukraine.', ukraine],
+      ['Show me how to open notification settings. Open display settings.', ['open_settings:display']],
+    ]), []);
+  });
+
+  it('opens the settings section its own command names', () => {
+    const account = summarize('Open account settings');
+    assert.deepEqual(account.length, 1);
+    assert.deepEqual(mismatches([
+      ['Open account settings and turn on the display layer', account],
+      ['Turn on notifications and open display settings', ['open_settings:display']],
+      ['Open notification settings and show the theme', ['open_settings:notifications']],
+      ['Open account settings and explain how to change the theme.', account],
+      ['Open display settings', ['open_settings:display']],
+      ['Open settings for dark mode', ['open_settings:display']],
+      ['Go to settings and change the theme', ['open_settings:display']],
+    ]), []);
+  });
+
   it('pins or opens the investigation its own command names', () => {
     const investigation = (query: string) =>
       buildActionEvents(query).flatMap((action) =>
@@ -678,6 +714,16 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
       ['Open Markets and show me a chart of oil prices', ['open_panel:markets', 'suggest-widget']],
       ['Open notification settings and tell me how to cancel my subscription', ['open_settings:notifications', 'open_billing']],
       ['Go to settings, then tell me how to cancel my subscription', [...summarize('Go to settings'), 'open_billing']],
+    ]), []);
+  });
+
+  // The billing chip leads to Account settings, so one of the two is enough.
+  it('offers no billing chip beside an Account settings command', () => {
+    assert.deepEqual(mismatches([
+      ['Open account settings and tell me how to cancel my subscription', ['open_settings:account']],
+      ['Open billing settings and explain how to cancel my subscription', ['open_settings:account']],
+      ['Open account settings. Show me how to cancel my subscription.', ['open_settings:account']],
+      ['Open account settings. How do I cancel my subscription?', ['open_settings:account']],
     ]), []);
   });
 

@@ -306,6 +306,13 @@ function commandText(query: string): string {
   return splitSentences(query).map(withoutExplanatoryRequests).join(' ');
 }
 
+// A sentence that is still a how-to question has no command before its
+// question, so it is for the reply: "Open notification settings. Show me how
+// to set up alerts."
+function withoutHowToSentences(text: string): string {
+  return splitSentences(text).filter((sentence) => !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence)).join(' ');
+}
+
 // The panel and layer grammars already act on a message that opens this way,
 // so the map gate must not read it as analysis because it ends in a question
 // mark or a question follows: "Hide the Fires layer and zoom the map to
@@ -708,7 +715,10 @@ function opensSettings(query: string): boolean {
 function buildOpenSettingsAction(query: string): AgentBusAction | null {
   if (!opensSettings(query)) return null;
   const commands = withoutQuestionSentences(query);
-  const matched = SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(commands));
+  // The section the command names wins over one the rest of the message
+  // mentions: "Turn on notifications and open display settings".
+  const section = (text: string) => SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(text));
+  const matched = section(OPEN_SETTINGS_COMMAND_RE.exec(commands)?.[0] ?? '') ?? section(commands);
   return validatedAction({
     type: 'open_settings',
     label: matched?.label ?? 'Open Settings',
@@ -805,19 +815,26 @@ export function buildActionEvents(query: string): AgentBusAction[] {
   // Billing help and the chart offer answer such a request, so they read all
   // of it.
   const command = commandText(query);
-  const mapMove = buildMapMoveAction(command);
+  // The investigation, map and settings builders gate on the whole message, so
+  // they also read it without a how-to question in a sentence of its own. The
+  // panel grammar reads that sentence to tell a command from analysis.
+  const gated = withoutHowToSentences(command);
+  const mapMove = buildMapMoveAction(gated);
   // A map command already brings the map into view, so "Show me the global
   // map" moves the map instead of also opening the panel named "Global Map".
   const panel = buildPanelAction(command);
   const panelAction = mapMove && panel?.type === 'open_panel' && panel.panelId === MAP_PANEL_ID ? null : panel;
+  const settings = buildOpenSettingsAction(gated);
+  // The billing chip leads to Account settings, so one of the two is enough.
+  const opensAccount = settings?.type === 'open_settings' && settings.section === 'account';
 
   return [
-    buildInvestigationAction(command),
+    buildInvestigationAction(gated),
     panelAction,
     mapMove,
     buildLayersAction(command),
-    buildOpenSettingsAction(command),
-    buildOpenBillingAction(query),
+    settings,
+    opensAccount ? null : buildOpenBillingAction(query),
     buildSuggestWidgetAction(query),
   ].filter((action): action is AgentBusAction => action !== null);
 }
