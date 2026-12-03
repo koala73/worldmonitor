@@ -43,9 +43,12 @@ export function primeNewsDigest(): void {
   // The same public, credential-less request the data loader makes.
   const response = publicRpcFetch(url, { signal: controller.signal });
   const entry: PrimedDigest = { url, startedAt, respondedAt: null, response, controller };
-  // The adopter observes the rejection; this branch only keeps an unadopted
-  // failure from surfacing as an unhandled rejection.
-  response.then(() => { entry.respondedAt = performance.now(); }, () => undefined);
+  // A failed request is dropped so the loader fetches afresh instead of
+  // adopting a stale rejection (the connection may have recovered). This
+  // handler also keeps an unadopted failure from surfacing as unhandled.
+  response.then(() => { entry.respondedAt = performance.now(); }, () => {
+    if (primed === entry) primed = null;
+  });
   primed = entry;
 }
 

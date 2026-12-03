@@ -131,6 +131,13 @@ describe('news digest prefetch', () => {
     }
   });
 
+  it('drops a failed primed request so the loader fetches afresh', async () => {
+    stubFetch(async () => { throw new TypeError('network down'); });
+    harness.primeNewsDigest();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal), null);
+  });
+
   it('skips priming when offline', () => {
     const calls = stubFetch(async () => digestResponse());
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
