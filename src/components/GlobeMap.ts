@@ -47,6 +47,7 @@ import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
+import { countryLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
@@ -1323,7 +1324,7 @@ export class GlobeMap {
     } else if (d._kind === 'outage') {
       const sc = d.severity === 'total' ? '#ff2020' : d.severity === 'major' ? '#ff8800' : '#ffcc00';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${sc};text-shadow:0 0 4px ${sc}88;">📡</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.country}: ${d.title}`;
+      el.title = `${countryLabel(d.country)}: ${d.title}`;
     } else if (d._kind === 'trafficAnomaly') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ffa000;text-shadow:0 0 4px #ffa00088;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.type || 'Traffic Anomaly'}: ${d.locationName}`;
@@ -1370,7 +1371,7 @@ export class GlobeMap {
       el.appendChild(createCrossBorderMarker(d.point));
     } else if (d._kind === 'displacement') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#88bbff;text-shadow:0 0 4px #88bbff88;">👥</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.origin} → ${d.asylum}`;
+      el.title = `${countryLabel(d.origin)} → ${countryLabel(d.asylum)}`;
     } else if (d._kind === 'climate') {
       const typeColors: Record<string, string> = { warm: '#ff4400', cold: '#44aaff', wet: '#00ccff', dry: '#ff8800', mixed: '#88ff88' };
       const c = typeColors[d.type] ?? '#88ff88';
@@ -1414,13 +1415,13 @@ export class GlobeMap {
           border-bottom:9px solid ${c};
           filter:drop-shadow(0 0 3px ${c}88);
         "></div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.name}${d.country ? ' · ' + d.country : ''}`;
+      el.title = `${d.name}${d.country ? ' · ' + countryLabel(d.country) : ''}`;
     } else if (d._kind === 'nuclearSite') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#ffd700;text-shadow:0 0 4px #ffd70088;">☢</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.type})`;
     } else if (d._kind === 'irradiator') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ff8800;text-shadow:0 0 3px #ff880088;">⚠</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.city}, ${d.country}`;
+      el.title = `${d.city}, ${countryLabel(d.country)}`;
     } else if (d._kind === 'spaceport') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#88ddff;text-shadow:0 0 4px #88ddff88;">🚀</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.operator})`;
@@ -1432,7 +1433,7 @@ export class GlobeMap {
     } else if (d._kind === 'economic') {
       const ec = d.type === 'exchange' ? '#ffd700' : d.type === 'central-bank' ? '#4488ff' : '#44cc88';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:${ec};text-shadow:0 0 4px ${ec}88;">💰</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.name} · ${d.country}`;
+      el.title = `${d.name} · ${countryLabel(d.country)}`;
     } else if (d._kind === 'datacenter') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#88aaff;text-shadow:0 0 3px #88aaff88;">🖥</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.owner})`;
@@ -1743,6 +1744,7 @@ export class GlobeMap {
     const closeBtn = `<button style="position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;" aria-label="Close">\u00D7</button>`;
 
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const country = (name: string | undefined): string => esc(countryLabel(name));
 
     let html = '';
     if (d._kind === 'conflict') {
@@ -1766,13 +1768,13 @@ export class GlobeMap {
         ? `<br><span style="color:#ff4444;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:bold;">⚠ AIS DARK</span>`
         : '';
       const operatorLine = d.operatorCountry || d.operator
-        ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.operatorCountry || d.operator || '')}</span>`
+        ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${d.operatorCountry ? country(d.operatorCountry) : esc(d.operator || '')}</span>`
         : '';
       const hullLine = d.hullNumber
         ? ` <span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">(${esc(d.hullNumber)})</span>`
         : '';
       const articleDate = d.usniArticleDate
-        ? ` · ${new Date(d.usniArticleDate).toLocaleDateString()}`
+        ? ` · ${new Date(d.usniArticleDate).toLocaleDateString(getLocale())}`
         : '';
       const inPort = d.usniDeploymentStatus === 'in-port';
       const portLine = inPort && d.usniHomePort
@@ -1804,7 +1806,7 @@ export class GlobeMap {
     } else if (d._kind === 'radiation') {
       const rc = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
       html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(d.severity.toUpperCase())}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.location)}, ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.location)}, ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${d.value.toFixed(1)} ${esc(d.unit)} · ${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(1)} vs baseline</span>` +
              `<br><span style="opacity:.55;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.confidence.toUpperCase())}${d.corroborated ? ' · CONFIRMED' : ''}${d.conflictingSources ? ' · CONFLICT' : ''}</span>`;
     } else if (d._kind === 'natural') {
@@ -1817,13 +1819,13 @@ export class GlobeMap {
     } else if (d._kind === 'outage') {
       const sc = d.severity === 'total' ? '#ff2020' : d.severity === 'major' ? '#ff8800' : '#ffcc00';
       html = `<span style="color:${sc};font-weight:bold;">📡 ${d.severity.toUpperCase()} Outage</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.title.slice(0, 70))}</span>`;
     } else if (d._kind === 'trafficAnomaly') {
       html = `<span style="color:#ffa000;font-weight:bold;">⚡ ${esc(d.type || 'Traffic Anomaly')}</span>` +
              `<br><span style="opacity:.7;">${esc(d.locationName)}</span>`;
     } else if (d._kind === 'ddosHit') {
-      html = `<span style="color:#b400ff;font-weight:bold;">⚔ DDoS Target: ${esc(d.countryName)}</span>` +
+      html = `<span style="color:#b400ff;font-weight:bold;">⚔ DDoS Target: ${country(d.countryName)}</span>` +
              `<br><span style="opacity:.7;">${d.percentage.toFixed(1)}% of attack traffic</span>`;
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : '#ffaa00';
@@ -1838,17 +1840,17 @@ export class GlobeMap {
       const typeColors: Record<string, string> = { riot: '#ff3030', strike: '#44aaff', protest: '#ffaa00' };
       const c = typeColors[d.eventType] ?? '#ffaa00';
       html = `<span style="color:${c};font-weight:bold;">📢 ${esc(d.eventType)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.title.slice(0, 70))}</span>` +
              renderPopupSourceLinks(d.sourceUrls, { limit: 1 });
     } else if (d._kind === 'ucdp') {
-      html = `<span style="color:#ff6400;font-weight:bold;">⚔ ${esc(d.country)}</span>` +
+      html = `<span style="color:#ff6400;font-weight:bold;">⚔ ${country(d.country)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.sideA)} vs ${esc(d.sideB)}</span>` +
              (d.deaths ? `<br><span style="opacity:.5;">Deaths: ${d.deaths}</span>` : '');
     } else if (d._kind === 'displacement') {
       html = `<span style="color:#88bbff;font-weight:bold;">👥 Displacement</span>` +
-             `<br><span style="opacity:.7;">${esc(d.origin)} → ${esc(d.asylum)}</span>` +
-             `<br><span style="opacity:.5;">Refugees: ${d.refugees.toLocaleString()}</span>`;
+             `<br><span style="opacity:.7;">${country(d.origin)} → ${country(d.asylum)}</span>` +
+             `<br><span style="opacity:.5;">Refugees: ${d.refugees.toLocaleString(getLocale())}</span>`;
     } else if (d._kind === 'crossBorder') {
       html = renderCrossBorderDetails(d.point);
     } else if (d._kind === 'climate') {
@@ -1863,7 +1865,7 @@ export class GlobeMap {
              `<br><span style="opacity:.5;">Aircraft affected: ${d.pct.toFixed(1)}%</span>`;
     } else if (d._kind === 'tech') {
       html = `<span style="color:#44aaff;font-weight:bold;">💻 ${esc(d.title.slice(0, 50))}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              (d.daysUntil >= 0 ? `<br><span style="opacity:.5;">In ${d.daysUntil} days</span>` : '');
     } else if (d._kind === 'conflictZone') {
       const ic = d.intensity === 'high' ? '#ff3030' : d.intensity === 'medium' ? '#ff8800' : '#ffcc00';
@@ -1874,7 +1876,7 @@ export class GlobeMap {
              `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">Loading…</span></div></details>`;
     } else if (d._kind === 'milbase') {
       html = `<span style="color:#4488ff;font-weight:bold;">🏛 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}${d.country ? ' · ' + esc(d.country) : ''}</span>`;
+             `<br><span style="opacity:.7;">${esc(d.type)}${d.country ? ' · ' + country(d.country) : ''}</span>`;
     } else if (d._kind === 'nuclearSite') {
       const nc = d.status === 'active' ? '#ffd700' : d.status === 'construction' ? '#ff8800' : '#888888';
       html = `<span style="color:${nc};font-weight:bold;">☢ ${esc(d.name)}</span>` +
@@ -1890,11 +1892,11 @@ export class GlobeMap {
       }
     } else if (d._kind === 'irradiator') {
       html = `<span style="color:#ff8800;font-weight:bold;">⚠ Gamma Irradiator</span>` +
-             `<br><span style="opacity:.7;">${esc(d.city)}, ${esc(d.country)}</span>`;
+             `<br><span style="opacity:.7;">${esc(d.city)}, ${country(d.country)}</span>`;
     } else if (d._kind === 'spaceport') {
       const lc = d.launches === 'High' ? '#88ddff' : d.launches === 'Medium' ? '#44aaff' : '#aaaaaa';
       html = `<span style="color:${lc};font-weight:bold;">🚀 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.operator)} · ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.operator)} · ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">Launch frequency: ${esc(d.launches)}</span>`;
     } else if (d._kind === 'earthquake') {
       const mc = d.magnitude >= 6 ? '#ff3030' : d.magnitude >= 4 ? '#ff8800' : '#ffcc00';
@@ -1903,11 +1905,11 @@ export class GlobeMap {
     } else if (d._kind === 'economic') {
       const ec = d.type === 'exchange' ? '#ffd700' : d.type === 'central-bank' ? '#4488ff' : '#44cc88';
       html = `<span style="color:${ec};font-weight:bold;">💰 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)} · ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.type)} · ${country(d.country)}</span>` +
              (d.description ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.description.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'datacenter') {
       html = `<span style="color:#88aaff;font-weight:bold;">🖥 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.owner)} · ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.owner)} · ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${esc(d.chipType)}</span>`;
     } else if (d._kind === 'waterway') {
       html = `<span style="color:#44aadd;font-weight:bold;">⚓ ${esc(d.name)}</span>` +
@@ -1915,7 +1917,7 @@ export class GlobeMap {
     } else if (d._kind === 'mineral') {
       const mc2 = d.status === 'producing' ? '#cc88ff' : '#8866bb';
       html = `<span style="color:${mc2};font-weight:bold;">💎 ${esc(d.mineral)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.name)} · ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.name)} · ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${esc(d.status)}</span>`;
     } else if (d._kind === 'flightDelay') {
       // #3707: 'unknown' = no telemetry. Render desaturated grey (mirrors the
@@ -1927,7 +1929,7 @@ export class GlobeMap {
                : d.severity === 'unknown' ? '#7d7d8a'
                : '#ffee44';
       html = `<span style="color:${sc};font-weight:bold;">✈ ${esc(d.iata)} — ${esc(d.severity.toUpperCase())}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.name)}, ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.name)}, ${country(d.country)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.delayType.replace(/_/g, ' '))}` +
              (d.avgDelayMinutes > 0 ? ` · avg ${d.avgDelayMinutes}min` : '') + `</span>` +
              (d.reason ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.reason.slice(0, 70))}</span>` : '');
@@ -2025,7 +2027,7 @@ export class GlobeMap {
               conflictSince ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">CONFLICT SINCE</span><span>${esc(conflictSince)}</span></div>` : '',
               d.peaceAgreements?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;display:block;margin-bottom:1px;">PEACE AGREEMENTS</span>${d.peaceAgreements.map(a => `<div style="opacity:.7;">· ${esc(a)}</div>`).join('')}</div>` : '',
               recordedFatalities > 0
-                ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">RECORDED FATALITIES</span><span>~${recordedFatalities.toLocaleString()}</span></div>`
+                ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">RECORDED FATALITIES</span><span>~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
                 : d.totalFatalities ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">TOTAL FATALITIES</span><span>${esc(d.totalFatalities)}</span></div>` : '',
             ].filter(Boolean).join('');
             setTrustedHtml(content, trustedHtml(rows || '<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">No UCDP data found.</span>', 'legacy direct innerHTML migration'));
@@ -2047,7 +2049,7 @@ export class GlobeMap {
 
       const metaSpan = document.createElement('span');
       metaSpan.style.cssText = 'display:block;opacity:.7;font-size:calc(11px * var(--wm-panel-effective-scale, 1));';
-      metaSpan.textContent = `${d.country} \u00B7 ${d.category}`;
+      metaSpan.textContent = `${countryLabel(d.country)} \u00B7 ${d.category}`;
       wrapper.appendChild(metaSpan);
 
       const previewDiv = document.createElement('div');
@@ -2192,7 +2194,7 @@ export class GlobeMap {
             if (webcam.country) {
               const countrySpan = document.createElement('span');
               countrySpan.style.cssText = 'float:right;opacity:0.4;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:6px;';
-              countrySpan.textContent = webcam.country;
+              countrySpan.textContent = countryLabel(webcam.country);
               item.appendChild(countrySpan);
             }
 
@@ -2868,7 +2870,7 @@ export class GlobeMap {
         const geom = feat.geometry;
         if (!geom) continue;
         const rings = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
-        const name = (feat.properties?.name as string) ?? code;
+        const name = countryLabel((feat.properties?.name as string) ?? code, code);
         for (let ri = 0; ri < rings.length; ri++) {
           polys.push({ coords: this.getReversedRing('cii', code, ri, rings[ri] as number[][][]), name, _kind: 'cii', level: entry.level, score: entry.score });
         }

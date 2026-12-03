@@ -10,6 +10,7 @@ import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTr
 import { reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import * as topojson from 'topojson-client';
 import { escapeHtml } from '@/utils/sanitize';
+import { countryLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
@@ -2741,7 +2742,7 @@ export class MapComponent {
         div.className = 'irradiator-marker';
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
-        div.title = `${irradiator.city}, ${irradiator.country}`;
+        div.title = `${irradiator.city}, ${countryLabel(irradiator.country)}`;
 
         div.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -3056,7 +3057,7 @@ export class MapComponent {
 
         const label = document.createElement('div');
         label.className = 'outage-label';
-        label.textContent = outage.country;
+        label.textContent = countryLabel(outage.country);
         div.appendChild(label);
 
         div.addEventListener('click', (e) => {
@@ -3685,11 +3686,11 @@ export class MapComponent {
           badge.className = 'cluster-badge';
           badge.textContent = String(cluster.items.length);
           div.appendChild(badge);
-          div.title = `${primaryEvent.country}: ${cluster.items.length} ${t('popups.protest.records')}`;
+          div.title = `${countryLabel(primaryEvent.country)}: ${cluster.items.length} ${t('popups.protest.records')}`;
         } else {
           div.title = primaryEvent.sourceType === 'gdelt'
-            ? `${primaryEvent.city || primaryEvent.country} - ${t('popups.protest.mediaSignal')}`
-            : `${primaryEvent.city || primaryEvent.country} - ${primaryEvent.eventType} (${primaryEvent.severity})`;
+            ? `${primaryEvent.city || countryLabel(primaryEvent.country)} - ${t('popups.protest.mediaSignal')}`
+            : `${primaryEvent.city || countryLabel(primaryEvent.country)} - ${primaryEvent.eventType} (${primaryEvent.severity})`;
           if (primaryEvent.validated) {
             div.classList.add('validated');
           }
@@ -4349,7 +4350,7 @@ export class MapComponent {
           if (webcam.country) {
             const cc = document.createElement('span');
             cc.style.cssText = 'float:right;opacity:0.4;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:6px;';
-            cc.textContent = webcam.country;
+            cc.textContent = countryLabel(webcam.country);
             item.appendChild(cc);
           }
           item.addEventListener('mouseenter', () => { item.style.color = '#00d4ff'; });

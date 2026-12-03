@@ -174,13 +174,16 @@ export function countryCodeForName(name: string): string | null {
   return englishRegionIndex.get(normalized) ?? nameToCountryCode(normalized);
 }
 
-/** Localized country name for structured country fields; original when unknown. */
-export function countryLabel(raw: string | null | undefined): string {
+/**
+ * Localized country name for structured country fields; original when unknown.
+ * Pass `isoCode` when the record carries one so the name need not be resolved.
+ */
+export function countryLabel(raw: string | null | undefined, isoCode?: string | null): string {
   if (!raw) return '';
   const lang = getCurrentLanguageTag();
-  const code = countryCodeForName(raw);
-  if (!code) return raw;
   if (lang === 'en') return raw;
+  const code = isoCode || countryCodeForName(raw);
+  if (!code) return raw;
   try {
     const localized = new Intl.DisplayNames([lang], { type: 'region' }).of(code);
     return localized && localized !== code ? localized : raw;
