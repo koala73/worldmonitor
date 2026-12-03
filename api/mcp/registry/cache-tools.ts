@@ -3704,6 +3704,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       { key: 'seed-meta:trade:customs-revenue', maxStaleMin: 2880 },
       { key: 'seed-meta:supply_chain:shipping', maxStaleMin: 1140, honorContentAge: true },
       { key: 'seed-meta:economic:gscpi', maxStaleMin: 2880 },
+      { key: 'seed-meta:supply_chain:hormuz_monitor', maxStaleMin: 120, honorContentAge: true },
     ],
     _apiPaths: [
       "GET /api/supply-chain/v1/get-shipping-stress",

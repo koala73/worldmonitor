@@ -257,11 +257,14 @@ export function formatObservedHormuzBypassNote(rawMonitor: unknown): string | nu
   };
   const f = blob.hormuz?.flows;
   if (!f) return null;
-  const strait = Number(f.strait7dAvgMbd);
-  const fujairah = Number(f.fujairah7dAvgMbd);
-  const sts = Number(f.stsExports7dAvgMbd);
-  const total = Number(f.totalMeasured7dAvgMbd);
-  if (![strait, fujairah, sts, total].every(Number.isFinite)) return null;
+  const parseFlow = (v: unknown): number | null => (
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
+  );
+  const strait = parseFlow(f.strait7dAvgMbd);
+  const fujairah = parseFlow(f.fujairah7dAvgMbd);
+  const sts = parseFlow(f.stsExports7dAvgMbd);
+  const total = parseFlow(f.totalMeasured7dAvgMbd);
+  if (strait === null || fujairah === null || sts === null || total === null) return null;
   const asOf = typeof blob.lastPoll === 'string' && blob.lastPoll.length >= 10
     ? `, as of ${blob.lastPoll.slice(0, 10)}`
     : '';

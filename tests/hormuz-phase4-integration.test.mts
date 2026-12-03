@@ -27,15 +27,36 @@ describe('Phase 4 Hormuz monitor integration (Energy Shock + MCP)', () => {
     assert.match(note, /does not alter the modeled bypass shares/);
   });
 
-  it('returns null when monitor payload is missing or incomplete', () => {
+  it('returns null when monitor payload is missing, incomplete, or has null/blank flow values', () => {
     assert.equal(formatObservedHormuzBypassNote(null), null);
     assert.equal(formatObservedHormuzBypassNote({ hormuz: {} }), null);
+    assert.equal(formatObservedHormuzBypassNote({
+      hormuz: {
+        flows: {
+          strait7dAvgMbd: null,
+          fujairah7dAvgMbd: 3.09,
+          stsExports7dAvgMbd: 1.73,
+          totalMeasured7dAvgMbd: 4.82,
+        },
+      },
+    }), null);
+    assert.equal(formatObservedHormuzBypassNote({
+      hormuz: {
+        flows: {
+          strait7dAvgMbd: '',
+          fujairah7dAvgMbd: 3.09,
+          stsExports7dAvgMbd: 1.73,
+          totalMeasured7dAvgMbd: 4.82,
+        },
+      },
+    }), null);
   });
 
-  it('exposes supply_chain:hormuz_monitor:v1 via get_supply_chain_data MCP tool', () => {
+  it('exposes supply_chain:hormuz_monitor:v1 via get_supply_chain_data MCP tool with freshness check', () => {
     const tool = CACHE_TOOLS.find((t) => t.name === 'get_supply_chain_data');
     assert.ok(tool);
     assert.ok(tool._cacheKeys.includes('supply_chain:hormuz_monitor:v1'));
+    assert.ok(tool._freshnessChecks?.some((c) => c.key === 'seed-meta:supply_chain:hormuz_monitor' && c.maxStaleMin === 120));
     const datasetEnum = (tool.inputSchema.properties?.dataset as { items?: { enum?: string[] } } | undefined)?.items?.enum;
     assert.ok(Array.isArray(datasetEnum) && datasetEnum.includes('hormuz_monitor'));
   });

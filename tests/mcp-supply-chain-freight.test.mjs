@@ -33,6 +33,7 @@ async function run(params, shipping = freightFixture(), gscpi = null, meta = {})
     'seed-meta:supply_chain:shipping': { fetchedAt: now, recordCount: 4, newestItemAt: now, maxContentAgeMin: 28 * 24 * 60 },
     'seed-meta:economic:gscpi': { fetchedAt: now, recordCount: 24 },
     'seed-meta:trade:customs-revenue': { fetchedAt: now, recordCount: 1 },
+    'seed-meta:supply_chain:hormuz_monitor': { fetchedAt: now, recordCount: 30, newestItemAt: now, maxContentAgeMin: 360 },
     ...meta,
   };
   const originalFetch = globalThis.fetch;
