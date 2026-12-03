@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428675
+    "raw": 428824
   },
   "chunks": {
     "analytics": {
@@ -19,7 +19,7 @@
       "files": 1
     },
     "clerk": {
-      "raw": 29249,
+      "raw": 29398,
       "files": 1
     },
     "convex-client": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1916008
+      "raw": 1916323
     },
     "chunks": {
       "App": {
-        "raw": 1113818,
+        "raw": 1114040,
         "files": 1
       },
       "ai-flow-settings": {
@@ -161,7 +161,7 @@
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 159279,
+        "raw": 159372,
         "files": 1
       },
       "index": {
