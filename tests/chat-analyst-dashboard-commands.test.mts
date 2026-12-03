@@ -593,9 +593,48 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
       ['Open investigation inv_abc123 and explain how to read it', ['open_investigation']],
       ['Can you open Market Breadth and explain how to read it?', breadth],
       ['Open Market Breadth and explain how to read it. Zoom the map to Ukraine.', [...breadth, ...ukraine]],
-      ['Open Market Breadth and explain how to read it, then zoom the map to Ukraine', [...breadth, ...ukraine]],
-      ['Open Market Breadth and explain how to read it, then turn on the Conflict Zones layer', [...breadth, ...conflict]],
       ['Zoom the map to Ukraine, then turn on the Conflict Zones layer and explain what it shows', [...ukraine, ...conflict]],
+    ]), []);
+  });
+
+  // "Explain how to open settings and zoom the map" asks how to do both, so
+  // nothing after the request is a command, however it is joined.
+  it('ends the command at the request, whatever the request goes on to name', () => {
+    const markets = ['open_panel:markets'];
+    assert.deepEqual(mismatches([
+      ['Open Markets and explain how to open settings and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it, then zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to hide the Fires layer and turn on the Conflict Zones layer', markets],
+      ['Open Markets and show me how to open settings and pin inv_abc123', markets],
+      ['Open Markets, then show me how to open settings and zoom the map to Ukraine', markets],
+      ['Open Markets and explain how to read it; then hide the Fires layer', markets],
+    ]), []);
+  });
+
+  it('reads the layers before a request that ends on the map', () => {
+    const fires = summarize('Hide the Fires layer');
+    const both = summarize('Turn on the Conflict Zones and Fires layers');
+    assert.deepEqual([fires.length, both.length], [1, 1]);
+    assert.deepEqual(mismatches([
+      ['Hide the Fires layer, then tell me what changed on the map.', fires],
+      ['Hide the Fires layer on the map, then tell me what changed on the map', fires],
+      ['Turn on the Conflict Zones and Fires layers on the map and explain what they show on the map', both],
+      ['Hide the Fires and Ukraine layers, then tell me what changed on the map', []],
+    ]), []);
+  });
+
+  it('leaves a question in its own sentence to the reply', () => {
+    const breadth = summarize('Open Market Breadth');
+    assert.deepEqual(breadth.length, 1);
+    assert.deepEqual(mismatches([
+      ['Open the Market Breadth panel and explain how to read it. How do I open notification settings?', breadth],
+      ['Open the Market Breadth panel. How do I open notification settings?', breadth],
+      ['Open the Markets panel. How do I open investigation inv_abc123?', ['open_panel:markets']],
+      ['Open the Markets panel. Did anyone pin inv_abc123?', ['open_panel:markets']],
+      ['Open the Markets panel. Can you open notification settings?', ['open_panel:markets', 'open_settings:notifications']],
+      ['Open the Markets panel. Then open investigation inv_abc123', ['open_investigation', 'open_panel:markets']],
+      ['Open the Markets panel. How do I cancel my subscription?', ['open_panel:markets', 'open_billing']],
     ]), []);
   });
 

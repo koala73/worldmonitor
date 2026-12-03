@@ -174,11 +174,21 @@ function parsePanelClause(clause: string): PanelCommand | null {
 
 const QUESTION_SENTENCE_RE = /^\s*(?:what|why|how|when|where|who|which|is|are|was|were|do|does|did)\b|\?\s*$/i;
 
+function isQuestionSentence(rawSentence: string): boolean {
+  const sentence = stripLeadingInterjection(rawSentence);
+  return !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence);
+}
+
 // "Open markets. What do they mean for trade?" reads as analysis.
 function hasQuestionSentence(query: string): boolean {
-  return splitSentences(stripLeadingInterjection(query))
-    .map(stripLeadingInterjection)
-    .some((sentence) => !COMMAND_START_RE.test(sentence) && QUESTION_SENTENCE_RE.test(sentence));
+  return splitSentences(stripLeadingInterjection(query)).some(isQuestionSentence);
+}
+
+// The sentences a settings or investigation command can sit in. "Open the
+// Markets panel. How do I open notification settings?" asks about Settings
+// and opens only the panel.
+function withoutQuestionSentences(query: string): string {
+  return splitSentences(query).filter((sentence) => !isQuestionSentence(sentence)).join(' ');
 }
 
 const LAYER_CLAUSE_RE = new RegExp(
@@ -206,14 +216,8 @@ interface LayerCommand {
 
 // Every item of the list must be a layer label, so "Turn on the Fires and
 // Ukraine layers" switches nothing.
-function parseLayerClause(clause: string): LayerCommand | null {
-  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
-  if (!groups?.object) return null;
-  const object = groups.object.replace(TRAILING_FILLER_RE, '');
-  // A request for analysis may follow the layers: "Hide the Fires layer, then
-  // tell me what changed".
-  const list = (LAYER_OBJECT_RE.exec(object) ?? LAYER_OBJECT_RE.exec(REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? ''))
-    ?.groups?.list;
+function namedLayers(object: string): { list: string; layers: LayerName[] } | null {
+  const list = LAYER_OBJECT_RE.exec(object)?.groups?.list;
   if (!list) return null;
   const layers: LayerName[] = [];
   for (const item of list.split(LAYER_LIST_SEPARATOR_RE)) {
@@ -221,8 +225,19 @@ function parseLayerClause(clause: string): LayerCommand | null {
     if (!layer) return null;
     layers.push(layer);
   }
+  return { list, layers };
+}
+
+function parseLayerClause(clause: string): LayerCommand | null {
+  const groups = LAYER_CLAUSE_RE.exec(clause)?.groups;
+  if (!groups?.object) return null;
+  const object = groups.object.replace(TRAILING_FILLER_RE, '');
+  // A request for analysis may follow the layers: "Hide the Fires layer, then
+  // tell me what changed on the map".
+  const named = namedLayers(object) ?? namedLayers(REQUEST_AFTER_NAME_RE.exec(object)?.groups?.name ?? '');
+  if (!named) return null;
   const namesStart = clause.length - groups.object.length;
-  return { on: groups.on !== undefined, layers, namesStart, namesEnd: namesStart + list.length };
+  return { on: groups.on !== undefined, layers: named.layers, namesStart, namesEnd: namesStart + named.list.length };
 }
 
 // A chain point splits only when what follows is itself a command, so "Open
@@ -256,33 +271,33 @@ function commandClauses(sentence: string): string[] {
   return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
 }
 
-// A sentence that opens with a command, without the requests that ask how,
-// why or what. "Open Markets and explain how to read it" asks how to read the
-// panel, so the question is for the reply and the panel opens. "Show me how to
-// open Markets" has no command before its question and stays whole.
+// A sentence that opens with a command, up to the first request that asks
+// how, why or what. "Open Markets and explain how to read it" asks how to read
+// the panel, so the question is for the reply and the panel opens. The request
+// takes the rest of the sentence: "…explain how to open settings and zoom the
+// map" asks how to do both. "Show me how to open Markets" has no command
+// before its question and stays whole.
 function withoutExplanatoryRequests(sentence: string): string {
   const lead = sentence.length - stripLeadingInterjection(sentence).length;
   const body = sentence.slice(lead);
   if (!COMMAND_START_RE.test(body)) return sentence;
-  const spans = commandClauseSpans(body);
-  let kept = body;
-  // Right to left, so the offsets of earlier clauses stay valid.
-  for (const [index, { start, end }] of [...spans.entries()].reverse()) {
+  let commandsEnd = 0;
+  for (const { start, end } of commandClauseSpans(body)) {
     const clause = body.slice(start, end);
     const request = ANALYSIS_REQUEST_RE.exec(clause);
-    const command = request ? clause.slice(0, request.index) : clause;
-    const previous = spans[index - 1];
-    if (ANALYTICAL_SHOW_CLAUSE_RE.test(command)) {
-      // "…, then show me how to open settings" is itself the request.
-      if (previous) kept = kept.slice(0, previous.end) + kept.slice(end);
-    } else if (request && ANALYTICAL_SHOW_CLAUSE_RE.test(clause.slice(request.index))) {
-      kept = kept.slice(0, start + request.index) + kept.slice(end);
+    // "…, then show me how to open settings" is itself the request.
+    if (ANALYTICAL_SHOW_CLAUSE_RE.test(request ? clause.slice(0, request.index) : clause)) break;
+    if (request && ANALYTICAL_SHOW_CLAUSE_RE.test(clause.slice(request.index))) {
+      commandsEnd = start + request.index;
+      break;
     }
+    commandsEnd = end;
   }
-  if (kept === body) return sentence;
-  // The cut may take the full stop, which still ends the sentence.
-  const ended = /[.?!]\s*$/.test(body) && !/[.?!]\s*$/.test(kept);
-  return sentence.slice(0, lead) + kept.replace(/[\s,;—–-]+$/, '') + (ended ? '.' : '');
+  if (commandsEnd === 0 || commandsEnd === body.length) return sentence;
+  const commands = body.slice(0, commandsEnd).replace(/[\s,;—–-]+$/, '');
+  // The request took the full stop, which still ends the sentence.
+  const ended = /[.?!]\s*$/.test(body) && !/[.?!]$/.test(commands);
+  return sentence.slice(0, lead) + commands + (ended ? '.' : '');
 }
 
 // The message as the command grammar reads it.
@@ -685,10 +700,14 @@ function buildLayersAction(query: string): AgentBusAction | null {
   });
 }
 
+function opensSettings(query: string): boolean {
+  return !isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(withoutQuestionSentences(query));
+}
+
 function buildOpenSettingsAction(query: string): AgentBusAction | null {
-  if (isAnalyticalQuestion(query)) return null;
-  if (!OPEN_SETTINGS_COMMAND_RE.test(query)) return null;
-  const matched = SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(query));
+  if (!opensSettings(query)) return null;
+  const commands = withoutQuestionSentences(query);
+  const matched = SETTINGS_SECTION_INTENTS.find((candidate) => candidate.pattern.test(commands));
   return validatedAction({
     type: 'open_settings',
     label: matched?.label ?? 'Open Settings',
@@ -700,9 +719,7 @@ function buildOpenSettingsAction(query: string): AgentBusAction | null {
 function buildOpenBillingAction(query: string): AgentBusAction | null {
   // If user gave a direct imperative "open account/billing settings", let
   // open_settings handle it rather than emitting duplicate handoff chips.
-  if (!isAnalyticalQuestion(query) && OPEN_SETTINGS_COMMAND_RE.test(query)) {
-    return null;
-  }
+  if (opensSettings(query)) return null;
   if (BILLING_MANAGE_QUESTION_RE.test(query)) {
     return validatedAction({
       type: 'open_billing',
@@ -750,10 +767,11 @@ function buildSuggestWidgetAction(query: string): AgentBusAction | null {
 
 function buildInvestigationAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
-  const match = INVESTIGATION_ID_IN_TEXT_RE.exec(query);
+  const commands = withoutQuestionSentences(query);
+  const match = INVESTIGATION_ID_IN_TEXT_RE.exec(commands);
   if (!match) return null;
   const investigationId = match[0].toLowerCase();
-  if (PIN_INVESTIGATION_RE.test(query)) {
+  if (PIN_INVESTIGATION_RE.test(commands)) {
     return validatedAction({
       type: 'pin_investigation',
       label: `Pin ${investigationId}`,
@@ -761,7 +779,7 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
       reason: 'Click to pin this investigation to your War Room workspace.',
     });
   }
-  if (OPEN_INVESTIGATION_RE.test(query)) {
+  if (OPEN_INVESTIGATION_RE.test(commands)) {
     return validatedAction({
       type: 'open_investigation',
       label: `Open ${investigationId}`,
