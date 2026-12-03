@@ -124,7 +124,8 @@ import { mlWorker } from '@/services/ml-worker';
 import { WM_OPEN_NOTIFICATIONS_FOR_COUNTRY } from '@/utils/notify-country-link';
 import { AuthLauncher } from '@/components/AuthLauncher';
 import { AuthHeaderWidget } from '@/components/AuthHeaderWidget';
-import { t } from '@/services/i18n';
+import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
+import { headerClockFormatter } from '@/utils/header-clock';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { TvModeController } from '@/services/tv-mode';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
@@ -2569,8 +2570,9 @@ export class EventHandlerManager implements AppModule {
   startHeaderClock(): void {
     const el = document.getElementById('headerClock');
     if (!el) return;
+    const format = headerClockFormatter(getCurrentLanguage(), getLocale());
     const tick = () => {
-      el.textContent = new Date().toUTCString().replace('GMT', 'UTC');
+      el.textContent = format(new Date());
     };
     tick();
     this.clockIntervalId = setInterval(tick, 1000);
