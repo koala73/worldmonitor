@@ -655,8 +655,14 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
       ['Open the Markets panel. Show me how to zoom the map to Asia.', ['open_panel:markets']],
       ['Show me how to open notification settings.', []],
       ['How to pin inv_abc123?', []],
-      ['Show me how to open notification settings. Then zoom the map to Ukraine.', ukraine],
-      ['Show me how to open notification settings. Open display settings.', ['open_settings:display']],
+    ]), []);
+    // A message that opens with a how-to question stays a question for the
+    // settings, investigation and map builders, as it was before.
+    assert.deepEqual(mismatches([
+      ['Show me how to open notification settings. Then zoom the map to Ukraine.', []],
+      ['Show me how to open notification settings. Open display settings.', []],
+      ['Show me how to read the map. I need to know whether I should zoom the map to Asia.', []],
+      ['Show me how to read it. Open investigation inv_abc123', []],
     ]), []);
   });
 

@@ -307,10 +307,13 @@ function commandText(query: string): string {
 }
 
 // A sentence that is still a how-to question has no command before its
-// question, so it is for the reply: "Open notification settings. Show me how
-// to set up alerts."
+// question, so after the opening sentence it is for the reply: "Open
+// notification settings. Show me how to set up alerts." A message that opens
+// with one stays a question.
 function withoutHowToSentences(text: string): string {
-  return splitSentences(text).filter((sentence) => !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence)).join(' ');
+  return splitSentences(text)
+    .filter((sentence, index) => index === 0 || !ANALYTICAL_SHOW_CLAUSE_RE.test(sentence))
+    .join(' ');
 }
 
 // The panel and layer grammars already act on a message that opens this way,
