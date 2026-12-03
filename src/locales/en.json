@@ -1742,7 +1742,20 @@
         "conflictEventsCount_other": "{{count}} conflict events",
         "fatalitiesCount_one": "{{count}} fatality",
         "fatalitiesCount_other": "{{count}} fatalities",
-        "namedFinancialCenter": "{{name}} financial center"
+        "namedFinancialCenter": "{{name}} financial center",
+        "climateTypes": {
+          "warm": "Warm anomaly",
+          "cold": "Cold anomaly",
+          "wet": "Wet anomaly",
+          "dry": "Dry anomaly",
+          "mixed": "Mixed anomaly"
+        },
+        "renewableTypes": {
+          "solar": "Solar",
+          "wind": "Wind",
+          "hydro": "Hydropower",
+          "geothermal": "Geothermal"
+        }
       },
       "layerHelp": {
         "title": "Map Layers Guide",
@@ -4230,7 +4243,8 @@
       "normal": "Normal",
       "spike": "Spike",
       "watch": "Watch",
-      "stable": "Stable"
+      "stable": "Stable",
+      "confirmed": "Confirmed"
     },
     "statusValues": {
       "active": "Active",
@@ -4262,7 +4276,10 @@
       "operational": "Operational",
       "reduced": "Reduced",
       "offline": "Offline",
-      "disputed": "Disputed"
+      "disputed": "Disputed",
+      "flowing": "Flowing",
+      "cancelled": "Cancelled",
+      "closed": "Closed"
     },
     "aptTactics": {
       "reconnaissance": "Reconnaissance",

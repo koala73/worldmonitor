@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}}개 출처 보고",
         "webcamsCount_other": "{{count}}개 웹캠",
         "conflictEventsCount_other": "{{count}}건의 분쟁 사건",
-        "fatalitiesCount_other": "{{count}}명의 사망자"
+        "fatalitiesCount_other": "{{count}}명의 사망자",
+        "climateTypes": {
+          "warm": "고온 이상",
+          "cold": "저온 이상",
+          "wet": "습윤 이상",
+          "dry": "건조 이상",
+          "mixed": "혼합 이상"
+        },
+        "renewableTypes": {
+          "solar": "태양광",
+          "wind": "풍력",
+          "hydro": "수력",
+          "geothermal": "지열"
+        }
       },
       "layerHelp": {
         "title": "지도 레이어 가이드",
@@ -4086,7 +4099,8 @@
       "normal": "정상",
       "spike": "급증",
       "watch": "주의",
-      "stable": "안정"
+      "stable": "안정",
+      "confirmed": "확인됨"
     },
     "statusValues": {
       "active": "가동 중",
@@ -4118,7 +4132,10 @@
       "operational": "가동 중",
       "reduced": "축소",
       "offline": "가동 중단",
-      "disputed": "분쟁 중"
+      "disputed": "분쟁 중",
+      "flowing": "운송 중",
+      "cancelled": "취소됨",
+      "closed": "종료됨"
     },
     "aptTactics": {
       "reconnaissance": "정찰",

@@ -725,7 +725,20 @@
         "conflictEventsCount_one": "{{count}} conflictgebeurtenis",
         "conflictEventsCount_other": "{{count}} conflictgebeurtenissen",
         "fatalitiesCount_one": "{{count}} dodelijk slachtoffer",
-        "fatalitiesCount_other": "{{count}} dodelijke slachtoffers"
+        "fatalitiesCount_other": "{{count}} dodelijke slachtoffers",
+        "climateTypes": {
+          "warm": "Warmte-anomalie",
+          "cold": "Koudeanomalie",
+          "wet": "Natte anomalie",
+          "dry": "Droge anomalie",
+          "mixed": "Gemengde anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Zonne-energie",
+          "wind": "Wind",
+          "hydro": "Waterkracht",
+          "geothermal": "Geothermisch"
+        }
       },
       "layerHelp": {
         "title": "Gids voor kaartlagen",
@@ -3695,7 +3708,8 @@
       "normal": "Normaal",
       "spike": "Piek",
       "watch": "Waakzaamheid",
-      "stable": "Stabiel"
+      "stable": "Stabiel",
+      "confirmed": "Bevestigd"
     },
     "statusValues": {
       "active": "Actief",
@@ -3727,7 +3741,10 @@
       "operational": "Operationeel",
       "reduced": "Verminderd",
       "offline": "Buiten gebruik",
-      "disputed": "Betwist"
+      "disputed": "Betwist",
+      "flowing": "Stroomt",
+      "cancelled": "Geannuleerd",
+      "closed": "Gesloten"
     },
     "aptTactics": {
       "reconnaissance": "Verkenning",

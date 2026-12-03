@@ -1320,7 +1320,20 @@
         "conflictEventsCount_other": "{{count}} eventos de conflicto",
         "fatalitiesCount_one": "{{count}} fallecido",
         "fatalitiesCount_many": "{{count}} fallecidos",
-        "fatalitiesCount_other": "{{count}} fallecidos"
+        "fatalitiesCount_other": "{{count}} fallecidos",
+        "climateTypes": {
+          "warm": "Anomalía cálida",
+          "cold": "Anomalía fría",
+          "wet": "Anomalía húmeda",
+          "dry": "Anomalía seca",
+          "mixed": "Anomalía mixta"
+        },
+        "renewableTypes": {
+          "solar": "Solar",
+          "wind": "Eólica",
+          "hydro": "Hidroeléctrica",
+          "geothermal": "Geotérmica"
+        }
       },
       "layerHelp": {
         "title": "Guía de capas de mapas",
@@ -4144,7 +4157,8 @@
       "normal": "Normal",
       "spike": "Pico",
       "watch": "Vigilancia",
-      "stable": "Estable"
+      "stable": "Estable",
+      "confirmed": "Confirmado"
     },
     "statusValues": {
       "active": "Activo",
@@ -4176,7 +4190,10 @@
       "operational": "Operativo",
       "reduced": "Reducido",
       "offline": "Fuera de servicio",
-      "disputed": "En disputa"
+      "disputed": "En disputa",
+      "flowing": "Con flujo",
+      "cancelled": "Cancelado",
+      "closed": "Cerrado"
     },
     "aptTactics": {
       "reconnaissance": "Reconocimiento",

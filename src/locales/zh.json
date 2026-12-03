@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}} 个信息源报告",
         "webcamsCount_other": "{{count}} 个网络摄像头",
         "conflictEventsCount_other": "{{count}} 起冲突事件",
-        "fatalitiesCount_other": "{{count}} 人丧生"
+        "fatalitiesCount_other": "{{count}} 人丧生",
+        "climateTypes": {
+          "warm": "温暖异常",
+          "cold": "寒冷异常",
+          "wet": "潮湿异常",
+          "dry": "干燥异常",
+          "mixed": "混合异常"
+        },
+        "renewableTypes": {
+          "solar": "太阳能",
+          "wind": "风能",
+          "hydro": "水力发电",
+          "geothermal": "地热能"
+        }
       },
       "layerHelp": {
         "title": "地图图层指南",
@@ -4086,7 +4099,8 @@
       "normal": "正常",
       "spike": "激增",
       "watch": "关注",
-      "stable": "稳定"
+      "stable": "稳定",
+      "confirmed": "已确认"
     },
     "statusValues": {
       "active": "运行中",
@@ -4118,7 +4132,10 @@
       "operational": "运行中",
       "reduced": "减量运行",
       "offline": "停运",
-      "disputed": "有争议"
+      "disputed": "有争议",
+      "flowing": "输送中",
+      "cancelled": "已取消",
+      "closed": "已关闭"
     },
     "aptTactics": {
       "reconnaissance": "侦察",

@@ -1631,7 +1631,20 @@
         "conflictEventsCount_one": "{{count}} konfliktus esemény",
         "conflictEventsCount_other": "{{count}} konfliktus esemény",
         "fatalitiesCount_one": "{{count}} halott",
-        "fatalitiesCount_other": "{{count}} halott"
+        "fatalitiesCount_other": "{{count}} halott",
+        "climateTypes": {
+          "warm": "Meleg anomália",
+          "cold": "Hideg anomália",
+          "wet": "Nedves anomália",
+          "dry": "Száraz anomália",
+          "mixed": "Vegyes anomália"
+        },
+        "renewableTypes": {
+          "solar": "Napenergia",
+          "wind": "Szélenergia",
+          "hydro": "Vízenergia",
+          "geothermal": "Geotermikus energia"
+        }
       },
       "layerHelp": {
         "title": "Térképrétegek útmutatója",
@@ -4184,7 +4197,8 @@
       "normal": "Normál",
       "spike": "Kiugrás",
       "watch": "Figyelés",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Megerősített"
     },
     "statusValues": {
       "active": "Aktív",
@@ -4216,7 +4230,10 @@
       "operational": "Üzemel",
       "reduced": "Csökkentett",
       "offline": "Üzemen kívül",
-      "disputed": "Vitatott"
+      "disputed": "Vitatott",
+      "flowing": "Áramlik",
+      "cancelled": "Törölve",
+      "closed": "Lezárva"
     },
     "aptTactics": {
       "reconnaissance": "Felderítés",

@@ -725,7 +725,20 @@
         "conflictEventsCount_one": "{{count}} konflikthändelse",
         "conflictEventsCount_other": "{{count}} konflikthändelser",
         "fatalitiesCount_one": "{{count}} dödsfall",
-        "fatalitiesCount_other": "{{count}} dödsfall"
+        "fatalitiesCount_other": "{{count}} dödsfall",
+        "climateTypes": {
+          "warm": "Värmeanomali",
+          "cold": "Köldanomali",
+          "wet": "Våtanomali",
+          "dry": "Torkanomali",
+          "mixed": "Blandad anomali"
+        },
+        "renewableTypes": {
+          "solar": "Sol",
+          "wind": "Vind",
+          "hydro": "Vattenkraft",
+          "geothermal": "Geotermisk"
+        }
       },
       "layerHelp": {
         "title": "Kartlagerguide",
@@ -3695,7 +3708,8 @@
       "normal": "Normal",
       "spike": "Topp",
       "watch": "Bevakning",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bekräftad"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -3727,7 +3741,10 @@
       "operational": "I drift",
       "reduced": "Reducerad",
       "offline": "Ur drift",
-      "disputed": "Omtvistad"
+      "disputed": "Omtvistad",
+      "flowing": "Flödar",
+      "cancelled": "Inställd",
+      "closed": "Stängd"
     },
     "aptTactics": {
       "reconnaissance": "Rekognosering",

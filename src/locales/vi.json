@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}} nguồn báo cáo",
         "webcamsCount_other": "{{count}} webcam",
         "conflictEventsCount_other": "{{count}} sự kiện xung đột",
-        "fatalitiesCount_other": "{{count}} ca tử vong"
+        "fatalitiesCount_other": "{{count}} ca tử vong",
+        "climateTypes": {
+          "warm": "Bất thường ấm",
+          "cold": "Bất thường lạnh",
+          "wet": "Bất thường ẩm",
+          "dry": "Bất thường khô",
+          "mixed": "Bất thường hỗn hợp"
+        },
+        "renewableTypes": {
+          "solar": "Năng lượng mặt trời",
+          "wind": "Năng lượng gió",
+          "hydro": "Thủy điện",
+          "geothermal": "Địa nhiệt"
+        }
       },
       "layerHelp": {
         "title": "Hướng dẫn Lớp Bản đồ",
@@ -4086,7 +4099,8 @@
       "normal": "Bình thường",
       "spike": "Tăng đột biến",
       "watch": "Theo dõi",
-      "stable": "Ổn định"
+      "stable": "Ổn định",
+      "confirmed": "Đã xác nhận"
     },
     "statusValues": {
       "active": "Đang hoạt động",
@@ -4118,7 +4132,10 @@
       "operational": "Đang hoạt động",
       "reduced": "Giảm công suất",
       "offline": "Ngừng hoạt động",
-      "disputed": "Đang tranh chấp"
+      "disputed": "Đang tranh chấp",
+      "flowing": "Đang lưu thông",
+      "cancelled": "Đã hủy",
+      "closed": "Đã đóng"
     },
     "aptTactics": {
       "reconnaissance": "Trinh sát",

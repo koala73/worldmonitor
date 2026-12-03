@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}} 個資訊源報告",
         "webcamsCount_other": "{{count}} 個網路攝影機",
         "conflictEventsCount_other": "{{count}} 起衝突事件",
-        "fatalitiesCount_other": "{{count}} 人喪生"
+        "fatalitiesCount_other": "{{count}} 人喪生",
+        "climateTypes": {
+          "warm": "溫暖異常",
+          "cold": "寒冷異常",
+          "wet": "潮溼異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽能",
+          "wind": "風能",
+          "hydro": "水力發電",
+          "geothermal": "地熱能"
+        }
       },
       "layerHelp": {
         "title": "地圖圖層指南",
@@ -4086,7 +4099,8 @@
       "normal": "正常",
       "spike": "激增",
       "watch": "關注",
-      "stable": "穩定"
+      "stable": "穩定",
+      "confirmed": "已確認"
     },
     "statusValues": {
       "active": "執行中",
@@ -4118,7 +4132,10 @@
       "operational": "執行中",
       "reduced": "減量執行",
       "offline": "停運",
-      "disputed": "有爭議"
+      "disputed": "有爭議",
+      "flowing": "輸送中",
+      "cancelled": "已取消",
+      "closed": "已關閉"
     },
     "aptTactics": {
       "reconnaissance": "偵察",

@@ -24,7 +24,7 @@ import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/ge
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
 import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
-import { getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { sweptSwath, type OrbitalTarget, type PassTrack, type TrackPoint } from '@/services/orbital/track-geometry';
 import { reservoirHeadline, reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
@@ -47,7 +47,7 @@ import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
-import { countryLabel, lookupLabel, severityLabel } from './map-popup-i18n';
+import { countryLabel, lookupLabel, severityLabel, statusLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
@@ -1764,7 +1764,7 @@ export class GlobeMap {
              `<br><span style="opacity:.5;">${t('popups.aircraft.heading')}: ${compass} (${Math.round(d.heading ?? 0)}°)</span>`;
     } else if (d._kind === 'vessel') {
       const deployStatus = d.usniDeploymentStatus && d.usniDeploymentStatus !== 'unknown'
-        ? ` <span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">[${esc(d.usniDeploymentStatus.toUpperCase().replace('-', ' '))}]</span>`
+        ? ` <span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">[${esc(statusLabel(d.usniDeploymentStatus.replace('-', ' ')))}]</span>`
         : '';
       const darkWarning = d.isDark
         ? `<br><span style="color:#ff4444;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:bold;">⚠ ${t('popups.militaryVessel.aisDark')}</span>`
@@ -1803,11 +1803,11 @@ export class GlobeMap {
         + (d.region ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.region)}</span>` : '');
     } else if (d._kind === 'weather') {
       const wc = d.severity === 'Extreme' ? '#ff0044' : d.severity === 'Severe' ? '#ff6600' : '#88aaff';
-      html = `<span style="color:${wc};font-weight:bold;">⚡ ${esc(d.severity)}</span>` +
+      html = `<span style="color:${wc};font-weight:bold;">⚡ ${esc(severityLabel(d.severity, { upper: false }))}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.headline.slice(0, 90))}</span>`;
     } else if (d._kind === 'radiation') {
       const rc = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
-      html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(d.severity.toUpperCase())}</span>` +
+      html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(severityLabel(d.severity))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.location)}, ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${fixed(d.value, 1)} ${esc(d.unit)} · ${esc(t('components.deckgl.tooltip.vsBaseline', { delta: `${d.delta >= 0 ? '+' : ''}${fixed(d.delta, 1)}` }))}</span>` +
              `<br><span style="opacity:.55;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(severityLabel(d.confidence))}${d.corroborated ? ` · ${esc(t('popups.mapPopup.radiation.confirmed'))}` : ''}${d.conflictingSources ? ` · ${esc(t('popups.mapPopup.radiation.conflictingSources'))}` : ''}</span>`;
@@ -1831,7 +1831,7 @@ export class GlobeMap {
              `<br><span style="opacity:.7;">${esc(t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.percentage, 1)}%` }))}</span>`;
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : '#ffaa00';
-      html = `<span style="color:${sc};font-weight:bold;">🛡 ${d.severity.toUpperCase()}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">🛡 ${esc(severityLabel(d.severity))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.type)}</span>` +
              `<br><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.indicator.slice(0, 40))}</span>`;
     } else if (d._kind === 'fire') {
@@ -1857,9 +1857,9 @@ export class GlobeMap {
       html = renderCrossBorderDetails(d.point);
     } else if (d._kind === 'climate') {
       const tc = d.type === 'warm' ? '#ff4400' : d.type === 'cold' ? '#44aaff' : '#88ff88';
-      html = `<span style="color:${tc};font-weight:bold;">🌡 ${esc(d.type.toUpperCase())}</span>` +
+      html = `<span style="color:${tc};font-weight:bold;">🌡 ${esc((lookupLabel('components.deckgl.tooltip.climateTypes', d.type) ?? d.type).toLocaleUpperCase(getCurrentLanguageTag()))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.zone)}</span>` +
-             `<br><span style="opacity:.5;">ΔT: ${d.tempDelta > 0 ? '+' : ''}${d.tempDelta.toFixed(1)}°C · ${esc(d.severity)}</span>`;
+             `<br><span style="opacity:.5;">ΔT: ${d.tempDelta > 0 ? '+' : ''}${fixed(d.tempDelta, 1)}°C · ${esc(severityLabel(d.severity, { upper: false }))}</span>`;
     } else if (d._kind === 'gpsjam') {
       const gc = d.level === 'high' ? '#ff2020' : '#ff8800';
       html = `<span style="color:${gc};font-weight:bold;">📡 ${t('components.deckgl.tooltip.gpsJamming')}</span>` +
@@ -1930,9 +1930,9 @@ export class GlobeMap {
                : d.severity === 'moderate' ? '#ffaa00'
                : d.severity === 'unknown' ? '#7d7d8a'
                : '#ffee44';
-      html = `<span style="color:${sc};font-weight:bold;">✈ ${esc(d.iata)} — ${esc(d.severity.toUpperCase())}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">✈ ${esc(d.iata)} — ${esc(severityLabel(d.severity))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.name)}, ${country(d.country)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.delayType.replace(/_/g, ' '))}` +
+             `<br><span style="opacity:.7;">${esc(d.delayType === 'general' ? t('popups.flight.delaysReported') : lookupLabel('popups.flight', d.delayType) ?? d.delayType.replace(/_/g, ' '))}` +
              (d.avgDelayMinutes > 0 ? ` · ${esc(t('components.deckgl.tooltip.avgDelay', { minutes: d.avgDelayMinutes }))}` : '') + `</span>` +
              (d.reason ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.reason.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'notamRing') {
@@ -1941,7 +1941,7 @@ export class GlobeMap {
              (d.reason ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.reason.slice(0, 100))}</span>` : '');
     } else if (d._kind === 'cableAdvisory') {
       const sc = d.severity === 'fault' ? '#ff2020' : '#ff8800';
-      html = `<span style="color:${sc};font-weight:bold;">🔌 ${esc(d.severity.toUpperCase())} — ${esc(d.title.slice(0, 50))}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">🔌 ${esc(t(d.severity === 'fault' ? 'popups.cable.fault' : 'popups.cable.degraded').toLocaleUpperCase(getCurrentLanguageTag()))} — ${esc(d.title.slice(0, 50))}</span>` +
              (d.impact ? `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.impact.slice(0, 70))}</span>` : '') +
              (d.repairEta ? `<br><span style="opacity:.5;">${t('popups.repairEta')}: ${esc(d.repairEta)}</span>` : '');
     } else if (d._kind === 'repairShip') {

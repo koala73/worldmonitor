@@ -95,7 +95,7 @@ import { getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
 import { isHollowStatus, reservoirHeadline, reservoirTone, reservoirToneRgb, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
-import { countryLabel, severityLabel as popupSeverityLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
+import { countryLabel, lookupLabel, severityLabel as popupSeverityLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
 import { debounce, rafSchedule, getCurrentTheme } from '@/utils/index';
 import { createIdleAwareFrameProvider } from '@/utils/idle-aware-frame-provider';
 import { isInputPending, scheduleYield } from '@/utils/after-paint';
@@ -5413,6 +5413,12 @@ export class DeckGLMap {
       const number = value == null || value === '' ? NaN : Number(value);
       return Number.isFinite(number) ? text(number.toLocaleString(getLocale(), digits == null ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })) : '—';
     };
+    // The engine only picks a plural form for a finite count, so a malformed
+    // feed count reads the "other" form with a dash instead of the raw key.
+    const countLabel = (key: string, value: unknown): string => {
+      const number = value == null || value === '' ? NaN : Number(value);
+      return text(Number.isFinite(number) ? t(key, { count: number }) : t(`${key}_other`, { count: '—' }));
+    };
 
     switch (layerId) {
       case 'hotspots-layer':
@@ -5456,7 +5462,7 @@ export class DeckGLMap {
       case 'bases-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${country(obj.country)}${obj.kind ? ` · ${text(obj.kind)}` : ''}</div>` };
       case 'bases-cluster-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(t('components.deckgl.tooltip.basesCount', { count: Number(obj.count) }))}</strong></div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${countLabel('components.deckgl.tooltip.basesCount', obj.count)}</strong></div>` };
       case 'nuclear-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.type)}</div>` };
       case 'datacenters-layer':
@@ -5477,7 +5483,7 @@ export class DeckGLMap {
               ? t('popups.pipeline.types.products')
               : `${text(commodity)} ${t('components.deckgl.tooltip.pipeline')}`.trim();
         if (hasBadge) {
-          const badge = String(obj.badge).toUpperCase();
+          const badge = popupStatusLabel(String(obj.badge));
           return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${commodityLabel} · <strong>${text(badge)}</strong></div>` };
         }
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${commodityLabel}</div>` };
@@ -5489,7 +5495,7 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${typeLabel} · ${country(obj.country)} · ${cap}<br/><strong>${text(badge)}</strong></div>` };
       }
       case 'fuel-shortages-layer': {
-        const severity = String(obj.severity || 'watch').toUpperCase();
+        const severity = popupSeverityLabel(String(obj.severity || 'watch'));
         return { html: `<div class="deckgl-tooltip"><strong>${country(obj.country)} · ${text(obj.product)}</strong><br/>${text(obj.description)}<br/><strong>${text(severity)}</strong></div>` };
       }
       case 'conflict-zones-layer': {
@@ -5539,11 +5545,11 @@ export class DeckGLMap {
         const item = (obj as { item: DiseaseOutbreakItem }).item;
         if (!item) return null;
         const lvlColor = item.alertLevel === 'alert' ? '#e74c3c' : item.alertLevel === 'warning' ? '#e67e22' : '#f1c40f';
-        const casesHtml = item.cases ? ` | ${text(t('components.deckgl.tooltip.cases', { count: Number(item.cases) }))}` : '';
+        const casesHtml = item.cases ? ` | ${countLabel('components.deckgl.tooltip.cases', item.cases)}` : '';
         const dateStr = new Date(item.publishedAt).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
         const metaHtml = `<br/><span style="opacity:.6;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">${text(item.sourceName || '')} | ${dateStr}${casesHtml}</span>`;
         const summaryHtml = item.summary ? `<br/><span style="opacity:.75">${text(item.summary.slice(0, 100))}${item.summary.length > 100 ? '…' : ''}</span>` : '';
-        return { html: `<div class="deckgl-tooltip"><strong style="color:${lvlColor}">${text(item.alertLevel.toUpperCase())}</strong> ${text(item.disease)}<br/>${text(item.location)}${summaryHtml}${metaHtml}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong style="color:${lvlColor}">${text(lookupLabel('components.diseaseOutbreaks.levels', item.alertLevel) ?? item.alertLevel.toUpperCase())}</strong> ${text(item.disease)}<br/>${text(item.location)}${summaryHtml}${metaHtml}</div>` };
       }
       case 'radiation-watch-layer': {
         const severityLabel = obj.severity === 'spike' ? t('components.deckgl.layers.radiationSpike') : t('components.deckgl.layers.radiationElevated');
@@ -5679,7 +5685,7 @@ export class DeckGLMap {
       }
       case 'positive-events-layer': {
         const catLabel = obj.category ? obj.category.replace(/-/g, ' & ') : t('components.deckgl.tooltip.positiveEvent');
-        const countInfo = obj.count > 1 ? `<br/><span style="opacity:.7">${text(t('components.deckgl.tooltip.sourcesReporting', { count: Number(obj.count) }))}</span>` : '';
+        const countInfo = obj.count > 1 ? `<br/><span style="opacity:.7">${countLabel('components.deckgl.tooltip.sourcesReporting', obj.count)}</span>` : '';
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/><span style="text-transform:capitalize">${text(catLabel)}</span>${countInfo}</div>` };
       }
       case 'kindness-layer':
@@ -5726,7 +5732,9 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.commonName)}</strong><br/>${text(obj.recoveryZone?.name ?? obj.region)}<br/><span style="opacity:.7">${t('popups.status')}: ${text(obj.recoveryStatus)}</span></div>` };
       }
       case 'renewable-installations-layer': {
-        const riTypeLabel = obj.type ? String(obj.type).charAt(0).toUpperCase() + String(obj.type).slice(1) : t('components.deckgl.tooltip.renewable');
+        const riTypeLabel = obj.type
+          ? lookupLabel('components.deckgl.tooltip.renewableTypes', String(obj.type)) ?? String(obj.type).charAt(0).toUpperCase() + String(obj.type).slice(1)
+          : t('components.deckgl.tooltip.renewable');
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(riTypeLabel)} &middot; ${numericLabel(obj.capacityMW)} MW<br/><span style="opacity:.7">${country(obj.country)} &middot; ${numericLabel(obj.year, 0)}</span></div>` };
       }
       case 'gulf-investments-layer': {
@@ -5757,9 +5765,9 @@ export class DeckGLMap {
       }
       case 'webcam-layer': {
         const label = 'count' in obj
-          ? t('components.deckgl.tooltip.webcamsCount', { count: Number(obj.count) })
-          : (obj.title || obj.name || t('components.deckgl.tooltip.webcam'));
-        return { html: `<div class="deckgl-tooltip"><strong>${text(label)}</strong></div>` };
+          ? countLabel('components.deckgl.tooltip.webcamsCount', obj.count)
+          : text(obj.title || obj.name || t('components.deckgl.tooltip.webcam'));
+        return { html: `<div class="deckgl-tooltip"><strong>${label}</strong></div>` };
       }
       default:
         return null;

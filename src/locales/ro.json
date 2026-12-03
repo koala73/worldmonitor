@@ -1491,7 +1491,20 @@
         "conflictEventsCount_other": "{{count}} de evenimente de conflict",
         "fatalitiesCount_one": "{{count}} deces",
         "fatalitiesCount_few": "{{count}} decese",
-        "fatalitiesCount_other": "{{count}} de decese"
+        "fatalitiesCount_other": "{{count}} de decese",
+        "climateTypes": {
+          "warm": "Anomalie termică pozitivă",
+          "cold": "Anomalie termică negativă",
+          "wet": "Anomalie de precipitații",
+          "dry": "Anomalie de secetă",
+          "mixed": "Anomalie mixtă"
+        },
+        "renewableTypes": {
+          "solar": "Solară",
+          "wind": "Eoliană",
+          "hydro": "Hidroenergie",
+          "geothermal": "Geotermală"
+        }
       },
       "layerHelp": {
         "title": "Ghid pentru straturi de hartă",
@@ -4144,7 +4157,8 @@
       "normal": "Normal",
       "spike": "Vârf",
       "watch": "Supraveghere",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Confirmat"
     },
     "statusValues": {
       "active": "Activ",
@@ -4176,7 +4190,10 @@
       "operational": "Operațional",
       "reduced": "Redus",
       "offline": "Scos din funcțiune",
-      "disputed": "Disputat"
+      "disputed": "Disputat",
+      "flowing": "Flux activ",
+      "cancelled": "Anulat",
+      "closed": "Închis"
     },
     "aptTactics": {
       "reconnaissance": "Recunoaștere",

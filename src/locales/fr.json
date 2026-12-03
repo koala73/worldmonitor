@@ -1436,7 +1436,20 @@
         "conflictEventsCount_other": "{{count}} événements de conflit",
         "fatalitiesCount_one": "{{count}} décès",
         "fatalitiesCount_many": "{{count}} décès",
-        "fatalitiesCount_other": "{{count}} décès"
+        "fatalitiesCount_other": "{{count}} décès",
+        "climateTypes": {
+          "warm": "Anomalie chaude",
+          "cold": "Anomalie froide",
+          "wet": "Anomalie humide",
+          "dry": "Anomalie sèche",
+          "mixed": "Anomalie mixte"
+        },
+        "renewableTypes": {
+          "solar": "Solaire",
+          "wind": "Éolien",
+          "hydro": "Hydroélectricité",
+          "geothermal": "Géothermique"
+        }
       },
       "layerHelp": {
         "title": "Guide des couches de carte",
@@ -4144,7 +4157,8 @@
       "normal": "Normal",
       "spike": "Pic",
       "watch": "Surveillance",
-      "stable": "Stable"
+      "stable": "Stable",
+      "confirmed": "Confirmé"
     },
     "statusValues": {
       "active": "Actif",
@@ -4176,7 +4190,10 @@
       "operational": "Opérationnel",
       "reduced": "Réduit",
       "offline": "Hors service",
-      "disputed": "Contesté"
+      "disputed": "Contesté",
+      "flowing": "Flux actif",
+      "cancelled": "Annulé",
+      "closed": "Fermé"
     },
     "aptTactics": {
       "reconnaissance": "Reconnaissance",

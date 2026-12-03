@@ -1481,7 +1481,20 @@
         "conflictEventsCount_one": "{{count}} конфликтно събитие",
         "conflictEventsCount_other": "{{count}} конфликтни събития",
         "fatalitiesCount_one": "{{count}} жертва",
-        "fatalitiesCount_other": "{{count}} жертви"
+        "fatalitiesCount_other": "{{count}} жертви",
+        "climateTypes": {
+          "warm": "Топла аномалия",
+          "cold": "Студена аномалия",
+          "wet": "Влажна аномалия",
+          "dry": "Суха аномалия",
+          "mixed": "Смесена аномалия"
+        },
+        "renewableTypes": {
+          "solar": "Слънчева енергия",
+          "wind": "Вятърна енергия",
+          "hydro": "Хидроенергия",
+          "geothermal": "Геотермална енергия"
+        }
       },
       "layerHelp": {
         "title": "Ръководство за слоевете",
@@ -4115,7 +4128,8 @@
       "normal": "Нормално",
       "spike": "Скок",
       "watch": "Наблюдение",
-      "stable": "Стабилно"
+      "stable": "Стабилно",
+      "confirmed": "Потвърдено"
     },
     "statusValues": {
       "active": "Активен",
@@ -4147,7 +4161,10 @@
       "operational": "Работещ",
       "reduced": "Намален",
       "offline": "Извън експлоатация",
-      "disputed": "Спорен"
+      "disputed": "Спорен",
+      "flowing": "Тече",
+      "cancelled": "Отменено",
+      "closed": "Затворено"
     },
     "aptTactics": {
       "reconnaissance": "Разузнаване",

@@ -1481,7 +1481,20 @@
         "conflictEventsCount_one": "{{count}} συγκρουσιακό γεγονός",
         "conflictEventsCount_other": "{{count}} συγκρουσιακά γεγονότα",
         "fatalitiesCount_one": "{{count}} νεκρός",
-        "fatalitiesCount_other": "{{count}} νεκροί"
+        "fatalitiesCount_other": "{{count}} νεκροί",
+        "climateTypes": {
+          "warm": "Θερμή ανωμαλία",
+          "cold": "Ψυχρή ανωμαλία",
+          "wet": "Υγρή ανωμαλία",
+          "dry": "Ξηρή ανωμαλία",
+          "mixed": "Μικτή ανωμαλία"
+        },
+        "renewableTypes": {
+          "solar": "Ηλιακή",
+          "wind": "Αιολική",
+          "hydro": "Υδροηλεκτρική",
+          "geothermal": "Γεωθερμική"
+        }
       },
       "layerHelp": {
         "title": "Οδηγός Επιπέδων Χάρτη",
@@ -4115,7 +4128,8 @@
       "normal": "Κανονικό",
       "spike": "Αιχμή",
       "watch": "Επιτήρηση",
-      "stable": "Σταθερό"
+      "stable": "Σταθερό",
+      "confirmed": "Επιβεβαιωμένη"
     },
     "statusValues": {
       "active": "Ενεργό",
@@ -4147,7 +4161,10 @@
       "operational": "Σε λειτουργία",
       "reduced": "Μειωμένη",
       "offline": "Εκτός λειτουργίας",
-      "disputed": "Αμφισβητούμενη"
+      "disputed": "Αμφισβητούμενη",
+      "flowing": "Σε ροή",
+      "cancelled": "Ακυρώθηκε",
+      "closed": "Κλειστή"
     },
     "aptTactics": {
       "reconnaissance": "Αναγνώριση",

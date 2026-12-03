@@ -1631,7 +1631,20 @@
         "conflictEventsCount_one": "{{count}} संघर्ष घटना",
         "conflictEventsCount_other": "{{count}} संघर्ष घटनाएं",
         "fatalitiesCount_one": "{{count}} मौत",
-        "fatalitiesCount_other": "{{count}} मौतें"
+        "fatalitiesCount_other": "{{count}} मौतें",
+        "climateTypes": {
+          "warm": "गर्म विसंगति",
+          "cold": "ठंडी विसंगति",
+          "wet": "आर्द्र विसंगति",
+          "dry": "सूखी विसंगति",
+          "mixed": "मिश्रित विसंगति"
+        },
+        "renewableTypes": {
+          "solar": "सौर",
+          "wind": "पवन",
+          "hydro": "जलविद्युत",
+          "geothermal": "भूतापीय"
+        }
       },
       "layerHelp": {
         "title": "मानचित्र लेयर गाइड",
@@ -4184,7 +4197,8 @@
       "normal": "सामान्य",
       "spike": "उछाल",
       "watch": "निगरानी",
-      "stable": "स्थिर"
+      "stable": "स्थिर",
+      "confirmed": "पुष्टि किया गया"
     },
     "statusValues": {
       "active": "सक्रिय",
@@ -4216,7 +4230,10 @@
       "operational": "चालू",
       "reduced": "घटा हुआ",
       "offline": "बंद",
-      "disputed": "विवादित"
+      "disputed": "विवादित",
+      "flowing": "प्रवाहित",
+      "cancelled": "रद्द किया गया",
+      "closed": "बंद"
     },
     "aptTactics": {
       "reconnaissance": "टोही",

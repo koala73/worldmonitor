@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}} แหล่งข่าวรายงาน",
         "webcamsCount_other": "{{count}} กล้อง",
         "conflictEventsCount_other": "{{count}} เหตุการณ์ความขัดแย้ง",
-        "fatalitiesCount_other": "{{count}} ผู้เสียชีวิต"
+        "fatalitiesCount_other": "{{count}} ผู้เสียชีวิต",
+        "climateTypes": {
+          "warm": "ความผิดปกติด้านความร้อน",
+          "cold": "ความผิดปกติด้านความเย็น",
+          "wet": "ความผิดปกติด้านความชื้น",
+          "dry": "ความผิดปกติด้านความแห้งแล้ง",
+          "mixed": "ความผิดปกติแบบผสม"
+        },
+        "renewableTypes": {
+          "solar": "พลังงานแสงอาทิตย์",
+          "wind": "ลม",
+          "hydro": "พลังงานน้ำ",
+          "geothermal": "ความร้อนใต้พิภพ"
+        }
       },
       "layerHelp": {
         "title": "คู่มือเลเยอร์แผนที่",
@@ -4086,7 +4099,8 @@
       "normal": "ปกติ",
       "spike": "พุ่งสูง",
       "watch": "เฝ้าระวัง",
-      "stable": "คงที่"
+      "stable": "คงที่",
+      "confirmed": "ยืนยันแล้ว"
     },
     "statusValues": {
       "active": "ใช้งานอยู่",
@@ -4118,7 +4132,10 @@
       "operational": "ใช้งานอยู่",
       "reduced": "ลดลง",
       "offline": "หยุดทำงาน",
-      "disputed": "มีข้อพิพาท"
+      "disputed": "มีข้อพิพาท",
+      "flowing": "ไหลอยู่",
+      "cancelled": "ยกเลิก",
+      "closed": "ปิด"
     },
     "aptTactics": {
       "reconnaissance": "การลาดตระเวน",

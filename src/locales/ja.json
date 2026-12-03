@@ -1471,7 +1471,20 @@
         "sourcesReporting_other": "{{count}} 件の情報源が報道",
         "webcamsCount_other": "{{count}} 台のウェブカム",
         "conflictEventsCount_other": "{{count}} 件の紛争事象",
-        "fatalitiesCount_other": "{{count}} 人の死者"
+        "fatalitiesCount_other": "{{count}} 人の死者",
+        "climateTypes": {
+          "warm": "温暖異常",
+          "cold": "寒冷異常",
+          "wet": "湿潤異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽光",
+          "wind": "風力",
+          "hydro": "水力",
+          "geothermal": "地熱"
+        }
       },
       "layerHelp": {
         "title": "マップレイヤーガイド",
@@ -4086,7 +4099,8 @@
       "normal": "通常",
       "spike": "急増",
       "watch": "注視",
-      "stable": "安定"
+      "stable": "安定",
+      "confirmed": "確認済み"
     },
     "statusValues": {
       "active": "稼働中",
@@ -4118,7 +4132,10 @@
       "operational": "稼働中",
       "reduced": "縮小",
       "offline": "停止中",
-      "disputed": "係争中"
+      "disputed": "係争中",
+      "flowing": "フロー稼働中",
+      "cancelled": "中止",
+      "closed": "閉鎖"
     },
     "aptTactics": {
       "reconnaissance": "偵察",

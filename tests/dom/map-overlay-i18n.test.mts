@@ -1,0 +1,131 @@
+/**
+ * Map overlays (DeckGL tooltips, globe tooltips, MapPopup) render country
+ * names, data enums and numbers in the reader's language instead of English.
+ */
+import { i18nEngine } from '@/services/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('globe.gl', () => ({ default: vi.fn() }));
+import { DeckGLMap } from '@/components/DeckGLMap';
+import { GlobeMap } from '@/components/GlobeMap';
+import { MapPopup } from '@/components/MapPopup';
+import { countryLabel } from '@/components/map-popup-i18n';
+import en from '@/locales/en.json';
+import fr from '@/locales/fr.json';
+import ja from '@/locales/ja.json';
+
+const bundles = { en, fr, ja } as const;
+
+function useLanguage(lng: keyof typeof bundles): void {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({ lng, fallbackLng: 'en', resources: { en: en as Record<string, unknown> } });
+  }
+  for (const [code, bundle] of Object.entries(bundles)) {
+    if (!i18nEngine.hasResourceBundle(code)) i18nEngine.addResourceBundle(code, bundle, true, true);
+  }
+  i18nEngine.changeLanguage(lng);
+  if (i18nEngine.language !== lng) throw new Error(`[dom-harness] wanted ${lng}, got ${i18nEngine.language}`);
+}
+
+const deckTooltip = (DeckGLMap.prototype as unknown as { getTooltip(info: unknown): { html: string } | null }).getTooltip;
+
+function deckText(id: string, object: Record<string, unknown>): string {
+  const host = document.createElement('div');
+  host.innerHTML = deckTooltip.call({}, { layer: { id }, object })?.html ?? '';
+  return host.textContent ?? '';
+}
+
+function globeText(marker: Record<string, unknown>): string {
+  const container = document.createElement('div');
+  const anchor = document.createElement('button');
+  container.appendChild(anchor);
+  document.body.appendChild(container);
+  const host = {
+    container, popup: null, tooltipEl: null as HTMLElement | null, tooltipHideTimer: null,
+    hideTooltip() { host.tooltipEl?.remove(); host.tooltipEl = null; },
+  };
+  const show = (GlobeMap.prototype as unknown as { showMarkerTooltip(m: unknown, a: HTMLElement): void }).showMarkerTooltip;
+  show.call(host, { _lat: 1, _lng: 2, ...marker }, anchor);
+  return host.tooltipEl?.textContent ?? '';
+}
+
+afterEach(() => { document.body.innerHTML = ''; });
+
+describe('country names', () => {
+  it('localizes English names and prefers the record ISO code', () => {
+    useLanguage('fr');
+    expect(countryLabel('Germany')).toBe('Allemagne');
+    expect(countryLabel('Deutschland', 'DE')).toBe('Allemagne');
+    useLanguage('ja');
+    expect(countryLabel('Germany')).toBe('ドイツ');
+    useLanguage('en');
+    expect(countryLabel('Germany', 'DE')).toBe('Germany');
+  });
+});
+
+describe('DeckGL tooltips', () => {
+  it('shows the country and grouped count in French', () => {
+    useLanguage('fr');
+    const text = deckText('protest-clusters-layer', { count: 1234, country: 'Germany' });
+    expect(text).toContain('Allemagne');
+    expect(text).toContain((1234).toLocaleString('fr'));
+    expect(text).not.toContain('Germany');
+  });
+
+  it('pluralizes the bases cluster count from the catalogue', () => {
+    useLanguage('fr');
+    expect(deckText('bases-cluster-layer', { count: 1 })).toBe(i18nEngine.t('components.deckgl.tooltip.basesCount', { count: 1 }));
+    expect(deckText('bases-cluster-layer', { count: 3 })).toBe('3 bases');
+  });
+
+  it('formats decimals and translates evidence labels in Japanese', () => {
+    useLanguage('ja');
+    const text = deckText('radiation-watch-layer', {
+      severity: 'spike', location: 'Fukushima', value: 1.25, unit: 'µSv/h', delta: 0.5, corroborated: true,
+    });
+    expect(text).toContain(ja.components.deckgl.layers.radiationSpike);
+    expect(text).toContain(ja.popups.mapPopup.radiation.confirmed);
+    expect(text).toContain('基準値比 +0.5');
+  });
+
+  it('labels renewable, pipeline and fuel enums from the catalogue', () => {
+    useLanguage('fr');
+    expect(deckText('renewable-installations-layer', { name: 'Parc', type: 'wind', capacityMW: 10, country: 'France', year: 2020 }))
+      .toContain(fr.components.deckgl.tooltip.renewableTypes.wind);
+    expect(deckText('pipelines-layer', { name: 'Druzhba', commodityType: 'oil', badge: 'flowing' }))
+      .toContain(fr.popups.statusValues.flowing.toLocaleUpperCase('fr'));
+    expect(deckText('fuel-shortages-layer', { country: 'Germany', product: 'diesel', description: 'x', severity: 'confirmed' }))
+      .toContain(fr.popups.levels.confirmed.toLocaleUpperCase('fr'));
+  });
+});
+
+describe('globe tooltips', () => {
+  it('localizes the DDoS target country and share', () => {
+    useLanguage('fr');
+    const text = globeText({ _kind: 'ddosHit', countryName: 'Germany', percentage: 12.5 });
+    expect(text).toContain('Allemagne');
+    expect(text).toContain('12,5');
+  });
+
+  it('translates cyber severity instead of upper-casing the raw value', () => {
+    useLanguage('fr');
+    const text = globeText({ _kind: 'cyber', severity: 'critical', type: 'c2', indicator: '203.0.113.9' });
+    expect(text).toContain(fr.popups.levels.critical.toLocaleUpperCase('fr'));
+    expect(text).not.toContain('CRITICAL');
+  });
+});
+
+describe('SVG map hotspot popup', () => {
+  it('renders the activity tier from its code in the reader language', () => {
+    useLanguage('ja');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const popup = new MapPopup(container);
+    popup.show({
+      type: 'hotspot', x: 10, y: 10,
+      data: { id: 'hs-test', name: 'Test', lat: 0, lon: 0, keywords: [], level: 'high', activity: 'breaking' },
+    } as never);
+    expect(document.body.textContent).toContain(ja.popups.hotspotActivity.breaking);
+    expect(document.body.textContent).not.toContain('Breaking news');
+    popup.hide();
+  });
+});

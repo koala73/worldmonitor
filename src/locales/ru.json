@@ -1501,7 +1501,20 @@
         "fatalitiesCount_one": "{{count}} жертва",
         "fatalitiesCount_few": "{{count}} жертвы",
         "fatalitiesCount_many": "{{count}} жертв",
-        "fatalitiesCount_other": "{{count}} жертв"
+        "fatalitiesCount_other": "{{count}} жертв",
+        "climateTypes": {
+          "warm": "Теплая аномалия",
+          "cold": "Холодная аномалия",
+          "wet": "Влажная аномалия",
+          "dry": "Сухая аномалия",
+          "mixed": "Смешанная аномалия"
+        },
+        "renewableTypes": {
+          "solar": "Солнечная",
+          "wind": "Ветровая",
+          "hydro": "Гидроэнергетика",
+          "geothermal": "Геотермальная"
+        }
       },
       "layerHelp": {
         "title": "Справочник слоёв карты",
@@ -4173,7 +4186,8 @@
       "normal": "Обычный",
       "spike": "Всплеск",
       "watch": "Наблюдение",
-      "stable": "Стабильный"
+      "stable": "Стабильный",
+      "confirmed": "Подтверждено"
     },
     "statusValues": {
       "active": "Действует",
@@ -4205,7 +4219,10 @@
       "operational": "Работает",
       "reduced": "Снижена",
       "offline": "Не работает",
-      "disputed": "Спорный"
+      "disputed": "Спорный",
+      "flowing": "Поток идёт",
+      "cancelled": "Отменено",
+      "closed": "Закрыто"
     },
     "aptTactics": {
       "reconnaissance": "Разведка",

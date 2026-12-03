@@ -1481,7 +1481,20 @@
         "conflictEventsCount_one": "{{count}} çatışma olayı",
         "conflictEventsCount_other": "{{count}} çatışma olayı",
         "fatalitiesCount_one": "{{count}} ölüm",
-        "fatalitiesCount_other": "{{count}} ölüm"
+        "fatalitiesCount_other": "{{count}} ölüm",
+        "climateTypes": {
+          "warm": "Sıcak anomali",
+          "cold": "Soğuk anomali",
+          "wet": "Islak anomali",
+          "dry": "Kuru anomali",
+          "mixed": "Karışık anomali"
+        },
+        "renewableTypes": {
+          "solar": "Güneş",
+          "wind": "Rüzgar",
+          "hydro": "Hidroelektrik",
+          "geothermal": "Jeotermal"
+        }
       },
       "layerHelp": {
         "title": "Harita Katmanlari Rehberi",
@@ -4115,7 +4128,8 @@
       "normal": "Normal",
       "spike": "Ani artış",
       "watch": "İzleme",
-      "stable": "İstikrarlı"
+      "stable": "İstikrarlı",
+      "confirmed": "Doğrulanmış"
     },
     "statusValues": {
       "active": "Aktif",
@@ -4147,7 +4161,10 @@
       "operational": "Faal",
       "reduced": "Azaltılmış",
       "offline": "Devre dışı",
-      "disputed": "İhtilaflı"
+      "disputed": "İhtilaflı",
+      "flowing": "Akış var",
+      "cancelled": "İptal Edildi",
+      "closed": "Kapalı"
     },
     "aptTactics": {
       "reconnaissance": "Keşif",

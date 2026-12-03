@@ -1653,7 +1653,20 @@
         "fatalitiesCount_one": "{{count}} загиблий",
         "fatalitiesCount_few": "{{count}} загиблих",
         "fatalitiesCount_many": "{{count}} загиблих",
-        "fatalitiesCount_other": "{{count}} загиблих"
+        "fatalitiesCount_other": "{{count}} загиблих",
+        "climateTypes": {
+          "warm": "Теплова аномалія",
+          "cold": "Холодна аномалія",
+          "wet": "Вологісна аномалія",
+          "dry": "Суха аномалія",
+          "mixed": "Змішана аномалія"
+        },
+        "renewableTypes": {
+          "solar": "Сонячна",
+          "wind": "Вітрова",
+          "hydro": "Гідроенергетика",
+          "geothermal": "Геотермальна"
+        }
       },
       "layerHelp": {
         "title": "Довідник шарів карти",
@@ -4242,7 +4255,8 @@
       "normal": "Звичайний",
       "spike": "Сплеск",
       "watch": "Спостереження",
-      "stable": "Стабільний"
+      "stable": "Стабільний",
+      "confirmed": "Підтверджено"
     },
     "statusValues": {
       "active": "Діє",
@@ -4274,7 +4288,10 @@
       "operational": "Працює",
       "reduced": "Знижена",
       "offline": "Не працює",
-      "disputed": "Спірний"
+      "disputed": "Спірний",
+      "flowing": "Потік триває",
+      "cancelled": "Скасовано",
+      "closed": "Закрито"
     },
     "aptTactics": {
       "reconnaissance": "Розвідка",

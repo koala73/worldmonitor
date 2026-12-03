@@ -1631,7 +1631,20 @@
         "conflictEventsCount_one": "{{count}} tukio la mgogoro",
         "conflictEventsCount_other": "{{count}} matukio ya mgogoro",
         "fatalitiesCount_one": "{{count}} kifo",
-        "fatalitiesCount_other": "{{count}} vifo"
+        "fatalitiesCount_other": "{{count}} vifo",
+        "climateTypes": {
+          "warm": "Kupotoka kwa joto",
+          "cold": "Kupotoka kwa baridi",
+          "wet": "Kupotoka kwa unyevu",
+          "dry": "Kupotoka kwa ukame",
+          "mixed": "Kupotoka mchanganyiko"
+        },
+        "renewableTypes": {
+          "solar": "Nishati ya Jua",
+          "wind": "Upepo",
+          "hydro": "Nishati ya Maji",
+          "geothermal": "Jotoardhi"
+        }
       },
       "layerHelp": {
         "title": "Mwongozo wa Tabaka za Ramani",
@@ -4184,7 +4197,8 @@
       "normal": "Kawaida",
       "spike": "Ongezeko la ghafla",
       "watch": "Uangalizi",
-      "stable": "Imara"
+      "stable": "Imara",
+      "confirmed": "Imethibitishwa"
     },
     "statusValues": {
       "active": "Inafanya kazi",
@@ -4216,7 +4230,10 @@
       "operational": "Inafanya kazi",
       "reduced": "Imepunguzwa",
       "offline": "Haifanyi kazi",
-      "disputed": "Inabishaniwa"
+      "disputed": "Inabishaniwa",
+      "flowing": "Inatiririka",
+      "cancelled": "Iliyofutwa",
+      "closed": "Imefungwa"
     },
     "aptTactics": {
       "reconnaissance": "Upelelezi",

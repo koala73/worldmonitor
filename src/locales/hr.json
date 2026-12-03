@@ -1645,7 +1645,20 @@
         "fatalitiesCount_one": "{{count}} smrtni slučaj",
         "fatalitiesCount_few": "{{count}} smrtna slučaja",
         "fatalitiesCount_other": "{{count}} smrtnih slučajeva",
-        "namedFinancialCenter": "Financijski centar {{name}}"
+        "namedFinancialCenter": "Financijski centar {{name}}",
+        "climateTypes": {
+          "warm": "Anomalija topline",
+          "cold": "Anomalija hladnoće",
+          "wet": "Anomalija vlage",
+          "dry": "Anomalija suše",
+          "mixed": "Mješovita anomalija"
+        },
+        "renewableTypes": {
+          "solar": "Solarna energija",
+          "wind": "Energija vjetra",
+          "hydro": "Hidroenergija",
+          "geothermal": "Geotermalna energija"
+        }
       },
       "layerHelp": {
         "title": "Vodič slojeva mape",
@@ -4219,7 +4232,8 @@
       "normal": "Normalno",
       "spike": "Skok",
       "watch": "Praćenje",
-      "stable": "Stabilno"
+      "stable": "Stabilno",
+      "confirmed": "Potvrđeno"
     },
     "statusValues": {
       "active": "Aktivno",
@@ -4251,7 +4265,10 @@
       "operational": "U pogonu",
       "reduced": "Smanjen",
       "offline": "Izvan pogona",
-      "disputed": "Sporan"
+      "disputed": "Sporan",
+      "flowing": "Protok aktivan",
+      "cancelled": "Otkazano",
+      "closed": "Zatvoreno"
     },
     "aptTactics": {
       "reconnaissance": "Izviđanje",

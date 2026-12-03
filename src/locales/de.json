@@ -1324,7 +1324,20 @@
         "conflictEventsCount_one": "{{count}} Konfliktereignis",
         "conflictEventsCount_other": "{{count}} Konfliktereignisse",
         "fatalitiesCount_one": "{{count}} Todesfall",
-        "fatalitiesCount_other": "{{count}} Todesfälle"
+        "fatalitiesCount_other": "{{count}} Todesfälle",
+        "climateTypes": {
+          "warm": "Wärmeanomalie",
+          "cold": "Kälteanomalie",
+          "wet": "Nassanomalie",
+          "dry": "Trockenheitsanomalie",
+          "mixed": "Gemischte Anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Solarenergie",
+          "wind": "Windkraft",
+          "hydro": "Wasserkraft",
+          "geothermal": "Geothermie"
+        }
       },
       "layerHelp": {
         "title": "Leitfaden zu Kartenebenen",
@@ -4115,7 +4128,8 @@
       "normal": "Normal",
       "spike": "Spitze",
       "watch": "Beobachtung",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bestätigt"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -4147,7 +4161,10 @@
       "operational": "In Betrieb",
       "reduced": "Reduziert",
       "offline": "Außer Betrieb",
-      "disputed": "Umstritten"
+      "disputed": "Umstritten",
+      "flowing": "Fluss aktiv",
+      "cancelled": "Annulliert",
+      "closed": "Geschlossen"
     },
     "aptTactics": {
       "reconnaissance": "Aufklärung",

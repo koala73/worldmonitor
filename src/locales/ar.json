@@ -1463,7 +1463,20 @@
         "fatalitiesCount_few": "{{count}} وفيات",
         "fatalitiesCount_many": "{{count}} وفاة",
         "fatalitiesCount_other": "{{count}} وفاة",
-        "conflictEventsCount_few": "{{count}} أحداث نزاع"
+        "conflictEventsCount_few": "{{count}} أحداث نزاع",
+        "climateTypes": {
+          "warm": "شذوذ دافئ",
+          "cold": "شذوذ بارد",
+          "wet": "شذوذ رطب",
+          "dry": "شذوذ جاف",
+          "mixed": "شذوذ مختلط"
+        },
+        "renewableTypes": {
+          "solar": "الطاقة الشمسية",
+          "wind": "الرياح",
+          "hydro": "الطاقة المائية",
+          "geothermal": "الطاقة الحرارية الأرضية"
+        }
       },
       "layerHelp": {
         "title": "دليل طبقات الخريطة",
@@ -4231,7 +4244,8 @@
       "normal": "عادي",
       "spike": "ارتفاع مفاجئ",
       "watch": "مراقبة",
-      "stable": "مستقر"
+      "stable": "مستقر",
+      "confirmed": "مؤكد"
     },
     "statusValues": {
       "active": "نشط",
@@ -4263,7 +4277,10 @@
       "operational": "تشغيلي",
       "reduced": "مخفّض",
       "offline": "متوقف",
-      "disputed": "متنازع عليه"
+      "disputed": "متنازع عليه",
+      "flowing": "يتدفق",
+      "cancelled": "ملغى",
+      "closed": "مغلق"
     },
     "aptTactics": {
       "reconnaissance": "الاستطلاع",

@@ -1489,7 +1489,20 @@
         "fatalitiesCount_one": "{{count}} úmrtí",
         "fatalitiesCount_few": "{{count}} úmrtí",
         "fatalitiesCount_many": "{{count}} úmrtí",
-        "fatalitiesCount_other": "{{count}} úmrtí"
+        "fatalitiesCount_other": "{{count}} úmrtí",
+        "climateTypes": {
+          "warm": "Teplá anomálie",
+          "cold": "Chladná anomálie",
+          "wet": "Vlhká anomálie",
+          "dry": "Suchá anomálie",
+          "mixed": "Smíšená anomálie"
+        },
+        "renewableTypes": {
+          "solar": "Sluneční",
+          "wind": "Větrná",
+          "hydro": "Vodní energie",
+          "geothermal": "Geotermální"
+        }
       },
       "layerHelp": {
         "title": "Průvodce mapovými vrstvami",
@@ -4173,7 +4186,8 @@
       "normal": "Normální",
       "spike": "Skokový nárůst",
       "watch": "Sledování",
-      "stable": "Stabilní"
+      "stable": "Stabilní",
+      "confirmed": "Potvrzeno"
     },
     "statusValues": {
       "active": "Aktivní",
@@ -4205,7 +4219,10 @@
       "operational": "V provozu",
       "reduced": "Omezený",
       "offline": "Mimo provoz",
-      "disputed": "Sporný"
+      "disputed": "Sporný",
+      "flowing": "Proudí",
+      "cancelled": "Zrušeno",
+      "closed": "Uzavřeno"
     },
     "aptTactics": {
       "reconnaissance": "Průzkum",

@@ -1631,7 +1631,20 @@
         "conflictEventsCount_one": "{{count}} رویداد درگیری",
         "conflictEventsCount_other": "{{count}} رویداد درگیری",
         "fatalitiesCount_one": "{{count}} کشته",
-        "fatalitiesCount_other": "{{count}} کشته"
+        "fatalitiesCount_other": "{{count}} کشته",
+        "climateTypes": {
+          "warm": "ناهنجاری گرم",
+          "cold": "ناهنجاری سرد",
+          "wet": "ناهنجاری مرطوب",
+          "dry": "ناهنجاری خشک",
+          "mixed": "ناهنجاری مختلط"
+        },
+        "renewableTypes": {
+          "solar": "خورشیدی",
+          "wind": "بادی",
+          "hydro": "آبی",
+          "geothermal": "ژئوترمال"
+        }
       },
       "layerHelp": {
         "title": "راهنمای لایه‌های نقشه",
@@ -4184,7 +4197,8 @@
       "normal": "عادی",
       "spike": "جهش",
       "watch": "زیر نظر",
-      "stable": "پایدار"
+      "stable": "پایدار",
+      "confirmed": "تایید شده"
     },
     "statusValues": {
       "active": "فعال",
@@ -4216,7 +4230,10 @@
       "operational": "عملیاتی",
       "reduced": "کاهش‌یافته",
       "offline": "غیرفعال",
-      "disputed": "مورد اختلاف"
+      "disputed": "مورد اختلاف",
+      "flowing": "در جریان",
+      "cancelled": "لغو شده",
+      "closed": "بسته شده"
     },
     "aptTactics": {
       "reconnaissance": "شناسایی",
