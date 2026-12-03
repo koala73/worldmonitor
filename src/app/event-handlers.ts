@@ -157,6 +157,7 @@ import {
   type EmbedVariant,
 } from '@/embed/embed-url';
 import { createSettingsButton } from '@/components/settings-button';
+import { prefetchOnIntent } from '@/bootstrap/prefetch-on-intent';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import { MobilePrimaryNav } from '@/app/mobile-primary-nav';
 import {
@@ -239,6 +240,7 @@ class LazyUnifiedSettings implements UnifiedSettingsController {
 
   constructor(private readonly config: UnifiedSettingsConfig) {
     this.button = createSettingsButton(() => this.open());
+    prefetchOnIntent(this.button, () => import('@/components/UnifiedSettings'));
   }
 
   getButton(): HTMLButtonElement {
@@ -785,6 +787,7 @@ export class EventHandlerManager implements AppModule {
         track('search-open', { source });
         this.callbacks.openSearch();
       });
+      prefetchOnIntent(el, () => import('@/app/search-manager'));
       this.registeredSearchButtons.add(id);
     };
     wireSearchButton('searchBtn', 'desktop');
@@ -1487,6 +1490,7 @@ export class EventHandlerManager implements AppModule {
       </button>
     `, 'Mission preset control renders static preset metadata with escaped values'));
 
+    prefetchOnIntent(document.getElementById('missionPresetBtn'), () => import('@/components/mission-picker-popover'));
     document.getElementById('missionPresetBtn')?.addEventListener('click', () => {
       this.toggleMissionPresetPopover(document.getElementById('missionPresetBtn'), false);
     });

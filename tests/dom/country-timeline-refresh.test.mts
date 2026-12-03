@@ -56,7 +56,7 @@ describe('country timeline refresh', () => {
     }
   });
 
-  it('renders country events that arrive after the brief opens', () => {
+  it('renders country events that arrive after the brief opens', async () => {
     const mount = document.createElement('div');
     Object.defineProperty(mount, 'clientWidth', { value: 900 });
     document.body.append(mount);
@@ -90,12 +90,12 @@ describe('country timeline refresh', () => {
     } as unknown as AppContext;
 
     const manager = new CountryIntelManager(ctx);
-    manager.refreshOpenTimeline();
+    await manager.refreshOpenTimeline();
 
     expect(mount.querySelectorAll('circle')).toHaveLength(1);
   });
 
-  it('does not let an expired structured event suppress visible coverage', () => {
+  it('does not let an expired structured event suppress visible coverage', async () => {
     const mount = document.createElement('div');
     Object.defineProperty(mount, 'clientWidth', { value: 900 });
     document.body.append(mount);
@@ -137,8 +137,8 @@ describe('country timeline refresh', () => {
       code: string,
       country: string,
       events: CountryCoverageEvent[],
-    ) => void;
-    mountTimeline.call(manager, 'FR', 'France', coverageEvents);
+    ) => Promise<void>;
+    await mountTimeline.call(manager, 'FR', 'France', coverageEvents);
 
     expect(mount.querySelectorAll('circle')).toHaveLength(1);
   });

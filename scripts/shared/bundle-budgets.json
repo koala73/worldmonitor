@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428039
+    "raw": 428824
   },
   "chunks": {
     "analytics": {
@@ -19,7 +19,7 @@
       "files": 1
     },
     "clerk": {
-      "raw": 29143,
+      "raw": 29398,
       "files": 1
     },
     "convex-client": {
@@ -51,7 +51,7 @@
       "files": 1
     },
     "main": {
-      "raw": 151490,
+      "raw": 151766,
       "files": 1
     },
     "map-layer-definitions": {
@@ -59,7 +59,7 @@
       "files": 1
     },
     "panels": {
-      "raw": 39338,
+      "raw": 39580,
       "files": 1
     },
     "runtime-config": {
@@ -83,7 +83,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 76572,
+      "raw": 76584,
       "files": 1
     },
     "theme-manager": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1980648
+      "raw": 1916323
     },
     "chunks": {
       "App": {
-        "raw": 1135933,
+        "raw": 1114040,
         "files": 1
       },
       "ai-flow-settings": {
@@ -125,7 +125,7 @@
         "files": 1
       },
       "checkout": {
-        "raw": 17663,
+        "raw": 17601,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -134,10 +134,6 @@
       },
       "cloud-prefs-sync": {
         "raw": 7726,
-        "files": 1
-      },
-      "continuous": {
-        "raw": 4623,
         "files": 1
       },
       "corroboration": {
@@ -161,11 +157,11 @@
         "files": 1
       },
       "feeds": {
-        "raw": 191020,
+        "raw": 191035,
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196451,
+        "raw": 159372,
         "files": 1
       },
       "index": {
@@ -185,7 +181,7 @@
         "files": 1
       },
       "panel-display-name": {
-        "raw": 533,
+        "raw": 313,
         "files": 1
       },
       "panel-gating": {
@@ -214,10 +210,6 @@
       },
       "satellites": {
         "raw": 2512,
-        "files": 1
-      },
-      "select": {
-        "raw": 463,
         "files": 1
       },
       "settings-persistence": {

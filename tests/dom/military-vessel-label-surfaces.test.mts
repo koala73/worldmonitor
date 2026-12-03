@@ -74,7 +74,7 @@ describe('globe tooltip vessel type', () => {
 describe('country brief timeline vessel type', () => {
   beforeEach(() => { timeline.rendered.length = 0; });
 
-  function mountTimeline(vessel: MilitaryVessel): string[] {
+  async function mountTimeline(vessel: MilitaryVessel): Promise<string[]> {
     const intel = new CountryIntelManager({
       latestClusters: [],
       intelligenceCache: { military: { vessels: [vessel], flights: [] } },
@@ -83,20 +83,20 @@ describe('country brief timeline vessel type', () => {
     } as unknown as AppContext);
     // 'ZZ' has no geometry and no COUNTRY_BOUNDS entry, so the operatorCountry
     // branch selects the vessel without dragging in country polygons.
-    (intel as unknown as {
-      mountCountryTimeline: (code: string, country: string) => void;
+    await (intel as unknown as {
+      mountCountryTimeline: (code: string, country: string) => Promise<void>;
     }).mountCountryTimeline('ZZ', 'Testland');
     const last = timeline.rendered[timeline.rendered.length - 1] ?? [];
     return last.map((e: unknown) => (e as { label: string }).label);
   }
 
-  it('shows the AIS activity for an AIS-only military contact', () => {
-    const labels = mountTimeline(militaryOpsVessel({ operatorCountry: 'ZZ' }));
+  it('shows the AIS activity for an AIS-only military contact', async () => {
+    const labels = await mountTimeline(militaryOpsVessel({ operatorCountry: 'ZZ' }));
     expect(labels).toContain('SEA FALCON (Military Ops)');
   });
 
-  it('keeps the raw class for a vessel whose class is known', () => {
-    const labels = mountTimeline(militaryOpsVessel({
+  it('keeps the raw class for a vessel whose class is known', async () => {
+    const labels = await mountTimeline(militaryOpsVessel({
       operatorCountry: 'ZZ', vesselType: 'destroyer', name: 'USS ZUMWALT',
     }));
     expect(labels).toContain('USS ZUMWALT (destroyer)');
