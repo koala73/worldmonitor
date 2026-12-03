@@ -131,7 +131,7 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   storageFacilities:        def('storageFacilities',        '&#127959;', 'storageFacilities',        'Storage Facilities', ['deck']),
   fuelShortages:            def('fuelShortages',            '&#9881;',   'fuelShortages',            'Fuel Shortages', ['deck']),
   liveTankers:              def('liveTankers',              '&#128674;', 'liveTankers',              'Live Tanker Positions', ['deck']),
-  hormuzBypass:             def('hormuzBypass',             '&#9973;',   'hormuzBypass',             'Hormuz Bypass & STS', ['deck']),
+  hormuzBypass:             def('hormuzBypass',             '&#9973;',   'hormuzBypass',             'Hormuz Bypass STS', ['deck']),
 };
 
 export const V1_LAYER_EXPLANATION_KEYS = [
