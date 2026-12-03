@@ -104,6 +104,21 @@ describe('prefetchOnIntent', () => {
     assert.equal(state.reloads, 1, 'a failed click import still gets its one reload');
   });
 
+  it('keeps the click reload when the click import rejects with the same cached error', async () => {
+    // A chunk that fails to parse or link keeps its error in the module map, so
+    // every later import of it rejects with the same error object.
+    const { errors, state } = guardHarness('prefetch-cached-error-test');
+    const settings = failingControl(errors);
+    const cached = new SyntaxError("does not provide an export named 'x'");
+    settings.target.dispatchEvent(new Event('pointerenter'));
+    settings.fail(cached);
+    await settle();
+    assert.equal(state.reloads, 0, 'a hover must not reload the page');
+    errors.dispatchEvent(preloadError(cached));
+    await settle();
+    assert.equal(state.reloads, 1, 'the click import keeps its reload');
+  });
+
   it('does not claim a click import that fails while the prefetch is still in flight', async () => {
     const { errors, state } = guardHarness('prefetch-inflight-test');
     const settings = failingControl(errors);

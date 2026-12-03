@@ -27,8 +27,9 @@
 // A hover prefetch (prefetch-on-intent.ts) records the error its own import
 // rejected with. Vite sets that same error as the event's `payload` and then
 // rejects the import with it, so the guard skips exactly the prefetch's
-// failure: the user has not acted yet, and the click that follows retries the
-// import. Any other import that fails meanwhile keeps its reload. The
+// failure, once: the user has not acted yet, and the click that follows
+// retries the import. Any other import that fails meanwhile keeps its reload,
+// and so does a click whose import rejects with the same cached error. The
 // rejection reaches the prefetch a few microtasks after the event, so the
 // guard decides in a task, after every listener and microtask has run.
 //
@@ -151,9 +152,14 @@ export function claimPrefetchFailure(error: unknown): void {
   if (typeof error === 'object' && error !== null) prefetchFailures.add(error);
 }
 
-function isPrefetchFailure(event: Event): boolean {
+/**
+ * True once per recorded failure. A chunk that fails to parse or link keeps
+ * its error in the module map, so the click's later import can reject with the
+ * same object; consuming the record leaves that failure its reload.
+ */
+function consumePrefetchFailure(event: Event): boolean {
   const payload = (event as ChunkPreloadEvent).payload;
-  return typeof payload === 'object' && payload !== null && prefetchFailures.has(payload);
+  return typeof payload === 'object' && payload !== null && prefetchFailures.delete(payload);
 }
 
 function browserStorages(): StorageLike[] {
@@ -227,7 +233,7 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
     setTimeout(() => {
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
-      if (isPrefetchFailure(event)) return;
+      if (consumePrefetchFailure(event)) return;
       if (!claimReload(storages, version)) return;
       markPageUnloading();
       reload();
