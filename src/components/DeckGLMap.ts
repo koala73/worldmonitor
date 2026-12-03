@@ -4298,6 +4298,9 @@ export class DeckGLMap {
         this.updateLayers();
       }
     } catch {
+      if (controller.signal.aborted || this.hormuzBypassAbort !== controller) {
+        return;
+      }
       // Retain last-known markers on transient error, but mark them stale so users
       // can tell the snapshot is no longer current.
       if (this.hormuzBypassMarkers.length > 0 && !this.hormuzBypassStale) {
@@ -5700,7 +5703,10 @@ export class DeckGLMap {
         const sep = obj.kind === 'sts' && obj.closestKm > 0 ? ` · ${Number(obj.closestKm).toFixed(2)} km sep` : '';
         const meta = [mb, dur].filter(Boolean).join(' · ') + sep;
         const sanc = obj.sanctioned ? '<br/><strong>SANCTIONED (OFAC/US-CSL/SEMA)</strong>' : '';
-        const pollShort = this.hormuzBypassLastPoll ? this.hormuzBypassLastPoll.replace('T', ' ').slice(0, 16) + ' UTC' : '';
+        const pollMs = this.hormuzBypassLastPoll ? Date.parse(this.hormuzBypassLastPoll) : NaN;
+        const pollShort = Number.isFinite(pollMs)
+          ? `${new Date(pollMs).toISOString().replace('T', ' ').slice(0, 16)} UTC`
+          : '';
         const obsNote = pollShort
           ? `<br/><span style="opacity:.75">Observed: ${text(pollShort)}${this.hormuzBypassStale ? ' · STALE (refresh unavailable)' : ''}</span>`
           : (this.hormuzBypassStale ? '<br/><span style="opacity:.75">STALE (refresh unavailable)</span>' : '');
