@@ -783,6 +783,117 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
       ['Open Markets and show restraint is the message from the Fed', []],
     ]), []);
   });
+
+  // The request is cut only from a sentence that opens with a command. Cut from
+  // these, the words before it would reach the settings, investigation and map
+  // matchers.
+  it('leaves a sentence that does not open with a command whole', () => {
+    assert.deepEqual(mismatches([
+      ['I wonder if you could open settings and explain how to use them', []],
+      ['I would open notification settings and explain how to set alerts', []],
+      ['Maybe pin inv_abc123 and explain how to read it', []],
+      ['We should open investigation inv_abc123 and tell me how to share it', []],
+      ['Traders zoom the map to Asia and explain how to read it', []],
+    ]), []);
+  });
+});
+
+// The settings, investigation and map builders search more of the message than
+// one clause. A change that lets a new kind of message through their question
+// gates can make them act on a part that is not a command. Each part below
+// names its own panel, section, layer, country, investigation or chart, so an action
+// that no command part asks for is visible.
+describe('WM Analyst dashboard commands — only a command part produces an action', () => {
+  function targets(query: string): string[] {
+    return buildActionEvents(query).flatMap((action) => {
+      switch (action.type) {
+        case 'open_panel': return [`panel:${action.panelId}`];
+        case 'open_settings': return [`settings:${action.section ?? ''}`];
+        case 'set_layers': return Object.entries(action.layers).map(([key, on]) => `layer:${key}=${on}`);
+        case 'focus_country': return [`country:${action.iso2}`];
+        case 'set_view': return [`view:${action.view}`];
+        case 'open_investigation': return [`open:${action.investigationId}`];
+        case 'pin_investigation': return [`pin:${action.investigationId}`];
+        default: return [action.type];
+      }
+    });
+  }
+
+  const COMMANDS = [
+    'Open the Markets panel', 'Open display settings', 'Open investigation inv_abc123', 'Pin inv_def456',
+    'Zoom the map to Ukraine', 'Hide the Fires layer', 'Turn on the Conflict Zones layer', 'Can you open the Market Breadth panel',
+  ];
+  // Some how-to requests name two steps: both belong to the question.
+  const HOW_TOS = [
+    'explain how to open account settings and zoom the map to Japan', 'show me how to pin inv_zzz999 and hide the Military Bases layer',
+    'tell me how to zoom the map to Egypt', 'explain how to open the Forecasts panel', 'show me how to hide the Pipelines layer',
+    'show me what moved in Brazil', 'show me why inv_yyy888 matters', 'show me how to chart gold prices',
+  ];
+  const PLAIN_REQUESTS = ['tell me what changed in my notifications', 'explain what it means', 'summarize the outlook for Germany'];
+  const QUESTIONS = [
+    'How do I open sources settings?', 'Did anyone pin inv_qqq111?', 'What is happening in Taiwan?', 'How do I open the Crypto panel?',
+    'Show me how to open map settings.', 'How to zoom the map to Egypt?', 'Where can I hide the Pipelines layer?',
+  ];
+  // What the parts above name, as commands. If one stops resolving, the part
+  // that names it can no longer show a leak.
+  const NAMED_ELSEWHERE = [
+    'Open account settings', 'Open sources settings', 'Open map settings', 'Open notification settings', 'Pin inv_zzz999',
+    'Open the Forecasts panel', 'Open the Crypto panel', 'Hide the Military Bases layer', 'Hide the Pipelines layer',
+    'Zoom the map to Japan', 'Zoom the map to Egypt', 'Zoom the map to Brazil', 'Zoom the map to Germany', 'Zoom the map to Taiwan',
+    'Chart gold prices',
+  ];
+  const lower = (text: string) => text.replace(/^[A-Z]/, (letter) => letter.toLowerCase());
+  const upper = (text: string) => text.replace(/^[a-z]/, (letter) => letter.toUpperCase());
+  const asSentence = (howTo: string) => upper(howTo.replace(/^(?:explain|tell me)/, 'show me'));
+
+  it('uses parts that are commands, and parts that are not', () => {
+    assert.deepEqual([...COMMANDS, ...NAMED_ELSEWHERE].filter((command) => targets(command).length !== 1), []);
+    assert.deepEqual([...HOW_TOS, ...PLAIN_REQUESTS, ...QUESTIONS].filter((part) => targets(upper(part)).length > 0), []);
+  });
+
+  it('emits no action that a command part does not ask for', () => {
+    const messages: Array<{ query: string; commands: string[] }> = [];
+    for (const first of COMMANDS) {
+      for (const second of COMMANDS) {
+        if (first === second) continue;
+        const commands = [first, second];
+        for (const howTo of HOW_TOS) {
+          messages.push(
+            { query: `${first} and ${howTo} and ${lower(second)}`, commands },
+            { query: `${first} and ${howTo}, then ${lower(second)}`, commands },
+            { query: `${first}, then ${lower(second)} and ${howTo}`, commands },
+            { query: `${first} and ${howTo}. ${second}.`, commands },
+            { query: `${asSentence(howTo)}. ${first}, then ${lower(second)}`, commands },
+          );
+        }
+        for (const request of PLAIN_REQUESTS) {
+          messages.push({ query: `${first} and ${request} and ${lower(second)}`, commands });
+        }
+        for (const question of QUESTIONS) {
+          messages.push(
+            { query: `${first}. ${question} ${second}.`, commands },
+            { query: `${question} ${first}, then ${lower(second)}`, commands },
+          );
+        }
+      }
+      for (const howTo of HOW_TOS) {
+        for (const question of QUESTIONS) {
+          messages.push(
+            { query: `${first} and ${howTo}. ${question}`, commands: [first] },
+            { query: `${question} ${first} and ${howTo}`, commands: [first] },
+            { query: `${first}. ${asSentence(howTo)}. ${question}`, commands: [first] },
+          );
+        }
+      }
+    }
+    const unasked = messages.flatMap(({ query, commands }) => {
+      const asked = new Set(commands.flatMap(targets));
+      const extra = targets(query).filter((target) => !asked.has(target));
+      return extra.length ? [`"${query}" emits ${extra.join(', ')}, which no command in it asks for`] : [];
+    });
+    assert.deepEqual(unasked.slice(0, 10), []);
+    assert.equal(unasked.length, 0);
+  });
 });
 
 describe('WM Analyst dashboard commands — chip labels and the reply prompt', () => {
