@@ -79,6 +79,13 @@ const finite = (v: unknown, fallback = 0): number => {
 
 const cleanStr = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
+function parseCoord(v: unknown, min: number, max: number): number | null {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
 export function normalizeHormuzMonitorResponse(raw: unknown): GetHormuzMonitorResponse {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -99,10 +106,13 @@ export function normalizeHormuzMonitorResponse(raw: unknown): GetHormuzMonitorRe
   ) as SeedHormuzMonitorPayload;
 
   const rawCalls = Array.isArray(blob.hormuz?.bypass?.activeCalls) ? blob.hormuz.bypass.activeCalls : [];
-  const calls: FujairahCall[] = rawCalls
-    .filter((c) => Number.isFinite(Number(c?.lat)) && Number.isFinite(Number(c?.lon)))
-    .slice(0, 40)
-    .map((c) => ({
+  const calls: FujairahCall[] = [];
+  for (const c of rawCalls) {
+    if (calls.length >= 40) break;
+    const lat = parseCoord(c?.lat, -90, 90);
+    const lon = parseCoord(c?.lon, -180, 180);
+    if (lat === null || lon === null) continue;
+    calls.push({
       mmsi: '',
       vesselName: cleanStr(c.name) || 'Unknown',
       vesselType: 'Tanker',
@@ -110,17 +120,21 @@ export function normalizeHormuzMonitorResponse(raw: unknown): GetHormuzMonitorRe
       dwt: Math.max(0, Math.round(finite(c.dwt))),
       estBarrels: Math.max(0, Math.round(finite(c.barrels))),
       durationHours: Math.max(0, Math.round(finite(c.hours) * 10) / 10),
-      lat: Number(c.lat),
-      lon: Number(c.lon),
+      lat,
+      lon,
       sanctioned: Boolean(c.sanctioned),
       status: cleanStr(c.status) || 'loading',
-    }));
+    });
+  }
 
   const rawSts = Array.isArray(blob.hormuz?.bypass?.stsTransfers) ? blob.hormuz.bypass.stsTransfers : [];
-  const stsTransfers: GulfStsTransfer[] = rawSts
-    .filter((t) => Number.isFinite(Number(t?.lat)) && Number.isFinite(Number(t?.lon)))
-    .slice(0, 40)
-    .map((t) => ({
+  const stsTransfers: GulfStsTransfer[] = [];
+  for (const t of rawSts) {
+    if (stsTransfers.length >= 40) break;
+    const lat = parseCoord(t?.lat, -90, 90);
+    const lon = parseCoord(t?.lon, -180, 180);
+    if (lat === null || lon === null) continue;
+    stsTransfers.push({
       vesselAName: cleanStr(t.big?.name) || cleanStr(t.area) || 'Unknown',
       vesselBName: cleanStr(t.small?.name) || 'Unknown',
       vesselAFlag: cleanStr(t.big?.flag),
@@ -130,11 +144,12 @@ export function normalizeHormuzMonitorResponse(raw: unknown): GetHormuzMonitorRe
       closestKm: t.closestM != null && Number.isFinite(Number(t.closestM))
         ? Math.round((Number(t.closestM) / 1000) * 100) / 100
         : 0,
-      lat: Number(t.lat),
-      lon: Number(t.lon),
+      lat,
+      lon,
       sanctioned: Boolean(t.sanctioned),
       status: t.open ? 'active' : (cleanStr(t.kind) || 'completed'),
-    }));
+    });
+  }
 
   const mapCrossing = (c: SeedCrossing, strait: string): StraitCrossing => ({
     strait,

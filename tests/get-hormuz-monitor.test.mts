@@ -105,6 +105,35 @@ describe('getHormuzMonitor normalization & map markers', () => {
     assert.equal(markers[1]?.sanctioned, true);
   });
 
+  it('rejects null, blank, and out-of-range coordinates instead of coercing to (0, 0)', () => {
+    const resp = normalizeHormuzMonitorResponse({
+      schemaVersion: 1,
+      data: {
+        fetchedAt: 1_796_268_000_000,
+        lastPoll: '2026-12-03T03:01:20+00:00',
+        hormuz: {
+          bypass: {
+            activeCalls: [
+              { name: 'NULL COORD', lat: null, lon: null, barrels: 500_000 },
+              { name: 'BLANK COORD', lat: '', lon: '  ', barrels: 500_000 },
+              { name: 'BAD LAT', lat: 95, lon: 56.3, barrels: 500_000 },
+              { name: 'VALID CALL', lat: 25.12, lon: 56.39, barrels: 500_000 },
+            ],
+            stsTransfers: [
+              { area: 'NULL STS', lat: null, lon: 57.1, barrels: 1_000_000 },
+              { area: 'BAD LON', lat: 24.5, lon: 185, barrels: 1_000_000 },
+              { area: 'VALID STS', lat: 24.48, lon: 57.62, barrels: 1_000_000 },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(resp.calls.length, 1);
+    assert.equal(resp.calls[0]?.vesselName, 'VALID CALL');
+    assert.equal(resp.stsTransfers.length, 1);
+    assert.equal(resp.stsTransfers[0]?.vesselAName, 'VALID STS');
+  });
+
   it('returns upstreamUnavailable=true when cache is missing', () => {
     const resp = normalizeHormuzMonitorResponse(null);
     assert.equal(resp.upstreamUnavailable, true);

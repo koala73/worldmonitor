@@ -738,6 +738,8 @@ export class DeckGLMap {
   private hormuzBypassMarkers: Array<import('@/services/hormuz-monitor').HormuzBypassMarker> = [];
   private hormuzBypassAbort: AbortController | null = null;
   private hormuzBypassTimer: ReturnType<typeof setInterval> | null = null;
+  private hormuzBypassLastPoll = '';
+  private hormuzBypassStale = false;
   private cableAdvisories: CableAdvisory[] = [];
   private repairShips: RepairShip[] = [];
   private healthByCableId: Record<string, CableHealthRecord> = {};
@@ -4234,18 +4236,20 @@ export class DeckGLMap {
   }
 
   private createHormuzBypassLayer(): ScatterplotLayer {
+    const staleAlpha = this.hormuzBypassStale ? 130 : 235;
     return new ScatterplotLayer({
       id: 'hormuz-bypass-layer',
       data: this.hormuzBypassMarkers,
       getPosition: (d) => [d.lon, d.lat],
       getRadius: (d) => (d.kind === 'sts' ? 4500 : 3500),
       getFillColor: (d) => {
-        if (d.sanctioned) return [239, 68, 68, 240] as [number, number, number, number];
-        if (d.kind === 'sts') return [245, 158, 11, 230] as [number, number, number, number];
-        return [16, 185, 129, 230] as [number, number, number, number];
+        if (d.sanctioned) return [239, 68, 68, staleAlpha] as [number, number, number, number];
+        if (d.kind === 'sts') return [245, 158, 11, staleAlpha] as [number, number, number, number];
+        return [16, 185, 129, staleAlpha] as [number, number, number, number];
       },
+      updateTriggers: { getFillColor: [this.hormuzBypassStale] },
       stroked: true,
-      getLineColor: [255, 255, 255, 180],
+      getLineColor: [255, 255, 255, this.hormuzBypassStale ? 110 : 180],
       lineWidthMinPixels: 1,
       radiusMinPixels: 5,
       radiusMaxPixels: 12,
@@ -4286,10 +4290,20 @@ export class DeckGLMap {
       }
       if (!resp.upstreamUnavailable) {
         this.hormuzBypassMarkers = buildHormuzBypassMarkers(resp);
+        this.hormuzBypassLastPoll = resp.lastPoll || resp.fetchedAt || '';
+        this.hormuzBypassStale = false;
+        this.updateLayers();
+      } else if (this.hormuzBypassMarkers.length > 0 && !this.hormuzBypassStale) {
+        this.hormuzBypassStale = true;
         this.updateLayers();
       }
     } catch {
-      // Leave last-known bypass markers in place on transient errors.
+      // Retain last-known markers on transient error, but mark them stale so users
+      // can tell the snapshot is no longer current.
+      if (this.hormuzBypassMarkers.length > 0 && !this.hormuzBypassStale) {
+        this.hormuzBypassStale = true;
+        this.updateLayers();
+      }
     }
   }
 
@@ -5685,9 +5699,13 @@ export class DeckGLMap {
         const dur = obj.durationHours > 0 ? `${Number(obj.durationHours).toFixed(1)}h` : '';
         const sep = obj.kind === 'sts' && obj.closestKm > 0 ? ` · ${Number(obj.closestKm).toFixed(2)} km sep` : '';
         const meta = [mb, dur].filter(Boolean).join(' · ') + sep;
-        const sanc = obj.sanctioned ? '<br/><strong>SANCTIONED (OFAC/EU/UK/UN)</strong>' : '';
+        const sanc = obj.sanctioned ? '<br/><strong>SANCTIONED (OFAC/US-CSL/SEMA)</strong>' : '';
+        const pollShort = this.hormuzBypassLastPoll ? this.hormuzBypassLastPoll.replace('T', ' ').slice(0, 16) + ' UTC' : '';
+        const obsNote = pollShort
+          ? `<br/><span style="opacity:.75">Observed: ${text(pollShort)}${this.hormuzBypassStale ? ' · STALE (refresh unavailable)' : ''}</span>`
+          : (this.hormuzBypassStale ? '<br/><span style="opacity:.75">STALE (refresh unavailable)</span>' : '');
         return {
-          html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${kindLabel}${obj.subtitle ? ` · ${text(obj.subtitle)}` : ''}<br/>${text(meta)} · ${text(obj.status || '')}${sanc}</div>`,
+          html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${kindLabel}${obj.subtitle ? ` · ${text(obj.subtitle)}` : ''}<br/>${text(meta)} · ${text(obj.status || '')}${sanc}${obsNote}</div>`,
         };
       }
       case 'reservoir-levels-layer': {
@@ -7174,6 +7192,8 @@ export class DeckGLMap {
     if (this.state.layers.bases && !prevBases) this.debouncedFetchBases();
     if (this.state.layers.weather && !prevRadar) this.startWeatherRadar();
     else if (!this.state.layers.weather && prevRadar) this.stopWeatherRadar();
+    if (!this.state.layers.hormuzBypass) this.stopHormuzBypassLoop();
+    else this.ensureHormuzBypassLoop();
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     this.render(); // Debounced
     this.updateLegend();
@@ -8878,6 +8898,8 @@ export class DeckGLMap {
     if (toggle) toggle.checked = this.state.layers[layer];
     if (this.state.layers.weather && !prevRadar) this.startWeatherRadar();
     else if (!this.state.layers.weather && prevRadar) this.stopWeatherRadar();
+    if (!this.state.layers.hormuzBypass) this.stopHormuzBypassLoop();
+    else this.ensureHormuzBypassLoop();
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     if (layer === 'flights') this.manageAircraftTimer(this.state.layers.flights);
     if (layer === 'bases' && this.state.layers.bases) this.debouncedFetchBases();
