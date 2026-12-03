@@ -299,8 +299,8 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   specVersion: 2,
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
-    const windowEndMs = ctx.now;
-    const windowStartMs = Math.max(ANALYST_ADOPTION_START_MS, ctx.now - ANALYST_ADOPTION_WINDOW_DAYS * DAY_MS);
+    const windowStartMs = ANALYST_ADOPTION_START_MS;
+    const windowEndMs = Math.max(windowStartMs, Math.min(ctx.now, ANALYST_ADOPTION_FINAL_MS));
 
     const umamiPromise = fetchUmamiDailyEvents({
       windowStartMs,

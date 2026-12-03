@@ -312,6 +312,7 @@ function buildBrokenEvaluation(
     experimentId: spec.id,
     period,
     evaluatedAt: now,
+    specVersion: spec.specVersion ?? 1,
     verdict: "BROKEN",
     phase: "running",
     needsAction: true,
@@ -903,9 +904,11 @@ export async function runDailyReadoutDispatch(
       ev.phase === "final" ||
       redGuardrails.length > 0;
     // Cached weekly carry-overs keep urgent (red) and final verdicts in Needs You
-    // until resolved/retired, but do not re-trigger amber INCONCLUSIVE [ALERT]
-    // banners on the 6 non-due days when the weekly spec was not re-evaluated.
-    const actionDueToday = ev.needsAction && (outcome.evaluatedToday || isUrgentOrFinal);
+    // until resolved/retired, and keep actionable evaluations created earlier on
+    // the same UTC day (e.g. via silent recomputeSpecs), but do not re-trigger
+    // older amber INCONCLUSIVE banners on subsequent non-due days.
+    const evaluatedOnDigestDate = outcome.evaluatedToday || utcDateString(ev.evaluatedAt) === dateStr;
+    const actionDueToday = ev.needsAction && (evaluatedOnDigestDate || isUrgentOrFinal);
 
     if (ev.phase === "final" && spec.retireOnFinal) {
       if (ev.verdict === "PASS") counts.readyToClose++;

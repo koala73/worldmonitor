@@ -1480,5 +1480,50 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     expect(friCarryover.renderedData.counts.inconclusiveAction).toBe(0);
     expect(friCarryover.subject).toContain("1 running");
     expect(friCarryover.renderedData.activeRows[0]?.verdict).toBe("INCONCLUSIVE");
+
+    // Same-day silent recompute producing an actionable amber INCONCLUSIVE still surfaces in that day's digest
+    await runSpecRecompute(
+      makeTestCtx(t),
+      { date: "2026-12-12", experimentIds: ["amber-weekly"] },
+      { now: Date.parse("2026-12-12T01:00:00Z"), specs: [amberWeekly] },
+    );
+    const satAfterSameDayRecompute = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-12" },
+      {
+        now: Date.parse("2026-12-12T02:00:00Z"),
+        specs: [amberWeekly],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => ({ sent: true, id: "re_sat_recomputed" }),
+      },
+    );
+    expect(satAfterSameDayRecompute.renderedData.needsYou).toHaveLength(1);
+    expect(satAfterSameDayRecompute.renderedData.counts.inconclusiveAction).toBe(1);
+
+    // 4. Throwing specVersion=2 weekly evaluator stamps specVersion=2 on the BROKEN row
+    //    so subsequent catch-up retries are bounded (never stuck in an infinite version-refresh loop).
+    let throwCalls = 0;
+    const throwingV2 = makeStubSpec(
+      "throwing-v2",
+      { title: "Throwing v2", cadence: { kind: "weekly", dayOfWeek: "monday" }, specVersion: 2 },
+      async () => {
+        throwCalls++;
+        throw new Error("boom");
+      },
+    );
+    for (const day of ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]) {
+      await runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date: day },
+        {
+          now: Date.parse(`${day}T02:00:00Z`),
+          specs: [throwingV2],
+          env: { RESEND_API_KEY: "re_test" },
+          sendEmail: async () => ({ sent: true, id: `re_${day}` }),
+        },
+      );
+    }
+    // 1 initial attempt (Mon) + 2 bounded catch-up retries (Tue, Wed); Thu skips.
+    expect(throwCalls).toBe(3);
   });
 });
