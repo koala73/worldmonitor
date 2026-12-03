@@ -666,6 +666,7 @@
   "components.deckgl.tooltip.fatalitiesCount_one": "{{count}} fatality",
   "components.deckgl.tooltip.fatalitiesCount_other": "{{count}} fatalities",
   "components.deckgl.tooltip.financialCenter": "financial center",
+  "components.deckgl.tooltip.fire": "Fire",
   "components.deckgl.tooltip.flightCluster": "Flight Cluster",
   "components.deckgl.tooltip.forecastCone": "Forecast cone of uncertainty",
   "components.deckgl.tooltip.forecastTrack": "Forecast track",

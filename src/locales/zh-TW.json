@@ -1457,6 +1457,7 @@
         "ddosTarget": "DDoS目標：{{country}}",
         "attackTrafficShare": "攻擊流量的 {{share}}",
         "wildfire": "野火",
+        "fire": "火災",
         "brightness": "亮度",
         "versus": "{{a}} 對比 {{b}}",
         "displacement": "流離失所",

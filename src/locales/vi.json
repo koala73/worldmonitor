@@ -1457,6 +1457,7 @@
         "ddosTarget": "Mục tiêu DDoS: {{country}}",
         "attackTrafficShare": "{{share}} lưu lượng tấn công",
         "wildfire": "Cháy rừng",
+        "fire": "Cháy",
         "brightness": "Độ sáng",
         "versus": "{{a}} so với {{b}}",
         "displacement": "Di dời",

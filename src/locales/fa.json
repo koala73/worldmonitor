@@ -1611,6 +1611,7 @@
         "ddosTarget": "هدف DDoS: {{country}}",
         "attackTrafficShare": "{{share}} از ترافیک حمله",
         "wildfire": "آتش‌سوزی جنگلی",
+        "fire": "آتش",
         "brightness": "روشنایی",
         "versus": "{{a}} در مقابل {{b}}",
         "displacement": "جابه‌جایی",

@@ -706,6 +706,7 @@
         "ddosTarget": "Alvo DDoS: {{country}}",
         "attackTrafficShare": "{{share}} do tráfego de ataque",
         "wildfire": "Incêndio florestal",
+        "fire": "Incêndio",
         "brightness": "Brilho",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Deslocamento forçado",

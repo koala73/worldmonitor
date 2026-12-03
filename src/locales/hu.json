@@ -1611,6 +1611,7 @@
         "ddosTarget": "DDoS cél: {{country}}",
         "attackTrafficShare": "{{share}} a támadási forgalomból",
         "wildfire": "Erdőtűz",
+        "fire": "Tűz",
         "brightness": "Fényerősség",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Kényszerű menekülés",

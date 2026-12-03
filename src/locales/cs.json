@@ -1457,6 +1457,7 @@
         "ddosTarget": "Cíl DDoS: {{country}}",
         "attackTrafficShare": "{{share}} útočného provozu",
         "wildfire": "Lesní požár",
+        "fire": "Požár",
         "brightness": "Jas",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Vysídlení",

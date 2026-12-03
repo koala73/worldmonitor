@@ -1619,6 +1619,7 @@
         "ddosTarget": "DDoS meta: {{country}}",
         "attackTrafficShare": "{{share}} napadačkog prometa",
         "wildfire": "Šumski požar",
+        "fire": "Požar",
         "brightness": "Sjaj",
         "versus": "{{a}} naspram {{b}}",
         "displacement": "Raseljavanje",

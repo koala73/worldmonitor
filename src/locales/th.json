@@ -1457,6 +1457,7 @@
         "ddosTarget": "เป้าหมาย DDoS: {{country}}",
         "attackTrafficShare": "{{share}} ของการจราจรการโจมตี",
         "wildfire": "ไฟป่า",
+        "fire": "ไฟไหม้",
         "brightness": "ความสว่าง",
         "versus": "{{a}} เทียบกับ {{b}}",
         "displacement": "การพลัดถิ่น",

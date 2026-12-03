@@ -1338,7 +1338,7 @@ export class GlobeMap {
     } else if (d._kind === 'fire') {
       const intensity = d.brightness > 400 ? '#ff2020' : d.brightness > 330 ? '#ff6600' : '#ffaa00';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${intensity};text-shadow:0 0 4px ${intensity}88;">🔥</div>`), "legacy direct innerHTML migration"));
-      el.title = `${t('components.deckgl.tooltip.wildfire')} — ${d.region}`;
+      el.title = `${t('components.deckgl.tooltip.fire')} — ${d.region}`;
       // A satellite detection opens the fire popup, so it is a button the keyboard can reach too.
       if (fireDetectionPopupData(d.detection)) {
         el.setAttribute('role', 'button');

@@ -1294,6 +1294,7 @@
         "ddosTarget": "Bersaglio DDoS: {{country}}",
         "attackTrafficShare": "{{share}} del traffico d'attacco",
         "wildfire": "Incendio boschivo",
+        "fire": "Incendio",
         "brightness": "Luminosità",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Sfollamento",

@@ -1611,6 +1611,7 @@
         "ddosTarget": "DDoS लक्ष्य: {{country}}",
         "attackTrafficShare": "हमले के ट्रैफिक का {{share}}",
         "wildfire": "वन अग्नि",
+        "fire": "आग",
         "brightness": "चमक",
         "versus": "{{a}} बनाम {{b}}",
         "displacement": "विस्थापन",

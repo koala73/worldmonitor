@@ -1419,6 +1419,7 @@
         "ddosTarget": "هدف DDoS: {{country}}",
         "attackTrafficShare": "{{share}} من حركة الهجوم",
         "wildfire": "حريق غابات",
+        "fire": "حريق",
         "brightness": "السطوع",
         "versus": "{{a}} مقابل {{b}}",
         "displacement": "النزوح",

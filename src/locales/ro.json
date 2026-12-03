@@ -1465,6 +1465,7 @@
         "ddosTarget": "Țintă DDoS: {{country}}",
         "attackTrafficShare": "{{share}} din traficul de atac",
         "wildfire": "Incendiu de vegetație",
+        "fire": "Incendiu",
         "brightness": "Luminozitate",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Deplasare forțată",

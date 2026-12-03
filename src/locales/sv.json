@@ -705,6 +705,7 @@
         "ddosTarget": "DDoS-mål: {{country}}",
         "attackTrafficShare": "{{share}} av attacktrafiken",
         "wildfire": "Skogsbrand",
+        "fire": "Brand",
         "brightness": "Ljusstyrka",
         "versus": "{{a}} jämfört med {{b}}",
         "displacement": "Fördrivning",

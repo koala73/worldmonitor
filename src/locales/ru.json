@@ -1469,6 +1469,7 @@
         "ddosTarget": "DDoS-цель: {{country}}",
         "attackTrafficShare": "{{share}} трафика атаки",
         "wildfire": "Лесной пожар",
+        "fire": "Пожар",
         "brightness": "Яркость",
         "versus": "{{a}} против {{b}}",
         "displacement": "Перемещение",

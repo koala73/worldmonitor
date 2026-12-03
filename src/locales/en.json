@@ -1730,6 +1730,7 @@
         "ddosTarget": "DDoS target: {{country}}",
         "attackTrafficShare": "{{share}} of attack traffic",
         "wildfire": "Wildfire",
+        "fire": "Fire",
         "brightness": "Brightness",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Displacement",

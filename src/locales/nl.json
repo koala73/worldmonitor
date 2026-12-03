@@ -705,6 +705,7 @@
         "ddosTarget": "DDoS-doel: {{country}}",
         "attackTrafficShare": "{{share}} van het aanvalsverkeer",
         "wildfire": "Bosbrand",
+        "fire": "Brand",
         "brightness": "Helderheid",
         "versus": "{{a}} versus {{b}}",
         "displacement": "Ontheemding",

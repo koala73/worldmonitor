@@ -1611,6 +1611,7 @@
         "ddosTarget": "Lengo la DDoS: {{country}}",
         "attackTrafficShare": "{{share}} ya trafiki ya mashambulizi",
         "wildfire": "Moto wa nyika",
+        "fire": "Moto",
         "brightness": "Mwangaza",
         "versus": "{{a}} dhidi ya {{b}}",
         "displacement": "Kuhamishwa",

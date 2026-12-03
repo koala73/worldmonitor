@@ -1410,6 +1410,7 @@
         "ddosTarget": "Cible DDoS : {{country}}",
         "attackTrafficShare": "{{share}} du trafic d'attaque",
         "wildfire": "Incendie de forêt",
+        "fire": "Incendie",
         "brightness": "Luminosité",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Déplacements de population",

@@ -1254,6 +1254,7 @@
         "ddosTarget": "Cel ataku DDoS: {{country}}",
         "attackTrafficShare": "{{share}} ruchu ataku",
         "wildfire": "Pożar lasu",
+        "fire": "Pożar",
         "brightness": "Jasność",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Przesiedlenia",

@@ -1294,6 +1294,7 @@
         "ddosTarget": "Objetivo de DDoS: {{country}}",
         "attackTrafficShare": "{{share}} del tráfico de ataque",
         "wildfire": "Incendio forestal",
+        "fire": "Incendio",
         "brightness": "Brillo",
         "versus": "{{a}} vs {{b}}",
         "displacement": "Desplazamiento",
