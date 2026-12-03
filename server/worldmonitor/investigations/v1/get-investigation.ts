@@ -4,18 +4,20 @@ import type {
   InvestigationsServiceHandler,
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/investigations/v1/service_server';
-import { getCachedJson, setCachedJson } from '../../../_shared/redis';
+import { getCachedJson } from '../../../_shared/redis';
 import { isRecord } from '../../../_shared/cache-contract';
 import {
   INVESTIGATIONS_DETAIL_KEY_PREFIX,
-  INVESTIGATIONS_TALLIES_KEY_PREFIX,
-  INVESTIGATIONS_TALLIES_TTL_SECONDS,
   assertValidInvestigationId,
+  cacheVoteTallies,
+  newerVoteTallies,
+  projectRevisionedVoteTallies,
   projectPublicInvestigationRecord,
   projectSensorSummary,
   projectTripwireSummary,
   projectVoteTallies,
   queryConvexInvestigations,
+  readCachedVoteTallies,
 } from '../../../_shared/investigations-client';
 
 function buildPublicDetailResponse(
@@ -43,22 +45,19 @@ export const getInvestigation: InvestigationsServiceHandler['getInvestigation'] 
   const investigationId = assertValidInvestigationId(req.investigationId);
   const [cached, cachedTallies] = await Promise.all([
     getCachedJson(`${INVESTIGATIONS_DETAIL_KEY_PREFIX}${investigationId}`, true),
-    getCachedJson(`${INVESTIGATIONS_TALLIES_KEY_PREFIX}${investigationId}`),
+    readCachedVoteTallies(investigationId).catch(() => undefined),
   ]);
   if (cached !== null) {
-    let resolvedTallies = projectVoteTallies(cachedTallies);
+    let resolvedTallies = cachedTallies?.tallies;
     if (!resolvedTallies && (!isRecord(cached) || !projectVoteTallies(cached.voteTallies))) {
       const convexTalliesRes = await queryConvexInvestigations({ investigationId });
-      const liveTallies = isRecord(convexTalliesRes?.detail)
-        ? projectVoteTallies(convexTalliesRes.detail.voteTallies)
+      const rawLiveTallies = isRecord(convexTalliesRes?.detail)
+        ? convexTalliesRes.detail.voteTallies
         : undefined;
+      const liveTallies = projectVoteTallies(rawLiveTallies);
       if (liveTallies) {
         resolvedTallies = liveTallies;
-        void setCachedJson(
-          `${INVESTIGATIONS_TALLIES_KEY_PREFIX}${investigationId}`,
-          liveTallies,
-          INVESTIGATIONS_TALLIES_TTL_SECONDS,
-        );
+        void cacheVoteTallies(investigationId, rawLiveTallies).catch(() => undefined);
       }
     }
     return buildPublicDetailResponse(cached, resolvedTallies) ?? {
@@ -75,7 +74,13 @@ export const getInvestigation: InvestigationsServiceHandler['getInvestigation'] 
     };
   }
 
-  return buildPublicDetailResponse(convexResult.detail, cachedTallies) ?? {
+  // Cached tallies win only when they are newer than the live Convex read.
+  const liveDetail = isRecord(convexResult.detail) ? convexResult.detail : undefined;
+  const newest = newerVoteTallies(
+    projectRevisionedVoteTallies(liveDetail?.voteTallies),
+    cachedTallies,
+  );
+  return buildPublicDetailResponse(convexResult.detail, newest?.tallies) ?? {
     dataAvailable: false,
     unavailable: false,
   };

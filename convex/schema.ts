@@ -2648,6 +2648,9 @@ export default defineSchema({
       humanSlop: v.number(),
       agentSignal: v.number(),
       agentSlop: v.number(),
+      // Bumped on every stored tally change so readers can discard older
+      // tallies that reach a cache out of order. Absent on pre-counter rows.
+      revision: v.optional(v.number()),
     })),
     createdAt: v.number(),
     updatedAt: v.number(),

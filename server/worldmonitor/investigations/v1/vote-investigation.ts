@@ -5,12 +5,10 @@ import {
   type VoteInvestigationRequest,
   type VoteInvestigationResponse,
 } from '../../../../src/generated/server/worldmonitor/investigations/v1/service_server';
-import { setCachedJson } from '../../../_shared/redis';
 import {
-  INVESTIGATIONS_TALLIES_KEY_PREFIX,
-  INVESTIGATIONS_TALLIES_TTL_SECONDS,
   VOTER_KIND_HEADER,
   assertValidInvestigationId,
+  cacheVoteTallies,
   callConvexInvestigationAction,
   isVerifiedInternalMcpRequest,
   normalizeOptionalClientRequestId,
@@ -60,11 +58,7 @@ export const voteInvestigation: InvestigationsServiceHandler['voteInvestigation'
     agentSignal: 0,
     agentSlop: 0,
   };
-  await setCachedJson(
-    `${INVESTIGATIONS_TALLIES_KEY_PREFIX}${investigationId}`,
-    tallies,
-    INVESTIGATIONS_TALLIES_TTL_SECONDS,
-  ).catch(() => false);
+  await cacheVoteTallies(investigationId, result.data.tallies).catch(() => undefined);
 
   return {
     investigationId,

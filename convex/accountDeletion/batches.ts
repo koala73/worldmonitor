@@ -7,6 +7,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from "../_generated/server";
+import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
 import {
@@ -429,12 +430,7 @@ async function erasePersonal(
           .first();
         if (inv?.voteTallies) {
           await ctx.db.patch(inv._id, {
-            voteTallies: {
-              humanSignal: Math.max(0, inv.voteTallies.humanSignal - dec.humanSignal),
-              humanSlop: Math.max(0, inv.voteTallies.humanSlop - dec.humanSlop),
-              agentSignal: Math.max(0, inv.voteTallies.agentSignal - dec.agentSignal),
-              agentSlop: Math.max(0, inv.voteTallies.agentSlop - dec.agentSlop),
-            },
+            voteTallies: subtractVoteTallies(inv.voteTallies, dec),
           });
           writes += 1;
         }
