@@ -127,7 +127,6 @@ import type { SatRecEntry } from '@/services/satellites';
 import { dataFreshness, type DataSourceId } from '@/services/data-freshness';
 import type { CorrelationSignal } from '@/services/correlation';
 import { fetchConflictEvents, fetchUcdpEvents, fetchIranEvents, type UcdpExposureInput } from '@/services/conflict';
-import { fetchCrossBorderArrivals, fetchDisplacementEvents, fetchInternalDisplacement, fetchUnhcrPopulation } from '@/services/displacement';
 import { fetchClimateAnomalies, fetchReservoirLevels } from '@/services/climate';
 import { fetchImdCycloneMarine } from '@/services/imd-cyclone-marine';
 import { fetchSecurityAdvisories } from '@/services/security-advisories';
@@ -135,11 +134,10 @@ import { fetchThermalEscalations } from '@/services/thermal-escalation';
 import { fetchCrossSourceSignals } from '@/services/cross-source-signals';
 import { fetchTelegramFeed, getTelegramIntelGeneration } from '@/services/telegram-intel';
 import { fetchXFeed, isUsableHydratedXFeed } from '@/services/x-intel';
-import { fetchOrefAlerts, startOrefPolling, stopOrefPolling, onOrefAlertsUpdate, type OrefAlertsResponse } from '@/services/oref-alerts';
+import type { OrefAlertsResponse } from '@/services/oref-alerts';
 import { getResilienceRanking } from '@/services/resilience';
 import { buildResilienceChoroplethMap } from '@/components/resilience-choropleth-utils';
 import { getNo2ActivityData } from '@/services/no2-activity';
-import { addExposureCoverage, enrichEventsWithExposure, ucdpExposureEvents } from '@/services/population-exposure';
 import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
@@ -152,6 +150,7 @@ import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { ensurePipelineRegistriesHydrated } from '@/shared/pipeline-registry-store';
 import { ensureStorageFacilityRegistryHydrated } from '@/shared/storage-facility-registry-store';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
+import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
 import type { GetSectorSummaryResponse, ListMarketQuotesResponse, ListCommodityQuotesResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
 import type {
@@ -190,7 +189,6 @@ import type { AAIISentimentPanel } from '@/components/AAIISentimentPanel';
 import type { MarketBreadthPanel } from '@/components/MarketBreadthPanel';
 import type { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
 import { classifyNewsItem } from '@/services/positive-classifier';
-import { fetchGivingSummary } from '@/services/giving';
 import { fetchProgressData } from '@/services/progress-data';
 import { fetchConservationWins } from '@/services/conservation-data';
 // #4571: renewable-energy-data (+ its transitive economic edge) dynamic-imported
@@ -202,7 +200,7 @@ import { fetchRenewableInstallations } from '@/services/renewable-installations'
 import { filterBySentiment } from '@/services/sentiment-gate';
 import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
 import { fetchAllPositiveTopicIntelligence } from '@/services/gdelt-intel';
-import { fetchPositiveGeoEvents, geocodePositiveNewsItems, type PositiveGeoEvent } from '@/services/positive-events-geo';
+import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
 import { fetchKindnessData } from '@/services/kindness-data';
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
@@ -647,7 +645,7 @@ export class DataLoaderManager implements AppModule {
     this.orefDisposed = true;
     this.orefUnsubscribe?.();
     this.orefUnsubscribe = null;
-    stopOrefPolling();
+    this.orefAlerts?.stopOrefPolling();
     if (this.boundMarketWatchlistHandler) {
       window.removeEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
       this.boundMarketWatchlistHandler = null;
@@ -848,11 +846,12 @@ export class DataLoaderManager implements AppModule {
     let deadline: AbortSignal | null = null;
     try {
       markLcpDebug('wm:data:feed-digest-start');
-      deadline = AbortSignal.timeout(this.digestRequestTimeoutMs);
-      const resp = await publicRpcFetch(
-        toApiUrl(`/api/news/v1/list-feed-digest?variant=${SITE_VARIANT}&lang=${requestLanguage}`),
-        { signal: deadline },
-      );
+      // App.init may already have started this request (news-digest-prefetch.ts);
+      // its elapsed wait counts against the deadline. A prime for another
+      // digest is not adopted, so the fresh request keeps the full deadline.
+      const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
+      deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
+      const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
       if (!resp.ok) throw new DigestHttpError(resp);
       const data = await resp.json() as ListFeedDigestResponse;
       const catCount = countDigestCategories(data);
@@ -1367,6 +1366,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'giving',
         task: () => runGuarded('giving', async () => {
+          const { fetchGivingSummary } = await import('@/services/giving');
           const givingResult = await fetchGivingSummary();
           if (!givingResult.ok) {
             dataFreshness.recordError('giving', 'Giving data unavailable (retaining prior state)');
@@ -3707,10 +3707,16 @@ export class DataLoaderManager implements AppModule {
     if (data.alerts?.length) dispatchOrefBreakingAlert(data.alerts);
   };
 
+  /** Set once loadOrefAlerts has imported it, so destroy() can stop its polling. */
+  private orefAlerts: typeof import('@/services/oref-alerts') | null = null;
+
   async loadOrefAlerts(): Promise<void> {
     if (this.orefDisposed) return;
-    this.orefUnsubscribe ??= onOrefAlertsUpdate(this.applyOrefAlerts);
     try {
+      const oref = this.orefAlerts ??= await import('@/services/oref-alerts');
+      if (this.orefDisposed) return;
+      const { fetchOrefAlerts, startOrefPolling, onOrefAlertsUpdate } = oref;
+      this.orefUnsubscribe ??= onOrefAlertsUpdate(this.applyOrefAlerts);
       const data = await fetchOrefAlerts();
       if (this.orefDisposed) return;
       this.applyOrefAlerts(data);
@@ -3885,6 +3891,7 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const { fetchUnhcrPopulation } = await import('@/services/displacement');
         const unhcrResult = await fetchUnhcrPopulation();
         if (!unhcrResult.ok) {
           dataFreshness.recordError('unhcr', 'UNHCR displacement unavailable (retaining prior displacement state)');
@@ -3907,6 +3914,7 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const { fetchInternalDisplacement } = await import('@/services/displacement');
         const internal = await fetchInternalDisplacement();
         if (internal.operations.length === 0) return;
         this.callPanel('displacement', 'setInternalData', internal);
@@ -3922,6 +3930,7 @@ export class DataLoaderManager implements AppModule {
     if (this.ctx.mapLayers.displacement || this.ctx.panelSettings['displacement']?.enabled) {
       tasks.push((async () => {
         try {
+          const { fetchCrossBorderArrivals } = await import('@/services/displacement');
           const crossBorder = await fetchCrossBorderArrivals();
           if (crossBorder.situations.length === 0) return;
           this.callPanel('displacement', 'setCrossBorderData', crossBorder);
@@ -3935,6 +3944,7 @@ export class DataLoaderManager implements AppModule {
       // About 2.5 MB of IDMC events (250 KB gzipped), so it waits for the same switch.
       tasks.push((async () => {
         try {
+          const { fetchDisplacementEvents } = await import('@/services/displacement');
           const events = await fetchDisplacementEvents();
           if (events.points.length === 0 && events.countries.length === 0) return;
           this.callPanel('displacement', 'setEventsData', events);
@@ -4021,6 +4031,7 @@ export class DataLoaderManager implements AppModule {
       const perSourceLimit = 10;
       // Older UCDP snapshots have no precision field. Keep their usable points
       // visible as pending; unrest still requires confirmed provider precision.
+      const { addExposureCoverage, enrichEventsWithExposure, ucdpExposureEvents } = await import('@/services/population-exposure');
       const ucdpEvents = ucdpExposureEvents(ucdpInput?.events ?? []);
       const unrestEvents = (protests?.events ?? []).map(e => ({
         id: e.id, lat: e.lat, lon: e.lon, type: 'conflict',
@@ -5263,6 +5274,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadPositiveEvents(): Promise<void> {
+    const { fetchPositiveGeoEvents, geocodePositiveNewsItems } = await import('@/services/positive-events-geo');
     const hydrated = getHydratedData('positiveGeoEvents') as { events?: Array<{ latitude: number; longitude: number; name: string; category: string; count: number; timestamp: number }> } | undefined;
     let gdeltEvents: PositiveGeoEvent[];
     if (hydrated?.events?.length) {

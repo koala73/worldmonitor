@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428824
+    "raw": 428786
   },
   "chunks": {
     "analytics": {
@@ -51,7 +51,7 @@
       "files": 1
     },
     "main": {
-      "raw": 151766,
+      "raw": 151728,
       "files": 1
     },
     "map-layer-definitions": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1916323
+      "raw": 1816646
     },
     "chunks": {
       "App": {
-        "raw": 1114040,
+        "raw": 1071371,
         "files": 1
       },
       "ai-flow-settings": {
@@ -121,11 +121,11 @@
         "files": 1
       },
       "cached-risk-scores": {
-        "raw": 20183,
+        "raw": 20181,
         "files": 1
       },
       "checkout": {
-        "raw": 17601,
+        "raw": 17565,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -138,10 +138,6 @@
       },
       "corroboration": {
         "raw": 46595,
-        "files": 1
-      },
-      "country-names": {
-        "raw": 5498,
         "files": 1
       },
       "cross-domain-storage": {
@@ -161,7 +157,7 @@
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 159372,
+        "raw": 107900,
         "files": 1
       },
       "index": {
