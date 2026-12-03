@@ -237,7 +237,7 @@
     },
     {
       "name": "get_supply_chain_data",
-      "description": "Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY and carrier-equity shipping-stress proxy, monthly customs revenue and UN COMTRADE flows. Freight includes FRED levels and history, plus SSE change percentages, direction and z-scores against stored prior observations, with at least 12 baseline points. SSE raw levels and Baltic indices are excluded. GSCPI is monthly, in standard deviations, and subject to revision. Customs revenue is stale after 2 days; freight after 19 hours; GSCPI after 2 days. Requires a paid plan; no live fetch, weight 1 on API plans.",
+      "description": "Seeded supply-chain/trade data: freight (FRED + SSE %/direction/z-score >=12 pts; no SSE raw/Baltic), NY Fed GSCPI, BDRY stress, customs, COMTRADE flows, and 30m Hormuz/Bab AIS flows (Fujairah/STS bypass). Stale: hormuz_monitor 2h, freight 19h, customs/GSCPI 2d. Paid; weight 1.",
       "_meta": {
         "worldmonitor/access": "subscription",
         "worldmonitor/category": "movement-infrastructure"

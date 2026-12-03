@@ -102,10 +102,10 @@ Return seeded supply-chain pressure and trade data: freight-rate indices, the NY
 
 | Name | Type | Description |
 |------|------|-------------|
-| `dataset` | `array<string: shipping_stress / customs-revenue / flows / freight-rates / gscpi>` | Sub-datasets to return: shipping_stress (BDRY and carrier-equity stress proxy), customs-revenue (monthly customs revenue), flows (UN COMTRADE trade flows), freight-rates (freight indices) or gscpi (NY Fed supply-chain pressure index). Omit for all. |
+| `dataset` | `array<string: shipping_stress / customs-revenue / flows / freight-rates / gscpi / hormuz_monitor>` | Sub-datasets: shipping_stress, customs-revenue, flows, freight-rates, gscpi, hormuz_monitor. Omit for all. |
 | `commodity` | string | Filter COMTRADE flows to one commodity — matches the HS code exactly or the commodity description by substring (e.g. "2709" or "crude"). |
 | `reporter` | string | Reporting (declaring) country of COMTRADE flows: its numeric Comtrade reporter code, matched exactly (e.g. "156" for China), or text contained in its name, ignoring case (e.g. "China"). Applies to flows only. |
-| `limit` | number | Maximum items per list (carriers, months, flows, freight indices and GSCPI observations); GSCPI keeps its newest months in chronological order. Omitted keeps 30; 0 keeps every item. |
+| `limit` | number | Max items per list (GSCPI keeps newest). Default 30; 0 for all. |
 
 - **API endpoints:** `GET /api/supply-chain/v1/get-shipping-stress`, `GET /api/trade/v1/get-customs-revenue`, `GET /api/supply-chain/v1/get-shipping-rates`
 - **Access:** `subscription`. Requires a Pro subscription because the bundle includes Pro-only COMTRADE flows. Accepts the universal `summary` argument.
