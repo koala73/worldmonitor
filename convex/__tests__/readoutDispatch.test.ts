@@ -6,6 +6,7 @@ import {
   DIGEST_HEALTH_META_KEY,
   runDailyReadoutDispatch,
   runReadoutDeliveryRetry,
+  runSpecRecompute,
 } from "../readouts/dispatch";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
@@ -1076,5 +1077,109 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
     const row = res.renderedData.activeRows.find((r) => r.experimentId === "sign-up-escape");
     expect(row).toBeTruthy();
     expect(row?.verdict).not.toBe("BROKEN");
+  });
+
+  test("runSpecRecompute replaces stale cached weekly evaluations in ledger without sending email and validates experimentIds", async () => {
+    const t = convexTest(schema, modules);
+    let currentVerdict: "KILL" | "INCONCLUSIVE" = "KILL";
+    const weeklySpec = makeStubSpec(
+      "weekly-analyst",
+      { title: "Weekly analyst", cadence: { kind: "weekly", dayOfWeek: "wednesday" } },
+      async (ctx) => ({
+        experimentId: "weekly-analyst",
+        period: ctx.period,
+        evaluatedAt: ctx.now,
+        verdict: currentVerdict,
+        phase: "running",
+        needsAction: currentVerdict === "KILL",
+        cause: currentVerdict === "KILL" ? "stale premature kill" : "day 4/14 tracking",
+        primaryLabel: "Exposure",
+        primaryValue: "5.6%",
+        vsPassKill: "pass >= 10%",
+        windowProgress: "day 4 of 14",
+        guardrails: [],
+        detailSlots: [],
+        immediateAlerts: [],
+      }),
+    );
+
+    const sentEmails: string[] = [];
+    // Wednesday dispatch persists stale KILL under 2026-W49
+    await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-02" },
+      {
+        now: Date.parse("2026-12-02T09:48:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async ( _ctx, opts) => {
+          sentEmails.push(opts.subject);
+          return { sent: true, id: "re_wed" };
+        },
+      },
+    );
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]).toContain("1 KILL");
+
+    // Spec evaluator fix deploys on Thursday; runSpecRecompute refreshes 2026-W49 with zero emails
+    currentVerdict = "INCONCLUSIVE";
+    const recomputeRes = await runSpecRecompute(
+      makeTestCtx(t),
+      { date: "2026-12-03", experimentIds: ["weekly-analyst"] },
+      {
+        now: Date.parse("2026-12-03T06:15:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async () => {
+          throw new Error("recomputeSpecs must never send email");
+        },
+      },
+    );
+    expect(recomputeRes.refreshed).toEqual([
+      {
+        experimentId: "weekly-analyst",
+        period: "2026-W49",
+        verdict: "INCONCLUSIVE",
+        phase: "running",
+        needsAction: false,
+        cause: "day 4/14 tracking",
+      },
+    ]);
+    expect(recomputeRes.skipped).toEqual([]);
+
+    // Next day's digest reads the refreshed INCONCLUSIVE row for 2026-W49 (no stale KILL)
+    const fri = await runDailyReadoutDispatch(
+      makeTestCtx(t),
+      { date: "2026-12-04" },
+      {
+        now: Date.parse("2026-12-04T02:00:00Z"),
+        specs: [weeklySpec],
+        env: { RESEND_API_KEY: "re_test" },
+        sendEmail: async (_ctx, opts) => {
+          sentEmails.push(opts.subject);
+          return { sent: true, id: "re_fri" };
+        },
+      },
+    );
+    expect(fri.renderedData.counts.kill).toBe(0);
+    expect(fri.renderedData.needsYou).toHaveLength(0);
+    expect(fri.renderedData.activeRows[0]?.verdict).toBe("INCONCLUSIVE");
+
+    // Rejects unknown experimentIds and non-today dates
+    await expect(
+      runSpecRecompute(
+        makeTestCtx(t),
+        { date: "2026-12-03", experimentIds: ["nonexistent-spec"] },
+        { now: Date.parse("2026-12-03T06:15:00Z"), specs: [weeklySpec] },
+      ),
+    ).rejects.toThrow("Unknown experimentId(s): nonexistent-spec");
+
+    await expect(
+      runSpecRecompute(
+        makeTestCtx(t),
+        { date: "2026-12-01", experimentIds: ["weekly-analyst"] },
+        { now: Date.parse("2026-12-03T06:15:00Z"), specs: [weeklySpec] },
+      ),
+    ).rejects.toThrow("only permitted for today UTC");
   });
 });

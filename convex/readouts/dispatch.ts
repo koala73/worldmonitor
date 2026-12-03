@@ -1392,6 +1392,177 @@ export async function runReadoutDeliveryRetry(
   return { sent: true, reason: "sent", resendId: res.id ?? undefined };
 }
 
+export interface RecomputeSpecsArgs {
+  date?: string;
+  experimentIds?: string[];
+}
+
+export interface RecomputeSpecsResult {
+  date: string;
+  refreshed: Array<{
+    experimentId: string;
+    period: string;
+    verdict: SpecEvaluation["verdict"];
+    phase: SpecEvaluation["phase"];
+    needsAction: boolean;
+    cause?: string;
+  }>;
+  skipped: Array<{
+    experimentId: string;
+    reason: string;
+  }>;
+}
+
+/**
+ * Re-evaluates selected (or all) active readout specs for today's period and
+ * updates their `readoutRuns` ledger rows WITHOUT sending any email or firing
+ * immediate alerts. Use after deploying a spec evaluator fix mid-week so
+ * cached weekly rows (e.g. `2026-W49`) reflect the new logic before the next
+ * daily digest.
+ */
+export async function runSpecRecompute(
+  ctx: {
+    runQuery: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+    runMutation: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+  },
+  args: RecomputeSpecsArgs = {},
+  deps: DispatchRunnerDeps = {},
+): Promise<RecomputeSpecsResult> {
+  const now = deps.now ?? Date.now();
+  const todayUtc = utcDateString(now);
+  const dateStr = args.date ?? todayUtc;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new Error(`[readouts/dispatch] Invalid date "${dateStr}", expected YYYY-MM-DD`);
+  }
+  if (dateStr !== todayUtc) {
+    throw new Error(
+      `[readouts/dispatch] recomputeSpecs is only permitted for today UTC (${todayUtc})`,
+    );
+  }
+
+  const allSpecs = deps.specs ?? READOUT_SPECS;
+  let targetSpecs: readonly ReadoutSpecDefinition[] = allSpecs;
+  if (args.experimentIds !== undefined) {
+    if (args.experimentIds.length === 0) {
+      throw new Error("[readouts/dispatch] experimentIds must not be empty when provided");
+    }
+    const requested = new Set(args.experimentIds);
+    const known = new Set(allSpecs.map((s) => s.id));
+    const unknown = [...requested].filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw new Error(`[readouts/dispatch] Unknown experimentId(s): ${unknown.join(", ")}`);
+    }
+    targetSpecs = allSpecs.filter((s) => requested.has(s.id));
+  }
+
+  const globalDeadlineMs = Date.now() + DISPATCH_GLOBAL_BUDGET_MS;
+  const refreshed: RecomputeSpecsResult["refreshed"] = [];
+  const skipped: RecomputeSpecsResult["skipped"] = [];
+
+  const settled = await Promise.allSettled(
+    targetSpecs.map(async (spec) => {
+      if (spec.retireOnFinal) {
+        const finalRow = (await ctx.runQuery(internal.readouts.ledger.getFinalDeliveredRow, {
+          experimentId: spec.id,
+        })) as { finalDeliveredDate?: string } | null;
+        if (finalRow?.finalDeliveredDate) {
+          return { kind: "skipped" as const, experimentId: spec.id, reason: "retired" };
+        }
+      }
+
+      const period = computePeriodForSpec(spec, dateStr);
+      const remainingBudget = Math.max(5_000, globalDeadlineMs - Date.now());
+      const runCtx = {
+        now,
+        date: dateStr,
+        period,
+        budgetMs: remainingBudget,
+        fetchImpl: deps.fetchImpl,
+        runQuery: ctx.runQuery,
+        env: deps.env,
+      };
+
+      if (spec.isActive) {
+        try {
+          const gate = await spec.isActive(runCtx);
+          if (!gate.active) {
+            return {
+              kind: "skipped" as const,
+              experimentId: spec.id,
+              reason: gate.reason ?? "inactive",
+            };
+          }
+        } catch (err) {
+          return {
+            kind: "evaluated" as const,
+            evaluation: buildBrokenEvaluation(spec, period, now, err),
+          };
+        }
+      }
+
+      const prevRow = (await ctx.runQuery(internal.readouts.ledger.getLatestEvaluation, {
+        experimentId: spec.id,
+      })) as { snapshot?: unknown } | null;
+
+      let evaluation: SpecEvaluation;
+      try {
+        const evalBudget = Math.max(1_000, globalDeadlineMs - Date.now());
+        evaluation = await withDeadline(
+          spec.evaluate({
+            ...runCtx,
+            budgetMs: evalBudget,
+            previousSnapshot: prevRow?.snapshot,
+          }),
+          evalBudget,
+          `spec ${spec.id}`,
+        );
+      } catch (err) {
+        evaluation = buildBrokenEvaluation(spec, period, now, err);
+      }
+
+      return { kind: "evaluated" as const, evaluation };
+    }),
+  );
+
+  for (let i = 0; i < settled.length; i++) {
+    const spec = targetSpecs[i]!;
+    const res = settled[i]!;
+    let ev: SpecEvaluation;
+    if (res.status === "fulfilled") {
+      if (res.value.kind === "skipped") {
+        skipped.push({ experimentId: res.value.experimentId, reason: res.value.reason });
+        continue;
+      }
+      ev = res.value.evaluation;
+    } else {
+      ev = buildBrokenEvaluation(spec, computePeriodForSpec(spec, dateStr), now, res.reason);
+    }
+    await ctx.runMutation(internal.readouts.ledger.recordEvaluation, {
+      experimentId: ev.experimentId,
+      period: ev.period,
+      evaluatedAt: ev.evaluatedAt,
+      verdict: ev.verdict,
+      phase: ev.phase,
+      needsAction: ev.needsAction,
+      nextAction: ev.nextAction,
+      cause: ev.cause,
+      evaluation: ev,
+      snapshot: ev.snapshot,
+      preserveExistingNonBroken: true,
+    });
+    refreshed.push({
+      experimentId: ev.experimentId,
+      period: ev.period,
+      verdict: ev.verdict,
+      phase: ev.phase,
+      needsAction: ev.needsAction,
+      cause: ev.cause,
+    });
+  }
+
+  return { date: dateStr, refreshed, skipped };
+}
+
 export const dispatchDailyReadout = internalAction({
   args: {
     date: v.optional(v.string()),
@@ -1401,6 +1572,16 @@ export const dispatchDailyReadout = internalAction({
   },
   handler: async (ctx, args) => {
     return runDailyReadoutDispatch(ctx as never, args);
+  },
+});
+
+export const recomputeSpecs = internalAction({
+  args: {
+    date: v.optional(v.string()),
+    experimentIds: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    return runSpecRecompute(ctx as never, args);
   },
 });
 
