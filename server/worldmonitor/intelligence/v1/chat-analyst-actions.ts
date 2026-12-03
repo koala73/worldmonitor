@@ -277,11 +277,12 @@ function commandClauses(sentence: string): string[] {
 // for the reply and the panel opens. Such a request takes the rest of the
 // sentence: "…explain how to open settings and zoom the map" asks how to do
 // both. "Show me how to open Markets" has no command before its question and
-// stays whole.
+// stays whole. A chart request counts as a command here: "Make a chart of oil
+// prices and explain how to read it".
 function withoutExplanatoryRequests(sentence: string): string {
   const lead = sentence.length - stripLeadingInterjection(sentence).length;
   const body = sentence.slice(lead);
-  if (!COMMAND_START_RE.test(body)) return sentence;
+  if (!COMMAND_START_RE.test(body) && !EXPLICIT_CHART_REQUEST_RE.test(body)) return sentence;
   let commandsEnd = 0;
   for (const { start, end } of commandClauseSpans(body)) {
     const clause = body.slice(start, end);
@@ -767,15 +768,20 @@ const EXPLICIT_CHART_REQUEST_RE =
 // "Chart oil prices?" — a chart verb opening the message is a command.
 const CHART_VERB_COMMAND_RE = /^\s*(?:please\s+)?(?:chart|graph|plot|visuali[sz]e)\b/i;
 
-function buildSuggestWidgetAction(query: string): AgentBusAction | null {
-  const stripped = stripLeadingInterjection(query);
+function wantsChart(text: string): boolean {
+  const stripped = stripLeadingInterjection(text);
   // "Show me the AI Regulation Dashboard" names a panel, not a new chart.
   const explicitSubject = EXPLICIT_CHART_REQUEST_RE.exec(stripped)?.groups?.subject;
-  const wantsChart =
-    (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(query))
-    || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(query))
-    || ((VISUAL_INTENT_RE.test(query) || PRICE_SERIES_RE.test(query)) && !isAnalyticalQuestion(query));
-  if (!wantsChart) return null;
+  return (explicitSubject !== undefined && !lookupPanel(explicitSubject) && !ANALYTICAL_SHOW_CLAUSE_RE.test(text))
+    || (CHART_VERB_COMMAND_RE.test(stripped) && VISUAL_INTENT_RE.test(text))
+    || ((VISUAL_INTENT_RE.test(text) || PRICE_SERIES_RE.test(text)) && !isAnalyticalQuestion(text));
+}
+
+// `commands` is the message without the how-to requests that follow a command,
+// so "Show me a chart of oil prices and explain how to read it" still asks for
+// the chart.
+function buildSuggestWidgetAction(query: string, commands: string): AgentBusAction | null {
+  if (!wantsChart(query) && !wantsChart(commands)) return null;
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
 }
 
@@ -815,8 +821,8 @@ const MAP_PANEL_ID = 'map';
 
 export function buildActionEvents(query: string): AgentBusAction[] {
   // Commands read the message without a how-to request that follows them.
-  // Billing help and the chart offer answer such a request, so they read all
-  // of it.
+  // Billing help answers such a request, so it reads all of the message. The
+  // chart offer reads both.
   const command = commandText(query);
   // The investigation, map and settings builders gate on the whole message, so
   // they also read it without a how-to question in a sentence of its own. The
@@ -838,6 +844,6 @@ export function buildActionEvents(query: string): AgentBusAction[] {
     buildLayersAction(command),
     settings,
     opensAccount ? null : buildOpenBillingAction(query),
-    buildSuggestWidgetAction(query),
+    buildSuggestWidgetAction(query, gated),
   ].filter((action): action is AgentBusAction => action !== null);
 }

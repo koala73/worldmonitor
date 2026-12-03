@@ -752,6 +752,25 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
     ]), []);
   });
 
+  it('offers the chart a chart request asks for before a how-to request', () => {
+    assert.deepEqual(mismatches([
+      ['Show me a chart of oil prices and explain how to read it', ['suggest-widget']],
+      ['Show me a chart of oil prices, then tell me how to interpret it', ['suggest-widget']],
+      ['Can you show me a graph of gold prices and show me how to read it?', ['suggest-widget']],
+      ['Show me a chart of oil prices. Show me how to read it.', ['suggest-widget']],
+      ['Open Markets and explain how to read it. Show me a chart of oil prices.', ['open_panel:markets', 'suggest-widget']],
+      ['Chart oil prices and explain how to read it', ['suggest-widget']],
+      ['Give me a visualization of gas prices and explain how to read it', ['suggest-widget']],
+      ['Make a chart of oil prices, then tell me how to interpret it', ['suggest-widget']],
+      ['Create a graph of gold prices and show me how to read it', ['suggest-widget']],
+      ['Build a dashboard and explain how to open settings', ['suggest-widget']],
+      ['Show me how to chart oil prices', []],
+      ['Show me how to read this. Show me a chart of oil prices.', []],
+      ['Open Markets. Show me how to chart oil prices.', ['open_panel:markets']],
+      ['Open Markets and explain how to read it and show me a chart of oil prices', ['open_panel:markets']],
+    ]), []);
+  });
+
   it('still reads a how-to about the command itself as a question', () => {
     assert.deepEqual(mismatches([
       ['Show me how to open Markets and explain why', []],
