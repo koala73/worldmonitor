@@ -50,7 +50,7 @@ function formatFlow(cp: ChokepointInfo): string {
   if (pct == null) return t('components.chokepointStrip.flow.mbd', { value: est.currentMbd.toFixed(1) });
   const baseLabel = t('components.chokepointStrip.flow.pctOfBaseline', { pct });
   if (cp.id === 'hormuz_strait' && lm && Number.isFinite(lm.bypass7d) && lm.bypass7d > 0) {
-    return `${baseLabel} (+${lm.bypass7d.toFixed(1)} bypass)`;
+    return `${baseLabel} (+${lm.bypass7d.toFixed(1)} mb/d bypass)`;
   }
   return baseLabel;
 }

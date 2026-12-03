@@ -459,6 +459,7 @@ const finite = (v: unknown, fallback = 0): number => {
 };
 
 const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+const HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS = 15 * 60 * 1000;
 
 function isMonitorFresh(lastPoll: string | undefined, fetchedAt: unknown, nowMs: number): boolean {
   const pollMs = typeof lastPoll === 'string' && lastPoll.trim() ? Date.parse(lastPoll) : NaN;
@@ -466,7 +467,7 @@ function isMonitorFresh(lastPoll: string | undefined, fetchedAt: unknown, nowMs:
     ? pollMs
     : (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt) && fetchedAt > 0 ? fetchedAt : NaN);
   if (!Number.isFinite(ts)) return false;
-  return nowMs - ts <= HORMUZ_MONITOR_MAX_AGE_MS;
+  return ts <= nowMs + HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS && nowMs - ts <= HORMUZ_MONITOR_MAX_AGE_MS;
 }
 
 export function buildChokepointLiveMonitor(

@@ -66,10 +66,12 @@ describe('buildChokepointLiveMonitor', () => {
     assert.equal(out.bypass7d, 0);
   });
 
-  it('returns undefined for stale monitor snapshots (>6h old)', () => {
+  it('returns undefined for stale (>6h) or future-dated monitor snapshots', () => {
     const staleNowMs = Date.parse('2026-12-03T12:00:00Z');
     assert.equal(buildChokepointLiveMonitor('hormuz_strait', SAMPLE_MONITOR_BLOB, staleNowMs), undefined);
     assert.equal(buildChokepointLiveMonitor('bab_el_mandeb', SAMPLE_MONITOR_BLOB, staleNowMs), undefined);
+    const futureNowMs = Date.parse('2026-12-02T00:00:00Z');
+    assert.equal(buildChokepointLiveMonitor('hormuz_strait', SAMPLE_MONITOR_BLOB, futureNowMs), undefined);
   });
 
   it('returns undefined for unsupported chokepoints or absent monitor payload', () => {
