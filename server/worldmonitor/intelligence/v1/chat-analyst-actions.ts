@@ -271,12 +271,13 @@ function commandClauses(sentence: string): string[] {
   return commandClauseSpans(sentence).map(({ start, end }) => sentence.slice(start, end));
 }
 
-// A sentence that opens with a command, up to the first request that asks
-// how, why or what. "Open Markets and explain how to read it" asks how to read
-// the panel, so the question is for the reply and the panel opens. The request
-// takes the rest of the sentence: "…explain how to open settings and zoom the
-// map" asks how to do both. "Show me how to open Markets" has no command
-// before its question and stays whole.
+// A sentence that opens with a command, up to the first request the how-to
+// gate reads as a question ("explain how to…", "show me what…"). "Open Markets
+// and explain how to read it" asks how to read the panel, so the question is
+// for the reply and the panel opens. Such a request takes the rest of the
+// sentence: "…explain how to open settings and zoom the map" asks how to do
+// both. "Show me how to open Markets" has no command before its question and
+// stays whole.
 function withoutExplanatoryRequests(sentence: string): string {
   const lead = sentence.length - stripLeadingInterjection(sentence).length;
   const body = sentence.slice(lead);
@@ -765,25 +766,32 @@ function buildSuggestWidgetAction(query: string): AgentBusAction | null {
   return validatedAction({ type: 'suggest-widget', label: 'Create chart widget', prefill: query });
 }
 
+// The id a pin or open command names. A command that names none ("Pin the
+// investigation and open inv_abc123") takes the first id in the message.
+function commandedInvestigation(command: RegExp, text: string): string | null {
+  const matched = command.exec(text)?.[0];
+  if (matched === undefined) return null;
+  return (INVESTIGATION_ID_IN_TEXT_RE.exec(matched) ?? INVESTIGATION_ID_IN_TEXT_RE.exec(text))?.[0].toLowerCase() ?? null;
+}
+
 function buildInvestigationAction(query: string): AgentBusAction | null {
   if (isAnalyticalQuestion(query)) return null;
   const commands = withoutQuestionSentences(query);
-  const match = INVESTIGATION_ID_IN_TEXT_RE.exec(commands);
-  if (!match) return null;
-  const investigationId = match[0].toLowerCase();
-  if (PIN_INVESTIGATION_RE.test(commands)) {
+  const pinned = commandedInvestigation(PIN_INVESTIGATION_RE, commands);
+  if (pinned) {
     return validatedAction({
       type: 'pin_investigation',
-      label: `Pin ${investigationId}`,
-      investigationId,
+      label: `Pin ${pinned}`,
+      investigationId: pinned,
       reason: 'Click to pin this investigation to your War Room workspace.',
     });
   }
-  if (OPEN_INVESTIGATION_RE.test(commands)) {
+  const opened = commandedInvestigation(OPEN_INVESTIGATION_RE, commands);
+  if (opened) {
     return validatedAction({
       type: 'open_investigation',
-      label: `Open ${investigationId}`,
-      investigationId,
+      label: `Open ${opened}`,
+      investigationId: opened,
       reason: 'Analyst inferred an explicit investigation War Room request.',
     });
   }
@@ -793,9 +801,9 @@ function buildInvestigationAction(query: string): AgentBusAction | null {
 const MAP_PANEL_ID = 'map';
 
 export function buildActionEvents(query: string): AgentBusAction[] {
-  // Commands read the message without a trailing request that asks how, why
-  // or what. Billing help and the chart offer answer such a request, so they
-  // read all of it.
+  // Commands read the message without a how-to request that follows them.
+  // Billing help and the chart offer answer such a request, so they read all
+  // of it.
   const command = commandText(query);
   const mapMove = buildMapMoveAction(command);
   // A map command already brings the map into view, so "Show me the global

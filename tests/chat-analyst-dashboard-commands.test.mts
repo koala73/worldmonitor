@@ -638,6 +638,30 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
     ]), []);
   });
 
+  it('pins or opens the investigation its own command names', () => {
+    const investigation = (query: string) =>
+      buildActionEvents(query).flatMap((action) =>
+        action.type === 'pin_investigation' || action.type === 'open_investigation'
+          ? [`${action.type}:${action.investigationId}`]
+          : []);
+    assert.deepEqual(
+      [
+        'Open investigation inv_abc123 and pin inv_def456',
+        'Open investigation inv_abc123 and pin inv_def456 and explain how to read them',
+        'Pin inv_def456 and open inv_abc123',
+        'Pin the investigation and open inv_abc123',
+        'Open my investigation inv_abc123. Is inv_def456 related?',
+      ].map(investigation),
+      [
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_def456'],
+        ['pin_investigation:inv_abc123'],
+        ['open_investigation:inv_abc123'],
+      ],
+    );
+  });
+
   it('keeps the request away from the settings, map and chart matchers', () => {
     assert.deepEqual(mismatches([
       ['Open Markets and explain how to open settings', ['open_panel:markets']],
