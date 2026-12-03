@@ -1,5 +1,6 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
+import { SITE_VARIANT } from '@/config/variant';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { balanceStreamingMarkdown, postProcessAnalystHtml } from '@/utils/analyst-markdown';
@@ -8,7 +9,15 @@ import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { premiumFetch } from '@/services/premium-fetch';
 import { getAuthState } from '@/services/auth-state';
 import { getEntitlementState, isEntitlementActive } from '@/services/entitlements';
-import { readClientEntitlementBelief, readPremiumAccessGrant } from '@/services/panel-gating';
+import {
+  PanelGateReason,
+  readClientEntitlementBelief,
+  readPremiumAccessGrant,
+} from '@/services/panel-gating';
+import {
+  getAnalystLockedPreview,
+  type AnalystPreviewSample,
+} from './analyst-locked-preview';
 import {
   analystDenialMessage,
   isBillingVerificationDenial,
@@ -38,6 +47,7 @@ import {
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
 let nextOptionsDrawerId = 0;
+let nextPreviewPanelId = 0;
 
 interface QuickAction {
   label: string;
@@ -1144,6 +1154,150 @@ export class ChatAnalystPanel extends Panel {
     a.download = `wm-analyst-session-${Date.now()}.md`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  public override showGatedCta(reason: PanelGateReason, onAction: () => void): void {
+    super.showGatedCta(reason, onAction);
+    if (reason === PanelGateReason.ANONYMOUS || reason === PanelGateReason.FREE_TIER) {
+      this.decorateLockedPreview(reason);
+    }
+  }
+
+  private renderLockedSampleCard(container: HTMLElement, sample: AnalystPreviewSample): void {
+    const metaRow = h('div', { className: 'chat-locked-meta' },
+      h('span', { className: 'chat-locked-badge' }, 'Example output'),
+    );
+    if (sample.sources.length > 0) {
+      const sourceRow = h('div', { className: 'chat-locked-sources' });
+      for (const src of sample.sources) {
+        sourceRow.appendChild(h('span', { className: 'chat-locked-source' }, src));
+      }
+      metaRow.appendChild(sourceRow);
+    }
+
+    const promptRow = h('div', { className: 'chat-locked-prompt' },
+      h('span', { className: 'chat-locked-role' }, 'You'),
+      h('p', { className: 'chat-locked-question' }, sample.question),
+    );
+
+    const replyBox = h('div', { className: 'chat-locked-reply' });
+    for (const section of sample.sections) {
+      if (section.heading) {
+        replyBox.appendChild(h('div', { className: 'chat-locked-section-label' }, section.heading));
+      }
+      replyBox.appendChild(h('p', { className: 'chat-locked-text' }, section.body));
+    }
+
+    const rows = [metaRow, promptRow, replyBox];
+    if (sample.actions.length > 0) {
+      const actionsRow = h('div', { className: 'chat-locked-actions' });
+      for (const action of sample.actions) {
+        actionsRow.appendChild(
+          h('span', { className: 'chat-locked-action-pill' }, `\u2197 ${action}`),
+        );
+      }
+      rows.push(actionsRow);
+    }
+    if (sample.note) rows.push(h('p', { className: 'chat-locked-note' }, sample.note));
+
+    replaceChildren(container, ...rows);
+  }
+
+  private decorateLockedPreview(reason: PanelGateReason.ANONYMOUS | PanelGateReason.FREE_TIER): void {
+    const lockedState = this.content.querySelector<HTMLElement>('.panel-locked-state');
+    if (!lockedState || lockedState.dataset.previewReason === reason) return;
+
+    const ctaBtn = lockedState.querySelector<HTMLButtonElement>('.panel-locked-cta');
+    const gateDesc = lockedState.querySelector<HTMLElement>('.panel-locked-desc');
+    if (!ctaBtn || !gateDesc) return;
+
+    const preview = getAnalystLockedPreview(SITE_VARIANT);
+    if (preview.samples.length === 0) return;
+
+    lockedState.classList.add('chat-analyst-locked');
+    lockedState.dataset.previewReason = reason;
+
+    const intro = h('div', { className: 'chat-locked-intro' },
+      h('div', { className: 'chat-locked-headline' }, preview.headline),
+      h('p', { className: 'chat-locked-summary' }, preview.summary),
+    );
+
+    const previewBox = h('div', { className: 'chat-locked-preview' });
+    const tabList = h('div', { className: 'chat-locked-tabs' });
+    tabList.setAttribute('role', 'tablist');
+    tabList.setAttribute('aria-label', 'WM Analyst example briefs');
+
+    // Every sample card sits in one grid cell and one is visible, so the
+    // window keeps the height of the tallest card and the tabs do not move
+    // under the pointer when the sample changes.
+    const cardStack = h('div', { className: 'chat-locked-cards' });
+    const previewPanelId = `wm-analyst-preview-panel-${++nextPreviewPanelId}`;
+    const tabButtons: HTMLButtonElement[] = [];
+    const sampleCards: HTMLElement[] = [];
+    const selectSample = (index: number): void => {
+      tabButtons.forEach((btn, i) => {
+        const active = i === index;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        sampleCards[i]?.classList.toggle('chat-locked-card--inactive', !active);
+      });
+    };
+
+    preview.samples.forEach((sample, index) => {
+      const tabId = `${previewPanelId}-tab-${sample.id}`;
+      const cardId = `${previewPanelId}-${sample.id}`;
+      const sampleCard = h('div', {
+        className: `chat-locked-card${index === 0 ? '' : ' chat-locked-card--inactive'}`,
+        id: cardId,
+      });
+      sampleCard.setAttribute('role', 'tabpanel');
+      sampleCard.setAttribute('aria-labelledby', tabId);
+      sampleCard.tabIndex = 0;
+      this.renderLockedSampleCard(sampleCard, sample);
+      sampleCards.push(sampleCard);
+      cardStack.appendChild(sampleCard);
+      const tabBtn = h('button', {
+        className: `chat-locked-tab${index === 0 ? ' active' : ''}`,
+        id: tabId,
+        type: 'button',
+        dataset: { previewSample: sample.id },
+      }, sample.tabLabel) as HTMLButtonElement;
+      tabBtn.setAttribute('role', 'tab');
+      tabBtn.setAttribute('aria-selected', String(index === 0));
+      tabBtn.setAttribute('aria-controls', cardId);
+      tabBtn.tabIndex = index === 0 ? 0 : -1;
+      tabBtn.addEventListener('click', () => selectSample(index));
+      tabBtn.addEventListener('keydown', (e) => {
+        const last = tabButtons.length - 1;
+        const next = new Map([
+          ['ArrowRight', index === last ? 0 : index + 1],
+          ['ArrowLeft', index === 0 ? last : index - 1],
+          ['Home', 0],
+          ['End', last],
+        ]).get(e.key);
+        if (next === undefined) return;
+        e.preventDefault();
+        selectSample(next);
+        tabButtons[next]?.focus();
+      });
+      tabButtons.push(tabBtn);
+      tabList.appendChild(tabBtn);
+    });
+
+    previewBox.append(tabList, cardStack);
+
+    const capList = h('ul', { className: 'chat-locked-caps' });
+    for (const cap of preview.capabilities) {
+      capList.appendChild(h('li', {}, cap));
+    }
+
+    // The samples scroll in their own region. The gate sits below it, so the
+    // button stays in view in a short panel and nothing scrolls beneath it.
+    const body = h('div', { className: 'chat-locked-body' }, intro, previewBox, capList);
+    const footer = h('div', { className: 'chat-locked-footer' }, gateDesc, ctaBtn);
+
+    replaceChildren(lockedState, body, footer);
   }
 
   // Panel.unlockPanel() does `replaceChildren(this.content)` (empties it)
