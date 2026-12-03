@@ -66,6 +66,7 @@ const NEW_EVENTS = [
   'Gaza ceasefire collapses after 1,700 killed during Gaza ceasefire',
   'Gaza ceasefire extended after 1,700 killed during truce',
   '1,700 killed during truce as ceasefire collapses',
+  '1,700 killed during war as ceasefire announced',
   '15 civilians killed during Gaza ceasefire in overnight strike',
   '1,200 civilians killed during Gaza ceasefire in overnight strike',
 ];
