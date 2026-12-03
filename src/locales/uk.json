@@ -2445,9 +2445,6 @@
       "addPanel": "Додати панель",
       "addPanelsMore": "Додати панелі (ще {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Позначки на карті поки що відображаються англійською мовою для в'єтнамської."
-    },
     "internetDisruptions": {
       "noOutages": "Активних відключень не виявлено",
       "noDdos": "DDoS-дані недоступні",

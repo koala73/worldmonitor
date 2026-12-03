@@ -2086,9 +2086,6 @@
       "addPanel": "เพิ่มแผง",
       "addPanelsMore": "เพิ่มแผง (อีก {{count}} รายการ)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "ป้ายกำกับแผนที่ภาษาเวียดนามจะแสดงเป็นภาษาอังกฤษแทนในขณะนี้"
-    },
     "serviceStatus": {
       "checkingServices": "กำลังตรวจสอบบริการ...",
       "allOperational": "ทุกบริการทำงานปกติ",

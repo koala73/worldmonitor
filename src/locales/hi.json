@@ -2428,9 +2428,6 @@
       "addPanel": "पैनल जोड़ें",
       "addPanelsMore": "पैनल जोड़ें ({{count}} और)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "मैप लेबल फिलहाल वियतनामी के लिए अंग्रेज़ी में दिख रहे हैं।"
-    },
     "internetDisruptions": {
       "noOutages": "कोई सक्रिय आउटेज नहीं पाए गए",
       "noDdos": "कोई DDoS डेटा उपलब्ध नहीं",

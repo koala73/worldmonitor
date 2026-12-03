@@ -2092,9 +2092,6 @@
       "addPanel": "Panel Ekle",
       "addPanelsMore": "Panel ekle ({{count}} daha)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Harita etiketleri Vietnamca için şimdilik İngilizce görüntüleniyor."
-    },
     "serviceStatus": {
       "checkingServices": "Hizmetler kontrol ediliyor...",
       "allOperational": "Tüm hizmetler çalışıyor",

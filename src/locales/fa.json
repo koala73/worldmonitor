@@ -2431,9 +2431,6 @@
       "addPanel": "افزودن پنل",
       "addPanelsMore": "افزودن پنل‌ها ({{count}} مورد دیگر)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "برچسب‌های نقشه برای ویتنامی فعلاً به انگلیسی نمایش داده می‌شوند."
-    },
     "internetDisruptions": {
       "noOutages": "قطعی فعالی شناسایی نشد",
       "noDdos": "داده DDoS در دسترس نیست",

@@ -1957,9 +1957,6 @@
       "addPanel": "Ajouter un panneau",
       "addPanelsMore": "Ajouter des panneaux ({{count}} de plus)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Les libellés de la carte sont actuellement en anglais pour le vietnamien."
-    },
     "serviceStatus": {
       "checkingServices": "Vérification des services...",
       "allOperational": "Tous les services sont opérationnels",

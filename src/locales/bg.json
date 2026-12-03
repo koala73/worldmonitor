@@ -2092,9 +2092,6 @@
       "addPanel": "Добавяне на панел",
       "addPanelsMore": "Добавяне на панели (още {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Надписите на картата засега са на английски за виетнамски."
-    },
     "serviceStatus": {
       "checkingServices": "Проверка на услугите...",
       "allOperational": "Всички услуги оперативни",

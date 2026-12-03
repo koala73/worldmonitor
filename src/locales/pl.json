@@ -1953,9 +1953,6 @@
       "addPanel": "Dodaj panel",
       "addPanelsMore": "Dodaj panele (jeszcze {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Etykiety mapy obecnie używają angielskiego jako zastępstwa dla wietnamskiego."
-    },
     "serviceStatus": {
       "checkingServices": "Sprawdzanie usług...",
       "allOperational": "Wszystkie usługi działają",

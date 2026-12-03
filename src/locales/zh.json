@@ -2086,9 +2086,6 @@
       "addPanel": "添加面板",
       "addPanelsMore": "添加面板（还有 {{count}} 个）"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "越南语地图标签目前回退为英语显示。"
-    },
     "serviceStatus": {
       "checkingServices": "正在检查服务...",
       "allOperational": "所有服务正常",

@@ -1963,9 +1963,6 @@
       "addPanel": "إضافة لوحة",
       "addPanelsMore": "إضافة لوحات ({{count}} أخرى)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "تسميات الخريطة تعود حاليًا إلى الإنجليزية للفيتنامية."
-    },
     "serviceStatus": {
       "checkingServices": "جارٍ فحص الخدمات...",
       "allOperational": "جميع الخدمات تعمل",

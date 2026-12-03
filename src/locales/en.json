@@ -2550,9 +2550,6 @@
       "addPanel": "Add Panel",
       "addPanelsMore": "Add panels ({{count}} more)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Map labels currently fall back to English for Vietnamese."
-    },
     "internetDisruptions": {
       "noOutages": "No active outages detected",
       "noDdos": "No DDoS data available",

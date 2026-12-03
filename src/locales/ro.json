@@ -2098,9 +2098,6 @@
       "addPanel": "Adaugă panou",
       "addPanelsMore": "Adaugă panouri (încă {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Etichetele hărții sunt afișate în engleză pentru limba vietnameză."
-    },
     "serviceStatus": {
       "checkingServices": "Se verifică serviciile...",
       "allOperational": "Toate serviciile sunt operaționale",

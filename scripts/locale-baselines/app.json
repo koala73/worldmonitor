@@ -1188,7 +1188,6 @@
   "components.investments.underConstruction": "Under Construction",
   "components.investments.undisclosed": "Undisclosed",
   "components.investments.year": "Year",
-  "components.languageSelector.mapLabelsFallbackVi": "Map labels currently fall back to English for Vietnamese.",
   "components.liquidityShifts.cotSection": "Oil / Gold / Silver + Index Positioning (Commitments of Traders)",
   "components.liquidityShifts.failed": "Failed to load",
   "components.liquidityShifts.infoTooltip": "<strong>Liquidity Shifts</strong> High-liquidity positioning and daily shift monitor for oil, gold, silver, equity index futures, and top US stocks. Commitments of Traders asset-manager net and leveraged-funds net vs daily price change.",

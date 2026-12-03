@@ -2045,9 +2045,6 @@
       "addPanel": "Añadir panel",
       "addPanelsMore": "Añadir paneles ({{count}} más)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Las etiquetas del mapa actualmente recurren al inglés para el vietnamita."
-    },
     "serviceStatus": {
       "checkingServices": "Comprobando servicios...",
       "allOperational": "Todos los servicios operativos",

@@ -2086,9 +2086,6 @@
       "addPanel": "패널 추가",
       "addPanelsMore": "패널 추가 ({{count}}개 더 보기)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "베트남어 지도 라벨은 현재 영어로 대체됩니다."
-    },
     "serviceStatus": {
       "checkingServices": "서비스 확인 중...",
       "allOperational": "모든 서비스 정상 운영 중",
