@@ -414,6 +414,16 @@ describe('layer explanation metadata', () => {
       }
     }
   });
+
+  // resolveLayerLabel falls back to the English fallbackLabel when the catalog
+  // has no key, so a missing en entry leaves the picker English in every locale.
+  test('every layer picker label has an English catalog entry', () => {
+    const layerLabels = lookupLocale(enLocale, 'components.deckgl.layers') as Record<string, string>;
+    const missing = Object.values(LAYER_REGISTRY)
+      .filter((def) => typeof layerLabels[def.i18nSuffix] !== 'string')
+      .map((def) => def.key);
+    assert.deepEqual(missing, []);
+  });
 });
 
 describe('map layer explanation control wiring', () => {
