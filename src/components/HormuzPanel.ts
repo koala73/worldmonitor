@@ -168,10 +168,10 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
 
   const rowHtml = rows.map(r => `
     <tr class="${r.bold ? 'hz-flow-total' : 'hz-flow-row'}">
-      <td style="padding:3px 0">${escapeHtml(r.label)}</td>
-      <td style="padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(r.d24)}</td>
-      <td style="padding:3px 6px;text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(r.d7)}</td>
-      <td class="${r.delta.cls}" style="padding:3px 0 3px 6px;text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(r.delta.text)}</td>
+      <td>${escapeHtml(r.label)}</td>
+      <td class="hz-num">${escapeHtml(r.d24)}</td>
+      <td class="hz-num">${escapeHtml(r.d7)}</td>
+      <td class="hz-num ${r.delta.cls}">${escapeHtml(r.delta.text)}</td>
     </tr>`).join('');
 
   const sanctionBadge = live.sanctionedCrossings24h > 0
@@ -184,13 +184,13 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
         <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--text)">Oil Leaving the Gulf (mb/d)</span>
         <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">AIS lower bound</span>
       </div>
-      <table style="width:100%;border-collapse:collapse;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))">
+      <table class="wm-table">
         <thead>
-          <tr style="color:var(--text-dim);font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));text-transform:uppercase">
-            <th style="text-align:left;font-weight:var(--fw-strong);padding-bottom:3px">Route</th>
-            <th style="text-align:right;font-weight:var(--fw-strong);padding:0 6px 3px">24h</th>
-            <th style="text-align:right;font-weight:var(--fw-strong);padding:0 6px 3px">7d avg</th>
-            <th style="text-align:right;font-weight:var(--fw-strong);padding-bottom:3px">vs pre-war</th>
+          <tr>
+            <th>Route</th>
+            <th>24h</th>
+            <th>7d avg</th>
+            <th>vs pre-war</th>
           </tr>
         </thead>
         <tbody>${rowHtml}</tbody>
@@ -500,6 +500,7 @@ export class HormuzPanel extends Panel {
           .hz-live-summary { margin-bottom:10px; padding:8px 10px; background:color-mix(in srgb, var(--surface) 70%, transparent); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); }
           .hz-flow-row { color:var(--text-dim); }
           .hz-flow-total { border-top:1px solid var(--border-subtle); font-weight:var(--fw-strong); color:var(--text); }
+          .hz-num { font-variant-numeric:tabular-nums; }
           .hz-delta-up { color:${semanticText('var(--semantic-normal)')}; }
           .hz-delta-down { color:${semanticText('var(--semantic-critical)')}; }
           .hz-delta-flat { color:var(--text-dim); }
