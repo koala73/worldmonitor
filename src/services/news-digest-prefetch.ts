@@ -81,7 +81,16 @@ export function adoptPrimedNewsDigest(url: string, signal: AbortSignal): Promise
   return current.response;
 }
 
-export function resetPrimedNewsDigestForTests(): void {
+/**
+ * Aborts and clears any unadopted primed digest request, e.g. on App teardown
+ * so a destroyed instance never leaves a request running or a stale response
+ * behind for a subsequent App.init().
+ */
+export function cancelPrimedNewsDigest(): void {
   primed?.controller.abort();
   primed = null;
+}
+
+export function resetPrimedNewsDigestForTests(): void {
+  cancelPrimedNewsDigest();
 }

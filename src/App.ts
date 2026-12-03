@@ -123,7 +123,7 @@ import type { NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelat
 import type { PositioningPanel } from '@/components/PositioningPanel';
 import type { GoldIntelligencePanel } from '@/components/GoldIntelligencePanel';
 import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
-import { primeNewsDigest } from '@/services/news-digest-prefetch';
+import { cancelPrimedNewsDigest, primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
 import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics, trackMapViewChange } from '@/services/analytics';
@@ -4072,6 +4072,7 @@ export class App {
     this.viewportTriggersArmed = false;
     this.slowTierWaitTimedOut = false;
     cancelBootstrapSlowTier();
+    cancelPrimedNewsDigest();
     window.removeEventListener('scroll', this.handleViewportPrime, { capture: true });
     window.removeEventListener('resize', this.handleViewportPrime);
     window.removeEventListener('online', this.handleConnectivityChange);

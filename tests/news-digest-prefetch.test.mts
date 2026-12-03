@@ -11,6 +11,7 @@ import { build } from 'esbuild';
 
 type Harness = {
   primeNewsDigest: () => void;
+  cancelPrimedNewsDigest: () => void;
   adoptPrimedNewsDigest: (url: string, signal: AbortSignal) => Promise<Response> | null;
   primedNewsDigestBudgetUsedMs: (url: string) => number;
   newsDigestUrl: (variant: string, language: string) => string;
@@ -145,6 +146,23 @@ describe('news digest prefetch', () => {
     harness.primeNewsDigest();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal), null);
+  });
+
+  it('aborts and clears an unadopted primed request on cancel', async () => {
+    const calls = stubFetch(() => new Promise<Response>(() => undefined));
+    harness.primeNewsDigest();
+    assert.equal(calls.length, 1);
+    harness.cancelPrimedNewsDigest();
+    assert.equal(calls[0]!.signal?.aborted, true);
+    assert.equal(harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal), null);
+
+    // A subsequent init can prime a fresh request instead of adopting a stale one.
+    const nextCalls = stubFetch(async () => digestResponse());
+    harness.primeNewsDigest();
+    assert.equal(nextCalls.length, 1);
+    const adopted = harness.adoptPrimedNewsDigest(harness.newsDigestUrl('full', 'en'), new AbortController().signal);
+    assert.ok(adopted);
+    assert.equal((await adopted).status, 200);
   });
 
   it('skips priming when offline', () => {
