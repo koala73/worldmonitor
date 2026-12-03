@@ -1427,7 +1427,7 @@
         "imdSource": "กรมอุตุนิยมวิทยาอินเดีย · ไม่ใช่พื้นที่ที่ได้รับผลกระทบที่สังเกตการณ์",
         "vsBaseline": "{{delta}} เทียบกับเบสไลน์",
         "notamClosure": "ปิดตามประกาศ NOTAM",
-        "noNo2Region": "บริเวณไม่มีกิจกรรม NO2",
+        "noNo2Region": "ไม่มีพื้นที่ติดตามกิจกรรม NO2",
         "plantTypes": {
           "smelter": "โรงหลอม",
           "refinery": "โรงกลั่น",
@@ -1438,7 +1438,7 @@
         "trafficAnomaly": "ความผิดปกติของการจราจร",
         "positiveEvent": "เหตุการณ์ที่ดี",
         "happiness": "ความสุข",
-        "noCiiData": "ไม่มีข้อมูลเสถียรภาพประเทศ",
+        "noCiiData": "ไม่มีข้อมูลความไม่มั่นคงของประเทศ",
         "noResilienceData": "ไม่มีข้อมูลความยืดหยุ่น",
         "insufficientData": "ข้อมูลไม่เพียงพอ",
         "lowConfidence": "ความเชื่อมั่นต่ำ",
@@ -1468,12 +1468,12 @@
         "noUcdpData": "ไม่พบข้อมูล UCDP",
         "historyLoadFailed": "ไม่สามารถโหลดประวัติได้",
         "namedFinancialCenter": "ศูนย์การเงิน {{name}}",
-        "basesCount_other": "{{count}} ฐาน",
-        "cases_other": "{{count}} กรณี",
-        "sourcesReporting_other": "{{count}} แหล่งข่าวรายงาน",
-        "webcamsCount_other": "{{count}} กล้อง",
-        "conflictEventsCount_other": "{{count}} เหตุการณ์ความขัดแย้ง",
-        "fatalitiesCount_other": "{{count}} ผู้เสียชีวิต",
+        "basesCount_other": "{{value}} ฐาน",
+        "cases_other": "{{value}} กรณี",
+        "sourcesReporting_other": "{{value}} แหล่งข่าวรายงาน",
+        "webcamsCount_other": "{{value}} กล้อง",
+        "conflictEventsCount_other": "{{value}} เหตุการณ์ความขัดแย้ง",
+        "fatalitiesCount_other": "{{value}} ผู้เสียชีวิต",
         "climateTypes": {
           "warm": "ความผิดปกติด้านความร้อน",
           "cold": "ความผิดปกติด้านความเย็น",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "กำลังโหลดตัวอย่าง…",
         "loadingList": "กำลังโหลดรายการ…",
         "listFailed": "ไม่สามารถโหลดรายการกล้องได้",
-        "countLoading_other": "{{count}} กล้อง — กำลังโหลด…"
+        "countLoading_other": "{{value}} กล้อง — กำลังโหลด…"
       },
       "notam": {
         "kinds": {
@@ -4156,8 +4156,10 @@
       "unknown": "ไม่ทราบ",
       "critical": "วิกฤต",
       "high": "สูง",
+      "veryHigh": "สูงมาก",
       "medium": "ปานกลาง",
       "low": "ต่ำ",
+      "veryLow": "ต่ำมาก",
       "elevated": "สูงขึ้น",
       "normal": "ปกติ",
       "spike": "พุ่งสูง",

@@ -57,6 +57,18 @@ export function formatNo2Change(changePercent: number | null, locale?: string): 
   return `${sign}${value}%`;
 }
 
+/** A `YYYY-MM-DD` window date in the UI locale, kept on its calendar day; ISO without a locale. */
+function formatNo2WindowDate(date: string, locale?: string): string {
+  if (!locale || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  try {
+    return parsed.toLocaleDateString(locale, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
+  } catch {
+    return date;
+  }
+}
+
 /**
  * Hover card HTML. `text` must HTML-escape: the label and the credit are
  * upstream data.
@@ -79,6 +91,6 @@ export function no2ActivityTooltip(
   return `<div class="deckgl-tooltip"><strong>${text(region.label)}</strong>`
     + `<br/><span style="opacity:.7">${text(say('kindLine', '{{kind}} · NO2 activity', { kind }))}</span>`
     + `<br/><span style="color:rgb(${r},${g},${b});font-weight:600">${reading}</span>`
-    + `<br/>${text(say('window', '{{start}} to {{end}} · {{days}} valid days', { start: region.windowStart, end: region.windowEnd, days: region.validDays }))}`
+    + `<br/>${text(say('window', '{{start}} to {{end}} · {{days}} valid days', { start: formatNo2WindowDate(region.windowStart, locale), end: formatNo2WindowDate(region.windowEnd, locale), days: region.validDays }))}`
     + `<br/><span style="opacity:.6">${text(attribution)}</span></div>`;
 }

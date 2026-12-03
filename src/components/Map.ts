@@ -10,7 +10,7 @@ import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTr
 import { reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import * as topojson from 'topojson-client';
 import { escapeHtml } from '@/utils/sanitize';
-import { countryLabel, lookupLabel } from './map-popup-i18n';
+import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
@@ -658,7 +658,7 @@ export class MapComponent {
 
   private createTimeSlider(): HTMLElement {
     const slider = document.createElement('div');
-    slider.className = 'time-slider';
+    slider.className = 'time-slider svg-time-slider';
     slider.id = 'timeSlider';
 
     const ranges: { value: TimeRange; label: string }[] = [
@@ -667,11 +667,11 @@ export class MapComponent {
       { value: '24h', label: '24H' },
       { value: '48h', label: '48H' },
       { value: '7d', label: '7D' },
-      { value: 'all', label: t('components.deckgl.timeAll').toLocaleUpperCase(getCurrentLanguageTag()) },
+      { value: 'all', label: t('components.deckgl.timeAll') },
     ];
 
     setTrustedHtml(slider, trustedHtml(`
-      <span class="time-slider-label">${t('components.deckgl.timeRange').toLocaleUpperCase(getCurrentLanguageTag())}</span>
+      <span class="time-slider-label">${t('components.deckgl.timeRange')}</span>
       <div class="time-slider-buttons">
         ${ranges
         .map(
@@ -1115,25 +1115,25 @@ export class MapComponent {
     if (SITE_VARIANT === 'tech') {
       // Tech variant legend
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="legend-dot" style="background:#8b5cf6"></span>${escapeHtml(t('components.deckgl.layers.techHQs').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#8b5cf6"></span>${escapeHtml(t('components.deckgl.layers.techHQs'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
       `, "legacy direct innerHTML migration"));
     } else if (SITE_VARIANT === 'happy') {
       // Happy variant legend — natural events only
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('components.deckgl.layers.naturalEvents').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('components.deckgl.layers.naturalEvents'))}</div>
       `, "legacy direct innerHTML migration"));
     } else {
       // Geopolitical variant legend
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml((t('popups.hotspot.levels.high') ?? 'HIGH').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml((t('popups.hotspot.levels.elevated') ?? 'ELEVATED').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml((t('popups.monitoring') ?? 'MONITORING').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake').toLocaleUpperCase(getCurrentLanguageTag()))}</div>
+        <div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml(t('popups.hotspot.levels.high'))}</div>
+        <div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('popups.hotspot.levels.elevated'))}</div>
+        <div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>
       `, "legacy direct innerHTML migration"));
     }
@@ -4194,8 +4194,8 @@ export class MapComponent {
       div.style.left = `${cluster.pos[0]}px`;
       div.style.top = `${cluster.pos[1]}px`;
       div.title = isCluster
-        ? `${countryLabel(primary.country)}: ${t('components.deckgl.tooltip.conflictEventsCount', { count: cluster.items.length })}${fatalities > 0 ? `, ${t('components.deckgl.tooltip.fatalitiesCount', { count: fatalities })}` : ''}`
-        : `${countryLabel(primary.country)}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${t('components.deckgl.tooltip.fatalitiesCount', { count: primary.fatalities })}` : ''}`;
+        ? `${countryLabel(primary.country)}: ${countPhrase('components.deckgl.tooltip.conflictEventsCount', cluster.items.length)}${fatalities > 0 ? `, ${countPhrase('components.deckgl.tooltip.fatalitiesCount', fatalities)}` : ''}`
+        : `${countryLabel(primary.country)}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${countPhrase('components.deckgl.tooltip.fatalitiesCount', primary.fatalities)}` : ''}`;
 
       if (isCluster) {
         const badge = document.createElement('span');
@@ -4321,7 +4321,7 @@ export class MapComponent {
 
     const header = document.createElement('div');
     header.style.cssText = 'font-weight:bold;color:#00d4ff;padding-right:18px;';
-    header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.countLoading', { count: cam.count })}`;
+    header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.webcam.countLoading', cam.count)}`;
     tooltip.appendChild(header);
 
     this.placeWebcamTooltip(tooltip, clientX, clientY);
@@ -4335,7 +4335,7 @@ export class MapComponent {
       }).then(result => {
         if (!tooltip.isConnected) return;
         const webcams = result.webcams.slice(0, 20);
-        header.textContent = `\u{1F4F7} ${t('components.deckgl.tooltip.webcamsCount', { count: webcams.length })}`;
+        header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', webcams.length)}`;
 
         const list = document.createElement('div');
         list.style.cssText = 'max-height:200px;overflow-y:auto;margin-top:6px;';

@@ -31,6 +31,29 @@ export function lookupLabel(prefix: string, raw: string | null | undefined): str
   return typeof value === 'string' && value && value !== key ? value : null;
 }
 
+/**
+ * A plural count phrase whose `{{value}}` is the number formatted for the UI
+ * language; `{{count}}` only picks the plural form. A malformed count reads
+ * the "other" form with a dash.
+ */
+export function countPhrase(key: string, raw: unknown): string {
+  const count = raw == null || raw === '' ? NaN : Number(raw);
+  if (!Number.isFinite(count)) return t(`${key}_other`, { count: '—', value: '—' });
+  let value: string;
+  try {
+    value = count.toLocaleString(getCurrentLanguageTag());
+  } catch {
+    value = String(count);
+  }
+  return t(key, { count, value });
+}
+
+/** Repair ship status; the feed's `enroute` has no word boundary for the slug. */
+export function repairShipStatusLabel(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return lookupLabel('popups.repairShip.status', raw === 'enroute' ? 'en route' : raw) ?? raw.replace(/-/g, ' ');
+}
+
 function upper(value: string): string {
   try {
     return value.toLocaleUpperCase(getCurrentLanguageTag());

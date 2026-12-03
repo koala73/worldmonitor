@@ -654,7 +654,7 @@
         "hotspot": "Sicak Nokta",
         "market": "Piyasa",
         "prediction": "Tahmin",
-        "conflict": "Catisma",
+        "conflict": "Çatışma",
         "base": "Askeri Us",
         "pipeline": "Boru Hatti",
         "cable": "Denizalti Kablosu",
@@ -1290,12 +1290,12 @@
         "title": "LEJANT",
         "highAlert": "Yuksek Alarm",
         "elevated": "Artmis",
-        "monitoring": "Izleme",
+        "monitoring": "İzleme",
         "pipeline": "Boru Hattı",
         "conflict": "Çatışma Bölgesi",
         "diseaseAlert": "Hastalık Uyarısı",
         "diseaseWarning": "Hastalık İkazı",
-        "diseaseWatch": "Hastalık Izleme",
+        "diseaseWatch": "Hastalık İzleme",
         "resilienceVeryLow": "Dayanıklılık: Çok düşük",
         "resilienceLow": "Dayanıklılık: Düşük",
         "resilienceModerate": "Dayanıklılık: Orta",
@@ -1312,7 +1312,7 @@
       "layerWarningOk": "Anladım",
       "layersTitle": "Katmanlar",
       "layerSearch": "Katman ara...",
-      "timeAll": "Tumu",
+      "timeAll": "Tümü",
       "views": {
         "global": "Kuresel",
         "americas": "Amerikalar",
@@ -1472,18 +1472,18 @@
         "noUcdpData": "UCDP verisi bulunamadı.",
         "historyLoadFailed": "Geçmiş yüklenemedi.",
         "namedFinancialCenter": "{{name}} finans merkezi",
-        "basesCount_one": "{{count}} üs",
-        "basesCount_other": "{{count}} üs",
-        "cases_one": "{{count}} vaka",
-        "cases_other": "{{count}} vaka",
-        "sourcesReporting_one": "{{count}} kaynak bildiriyor",
-        "sourcesReporting_other": "{{count}} kaynak bildiriyor",
-        "webcamsCount_one": "{{count}} web kamerası",
-        "webcamsCount_other": "{{count}} web kamerası",
-        "conflictEventsCount_one": "{{count}} çatışma olayı",
-        "conflictEventsCount_other": "{{count}} çatışma olayı",
-        "fatalitiesCount_one": "{{count}} ölüm",
-        "fatalitiesCount_other": "{{count}} ölüm",
+        "basesCount_one": "{{value}} üs",
+        "basesCount_other": "{{value}} üs",
+        "cases_one": "{{value}} vaka",
+        "cases_other": "{{value}} vaka",
+        "sourcesReporting_one": "{{value}} kaynak bildiriyor",
+        "sourcesReporting_other": "{{value}} kaynak bildiriyor",
+        "webcamsCount_one": "{{value}} web kamerası",
+        "webcamsCount_other": "{{value}} web kamerası",
+        "conflictEventsCount_one": "{{value}} çatışma olayı",
+        "conflictEventsCount_other": "{{value}} çatışma olayı",
+        "fatalitiesCount_one": "{{value}} ölüm",
+        "fatalitiesCount_other": "{{value}} ölüm",
         "climateTypes": {
           "warm": "Sıcak anomali",
           "cold": "Soğuk anomali",
@@ -1620,8 +1620,8 @@
         "loadingPreview": "Önizleme yükleniyor…",
         "loadingList": "Liste yükleniyor…",
         "listFailed": "Web kamerası listesi yüklenemedi",
-        "countLoading_one": "{{count}} web kamerası — yükleniyor…",
-        "countLoading_other": "{{count}} web kamerası — yükleniyor…"
+        "countLoading_one": "{{value}} web kamerası — yükleniyor…",
+        "countLoading_other": "{{value}} web kamerası — yükleniyor…"
       },
       "notam": {
         "kinds": {
@@ -3742,7 +3742,7 @@
         "reprocessing": "YENIDEN ISLEME TESISI",
         "testSite": "NUKLEER TEST SAHASI"
       },
-      "description": "Izleme altindaki nukleer tesis. Bolgesel guvenlik ve nukleer yayilmayi onleme acisindan stratejik oneme sahiptir."
+      "description": "İzleme altındaki nükleer tesis. Bölgesel güvenlik ve nükleer yayılmanın önlenmesi açısından stratejik öneme sahiptir."
     },
     "economic": {
       "types": {
@@ -3844,8 +3844,8 @@
       "levels": {
         "stable": "KARARLI",
         "watch": "IZLEME",
-        "elevated": "ARTMIS",
-        "high": "YUKSEK",
+        "elevated": "ARTMIŞ",
+        "high": "YÜKSEK",
         "critical": "KRITIK"
       }
     },
@@ -3874,7 +3874,7 @@
     "actors": "AKTORLER",
     "near": "Yakininda",
     "moreEvents": "daha fazla olay",
-    "monitoring": "Izleme",
+    "monitoring": "İzleme",
     "viewUSGS": "USGS'de Goruntule",
     "viewNRCan": "Earthquakes Canada'de Goruntule",
     "expired": "Suresi Dolmus",
@@ -4133,7 +4133,7 @@
       "currency": "PARA BIRIMI"
     },
     "commodityHub": {
-      "commodities": "EMTIALAR",
+      "commodities": "EMTİALAR",
       "types": {
         "exchange": "Borsa",
         "port": "Liman",
@@ -4145,7 +4145,7 @@
     },
     "hotspotSubtexts": {
       "conflict_zone": "Catisma Bolgesi",
-      "dprk_watch": "DPRK Izleme",
+      "dprk_watch": "DPRK İzleme",
       "egypt_gis": "Misir/GIS",
       "energy_space": "Enerji/Uzay",
       "financial_hub": "Finans Merkezi",
@@ -4164,7 +4164,7 @@
       "piracy_conflict": "Korsanlik/Catisma",
       "qatar_al_udeid": "Katar/El Udeid",
       "saudi_gip_mbs": "Suudi GIP/MBS",
-      "strait_watch": "Bogaz Izleme",
+      "strait_watch": "Boğaz İzleme",
       "syria_crisis": "Suriye Krizi",
       "tech_ai_hub": "Teknoloji/Yapay Zeka Merkezi",
       "turkey_mit": "Turkiye/MIT",
@@ -4185,8 +4185,10 @@
       "unknown": "Bilinmiyor",
       "critical": "Kritik",
       "high": "Yüksek",
+      "veryHigh": "Çok yüksek",
       "medium": "Orta",
       "low": "Düşük",
+      "veryLow": "Çok düşük",
       "elevated": "Artmış",
       "normal": "Normal",
       "spike": "Ani artış",

@@ -1427,10 +1427,10 @@
         "imdSource": "印度氣象部 · 非觀測足跡",
         "vsBaseline": "相比基準值 {{delta}}",
         "notamClosure": "NOTAM關閉",
-        "noNo2Region": "無NO2活動區域",
+        "noNo2Region": "無NO2活動監測區域",
         "plantTypes": {
           "smelter": "冶煉廠",
-          "refinery": "煉油廠",
+          "refinery": "精煉廠",
           "separation": "分離廠",
           "processing": "加工廠"
         },
@@ -1468,12 +1468,12 @@
         "noUcdpData": "未找到 UCDP 資料。",
         "historyLoadFailed": "無法載入歷史記錄。",
         "namedFinancialCenter": "{{name}} 金融中心",
-        "basesCount_other": "{{count}} 個基地",
-        "cases_other": "{{count}} 例",
-        "sourcesReporting_other": "{{count}} 個資訊源報告",
-        "webcamsCount_other": "{{count}} 個網路攝影機",
-        "conflictEventsCount_other": "{{count}} 起衝突事件",
-        "fatalitiesCount_other": "{{count}} 人喪生",
+        "basesCount_other": "{{value}} 個基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 個資訊源報告",
+        "webcamsCount_other": "{{value}} 個網路攝影機",
+        "conflictEventsCount_other": "{{value}} 起衝突事件",
+        "fatalitiesCount_other": "{{value}} 人喪生",
         "climateTypes": {
           "warm": "溫暖異常",
           "cold": "寒冷異常",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "載入預覽…",
         "loadingList": "載入列表…",
         "listFailed": "載入網路攝影機列表失敗",
-        "countLoading_other": "{{count}} 個網路攝影機 — 載入中…"
+        "countLoading_other": "{{value}} 個網路攝影機 — 載入中…"
       },
       "notam": {
         "kinds": {
@@ -4156,8 +4156,10 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",

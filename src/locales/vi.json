@@ -1427,10 +1427,10 @@
         "imdSource": "Bộ Khí tượng Ấn Độ · không phải vết quan sát được",
         "vsBaseline": "{{delta}} so với đường cơ sở",
         "notamClosure": "ĐÓNG CỬA NOTAM",
-        "noNo2Region": "Vùng không có hoạt động NO2",
+        "noNo2Region": "Không có vùng theo dõi hoạt động NO2",
         "plantTypes": {
           "smelter": "Nhà máy luyện kim",
-          "refinery": "Nhà máy lọc dầu",
+          "refinery": "Nhà máy tinh luyện",
           "separation": "Nhà máy tách chiết",
           "processing": "Nhà máy chế biến"
         },
@@ -1468,12 +1468,12 @@
         "noUcdpData": "Không tìm thấy dữ liệu UCDP.",
         "historyLoadFailed": "Không thể tải lịch sử.",
         "namedFinancialCenter": "trung tâm tài chính {{name}}",
-        "basesCount_other": "{{count}} căn cứ",
-        "cases_other": "{{count}} trường hợp",
-        "sourcesReporting_other": "{{count}} nguồn báo cáo",
-        "webcamsCount_other": "{{count}} webcam",
-        "conflictEventsCount_other": "{{count}} sự kiện xung đột",
-        "fatalitiesCount_other": "{{count}} ca tử vong",
+        "basesCount_other": "{{value}} căn cứ",
+        "cases_other": "{{value}} trường hợp",
+        "sourcesReporting_other": "{{value}} nguồn báo cáo",
+        "webcamsCount_other": "{{value}} webcam",
+        "conflictEventsCount_other": "{{value}} sự kiện xung đột",
+        "fatalitiesCount_other": "{{value}} ca tử vong",
         "climateTypes": {
           "warm": "Bất thường ấm",
           "cold": "Bất thường lạnh",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "Đang tải xem trước…",
         "loadingList": "Đang tải danh sách…",
         "listFailed": "Không thể tải danh sách webcam",
-        "countLoading_other": "{{count}} webcam — đang tải…"
+        "countLoading_other": "{{value}} webcam — đang tải…"
       },
       "notam": {
         "kinds": {
@@ -4156,8 +4156,10 @@
       "unknown": "Không rõ",
       "critical": "Nguy cấp",
       "high": "Cao",
+      "veryHigh": "Rất cao",
       "medium": "Trung bình",
       "low": "Thấp",
+      "veryLow": "Rất thấp",
       "elevated": "Tăng cao",
       "normal": "Bình thường",
       "spike": "Tăng đột biến",

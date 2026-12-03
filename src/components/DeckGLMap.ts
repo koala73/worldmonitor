@@ -95,7 +95,7 @@ import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';
 import { isHollowStatus, reservoirHeadline, reservoirTone, reservoirToneRgb, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
-import { countryLabel, lookupLabel, severityLabel as popupSeverityLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
+import { countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel as popupSeverityLabel, statusLabel as popupStatusLabel, storageFacilityTypeLabel } from './map-popup-i18n';
 import { debounce, rafSchedule, getCurrentTheme } from '@/utils/index';
 import { createIdleAwareFrameProvider } from '@/utils/idle-aware-frame-provider';
 import { isInputPending, scheduleYield } from '@/utils/after-paint';
@@ -5413,12 +5413,7 @@ export class DeckGLMap {
       const number = value == null || value === '' ? NaN : Number(value);
       return Number.isFinite(number) ? text(number.toLocaleString(getLocale(), digits == null ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })) : '—';
     };
-    // The engine only picks a plural form for a finite count, so a malformed
-    // feed count reads the "other" form with a dash instead of the raw key.
-    const countLabel = (key: string, value: unknown): string => {
-      const number = value == null || value === '' ? NaN : Number(value);
-      return text(Number.isFinite(number) ? t(key, { count: number }) : t(`${key}_other`, { count: '—' }));
-    };
+    const countLabel = (key: string, value: unknown): string => text(countPhrase(key, value));
 
     switch (layerId) {
       case 'hotspots-layer':
@@ -5640,7 +5635,7 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(cableName)}</strong><br/>${text(obj.severity === 'fault' ? t('popups.cable.fault') : obj.severity ? t('popups.cable.degraded') : t('components.deckgl.tooltip.advisory'))}<br/>${text(obj.description)}</div>` };
       }
       case 'repair-ships-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.repairShip'))}</strong><br/>${text(lookupLabel('popups.repairShip.status', obj.status) ?? obj.status)}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name || t('components.deckgl.tooltip.repairShip'))}</strong><br/>${text(repairShipStatusLabel(obj.status))}</div>` };
       case 'weather-layer': {
         const areaDesc = typeof obj.areaDesc === 'string' ? obj.areaDesc : '';
         const area = areaDesc ? `<br/><small>${text(areaDesc.slice(0, 50))}${areaDesc.length > 50 ? '...' : ''}</small>` : '';

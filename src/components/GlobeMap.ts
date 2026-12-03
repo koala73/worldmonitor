@@ -47,7 +47,7 @@ import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
-import { baseTypeLabel, countryLabel, lookupLabel, severityLabel, statusLabel } from './map-popup-i18n';
+import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel, statusLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
@@ -1511,7 +1511,7 @@ export class GlobeMap {
       el.title = d.title;
     } else if (d._kind === 'webcam-cluster') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<span style="background:#00d4ff33;border:1px solid #00d4ff88;border-radius:12px;padding:2px 7px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:bold;color:#00d4ff;">${d.count}</span>`), "legacy direct innerHTML migration"));
-      el.title = t('components.deckgl.tooltip.webcamsCount', { count: d.count });
+      el.title = countPhrase('components.deckgl.tooltip.webcamsCount', d.count);
     } else if (d._kind === 'orbitalTarget') {
       el.style.pointerEvents = 'none';
       el.replaceChildren(GlobeMap.orbitalReticle(d.lines));
@@ -1947,7 +1947,7 @@ export class GlobeMap {
     } else if (d._kind === 'repairShip') {
       const sc = d.status === 'on-station' ? '#44ff88' : '#44aaff';
       html = `<span style="color:${sc};font-weight:bold;">🚢 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.repairShip.status', d.status) ?? d.status.replace(/-/g, ' '))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
+             `<br><span style="opacity:.7;">${esc(repairShipStatusLabel(d.status))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
              (d.eta ? `<br><span style="opacity:.5;">${t('popups.cableAdvisory.eta')}: ${esc(d.eta)}</span>` : '');
     } else if (d._kind === 'aisDisruption') {
       const sc = d.severity === 'high' ? '#ff2020' : d.severity === 'elevated' ? '#ff8800' : '#44aaff';
@@ -2108,7 +2108,7 @@ export class GlobeMap {
       const wrapper = el.firstElementChild!;
       const header = document.createElement('span');
       header.style.cssText = 'color:#00d4ff;font-weight:bold;';
-      header.textContent = `\u{1F4F7} ${t('components.deckgl.tooltip.webcamsCount', { count: d.count })}`;
+      header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', d.count)}`;
       wrapper.appendChild(header);
       const loadingSpan = document.createElement('span');
       loadingSpan.style.cssText = 'display:block;opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
@@ -2179,7 +2179,7 @@ export class GlobeMap {
 
           const headerSpan = document.createElement('span');
           headerSpan.style.cssText = 'color:#00d4ff;font-weight:bold;';
-          headerSpan.textContent = `\u{1F4F7} ${t('components.deckgl.tooltip.webcamsCount', { count: webcams.length })}`;
+          headerSpan.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', webcams.length)}`;
           wrapper.appendChild(headerSpan);
 
           const listDiv = document.createElement('div');

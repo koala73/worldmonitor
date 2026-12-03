@@ -1427,10 +1427,10 @@
         "imdSource": "印度气象部 · 非观测足迹",
         "vsBaseline": "相比基准值 {{delta}}",
         "notamClosure": "NOTAM关闭",
-        "noNo2Region": "无NO2活动区域",
+        "noNo2Region": "无NO2活动监测区域",
         "plantTypes": {
           "smelter": "冶炼厂",
-          "refinery": "炼油厂",
+          "refinery": "精炼厂",
           "separation": "分离厂",
           "processing": "加工厂"
         },
@@ -1468,12 +1468,12 @@
         "noUcdpData": "未找到 UCDP 数据。",
         "historyLoadFailed": "无法加载历史记录。",
         "namedFinancialCenter": "{{name}} 金融中心",
-        "basesCount_other": "{{count}} 个基地",
-        "cases_other": "{{count}} 例",
-        "sourcesReporting_other": "{{count}} 个信息源报告",
-        "webcamsCount_other": "{{count}} 个网络摄像头",
-        "conflictEventsCount_other": "{{count}} 起冲突事件",
-        "fatalitiesCount_other": "{{count}} 人丧生",
+        "basesCount_other": "{{value}} 个基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 个信息源报告",
+        "webcamsCount_other": "{{value}} 个网络摄像头",
+        "conflictEventsCount_other": "{{value}} 起冲突事件",
+        "fatalitiesCount_other": "{{value}} 人丧生",
         "climateTypes": {
           "warm": "温暖异常",
           "cold": "寒冷异常",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "加载预览…",
         "loadingList": "加载列表…",
         "listFailed": "加载网络摄像头列表失败",
-        "countLoading_other": "{{count}} 个网络摄像头 — 加载中…"
+        "countLoading_other": "{{value}} 个网络摄像头 — 加载中…"
       },
       "notam": {
         "kinds": {
@@ -4156,8 +4156,10 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",

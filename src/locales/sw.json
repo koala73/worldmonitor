@@ -1584,7 +1584,7 @@
         "noNo2Region": "Si eneo la shughuli za NO2",
         "plantTypes": {
           "smelter": "Tanuru ya kuyeyusha",
-          "refinery": "Kituo cha kusafisha mafuta",
+          "refinery": "Kituo cha kusafisha",
           "separation": "Kituo cha kutenganisha",
           "processing": "Kituo cha usindikaji"
         },
@@ -1622,18 +1622,18 @@
         "noUcdpData": "Hakuna data ya UCDP iliyopatikana.",
         "historyLoadFailed": "Haiwezi kupakia historia.",
         "namedFinancialCenter": "Kituo cha fedha {{name}}",
-        "basesCount_one": "{{count}} kituo",
-        "basesCount_other": "{{count}} vituo",
-        "cases_one": "{{count}} kesi",
-        "cases_other": "{{count}} kesi",
-        "sourcesReporting_one": "{{count}} chanzo kinachoripoti",
-        "sourcesReporting_other": "{{count}} vyanzo vinachoripoti",
-        "webcamsCount_one": "{{count}} kamera",
-        "webcamsCount_other": "{{count}} kamera",
-        "conflictEventsCount_one": "{{count}} tukio la mgogoro",
-        "conflictEventsCount_other": "{{count}} matukio ya mgogoro",
-        "fatalitiesCount_one": "{{count}} kifo",
-        "fatalitiesCount_other": "{{count}} vifo",
+        "basesCount_one": "{{value}} kituo",
+        "basesCount_other": "{{value}} vituo",
+        "cases_one": "{{value}} kesi",
+        "cases_other": "{{value}} kesi",
+        "sourcesReporting_one": "{{value}} chanzo kinachoripoti",
+        "sourcesReporting_other": "{{value}} vyanzo vinachoripoti",
+        "webcamsCount_one": "{{value}} kamera",
+        "webcamsCount_other": "{{value}} kamera",
+        "conflictEventsCount_one": "{{value}} tukio la mgogoro",
+        "conflictEventsCount_other": "{{value}} matukio ya mgogoro",
+        "fatalitiesCount_one": "{{value}} kifo",
+        "fatalitiesCount_other": "{{value}} vifo",
         "climateTypes": {
           "warm": "Kupotoka kwa joto",
           "cold": "Kupotoka kwa baridi",
@@ -1770,8 +1770,8 @@
         "loadingPreview": "Inapakia muhtasari…",
         "loadingList": "Inapakia orodha…",
         "listFailed": "Haiwezi kupakia orodha ya kamera",
-        "countLoading_one": "{{count}} kamera — inapakia…",
-        "countLoading_other": "{{count}} kamera — inapakia…"
+        "countLoading_one": "{{value}} kamera — inapakia…",
+        "countLoading_other": "{{value}} kamera — inapakia…"
       },
       "notam": {
         "kinds": {
@@ -4191,7 +4191,7 @@
     },
     "financialCenter": {
       "gfciRank": "NAFASI YA GFCI",
-      "specialties": "WATAALAMU",
+      "specialties": "UTAALAMU",
       "types": {
         "global": "Kimataifa",
         "regional": "Kikanda",
@@ -4254,8 +4254,10 @@
       "unknown": "Haijulikani",
       "critical": "Hatari kubwa",
       "high": "Juu",
+      "veryHigh": "Juu sana",
       "medium": "Wastani",
       "low": "Chini",
+      "veryLow": "Chini sana",
       "elevated": "Imeongezeka",
       "normal": "Kawaida",
       "spike": "Ongezeko la ghafla",

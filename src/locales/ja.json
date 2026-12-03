@@ -1430,7 +1430,7 @@
         "noNo2Region": "NO2活動地域外",
         "plantTypes": {
           "smelter": "製錬所",
-          "refinery": "製油所",
+          "refinery": "精製所",
           "separation": "分離プラント",
           "processing": "処理プラント"
         },
@@ -1468,12 +1468,12 @@
         "noUcdpData": "UCDP データが見つかりません。",
         "historyLoadFailed": "履歴を読み込めませんでした。",
         "namedFinancialCenter": "{{name}} 金融センター",
-        "basesCount_other": "{{count}} 個の拠点",
-        "cases_other": "{{count}} 件",
-        "sourcesReporting_other": "{{count}} 件の情報源が報道",
-        "webcamsCount_other": "{{count}} 台のウェブカム",
-        "conflictEventsCount_other": "{{count}} 件の紛争事象",
-        "fatalitiesCount_other": "{{count}} 人の死者",
+        "basesCount_other": "{{value}} 個の拠点",
+        "cases_other": "{{value}} 件",
+        "sourcesReporting_other": "{{value}} 件の情報源が報道",
+        "webcamsCount_other": "{{value}} 台のウェブカム",
+        "conflictEventsCount_other": "{{value}} 件の紛争事象",
+        "fatalitiesCount_other": "{{value}} 人の死者",
         "climateTypes": {
           "warm": "温暖異常",
           "cold": "寒冷異常",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "プレビュー読み込み中…",
         "loadingList": "リスト読み込み中…",
         "listFailed": "ウェブカム リストの読み込みに失敗しました",
-        "countLoading_other": "{{count}} 台のウェブカム — 読み込み中…"
+        "countLoading_other": "{{value}} 台のウェブカム — 読み込み中…"
       },
       "notam": {
         "kinds": {
@@ -1652,7 +1652,7 @@
           "insufficientValidDays": "有効日数不足",
           "insufficientBaselineYears": "ベースラインの年数不足"
         },
-        "vsPriorYears": "{{state}} {{change}}（前年比）",
+        "vsPriorYears": "{{state}} {{change}}（過去数年比）",
         "industrialCluster": "産業クラスター",
         "country": "国",
         "kindLine": "{{kind}}・NO2活動",
@@ -4156,8 +4156,10 @@
       "unknown": "不明",
       "critical": "重大",
       "high": "高",
+      "veryHigh": "非常に高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常に低",
       "elevated": "やや高",
       "normal": "通常",
       "spike": "急増",

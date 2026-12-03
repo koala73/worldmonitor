@@ -8,7 +8,7 @@ vi.mock('globe.gl', () => ({ default: vi.fn() }));
 import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
 import { MapPopup } from '@/components/MapPopup';
-import { countryLabel } from '@/components/map-popup-i18n';
+import { countryLabel, severityLabel } from '@/components/map-popup-i18n';
 import { formatArticleDate } from '@/services/gdelt-intel';
 import en from '@/locales/en.json';
 import fr from '@/locales/fr.json';
@@ -72,10 +72,20 @@ describe('DeckGL tooltips', () => {
     expect(text).not.toContain('Germany');
   });
 
-  it('pluralizes the bases cluster count from the catalogue', () => {
+  it('pluralizes count phrases and groups the number for the reader language', () => {
     useLanguage('fr');
-    expect(deckText('bases-cluster-layer', { count: 1 })).toBe(i18nEngine.t('components.deckgl.tooltip.basesCount', { count: 1 }));
-    expect(deckText('bases-cluster-layer', { count: 3 })).toBe(i18nEngine.t('components.deckgl.tooltip.basesCount', { count: 3 }));
+    expect(deckText('bases-cluster-layer', { count: 1 })).toBe(fr.components.deckgl.tooltip.basesCount_one.replace('{{value}}', '1'));
+    expect(deckText('bases-cluster-layer', { count: 1234 })).toBe(fr.components.deckgl.tooltip.basesCount_other.replace('{{value}}', (1234).toLocaleString('fr')));
+    useLanguage('en');
+    expect(deckText('bases-cluster-layer', { count: 1234 })).toBe('1,234 bases');
+  });
+
+  it('labels the en-route repair ship status and the extreme resilience bands', () => {
+    useLanguage('fr');
+    expect(deckText('repair-ships-layer', { name: 'Leon Thevenin', status: 'enroute' })).toContain(fr.popups.repairShip.status.enRoute);
+    expect(deckText('repair-ships-layer', { name: 'Leon Thevenin', status: 'on-station' })).toContain(fr.popups.repairShip.status.onStation);
+    expect(severityLabel('very low', { upper: false })).toBe(fr.popups.levels.veryLow);
+    expect(severityLabel('very high', { upper: false })).toBe(fr.popups.levels.veryHigh);
   });
 
   it('formats decimals and translates evidence labels in Japanese', () => {
@@ -122,6 +132,8 @@ describe('DeckGL tooltips', () => {
     expect(no2).toContain(fr.components.deckgl.no2.industrialCluster);
     expect(no2).toContain(fr.components.deckgl.no2.states.weakening);
     expect(no2).toContain('-12,5%');
+    expect(no2).toContain(new Date(Date.UTC(2026, 10, 1)).toLocaleDateString('fr', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }));
+    expect(no2).not.toContain('2026-11-01');
     expect(no2).not.toContain('vs prior years');
   });
 });

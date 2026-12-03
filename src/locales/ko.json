@@ -1430,7 +1430,7 @@
         "noNo2Region": "NO2 활동 지역 아님",
         "plantTypes": {
           "smelter": "제련소",
-          "refinery": "정유소",
+          "refinery": "정제소",
           "separation": "분리 시설",
           "processing": "처리 시설"
         },
@@ -1468,12 +1468,12 @@
         "noUcdpData": "UCDP 데이터를 찾을 수 없습니다.",
         "historyLoadFailed": "기록을 불러올 수 없습니다.",
         "namedFinancialCenter": "{{name}} 금융 중심지",
-        "basesCount_other": "{{count}}개 기지",
-        "cases_other": "{{count}}건의 사례",
-        "sourcesReporting_other": "{{count}}개 출처 보고",
-        "webcamsCount_other": "{{count}}개 웹캠",
-        "conflictEventsCount_other": "{{count}}건의 분쟁 사건",
-        "fatalitiesCount_other": "{{count}}명의 사망자",
+        "basesCount_other": "{{value}}개 기지",
+        "cases_other": "{{value}}건의 사례",
+        "sourcesReporting_other": "{{value}}개 출처 보고",
+        "webcamsCount_other": "{{value}}개 웹캠",
+        "conflictEventsCount_other": "{{value}}건의 분쟁 사건",
+        "fatalitiesCount_other": "{{value}}명의 사망자",
         "climateTypes": {
           "warm": "고온 이상",
           "cold": "저온 이상",
@@ -1610,7 +1610,7 @@
         "loadingPreview": "미리보기 로드 중…",
         "loadingList": "목록 로드 중…",
         "listFailed": "웹캠 목록을 불러올 수 없습니다",
-        "countLoading_other": "{{count}}개 웹캠 — 로드 중…"
+        "countLoading_other": "{{value}}개 웹캠 — 로드 중…"
       },
       "notam": {
         "kinds": {
@@ -4156,8 +4156,10 @@
       "unknown": "알 수 없음",
       "critical": "위급",
       "high": "높음",
+      "veryHigh": "매우 높음",
       "medium": "중간",
       "low": "낮음",
+      "veryLow": "매우 낮음",
       "elevated": "상승",
       "normal": "정상",
       "spike": "급증",

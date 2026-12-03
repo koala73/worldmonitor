@@ -6527,6 +6527,11 @@ body.playback-mode .status-dot {
   color: var(--text-dim);
   letter-spacing: 1px;
   font-weight: bold;
+  text-transform: uppercase;
+}
+
+.svg-time-slider .time-btn {
+  text-transform: uppercase;
 }
 
 .time-slider-buttons {
@@ -11590,6 +11595,7 @@ button.popup-link {
   display: flex;
   align-items: center;
   gap: 6px;
+  text-transform: uppercase;
 }
 
 .map-legend-icon {
