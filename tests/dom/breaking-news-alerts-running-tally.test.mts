@@ -7,7 +7,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function alertLevelFor(title: string) {
+async function alertLevelFor(title: string, overrides: Partial<NewsItem> = {}) {
   const mod = await import('@/services/breaking-news-alerts');
   const seen: Array<{ threatLevel: string }> = [];
   const listener = (event: Event) => seen.push((event as CustomEvent).detail);
@@ -20,6 +20,7 @@ async function alertLevelFor(title: string) {
       pubDate: new Date(),
       isAlert: true,
       threat: { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' },
+      ...overrides,
     } as NewsItem]);
   } finally {
     document.removeEventListener('wm:breaking-news', listener);
@@ -54,6 +55,20 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
 
   it('a rhetorical question analysis headline', async () => {
     expect(await alertLevelFor('Hormuz turns into war zone: 69 US drones lost, 15 ships hit despite US protection. Is America losing its grip on the strait?')).toEqual(['high']);
+  });
+
+  it('a trusted-aggregator question headline credited via originPublisher', async () => {
+    expect(await alertLevelFor(
+      'The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ',
+      { source: 'Ukraine Google News', originPublisher: 'Цензор.НЕТ' },
+    )).toEqual(['high']);
+  });
+
+  it('a trusted-aggregator question headline credited via publisher', async () => {
+    expect(await alertLevelFor(
+      'The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ',
+      { source: 'Ukraine Google News', publisher: 'Цензор.НЕТ' },
+    )).toEqual(['high']);
   });
 
   it('a cumulative ceasefire tally', async () => {

@@ -5979,7 +5979,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const known = allTitles.get(title);
     const notNewEvent = isRunningTally(title)
       || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
-      || isNonEventAlertHeadline(title, known?.link, known?.sourceLabel || known?.source);
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
     const level = label === 'critical' && notNewEvent ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {

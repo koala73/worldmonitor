@@ -22,10 +22,11 @@ const RECAP_OR_BRIEF_SUFFIX_RE =
 const VIDEO_WRAPPER_RE = [
   /^\s*(?:watch|video)\s*[:|\u2013\u2014-]/i,
   /^\s*(?:video|footage|clip|photos?|pictures?)\s+(?:shows?|captures?|emerges?|surfaces?)\b/i,
-  // Viral clip wrappers ("Moment missile hits central Kyiv", "The moment blast
-  // rocks port") circulate hours after the event and are never wire alerts.
-  // Exclude prepositional idioms ("Moment of truth: Russia invades Moldova").
-  /^\s*(?:the\s+)?moment\s+(?!(?:of|for|to|in|before|after)\b)/i,
+  // Viral clip wrappers ("Moment missile hits central Kyiv", "Moment after
+  // missile hits Kyiv", "The moment blast rocks port") circulate hours after
+  // the event and are never wire alerts. Exclude prepositional idioms ("Moment
+  // of truth: Russia invades Moldova").
+  /^\s*(?:the\s+)?moment\s+(?!(?:of|for|to|in|before)\b)/i,
 ];
 
 // WordPress tag/category archives ("... Archives - TV ONE USA") and literal
@@ -116,12 +117,19 @@ function isTitleCaseOutletName(rawTail) {
   });
 }
 
+function matchesPublisherCandidate(normalizedTail, publisher) {
+  if (Array.isArray(publisher)) {
+    return publisher.some((candidate) => matchesPublisherCandidate(normalizedTail, candidate));
+  }
+  const normalizedPublisher = normalizeCredit(publisher);
+  return Boolean(normalizedPublisher) && normalizedTail === normalizedPublisher;
+}
+
 function isConfirmedPublisherCredit(tail, publisher) {
   const trimmed = typeof tail === 'string' ? tail.trim().replace(/\s+/g, ' ') : '';
   const normalizedTail = normalizeCredit(trimmed);
   if (!normalizedTail) return false;
-  const normalizedPublisher = normalizeCredit(publisher);
-  if (normalizedPublisher && normalizedTail === normalizedPublisher) return true;
+  if (matchesPublisherCandidate(normalizedTail, publisher)) return true;
   if (BARE_HOST_OR_URL_RE.test(trimmed) || FORMAT_TAG_RE.test(trimmed)) return true;
   return isTitleCaseOutletName(trimmed)
     && !LIVE_EVENT_CONTEXT_RE.test(normalizedTail)

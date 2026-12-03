@@ -14,11 +14,13 @@ const NON_EVENTS = [
   ['Video shows aftermath of deadly air strike at Myanmar wedding venue', undefined],
   ['Footage captures smoke rising over refinery after strike', undefined],
   ['Moment missile hits central Kyiv', undefined],
+  ['Moment after missile hits Kyiv', undefined],
   ['The moment explosion rocks Beirut port', undefined],
   ['Hormuz turns into war zone: 69 US drones lost, 15 ships hit despite US protection. Is America losing its grip on the strait?', undefined],
   ['Explosions on two tankers—is the Strait of Hormuz becoming increasingly dangerous? - The Business Standard', undefined],
   ['Is Russia about to send a nuclear weapon into space? - video', undefined],
   ['The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ', undefined, 'Цензор.НЕТ'],
+  ['The attack on the Slavyansk Oil Refinery: what is known? - Цензор.НЕТ', undefined, ['Цензор.НЕТ', 'Ukraine Google News']],
   ['two-oil-tankers-hit-sea-mines-strait-of-hormuz-catch-fire-iran-frees-vessels Archives - TV ONE USA', undefined],
   ['Strait of Hormuz Archives - Shipping Daily', undefined],
   ['WATCH LIVE: White House press briefing on Middle East', undefined],
@@ -68,6 +70,7 @@ const BREAKING_EVENTS = [
   ['Can the truce hold? - Houthis sink tanker', 'https://example.com/world/hormuz-sink'],
   ['Who hit the tanker? Iran strikes second vessel in Hormuz', 'https://example.com/world/hormuz'],
   ['Moment of truth: Russia invades Moldova', 'https://example.com/world/moldova'],
+  ['Moments after ceasefire takes effect, rockets hit border', 'https://example.com/world/border-rockets'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
 ];
 

@@ -30,6 +30,12 @@ const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket
 // "Israeli airstrike"), explicitly excluding purpose/preposition words so
 // "in a bid to attack" is not mistaken for a single attack.
 const ATTACK_MODIFIER = String.raw`(?:(?!(?:to|of|for|by|on|in|at|as|and|or|bid|attempt|effort|plan|move|push|drive|order|vow|threat|way)\b)[A-Za-z'-]+\s+){0,2}`;
+// Discrete sudden-onset disaster subjects so a disaster toll during an ongoing
+// war or ceasefire ("Earthquake leaves 1,200 dead during Gaza ceasefire") is
+// not mistaken for a cumulative conflict tally. Excludes bare "fire" (gunfire/
+// artillery fire) and plural "floods" (seasonal cumulative flood tolls).
+const SINGLE_DISASTER = String.raw`(?:earthquake|quake|tsunami|flash floods?|wildfire|cyclone|hurricane|typhoon|tornado|landslide|eruption|dam collapse|building collapse|bridge collapse)`;
+const RELEASE_QUANTIFIER = String.raw`(?:over\s+|nearly\s+|about\s+|around\s+|at\s+least\s+|more\s+than\s+)?(?:${COUNT}|hundreds|thousands|dozens|scores|all|the|its|their|some|more)`;
 
 const RUNNING_TOTAL = [
   /\bso far (?:this|in) (?:week|month|year)\b/i,
@@ -75,7 +81,12 @@ const NEW_EVENT = [
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
-  /\b(?:releases?|released|frees?|freed|swaps?|swapped|exchang(?:es?|ed))\b.{0,40}\b(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:prisoner|hostage|captive|detainee)\s+(?:swap|exchange|release)\b/i,
+  new RegExp(String.raw`\b${SINGLE_DISASTER}\b(?:\s+(?:in|near|off|across|on)\b(?:\s+\S+){1,5})?\s+(?:kills?|killed|wounds?|wounded|injures?|injured|hits?|strikes?|destroys?|leaves?|left|claims?)\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|dead|deaths|wounded|injured|displaced|fatalities|casualties)\s+(?:in|by|from|after)\s+(?:a\s+|an\s+|the\s+)?(?:[A-Za-z0-9.'-]+\s+){0,3}${SINGLE_DISASTER}\b`, 'i'),
+  new RegExp(
+    String.raw`\b(?:releases?|frees|swaps?|exchanges?)\s+(?:\S+\s+){0,4}?(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:free|released|freed|swapped|exchanged)\s+${RELEASE_QUANTIFIER}\b.{0,30}\b(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:prisoners?|hostages?|captives?|detainees?)\s+(?:are\s+|were\s+|have\s+been\s+)?(?:released|freed|swapped|exchanged)\b|\b(?:prisoner|hostage|captive|detainee)\s+(?:swap|exchange|release)\b`,
+    'i',
+  ),
   /\b(?:coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
 ];
 
