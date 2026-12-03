@@ -1,4 +1,5 @@
 import { readChunkModule } from '@/bootstrap/chunk-reload';
+import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
 import { clearTelegramIntelCache } from '@/services/telegram-intel';
 import { subscribeRuntimeConfig } from '@/services/runtime-config';
@@ -823,6 +824,11 @@ export class PanelLayoutManager implements AppModule {
   }
 
   async init(): Promise<void> {
+    // The skeleton is styled inline and the dashboard is not: swapping before
+    // the deferred stylesheet lands paints the whole dashboard unstyled, then
+    // moves all of it when the sheet applies.
+    await whenDashboardStylesReady();
+    if (this.ctx.isDestroyed) return;
     await this.renderLayout();
     if (this.ctx.isDestroyed) return;
     void this.reconcileCheckoutReturnFocus();

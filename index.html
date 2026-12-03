@@ -235,7 +235,7 @@
 
 
     <!-- Theme: apply stored preference before first paint to prevent FOUC. -->
-    <script data-wm-map-prepaint>(function(){var mapCollapsed=false;try{mapCollapsed=localStorage.getItem('mobile-map-collapsed')==='true';}catch(e){}if(mapCollapsed)document.documentElement.classList.add('wm-map-collapsed');else document.documentElement.classList.remove('wm-map-collapsed');})()</script>
+    <script data-wm-map-prepaint>(function(){var mapCollapsed=false;try{mapCollapsed=localStorage.getItem('mobile-map-collapsed')==='true';}catch(e){}if(mapCollapsed)document.documentElement.classList.add('wm-map-collapsed');else document.documentElement.classList.remove('wm-map-collapsed');try{var mapCol=parseFloat(localStorage.getItem('map-col-width'));if(isFinite(mapCol))document.documentElement.style.setProperty('--wm-skeleton-map-col',Math.min(Math.max(mapCol,10),75)+'%');if(localStorage.getItem('map-side')==='right')document.documentElement.classList.add('wm-map-right');}catch(e){}})()</script>
     <script data-wm-prepaint>(function(){try{var h=location.hostname;var v;if(h.startsWith('happy.'))v='happy';else if(h.startsWith('tech.'))v='tech';else if(h.startsWith('finance.'))v='finance';else if(h.startsWith('commodity.'))v='commodity';else if(h.startsWith('energy.'))v='energy';if(!v&&(h==='localhost'||h==='127.0.0.1'||'__TAURI_INTERNALS__' in window))v=localStorage.getItem('worldmonitor-variant');if(v)document.documentElement.dataset.variant=v;else document.documentElement.removeAttribute('data-variant');var t=localStorage.getItem('worldmonitor-theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t;}else if(v==='happy'){document.documentElement.dataset.theme='light';}else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.dataset.theme='light';}var mapCollapsed=localStorage.getItem('mobile-map-collapsed')==='true';if(mapCollapsed)document.documentElement.classList.add('wm-map-collapsed');var dismissKey='wm-pro-banner-launched-dismissed';var legacyDismissKey='wm-pro-banner-dismissed';localStorage.removeItem(legacyDismissKey);var ts=Number(localStorage.getItem(dismissKey)||0);var dismissed=ts>0&&Date.now()-ts<=604800000;if(ts>0&&!dismissed)localStorage.removeItem(dismissKey);var promoUntil=Number(localStorage.getItem('wm-pro-banner-promo-until')||0);if(Date.now()<promoUntil&&localStorage.getItem('wm-pro-banner-lapsed')!=='1')dismissed=Date.now()<Number(localStorage.getItem('wm-pro-banner-promo-dismissed-until')||0);var entitledHint=localStorage.getItem('wm-entitlement-hint')==='pro';if(window.self===window.top&&!dismissed&&!entitledHint)document.documentElement.classList.add('wm-pro-banner-reserved');}catch(e){}document.documentElement.classList.add('no-transition');document.documentElement.classList.add('js');})()</script>
     <!-- Critical CSS: inline skeleton visible before JS boots -->
     <style>
@@ -422,9 +422,28 @@
         .skeleton-map-content{max-width:calc(100% - 24px);margin:12px;padding:16px}
         .skeleton-map-title{font-size:22px;line-height:1.15}
         .skeleton-map-copy{font-size:13px;line-height:1.42}
-        .skeleton-grid{grid-template-columns:1fr}
+        /* The hydrated phone layout puts the analyst strip (45px) and the sticky
+           chip nav (49px) between the map and the panels, and pads the panel
+           column by 8px. Reserve both or the first panel lands 98px lower at the
+           skeleton->app swap. */
+        .skeleton-grid{grid-template-columns:1fr;margin-top:94px;padding:8px;gap:8px}
         .skeleton-panel:first-child{grid-column:span 1;grid-row:span 1;min-height:var(--dashboard-panel-row-min)}
         .skeleton-panel:nth-child(n+5){display:none}
+      }
+      /* Mirror the hydrated split layout (.main-content @ min-width:1440px in
+         main.css): map column beside the panel column, above the 28px footer.
+         Stacked, the skeleton showed a full-width map over the panels and the
+         swap moved both. The map prepaint script carries a saved map width
+         (--wm-skeleton-map-col, clamped to MAP_COL_MIN/MAX_PERCENT) and a saved
+         right-side map (html.wm-map-right). tests/skeleton-app-footprint-parity.test.mjs
+         pins the track list to the app rule. */
+      @media (min-width:1440px){
+        .skeleton-main{display:grid;grid-template-columns:min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px)) 6px 1fr;grid-template-rows:minmax(0,1fr);margin-bottom:28px;padding-bottom:4px}
+        .skeleton-map{grid-column:1;grid-row:1;height:auto;min-height:0}
+        .skeleton-grid{grid-column:3;grid-row:1;min-height:0;overflow:hidden;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+        html.wm-map-right .skeleton-main{grid-template-columns:1fr 6px min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px))}
+        html.wm-map-right .skeleton-map{grid-column:3}
+        html.wm-map-right .skeleton-grid{grid-column:1}
       }
     </style>
 
