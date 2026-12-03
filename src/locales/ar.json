@@ -1253,7 +1253,15 @@
         "conflict": "منطقة صراع",
         "diseaseAlert": "تنبيه مرض",
         "diseaseWarning": "تحذير مرض",
-        "diseaseWatch": "مراقبة مرض"
+        "diseaseWatch": "مراقبة مرض",
+        "resilienceVeryLow": "المرونة: منخفضة جداً",
+        "resilienceLow": "المرونة: منخفضة",
+        "resilienceModerate": "المرونة: متوسطة",
+        "resilienceHigh": "المرونة: عالية",
+        "resilienceVeryHigh": "المرونة: عالية جداً",
+        "breakthrough": "نقطة تحول",
+        "happyCountry": "دولة سعيدة",
+        "instabilityScale": "مقياس عدم الاستقرار"
       },
       "layerGuide": "دليل الطبقات",
       "layerWarningTitle": "ملاحظة حول الأداء",
@@ -1325,7 +1333,20 @@
         "canadaAlerts": "تنبيهات كندا",
         "notamAirspace": "قيود المجال الجوي NOTAM",
         "no2Activity": "النشاط الصناعي",
-        "reservoirLevels": "مستويات المياه"
+        "reservoirLevels": "مستويات المياه",
+        "radiationWatch": "مراقبة الإشعاع",
+        "aircraftEmergencies": "حالات الطوارئ الجوية",
+        "resilienceScore": "مرونة الدول",
+        "sanctions": "العقوبات",
+        "miningSites": "مواقع التعدين",
+        "processingPlants": "مصانع المعالجة",
+        "commodityPorts": "موانئ السلع الأساسية",
+        "webcams": "كاميرات مباشرة",
+        "diseaseOutbreaks": "تفشي الأمراض",
+        "storageFacilities": "منشآت التخزين",
+        "fuelShortages": "نقص الوقود",
+        "liveTankers": "مواقع ناقلات النفط مباشرة",
+        "hormuzBypass": "التفاف هرمز ونقل STS"
       },
       "tooltip": {
         "earthquake": "زلزال",
@@ -1359,7 +1380,111 @@
         "lastMonth": "الشهر الماضي",
         "sourceUnhcrOdp": "المصدر: بوابة بيانات العمليات التابعة للمفوضية",
         "displaced": "نازحون",
-        "sourceIdmc": "المصدر: المركز الدولي لمراقبة النزوح"
+        "sourceIdmc": "المصدر: المركز الدولي لمراقبة النزوح",
+        "forecastTrack": "مسار التنبؤ",
+        "pastTrack": "المسار السابق",
+        "forecastCone": "منطقة عدم اليقين المتنبأ بها",
+        "notObservedFootprint": "ليس بصمة عاصفة مرصودة",
+        "imdCyclone": "إعصار قسم الأرصاد الهندي",
+        "forecastWindRadii": "نطاق الرياح المتنبأ به {{threshold}} عقدة",
+        "imdSource": "قسم الأرصاد الجوية الهندي · ليس بصمة مرصودة",
+        "vsBaseline": "{{delta}} مقابل الخط الأساسي",
+        "notamClosure": "إغلاق إخطار للملاحين",
+        "noNo2Region": "لا توجد منطقة لرصد نشاط ثاني أكسيد النيتروجين",
+        "plantTypes": {
+          "smelter": "مصهر",
+          "refinery": "مصفاة",
+          "separation": "منشأة فصل",
+          "processing": "منشأة معالجة"
+        },
+        "gpsJamming": "تشويش GPS",
+        "trafficAnomaly": "شذوذ المرور",
+        "positiveEvent": "حدث إيجابي",
+        "happiness": "السعادة",
+        "noCiiData": "لا توجد بيانات عن عدم استقرار الدول",
+        "noResilienceData": "لا توجد بيانات مرونة",
+        "insufficientData": "بيانات غير كافية",
+        "lowConfidence": "ثقة منخفضة",
+        "outsideHeadlineRanking": "خارج التصنيف الرئيسي",
+        "visualBand": "المستوى البصري",
+        "apiLevel": "مستوى API",
+        "renewable": "الطاقة المتجددة",
+        "resolution": "الدقة",
+        "webcam": "كاميرا ويب",
+        "parties": "الأطراف",
+        "casualties": "الخسائر",
+        "escalation": "التصعيد: {{score}}/5",
+        "usniInPort": "في الميناء، وفقاً لـ USNI",
+        "usniApprox": "تقريبي، وفقاً لـ USNI",
+        "activity": "النشاط",
+        "ddosTarget": "هدف DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} من حركة الهجوم",
+        "wildfire": "حريق غابات",
+        "fire": "حريق",
+        "brightness": "السطوع",
+        "versus": "{{a}} مقابل {{b}}",
+        "displacement": "النزوح",
+        "refugees": "اللاجئون",
+        "level": "المستوى",
+        "launchFrequency": "تكرار الإطلاق",
+        "avgDelay": "متوسط {{minutes}} دقيقة",
+        "noUcdpData": "لم يتم العثور على بيانات UCDP.",
+        "historyLoadFailed": "تعذر تحميل السجل.",
+        "namedFinancialCenter": "مركز {{name}} المالي",
+        "basesCount_zero": "{{value}} قاعدة",
+        "basesCount_one": "{{value}} قاعدة",
+        "basesCount_two": "{{value}} قاعدة",
+        "basesCount_few": "{{value}} قواعد",
+        "basesCount_many": "{{value}} قاعدة",
+        "basesCount_other": "{{value}} قاعدة",
+        "cases_zero": "{{value}} حالة",
+        "cases_one": "{{value}} حالة",
+        "cases_two": "{{value}} حالة",
+        "cases_few": "{{value}} حالات",
+        "cases_many": "{{value}} حالة",
+        "cases_other": "{{value}} حالة",
+        "sourcesReporting_zero": "{{value}} مصدر يبلغ",
+        "sourcesReporting_one": "{{value}} مصدر يبلغ",
+        "sourcesReporting_two": "{{value}} مصدر يبلغ",
+        "sourcesReporting_few": "{{value}} مصادر تبلغ",
+        "sourcesReporting_many": "{{value}} مصدر يبلغ",
+        "sourcesReporting_other": "{{value}} مصدر يبلغ",
+        "webcamsCount_zero": "{{value}} كاميرا ويب",
+        "webcamsCount_one": "{{value}} كاميرا ويب",
+        "webcamsCount_two": "{{value}} كاميرا ويب",
+        "webcamsCount_few": "{{value}} كاميرات ويب",
+        "webcamsCount_many": "{{value}} كاميرا ويب",
+        "webcamsCount_other": "{{value}} كاميرا ويب",
+        "conflictEventsCount_zero": "{{value}} حدث نزاع",
+        "conflictEventsCount_one": "{{value}} حدث نزاع",
+        "conflictEventsCount_two": "{{value}} حدث نزاع",
+        "conflictEventsCount_many": "{{value}} حدث نزاع",
+        "conflictEventsCount_other": "{{value}} حدث نزاع",
+        "fatalitiesCount_zero": "{{value}} وفيات",
+        "fatalitiesCount_one": "{{value}} وفاة",
+        "fatalitiesCount_two": "{{value}} وفيتان",
+        "fatalitiesCount_few": "{{value}} وفيات",
+        "fatalitiesCount_many": "{{value}} وفاة",
+        "fatalitiesCount_other": "{{value}} وفاة",
+        "conflictEventsCount_few": "{{value}} أحداث نزاع",
+        "climateTypes": {
+          "warm": "شذوذ دافئ",
+          "cold": "شذوذ بارد",
+          "wet": "شذوذ رطب",
+          "dry": "شذوذ جاف",
+          "mixed": "شذوذ مختلط"
+        },
+        "renewableTypes": {
+          "solar": "الطاقة الشمسية",
+          "wind": "الرياح",
+          "hydro": "الطاقة المائية",
+          "geothermal": "الطاقة الحرارية الأرضية"
+        },
+        "recoveryStatus": {
+          "recovered": "تعافى",
+          "recovering": "قيد التعافي",
+          "stabilized": "مستقر"
+        }
       },
       "layerHelp": {
         "title": "دليل طبقات الخريطة",
@@ -1462,6 +1587,74 @@
         "exitShort": "خروج",
         "reset": "إعادة تعيين القياس",
         "exit": "الخروج من القياس"
+      },
+      "explainLayer": "شرح طبقة {{layer}}",
+      "timeRange": "نطاق زمني",
+      "markerBudget": "{{shown}}/{{total}} علامات",
+      "markerBudgetHint": "يتم عرض {{shown}} من {{total}} علامة — الأكثر أهمية والأقرب إلى العرض الحالي. تحد الخريطة العلامات لكل طبقة للحفاظ على استجابة التفاعل؛ قم بالتمرير أو التكبير/التصغير لإحضار غيرها.",
+      "webcamMarker": "علامة",
+      "webcamModeToggle": "تبديل نمط علامة كاميرا الويب",
+      "webcamIconMode": "نمط الرمز",
+      "webcamEmojiMode": "نمط الرموز التعبيرية",
+      "webcam": {
+        "openOnWindy": "فتح على Windy ↗",
+        "poweredByWindy": "مدعوم من Windy",
+        "previewUnavailable": "المعاينة غير متاحة",
+        "loadingPreview": "جاري تحميل المعاينة…",
+        "loadingList": "جاري تحميل القائمة…",
+        "listFailed": "تعذر تحميل قائمة كاميرات الويب",
+        "countLoading_zero": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_one": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_two": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_few": "{{value}} كاميرات ويب — جاري التحميل…",
+        "countLoading_many": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_other": "{{value}} كاميرا ويب — جاري التحميل…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "المجال الجوي مغلق",
+          "tfr": "قيود مؤقتة على الطيران",
+          "prohibited": "منطقة محظورة",
+          "restricted": "منطقة مقيدة",
+          "danger": "منطقة خطر",
+          "military": "منطقة عمليات عسكرية",
+          "reserved": "حجز المجال الجوي",
+          "overflight": "قيود التحليق فوق المنطقة"
+        },
+        "feet": "{{value}} قدم",
+        "feetAboveGround": "{{value}} قدم فوق سطح الأرض",
+        "anyAltitude": "أي ارتفاع",
+        "andHigher": "{{from}} وما فوق",
+        "upTo": "حتى {{to}}",
+        "groundTo": "من سطح الأرض إلى {{to}}",
+        "range": "{{from}} إلى {{to}}",
+        "at": "في {{at}}",
+        "startsToday": "يبدأ اليوم الساعة {{time}}",
+        "startsOn": "يبدأ {{date}}، {{time}}",
+        "permanent": "دائم",
+        "todayAt": "اليوم الساعة {{time}}",
+        "setTimesUntil": "في أوقات محددة حتى {{until}}",
+        "until": "حتى {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "يتزايد",
+          "weakening": "يتراجع",
+          "unchanged": "بدون تغيير",
+          "pending": "خط الأساس في الانتظار",
+          "excluded": "لا توجد قراءة"
+        },
+        "exclusions": {
+          "requestFailed": "فشل طلب المصدر",
+          "baselineBackfillPending": "ملء خط الأساس في الانتظار",
+          "insufficientValidDays": "أيام صحيحة غير كافية",
+          "insufficientBaselineYears": "سنوات خط الأساس غير كافية"
+        },
+        "vsPriorYears": "{{state}} {{change}} مقارنة بالسنوات السابقة",
+        "industrialCluster": "مجمع صناعي",
+        "country": "الدولة",
+        "kindLine": "{{kind}} · نشاط NO2",
+        "window": "{{start}} إلى {{end}} · {{days}} أيام صحيحة"
       }
     },
     "cii": {
@@ -1962,9 +2155,6 @@
       "expandPanel": "توسيع اللوحة",
       "addPanel": "إضافة لوحة",
       "addPanelsMore": "إضافة لوحات ({{count}} أخرى)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "تسميات الخريطة تعود حاليًا إلى الإنجليزية للفيتنامية."
     },
     "serviceStatus": {
       "checkingServices": "جارٍ فحص الخدمات...",
@@ -4038,13 +4228,23 @@
     },
     "financialCenter": {
       "gfciRank": "ترتيب GFCI",
-      "specialties": "التخصصات"
+      "specialties": "التخصصات",
+      "types": {
+        "global": "عالمي",
+        "regional": "إقليمي",
+        "offshore": "خارجي"
+      }
     },
     "centralBank": {
       "currency": "العملة"
     },
     "commodityHub": {
-      "commodities": "السلع"
+      "commodities": "السلع",
+      "types": {
+        "exchange": "بورصة",
+        "port": "ميناء",
+        "refinery": "مصفاة"
+      }
     },
     "iranEvent": {
       "relatedEvents": "أحداث ذات صلة"
@@ -4099,13 +4299,16 @@
       "unknown": "غير معروف",
       "critical": "حرج",
       "high": "مرتفع",
+      "veryHigh": "مرتفع جدًا",
       "medium": "متوسط",
       "low": "منخفض",
+      "veryLow": "منخفض جدًا",
       "elevated": "مرتفع نسبيًا",
       "normal": "عادي",
       "spike": "ارتفاع مفاجئ",
       "watch": "مراقبة",
-      "stable": "مستقر"
+      "stable": "مستقر",
+      "confirmed": "مؤكد"
     },
     "statusValues": {
       "active": "نشط",
@@ -4137,7 +4340,10 @@
       "operational": "تشغيلي",
       "reduced": "مخفّض",
       "offline": "متوقف",
-      "disputed": "متنازع عليه"
+      "disputed": "متنازع عليه",
+      "flowing": "يتدفق",
+      "cancelled": "ملغى",
+      "closed": "مغلق"
     },
     "aptTactics": {
       "reconnaissance": "الاستطلاع",
@@ -4522,6 +4728,12 @@
         "death": "الوفيات",
         "encounter": "حالات مرصودة على الحدود"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "أخبار عاجلة",
+      "high": "نشاط مرتفع",
+      "elevated": "نشاط متزايد",
+      "recent": "إشارات حديثة"
     }
   },
   "signals": {

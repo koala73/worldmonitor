@@ -1455,7 +1455,15 @@
         "conflict": "Зона конфлікту",
         "diseaseAlert": "Оповіщення про хворобу",
         "diseaseWarning": "Попередження про хворобу",
-        "diseaseWatch": "Моніторинг хвороби"
+        "diseaseWatch": "Моніторинг хвороби",
+        "resilienceVeryLow": "Стійкість: Дуже низька",
+        "resilienceLow": "Стійкість: Низька",
+        "resilienceModerate": "Стійкість: Помірна",
+        "resilienceHigh": "Стійкість: Висока",
+        "resilienceVeryHigh": "Стійкість: Дуже висока",
+        "breakthrough": "Прорив",
+        "happyCountry": "Щаслива країна",
+        "instabilityScale": "Шкала нестабільності"
       },
       "layerGuide": "Путівник шарів",
       "layerWarningTitle": "Сповіщення про продуктивність",
@@ -1527,7 +1535,20 @@
         "canadaAlerts": "Сповіщення Канади",
         "notamAirspace": "Обмеження повітряного простору NOTAM",
         "no2Activity": "Промислова активність",
-        "reservoirLevels": "Рівні води"
+        "reservoirLevels": "Рівні води",
+        "radiationWatch": "Моніторинг радіації",
+        "aircraftEmergencies": "Аварійні ситуації в авіації",
+        "resilienceScore": "Стійкість країни",
+        "sanctions": "Санкції",
+        "miningSites": "Місця видобутку",
+        "processingPlants": "Переробні заводи",
+        "commodityPorts": "Сировинні порти",
+        "webcams": "Вебкамери онлайн",
+        "diseaseOutbreaks": "Спалахи хвороб",
+        "storageFacilities": "Сховища",
+        "fuelShortages": "Дефіцит палива",
+        "liveTankers": "Поточні позиції танкерів",
+        "hormuzBypass": "Обхід Ормуза (STS)"
       },
       "tooltip": {
         "earthquake": "Землетрус",
@@ -1561,7 +1582,99 @@
         "lastMonth": "минулого місяця",
         "sourceUnhcrOdp": "Джерело: портал оперативних даних УВКБ ООН",
         "displaced": "переміщені особи",
-        "sourceIdmc": "Джерело: IDMC"
+        "sourceIdmc": "Джерело: IDMC",
+        "forecastTrack": "Прогнозована траєкторія",
+        "pastTrack": "Минула траєкторія",
+        "forecastCone": "Прогнозований конус невизначеності",
+        "notObservedFootprint": "Не спостережений слід шторму",
+        "imdCyclone": "Циклон IMD",
+        "forecastWindRadii": "Прогнозований радіус вітру {{threshold}} вуз.",
+        "imdSource": "Індійський метеорологічний департамент · не спостережений слід",
+        "vsBaseline": "{{delta}} порівняно з базовим рівнем",
+        "notamClosure": "ЗАКРИТТЯ NOTAM",
+        "noNo2Region": "Немає регіону активності NO2",
+        "plantTypes": {
+          "smelter": "Плавильня",
+          "refinery": "Рафінувальний завод",
+          "separation": "Розділувальна установка",
+          "processing": "Переробна установка"
+        },
+        "gpsJamming": "Глушення GPS",
+        "trafficAnomaly": "Аномалія трафіку",
+        "positiveEvent": "Позитивна подія",
+        "happiness": "Щастя",
+        "noCiiData": "Немає даних про нестабільність країни",
+        "noResilienceData": "Немає даних про стійкість",
+        "insufficientData": "Недостатньо даних",
+        "lowConfidence": "Низька впевненість",
+        "outsideHeadlineRanking": "Поза основним рейтингом",
+        "visualBand": "Візуальний рівень",
+        "apiLevel": "Рівень API",
+        "renewable": "Відновлювальна енергія",
+        "resolution": "Роздільна здатність",
+        "webcam": "Веб-камера",
+        "parties": "Сторони",
+        "casualties": "Втрати",
+        "escalation": "Ескалація: {{score}}/5",
+        "usniInPort": "у порту, за даними USNI",
+        "usniApprox": "приблизно, за даними USNI",
+        "activity": "Активність",
+        "ddosTarget": "Ціль DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} трафіку атаки",
+        "wildfire": "Лісова пожежа",
+        "fire": "Пожежа",
+        "brightness": "Яскравість",
+        "versus": "{{a}} проти {{b}}",
+        "displacement": "Переміщення",
+        "refugees": "Біженці",
+        "level": "Рівень",
+        "launchFrequency": "Частота запусків",
+        "avgDelay": "середньо {{minutes}} хв",
+        "noUcdpData": "Дані UCDP не знайдені.",
+        "historyLoadFailed": "Не вдалося завантажити історію.",
+        "namedFinancialCenter": "фінансовий центр {{name}}",
+        "basesCount_one": "{{value}} база",
+        "basesCount_few": "{{value}} бази",
+        "basesCount_many": "{{value}} баз",
+        "basesCount_other": "{{value}} баз",
+        "cases_one": "{{value}} випадок",
+        "cases_few": "{{value}} випадки",
+        "cases_many": "{{value}} випадків",
+        "cases_other": "{{value}} випадків",
+        "sourcesReporting_one": "{{value}} джерело повідомляє",
+        "sourcesReporting_few": "{{value}} джерела повідомляють",
+        "sourcesReporting_many": "{{value}} джерел повідомляють",
+        "sourcesReporting_other": "{{value}} джерел повідомляють",
+        "webcamsCount_one": "{{value}} вебкамера",
+        "webcamsCount_few": "{{value}} вебкамери",
+        "webcamsCount_many": "{{value}} вебкамер",
+        "webcamsCount_other": "{{value}} вебкамер",
+        "conflictEventsCount_one": "{{value}} подія конфлікту",
+        "conflictEventsCount_few": "{{value}} події конфлікту",
+        "conflictEventsCount_many": "{{value}} подій конфлікту",
+        "conflictEventsCount_other": "{{value}} подій конфлікту",
+        "fatalitiesCount_one": "{{value}} загиблий",
+        "fatalitiesCount_few": "{{value}} загиблих",
+        "fatalitiesCount_many": "{{value}} загиблих",
+        "fatalitiesCount_other": "{{value}} загиблих",
+        "climateTypes": {
+          "warm": "Теплова аномалія",
+          "cold": "Холодна аномалія",
+          "wet": "Вологісна аномалія",
+          "dry": "Суха аномалія",
+          "mixed": "Змішана аномалія"
+        },
+        "renewableTypes": {
+          "solar": "Сонячна",
+          "wind": "Вітрова",
+          "hydro": "Гідроенергетика",
+          "geothermal": "Геотермальна"
+        },
+        "recoveryStatus": {
+          "recovered": "Відновлено",
+          "recovering": "Відновлюється",
+          "stabilized": "Стабілізовано"
+        }
       },
       "layerHelp": {
         "title": "Довідник шарів карти",
@@ -1664,6 +1777,72 @@
         "exitShort": "Вихід",
         "reset": "Скинути вимірювання",
         "exit": "Завершити вимірювання"
+      },
+      "explainLayer": "Пояснити шар {{layer}}",
+      "timeRange": "Період часу",
+      "markerBudget": "{{shown}}/{{total}} маркерів",
+      "markerBudgetHint": "Показано {{shown}} з {{total}} маркерів — найважливіші та найближчі до поточного виду. Карта обмежує кількість маркерів на шар, щоб взаємодія залишалася швидкою; перемістіть карту або змініть масштаб, щоб побачити інші.",
+      "webcamMarker": "Маркер",
+      "webcamModeToggle": "Змінити стиль маркера вебкамери",
+      "webcamIconMode": "режим значків",
+      "webcamEmojiMode": "режим емодзі",
+      "webcam": {
+        "openOnWindy": "Відкрити в Windy ↗",
+        "poweredByWindy": "Надано Windy",
+        "previewUnavailable": "Попередній перегляд недоступний",
+        "loadingPreview": "Завантаження попереднього перегляду…",
+        "loadingList": "Завантаження списку…",
+        "listFailed": "Не вдалося завантажити список вебкамер",
+        "countLoading_one": "{{value}} вебкамера — завантаження…",
+        "countLoading_few": "{{value}} вебкамери — завантаження…",
+        "countLoading_many": "{{value}} вебкамер — завантаження…",
+        "countLoading_other": "{{value}} вебкамер — завантаження…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Повітряний простір закритий",
+          "tfr": "Тимчасове обмеження польотів",
+          "prohibited": "Заборонена зона",
+          "restricted": "Обмежена зона",
+          "danger": "Небезпечна зона",
+          "military": "Зона військових операцій",
+          "reserved": "Резервування повітряного простору",
+          "overflight": "Обмеження прольоту"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землею",
+        "anyAltitude": "Будь-яка висота",
+        "andHigher": "{{from}} і вище",
+        "upTo": "До {{to}}",
+        "groundTo": "Від землі до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Починається сьогодні о {{time}}",
+        "startsOn": "Починається {{date}}, {{time}}",
+        "permanent": "Постійно",
+        "todayAt": "сьогодні о {{time}}",
+        "setTimesUntil": "У встановлені часи до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Посилюється",
+          "weakening": "Послаблюється",
+          "unchanged": "Без змін",
+          "pending": "Базовий рівень очікує розрахунку",
+          "excluded": "Немає даних"
+        },
+        "exclusions": {
+          "requestFailed": "Помилка запиту до джерела",
+          "baselineBackfillPending": "Заповнення базових даних у процесі",
+          "insufficientValidDays": "Недостатньо коректних днів",
+          "insufficientBaselineYears": "Недостатньо років базових даних"
+        },
+        "vsPriorYears": "{{state}} {{change}} порівняно з попередніми роками",
+        "industrialCluster": "Промисловий кластер",
+        "country": "Країна",
+        "kindLine": "{{kind}} · активність NO2",
+        "window": "{{start}} – {{end}} · коректних днів: {{days}}"
       }
     },
     "cii": {
@@ -2444,9 +2623,6 @@
       "expandPanel": "Розгорнути панель",
       "addPanel": "Додати панель",
       "addPanelsMore": "Додати панелі (ще {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Позначки на карті поки що відображаються англійською мовою для в'єтнамської."
     },
     "internetDisruptions": {
       "noOutages": "Активних відключень не виявлено",
@@ -4071,13 +4247,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦІАЛІЗАЦІЯ"
+      "specialties": "СПЕЦІАЛІЗАЦІЯ",
+      "types": {
+        "global": "Глобальний",
+        "regional": "Регіональний",
+        "offshore": "Офшорний"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "ТОВАРИ"
+      "commodities": "ТОВАРИ",
+      "types": {
+        "exchange": "Біржа",
+        "port": "Порт",
+        "refinery": "Нафтопереробний завод"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Пов'язані події"
@@ -4124,13 +4310,16 @@
       "unknown": "Невідомо",
       "critical": "Критичний",
       "high": "Високий",
+      "veryHigh": "Дуже високий",
       "medium": "Середній",
       "low": "Низький",
+      "veryLow": "Дуже низький",
       "elevated": "Підвищений",
       "normal": "Звичайний",
       "spike": "Сплеск",
       "watch": "Спостереження",
-      "stable": "Стабільний"
+      "stable": "Стабільний",
+      "confirmed": "Підтверджено"
     },
     "statusValues": {
       "active": "Діє",
@@ -4162,7 +4351,10 @@
       "operational": "Працює",
       "reduced": "Знижена",
       "offline": "Не працює",
-      "disputed": "Спірний"
+      "disputed": "Спірний",
+      "flowing": "Потік триває",
+      "cancelled": "Скасовано",
+      "closed": "Закрито"
     },
     "aptTactics": {
       "reconnaissance": "Розвідка",
@@ -4545,6 +4737,12 @@
         "death": "Загибель",
         "encounter": "Зафіксовані випадки"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Останні новини",
+      "high": "Висока активність",
+      "elevated": "Підвищена активність",
+      "recent": "Останні згадування"
     }
   },
   "signals": {

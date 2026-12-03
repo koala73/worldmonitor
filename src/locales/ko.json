@@ -1291,7 +1291,15 @@
         "conflict": "분쟁 지역",
         "diseaseAlert": "질병 경보",
         "diseaseWarning": "질병 경고",
-        "diseaseWatch": "질병 관찰"
+        "diseaseWatch": "질병 관찰",
+        "resilienceVeryLow": "회복력: 매우 낮음",
+        "resilienceLow": "회복력: 낮음",
+        "resilienceModerate": "회복력: 중간",
+        "resilienceHigh": "회복력: 높음",
+        "resilienceVeryHigh": "회복력: 매우 높음",
+        "breakthrough": "획기적 진전",
+        "happyCountry": "행복한 국가",
+        "instabilityScale": "불안정성 척도"
       },
       "layerGuide": "레이어 가이드",
       "layerWarningTitle": "성능 안내",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "캐나다 경보",
         "notamAirspace": "NOTAM 공역 제한",
         "no2Activity": "산업 활동",
-        "reservoirLevels": "수위"
+        "reservoirLevels": "수위",
+        "radiationWatch": "방사능 감시",
+        "aircraftEmergencies": "항공기 긴급 상황",
+        "resilienceScore": "국가 회복력",
+        "sanctions": "제재",
+        "miningSites": "채광 지역",
+        "processingPlants": "가공 시설",
+        "commodityPorts": "원자재 항구",
+        "webcams": "실시간 웹캠",
+        "diseaseOutbreaks": "질병 발생",
+        "storageFacilities": "저장 시설",
+        "fuelShortages": "연료 부족",
+        "liveTankers": "실시간 유조선 위치",
+        "hormuzBypass": "호르무즈 우회 STS"
       },
       "tooltip": {
         "earthquake": "지진",
@@ -1397,7 +1418,81 @@
         "lastMonth": "지난달",
         "sourceUnhcrOdp": "출처: UNHCR 운영 데이터 포털",
         "displaced": "실향민",
-        "sourceIdmc": "출처: IDMC"
+        "sourceIdmc": "출처: IDMC",
+        "forecastTrack": "예상 경로",
+        "pastTrack": "과거 경로",
+        "forecastCone": "예상 불확실성 범위",
+        "notObservedFootprint": "관측된 태풍 범위 아님",
+        "imdCyclone": "IMD 사이클론",
+        "forecastWindRadii": "예상 풍속 반경 {{threshold}} kt",
+        "imdSource": "인도 기상청 · 관측된 범위 아님",
+        "vsBaseline": "기준선 대비 {{delta}}",
+        "notamClosure": "NOTAM 폐쇄",
+        "noNo2Region": "NO2 활동 지역 아님",
+        "plantTypes": {
+          "smelter": "제련소",
+          "refinery": "정제소",
+          "separation": "분리 시설",
+          "processing": "처리 시설"
+        },
+        "gpsJamming": "GPS 재밍",
+        "trafficAnomaly": "교통 이상",
+        "positiveEvent": "긍정적 사건",
+        "happiness": "행복도",
+        "noCiiData": "국가 불안정성 데이터 없음",
+        "noResilienceData": "회복력 데이터 없음",
+        "insufficientData": "데이터 부족",
+        "lowConfidence": "낮은 신뢰도",
+        "outsideHeadlineRanking": "주요 순위 밖",
+        "visualBand": "시각 등급",
+        "apiLevel": "API 수준",
+        "renewable": "재생에너지",
+        "resolution": "해상도",
+        "webcam": "웹캠",
+        "parties": "당사자",
+        "casualties": "사상자",
+        "escalation": "에스컬레이션: {{score}}/5",
+        "usniInPort": "항구 내, USNI 기준",
+        "usniApprox": "근사치, USNI 기준",
+        "activity": "활동",
+        "ddosTarget": "DDoS 대상: {{country}}",
+        "attackTrafficShare": "공격 트래픽의 {{share}}",
+        "wildfire": "산불",
+        "fire": "화재",
+        "brightness": "밝기",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "실향민",
+        "refugees": "난민",
+        "level": "수준",
+        "launchFrequency": "발사 빈도",
+        "avgDelay": "평균 {{minutes}}분",
+        "noUcdpData": "UCDP 데이터를 찾을 수 없습니다.",
+        "historyLoadFailed": "기록을 불러올 수 없습니다.",
+        "namedFinancialCenter": "{{name}} 금융 중심지",
+        "basesCount_other": "{{value}}개 기지",
+        "cases_other": "{{value}}건의 사례",
+        "sourcesReporting_other": "{{value}}개 출처 보고",
+        "webcamsCount_other": "{{value}}개 웹캠",
+        "conflictEventsCount_other": "{{value}}건의 분쟁 사건",
+        "fatalitiesCount_other": "{{value}}명의 사망자",
+        "climateTypes": {
+          "warm": "고온 이상",
+          "cold": "저온 이상",
+          "wet": "습윤 이상",
+          "dry": "건조 이상",
+          "mixed": "혼합 이상"
+        },
+        "renewableTypes": {
+          "solar": "태양광",
+          "wind": "풍력",
+          "hydro": "수력",
+          "geothermal": "지열"
+        },
+        "recoveryStatus": {
+          "recovered": "회복됨",
+          "recovering": "회복 중",
+          "stabilized": "안정화됨"
+        }
       },
       "layerHelp": {
         "title": "지도 레이어 가이드",
@@ -1500,6 +1595,69 @@
         "exitShort": "종료",
         "reset": "측정 초기화",
         "exit": "측정 종료"
+      },
+      "explainLayer": "{{layer}} 레이어 설명",
+      "timeRange": "시간 범위",
+      "markerBudget": "{{shown}}/{{total}} 마커",
+      "markerBudgetHint": "{{shown}}개의 마커를 표시 중입니다(전체 {{total}}개) — 가장 중요한 항목 및 현재 보기 근처의 항목을 표시합니다. 지도는 상호작용 반응성을 유지하기 위해 레이어당 마커 수를 제한합니다. 팬 또는 줌으로 다른 항목을 표시할 수 있습니다.",
+      "webcamMarker": "마커",
+      "webcamModeToggle": "웹캠 마커 스타일 토글",
+      "webcamIconMode": "아이콘 모드",
+      "webcamEmojiMode": "이모지 모드",
+      "webcam": {
+        "openOnWindy": "Windy에서 열기 ↗",
+        "poweredByWindy": "Windy 제공",
+        "previewUnavailable": "미리보기를 사용할 수 없습니다",
+        "loadingPreview": "미리보기 로드 중…",
+        "loadingList": "목록 로드 중…",
+        "listFailed": "웹캠 목록을 불러올 수 없습니다",
+        "countLoading_other": "{{value}}개 웹캠 — 로드 중…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "공역 폐쇄",
+          "tfr": "임시 비행 제한",
+          "prohibited": "금지 구역",
+          "restricted": "제한 구역",
+          "danger": "위험 구역",
+          "military": "군사 작전 구역",
+          "reserved": "공역 예약",
+          "overflight": "상공 통과 제한"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "지면 {{value}} ft 상공",
+        "anyAltitude": "모든 고도",
+        "andHigher": "{{from}} 이상",
+        "upTo": "{{to}}까지",
+        "groundTo": "지면에서 {{to}}까지",
+        "range": "{{from}}에서 {{to}}까지",
+        "at": "{{at}}에서",
+        "startsToday": "오늘 {{time}}에 시작",
+        "startsOn": "{{date}}, {{time}}에 시작",
+        "permanent": "상시",
+        "todayAt": "오늘 {{time}}",
+        "setTimesUntil": "정해진 시간에 {{until}}까지",
+        "until": "{{until}}까지"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "강화 중",
+          "weakening": "약화 중",
+          "unchanged": "변화 없음",
+          "pending": "기준선 대기 중",
+          "excluded": "측정값 없음"
+        },
+        "exclusions": {
+          "requestFailed": "소스 요청 실패",
+          "baselineBackfillPending": "기준선 보충 대기 중",
+          "insufficientValidDays": "유효 일수 부족",
+          "insufficientBaselineYears": "기준선 연도 부족"
+        },
+        "vsPriorYears": "{{state}} {{change}}(예년 대비)",
+        "industrialCluster": "산업 클러스터",
+        "country": "국가",
+        "kindLine": "{{kind}} · NO2 활동",
+        "window": "{{start}}~{{end}} · 유효 {{days}}일"
       }
     },
     "cii": {
@@ -2085,9 +2243,6 @@
       "expandPanel": "패널 확장",
       "addPanel": "패널 추가",
       "addPanelsMore": "패널 추가 ({{count}}개 더 보기)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "베트남어 지도 라벨은 현재 영어로 대체됩니다."
     },
     "serviceStatus": {
       "checkingServices": "서비스 확인 중...",
@@ -3936,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI 순위",
-      "specialties": "전문 분야"
+      "specialties": "전문 분야",
+      "types": {
+        "global": "글로벌",
+        "regional": "지역",
+        "offshore": "역외"
+      }
     },
     "centralBank": {
       "currency": "통화"
     },
     "commodityHub": {
-      "commodities": "원자재"
+      "commodities": "원자재",
+      "types": {
+        "exchange": "거래소",
+        "port": "항만",
+        "refinery": "정유소"
+      }
     },
     "iranEvent": {
       "relatedEvents": "관련 사건"
@@ -3989,13 +4154,16 @@
       "unknown": "알 수 없음",
       "critical": "위급",
       "high": "높음",
+      "veryHigh": "매우 높음",
       "medium": "중간",
       "low": "낮음",
+      "veryLow": "매우 낮음",
       "elevated": "상승",
       "normal": "정상",
       "spike": "급증",
       "watch": "주의",
-      "stable": "안정"
+      "stable": "안정",
+      "confirmed": "확인됨"
     },
     "statusValues": {
       "active": "가동 중",
@@ -4027,7 +4195,10 @@
       "operational": "가동 중",
       "reduced": "축소",
       "offline": "가동 중단",
-      "disputed": "분쟁 중"
+      "disputed": "분쟁 중",
+      "flowing": "운송 중",
+      "cancelled": "취소됨",
+      "closed": "종료됨"
     },
     "aptTactics": {
       "reconnaissance": "정찰",
@@ -4407,6 +4578,12 @@
         "death": "사망",
         "encounter": "국경 기록 건수"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "속보",
+      "high": "높은 활동",
+      "elevated": "활동 증가",
+      "recent": "최근 언급"
     }
   },
   "signals": {

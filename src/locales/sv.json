@@ -549,7 +549,15 @@
         "conflict": "Konfliktzон",
         "diseaseAlert": "Sjukdomsvarning",
         "diseaseWarning": "Sjukdomsuppmaning",
-        "diseaseWatch": "Sjukdomsövervakning"
+        "diseaseWatch": "Sjukdomsövervakning",
+        "resilienceVeryLow": "Motståndskraft: Mycket låg",
+        "resilienceLow": "Motståndskraft: Låg",
+        "resilienceModerate": "Motståndskraft: Måttlig",
+        "resilienceHigh": "Motståndskraft: Hög",
+        "resilienceVeryHigh": "Motståndskraft: Mycket hög",
+        "breakthrough": "Genombrott",
+        "happyCountry": "Lyckligt land",
+        "instabilityScale": "Instabilitetsskala"
       },
       "timeAll": "Alla",
       "layers": {
@@ -604,7 +612,20 @@
         "canadaAlerts": "Kanadensiska varningar",
         "notamAirspace": "NOTAM-luftrumsbegränsningar",
         "no2Activity": "Industriell aktivitet",
-        "reservoirLevels": "Vattennivåer"
+        "reservoirLevels": "Vattennivåer",
+        "radiationWatch": "Strålningsövervakning",
+        "aircraftEmergencies": "Flygnödlägen",
+        "resilienceScore": "Länders motståndskraft",
+        "sanctions": "Sanktioner",
+        "miningSites": "Gruvor",
+        "processingPlants": "Bearbetningsanläggningar",
+        "commodityPorts": "Råvaruhamnar",
+        "webcams": "Livekameror",
+        "diseaseOutbreaks": "Sjukdomsutbrott",
+        "storageFacilities": "Lagranläggningar",
+        "fuelShortages": "Bränslebrister",
+        "liveTankers": "Livepositioner för tankfartyg",
+        "hormuzBypass": "Hormuz-omledning STS"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -645,7 +666,87 @@
         "lastMonth": "förra månaden",
         "sourceUnhcrOdp": "Källa: UNHCR:s portal för operativa data",
         "displaced": "fördrivna",
-        "sourceIdmc": "Källa: IDMC"
+        "sourceIdmc": "Källa: IDMC",
+        "forecastTrack": "Prognostiserad bana",
+        "pastTrack": "Tidigare bana",
+        "forecastCone": "Prognoskegel för osäkerhet",
+        "notObservedFootprint": "Inte ett observerat stormområde",
+        "imdCyclone": "IMD-cyklon",
+        "forecastWindRadii": "Prognostiserad vindradie {{threshold}} kt",
+        "imdSource": "India Meteorological Department · inte ett observerat område",
+        "vsBaseline": "{{delta}} jämfört med baslinje",
+        "notamClosure": "NOTAM-stängning",
+        "noNo2Region": "Ingen NO2-aktivitetsregion",
+        "plantTypes": {
+          "smelter": "Smältverk",
+          "refinery": "Raffinaderi",
+          "separation": "Separeringsanläggning",
+          "processing": "Bearbetningsanläggning"
+        },
+        "gpsJamming": "GPS-störning",
+        "trafficAnomaly": "Trafikavvikelse",
+        "positiveEvent": "Positiv händelse",
+        "happiness": "Lycka",
+        "noCiiData": "Ingen data om landinstabilitet",
+        "noResilienceData": "Ingen motståndskraftsdata",
+        "insufficientData": "Otillräckliga data",
+        "lowConfidence": "Lågt förtroende",
+        "outsideHeadlineRanking": "Utanför huvudrankningen",
+        "visualBand": "Visuell nivå",
+        "apiLevel": "API-nivå",
+        "renewable": "Förnybar",
+        "resolution": "Upplösning",
+        "webcam": "Webbkamera",
+        "parties": "Parter",
+        "casualties": "Offer",
+        "escalation": "Eskalering: {{score}}/5",
+        "usniInPort": "i hamn, enligt USNI",
+        "usniApprox": "ungefärlig, enligt USNI",
+        "activity": "Aktivitet",
+        "ddosTarget": "DDoS-mål: {{country}}",
+        "attackTrafficShare": "{{share}} av attacktrafiken",
+        "wildfire": "Skogsbrand",
+        "fire": "Brand",
+        "brightness": "Ljusstyrka",
+        "versus": "{{a}} jämfört med {{b}}",
+        "displacement": "Fördrivning",
+        "refugees": "Flyktingar",
+        "level": "Nivå",
+        "launchFrequency": "Uppskjutningsfrekvens",
+        "avgDelay": "snitt {{minutes}} min",
+        "noUcdpData": "Ingen UCDP-data hittad.",
+        "historyLoadFailed": "Kunde inte läsa in historik.",
+        "namedFinancialCenter": "Finanscentrum {{name}}",
+        "basesCount_one": "{{value}} bas",
+        "basesCount_other": "{{value}} baser",
+        "cases_one": "{{value}} fall",
+        "cases_other": "{{value}} fall",
+        "sourcesReporting_one": "{{value}} källa rapporterar",
+        "sourcesReporting_other": "{{value}} källor rapporterar",
+        "webcamsCount_one": "{{value}} webbkamera",
+        "webcamsCount_other": "{{value}} webbkameror",
+        "conflictEventsCount_one": "{{value}} konflikthändelse",
+        "conflictEventsCount_other": "{{value}} konflikthändelser",
+        "fatalitiesCount_one": "{{value}} dödsfall",
+        "fatalitiesCount_other": "{{value}} dödsfall",
+        "climateTypes": {
+          "warm": "Värmeanomali",
+          "cold": "Köldanomali",
+          "wet": "Våtanomali",
+          "dry": "Torkanomali",
+          "mixed": "Blandad anomali"
+        },
+        "renewableTypes": {
+          "solar": "Sol",
+          "wind": "Vind",
+          "hydro": "Vattenkraft",
+          "geothermal": "Geotermisk"
+        },
+        "recoveryStatus": {
+          "recovered": "Återhämtad",
+          "recovering": "Återhämtar sig",
+          "stabilized": "Stabiliserad"
+        }
       },
       "layerHelp": {
         "title": "Kartlagerguide",
@@ -748,6 +849,70 @@
         "exitShort": "Avsluta",
         "reset": "Återställ mätning",
         "exit": "Avsluta mätning"
+      },
+      "explainLayer": "Förklara {{layer}}-lagret",
+      "timeRange": "Tidsintervall",
+      "markerBudget": "{{shown}}/{{total}} markörer",
+      "markerBudgetHint": "Visar {{shown}} av {{total}} markörer — de viktigaste och de närmast den aktuella vyn. Kartan begränsar markörer per lager för att behålla responsiv interaktion; panorera eller zooma för att visa andra.",
+      "webcamMarker": "Markör",
+      "webcamModeToggle": "Växla markörstil för webbkameror",
+      "webcamIconMode": "ikonläge",
+      "webcamEmojiMode": "emojiläge",
+      "webcam": {
+        "openOnWindy": "Öppna på Windy ↗",
+        "poweredByWindy": "Drivs av Windy",
+        "previewUnavailable": "Förhandsvisning ej tillgänglig",
+        "loadingPreview": "Läser in förhandsvisning…",
+        "loadingList": "Läser in lista…",
+        "listFailed": "Kunde inte läsa in listan över webbkameror",
+        "countLoading_one": "{{value}} webbkamera — läses in…",
+        "countLoading_other": "{{value}} webbkameror — läses in…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftrum stängt",
+          "tfr": "Tillfällig flygbegränsning",
+          "prohibited": "Förbjudet område",
+          "restricted": "Begränsat område",
+          "danger": "Farligt område",
+          "military": "Militärt verksamhetsområde",
+          "reserved": "Luftrumsreservation",
+          "overflight": "Överflygningsbegränsning"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft över marken",
+        "anyAltitude": "Alla höjder",
+        "andHigher": "{{from}} och högre",
+        "upTo": "Upp till {{to}}",
+        "groundTo": "Från marken till {{to}}",
+        "range": "{{from}} till {{to}}",
+        "at": "Vid {{at}}",
+        "startsToday": "Börjar i dag kl. {{time}}",
+        "startsOn": "Börjar {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "i dag kl. {{time}}",
+        "setTimesUntil": "Vid angivna tider till {{until}}",
+        "until": "Till {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Stärks",
+          "weakening": "Försvagas",
+          "unchanged": "Oförändrad",
+          "pending": "Baslinje saknas ännu",
+          "excluded": "Ingen avläsning"
+        },
+        "exclusions": {
+          "requestFailed": "Källbegäran misslyckades",
+          "baselineBackfillPending": "Baslinjeifyllnad väntande",
+          "insufficientValidDays": "Otillräckligt antal giltiga dagar",
+          "insufficientBaselineYears": "Otillräckligt antal baslinjeår"
+        },
+        "vsPriorYears": "{{state}} {{change}} jämfört med tidigare år",
+        "industrialCluster": "Industrikluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-aktivitet",
+        "window": "{{start}} till {{end}} · {{days}} giltiga dagar"
       }
     },
     "climate": {
@@ -1522,9 +1687,6 @@
       "expandPanel": "Expandera panel",
       "addPanel": "Lägg till panel",
       "addPanelsMore": "Lägg till paneler ({{count}} till)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartetiketter faller för närvarande tillbaka på engelska för vietnamesiska."
     },
     "serviceStatus": {
       "checkingServices": "Kontrollerar tjänster...",
@@ -3530,13 +3692,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANKNING",
-      "specialties": "SPECIALITETER"
+      "specialties": "SPECIALITETER",
+      "types": {
+        "global": "Globalt",
+        "regional": "Regionalt",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "HANDELSVAROR"
+      "commodities": "HANDELSVAROR",
+      "types": {
+        "exchange": "Börs",
+        "port": "Hamn",
+        "refinery": "Raffinaderi"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Konfliktzon",
@@ -3591,13 +3763,16 @@
       "unknown": "Okänd",
       "critical": "Kritisk",
       "high": "Hög",
+      "veryHigh": "Mycket hög",
       "medium": "Medel",
       "low": "Låg",
+      "veryLow": "Mycket låg",
       "elevated": "Förhöjd",
       "normal": "Normal",
       "spike": "Topp",
       "watch": "Bevakning",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bekräftad"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -3629,7 +3804,10 @@
       "operational": "I drift",
       "reduced": "Reducerad",
       "offline": "Ur drift",
-      "disputed": "Omtvistad"
+      "disputed": "Omtvistad",
+      "flowing": "Flödar",
+      "cancelled": "Inställd",
+      "closed": "Stängd"
     },
     "aptTactics": {
       "reconnaissance": "Rekognosering",
@@ -4010,6 +4188,12 @@
         "death": "Dödsfall",
         "encounter": "Påträffanden"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Senaste nytt",
+      "high": "Hög aktivitet",
+      "elevated": "Förhöjd aktivitet",
+      "recent": "Senaste omnämnanden"
     }
   },
   "signals": {

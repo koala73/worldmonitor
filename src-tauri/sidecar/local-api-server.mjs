@@ -1463,6 +1463,7 @@ const cloudPreferredExact = new Set([
   '/api/orbital/v1/get-watched-site-imagery',
   '/api/cyber/v1/list-cyber-threats',
   '/api/maritime/v1/list-ukmto-incidents',
+  '/api/supply-chain/v1/get-hormuz-monitor',
   '/api/bootstrap',
   '/api/aviation/v1/get-airport-ops-summary',
   '/api/displacement/v1/get-displacement-summary',

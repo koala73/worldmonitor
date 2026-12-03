@@ -530,7 +530,7 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
         },
       };
     `],
-    ['@/services/i18n', 'export function t(key) { return key; }'],
+    ['@/services/i18n', "export function t(key) { return key; } export function getCurrentLanguage() { return 'en'; } export function getLocale() { return 'en-US'; }"],
     ['@/services/widget-store', 'export function deleteWidget(){} export function getWidget(){ return null; } export function saveWidget(){} export function isProUser(){ return globalThis.__missionIsProUser === true; } export function isProTierResolved(){ return globalThis.__missionIsProTierResolved === true; }'],
     ['@/services/panel-gating', 'export const PanelGateReason = { NONE: "none", ANONYMOUS: "anonymous", FREE_TIER: "free_tier", PAYMENT_ON_HOLD: "payment_on_hold", RENEWAL_PENDING: "renewal_pending", RENEWAL_FAILED: "renewal_failed", LAPSED: "lapsed" }; export function hasPremiumAccess(){ return globalThis.__missionHasPremium === true; } export function resolveGateAction(){ return () => {}; }'],
     ['@/services/mcp-store', 'export function deleteMcpPanel(){} export function getMcpPanel(){ return null; } export function saveMcpPanel(){}'],
@@ -557,6 +557,8 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
     ['@/components/McpConnectModal', 'export function openMcpConnectModal(){}'],
     ['@/components/DownloadBanner', 'export function detectPlatform(){ return "web"; } export const allButtons = []; export function buttonsForPlatform(){ return []; }'],
     ['@/components/UnifiedSettings', 'export class UnifiedSettings { refreshPanelToggles(){} open(){} }'],
+    // The search button prefetches this chunk on hover; the real module pulls in page CSS.
+    ['@/app/search-manager', 'export class SearchManager {}'],
     ['@/components/AuthLauncher', 'export class AuthLauncher { open(){} close(){} destroy(){} }'],
     ['@/components/AuthHeaderWidget', 'export class AuthHeaderWidget { constructor(){} getElement(){ return document.createElement("div"); } }'],
   ]);

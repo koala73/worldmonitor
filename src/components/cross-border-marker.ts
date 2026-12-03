@@ -1,5 +1,5 @@
 import type { CrossBorderPoint } from '@/services/displacement';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import { popupStat } from './displacement-marker';
 import { renderPopupSourceLinks } from './map-popup-source-links';
@@ -43,7 +43,7 @@ export function createCrossBorderMarker(point: CrossBorderPoint): HTMLButtonElem
   dot.style.cssText = `box-sizing:border-box;width:${size}px;height:${size}px;border-radius:50%;color:var(--text-primary);background:${color};border-width:${point.accelerating ? 3 : 1}px;border-style:solid;border-color:${point.accelerating ? '#ff4646' : 'var(--text-primary)'};display:flex;align-items:center;justify-content:center;font-weight:bold`;
   dot.textContent = death ? '×' : '';
   marker.appendChild(dot);
-  marker.setAttribute('aria-label', `${point.label}: ${point.individuals.toLocaleString()} · ${point.kind} · ${point.date}`);
+  marker.setAttribute('aria-label', `${point.label}: ${point.individuals.toLocaleString(getLocale())} · ${point.kind} · ${point.date}`);
   return marker;
 }
 
@@ -51,9 +51,9 @@ export function renderCrossBorderDetails(point: CrossBorderPoint): string {
   const period = point.last30Days !== undefined ? '30d' : point.period;
   const change = point.changePct !== undefined ? ` · ${point.changePct > 0 ? '+' : ''}${point.changePct.toFixed(0)}%` : '';
   const stockChange = point.change !== null
-    ? `<br>${point.change > 0 ? '+' : ''}${point.change.toLocaleString()}${point.changeSince ? ` ${t('components.deckgl.tooltip.sinceDate', { date: escapeHtml(point.changeSince) })}` : ''}`
+    ? `<br>${point.change > 0 ? '+' : ''}${point.change.toLocaleString(getLocale())}${point.changeSince ? ` ${t('components.deckgl.tooltip.sinceDate', { date: escapeHtml(point.changeSince) })}` : ''}`
     : '';
-  return `<strong>${escapeHtml(point.label)}</strong><br>${point.individuals.toLocaleString()} · ${escapeHtml(point.kind)} · ${escapeHtml(point.measure ?? '')}`
+  return `<strong>${escapeHtml(point.label)}</strong><br>${point.individuals.toLocaleString(getLocale())} · ${escapeHtml(point.kind)} · ${escapeHtml(point.measure ?? '')}`
     + `${period ? `<br>${escapeHtml(period)}${change}` : ''}`
     + stockChange
     + `<br>${escapeHtml(point.country)} · ${escapeHtml(point.date)}`
@@ -62,17 +62,17 @@ export function renderCrossBorderDetails(point: CrossBorderPoint): string {
     + renderPopupSourceLinks(point.sourceUrl ? [point.sourceUrl] : []);
 }
 
-const signedCount = (value: number): string => `${value > 0 ? '+' : ''}${value.toLocaleString()}`;
+const signedCount = (value: number): string => `${value > 0 ? '+' : ''}${value.toLocaleString(getLocale())}`;
 
 /** The map popup of a cross-border report, in the layout every map popup shares. */
 export function renderCrossBorderPopup(point: CrossBorderPoint): string {
   const changePct = point.changePct !== undefined ? ` · ${point.changePct > 0 ? '+' : ''}${point.changePct.toFixed(0)}%` : '';
   const stats = [
-    popupStat(t('components.displacement.reported'), point.individuals.toLocaleString()),
+    popupStat(t('components.displacement.reported'), point.individuals.toLocaleString(getLocale())),
     popupStat(t('popups.type'), t(`popups.displacement.kinds.${point.kind}`)),
     point.measure ? popupStat(t('popups.displacement.measure'), point.measure) : '',
     point.last30Days !== undefined
-      ? popupStat(t('components.displacement.last30Days'), `${point.last30Days.toLocaleString()}${changePct}`)
+      ? popupStat(t('components.displacement.last30Days'), `${point.last30Days.toLocaleString(getLocale())}${changePct}`)
       : point.period ? popupStat(t('components.displacement.period'), `${point.period}${changePct}`) : '',
     point.change !== null
       ? popupStat(t('components.displacement.latestChange'), point.changeSince

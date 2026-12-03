@@ -1965,3 +1965,24 @@ logs for `UKMTO seed failed`, invalid-field errors and non-200 responses. Repeat
 failures or a stale retrieval time require investigation of the upstream contract.
 Stop the worker if it causes load or repeated access errors at the publisher.
 Last-good data must retain its original age during recovery.
+
+## Hormuz monitor
+
+`seed-hormuz-monitor.mjs` runs as a 30-minute member section inside
+`seed-bundle-relay-backup` (`*/30 * * * *`), using the shared
+`UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` variables. No source
+credential or proxy is required.
+
+The collector polls the documented CC BY 4.0 JSON endpoints on
+`https://hormuz.data-tracking.net` (with direct operator permission) once every
+30 minutes: Strait of Hormuz crossings, oil/gas/dry-cargo estimates, Fujairah
+bypass loadings, Gulf of Oman STS transfers, and Bab el-Mandeb transits. It
+intentionally omits `/api/sanctioned_vessels` (OpenSanctions CC BY-NC 4.0) and
+screens vessel names/IMOs against WorldMonitor's own `sanctions:entities:v1`
+index instead.
+
+On success it publishes `supply_chain:hormuz_monitor:v1` (24h TTL) and
+`seed-meta:supply_chain:hormuz_monitor`, then sets the permanent marker
+`seed-activated:supply-chain:hormuz-monitor`. The `hormuzMonitor` health probe
+stays pending before that marker and becomes strict (`maxStaleMin: 120`, `maxContentAgeMin: 360`) after it.
+Last-good data retains its original timestamp on upstream errors.

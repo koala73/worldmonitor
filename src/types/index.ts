@@ -318,6 +318,9 @@ export interface HistoricalContext {
   cyclicalRisk?: string;
 }
 
+/** News-activity tier the SVG map derives for a hotspot; MapPopup renders its label. */
+export type HotspotActivity = 'breaking' | 'high' | 'elevated' | 'recent' | 'monitoring';
+
 export interface Hotspot {
   id: string;
   name: string;
@@ -329,7 +332,7 @@ export interface Hotspot {
   agencies?: string[];
   level?: 'low' | 'elevated' | 'high';
   description?: string;
-  status?: string;
+  activity?: HotspotActivity;
   // Escalation indicators (Quick Win #2)
   escalationScore?: 1 | 2 | 3 | 4 | 5;
   escalationTrend?: EscalationTrend;
@@ -784,6 +787,8 @@ export interface MapLayers {
   /** Live tanker positions (AIS ship type 80-89) inside chokepoint bboxes.
    *  Refreshed every 60s via getVesselSnapshot. Energy Atlas parity-push. */
   liveTankers?: boolean;
+  /** Fujairah bypass loading calls & Gulf of Oman STS transfers (30m AIS monitor). */
+  hormuzBypass?: boolean;
 }
 
 export interface AIDataCenter {

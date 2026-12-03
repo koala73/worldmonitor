@@ -225,9 +225,6 @@ const displaySection: PreferenceSectionSpec = {
       html += `<option value="${lang.code}"${selected}>${lang.flag} ${escapeHtml(lang.label)}</option>`;
     }
     html += `</select>`;
-    if (currentLang === 'vi') {
-      html += `<div class="ai-flow-toggle-desc">${t('components.languageSelector.mapLabelsFallbackVi')}</div>`;
-    }
     html += toggleRowHtml('us-badge-anim', t('components.insights.badgeAnimLabel'), t('components.insights.badgeAnimDesc'), getAiFlowSettings().badgeAnimation);
     return html;
   },

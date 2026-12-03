@@ -71,7 +71,7 @@ const sampleHotspot: Hotspot = {
     ? 'Deterministic hotspot used for popup scroll QA. '.repeat(60)
     : 'Deterministic hotspot used for mobile popup QA.',
   agencies: ['E2E Agency'],
-  status: 'monitoring',
+  activity: 'monitoring',
 };
 
 const sampleCyber: CyberThreat = {

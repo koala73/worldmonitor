@@ -1291,7 +1291,15 @@
         "conflict": "Konfliktní zóna",
         "diseaseAlert": "Výstraha na nemoc",
         "diseaseWarning": "Varování na nemoc",
-        "diseaseWatch": "Sledování nemoci"
+        "diseaseWatch": "Sledování nemoci",
+        "resilienceVeryLow": "Odolnost: Velmi nízká",
+        "resilienceLow": "Odolnost: Nízká",
+        "resilienceModerate": "Odolnost: Střední",
+        "resilienceHigh": "Odolnost: Vysoká",
+        "resilienceVeryHigh": "Odolnost: Velmi vysoká",
+        "breakthrough": "Průlom",
+        "happyCountry": "Spokojená země",
+        "instabilityScale": "Stupnice nestability"
       },
       "layerGuide": "Průvodce vrstvami",
       "layerWarningTitle": "Upozornění na výkon",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "Výstrahy Kanada",
         "notamAirspace": "Omezení vzdušného prostoru NOTAM",
         "no2Activity": "Průmyslová aktivita",
-        "reservoirLevels": "Vodní hladiny"
+        "reservoirLevels": "Vodní hladiny",
+        "radiationWatch": "Monitoring radiace",
+        "aircraftEmergencies": "Nouzové situace letadel",
+        "resilienceScore": "Odolnost zemí",
+        "sanctions": "Sankce",
+        "miningSites": "Těžební lokality",
+        "processingPlants": "Zpracovatelské závody",
+        "commodityPorts": "Komoditní přístavy",
+        "webcams": "Živé webkamery",
+        "diseaseOutbreaks": "Ohniska nemocí",
+        "storageFacilities": "Skladovací zařízení",
+        "fuelShortages": "Nedostatek paliva",
+        "liveTankers": "Pozice tankerů v reálném čase",
+        "hormuzBypass": "Obchvat Hormuzu (STS)"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1397,7 +1418,99 @@
         "lastMonth": "minulý měsíc",
         "sourceUnhcrOdp": "Zdroj: Portál operačních dat UNHCR",
         "displaced": "vysídleno",
-        "sourceIdmc": "Zdroj: IDMC"
+        "sourceIdmc": "Zdroj: IDMC",
+        "forecastTrack": "Předpovídaná dráha",
+        "pastTrack": "Minulá dráha",
+        "forecastCone": "Prognózní kužel nejistoty",
+        "notObservedFootprint": "Nejde o pozorovanou stopu bouře",
+        "imdCyclone": "Cyklóna IMD",
+        "forecastWindRadii": "Předpovídané poloměry větru {{threshold}} kt",
+        "imdSource": "India Meteorological Department · není pozorovaná stopa",
+        "vsBaseline": "{{delta}} oproti výchozí hodnotě",
+        "notamClosure": "NOTAM – UZAVŘENÍ",
+        "noNo2Region": "Žádná oblast sledování aktivity NO2",
+        "plantTypes": {
+          "smelter": "Huť",
+          "refinery": "Rafinerie",
+          "separation": "Separační zařízení",
+          "processing": "Zpracovatelské zařízení"
+        },
+        "gpsJamming": "Rušení GPS",
+        "trafficAnomaly": "Anomálie v provozu",
+        "positiveEvent": "Pozitivní událost",
+        "happiness": "Spokojenost",
+        "noCiiData": "Žádná data o nestabilitě země",
+        "noResilienceData": "Žádná data o odolnosti",
+        "insufficientData": "Nedostatečná data",
+        "lowConfidence": "Nízká důvěryhodnost",
+        "outsideHeadlineRanking": "Mimo hlavní žebříček",
+        "visualBand": "Vizuální pásmo",
+        "apiLevel": "Úroveň API",
+        "renewable": "Obnovitelný",
+        "resolution": "Rozlišení",
+        "webcam": "Webová kamera",
+        "parties": "Strany",
+        "casualties": "Oběti",
+        "escalation": "Eskalace: {{score}}/5",
+        "usniInPort": "v přístavu, podle USNI",
+        "usniApprox": "přibližně, podle USNI",
+        "activity": "Činnost",
+        "ddosTarget": "Cíl DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} útočného provozu",
+        "wildfire": "Lesní požár",
+        "fire": "Požár",
+        "brightness": "Jas",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Vysídlení",
+        "refugees": "Uprchlíci",
+        "level": "Úroveň",
+        "launchFrequency": "Četnost startů",
+        "avgDelay": "průměr {{minutes}} min",
+        "noUcdpData": "Žádná data UCDP nebyla nalezena.",
+        "historyLoadFailed": "Historii se nepodařilo načíst.",
+        "namedFinancialCenter": "Finanční centrum {{name}}",
+        "basesCount_one": "{{value}} základna",
+        "basesCount_few": "{{value}} základny",
+        "basesCount_many": "{{value}} základen",
+        "basesCount_other": "{{value}} základen",
+        "cases_one": "{{value}} případ",
+        "cases_few": "{{value}} případy",
+        "cases_many": "{{value}} případů",
+        "cases_other": "{{value}} případů",
+        "sourcesReporting_one": "{{value}} zdroj hlásí",
+        "sourcesReporting_few": "{{value}} zdroje hlásí",
+        "sourcesReporting_many": "{{value}} zdrojů hlásí",
+        "sourcesReporting_other": "{{value}} zdrojů hlásí",
+        "webcamsCount_one": "{{value}} webkamera",
+        "webcamsCount_few": "{{value}} webkamery",
+        "webcamsCount_many": "{{value}} webkamer",
+        "webcamsCount_other": "{{value}} webkamer",
+        "conflictEventsCount_one": "{{value}} konfliktní incident",
+        "conflictEventsCount_few": "{{value}} konfliktní incidenty",
+        "conflictEventsCount_many": "{{value}} konfliktních incidentů",
+        "conflictEventsCount_other": "{{value}} konfliktních incidentů",
+        "fatalitiesCount_one": "{{value}} úmrtí",
+        "fatalitiesCount_few": "{{value}} úmrtí",
+        "fatalitiesCount_many": "{{value}} úmrtí",
+        "fatalitiesCount_other": "{{value}} úmrtí",
+        "climateTypes": {
+          "warm": "Teplá anomálie",
+          "cold": "Chladná anomálie",
+          "wet": "Vlhká anomálie",
+          "dry": "Suchá anomálie",
+          "mixed": "Smíšená anomálie"
+        },
+        "renewableTypes": {
+          "solar": "Sluneční",
+          "wind": "Větrná",
+          "hydro": "Vodní energie",
+          "geothermal": "Geotermální"
+        },
+        "recoveryStatus": {
+          "recovered": "Obnoveno",
+          "recovering": "Obnovování",
+          "stabilized": "Stabilizováno"
+        }
       },
       "layerHelp": {
         "title": "Průvodce mapovými vrstvami",
@@ -1500,6 +1613,72 @@
         "exitShort": "Ukončit",
         "reset": "Resetovat měření",
         "exit": "Ukončit měření"
+      },
+      "explainLayer": "Vysvětlit vrstvu {{layer}}",
+      "timeRange": "Časový rozsah",
+      "markerBudget": "{{shown}}/{{total}} značek",
+      "markerBudgetHint": "Zobrazuje se {{shown}} z {{total}} značek — ty nejdůležitější a ty nejblíže aktuálnímu pohledu. Mapa omezuje počet značek na vrstvu, aby interakce zůstala plynulá; posuňte nebo přibližte mapu a zobrazí se další.",
+      "webcamMarker": "Značka",
+      "webcamModeToggle": "Přepnout styl značky webkamery",
+      "webcamIconMode": "režim ikon",
+      "webcamEmojiMode": "režim emoji",
+      "webcam": {
+        "openOnWindy": "Otevřít na Windy ↗",
+        "poweredByWindy": "Zajišťuje Windy",
+        "previewUnavailable": "Náhled není dostupný",
+        "loadingPreview": "Načítání náhledu…",
+        "loadingList": "Načítání seznamu…",
+        "listFailed": "Nepodařilo se načíst seznam webkamer",
+        "countLoading_one": "{{value}} webkamera — načítání…",
+        "countLoading_few": "{{value}} webkamery — načítání…",
+        "countLoading_many": "{{value}} webkamer — načítání…",
+        "countLoading_other": "{{value}} webkamer — načítání…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Vzdušný prostor uzavřen",
+          "tfr": "Dočasné omezení letů",
+          "prohibited": "Zakázaná oblast",
+          "restricted": "Omezená oblast",
+          "danger": "Nebezpečná oblast",
+          "military": "Vojenská operační oblast",
+          "reserved": "Rezervace vzdušného prostoru",
+          "overflight": "Omezení přeletu"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft nad zemí",
+        "anyAltitude": "Jakákoli výška",
+        "andHigher": "{{from}} a vyšší",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od země do {{to}}",
+        "range": "{{from}} až {{to}}",
+        "at": "V {{at}}",
+        "startsToday": "Začíná dnes v {{time}}",
+        "startsOn": "Začíná {{date}}, {{time}}",
+        "permanent": "Trvalé",
+        "todayAt": "dnes v {{time}}",
+        "setTimesUntil": "V určitých časech do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Posilování",
+          "weakening": "Oslabování",
+          "unchanged": "Bez změny",
+          "pending": "Čeká se na základní hodnotu",
+          "excluded": "Bez čtení"
+        },
+        "exclusions": {
+          "requestFailed": "Dotaz na zdroj selhal",
+          "baselineBackfillPending": "Čeká se na doplnění základní hodnoty",
+          "insufficientValidDays": "Nedostatek platných dní",
+          "insufficientBaselineYears": "Nedostatek let pro základní hodnotu"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs předchozí roky",
+        "industrialCluster": "Průmyslový klastr",
+        "country": "Země",
+        "kindLine": "{{kind}} · aktivita NO2",
+        "window": "{{start}} až {{end}} · {{days}} platných dní"
       }
     },
     "cii": {
@@ -2082,9 +2261,6 @@
       "expandPanel": "Rozbalit panel",
       "addPanel": "Přidat panel",
       "addPanelsMore": "Přidat panely (zbývá: {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Popisky mapy aktuálně používají angličtinu jako náhradní jazyk pro vietnamštinu."
     },
     "serviceStatus": {
       "checkingServices": "Kontrola služeb...",
@@ -3994,13 +4170,23 @@
     },
     "financialCenter": {
       "gfciRank": "POŘADÍ GFCI",
-      "specialties": "SPECIALIZACE"
+      "specialties": "SPECIALIZACE",
+      "types": {
+        "global": "Globální",
+        "regional": "Regionální",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MĚNA"
     },
     "commodityHub": {
-      "commodities": "KOMODITY"
+      "commodities": "KOMODITY",
+      "types": {
+        "exchange": "Burza",
+        "port": "Přístav",
+        "refinery": "Rafinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Související události"
@@ -4055,13 +4241,16 @@
       "unknown": "Neznámý",
       "critical": "Kritický",
       "high": "Vysoký",
+      "veryHigh": "Velmi vysoký",
       "medium": "Střední",
       "low": "Nízký",
+      "veryLow": "Velmi nízký",
       "elevated": "Zvýšený",
       "normal": "Normální",
       "spike": "Skokový nárůst",
       "watch": "Sledování",
-      "stable": "Stabilní"
+      "stable": "Stabilní",
+      "confirmed": "Potvrzeno"
     },
     "statusValues": {
       "active": "Aktivní",
@@ -4093,7 +4282,10 @@
       "operational": "V provozu",
       "reduced": "Omezený",
       "offline": "Mimo provoz",
-      "disputed": "Sporný"
+      "disputed": "Sporný",
+      "flowing": "Proudí",
+      "cancelled": "Zrušeno",
+      "closed": "Uzavřeno"
     },
     "aptTactics": {
       "reconnaissance": "Průzkum",
@@ -4476,6 +4668,12 @@
         "death": "Úmrtí",
         "encounter": "Zaznamenané případy"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Bleskové zprávy",
+      "high": "Vysoká aktivita",
+      "elevated": "Zvýšená aktivita",
+      "recent": "Nedávné zmínky"
     }
   },
   "signals": {

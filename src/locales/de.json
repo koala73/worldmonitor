@@ -1148,7 +1148,15 @@
         "conflict": "Konfliktzone",
         "diseaseAlert": "Krankheitsalarm",
         "diseaseWarning": "Krankheitswarnung",
-        "diseaseWatch": "Krankheitsbeobachtung"
+        "diseaseWatch": "Krankheitsbeobachtung",
+        "resilienceVeryLow": "Resilienz: Sehr niedrig",
+        "resilienceLow": "Resilienz: Niedrig",
+        "resilienceModerate": "Resilienz: Mittel",
+        "resilienceHigh": "Resilienz: Hoch",
+        "resilienceVeryHigh": "Resilienz: Sehr hoch",
+        "breakthrough": "Durchbruch",
+        "happyCountry": "Zufriedenes Land",
+        "instabilityScale": "Instabilitätsskala"
       },
       "timeAll": "Alle",
       "layers": {
@@ -1203,7 +1211,20 @@
         "canadaAlerts": "Kanada-Warnungen",
         "notamAirspace": "NOTAM-Luftraumbeschränkungen",
         "no2Activity": "Industrielle Aktivität",
-        "reservoirLevels": "Wasserstände"
+        "reservoirLevels": "Wasserstände",
+        "radiationWatch": "Strahlungsüberwachung",
+        "aircraftEmergencies": "Flugzeugnotfälle",
+        "resilienceScore": "Länderresilienz",
+        "sanctions": "Sanktionen",
+        "miningSites": "Bergbaustandorte",
+        "processingPlants": "Verarbeitungsanlagen",
+        "commodityPorts": "Rohstoffhäfen",
+        "webcams": "Live-Webcams",
+        "diseaseOutbreaks": "Krankheitsausbrüche",
+        "storageFacilities": "Speicheranlagen",
+        "fuelShortages": "Treibstoffmangel",
+        "liveTankers": "Live-Tankerpositionen",
+        "hormuzBypass": "Hormus-Umgehung STS"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1244,7 +1265,87 @@
         "lastMonth": "letzten Monat",
         "sourceUnhcrOdp": "Quelle: UNHCR Operational Data Portal",
         "displaced": "Vertriebene",
-        "sourceIdmc": "Quelle: IDMC"
+        "sourceIdmc": "Quelle: IDMC",
+        "forecastTrack": "Prognostizierte Bahn",
+        "pastTrack": "Vergangene Bahn",
+        "forecastCone": "Prognostizierter Unsicherheitskegel",
+        "notObservedFootprint": "Kein beobachteter Sturmfußabdruck",
+        "imdCyclone": "IMD-Zyklon",
+        "forecastWindRadii": "Prognostizierte Windradien {{threshold}} kt",
+        "imdSource": "India Meteorological Department · kein beobachteter Fußabdruck",
+        "vsBaseline": "{{delta}} gegenüber Basiswert",
+        "notamClosure": "NOTAM-SPERRUNG",
+        "noNo2Region": "Keine NO2-Aktivitätsregion",
+        "plantTypes": {
+          "smelter": "Schmelzwerk",
+          "refinery": "Raffinerie",
+          "separation": "Trennanlage",
+          "processing": "Verarbeitungsanlage"
+        },
+        "gpsJamming": "GPS-Störung",
+        "trafficAnomaly": "Verkehrsanomalie",
+        "positiveEvent": "Positives Ereignis",
+        "happiness": "Zufriedenheit",
+        "noCiiData": "Keine Daten zur Landesinstabilität",
+        "noResilienceData": "Keine Resilienz-Daten",
+        "insufficientData": "Unzureichende Daten",
+        "lowConfidence": "Geringe Konfidenz",
+        "outsideHeadlineRanking": "Außerhalb der Hauptrangliste",
+        "visualBand": "Visuelle Stufe",
+        "apiLevel": "API-Stufe",
+        "renewable": "Erneuerbar",
+        "resolution": "Auflösung",
+        "webcam": "Webcam",
+        "parties": "Parteien",
+        "casualties": "Opfer",
+        "escalation": "Eskalation: {{score}}/5",
+        "usniInPort": "im Hafen, laut USNI",
+        "usniApprox": "ungefähr, laut USNI",
+        "activity": "Aktivität",
+        "ddosTarget": "DDoS-Ziel: {{country}}",
+        "attackTrafficShare": "{{share}} des Angriffsverkehrs",
+        "wildfire": "Waldbrand",
+        "fire": "Brand",
+        "brightness": "Helligkeit",
+        "versus": "{{a}} gegen {{b}}",
+        "displacement": "Vertreibung",
+        "refugees": "Flüchtlinge",
+        "level": "Stufe",
+        "launchFrequency": "Startfrequenz",
+        "avgDelay": "durchschn. {{minutes}} min",
+        "noUcdpData": "Keine UCDP-Daten gefunden.",
+        "historyLoadFailed": "Verlauf konnte nicht geladen werden.",
+        "namedFinancialCenter": "Finanzzentrum {{name}}",
+        "basesCount_one": "{{value}} Stützpunkt",
+        "basesCount_other": "{{value}} Stützpunkte",
+        "cases_one": "{{value}} Fall",
+        "cases_other": "{{value}} Fälle",
+        "sourcesReporting_one": "{{value}} Quelle meldet",
+        "sourcesReporting_other": "{{value}} Quellen melden",
+        "webcamsCount_one": "{{value}} Webcam",
+        "webcamsCount_other": "{{value}} Webcams",
+        "conflictEventsCount_one": "{{value}} Konfliktereignis",
+        "conflictEventsCount_other": "{{value}} Konfliktereignisse",
+        "fatalitiesCount_one": "{{value}} Todesfall",
+        "fatalitiesCount_other": "{{value}} Todesfälle",
+        "climateTypes": {
+          "warm": "Wärmeanomalie",
+          "cold": "Kälteanomalie",
+          "wet": "Nassanomalie",
+          "dry": "Trockenheitsanomalie",
+          "mixed": "Gemischte Anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Solarenergie",
+          "wind": "Windkraft",
+          "hydro": "Wasserkraft",
+          "geothermal": "Geothermie"
+        },
+        "recoveryStatus": {
+          "recovered": "Erholt",
+          "recovering": "In Erholung",
+          "stabilized": "Stabilisiert"
+        }
       },
       "layerHelp": {
         "title": "Leitfaden zu Kartenebenen",
@@ -1333,6 +1434,70 @@
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
         }
+      },
+      "explainLayer": "Ebene {{layer}} erklären",
+      "timeRange": "Zeitraum",
+      "markerBudget": "{{shown}}/{{total}} Marker",
+      "markerBudgetHint": "Es werden {{shown}} von {{total}} Markern angezeigt – die bedeutendsten und die nächsten zur aktuellen Ansicht. Die Karte begrenzt Marker pro Ebene, um die Interaktivität zu bewahren; verschieben oder zoomen Sie, um weitere anzuzeigen.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Webcam-Markerstil umschalten",
+      "webcamIconMode": "Symbol-Modus",
+      "webcamEmojiMode": "Emoji-Modus",
+      "webcam": {
+        "openOnWindy": "Auf Windy öffnen ↗",
+        "poweredByWindy": "Bereitgestellt von Windy",
+        "previewUnavailable": "Vorschau nicht verfügbar",
+        "loadingPreview": "Vorschau wird geladen…",
+        "loadingList": "Liste wird geladen…",
+        "listFailed": "Webcam-Liste konnte nicht geladen werden",
+        "countLoading_one": "{{value}} Webcam – wird geladen…",
+        "countLoading_other": "{{value}} Webcams – werden geladen…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftraum gesperrt",
+          "tfr": "Temporäre Flugbeschränkung",
+          "prohibited": "Sperrgebiet",
+          "restricted": "Beschränktes Gebiet",
+          "danger": "Gefahrenzone",
+          "military": "Militärisches Operationsgebiet",
+          "reserved": "Luftraumreservierung",
+          "overflight": "Überflugbeschränkung"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft über Grund",
+        "anyAltitude": "Beliebige Höhe",
+        "andHigher": "{{from}} und höher",
+        "upTo": "Bis {{to}}",
+        "groundTo": "Boden bis {{to}}",
+        "range": "{{from}} bis {{to}}",
+        "at": "Auf {{at}}",
+        "startsToday": "Beginnt heute um {{time}}",
+        "startsOn": "Beginnt {{date}}, {{time}}",
+        "permanent": "Dauerhaft",
+        "todayAt": "heute um {{time}}",
+        "setTimesUntil": "Zu festgelegten Zeiten bis {{until}}",
+        "until": "Bis {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Verstärkung",
+          "weakening": "Abschwächung",
+          "unchanged": "Unverändert",
+          "pending": "Basislinie ausstehend",
+          "excluded": "Kein Messwert"
+        },
+        "exclusions": {
+          "requestFailed": "Quellanfrage fehlgeschlagen",
+          "baselineBackfillPending": "Nachladen der Basislinie ausstehend",
+          "insufficientValidDays": "Zu wenige gültige Tage",
+          "insufficientBaselineYears": "Zu wenige Basisjahre"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs. Vorjahre",
+        "industrialCluster": "Industriecluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-Aktivität",
+        "window": "{{start}} bis {{end}} · {{days}} gültige Tage"
       }
     },
     "climate": {
@@ -2038,9 +2203,6 @@
       "expandPanel": "Panel erweitern",
       "addPanel": "Panel hinzufügen",
       "addPanelsMore": "Panels hinzufügen ({{count}} weitere)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartenbeschriftungen verwenden derzeit Englisch als Ersatz für Vietnamesisch."
     },
     "serviceStatus": {
       "checkingServices": "Dienste werden geprüft...",
@@ -3950,13 +4112,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANG",
-      "specialties": "SCHWERPUNKTE"
+      "specialties": "SCHWERPUNKTE",
+      "types": {
+        "global": "Weltweites Zentrum",
+        "regional": "Regionales Zentrum",
+        "offshore": "Offshore-Zentrum"
+      }
     },
     "centralBank": {
       "currency": "WÄHRUNG"
     },
     "commodityHub": {
-      "commodities": "ROHSTOFFE"
+      "commodities": "ROHSTOFFE",
+      "types": {
+        "exchange": "Börse",
+        "port": "Hafen",
+        "refinery": "Raffinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Verwandte Ereignisse"
@@ -4011,13 +4183,16 @@
       "unknown": "Unbekannt",
       "critical": "Kritisch",
       "high": "Hoch",
+      "veryHigh": "Sehr hoch",
       "medium": "Mittel",
       "low": "Niedrig",
+      "veryLow": "Sehr niedrig",
       "elevated": "Erhöht",
       "normal": "Normal",
       "spike": "Spitze",
       "watch": "Beobachtung",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bestätigt"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -4049,7 +4224,10 @@
       "operational": "In Betrieb",
       "reduced": "Reduziert",
       "offline": "Außer Betrieb",
-      "disputed": "Umstritten"
+      "disputed": "Umstritten",
+      "flowing": "Fluss aktiv",
+      "cancelled": "Annulliert",
+      "closed": "Geschlossen"
     },
     "aptTactics": {
       "reconnaissance": "Aufklärung",
@@ -4430,6 +4608,12 @@
         "death": "Todesfälle",
         "encounter": "Grenzkontakte"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Eilmeldungen",
+      "high": "Hohe Aktivität",
+      "elevated": "Erhöhte Aktivität",
+      "recent": "Aktuelle Erwähnungen"
     }
   },
   "signals": {

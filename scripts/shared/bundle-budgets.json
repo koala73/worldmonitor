@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428039
+    "raw": 428786
   },
   "chunks": {
     "analytics": {
@@ -19,7 +19,7 @@
       "files": 1
     },
     "clerk": {
-      "raw": 29143,
+      "raw": 29398,
       "files": 1
     },
     "convex-client": {
@@ -51,7 +51,7 @@
       "files": 1
     },
     "main": {
-      "raw": 151490,
+      "raw": 151728,
       "files": 1
     },
     "map-layer-definitions": {
@@ -59,7 +59,7 @@
       "files": 1
     },
     "panels": {
-      "raw": 39338,
+      "raw": 39580,
       "files": 1
     },
     "runtime-config": {
@@ -83,7 +83,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 76572,
+      "raw": 76584,
       "files": 1
     },
     "theme-manager": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1980648
+      "raw": 1816646
     },
     "chunks": {
       "App": {
-        "raw": 1135933,
+        "raw": 1071371,
         "files": 1
       },
       "ai-flow-settings": {
@@ -121,11 +121,11 @@
         "files": 1
       },
       "cached-risk-scores": {
-        "raw": 20183,
+        "raw": 20181,
         "files": 1
       },
       "checkout": {
-        "raw": 17663,
+        "raw": 17565,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -136,16 +136,8 @@
         "raw": 7726,
         "files": 1
       },
-      "continuous": {
-        "raw": 4623,
-        "files": 1
-      },
       "corroboration": {
         "raw": 46595,
-        "files": 1
-      },
-      "country-names": {
-        "raw": 5498,
         "files": 1
       },
       "cross-domain-storage": {
@@ -161,11 +153,11 @@
         "files": 1
       },
       "feeds": {
-        "raw": 191020,
+        "raw": 191035,
         "files": 1
       },
       "gdelt-intel": {
-        "raw": 196451,
+        "raw": 107900,
         "files": 1
       },
       "index": {
@@ -185,7 +177,7 @@
         "files": 1
       },
       "panel-display-name": {
-        "raw": 533,
+        "raw": 313,
         "files": 1
       },
       "panel-gating": {
@@ -214,10 +206,6 @@
       },
       "satellites": {
         "raw": 2512,
-        "files": 1
-      },
-      "select": {
-        "raw": 463,
         "files": 1
       },
       "settings-persistence": {

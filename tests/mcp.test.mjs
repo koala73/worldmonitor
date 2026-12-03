@@ -3354,9 +3354,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['shipping_stress'], shippingStressPayload, 'get_supply_chain_data._cacheKeys must still include supply_chain:shipping_stress:v1');
     assert.deepEqual(payload.data['customs-revenue'], customsRevenuePayload, 'get_supply_chain_data._cacheKeys must still include trade:customs-revenue:v1');
     assert.deepEqual(payload.data['flows'], comtradeFlowsPayload, 'get_supply_chain_data._cacheKeys must still include comtrade:flows:v1');
-    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'shipping_stress']);
+    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor', 'shipping_stress']);
     assert.equal(payload.data['freight-rates'], null, 'missing freight seed remains null');
     assert.equal(payload.data.gscpi, null, 'missing GSCPI seed remains null');
+    assert.equal(payload.data.hormuz_monitor, null, 'missing hormuz_monitor seed remains null');
   });
 
   // --- get_airspace ---

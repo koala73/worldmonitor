@@ -1291,7 +1291,15 @@
         "conflict": "紛争地帯",
         "diseaseAlert": "疾病警報",
         "diseaseWarning": "疾病警告",
-        "diseaseWatch": "疾病監視"
+        "diseaseWatch": "疾病監視",
+        "resilienceVeryLow": "レジリエンス: 非常に低い",
+        "resilienceLow": "レジリエンス: 低い",
+        "resilienceModerate": "レジリエンス: 中程度",
+        "resilienceHigh": "レジリエンス: 高い",
+        "resilienceVeryHigh": "レジリエンス: 非常に高い",
+        "breakthrough": "ブレークスルー",
+        "happyCountry": "幸福度の高い国",
+        "instabilityScale": "不安定性スケール"
       },
       "layerGuide": "レイヤーガイド",
       "layerWarningTitle": "パフォーマンスに関するお知らせ",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "カナダ警報",
         "notamAirspace": "NOTAM飛行制限空域",
         "no2Activity": "産業活動",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "放射線監視",
+        "aircraftEmergencies": "航空機緊急事態",
+        "resilienceScore": "国家レジリエンス",
+        "sanctions": "制裁",
+        "miningSites": "鉱山",
+        "processingPlants": "加工施設",
+        "commodityPorts": "コモディティ港",
+        "webcams": "ライブウェブカメラ",
+        "diseaseOutbreaks": "感染症の流行",
+        "storageFacilities": "保管施設",
+        "fuelShortages": "燃料不足",
+        "liveTankers": "タンカーのライブ位置情報",
+        "hormuzBypass": "ホルムズ迂回・瀬取り"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1397,7 +1418,81 @@
         "lastMonth": "先月",
         "sourceUnhcrOdp": "出典：UNHCR運用データポータル",
         "displaced": "避難民",
-        "sourceIdmc": "出典: IDMC"
+        "sourceIdmc": "出典: IDMC",
+        "forecastTrack": "予想進路",
+        "pastTrack": "過去の進路",
+        "forecastCone": "予想誤差円錐",
+        "notObservedFootprint": "観測された暴風域ではありません",
+        "imdCyclone": "IMDサイクロン",
+        "forecastWindRadii": "予想風速半径 {{threshold}} kt",
+        "imdSource": "インド気象局 · 観測された範囲ではありません",
+        "vsBaseline": "基準値比 {{delta}}",
+        "notamClosure": "NOTAM閉鎖",
+        "noNo2Region": "NO2活動地域外",
+        "plantTypes": {
+          "smelter": "製錬所",
+          "refinery": "精製所",
+          "separation": "分離プラント",
+          "processing": "処理プラント"
+        },
+        "gpsJamming": "GPSジャミング",
+        "trafficAnomaly": "トラフィック異常",
+        "positiveEvent": "ポジティブイベント",
+        "happiness": "幸福度",
+        "noCiiData": "国情勢不安定性データなし",
+        "noResilienceData": "レジリエンスデータなし",
+        "insufficientData": "データ不足",
+        "lowConfidence": "信頼度低",
+        "outsideHeadlineRanking": "主要ランキング外",
+        "visualBand": "視覚レベル",
+        "apiLevel": "APIレベル",
+        "renewable": "再生可能",
+        "resolution": "解像度",
+        "webcam": "ウェブカメラ",
+        "parties": "勢力",
+        "casualties": "死傷者",
+        "escalation": "エスカレーション: {{score}}/5",
+        "usniInPort": "港内、USNI情報",
+        "usniApprox": "概略値、USNI情報",
+        "activity": "活動",
+        "ddosTarget": "DDoS標的: {{country}}",
+        "attackTrafficShare": "攻撃トラフィックの{{share}}",
+        "wildfire": "山火事",
+        "fire": "火災",
+        "brightness": "輝度",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "避難民",
+        "refugees": "難民",
+        "level": "レベル",
+        "launchFrequency": "発射頻度",
+        "avgDelay": "平均 {{minutes}} 分",
+        "noUcdpData": "UCDP データが見つかりません。",
+        "historyLoadFailed": "履歴を読み込めませんでした。",
+        "namedFinancialCenter": "{{name}} 金融センター",
+        "basesCount_other": "{{value}} 個の拠点",
+        "cases_other": "{{value}} 件",
+        "sourcesReporting_other": "{{value}} 件の情報源が報道",
+        "webcamsCount_other": "{{value}} 台のウェブカム",
+        "conflictEventsCount_other": "{{value}} 件の紛争事象",
+        "fatalitiesCount_other": "{{value}} 人の死者",
+        "climateTypes": {
+          "warm": "温暖異常",
+          "cold": "寒冷異常",
+          "wet": "湿潤異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽光",
+          "wind": "風力",
+          "hydro": "水力",
+          "geothermal": "地熱"
+        },
+        "recoveryStatus": {
+          "recovered": "回復済み",
+          "recovering": "回復中",
+          "stabilized": "安定"
+        }
       },
       "layerHelp": {
         "title": "マップレイヤーガイド",
@@ -1500,6 +1595,69 @@
         "exitShort": "終了",
         "reset": "測定をリセット",
         "exit": "測定を終了"
+      },
+      "explainLayer": "{{layer}} レイヤーを説明",
+      "timeRange": "時間範囲",
+      "markerBudget": "{{shown}}/{{total}} マーカー",
+      "markerBudgetHint": "{{total}} 個中 {{shown}} 個のマーカーを表示しています。重要度の高いマーカーと現在のビューに近いマーカーを優先しています。操作の応答性を保つため、マップはレイヤーごとのマーカー数を制限しています。パンまたはズームすると他のマーカーを表示できます。",
+      "webcamMarker": "マーカー",
+      "webcamModeToggle": "ウェブカム マーカー スタイルを切り替え",
+      "webcamIconMode": "アイコン モード",
+      "webcamEmojiMode": "絵文字 モード",
+      "webcam": {
+        "openOnWindy": "Windy で開く ↗",
+        "poweredByWindy": "提供: Windy",
+        "previewUnavailable": "プレビューは利用できません",
+        "loadingPreview": "プレビュー読み込み中…",
+        "loadingList": "リスト読み込み中…",
+        "listFailed": "ウェブカム リストの読み込みに失敗しました",
+        "countLoading_other": "{{value}} 台のウェブカム — 読み込み中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域閉鎖",
+          "tfr": "一時飛行制限",
+          "prohibited": "禁止区域",
+          "restricted": "制限区域",
+          "danger": "危険区域",
+          "military": "軍事運用区域",
+          "reserved": "空域予約",
+          "overflight": "飛行通過制限"
+        },
+        "feet": "{{value}} フィート",
+        "feetAboveGround": "地上から{{value}} フィート",
+        "anyAltitude": "任意の高度",
+        "andHigher": "{{from}} 以上",
+        "upTo": "{{to}} まで",
+        "groundTo": "地上～{{to}}",
+        "range": "{{from}}～{{to}}",
+        "at": "{{at}}",
+        "startsToday": "本日{{time}}開始",
+        "startsOn": "{{date}} {{time}}開始",
+        "permanent": "常設",
+        "todayAt": "本日{{time}}",
+        "setTimesUntil": "指定時刻で{{until}}まで",
+        "until": "{{until}}まで"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "増加",
+          "weakening": "減少",
+          "unchanged": "変化なし",
+          "pending": "ベースライン保留中",
+          "excluded": "測定値なし"
+        },
+        "exclusions": {
+          "requestFailed": "ソースリクエスト失敗",
+          "baselineBackfillPending": "ベースラインバックフィル保留中",
+          "insufficientValidDays": "有効日数不足",
+          "insufficientBaselineYears": "ベースラインの年数不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（過去数年比）",
+        "industrialCluster": "産業クラスター",
+        "country": "国",
+        "kindLine": "{{kind}}・NO2活動",
+        "window": "{{start}}～{{end}}・有効日数{{days}}日"
       }
     },
     "cii": {
@@ -2085,9 +2243,6 @@
       "expandPanel": "パネルを展開する",
       "addPanel": "パネルを追加",
       "addPanelsMore": "パネルを追加（他{{count}}件）"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "ベトナム語の地図ラベルは現在英語にフォールバックされます。"
     },
     "serviceStatus": {
       "checkingServices": "サービスを確認中...",
@@ -3936,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCIランク",
-      "specialties": "専門分野"
+      "specialties": "専門分野",
+      "types": {
+        "global": "グローバル",
+        "regional": "地域",
+        "offshore": "オフショア"
+      }
     },
     "centralBank": {
       "currency": "通貨"
     },
     "commodityHub": {
-      "commodities": "コモディティ"
+      "commodities": "コモディティ",
+      "types": {
+        "exchange": "取引所",
+        "port": "港湾",
+        "refinery": "製油所"
+      }
     },
     "iranEvent": {
       "relatedEvents": "関連イベント"
@@ -3989,13 +4154,16 @@
       "unknown": "不明",
       "critical": "重大",
       "high": "高",
+      "veryHigh": "非常に高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常に低",
       "elevated": "やや高",
       "normal": "通常",
       "spike": "急増",
       "watch": "注視",
-      "stable": "安定"
+      "stable": "安定",
+      "confirmed": "確認済み"
     },
     "statusValues": {
       "active": "稼働中",
@@ -4027,7 +4195,10 @@
       "operational": "稼働中",
       "reduced": "縮小",
       "offline": "停止中",
-      "disputed": "係争中"
+      "disputed": "係争中",
+      "flowing": "フロー稼働中",
+      "cancelled": "中止",
+      "closed": "閉鎖"
     },
     "aptTactics": {
       "reconnaissance": "偵察",
@@ -4407,6 +4578,12 @@
         "death": "死亡",
         "encounter": "遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "速報",
+      "high": "活発な動き",
+      "elevated": "動きの高まり",
+      "recent": "最近の言及"
     }
   },
   "signals": {

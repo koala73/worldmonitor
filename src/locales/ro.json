@@ -1299,7 +1299,15 @@
         "conflict": "Zonă de Conflict",
         "diseaseAlert": "Alertă Boală",
         "diseaseWarning": "Avertisment Boală",
-        "diseaseWatch": "Supraveghere Boală"
+        "diseaseWatch": "Supraveghere Boală",
+        "resilienceVeryLow": "Reziliență: Foarte scăzută",
+        "resilienceLow": "Reziliență: Scăzută",
+        "resilienceModerate": "Reziliență: Moderată",
+        "resilienceHigh": "Reziliență: Înaltă",
+        "resilienceVeryHigh": "Reziliență: Foarte înaltă",
+        "breakthrough": "Progres decisiv",
+        "happyCountry": "Țară fericită",
+        "instabilityScale": "Scara de instabilitate"
       },
       "layerGuide": "Ghid de straturi",
       "layerWarningTitle": "Notificare de performanță",
@@ -1371,7 +1379,20 @@
         "canadaAlerts": "Alerte Canada",
         "notamAirspace": "Restricții de spațiu aerian NOTAM",
         "no2Activity": "Activitate industrială",
-        "reservoirLevels": "Niveluri ale apei"
+        "reservoirLevels": "Niveluri ale apei",
+        "radiationWatch": "Monitorizare radiații",
+        "aircraftEmergencies": "Urgențe aeriene",
+        "resilienceScore": "Reziliența țărilor",
+        "sanctions": "Sancțiuni",
+        "miningSites": "Situri de extracție",
+        "processingPlants": "Fabrici de prelucrare",
+        "commodityPorts": "Porturi de mărfuri",
+        "webcams": "Camere web live",
+        "diseaseOutbreaks": "Focare de boli",
+        "storageFacilities": "Depozite de stocare",
+        "fuelShortages": "Lipsuri de combustibil",
+        "liveTankers": "Poziții live ale navelor-cisternă",
+        "hormuzBypass": "Ocolire Ormuz STS"
       },
       "tooltip": {
         "earthquake": "Cutremur",
@@ -1405,7 +1426,93 @@
         "lastMonth": "luna trecută",
         "sourceUnhcrOdp": "Sursa: Portalul de date operaționale al UNHCR",
         "displaced": "strămutați",
-        "sourceIdmc": "Sursă: IDMC"
+        "sourceIdmc": "Sursă: IDMC",
+        "forecastTrack": "Traiectorie previzionată",
+        "pastTrack": "Traiectorie anterioară",
+        "forecastCone": "Con de incertitudine previzionat",
+        "notObservedFootprint": "Nu este o amprentă de furtună observată",
+        "imdCyclone": "Ciclon IMD",
+        "forecastWindRadii": "Raze de vânt previzionate {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nu este o amprentă observată",
+        "vsBaseline": "{{delta}} vs linie de bază",
+        "notamClosure": "ÎNCHIDERE NOTAM",
+        "noNo2Region": "Nicio regiune de activitate NO2",
+        "plantTypes": {
+          "smelter": "Topitorie",
+          "refinery": "Rafinărie",
+          "separation": "Instalație de separare",
+          "processing": "Instalație de prelucrare"
+        },
+        "gpsJamming": "Perturbație GPS",
+        "trafficAnomaly": "Anomalie de trafic",
+        "positiveEvent": "Eveniment pozitiv",
+        "happiness": "Fericire",
+        "noCiiData": "Fără date privind instabilitatea țării",
+        "noResilienceData": "Fără date de reziliență",
+        "insufficientData": "Date insuficiente",
+        "lowConfidence": "Încredere scăzută",
+        "outsideHeadlineRanking": "În afara clasamentului principal",
+        "visualBand": "Bandă vizuală",
+        "apiLevel": "Nivel API",
+        "renewable": "Energii regenerabile",
+        "resolution": "Rezoluție",
+        "webcam": "Cameră web",
+        "parties": "Părți implicate",
+        "casualties": "Victime",
+        "escalation": "Escaladare: {{score}}/5",
+        "usniInPort": "în port, conform USNI",
+        "usniApprox": "aproximativ, conform USNI",
+        "activity": "Activitate",
+        "ddosTarget": "Țintă DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} din traficul de atac",
+        "wildfire": "Incendiu de vegetație",
+        "fire": "Incendiu",
+        "brightness": "Luminozitate",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Deplasare forțată",
+        "refugees": "Refugiați",
+        "level": "Nivel",
+        "launchFrequency": "Frecvență de lansare",
+        "avgDelay": "medie {{minutes}} min",
+        "noUcdpData": "Nu au fost găsite date UCDP.",
+        "historyLoadFailed": "Nu s-a putut încărca istoricul.",
+        "namedFinancialCenter": "Centrul financiar {{name}}",
+        "basesCount_one": "{{value}} bază",
+        "basesCount_few": "{{value}} baze",
+        "basesCount_other": "{{value}} de baze",
+        "cases_one": "{{value}} caz",
+        "cases_few": "{{value}} cazuri",
+        "cases_other": "{{value}} de cazuri",
+        "sourcesReporting_one": "{{value}} sursă raportează",
+        "sourcesReporting_few": "{{value}} surse raportează",
+        "sourcesReporting_other": "{{value}} de surse raportează",
+        "webcamsCount_one": "{{value}} cameră web",
+        "webcamsCount_few": "{{value}} camere web",
+        "webcamsCount_other": "{{value}} de camere web",
+        "conflictEventsCount_one": "{{value}} eveniment de conflict",
+        "conflictEventsCount_few": "{{value}} evenimente de conflict",
+        "conflictEventsCount_other": "{{value}} de evenimente de conflict",
+        "fatalitiesCount_one": "{{value}} deces",
+        "fatalitiesCount_few": "{{value}} decese",
+        "fatalitiesCount_other": "{{value}} de decese",
+        "climateTypes": {
+          "warm": "Anomalie termică pozitivă",
+          "cold": "Anomalie termică negativă",
+          "wet": "Anomalie de precipitații",
+          "dry": "Anomalie de secetă",
+          "mixed": "Anomalie mixtă"
+        },
+        "renewableTypes": {
+          "solar": "Solară",
+          "wind": "Eoliană",
+          "hydro": "Hidroenergie",
+          "geothermal": "Geotermală"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperat",
+          "recovering": "În recuperare",
+          "stabilized": "Stabilizat"
+        }
       },
       "layerHelp": {
         "title": "Ghid pentru straturi de hartă",
@@ -1508,6 +1615,71 @@
         "exitShort": "Ieși",
         "reset": "Resetează măsurarea",
         "exit": "Ieși din măsurare"
+      },
+      "explainLayer": "Explicați stratul {{layer}}",
+      "timeRange": "Interval de timp",
+      "markerBudget": "{{shown}}/{{total}} marcatori",
+      "markerBudgetHint": "Se afișează {{shown}} din {{total}} marcatori — cei mai semnificativi și cei mai apropiați de vizualizarea curentă. Harta limitează marcatorii pe strat pentru a menține interactivitatea; defilați sau măriți/micșorați pentru a aduce alții în vedere.",
+      "webcamMarker": "Marcator",
+      "webcamModeToggle": "Comutare stil marcator cameră web",
+      "webcamIconMode": "mod pictogramă",
+      "webcamEmojiMode": "mod emoji",
+      "webcam": {
+        "openOnWindy": "Deschideți pe Windy ↗",
+        "poweredByWindy": "Oferit de Windy",
+        "previewUnavailable": "Previzualizare indisponibilă",
+        "loadingPreview": "Se încarcă previzualizarea…",
+        "loadingList": "Se încarcă lista…",
+        "listFailed": "Nu s-a putut încărca lista camerelor web",
+        "countLoading_one": "{{value}} cameră web — se încarcă…",
+        "countLoading_few": "{{value}} camere web — se încarcă…",
+        "countLoading_other": "{{value}} de camere web — se încarcă…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Spațiul aerian închis",
+          "tfr": "Restricție temporară de zbor",
+          "prohibited": "Zonă interzisă",
+          "restricted": "Zonă restricționată",
+          "danger": "Zonă de pericol",
+          "military": "Zonă de operații militare",
+          "reserved": "Rezervare spațiu aerian",
+          "overflight": "Restricție de survol"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft deasupra solului",
+        "anyAltitude": "Orice altitudine",
+        "andHigher": "{{from}} și mai sus",
+        "upTo": "Până la {{to}}",
+        "groundTo": "Sol până la {{to}}",
+        "range": "{{from}} la {{to}}",
+        "at": "La {{at}}",
+        "startsToday": "Începe azi la {{time}}",
+        "startsOn": "Începe {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "azi la {{time}}",
+        "setTimesUntil": "La ore stabilite până la {{until}}",
+        "until": "Până la {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificare",
+          "weakening": "Diminuare",
+          "unchanged": "Nemodificat",
+          "pending": "Linie de bază în așteptare",
+          "excluded": "Nicio citire"
+        },
+        "exclusions": {
+          "requestFailed": "Cererea la sursă a eșuat",
+          "baselineBackfillPending": "Umplere linie de bază în așteptare",
+          "insufficientValidDays": "Zile valide insuficiente",
+          "insufficientBaselineYears": "Ani de linie de bază insuficienți"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs ani anteriori",
+        "industrialCluster": "Cluster industrial",
+        "country": "Țară",
+        "kindLine": "{{kind}} · activitate NO2",
+        "window": "{{start}} la {{end}} · {{days}} zile valide"
       }
     },
     "cii": {
@@ -2097,9 +2269,6 @@
       "expandPanel": "Extinide panou",
       "addPanel": "Adaugă panou",
       "addPanelsMore": "Adaugă panouri (încă {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Etichetele hărții sunt afișate în engleză pentru limba vietnameză."
     },
     "serviceStatus": {
       "checkingServices": "Se verifică serviciile...",
@@ -3980,13 +4149,23 @@
     },
     "financialCenter": {
       "gfciRank": "RANK GFCI",
-      "specialties": "SPECIALITATI"
+      "specialties": "SPECIALITĂȚI",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MONETA"
     },
     "commodityHub": {
-      "commodities": "MĂRFURI"
+      "commodities": "MĂRFURI",
+      "types": {
+        "exchange": "Bursă",
+        "port": "Port",
+        "refinery": "Rafinărie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Evenimente conexe"
@@ -4033,13 +4212,16 @@
       "unknown": "Necunoscut",
       "critical": "Critic",
       "high": "Ridicat",
+      "veryHigh": "Foarte ridicat",
       "medium": "Mediu",
       "low": "Scăzut",
+      "veryLow": "Foarte scăzut",
       "elevated": "Crescut",
       "normal": "Normal",
       "spike": "Vârf",
       "watch": "Supraveghere",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Confirmat"
     },
     "statusValues": {
       "active": "Activ",
@@ -4071,7 +4253,10 @@
       "operational": "Operațional",
       "reduced": "Redus",
       "offline": "Scos din funcțiune",
-      "disputed": "Disputat"
+      "disputed": "Disputat",
+      "flowing": "Flux activ",
+      "cancelled": "Anulat",
+      "closed": "Închis"
     },
     "aptTactics": {
       "reconnaissance": "Recunoaștere",
@@ -4453,6 +4638,12 @@
         "death": "Decese",
         "encounter": "Cazuri înregistrate la frontieră"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Știri de ultimă oră",
+      "high": "Activitate ridicată",
+      "elevated": "Activitate crescută",
+      "recent": "Mențiuni recente"
     }
   },
   "signals": {

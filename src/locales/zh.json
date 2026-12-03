@@ -1291,7 +1291,15 @@
         "conflict": "冲突区域",
         "diseaseAlert": "疾病警报",
         "diseaseWarning": "疾病预警",
-        "diseaseWatch": "疾病监测"
+        "diseaseWatch": "疾病监测",
+        "resilienceVeryLow": "韧性：极低",
+        "resilienceLow": "韧性：低",
+        "resilienceModerate": "韧性：中等",
+        "resilienceHigh": "韧性：高",
+        "resilienceVeryHigh": "韧性：极高",
+        "breakthrough": "突破",
+        "happyCountry": "幸福国家",
+        "instabilityScale": "不稳定程度"
       },
       "layerGuide": "图层指南",
       "layerWarningTitle": "性能提示",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "加拿大警报",
         "notamAirspace": "NOTAM 空域限制",
         "no2Activity": "工业活动",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "辐射监测",
+        "aircraftEmergencies": "航空器紧急情况",
+        "resilienceScore": "国家韧性",
+        "sanctions": "制裁",
+        "miningSites": "矿场",
+        "processingPlants": "加工厂",
+        "commodityPorts": "大宗商品港口",
+        "webcams": "实时网络摄像头",
+        "diseaseOutbreaks": "疾病爆发",
+        "storageFacilities": "储存设施",
+        "fuelShortages": "燃料短缺",
+        "liveTankers": "油轮实时位置",
+        "hormuzBypass": "霍尔木兹绕行与过驳"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1397,7 +1418,81 @@
         "lastMonth": "上月",
         "sourceUnhcrOdp": "来源：联合国难民署业务数据门户",
         "displaced": "人流离失所",
-        "sourceIdmc": "来源：IDMC"
+        "sourceIdmc": "来源：IDMC",
+        "forecastTrack": "预报轨迹",
+        "pastTrack": "过往轨迹",
+        "forecastCone": "预报不确定性范围",
+        "notObservedFootprint": "非观测风暴足迹",
+        "imdCyclone": "IMD气旋",
+        "forecastWindRadii": "预报风速半径 {{threshold}} kt",
+        "imdSource": "印度气象部 · 非观测足迹",
+        "vsBaseline": "相比基准值 {{delta}}",
+        "notamClosure": "NOTAM关闭",
+        "noNo2Region": "无NO2活动监测区域",
+        "plantTypes": {
+          "smelter": "冶炼厂",
+          "refinery": "精炼厂",
+          "separation": "分离厂",
+          "processing": "加工厂"
+        },
+        "gpsJamming": "GPS干扰",
+        "trafficAnomaly": "交通异常",
+        "positiveEvent": "积极事件",
+        "happiness": "幸福度",
+        "noCiiData": "无国家不稳定性数据",
+        "noResilienceData": "无韧性数据",
+        "insufficientData": "数据不足",
+        "lowConfidence": "置信度低",
+        "outsideHeadlineRanking": "未进入主排行",
+        "visualBand": "视觉等级",
+        "apiLevel": "API级别",
+        "renewable": "可再生能源",
+        "resolution": "分辨率",
+        "webcam": "网络摄像头",
+        "parties": "参与方",
+        "casualties": "伤亡人数",
+        "escalation": "升级：{{score}}/5",
+        "usniInPort": "在港，根据USNI",
+        "usniApprox": "约略位置，根据USNI",
+        "activity": "活动",
+        "ddosTarget": "DDoS目标：{{country}}",
+        "attackTrafficShare": "攻击流量的 {{share}}",
+        "wildfire": "野火",
+        "fire": "火灾",
+        "brightness": "亮度",
+        "versus": "{{a}} 对比 {{b}}",
+        "displacement": "流离失所",
+        "refugees": "难民",
+        "level": "级别",
+        "launchFrequency": "发射频率",
+        "avgDelay": "平均 {{minutes}} 分钟",
+        "noUcdpData": "未找到 UCDP 数据。",
+        "historyLoadFailed": "无法加载历史记录。",
+        "namedFinancialCenter": "{{name}} 金融中心",
+        "basesCount_other": "{{value}} 个基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 个信息源报告",
+        "webcamsCount_other": "{{value}} 个网络摄像头",
+        "conflictEventsCount_other": "{{value}} 起冲突事件",
+        "fatalitiesCount_other": "{{value}} 人丧生",
+        "climateTypes": {
+          "warm": "温暖异常",
+          "cold": "寒冷异常",
+          "wet": "潮湿异常",
+          "dry": "干燥异常",
+          "mixed": "混合异常"
+        },
+        "renewableTypes": {
+          "solar": "太阳能",
+          "wind": "风能",
+          "hydro": "水力发电",
+          "geothermal": "地热能"
+        },
+        "recoveryStatus": {
+          "recovered": "已恢复",
+          "recovering": "恢复中",
+          "stabilized": "已稳定"
+        }
       },
       "layerHelp": {
         "title": "地图图层指南",
@@ -1500,6 +1595,69 @@
         "exitShort": "退出",
         "reset": "重置测量",
         "exit": "退出测量"
+      },
+      "explainLayer": "解释 {{layer}} 图层",
+      "timeRange": "时间范围",
+      "markerBudget": "{{shown}}/{{total}} 标记",
+      "markerBudgetHint": "显示 {{shown}} 个标记，共 {{total}} 个 — 显示最重要的标记及当前视图附近的标记。地图对每个图层的标记数量进行了限制以保持交互响应；平移或缩放地图可显示其他标记。",
+      "webcamMarker": "标记",
+      "webcamModeToggle": "切换网络摄像头标记样式",
+      "webcamIconMode": "图标模式",
+      "webcamEmojiMode": "表情符号模式",
+      "webcam": {
+        "openOnWindy": "在 Windy 上打开 ↗",
+        "poweredByWindy": "由 Windy 提供",
+        "previewUnavailable": "预览不可用",
+        "loadingPreview": "加载预览…",
+        "loadingList": "加载列表…",
+        "listFailed": "加载网络摄像头列表失败",
+        "countLoading_other": "{{value}} 个网络摄像头 — 加载中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域关闭",
+          "tfr": "临时飞行限制",
+          "prohibited": "禁区",
+          "restricted": "限制区",
+          "danger": "危险区",
+          "military": "军事活动区",
+          "reserved": "空域预留",
+          "overflight": "飞越限制"
+        },
+        "feet": "{{value}} 英尺",
+        "feetAboveGround": "地面以上 {{value}} 英尺",
+        "anyAltitude": "任何高度",
+        "andHigher": "{{from}} 及以上",
+        "upTo": "至 {{to}}",
+        "groundTo": "地面至 {{to}}",
+        "range": "{{from}} 至 {{to}}",
+        "at": "在 {{at}}",
+        "startsToday": "今天 {{time}} 开始",
+        "startsOn": "{{date}} {{time}} 开始",
+        "permanent": "永久",
+        "todayAt": "今天 {{time}}",
+        "setTimesUntil": "按设定时间至 {{until}}",
+        "until": "至 {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "增强",
+          "weakening": "减弱",
+          "unchanged": "未变化",
+          "pending": "基准待定",
+          "excluded": "无读数"
+        },
+        "exclusions": {
+          "requestFailed": "源请求失败",
+          "baselineBackfillPending": "基准回填待定",
+          "insufficientValidDays": "有效天数不足",
+          "insufficientBaselineYears": "基准年份不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（较往年）",
+        "industrialCluster": "工业集群",
+        "country": "国家",
+        "kindLine": "{{kind}} · NO2 活动",
+        "window": "{{start}} 至 {{end}} · 有效 {{days}} 天"
       }
     },
     "cii": {
@@ -2085,9 +2243,6 @@
       "expandPanel": "展开面板",
       "addPanel": "添加面板",
       "addPanelsMore": "添加面板（还有 {{count}} 个）"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "越南语地图标签目前回退为英语显示。"
     },
     "serviceStatus": {
       "checkingServices": "正在检查服务...",
@@ -3936,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI排名",
-      "specialties": "专业领域"
+      "specialties": "专业领域",
+      "types": {
+        "global": "全球",
+        "regional": "区域",
+        "offshore": "离岸"
+      }
     },
     "centralBank": {
       "currency": "货币"
     },
     "commodityHub": {
-      "commodities": "大宗商品"
+      "commodities": "大宗商品",
+      "types": {
+        "exchange": "交易所",
+        "port": "港口",
+        "refinery": "炼油厂"
+      }
     },
     "iranEvent": {
       "relatedEvents": "相关事件"
@@ -3989,13 +4154,16 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",
       "watch": "关注",
-      "stable": "稳定"
+      "stable": "稳定",
+      "confirmed": "已确认"
     },
     "statusValues": {
       "active": "运行中",
@@ -4027,7 +4195,10 @@
       "operational": "运行中",
       "reduced": "减量运行",
       "offline": "停运",
-      "disputed": "有争议"
+      "disputed": "有争议",
+      "flowing": "输送中",
+      "cancelled": "已取消",
+      "closed": "已关闭"
     },
     "aptTactics": {
       "reconnaissance": "侦察",
@@ -4407,6 +4578,12 @@
         "death": "死亡",
         "encounter": "边境遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "突发新闻",
+      "high": "高活跃度",
+      "elevated": "活跃度上升",
+      "recent": "最近提及"
     }
   },
   "signals": {

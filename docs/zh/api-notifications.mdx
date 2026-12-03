@@ -84,6 +84,18 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 
 `POST /api/notify` 拒绝该事件类型:只有水库采集器会发布它。
 
+## 情报发现告警
+
+只有当 Pro 规则的 `eventTypes` 列出 `intelligence_finding` 时,规则才会收到它。在设置中对应 **Intelligence findings** 开关。`eventTypes` 为空的规则不会收到它,列出它也不会缩小规则的其他告警范围。发现由 World Monitor 的服务器生成,因此即使没有打开仪表盘标签页,也会送达规则列出的每个渠道。
+
+- **触发时机**:World Monitor 每 5 分钟对每个版本的新闻摘要和军机快照运行仪表盘的关联检测器。发现分为五种类型:`convergence`(多类来源报道同一事件)、`triangulation`(独立来源以最近 60 分钟内的报道互相印证一个事件)、`velocity_spike`(某个话题的报道量激增)、`military_surge`(某战区军机活动异常)和 `foreign_presence`(外国军机在某地区集中)。军事类发现来自 `full` 版本。规则只收到其自身版本的发现。
+- **重复**:持续发展的事件、持续激增的话题或仍在进行的激增保持同一个 `findingId`,因此只告警一次。只有当发现的严重级别升到高于此前发送过的所有级别时(例如变为 `critical`),才会再次告警。激增中断后再次出现,视为新的发现。
+- **严重级别**:新闻类发现的严重级别取决于检测器的置信度:0.9 及以上为 `critical`,0.75 及以上为 `high`,其余为 `medium`。军事类发现沿用仪表盘为其显示的严重级别。发现与其他告警一样遵循规则的灵敏度和静默时段,因此只接收 critical 事件的实时规则只会收到 critical 发现。只投递给实时规则,不进入摘要。
+- **范围**:`countries` 范围不会过滤该事件。请求该事件类型需要 Pro 权益,已不再是 Pro 的账户,其已有规则也不再收到发现。
+- **载荷**:`title`、`description`、`source`(`WorldMonitor correlation engine`)、`findingId`、`findingType`、`confidence`(0 到 1,保留两位小数),以及等于 `findingId`、在中继重发时保持不变的 `coalesceKey`。发现与某个事件相关时,包含该事件的主要文章 `link`。外国军机存在类发现在已知时包含运营方国家 `countryCode`。
+
+`POST /api/notify` 拒绝该事件类型:只有情报发现采集器会发布它。
+
 ## 全国航空交通骤降告警
 
 `aviation_traffic_collapse` 在一个国家的航空公司出港航班全面骤降时(例如全国地面停飞或空管系统故障)通知用户,恢复时再通知一次。覆盖美国、英国、法国、德国、西班牙和意大利。它是广播类型:`eventTypes` 为空的规则会收到它,列出了事件类型的规则只有在列表包含它时才会收到。

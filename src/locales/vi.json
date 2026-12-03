@@ -1291,7 +1291,15 @@
         "conflict": "Khu vực xung đột",
         "diseaseAlert": "Cảnh báo bệnh tật",
         "diseaseWarning": "Cảnh báo bệnh dịch",
-        "diseaseWatch": "Theo dõi bệnh tật"
+        "diseaseWatch": "Theo dõi bệnh tật",
+        "resilienceVeryLow": "Khả năng phục hồi: Rất thấp",
+        "resilienceLow": "Khả năng phục hồi: Thấp",
+        "resilienceModerate": "Khả năng phục hồi: Trung bình",
+        "resilienceHigh": "Khả năng phục hồi: Cao",
+        "resilienceVeryHigh": "Khả năng phục hồi: Rất cao",
+        "breakthrough": "Bước ngoặt",
+        "happyCountry": "Quốc gia hạnh phúc",
+        "instabilityScale": "Thang đo độ bất ổn định"
       },
       "layerGuide": "Hướng dẫn Lớp",
       "layerWarningTitle": "Lưu ý về hiệu suất",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "Cảnh báo Canada",
         "notamAirspace": "Hạn chế không phận NOTAM",
         "no2Activity": "Hoạt động công nghiệp",
-        "reservoirLevels": "Mực nước"
+        "reservoirLevels": "Mực nước",
+        "radiationWatch": "Giám sát bức xạ",
+        "aircraftEmergencies": "Tình huống khẩn cấp máy bay",
+        "resilienceScore": "Khả năng phục hồi quốc gia",
+        "sanctions": "Lệnh trừng phạt",
+        "miningSites": "Các địa điểm khai thác",
+        "processingPlants": "Nhà máy chế biến",
+        "commodityPorts": "Cảng hàng hóa",
+        "webcams": "Webcam trực tiếp",
+        "diseaseOutbreaks": "Bùng phát bệnh dịch",
+        "storageFacilities": "Cơ sở lưu trữ",
+        "fuelShortages": "Thiếu hụt nhiên liệu",
+        "liveTankers": "Vị trí tàu chở dầu trực tiếp",
+        "hormuzBypass": "Vượt tuyến Hormuz STS"
       },
       "tooltip": {
         "earthquake": "Động đất",
@@ -1397,7 +1418,81 @@
         "lastMonth": "tháng trước",
         "sourceUnhcrOdp": "Nguồn: Cổng dữ liệu hoạt động của UNHCR",
         "displaced": "người phải rời bỏ nơi ở",
-        "sourceIdmc": "Nguồn: IDMC"
+        "sourceIdmc": "Nguồn: IDMC",
+        "forecastTrack": "Đường đi dự báo",
+        "pastTrack": "Đường đi trước đây",
+        "forecastCone": "Nón dự báo độ không chắc chắn",
+        "notObservedFootprint": "Không phải vết bão quan sát được",
+        "imdCyclone": "Bão theo IMD",
+        "forecastWindRadii": "Bán kính gió dự báo {{threshold}} kt",
+        "imdSource": "Bộ Khí tượng Ấn Độ · không phải vết quan sát được",
+        "vsBaseline": "{{delta}} so với đường cơ sở",
+        "notamClosure": "ĐÓNG CỬA NOTAM",
+        "noNo2Region": "Không có vùng theo dõi hoạt động NO2",
+        "plantTypes": {
+          "smelter": "Nhà máy luyện kim",
+          "refinery": "Nhà máy tinh luyện",
+          "separation": "Nhà máy tách chiết",
+          "processing": "Nhà máy chế biến"
+        },
+        "gpsJamming": "Nhiễu GPS",
+        "trafficAnomaly": "Bất thường giao thông",
+        "positiveEvent": "Sự kiện tích cực",
+        "happiness": "Hạnh phúc",
+        "noCiiData": "Không có dữ liệu bất ổn định quốc gia",
+        "noResilienceData": "Không có dữ liệu khả năng phục hồi",
+        "insufficientData": "Dữ liệu không đủ",
+        "lowConfidence": "Độ tin cậy thấp",
+        "outsideHeadlineRanking": "Ngoài bảng xếp hạng chính",
+        "visualBand": "Mức hình ảnh",
+        "apiLevel": "Mức API",
+        "renewable": "Tái tạo",
+        "resolution": "Độ phân giải",
+        "webcam": "Webcam",
+        "parties": "Các bên",
+        "casualties": "Thương vong",
+        "escalation": "Leo thang: {{score}}/5",
+        "usniInPort": "trong cảng, theo USNI",
+        "usniApprox": "xấp xỉ, theo USNI",
+        "activity": "Hoạt động",
+        "ddosTarget": "Mục tiêu DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} lưu lượng tấn công",
+        "wildfire": "Cháy rừng",
+        "fire": "Cháy",
+        "brightness": "Độ sáng",
+        "versus": "{{a}} so với {{b}}",
+        "displacement": "Di dời",
+        "refugees": "Người tị nạn",
+        "level": "Mức",
+        "launchFrequency": "Tần suất phóng",
+        "avgDelay": "trung bình {{minutes}} phút",
+        "noUcdpData": "Không tìm thấy dữ liệu UCDP.",
+        "historyLoadFailed": "Không thể tải lịch sử.",
+        "namedFinancialCenter": "trung tâm tài chính {{name}}",
+        "basesCount_other": "{{value}} căn cứ",
+        "cases_other": "{{value}} trường hợp",
+        "sourcesReporting_other": "{{value}} nguồn báo cáo",
+        "webcamsCount_other": "{{value}} webcam",
+        "conflictEventsCount_other": "{{value}} sự kiện xung đột",
+        "fatalitiesCount_other": "{{value}} ca tử vong",
+        "climateTypes": {
+          "warm": "Bất thường ấm",
+          "cold": "Bất thường lạnh",
+          "wet": "Bất thường ẩm",
+          "dry": "Bất thường khô",
+          "mixed": "Bất thường hỗn hợp"
+        },
+        "renewableTypes": {
+          "solar": "Năng lượng mặt trời",
+          "wind": "Năng lượng gió",
+          "hydro": "Thủy điện",
+          "geothermal": "Địa nhiệt"
+        },
+        "recoveryStatus": {
+          "recovered": "Đã phục hồi",
+          "recovering": "Đang phục hồi",
+          "stabilized": "Đã ổn định"
+        }
       },
       "layerHelp": {
         "title": "Hướng dẫn Lớp Bản đồ",
@@ -1500,6 +1595,69 @@
         "exitShort": "Thoát",
         "reset": "Đặt lại phép đo",
         "exit": "Thoát phép đo"
+      },
+      "explainLayer": "Giải thích lớp {{layer}}",
+      "timeRange": "Khoảng thời gian",
+      "markerBudget": "{{shown}}/{{total}} điểm đánh dấu",
+      "markerBudgetHint": "Hiển thị {{shown}} trong {{total}} điểm đánh dấu — những điểm quan trọng nhất và những điểm gần nhất với chế độ xem hiện tại. Bản đồ giới hạn các điểm đánh dấu trên mỗi lớp để tương tác mượt mà; di chuyển bản đồ hoặc phóng to để hiển thị những điểm khác.",
+      "webcamMarker": "Điểm đánh dấu",
+      "webcamModeToggle": "Chuyển đổi kiểu điểm đánh dấu webcam",
+      "webcamIconMode": "chế độ biểu tượng",
+      "webcamEmojiMode": "chế độ emoji",
+      "webcam": {
+        "openOnWindy": "Mở trên Windy ↗",
+        "poweredByWindy": "Được cung cấp bởi Windy",
+        "previewUnavailable": "Xem trước không khả dụng",
+        "loadingPreview": "Đang tải xem trước…",
+        "loadingList": "Đang tải danh sách…",
+        "listFailed": "Không thể tải danh sách webcam",
+        "countLoading_other": "{{value}} webcam — đang tải…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Không phận đóng cửa",
+          "tfr": "Hạn chế bay tạm thời",
+          "prohibited": "Khu vực cấm",
+          "restricted": "Khu vực hạn chế",
+          "danger": "Khu vực nguy hiểm",
+          "military": "Khu vực hoạt động quân sự",
+          "reserved": "Đặt trước không phận",
+          "overflight": "Hạn chế bay qua"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft trên mặt đất",
+        "anyAltitude": "Bất kỳ độ cao nào",
+        "andHigher": "{{from}} trở lên",
+        "upTo": "Tối đa {{to}}",
+        "groundTo": "Mặt đất đến {{to}}",
+        "range": "{{from}} đến {{to}}",
+        "at": "Tại {{at}}",
+        "startsToday": "Bắt đầu lúc {{time}} hôm nay",
+        "startsOn": "Bắt đầu {{date}}, {{time}}",
+        "permanent": "Thường trực",
+        "todayAt": "lúc {{time}} hôm nay",
+        "setTimesUntil": "Vào những thời điểm định sẵn cho đến {{until}}",
+        "until": "Cho đến {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Tăng cường",
+          "weakening": "Suy yếu",
+          "unchanged": "Không thay đổi",
+          "pending": "Đang chờ giá trị cơ sở",
+          "excluded": "Không có số đo"
+        },
+        "exclusions": {
+          "requestFailed": "Yêu cầu nguồn thất bại",
+          "baselineBackfillPending": "Đang chờ bổ sung dữ liệu cơ sở",
+          "insufficientValidDays": "Số ngày hợp lệ không đủ",
+          "insufficientBaselineYears": "Số năm cơ sở không đủ"
+        },
+        "vsPriorYears": "{{state}} {{change}} so với các năm trước",
+        "industrialCluster": "Cụm công nghiệp",
+        "country": "Quốc gia",
+        "kindLine": "{{kind}} · Hoạt động NO2",
+        "window": "{{start}} đến {{end}} · {{days}} ngày hợp lệ"
       }
     },
     "cii": {
@@ -2085,9 +2243,6 @@
       "expandPanel": "Mở rộng bảng điều khiển",
       "addPanel": "Thêm bảng điều khiển",
       "addPanelsMore": "Thêm bảng điều khiển (còn {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Nhãn bản đồ hiện sẽ dùng tiếng Anh khi chọn tiếng Việt."
     },
     "serviceStatus": {
       "checkingServices": "Đang kiểm tra dịch vụ...",
@@ -3936,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "XẾP HẠNG GFCI",
-      "specialties": "CHUYÊN MÔN"
+      "specialties": "CHUYÊN MÔN",
+      "types": {
+        "global": "Toàn cầu",
+        "regional": "Khu vực",
+        "offshore": "Ngoài khơi"
+      }
     },
     "centralBank": {
       "currency": "TIỀN TỆ"
     },
     "commodityHub": {
-      "commodities": "HÀNG HÓA"
+      "commodities": "HÀNG HÓA",
+      "types": {
+        "exchange": "Sàn giao dịch",
+        "port": "Cảng",
+        "refinery": "Nhà máy lọc dầu"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Sự kiện Liên quan"
@@ -3989,13 +4154,16 @@
       "unknown": "Không rõ",
       "critical": "Nguy cấp",
       "high": "Cao",
+      "veryHigh": "Rất cao",
       "medium": "Trung bình",
       "low": "Thấp",
+      "veryLow": "Rất thấp",
       "elevated": "Tăng cao",
       "normal": "Bình thường",
       "spike": "Tăng đột biến",
       "watch": "Theo dõi",
-      "stable": "Ổn định"
+      "stable": "Ổn định",
+      "confirmed": "Đã xác nhận"
     },
     "statusValues": {
       "active": "Đang hoạt động",
@@ -4027,7 +4195,10 @@
       "operational": "Đang hoạt động",
       "reduced": "Giảm công suất",
       "offline": "Ngừng hoạt động",
-      "disputed": "Đang tranh chấp"
+      "disputed": "Đang tranh chấp",
+      "flowing": "Đang lưu thông",
+      "cancelled": "Đã hủy",
+      "closed": "Đã đóng"
     },
     "aptTactics": {
       "reconnaissance": "Trinh sát",
@@ -4407,6 +4578,12 @@
         "death": "Tử vong",
         "encounter": "Trường hợp ghi nhận tại biên giới"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Tin nóng",
+      "high": "Hoạt động cao",
+      "elevated": "Hoạt động gia tăng",
+      "recent": "Những đề cập gần đây"
     }
   },
   "signals": {

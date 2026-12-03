@@ -1445,7 +1445,15 @@
         "conflict": "Konfliktuszóna",
         "diseaseAlert": "Betegség-riasztás",
         "diseaseWarning": "Betegség-figyelmeztetés",
-        "diseaseWatch": "Betegség-megfigyelés"
+        "diseaseWatch": "Betegség-megfigyelés",
+        "resilienceVeryLow": "Ellenálló képesség: Nagyon alacsony",
+        "resilienceLow": "Ellenálló képesség: Alacsony",
+        "resilienceModerate": "Ellenálló képesség: Közepes",
+        "resilienceHigh": "Ellenálló képesség: Magas",
+        "resilienceVeryHigh": "Ellenálló képesség: Nagyon magas",
+        "breakthrough": "Áttörés",
+        "happyCountry": "Boldog ország",
+        "instabilityScale": "Instabilitási skála"
       },
       "layerGuide": "Réteg útmutató",
       "layerWarningTitle": "Teljesítményre vonatkozó figyelmeztetés",
@@ -1517,7 +1525,20 @@
         "canadaAlerts": "Kanadai riasztások",
         "notamAirspace": "NOTAM légtéri korlátozások",
         "no2Activity": "Ipari aktivitás",
-        "reservoirLevels": "Vízszintek"
+        "reservoirLevels": "Vízszintek",
+        "radiationWatch": "Sugárzási megfigyelés",
+        "aircraftEmergencies": "Repülőgép-vészhelyzetek",
+        "resilienceScore": "Országok ellenálló képessége",
+        "sanctions": "Szankciók",
+        "miningSites": "Bányászati helyek",
+        "processingPlants": "Feldolgozóüzemek",
+        "commodityPorts": "Árukikötők",
+        "webcams": "Élő webkamerák",
+        "diseaseOutbreaks": "Járványkitörések",
+        "storageFacilities": "Tárolólétesítmények",
+        "fuelShortages": "Üzemanyaghiány",
+        "liveTankers": "Tankerek élő pozíciói",
+        "hormuzBypass": "Hormuzi elkerülő STS"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1551,7 +1572,87 @@
         "lastMonth": "a múlt hónapban",
         "sourceUnhcrOdp": "Forrás: az UNHCR operatív adatportálja",
         "displaced": "lakóhelyét elhagyni kényszerült",
-        "sourceIdmc": "Forrás: IDMC"
+        "sourceIdmc": "Forrás: IDMC",
+        "forecastTrack": "Előrejelzett pálya",
+        "pastTrack": "Korábbi pálya",
+        "forecastCone": "Előrejelzett bizonytalansági kúp",
+        "notObservedFootprint": "Nem megfigyelt viharlenyomat",
+        "imdCyclone": "IMD ciklon",
+        "forecastWindRadii": "Előrejelzett szélsugár {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nem megfigyelt lenyomat",
+        "vsBaseline": "{{delta}} az alapértékhez képest",
+        "notamClosure": "NOTAM LEZÁRÁS",
+        "noNo2Region": "Nem tartozik NO2-aktivitási régióhoz",
+        "plantTypes": {
+          "smelter": "Olvasztómű",
+          "refinery": "Finomító",
+          "separation": "Szétválasztó üzem",
+          "processing": "Feldolgozóüzem"
+        },
+        "gpsJamming": "GPS-zavarás",
+        "trafficAnomaly": "Forgalmi anomália",
+        "positiveEvent": "Pozitív esemény",
+        "happiness": "Boldogság",
+        "noCiiData": "Nincs országinstabilitási adat",
+        "noResilienceData": "Nincs rugalmassági adat",
+        "insufficientData": "Elégtelen adatok",
+        "lowConfidence": "Alacsony megbízhatóság",
+        "outsideHeadlineRanking": "A fő rangsoron kívül",
+        "visualBand": "Vizuális sáv",
+        "apiLevel": "API szint",
+        "renewable": "Megújuló",
+        "resolution": "Felbontás",
+        "webcam": "Webkamera",
+        "parties": "Felek",
+        "casualties": "Veszteségek",
+        "escalation": "Eszkaláció: {{score}}/5",
+        "usniInPort": "kikötőben, USNI szerint",
+        "usniApprox": "hozzávetőleges, USNI szerint",
+        "activity": "Tevékenység",
+        "ddosTarget": "DDoS cél: {{country}}",
+        "attackTrafficShare": "{{share}} a támadási forgalomból",
+        "wildfire": "Erdőtűz",
+        "fire": "Tűz",
+        "brightness": "Fényerősség",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Kényszerű menekülés",
+        "refugees": "Menekültek",
+        "level": "Szint",
+        "launchFrequency": "Indítási gyakoriság",
+        "avgDelay": "átl. {{minutes}} perc",
+        "noUcdpData": "Nincs UCDP adat.",
+        "historyLoadFailed": "Az előzmények nem tölthetők be.",
+        "namedFinancialCenter": "{{name}} pénzügyi központ",
+        "basesCount_one": "{{value}} támaszpont",
+        "basesCount_other": "{{value}} támaszpont",
+        "cases_one": "{{value}} eset",
+        "cases_other": "{{value}} eset",
+        "sourcesReporting_one": "{{value}} forrás jelenti",
+        "sourcesReporting_other": "{{value}} forrás jelenti",
+        "webcamsCount_one": "{{value}} webkamera",
+        "webcamsCount_other": "{{value}} webkamera",
+        "conflictEventsCount_one": "{{value}} konfliktus esemény",
+        "conflictEventsCount_other": "{{value}} konfliktus esemény",
+        "fatalitiesCount_one": "{{value}} halott",
+        "fatalitiesCount_other": "{{value}} halott",
+        "climateTypes": {
+          "warm": "Meleg anomália",
+          "cold": "Hideg anomália",
+          "wet": "Nedves anomália",
+          "dry": "Száraz anomália",
+          "mixed": "Vegyes anomália"
+        },
+        "renewableTypes": {
+          "solar": "Napenergia",
+          "wind": "Szélenergia",
+          "hydro": "Vízenergia",
+          "geothermal": "Geotermikus energia"
+        },
+        "recoveryStatus": {
+          "recovered": "Helyreállítva",
+          "recovering": "Helyreállítás alatt",
+          "stabilized": "Stabilizálva"
+        }
       },
       "layerHelp": {
         "title": "Térképrétegek útmutatója",
@@ -1654,6 +1755,70 @@
         "exitShort": "Kilépés",
         "reset": "Mérés alaphelyzete",
         "exit": "Kilépés a mérésből"
+      },
+      "explainLayer": "{{layer}} réteg magyarázata",
+      "timeRange": "Időtartomány",
+      "markerBudget": "{{shown}}/{{total}} jelölő",
+      "markerBudgetHint": "{{total}} jelölőből {{shown}} látható — a legjelentősebbek és a jelenlegi nézethez legközelebbiek. A térkép rétegenként korlátozza a jelölők számát, hogy a kezelés gyors maradjon; mozgassa vagy nagyítsa a térképet a többi megjelenítéséhez.",
+      "webcamMarker": "Jelölő",
+      "webcamModeToggle": "Webkamera-jelölő stílusának váltása",
+      "webcamIconMode": "ikon mód",
+      "webcamEmojiMode": "emoji mód",
+      "webcam": {
+        "openOnWindy": "Megnyitás a Windyn ↗",
+        "poweredByWindy": "A Windy szolgáltatása",
+        "previewUnavailable": "Előnézet nem elérhető",
+        "loadingPreview": "Előnézet betöltése…",
+        "loadingList": "Lista betöltése…",
+        "listFailed": "Webkamera lista betöltése sikertelen",
+        "countLoading_one": "{{value}} webkamera — betöltés…",
+        "countLoading_other": "{{value}} webkamera — betöltés…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Légtér lezárva",
+          "tfr": "Ideiglenes repülési korlátozás",
+          "prohibited": "Tiltott terület",
+          "restricted": "Korlátozott terület",
+          "danger": "Veszélyes terület",
+          "military": "Katonai műveleti terület",
+          "reserved": "Légtér foglalás",
+          "overflight": "Átrepülési korlátozás"
+        },
+        "feet": "{{value}} láb",
+        "feetAboveGround": "{{value}} láb a földtől",
+        "anyAltitude": "Bármilyen magasság",
+        "andHigher": "{{from}} és afölött",
+        "upTo": "Legfeljebb: {{to}}",
+        "groundTo": "Talajszinttől: {{to}}",
+        "range": "{{from}} és {{to}} között",
+        "at": "{{at}} magasságban",
+        "startsToday": "Kezdés: ma {{time}}",
+        "startsOn": "Kezdés: {{date}}, {{time}}",
+        "permanent": "Állandó",
+        "todayAt": "ma {{time}}",
+        "setTimesUntil": "Meghatározott időpontokban, vége: {{until}}",
+        "until": "Vége: {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Erősödik",
+          "weakening": "Gyengül",
+          "unchanged": "Változatlan",
+          "pending": "Alapérték függőben",
+          "excluded": "Nincs leolvasás"
+        },
+        "exclusions": {
+          "requestFailed": "Forrás lekérése nem sikerült",
+          "baselineBackfillPending": "Alapérték visszatöltése függőben",
+          "insufficientValidDays": "Nincs elegendő érvényes nap",
+          "insufficientBaselineYears": "Nincs elegendő alapérték év"
+        },
+        "vsPriorYears": "{{state}} {{change}} az előző évekhez képest",
+        "industrialCluster": "Ipari klaszter",
+        "country": "Ország",
+        "kindLine": "{{kind}} · NO2 aktivitás",
+        "window": "{{start}} és {{end}} között · {{days}} érvényes nap"
       }
     },
     "cii": {
@@ -2427,9 +2592,6 @@
       "expandPanel": "Panel kiterjesztése",
       "addPanel": "Panel hozzáadása",
       "addPanelsMore": "Panelek hozzáadása (még {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "A térképcímkék jelenleg angolra esnek vissza a vietnámi nyelvben."
     },
     "internetDisruptions": {
       "noOutages": "Nincsenek aktív leállások detektálva",
@@ -4027,13 +4189,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANGSOR",
-      "specialties": "SZAKTERÜLETEK"
+      "specialties": "SZAKTERÜLETEK",
+      "types": {
+        "global": "Globális",
+        "regional": "Regionális",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ÁRUCIKKEK"
+      "commodities": "ÁRUCIKKEK",
+      "types": {
+        "exchange": "Tőzsde",
+        "port": "Kikötő",
+        "refinery": "Olajfinomító"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Kapcsolódó események"
@@ -4080,13 +4252,16 @@
       "unknown": "Ismeretlen",
       "critical": "Kritikus",
       "high": "Magas",
+      "veryHigh": "Nagyon magas",
       "medium": "Közepes",
       "low": "Alacsony",
+      "veryLow": "Nagyon alacsony",
       "elevated": "Emelkedett",
       "normal": "Normál",
       "spike": "Kiugrás",
       "watch": "Figyelés",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Megerősített"
     },
     "statusValues": {
       "active": "Aktív",
@@ -4118,7 +4293,10 @@
       "operational": "Üzemel",
       "reduced": "Csökkentett",
       "offline": "Üzemen kívül",
-      "disputed": "Vitatott"
+      "disputed": "Vitatott",
+      "flowing": "Áramlik",
+      "cancelled": "Törölve",
+      "closed": "Lezárva"
     },
     "aptTactics": {
       "reconnaissance": "Felderítés",
@@ -4499,6 +4677,12 @@
         "death": "Halálesetek",
         "encounter": "Határon rögzített esetek"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Friss hírek",
+      "high": "Magas aktivitás",
+      "elevated": "Megemelkedett aktivitás",
+      "recent": "Friss említések"
     }
   },
   "signals": {

@@ -1291,7 +1291,15 @@
         "conflict": "衝突區域",
         "diseaseAlert": "疾病警報",
         "diseaseWarning": "疾病預警",
-        "diseaseWatch": "疾病監測"
+        "diseaseWatch": "疾病監測",
+        "resilienceVeryLow": "韌性：極低",
+        "resilienceLow": "韌性：低",
+        "resilienceModerate": "韌性：中等",
+        "resilienceHigh": "韌性：高",
+        "resilienceVeryHigh": "韌性：極高",
+        "breakthrough": "突破",
+        "happyCountry": "幸福國家",
+        "instabilityScale": "不穩定程度"
       },
       "layerGuide": "圖層指南",
       "layerWarningTitle": "效能提示",
@@ -1363,7 +1371,20 @@
         "canadaAlerts": "加拿大警報",
         "notamAirspace": "NOTAM 空域限制",
         "no2Activity": "工業活動",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "輻射監測",
+        "aircraftEmergencies": "航空器緊急情況",
+        "resilienceScore": "國家韌性",
+        "sanctions": "制裁",
+        "miningSites": "礦場",
+        "processingPlants": "加工廠",
+        "commodityPorts": "大宗商品港口",
+        "webcams": "即時網路攝影機",
+        "diseaseOutbreaks": "疾病爆發",
+        "storageFacilities": "儲存設施",
+        "fuelShortages": "燃料短缺",
+        "liveTankers": "油輪即時位置",
+        "hormuzBypass": "霍爾木茲繞行與過駁"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1397,7 +1418,81 @@
         "lastMonth": "上月",
         "sourceUnhcrOdp": "來源：聯合國難民署業務資料門戶",
         "displaced": "人流離失所",
-        "sourceIdmc": "來源：IDMC"
+        "sourceIdmc": "來源：IDMC",
+        "forecastTrack": "預報軌跡",
+        "pastTrack": "過往軌跡",
+        "forecastCone": "預報不確定性範圍",
+        "notObservedFootprint": "非觀測風暴足跡",
+        "imdCyclone": "IMD氣旋",
+        "forecastWindRadii": "預報風速半徑 {{threshold}} kt",
+        "imdSource": "印度氣象部 · 非觀測足跡",
+        "vsBaseline": "相比基準值 {{delta}}",
+        "notamClosure": "NOTAM關閉",
+        "noNo2Region": "無NO2活動監測區域",
+        "plantTypes": {
+          "smelter": "冶煉廠",
+          "refinery": "精煉廠",
+          "separation": "分離廠",
+          "processing": "加工廠"
+        },
+        "gpsJamming": "GPS干擾",
+        "trafficAnomaly": "交通異常",
+        "positiveEvent": "積極事件",
+        "happiness": "幸福度",
+        "noCiiData": "無國家不穩定性資料",
+        "noResilienceData": "無韌性資料",
+        "insufficientData": "資料不足",
+        "lowConfidence": "置信度低",
+        "outsideHeadlineRanking": "未進入主排行",
+        "visualBand": "視覺等級",
+        "apiLevel": "API級別",
+        "renewable": "可再生能源",
+        "resolution": "解析度",
+        "webcam": "網路攝影機",
+        "parties": "參與方",
+        "casualties": "傷亡人數",
+        "escalation": "升級：{{score}}/5",
+        "usniInPort": "在港，根據USNI",
+        "usniApprox": "約略位置，根據USNI",
+        "activity": "活動",
+        "ddosTarget": "DDoS目標：{{country}}",
+        "attackTrafficShare": "攻擊流量的 {{share}}",
+        "wildfire": "野火",
+        "fire": "火災",
+        "brightness": "亮度",
+        "versus": "{{a}} 對比 {{b}}",
+        "displacement": "流離失所",
+        "refugees": "難民",
+        "level": "級別",
+        "launchFrequency": "發射頻率",
+        "avgDelay": "平均 {{minutes}} 分鐘",
+        "noUcdpData": "未找到 UCDP 資料。",
+        "historyLoadFailed": "無法載入歷史記錄。",
+        "namedFinancialCenter": "{{name}} 金融中心",
+        "basesCount_other": "{{value}} 個基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 個資訊源報告",
+        "webcamsCount_other": "{{value}} 個網路攝影機",
+        "conflictEventsCount_other": "{{value}} 起衝突事件",
+        "fatalitiesCount_other": "{{value}} 人喪生",
+        "climateTypes": {
+          "warm": "溫暖異常",
+          "cold": "寒冷異常",
+          "wet": "潮溼異常",
+          "dry": "乾燥異常",
+          "mixed": "混合異常"
+        },
+        "renewableTypes": {
+          "solar": "太陽能",
+          "wind": "風能",
+          "hydro": "水力發電",
+          "geothermal": "地熱能"
+        },
+        "recoveryStatus": {
+          "recovered": "已恢復",
+          "recovering": "恢復中",
+          "stabilized": "已穩定"
+        }
       },
       "layerHelp": {
         "title": "地圖圖層指南",
@@ -1500,6 +1595,69 @@
         "exitShort": "退出",
         "reset": "重置測量",
         "exit": "退出測量"
+      },
+      "explainLayer": "解釋 {{layer}} 圖層",
+      "timeRange": "時間範圍",
+      "markerBudget": "{{shown}}/{{total}} 標記",
+      "markerBudgetHint": "顯示 {{shown}} 個標記，共 {{total}} 個 — 顯示最重要的標記及當前檢視附近的標記。地圖對每個圖層的標記數量進行了限制以保持互動響應；平移或縮放地圖可顯示其他標記。",
+      "webcamMarker": "標記",
+      "webcamModeToggle": "切換網路攝影機標記樣式",
+      "webcamIconMode": "圖示模式",
+      "webcamEmojiMode": "表情符號模式",
+      "webcam": {
+        "openOnWindy": "在 Windy 上開啟 ↗",
+        "poweredByWindy": "由 Windy 提供",
+        "previewUnavailable": "預覽不可用",
+        "loadingPreview": "載入預覽…",
+        "loadingList": "載入列表…",
+        "listFailed": "載入網路攝影機列表失敗",
+        "countLoading_other": "{{value}} 個網路攝影機 — 載入中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域關閉",
+          "tfr": "臨時飛行限制",
+          "prohibited": "禁區",
+          "restricted": "限制區",
+          "danger": "危險區",
+          "military": "軍事活動區",
+          "reserved": "空域預留",
+          "overflight": "飛越限制"
+        },
+        "feet": "{{value}} 英尺",
+        "feetAboveGround": "地面以上 {{value}} 英尺",
+        "anyAltitude": "任何高度",
+        "andHigher": "{{from}} 及以上",
+        "upTo": "至 {{to}}",
+        "groundTo": "地面至 {{to}}",
+        "range": "{{from}} 至 {{to}}",
+        "at": "在 {{at}}",
+        "startsToday": "今天 {{time}} 開始",
+        "startsOn": "{{date}} {{time}} 開始",
+        "permanent": "永久",
+        "todayAt": "今天 {{time}}",
+        "setTimesUntil": "按設定時間至 {{until}}",
+        "until": "至 {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "增強",
+          "weakening": "減弱",
+          "unchanged": "未變化",
+          "pending": "基準待定",
+          "excluded": "無讀數"
+        },
+        "exclusions": {
+          "requestFailed": "源請求失敗",
+          "baselineBackfillPending": "基準回填待定",
+          "insufficientValidDays": "有效天數不足",
+          "insufficientBaselineYears": "基準年份不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（較往年）",
+        "industrialCluster": "工業叢集",
+        "country": "國家",
+        "kindLine": "{{kind}} · NO2 活動",
+        "window": "{{start}} 至 {{end}} · 有效 {{days}} 天"
       }
     },
     "cii": {
@@ -2085,9 +2243,6 @@
       "expandPanel": "展開面板",
       "addPanel": "新增面板",
       "addPanelsMore": "新增面板（還有 {{count}} 個）"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "越南語地圖示籤目前回退為英語顯示。"
     },
     "serviceStatus": {
       "checkingServices": "正在檢查服務...",
@@ -3936,13 +4091,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI排名",
-      "specialties": "專業領域"
+      "specialties": "專業領域",
+      "types": {
+        "global": "全球",
+        "regional": "區域",
+        "offshore": "離岸"
+      }
     },
     "centralBank": {
       "currency": "貨幣"
     },
     "commodityHub": {
-      "commodities": "大宗商品"
+      "commodities": "大宗商品",
+      "types": {
+        "exchange": "交易所",
+        "port": "港口",
+        "refinery": "煉油廠"
+      }
     },
     "iranEvent": {
       "relatedEvents": "相關事件"
@@ -3989,13 +4154,16 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",
       "watch": "關注",
-      "stable": "穩定"
+      "stable": "穩定",
+      "confirmed": "已確認"
     },
     "statusValues": {
       "active": "執行中",
@@ -4027,7 +4195,10 @@
       "operational": "執行中",
       "reduced": "減量執行",
       "offline": "停運",
-      "disputed": "有爭議"
+      "disputed": "有爭議",
+      "flowing": "輸送中",
+      "cancelled": "已取消",
+      "closed": "已關閉"
     },
     "aptTactics": {
       "reconnaissance": "偵察",
@@ -4407,6 +4578,12 @@
         "death": "死亡",
         "encounter": "邊境遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "突發新聞",
+      "high": "高活躍度",
+      "elevated": "活躍度上升",
+      "recent": "最近提及"
     }
   },
   "signals": {

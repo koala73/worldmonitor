@@ -25,6 +25,7 @@ import { getChinaCorridorControlTowers } from './get-china-corridor-control-towe
 import { getCountryVulnerabilities } from './get-country-vulnerabilities';
 import { getChokepointDependencies } from './get-chokepoint-dependencies';
 import { listVulnerabilityRankings } from './list-vulnerability-rankings';
+import { getHormuzMonitor } from './get-hormuz-monitor';
 
 export const supplyChainHandler: SupplyChainServiceHandler = {
   getShippingRates,
@@ -52,4 +53,5 @@ export const supplyChainHandler: SupplyChainServiceHandler = {
   getCountryVulnerabilities,
   getChokepointDependencies,
   listVulnerabilityRankings,
+  getHormuzMonitor,
 };

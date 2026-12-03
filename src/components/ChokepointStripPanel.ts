@@ -38,10 +38,21 @@ function shortName(id: string): string {
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
-  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') return '—';
+  const lm = cp.liveMonitor;
+  const liveTotal = lm ? (Number.isFinite(lm.oil7d) ? lm.oil7d : 0) + (Number.isFinite(lm.bypass7d) ? lm.bypass7d : 0) : 0;
+  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') {
+    if (cp.id === 'hormuz_strait' && liveTotal > 0) {
+      return t('components.chokepointStrip.flow.mbd', { value: liveTotal.toFixed(1) });
+    }
+    return '—';
+  }
   const pct = est.baselineMbd > 0 ? Math.round((est.currentMbd / est.baselineMbd) * 100) : null;
   if (pct == null) return t('components.chokepointStrip.flow.mbd', { value: est.currentMbd.toFixed(1) });
-  return t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  const baseLabel = t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  if (cp.id === 'hormuz_strait' && lm && Number.isFinite(lm.bypass7d) && lm.bypass7d > 0) {
+    return `${baseLabel} (+${lm.bypass7d.toFixed(1)} mb/d bypass)`;
+  }
+  return baseLabel;
 }
 
 export class ChokepointStripPanel extends Panel {

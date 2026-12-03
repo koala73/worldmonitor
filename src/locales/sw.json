@@ -1445,7 +1445,15 @@
         "conflict": "Eneo la Migogoro",
         "diseaseAlert": "Tahadhari ya Ugonjwa",
         "diseaseWarning": "Onyo la Ugonjwa",
-        "diseaseWatch": "Uangalizi wa Magonjwa"
+        "diseaseWatch": "Uangalizi wa Magonjwa",
+        "resilienceVeryLow": "Ustahimilivu: Chini sana",
+        "resilienceLow": "Ustahimilivu: Chini",
+        "resilienceModerate": "Ustahimilivu: Wastani",
+        "resilienceHigh": "Ustahimilivu: Juu",
+        "resilienceVeryHigh": "Ustahimilivu: Juu sana",
+        "breakthrough": "Maboresho",
+        "happyCountry": "Nchi yenye furaha",
+        "instabilityScale": "Kiwango cha kutokuwa na utulivu"
       },
       "layerGuide": "Mwongozo wa Tabaka",
       "layerWarningTitle": "Notisi ya utendaji",
@@ -1517,7 +1525,20 @@
         "canadaAlerts": "Tahadhari za Kanada",
         "notamAirspace": "Vikwazo vya Anga la NOTAM",
         "no2Activity": "Shughuli za viwanda",
-        "reservoirLevels": "Viwango vya Maji"
+        "reservoirLevels": "Viwango vya Maji",
+        "radiationWatch": "Ufuatiliaji wa Mionzi",
+        "aircraftEmergencies": "Dharura za Ndege",
+        "resilienceScore": "Ustahimilivu wa Nchi",
+        "sanctions": "Vikwazo",
+        "miningSites": "Maeneo ya Uchimbaji",
+        "processingPlants": "Viwanda vya Uchakataji",
+        "commodityPorts": "Bandari za Bidhaa",
+        "webcams": "Kamera za Moja kwa Moja",
+        "diseaseOutbreaks": "Mlipuko wa Magonjwa",
+        "storageFacilities": "Vituo vya Hifadhi",
+        "fuelShortages": "Upungufu wa Mafuta",
+        "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa",
+        "hormuzBypass": "Njia Mbadala ya Hormuz STS"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",
@@ -1551,7 +1572,87 @@
         "lastMonth": "mwezi uliopita",
         "sourceUnhcrOdp": "Chanzo: Tovuti ya Data za Kiutendaji ya UNHCR",
         "displaced": "waliokimbia makazi",
-        "sourceIdmc": "Chanzo: IDMC"
+        "sourceIdmc": "Chanzo: IDMC",
+        "forecastTrack": "Njia ya utabiri",
+        "pastTrack": "Njia iliyopita",
+        "forecastCone": "Koni ya kutokuwa na uhakika wa utabiri",
+        "notObservedFootprint": "Sio alama ya kimbunga iliyotazamwa",
+        "imdCyclone": "Kimbunga cha IMD",
+        "forecastWindRadii": "Radiyi ya upepo wa utabiri {{threshold}} kt",
+        "imdSource": "India Meteorological Department · sio alama iliyotazamwa",
+        "vsBaseline": "{{delta}} dhidi ya kiwango cha msingi",
+        "notamClosure": "KUFUNGWA KWA NOTAM",
+        "noNo2Region": "Si eneo la shughuli za NO2",
+        "plantTypes": {
+          "smelter": "Tanuru ya kuyeyusha",
+          "refinery": "Kituo cha kusafisha",
+          "separation": "Kituo cha kutenganisha",
+          "processing": "Kituo cha usindikaji"
+        },
+        "gpsJamming": "Usumbufu wa GPS",
+        "trafficAnomaly": "Hitilafu ya trafiki",
+        "positiveEvent": "Tukio chanya",
+        "happiness": "Furaha",
+        "noCiiData": "Hakuna data ya ukosefu wa utulivu wa nchi",
+        "noResilienceData": "Hakuna data ya ustahimilivu",
+        "insufficientData": "Data haitoshi",
+        "lowConfidence": "Uhakika mdogo",
+        "outsideHeadlineRanking": "Nje ya orodha kuu",
+        "visualBand": "Kiwango cha kuona",
+        "apiLevel": "Kiwango cha API",
+        "renewable": "Nishati jadidifu",
+        "resolution": "Ubora wa picha",
+        "webcam": "Kamera ya wavuti",
+        "parties": "Pande",
+        "casualties": "Vifo na jeraha",
+        "escalation": "Kuongezeka kwa mvutano: {{score}}/5",
+        "usniInPort": "kwenye bandari, kwa USNI",
+        "usniApprox": "takriban, kwa USNI",
+        "activity": "Shughuli",
+        "ddosTarget": "Lengo la DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} ya trafiki ya mashambulizi",
+        "wildfire": "Moto wa nyika",
+        "fire": "Moto",
+        "brightness": "Mwangaza",
+        "versus": "{{a}} dhidi ya {{b}}",
+        "displacement": "Kuhamishwa",
+        "refugees": "Wakimbizi",
+        "level": "Kiwango",
+        "launchFrequency": "Mzunguko wa uzinduzi",
+        "avgDelay": "wastani {{minutes}} dakika",
+        "noUcdpData": "Hakuna data ya UCDP iliyopatikana.",
+        "historyLoadFailed": "Haiwezi kupakia historia.",
+        "namedFinancialCenter": "Kituo cha fedha {{name}}",
+        "basesCount_one": "{{value}} kituo",
+        "basesCount_other": "{{value}} vituo",
+        "cases_one": "{{value}} kesi",
+        "cases_other": "{{value}} kesi",
+        "sourcesReporting_one": "{{value}} chanzo kinachoripoti",
+        "sourcesReporting_other": "{{value}} vyanzo vinachoripoti",
+        "webcamsCount_one": "{{value}} kamera",
+        "webcamsCount_other": "{{value}} kamera",
+        "conflictEventsCount_one": "{{value}} tukio la mgogoro",
+        "conflictEventsCount_other": "{{value}} matukio ya mgogoro",
+        "fatalitiesCount_one": "{{value}} kifo",
+        "fatalitiesCount_other": "{{value}} vifo",
+        "climateTypes": {
+          "warm": "Kupotoka kwa joto",
+          "cold": "Kupotoka kwa baridi",
+          "wet": "Kupotoka kwa unyevu",
+          "dry": "Kupotoka kwa ukame",
+          "mixed": "Kupotoka mchanganyiko"
+        },
+        "renewableTypes": {
+          "solar": "Nishati ya Jua",
+          "wind": "Upepo",
+          "hydro": "Nishati ya Maji",
+          "geothermal": "Jotoardhi"
+        },
+        "recoveryStatus": {
+          "recovered": "Imepona",
+          "recovering": "Inapona",
+          "stabilized": "Imetulia"
+        }
       },
       "layerHelp": {
         "title": "Mwongozo wa Tabaka za Ramani",
@@ -1654,6 +1755,70 @@
         "exitShort": "Ondoka",
         "reset": "Weka upya kipimo",
         "exit": "Ondoka kwenye kipimo"
+      },
+      "explainLayer": "Eleza safu ya {{layer}}",
+      "timeRange": "Kipindi cha muda",
+      "markerBudget": "{{shown}}/{{total}} alama",
+      "markerBudgetHint": "Inaonyesha alama {{shown}} kati ya {{total}} — muhimu zaidi, na zile zilizo karibu zaidi na mwonekano wa sasa. Ramani inapunguza alama kwa kila safu ili mwingiliano ubaki wa haraka; sogeza au kuza ramani ili kuona zingine.",
+      "webcamMarker": "Alama",
+      "webcamModeToggle": "Badilisha mtindo wa alama ya kamera",
+      "webcamIconMode": "mtindo wa ikoni",
+      "webcamEmojiMode": "mtindo wa emoji",
+      "webcam": {
+        "openOnWindy": "Fungua kwa Windy ↗",
+        "poweredByWindy": "Inayoendeshwa na Windy",
+        "previewUnavailable": "Hakuna muhtasari",
+        "loadingPreview": "Inapakia muhtasari…",
+        "loadingList": "Inapakia orodha…",
+        "listFailed": "Haiwezi kupakia orodha ya kamera",
+        "countLoading_one": "{{value}} kamera — inapakia…",
+        "countLoading_other": "{{value}} kamera — inapakia…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Anga imefungwa",
+          "tfr": "Kizuizi cha ndege cha muda",
+          "prohibited": "Eneo lililozuiwa",
+          "restricted": "Eneo lililo na vikwazo",
+          "danger": "Eneo la hatari",
+          "military": "Eneo la uendeshaji wa kijeshi",
+          "reserved": "Anga iliyohifadhiwa",
+          "overflight": "Kizuizi cha kupita juu"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft juu ya ardhi",
+        "anyAltitude": "Urefu wowote",
+        "andHigher": "{{from}} na zaidi",
+        "upTo": "Hadi {{to}}",
+        "groundTo": "Ardhi hadi {{to}}",
+        "range": "{{from}} hadi {{to}}",
+        "at": "Kwenye {{at}}",
+        "startsToday": "Huanza leo saa {{time}}",
+        "startsOn": "Huanza {{date}}, {{time}}",
+        "permanent": "Kudumu",
+        "todayAt": "leo saa {{time}}",
+        "setTimesUntil": "Kwa nyakati zilizowekwa hadi {{until}}",
+        "until": "Hadi {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Inakuwa na nguvu",
+          "weakening": "Inakuwa dhaifu",
+          "unchanged": "Haijabadilika",
+          "pending": "Msingi unasubiriwa",
+          "excluded": "Hakuna usomaji"
+        },
+        "exclusions": {
+          "requestFailed": "Ombi la chanzo likashindwa",
+          "baselineBackfillPending": "Ujazaji wa msingi unasubiriwa",
+          "insufficientValidDays": "Siku halali hazitoshi",
+          "insufficientBaselineYears": "Miaka ya msingi haitoshi"
+        },
+        "vsPriorYears": "{{state}} {{change}} ikilinganishwa na miaka iliyotangulia",
+        "industrialCluster": "Kundi la viwanda",
+        "country": "Nchi",
+        "kindLine": "{{kind}} · Shughuli ya NO2",
+        "window": "{{start}} hadi {{end}} · {{days}} siku halali"
       }
     },
     "cii": {
@@ -2430,9 +2595,6 @@
       "expandPanel": "Panua paneli",
       "addPanel": "Ongeza Paneli",
       "addPanelsMore": "Ongeza paneli (nyingine {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Lebo za ramani kwa sasa zinarudi kwa Kiingereza kwa Kivietinamu."
     },
     "internetDisruptions": {
       "noOutages": "Hakuna hitilafu zinazoendelea zilizogunduliwa",
@@ -4027,13 +4189,23 @@
     },
     "financialCenter": {
       "gfciRank": "NAFASI YA GFCI",
-      "specialties": "WATAALAMU"
+      "specialties": "UTAALAMU",
+      "types": {
+        "global": "Kimataifa",
+        "regional": "Kikanda",
+        "offshore": "Nje ya nchi"
+      }
     },
     "centralBank": {
       "currency": "SARAFU"
     },
     "commodityHub": {
-      "commodities": "BIDHAA"
+      "commodities": "BIDHAA",
+      "types": {
+        "exchange": "Soko la bidhaa",
+        "port": "Bandari",
+        "refinery": "Kituo cha kusafisha"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Matukio Yanayohusiana"
@@ -4080,13 +4252,16 @@
       "unknown": "Haijulikani",
       "critical": "Hatari kubwa",
       "high": "Juu",
+      "veryHigh": "Juu sana",
       "medium": "Wastani",
       "low": "Chini",
+      "veryLow": "Chini sana",
       "elevated": "Imeongezeka",
       "normal": "Kawaida",
       "spike": "Ongezeko la ghafla",
       "watch": "Uangalizi",
-      "stable": "Imara"
+      "stable": "Imara",
+      "confirmed": "Imethibitishwa"
     },
     "statusValues": {
       "active": "Inafanya kazi",
@@ -4118,7 +4293,10 @@
       "operational": "Inafanya kazi",
       "reduced": "Imepunguzwa",
       "offline": "Haifanyi kazi",
-      "disputed": "Inabishaniwa"
+      "disputed": "Inabishaniwa",
+      "flowing": "Inatiririka",
+      "cancelled": "Iliyofutwa",
+      "closed": "Imefungwa"
     },
     "aptTactics": {
       "reconnaissance": "Upelelezi",
@@ -4499,6 +4677,12 @@
         "death": "Vifo",
         "encounter": "Matukio ya mpakani"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Habari za dharura",
+      "high": "Shughuli ya Juu",
+      "elevated": "Shughuli ya Kuinuka",
+      "recent": "Kutaja Hivi Karibuni"
     }
   },
   "signals": {

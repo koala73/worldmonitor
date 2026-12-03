@@ -1295,7 +1295,15 @@
         "conflict": "Ζώνη Σύγκρουσης",
         "diseaseAlert": "Προειδοποίηση Νόσου",
         "diseaseWarning": "Προειδοποίηση Νόσου",
-        "diseaseWatch": "Παρακολούθηση Νόσου"
+        "diseaseWatch": "Παρακολούθηση Νόσου",
+        "resilienceVeryLow": "Ανθεκτικότητα: Πολύ χαμηλή",
+        "resilienceLow": "Ανθεκτικότητα: Χαμηλή",
+        "resilienceModerate": "Ανθεκτικότητα: Μέτρια",
+        "resilienceHigh": "Ανθεκτικότητα: Υψηλή",
+        "resilienceVeryHigh": "Ανθεκτικότητα: Πολύ υψηλή",
+        "breakthrough": "Σημαντική πρόοδος",
+        "happyCountry": "Ευτυχισμένη χώρα",
+        "instabilityScale": "Κλίμακα αστάθειας"
       },
       "layerGuide": "Οδηγός Επιπέδων",
       "layerWarningTitle": "Σημείωση απόδοσης",
@@ -1367,7 +1375,20 @@
         "canadaAlerts": "Ειδοποιήσεις Καναδά",
         "notamAirspace": "Περιορισμοί Εναέριου Χώρου NOTAM",
         "no2Activity": "Βιομηχανική δραστηριότητα",
-        "reservoirLevels": "Στάθμες υδάτων"
+        "reservoirLevels": "Στάθμες υδάτων",
+        "radiationWatch": "Παρακολούθηση ακτινοβολίας",
+        "aircraftEmergencies": "Έκτακτα περιστατικά αεροσκαφών",
+        "resilienceScore": "Ανθεκτικότητα χώρας",
+        "sanctions": "Κυρώσεις",
+        "miningSites": "Ορυχεία",
+        "processingPlants": "Εγκαταστάσεις επεξεργασίας",
+        "commodityPorts": "Λιμάνια εμπορευμάτων",
+        "webcams": "Ζωντανές κάμερες",
+        "diseaseOutbreaks": "Εξάρσεις νοσημάτων",
+        "storageFacilities": "Εγκαταστάσεις αποθήκευσης",
+        "fuelShortages": "Έλλειψη καυσίμων",
+        "liveTankers": "Ζωντανές θέσεις δεξαμενόπλοιων",
+        "hormuzBypass": "Παράκαμψη Ορμούζ STS"
       },
       "tooltip": {
         "earthquake": "Σεισμός",
@@ -1401,7 +1422,87 @@
         "lastMonth": "τον προηγούμενο μήνα",
         "sourceUnhcrOdp": "Πηγή: Πύλη Επιχειρησιακών Δεδομένων της Ύπατης Αρμοστείας",
         "displaced": "εκτοπισμένοι",
-        "sourceIdmc": "Πηγή: IDMC"
+        "sourceIdmc": "Πηγή: IDMC",
+        "forecastTrack": "Πρόβλεψη τροχιάς",
+        "pastTrack": "Παρελθούσα τροχιά",
+        "forecastCone": "Κώνος πρόβλεψης αβεβαιότητας",
+        "notObservedFootprint": "Δεν είναι παρατηρημένο αποτύπωμα καταιγίδας",
+        "imdCyclone": "Κυκλώνας IMD",
+        "forecastWindRadii": "Πρόβλεψη ακτίνας ανέμων {{threshold}} kt",
+        "imdSource": "Ινδικό Μετεωρολογικό Τμήμα · δεν είναι παρατηρημένο αποτύπωμα",
+        "vsBaseline": "{{delta}} σε σχέση με την αναφορά",
+        "notamClosure": "ΚΛΕΙΣΙΜΟ NOTAM",
+        "noNo2Region": "Καμία περιοχή δραστηριότητας NO2",
+        "plantTypes": {
+          "smelter": "Χυτήριο",
+          "refinery": "Διυλιστήριο",
+          "separation": "Εγκατάσταση διαχωρισμού",
+          "processing": "Εγκατάσταση επεξεργασίας"
+        },
+        "gpsJamming": "Παρεμβολές GPS",
+        "trafficAnomaly": "Ανωμαλία κυκλοφορίας",
+        "positiveEvent": "Θετικό γεγονός",
+        "happiness": "Ευτυχία",
+        "noCiiData": "Δεν υπάρχουν δεδομένα αστάθειας χώρας",
+        "noResilienceData": "Δεν υπάρχουν δεδομένα ανθεκτικότητας",
+        "insufficientData": "Ανεπαρκή δεδομένα",
+        "lowConfidence": "Χαμηλή αξιοπιστία",
+        "outsideHeadlineRanking": "Εκτός κύριας κατάταξης",
+        "visualBand": "Οπτικό επίπεδο",
+        "apiLevel": "Επίπεδο API",
+        "renewable": "Ανανεώσιμη",
+        "resolution": "Ανάλυση",
+        "webcam": "Κάμερα",
+        "parties": "Πλευρές",
+        "casualties": "Απώλειες",
+        "escalation": "Κλιμάκωση: {{score}}/5",
+        "usniInPort": "στο λιμάνι, κατά USNI",
+        "usniApprox": "κατά προσέγγιση, κατά USNI",
+        "activity": "Δραστηριότητα",
+        "ddosTarget": "Στόχος DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} της κίνησης επιθέσεων",
+        "wildfire": "Δασική πυρκαγιά",
+        "fire": "Πυρκαγιά",
+        "brightness": "Φωτεινότητα",
+        "versus": "{{a}} εναντίον {{b}}",
+        "displacement": "Εκτοπισμός",
+        "refugees": "Πρόσφυγες",
+        "level": "Επίπεδο",
+        "launchFrequency": "Συχνότητα εκτόξευσης",
+        "avgDelay": "μέσ. {{minutes}} λεπτά",
+        "noUcdpData": "Δεν βρέθηκαν δεδομένα UCDP.",
+        "historyLoadFailed": "Δεν ήταν δυνατή η φόρτωση του ιστορικού.",
+        "namedFinancialCenter": "Χρηματοπιστωτικό κέντρο {{name}}",
+        "basesCount_one": "{{value}} βάση",
+        "basesCount_other": "{{value}} βάσεις",
+        "cases_one": "{{value}} περίπτωση",
+        "cases_other": "{{value}} περιπτώσεις",
+        "sourcesReporting_one": "{{value}} πηγή αναφέρει",
+        "sourcesReporting_other": "{{value}} πηγές αναφέρουν",
+        "webcamsCount_one": "{{value}} κάμερα",
+        "webcamsCount_other": "{{value}} κάμερες",
+        "conflictEventsCount_one": "{{value}} συγκρουσιακό γεγονός",
+        "conflictEventsCount_other": "{{value}} συγκρουσιακά γεγονότα",
+        "fatalitiesCount_one": "{{value}} νεκρός",
+        "fatalitiesCount_other": "{{value}} νεκροί",
+        "climateTypes": {
+          "warm": "Θερμή ανωμαλία",
+          "cold": "Ψυχρή ανωμαλία",
+          "wet": "Υγρή ανωμαλία",
+          "dry": "Ξηρή ανωμαλία",
+          "mixed": "Μικτή ανωμαλία"
+        },
+        "renewableTypes": {
+          "solar": "Ηλιακή",
+          "wind": "Αιολική",
+          "hydro": "Υδροηλεκτρική",
+          "geothermal": "Γεωθερμική"
+        },
+        "recoveryStatus": {
+          "recovered": "Ανέκαμψε",
+          "recovering": "Ανάκαμψη σε εξέλιξη",
+          "stabilized": "Σταθεροποιήθηκε"
+        }
       },
       "layerHelp": {
         "title": "Οδηγός Επιπέδων Χάρτη",
@@ -1504,6 +1605,70 @@
         "exitShort": "Έξοδος",
         "reset": "Επαναφορά μέτρησης",
         "exit": "Έξοδος από μέτρηση"
+      },
+      "explainLayer": "Επεξήγηση επιπέδου {{layer}}",
+      "timeRange": "Χρονικό εύρος",
+      "markerBudget": "{{shown}}/{{total}} δείκτες",
+      "markerBudgetHint": "Εμφανίζονται {{shown}} από {{total}} δείκτες — οι πιο σημαντικοί και όσοι βρίσκονται πλησιέστερα στην τρέχουσα προβολή. Ο χάρτης περιορίζει τους δείκτες ανά επίπεδο ώστε η αλληλεπίδραση να παραμένει γρήγορη. Μετακινήστε τον χάρτη ή κάντε ζουμ για να εμφανιστούν άλλοι.",
+      "webcamMarker": "Δείκτης",
+      "webcamModeToggle": "Εναλλαγή στυλ δείκτη κάμερας",
+      "webcamIconMode": "λειτουργία εικονιδίου",
+      "webcamEmojiMode": "λειτουργία emoji",
+      "webcam": {
+        "openOnWindy": "Άνοιγμα στο Windy ↗",
+        "poweredByWindy": "Με την υποστήριξη του Windy",
+        "previewUnavailable": "Προεπισκόπηση μη διαθέσιμη",
+        "loadingPreview": "Φόρτωση προεπισκόπησης…",
+        "loadingList": "Φόρτωση λίστας…",
+        "listFailed": "Αποτυχία φόρτωσης λίστας κάμερας",
+        "countLoading_one": "{{value}} κάμερα — φόρτωση…",
+        "countLoading_other": "{{value}} κάμερες — φόρτωση…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Εναέριος χώρος κλειστός",
+          "tfr": "Προσωρινή απαγόρευση πτήσης",
+          "prohibited": "Απαγορευμένη περιοχή",
+          "restricted": "Περιοχή με περιορισμούς",
+          "danger": "Περιοχή κινδύνου",
+          "military": "Στρατιωτική περιοχή επιχειρήσεων",
+          "reserved": "Κράτηση εναέριου χώρου",
+          "overflight": "Περιορισμός υπερπτήσης"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft πάνω από το έδαφος",
+        "anyAltitude": "Οποιοδήποτε ύψος",
+        "andHigher": "{{from}} και υψηλότερα",
+        "upTo": "Έως {{to}}",
+        "groundTo": "Έδαφος έως {{to}}",
+        "range": "{{from}} έως {{to}}",
+        "at": "Στο {{at}}",
+        "startsToday": "Ξεκινά σήμερα στις {{time}}",
+        "startsOn": "Ξεκινά {{date}}, {{time}}",
+        "permanent": "Μόνιμο",
+        "todayAt": "σήμερα στις {{time}}",
+        "setTimesUntil": "Σε καθορισμένες ώρες έως {{until}}",
+        "until": "Έως {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Ενισχύεται",
+          "weakening": "Εξασθενεί",
+          "unchanged": "Αμετάβλητο",
+          "pending": "Αναφορά βάσης σε αναμονή",
+          "excluded": "Χωρίς ανάγνωση"
+        },
+        "exclusions": {
+          "requestFailed": "Το αίτημα πηγής απέτυχε",
+          "baselineBackfillPending": "Συμπλήρωση βάσης σε αναμονή",
+          "insufficientValidDays": "Ανεπαρκείς έγκυρες μέρες",
+          "insufficientBaselineYears": "Ανεπαρκή χρόνια βάσης"
+        },
+        "vsPriorYears": "{{state}} {{change}} σε σχέση με προηγούμενα χρόνια",
+        "industrialCluster": "Βιομηχανική συστάδα",
+        "country": "Χώρα",
+        "kindLine": "{{kind}} · Δραστηριότητα NO2",
+        "window": "{{start}} έως {{end}} · {{days}} έγκυρες μέρες"
       }
     },
     "cii": {
@@ -2091,9 +2256,6 @@
       "expandPanel": "Ανάπτυξη πίνακα",
       "addPanel": "Προσθήκη πίνακα",
       "addPanelsMore": "Προσθήκη πινάκων ({{count}} ακόμα)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Οι ετικέτες χάρτη εμφανίζονται στα αγγλικά για τα βιετναμέζικα."
     },
     "serviceStatus": {
       "checkingServices": "Έλεγχος υπηρεσιών...",
@@ -3958,13 +4120,23 @@
     },
     "financialCenter": {
       "gfciRank": "ΚΑΤΑΤΑΞΗ GFCI",
-      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ"
+      "specialties": "ΕΙΔΙΚΟΤΗΤΕΣ",
+      "types": {
+        "global": "Παγκόσμιο",
+        "regional": "Περιφερειακό",
+        "offshore": "Υπεράκτιο"
+      }
     },
     "centralBank": {
       "currency": "ΝΟΜΙΣΜΑ"
     },
     "commodityHub": {
-      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ"
+      "commodities": "ΕΜΠΟΡΕΥΜΑΤΑ",
+      "types": {
+        "exchange": "Χρηματιστήριο",
+        "port": "Λιμάνι",
+        "refinery": "Διυλιστήριο"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Σχετικά Συμβάντα"
@@ -4011,13 +4183,16 @@
       "unknown": "Άγνωστο",
       "critical": "Κρίσιμο",
       "high": "Υψηλό",
+      "veryHigh": "Πολύ υψηλό",
       "medium": "Μεσαίο",
       "low": "Χαμηλό",
+      "veryLow": "Πολύ χαμηλό",
       "elevated": "Αυξημένο",
       "normal": "Κανονικό",
       "spike": "Αιχμή",
       "watch": "Επιτήρηση",
-      "stable": "Σταθερό"
+      "stable": "Σταθερό",
+      "confirmed": "Επιβεβαιωμένη"
     },
     "statusValues": {
       "active": "Ενεργό",
@@ -4049,7 +4224,10 @@
       "operational": "Σε λειτουργία",
       "reduced": "Μειωμένη",
       "offline": "Εκτός λειτουργίας",
-      "disputed": "Αμφισβητούμενη"
+      "disputed": "Αμφισβητούμενη",
+      "flowing": "Σε ροή",
+      "cancelled": "Ακυρώθηκε",
+      "closed": "Κλειστή"
     },
     "aptTactics": {
       "reconnaissance": "Αναγνώριση",
@@ -4430,6 +4608,12 @@
         "death": "Θάνατοι",
         "encounter": "Εντοπισμοί"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Τελευταία νέα",
+      "high": "Υψηλή δραστηριότητα",
+      "elevated": "Αυξημένη δραστηριότητα",
+      "recent": "Πρόσφατες αναφορές"
     }
   },
   "signals": {

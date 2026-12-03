@@ -550,7 +550,15 @@
         "conflict": "Zona de Conflito",
         "diseaseAlert": "Alerta de Doença",
         "diseaseWarning": "Aviso de Doença",
-        "diseaseWatch": "Monitoramento de Doença"
+        "diseaseWatch": "Monitoramento de Doença",
+        "resilienceVeryLow": "Resiliência: Muito baixa",
+        "resilienceLow": "Resiliência: Baixa",
+        "resilienceModerate": "Resiliência: Moderada",
+        "resilienceHigh": "Resiliência: Alta",
+        "resilienceVeryHigh": "Resiliência: Muito alta",
+        "breakthrough": "Avanço",
+        "happyCountry": "País feliz",
+        "instabilityScale": "Escala de instabilidade"
       },
       "timeAll": "Todos",
       "layers": {
@@ -605,7 +613,20 @@
         "canadaAlerts": "Alertas do Canadá",
         "notamAirspace": "Restrições de Espaço Aéreo NOTAM",
         "no2Activity": "Atividade industrial",
-        "reservoirLevels": "Níveis de água"
+        "reservoirLevels": "Níveis de água",
+        "radiationWatch": "Monitoramento de radiação",
+        "aircraftEmergencies": "Emergências aeronáuticas",
+        "resilienceScore": "Resiliência do país",
+        "sanctions": "Sanções",
+        "miningSites": "Locais de mineração",
+        "processingPlants": "Plantas de processamento",
+        "commodityPorts": "Portos de commodities",
+        "webcams": "Webcams ao vivo",
+        "diseaseOutbreaks": "Surtos de doenças",
+        "storageFacilities": "Instalações de armazenamento",
+        "fuelShortages": "Escassez de combustível",
+        "liveTankers": "Posições de navios-tanque em tempo real",
+        "hormuzBypass": "Desvio de Ormuz STS"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",
@@ -646,7 +667,93 @@
         "lastMonth": "no mês passado",
         "sourceUnhcrOdp": "Fonte: Portal de Dados Operacionais do ACNUR",
         "displaced": "deslocados",
-        "sourceIdmc": "Fonte: IDMC"
+        "sourceIdmc": "Fonte: IDMC",
+        "forecastTrack": "Trajetória prevista",
+        "pastTrack": "Trajetória anterior",
+        "forecastCone": "Cone de incerteza previsto",
+        "notObservedFootprint": "Não é uma pegada de tempestade observada",
+        "imdCyclone": "Ciclone IMD",
+        "forecastWindRadii": "Raios de vento previstos {{threshold}} kt",
+        "imdSource": "Departamento de Meteorologia da Índia · não é uma pegada observada",
+        "vsBaseline": "{{delta}} vs linha de base",
+        "notamClosure": "FECHAMENTO NOTAM",
+        "noNo2Region": "Nenhuma região de atividade de NO2",
+        "plantTypes": {
+          "smelter": "Fundição",
+          "refinery": "Refinaria",
+          "separation": "Planta de separação",
+          "processing": "Planta de processamento"
+        },
+        "gpsJamming": "Bloqueio de GPS",
+        "trafficAnomaly": "Anomalia de tráfego",
+        "positiveEvent": "Evento positivo",
+        "happiness": "Felicidade",
+        "noCiiData": "Sem dados de instabilidade do país",
+        "noResilienceData": "Sem dados de resiliência",
+        "insufficientData": "Dados insuficientes",
+        "lowConfidence": "Baixa confiança",
+        "outsideHeadlineRanking": "Fora da classificação principal",
+        "visualBand": "Faixa visual",
+        "apiLevel": "Nível API",
+        "renewable": "Renovável",
+        "resolution": "Resolução",
+        "webcam": "Webcam",
+        "parties": "Partes",
+        "casualties": "Vítimas",
+        "escalation": "Escalada: {{score}}/5",
+        "usniInPort": "no porto, conforme USNI",
+        "usniApprox": "aproximado, conforme USNI",
+        "activity": "Atividade",
+        "ddosTarget": "Alvo DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} do tráfego de ataque",
+        "wildfire": "Incêndio florestal",
+        "fire": "Incêndio",
+        "brightness": "Brilho",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Deslocamento forçado",
+        "refugees": "Refugiados",
+        "level": "Nível",
+        "launchFrequency": "Frequência de lançamento",
+        "avgDelay": "média {{minutes}} min",
+        "noUcdpData": "Nenhum dado UCDP encontrado.",
+        "historyLoadFailed": "Não foi possível carregar o histórico.",
+        "namedFinancialCenter": "Centro financeiro de {{name}}",
+        "basesCount_one": "{{value}} base",
+        "basesCount_many": "{{value}} bases",
+        "basesCount_other": "{{value}} bases",
+        "cases_one": "{{value}} caso",
+        "cases_many": "{{value}} casos",
+        "cases_other": "{{value}} casos",
+        "sourcesReporting_one": "{{value}} fonte relata",
+        "sourcesReporting_many": "{{value}} fontes relatam",
+        "sourcesReporting_other": "{{value}} fontes relatam",
+        "webcamsCount_one": "{{value}} webcam",
+        "webcamsCount_many": "{{value}} webcams",
+        "webcamsCount_other": "{{value}} webcams",
+        "conflictEventsCount_one": "{{value}} evento de conflito",
+        "conflictEventsCount_many": "{{value}} eventos de conflito",
+        "conflictEventsCount_other": "{{value}} eventos de conflito",
+        "fatalitiesCount_one": "{{value}} vítima fatal",
+        "fatalitiesCount_many": "{{value}} vítimas fatais",
+        "fatalitiesCount_other": "{{value}} vítimas fatais",
+        "climateTypes": {
+          "warm": "Anomalia de calor",
+          "cold": "Anomalia de frio",
+          "wet": "Anomalia de umidade",
+          "dry": "Anomalia de seca",
+          "mixed": "Anomalia mista"
+        },
+        "renewableTypes": {
+          "solar": "Solar",
+          "wind": "Eólica",
+          "hydro": "Hidrelétrica",
+          "geothermal": "Geotérmica"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperado",
+          "recovering": "Em recuperação",
+          "stabilized": "Estabilizado"
+        }
       },
       "layerHelp": {
         "title": "Guia de camadas de mapa",
@@ -749,6 +856,71 @@
         "exitShort": "Sair",
         "reset": "Redefinir medição",
         "exit": "Sair da medição"
+      },
+      "explainLayer": "Explicar camada {{layer}}",
+      "timeRange": "Intervalo de tempo",
+      "markerBudget": "{{shown}}/{{total}} marcadores",
+      "markerBudgetHint": "Exibindo {{shown}} de {{total}} marcadores — os mais significativos e os mais próximos da visualização atual. O mapa limita marcadores por camada para manter a interação responsiva; navegue ou dê zoom para trazer outros.",
+      "webcamMarker": "Marcador",
+      "webcamModeToggle": "Alternar estilo de marcador de webcam",
+      "webcamIconMode": "modo ícone",
+      "webcamEmojiMode": "modo emoji",
+      "webcam": {
+        "openOnWindy": "Abrir no Windy ↗",
+        "poweredByWindy": "Fornecido por Windy",
+        "previewUnavailable": "Visualização indisponível",
+        "loadingPreview": "Carregando visualização…",
+        "loadingList": "Carregando lista…",
+        "listFailed": "Falha ao carregar lista de webcams",
+        "countLoading_one": "{{value}} webcam — carregando…",
+        "countLoading_many": "{{value}} webcams — carregando…",
+        "countLoading_other": "{{value}} webcams — carregando…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Espaço aéreo fechado",
+          "tfr": "Restrição de voo temporária",
+          "prohibited": "Área proibida",
+          "restricted": "Área restrita",
+          "danger": "Área de perigo",
+          "military": "Área de operações militares",
+          "reserved": "Reserva de espaço aéreo",
+          "overflight": "Restrição de sobrevoo"
+        },
+        "feet": "{{value}} pés",
+        "feetAboveGround": "{{value}} pés acima do solo",
+        "anyAltitude": "Qualquer altitude",
+        "andHigher": "{{from}} e acima",
+        "upTo": "Até {{to}}",
+        "groundTo": "Solo até {{to}}",
+        "range": "{{from}} até {{to}}",
+        "at": "Em {{at}}",
+        "startsToday": "Começa hoje às {{time}}",
+        "startsOn": "Começa {{date}}, {{time}}",
+        "permanent": "Permanente",
+        "todayAt": "hoje às {{time}}",
+        "setTimesUntil": "Em horários definidos até {{until}}",
+        "until": "Até {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificando",
+          "weakening": "Enfraquecendo",
+          "unchanged": "Sem alteração",
+          "pending": "Linha de base pendente",
+          "excluded": "Sem leitura"
+        },
+        "exclusions": {
+          "requestFailed": "Falha na solicitação de fonte",
+          "baselineBackfillPending": "Preenchimento de linha de base pendente",
+          "insufficientValidDays": "Dias válidos insuficientes",
+          "insufficientBaselineYears": "Anos de linha de base insuficientes"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs anos anteriores",
+        "industrialCluster": "Cluster industrial",
+        "country": "País",
+        "kindLine": "{{kind}} · Atividade de NO2",
+        "window": "{{start}} até {{end}} · {{days}} dias válidos"
       }
     },
     "climate": {
@@ -1525,9 +1697,6 @@
       "expandPanel": "Expandir painel",
       "addPanel": "Adicionar Painel",
       "addPanelsMore": "Adicionar painéis (mais {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "As etiquetas do mapa recorrem atualmente ao inglês para o vietnamita."
     },
     "serviceStatus": {
       "checkingServices": "Verificando serviços...",
@@ -3550,13 +3719,23 @@
     },
     "financialCenter": {
       "gfciRank": "CLASSIFICAÇÃO GFCI",
-      "specialties": "ESPECIALIDADES"
+      "specialties": "ESPECIALIDADES",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MOEDA"
     },
     "commodityHub": {
-      "commodities": "COMMODITIES"
+      "commodities": "COMMODITIES",
+      "types": {
+        "exchange": "Bolsa",
+        "port": "Porto",
+        "refinery": "Refinaria"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Zona de Conflito",
@@ -3611,13 +3790,16 @@
       "unknown": "Desconhecido",
       "critical": "Crítico",
       "high": "Alto",
+      "veryHigh": "Muito alto",
       "medium": "Médio",
       "low": "Baixo",
+      "veryLow": "Muito baixo",
       "elevated": "Elevado",
       "normal": "Normal",
       "spike": "Pico",
       "watch": "Vigilância",
-      "stable": "Estável"
+      "stable": "Estável",
+      "confirmed": "Confirmado"
     },
     "statusValues": {
       "active": "Ativo",
@@ -3649,7 +3831,10 @@
       "operational": "Operacional",
       "reduced": "Reduzido",
       "offline": "Fora de serviço",
-      "disputed": "Contestado"
+      "disputed": "Contestado",
+      "flowing": "Fluindo",
+      "cancelled": "Cancelado",
+      "closed": "Fechado"
     },
     "aptTactics": {
       "reconnaissance": "Reconhecimento",
@@ -4031,6 +4216,12 @@
         "death": "Mortes",
         "encounter": "Registos na fronteira"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Notícias de última hora",
+      "high": "Atividade alta",
+      "elevated": "Atividade elevada",
+      "recent": "Menções recentes"
     }
   },
   "signals": {

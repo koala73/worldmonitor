@@ -549,7 +549,15 @@
         "conflict": "Conflictzone",
         "diseaseAlert": "Ziekte-waarschuwing",
         "diseaseWarning": "Ziekte-alarm",
-        "diseaseWatch": "Ziektetoezicht"
+        "diseaseWatch": "Ziektetoezicht",
+        "resilienceVeryLow": "Veerkracht: Zeer laag",
+        "resilienceLow": "Veerkracht: Laag",
+        "resilienceModerate": "Veerkracht: Gemiddeld",
+        "resilienceHigh": "Veerkracht: Hoog",
+        "resilienceVeryHigh": "Veerkracht: Zeer hoog",
+        "breakthrough": "Doorbraak",
+        "happyCountry": "Gelukkig land",
+        "instabilityScale": "Instabiliteitsschaal"
       },
       "timeAll": "Alle",
       "layers": {
@@ -604,7 +612,20 @@
         "canadaAlerts": "Canadese waarschuwingen",
         "notamAirspace": "NOTAM-luchtruimbeperkingen",
         "no2Activity": "Industriële activiteit",
-        "reservoirLevels": "Waterstanden"
+        "reservoirLevels": "Waterstanden",
+        "radiationWatch": "Stralingsmonitor",
+        "aircraftEmergencies": "Noodsituaties vliegtuigen",
+        "resilienceScore": "Veerkracht per land",
+        "sanctions": "Sancties",
+        "miningSites": "Mijnbouwlocaties",
+        "processingPlants": "Verwerkingsfabrieken",
+        "commodityPorts": "Grondstoffenhavens",
+        "webcams": "Live webcams",
+        "diseaseOutbreaks": "Ziekte-uitbraken",
+        "storageFacilities": "Opslagfaciliteiten",
+        "fuelShortages": "Brandstoftekort",
+        "liveTankers": "Live tankerposities",
+        "hormuzBypass": "Hormuz-omleiding STS"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
@@ -645,7 +666,87 @@
         "lastMonth": "vorige maand",
         "sourceUnhcrOdp": "Bron: UNHCR Operational Data Portal",
         "displaced": "ontheemd",
-        "sourceIdmc": "Bron: IDMC"
+        "sourceIdmc": "Bron: IDMC",
+        "forecastTrack": "Voorspelde koers",
+        "pastTrack": "Eerdere koers",
+        "forecastCone": "Voorspellingskegel van onzekerheid",
+        "notObservedFootprint": "Geen waargenomen stormvoetafdruk",
+        "imdCyclone": "IMD-cycloon",
+        "forecastWindRadii": "Voorspelde windradii {{threshold}} kt",
+        "imdSource": "India Meteorological Department · geen waargenomen voetafdruk",
+        "vsBaseline": "{{delta}} versus referentie",
+        "notamClosure": "NOTAM-SLUITING",
+        "noNo2Region": "Geen NO2-activiteitsregio",
+        "plantTypes": {
+          "smelter": "Smelterij",
+          "refinery": "Raffinaderij",
+          "separation": "Scheidingsinstallatie",
+          "processing": "Verwerkingsinstallatie"
+        },
+        "gpsJamming": "GPS-storing",
+        "trafficAnomaly": "Verkeersafwijking",
+        "positiveEvent": "Positieve gebeurtenis",
+        "happiness": "Geluk",
+        "noCiiData": "Geen gegevens landinstabiliteit",
+        "noResilienceData": "Geen veerkrachtgegevens",
+        "insufficientData": "Onvoldoende gegevens",
+        "lowConfidence": "Lage betrouwbaarheid",
+        "outsideHeadlineRanking": "Buiten de hoofdranglijst",
+        "visualBand": "Visuele klasse",
+        "apiLevel": "API-niveau",
+        "renewable": "Hernieuwbaar",
+        "resolution": "Resolutie",
+        "webcam": "Webcam",
+        "parties": "Partijen",
+        "casualties": "Slachtoffers",
+        "escalation": "Escalatie: {{score}}/5",
+        "usniInPort": "in haven, volgens USNI",
+        "usniApprox": "bij benadering, volgens USNI",
+        "activity": "Activiteit",
+        "ddosTarget": "DDoS-doel: {{country}}",
+        "attackTrafficShare": "{{share}} van het aanvalsverkeer",
+        "wildfire": "Bosbrand",
+        "fire": "Brand",
+        "brightness": "Helderheid",
+        "versus": "{{a}} versus {{b}}",
+        "displacement": "Ontheemding",
+        "refugees": "Vluchtelingen",
+        "level": "Niveau",
+        "launchFrequency": "Lanceerfrequentie",
+        "avgDelay": "gem. {{minutes}} min",
+        "noUcdpData": "Geen UCDP-gegevens gevonden.",
+        "historyLoadFailed": "Geschiedenis kon niet worden geladen.",
+        "namedFinancialCenter": "Financieel centrum {{name}}",
+        "basesCount_one": "{{value}} basis",
+        "basesCount_other": "{{value}} bases",
+        "cases_one": "{{value}} geval",
+        "cases_other": "{{value}} gevallen",
+        "sourcesReporting_one": "{{value}} bron rapporteert",
+        "sourcesReporting_other": "{{value}} bronnen rapporteren",
+        "webcamsCount_one": "{{value}} webcam",
+        "webcamsCount_other": "{{value}} webcams",
+        "conflictEventsCount_one": "{{value}} conflictgebeurtenis",
+        "conflictEventsCount_other": "{{value}} conflictgebeurtenissen",
+        "fatalitiesCount_one": "{{value}} dodelijk slachtoffer",
+        "fatalitiesCount_other": "{{value}} dodelijke slachtoffers",
+        "climateTypes": {
+          "warm": "Warmte-anomalie",
+          "cold": "Koudeanomalie",
+          "wet": "Natte anomalie",
+          "dry": "Droge anomalie",
+          "mixed": "Gemengde anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Zonne-energie",
+          "wind": "Wind",
+          "hydro": "Waterkracht",
+          "geothermal": "Geothermisch"
+        },
+        "recoveryStatus": {
+          "recovered": "Hersteld",
+          "recovering": "Aan het herstellen",
+          "stabilized": "Gestabiliseerd"
+        }
       },
       "layerHelp": {
         "title": "Gids voor kaartlagen",
@@ -748,6 +849,70 @@
         "exitShort": "Afsluiten",
         "reset": "Meting opnieuw instellen",
         "exit": "Meting afsluiten"
+      },
+      "explainLayer": "Laag {{layer}} uitleggen",
+      "timeRange": "Tijdsbereik",
+      "markerBudget": "{{shown}}/{{total}} markeringen",
+      "markerBudgetHint": "{{shown}} van {{total}} markeringen worden getoond — de belangrijkste en die het dichtst bij de huidige weergave. De kaart beperkt markeringen per laag om de interactie vlot te houden; verschuif of zoom om andere in beeld te brengen.",
+      "webcamMarker": "Markering",
+      "webcamModeToggle": "Webcammarkering-stijl schakelen",
+      "webcamIconMode": "pictogrammodus",
+      "webcamEmojiMode": "emojimodus",
+      "webcam": {
+        "openOnWindy": "Openen op Windy ↗",
+        "poweredByWindy": "Mogelijk gemaakt door Windy",
+        "previewUnavailable": "Voorbeeld niet beschikbaar",
+        "loadingPreview": "Voorbeeld laden…",
+        "loadingList": "Lijst laden…",
+        "listFailed": "Webcamlijst kon niet worden geladen",
+        "countLoading_one": "{{value}} webcam — laden…",
+        "countLoading_other": "{{value}} webcams — laden…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luchtruim gesloten",
+          "tfr": "Tijdelijke vluchtbeperking",
+          "prohibited": "Verboden gebied",
+          "restricted": "Beperkt gebied",
+          "danger": "Gevaargebied",
+          "military": "Militair operatiegebied",
+          "reserved": "Luchtruimreservering",
+          "overflight": "Overvliegbeperking"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft boven de grond",
+        "anyAltitude": "Elke hoogte",
+        "andHigher": "{{from}} en hoger",
+        "upTo": "Tot {{to}}",
+        "groundTo": "Grond tot {{to}}",
+        "range": "{{from}} tot {{to}}",
+        "at": "Op {{at}}",
+        "startsToday": "Begint vandaag om {{time}}",
+        "startsOn": "Start {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "vandaag om {{time}}",
+        "setTimesUntil": "Op ingestelde tijden tot {{until}}",
+        "until": "Tot {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Versterking",
+          "weakening": "Verzwakking",
+          "unchanged": "Onveranderd",
+          "pending": "Baseline in afwachting",
+          "excluded": "Geen meting"
+        },
+        "exclusions": {
+          "requestFailed": "Bronverzoek mislukt",
+          "baselineBackfillPending": "Baseline backfill in afwachting",
+          "insufficientValidDays": "Onvoldoende geldige dagen",
+          "insufficientBaselineYears": "Onvoldoende baseline jaren"
+        },
+        "vsPriorYears": "{{state}} {{change}} vergeleken met vorige jaren",
+        "industrialCluster": "Industrieel cluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-activiteit",
+        "window": "{{start}} tot {{end}} · {{days}} geldige dagen"
       }
     },
     "climate": {
@@ -1522,9 +1687,6 @@
       "expandPanel": "Paneel uitvouwen",
       "addPanel": "Paneel toevoegen",
       "addPanelsMore": "Panelen toevoegen (nog {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kaartlabels vallen momenteel terug op Engels voor Vietnamees."
     },
     "serviceStatus": {
       "checkingServices": "Diensten controleren...",
@@ -3530,13 +3692,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANK",
-      "specialties": "SPECIALITEITEN"
+      "specialties": "SPECIALITEITEN",
+      "types": {
+        "global": "Wereldwijd",
+        "regional": "Regionaal",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MUNTEENHEID"
     },
     "commodityHub": {
-      "commodities": "GRONDSTOFFEN"
+      "commodities": "GRONDSTOFFEN",
+      "types": {
+        "exchange": "Beurs",
+        "port": "Haven",
+        "refinery": "Raffinaderij"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Conflictzone",
@@ -3591,13 +3763,16 @@
       "unknown": "Onbekend",
       "critical": "Kritiek",
       "high": "Hoog",
+      "veryHigh": "Zeer hoog",
       "medium": "Gemiddeld",
       "low": "Laag",
+      "veryLow": "Zeer laag",
       "elevated": "Verhoogd",
       "normal": "Normaal",
       "spike": "Piek",
       "watch": "Waakzaamheid",
-      "stable": "Stabiel"
+      "stable": "Stabiel",
+      "confirmed": "Bevestigd"
     },
     "statusValues": {
       "active": "Actief",
@@ -3629,7 +3804,10 @@
       "operational": "Operationeel",
       "reduced": "Verminderd",
       "offline": "Buiten gebruik",
-      "disputed": "Betwist"
+      "disputed": "Betwist",
+      "flowing": "Stroomt",
+      "cancelled": "Geannuleerd",
+      "closed": "Gesloten"
     },
     "aptTactics": {
       "reconnaissance": "Verkenning",
@@ -4010,6 +4188,12 @@
         "death": "Doden",
         "encounter": "Grensregistraties"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Laatste nieuws",
+      "high": "Hoge activiteit",
+      "elevated": "Verhoogde activiteit",
+      "recent": "Recente meldingen"
     }
   },
   "signals": {

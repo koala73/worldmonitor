@@ -1453,7 +1453,15 @@
         "conflict": "Zona konflikta",
         "diseaseAlert": "Upozorenje na bolest",
         "diseaseWarning": "Upozorenje na bolest",
-        "diseaseWatch": "Praćenje bolesti"
+        "diseaseWatch": "Praćenje bolesti",
+        "resilienceVeryLow": "Otpornost: Vrlo niska",
+        "resilienceLow": "Otpornost: Niska",
+        "resilienceModerate": "Otpornost: Umjerena",
+        "resilienceHigh": "Otpornost: Visoka",
+        "resilienceVeryHigh": "Otpornost: Vrlo visoka",
+        "breakthrough": "Proboj",
+        "happyCountry": "Sretna zemlja",
+        "instabilityScale": "Ljestvica nestabilnosti"
       },
       "layerGuide": "Vodič slojeva",
       "layerWarningTitle": "Obavijest o performansama",
@@ -1525,7 +1533,20 @@
         "canadaAlerts": "Upozorenja Kanada",
         "notamAirspace": "NOTAM ograničenja zračnog prostora",
         "no2Activity": "Industrijska aktivnost",
-        "reservoirLevels": "Vodostaji"
+        "reservoirLevels": "Vodostaji",
+        "radiationWatch": "Nadzor radijacije",
+        "aircraftEmergencies": "Hitne situacije zrakoplova",
+        "resilienceScore": "Otpornost država",
+        "sanctions": "Sankcije",
+        "miningSites": "Rudnici",
+        "processingPlants": "Pogoni za preradu",
+        "commodityPorts": "Robne luke",
+        "webcams": "Web kamere uživo",
+        "diseaseOutbreaks": "Izbijanja bolesti",
+        "storageFacilities": "Skladišni objekti",
+        "fuelShortages": "Nestašice goriva",
+        "liveTankers": "Pozicije tankera uživo",
+        "hormuzBypass": "Obilazak Hormuza STS"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1559,7 +1580,93 @@
         "lastMonth": "prošli mjesec",
         "sourceUnhcrOdp": "Izvor: UNHCR-ov portal operativnih podataka",
         "displaced": "raseljeni",
-        "sourceIdmc": "Izvor: IDMC"
+        "sourceIdmc": "Izvor: IDMC",
+        "forecastTrack": "Prognozirana putanja",
+        "pastTrack": "Prošla putanja",
+        "forecastCone": "Prognozirani konus nesigurnosti",
+        "notObservedFootprint": "Nije promatrani otisak oluje",
+        "imdCyclone": "IMD ciklona",
+        "forecastWindRadii": "Prognoziran radijus vjetra {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nije promatrani otisak",
+        "vsBaseline": "{{delta}} prema osnovici",
+        "notamClosure": "ZATVARANJE NOTAM",
+        "noNo2Region": "Nema regije s aktivnosti NO2",
+        "plantTypes": {
+          "smelter": "Topionik",
+          "refinery": "Rafinerija",
+          "separation": "Postrojenje za separaciju",
+          "processing": "Postrojenje za preradu"
+        },
+        "gpsJamming": "Ometanje GPS-a",
+        "trafficAnomaly": "Anomalija u prometu",
+        "positiveEvent": "Pozitivan događaj",
+        "happiness": "Sreća",
+        "noCiiData": "Nema podataka o nestabilnosti zemlje",
+        "noResilienceData": "Nema podataka o otpornosti",
+        "insufficientData": "Nedovoljno podataka",
+        "lowConfidence": "Niska pouzdanost",
+        "outsideHeadlineRanking": "Izvan glavne ljestvice",
+        "visualBand": "Vizualni razred",
+        "apiLevel": "API razina",
+        "renewable": "Obnovljivo",
+        "resolution": "Rezolucija",
+        "webcam": "Web-kamera",
+        "parties": "Strane",
+        "casualties": "Žrtve",
+        "escalation": "Eskalacija: {{score}}/5",
+        "usniInPort": "u luci, prema USNI",
+        "usniApprox": "približno, prema USNI",
+        "activity": "Aktivnost",
+        "ddosTarget": "DDoS meta: {{country}}",
+        "attackTrafficShare": "{{share}} napadačkog prometa",
+        "wildfire": "Šumski požar",
+        "fire": "Požar",
+        "brightness": "Sjaj",
+        "versus": "{{a}} naspram {{b}}",
+        "displacement": "Raseljavanje",
+        "refugees": "Izbjeglice",
+        "level": "Razina",
+        "launchFrequency": "Frekvencija lansiranja",
+        "avgDelay": "prosječno {{minutes}} min",
+        "noUcdpData": "Nema pronađenih UCDP podataka.",
+        "historyLoadFailed": "Nije moguće učitati povijest.",
+        "basesCount_one": "{{value}} baza",
+        "basesCount_few": "{{value}} baze",
+        "basesCount_other": "{{value}} baza",
+        "cases_one": "{{value}} slučaj",
+        "cases_few": "{{value}} slučaja",
+        "cases_other": "{{value}} slučajeva",
+        "sourcesReporting_one": "{{value}} izvor izvješćuje",
+        "sourcesReporting_few": "{{value}} izvora izvješćuju",
+        "sourcesReporting_other": "{{value}} izvora izvješćuje",
+        "webcamsCount_one": "{{value}} web-kamera",
+        "webcamsCount_few": "{{value}} web-kamere",
+        "webcamsCount_other": "{{value}} web-kamera",
+        "conflictEventsCount_one": "{{value}} sukobni događaj",
+        "conflictEventsCount_few": "{{value}} sukobna događaja",
+        "conflictEventsCount_other": "{{value}} sukobnih događaja",
+        "fatalitiesCount_one": "{{value}} smrtni slučaj",
+        "fatalitiesCount_few": "{{value}} smrtna slučaja",
+        "fatalitiesCount_other": "{{value}} smrtnih slučajeva",
+        "namedFinancialCenter": "Financijski centar {{name}}",
+        "climateTypes": {
+          "warm": "Anomalija topline",
+          "cold": "Anomalija hladnoće",
+          "wet": "Anomalija vlage",
+          "dry": "Anomalija suše",
+          "mixed": "Mješovita anomalija"
+        },
+        "renewableTypes": {
+          "solar": "Solarna energija",
+          "wind": "Energija vjetra",
+          "hydro": "Hidroenergija",
+          "geothermal": "Geotermalna energija"
+        },
+        "recoveryStatus": {
+          "recovered": "Oporavljena",
+          "recovering": "U oporavku",
+          "stabilized": "Stabilizirana"
+        }
       },
       "layerHelp": {
         "title": "Vodič slojeva mape",
@@ -1662,6 +1769,71 @@
         "exitShort": "Izlaz",
         "reset": "Resetiraj mjerenje",
         "exit": "Izlaz iz mjerenja"
+      },
+      "explainLayer": "Objasni sloj {{layer}}",
+      "timeRange": "Vremenski raspon",
+      "markerBudget": "{{shown}}/{{total}} oznaka",
+      "markerBudgetHint": "Prikazujem {{shown}} od {{total}} oznaka — najznačajnijih i onih najbližih trenutnom prikazu. Karta ograničava oznake po sloju kako bi interakcija ostala brža; pomicanjem ili zumiranjem možete vidjeti druge.",
+      "webcamMarker": "Oznaka",
+      "webcamModeToggle": "Promijeni stil oznake web-kamere",
+      "webcamIconMode": "način ikone",
+      "webcamEmojiMode": "način emoji",
+      "webcam": {
+        "openOnWindy": "Otvori na Windy ↗",
+        "poweredByWindy": "Pokreće Windy",
+        "previewUnavailable": "Pregled nije dostupan",
+        "loadingPreview": "Učitavanje pregleda…",
+        "loadingList": "Učitavanje popisa…",
+        "listFailed": "Nije moguće učitati popis web-kamera",
+        "countLoading_one": "{{value}} web-kamera — učitavanje…",
+        "countLoading_few": "{{value}} web-kamere — učitavanje…",
+        "countLoading_other": "{{value}} web-kamera — učitavanje…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Zračni prostor zatvoren",
+          "tfr": "Privremeno ograničenje leta",
+          "prohibited": "Zabranjeno područje",
+          "restricted": "Ograničeno područje",
+          "danger": "Opasno područje",
+          "military": "Područje vojnih operacija",
+          "reserved": "Rezervacija zračnog prostora",
+          "overflight": "Ograničenje preleta"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft iznad zemlje",
+        "anyAltitude": "Bilo koja visina",
+        "andHigher": "{{from}} i više",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od zemlje do {{to}}",
+        "range": "{{from}} do {{to}}",
+        "at": "Na {{at}}",
+        "startsToday": "Počinje danas u {{time}}",
+        "startsOn": "Počinje {{date}}, {{time}}",
+        "permanent": "Trajno",
+        "todayAt": "danas u {{time}}",
+        "setTimesUntil": "U određenim vremenima do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Pojačavanje",
+          "weakening": "Slabljenje",
+          "unchanged": "Nepromijenjeno",
+          "pending": "Osnovna vrijednost u tijeku",
+          "excluded": "Nema očitanja"
+        },
+        "exclusions": {
+          "requestFailed": "Zahtjev izvoru neuspješan",
+          "baselineBackfillPending": "Osnovna vrijednost u popunjavanju",
+          "insufficientValidDays": "Nedovoljno validnih dana",
+          "insufficientBaselineYears": "Nedovoljno godina za osnovnu vrijednost"
+        },
+        "vsPriorYears": "{{state}} {{change}} u odnosu na prethodne godine",
+        "industrialCluster": "Industrijski klaster",
+        "country": "Država",
+        "kindLine": "{{kind}} · NO2 aktivnost",
+        "window": "{{start}} do {{end}} · {{days}} validnih dana"
       }
     },
     "cii": {
@@ -2437,9 +2609,6 @@
       "expandPanel": "Proširi ploču",
       "addPanel": "Dodaj ploču",
       "addPanelsMore": "Dodaj ploče (još {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Oznake na karti trenutno padaju na engleski za vijetnamski."
     },
     "internetDisruptions": {
       "noOutages": "Nema aktivnih prekida",
@@ -4055,13 +4224,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANG",
-      "specialties": "SPECIJALIZACIJE"
+      "specialties": "SPECIJALIZACIJE",
+      "types": {
+        "global": "Globalni",
+        "regional": "Regionalni",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ROBE"
+      "commodities": "ROBE",
+      "types": {
+        "exchange": "Burza",
+        "port": "Luka",
+        "refinery": "Rafinerija"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Povezani događaji"
@@ -4108,13 +4287,16 @@
       "unknown": "Nepoznato",
       "critical": "Kritično",
       "high": "Visoko",
+      "veryHigh": "Vrlo visoko",
       "medium": "Srednje",
       "low": "Nisko",
+      "veryLow": "Vrlo nisko",
       "elevated": "Povišeno",
       "normal": "Normalno",
       "spike": "Skok",
       "watch": "Praćenje",
-      "stable": "Stabilno"
+      "stable": "Stabilno",
+      "confirmed": "Potvrđeno"
     },
     "statusValues": {
       "active": "Aktivno",
@@ -4146,7 +4328,10 @@
       "operational": "U pogonu",
       "reduced": "Smanjen",
       "offline": "Izvan pogona",
-      "disputed": "Sporan"
+      "disputed": "Sporan",
+      "flowing": "Protok aktivan",
+      "cancelled": "Otkazano",
+      "closed": "Zatvoreno"
     },
     "aptTactics": {
       "reconnaissance": "Izviđanje",
@@ -4532,6 +4717,12 @@
         "death": "Smrti",
         "encounter": "Zabilježeni slučajevi"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Hitne vijesti",
+      "high": "Visoka aktivnost",
+      "elevated": "Povišena aktivnost",
+      "recent": "Nedavna spominjanja"
     }
   },
   "signals": {

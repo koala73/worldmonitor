@@ -3475,6 +3475,133 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/supply-chain/v1/get-hormuz-monitor:
+        get:
+            tags:
+                - SupplyChainService
+            summary: GetHormuzMonitor
+            description: GetHormuzMonitor returns active Fujairah bypass calls, Gulf of Oman STS transfers, and recent Hormuz/Bab el-Mandeb crossings from the 30-minute AIS monitor seed.
+            operationId: GetHormuzMonitor
+            parameters:
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "calls":
+                                    - "durationHours": 42.5
+                                      "dwt": 1
+                                      "estBarrels": 1
+                                      "flag": "example"
+                                      "lat": 40.7128
+                                "fetchedAt": "2026-01-15T12:00:00Z"
+                                "lastPoll": "example"
+                                "recentCrossings":
+                                    - "direction": "example"
+                                      "dwt": 1
+                                      "estBarrels": 1
+                                      "flag": "example"
+                                      "gapHours": 1.5
+                                "stsTransfers":
+                                    - "closestKm": 1.5
+                                      "durationHours": 42.5
+                                      "estBarrels": 1
+                                      "lat": 40.7128
+                                      "lon": -74.006
+                            schema:
+                                $ref: '#/components/schemas/GetHormuzMonitorResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
 components:
     securitySchemes:
         WorldMonitorKey:
@@ -5094,6 +5221,8 @@ components:
                     description: |-
                         True when the AIS snapshot source returned a valid response; owns
                          ais_disruptions and congestion_level. A missing value fails closed.
+                liveMonitor:
+                    $ref: '#/components/schemas/ChokepointLiveMonitor'
         DirectionalDwt:
             type: object
             properties:
@@ -5265,6 +5394,29 @@ components:
                 latestDate:
                     type: string
                     description: Last PortWatch day behind flow_ratio, YYYY-MM-DD; may be empty.
+        ChokepointLiveMonitor:
+            type: object
+            properties:
+                in24h:
+                    type: integer
+                    format: int32
+                    description: 24h in/N.
+                out24h:
+                    type: integer
+                    format: int32
+                    description: 24h out/S.
+                oil7d:
+                    type: number
+                    format: double
+                    description: 7d oil mb/d.
+                bypass7d:
+                    type: number
+                    format: double
+                    description: 7d bypass mb/d.
+                darkOut:
+                    type: integer
+                    format: int32
+                    description: 24h dark out.
         GetChokepointHistoryRequest:
             type: object
             properties:
@@ -7203,3 +7355,158 @@ components:
                 upstreamUnavailable:
                     type: boolean
                     description: True when the published country index could not be read.
+        GetHormuzMonitorRequest:
+            type: object
+            description: Request for the live Hormuz & Bab el-Mandeb AIS monitor snapshot.
+        GetHormuzMonitorResponse:
+            type: object
+            properties:
+                lastPoll:
+                    type: string
+                    description: Upstream Hormuz Ship Monitor poll timestamp in ISO-8601 UTC.
+                fetchedAt:
+                    type: string
+                    description: Seed fetch timestamp in ISO-8601 UTC.
+                calls:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/FujairahCall'
+                stsTransfers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/GulfStsTransfer'
+                recentCrossings:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/StraitCrossing'
+                upstreamUnavailable:
+                    type: boolean
+                    description: True when the Redis seed snapshot is unavailable.
+            description: Live AIS bypass calls, Gulf of Oman STS transfers, and recent crossings.
+        FujairahCall:
+            type: object
+            properties:
+                mmsi:
+                    type: string
+                    description: Vessel MMSI identifier.
+                vesselName:
+                    type: string
+                    description: Vessel name.
+                vesselType:
+                    type: string
+                    description: Normalized vessel class (e.g. Tanker).
+                flag:
+                    type: string
+                    description: Flag state name or code.
+                dwt:
+                    type: integer
+                    format: int32
+                    description: Deadweight tonnage (0 when unavailable).
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated cargo load in barrels.
+                durationHours:
+                    type: number
+                    format: double
+                    description: Hours spent at Fujairah berth or anchorage.
+                lat:
+                    type: number
+                    format: double
+                    description: Latitude in WGS84 decimal degrees.
+                lon:
+                    type: number
+                    format: double
+                    description: Longitude in WGS84 decimal degrees.
+                sanctioned:
+                    type: boolean
+                    description: True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+                status:
+                    type: string
+                    description: Call lifecycle status (e.g. loading, departed).
+            description: Active tanker loading call at Fujairah bypass terminal (Gulf of Oman).
+        GulfStsTransfer:
+            type: object
+            properties:
+                vesselAName:
+                    type: string
+                    description: Primary (exporting) vessel name.
+                vesselBName:
+                    type: string
+                    description: Secondary (receiving) vessel name.
+                vesselAFlag:
+                    type: string
+                    description: Primary vessel flag state.
+                vesselBFlag:
+                    type: string
+                    description: Secondary vessel flag state.
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated barrels transferred.
+                durationHours:
+                    type: number
+                    format: double
+                    description: Transfer encounter duration in hours.
+                closestKm:
+                    type: number
+                    format: double
+                    description: Closest observed vessel separation in kilometres.
+                lat:
+                    type: number
+                    format: double
+                    description: Transfer latitude in WGS84 decimal degrees.
+                lon:
+                    type: number
+                    format: double
+                    description: Transfer longitude in WGS84 decimal degrees.
+                sanctioned:
+                    type: boolean
+                    description: True when either vessel matched WorldMonitor OFAC/EU/UK/UN sanctions index.
+                status:
+                    type: string
+                    description: Transfer status (e.g. active, completed).
+            description: Observed ship-to-ship oil transfer in the Gulf of Oman.
+        StraitCrossing:
+            type: object
+            properties:
+                strait:
+                    type: string
+                    description: 'Strait identifier: "hormuz" or "bab_el_mandeb".'
+                vesselName:
+                    type: string
+                    description: Vessel name.
+                mmsi:
+                    type: string
+                    description: Vessel MMSI identifier.
+                flag:
+                    type: string
+                    description: Flag state name or code.
+                direction:
+                    type: string
+                    description: Transit direction (inbound, outbound, northbound, southbound).
+                vesselType:
+                    type: string
+                    description: Vessel class.
+                dwt:
+                    type: integer
+                    format: int32
+                    description: Deadweight tonnage (0 when unavailable).
+                transitPath:
+                    type: string
+                    description: Observed transit lane (iran, oman, unidentified, or empty).
+                gapHours:
+                    type: number
+                    format: double
+                    description: AIS signal gap duration in hours before crossing (0 when continuous).
+                estBarrels:
+                    type: integer
+                    format: int32
+                    description: Estimated oil barrels carried (0 for non-oil vessels).
+                sanctioned:
+                    type: boolean
+                    description: True when matched against WorldMonitor OFAC/EU/UK/UN sanctions index.
+                timestamp:
+                    type: string
+                    description: Crossing timestamp in ISO-8601 UTC.
+            description: Recent individual strait crossing observed via AIS.

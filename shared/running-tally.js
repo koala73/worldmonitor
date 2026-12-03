@@ -30,6 +30,12 @@ const SINGLE_ATTACK = String.raw`(?:airstrike|drone strike|missile strike|rocket
 // "Israeli airstrike"), explicitly excluding purpose/preposition words so
 // "in a bid to attack" is not mistaken for a single attack.
 const ATTACK_MODIFIER = String.raw`(?:(?!(?:to|of|for|by|on|in|at|as|and|or|bid|attempt|effort|plan|move|push|drive|order|vow|threat|way)\b)[A-Za-z'-]+\s+){0,2}`;
+// Discrete sudden-onset disaster subjects so a disaster toll during an ongoing
+// war or ceasefire ("Earthquake leaves 1,200 dead during Gaza ceasefire") is
+// not mistaken for a cumulative conflict tally. Excludes bare "fire" (gunfire/
+// artillery fire) and plural "floods" (seasonal cumulative flood tolls).
+const SINGLE_DISASTER = String.raw`(?:earthquake|quake|tsunami|flash floods?|wildfire|cyclone|hurricane|typhoon|tornado|landslide|eruption|dam collapse|building collapse|bridge collapse)`;
+const RELEASE_QUANTIFIER = String.raw`(?:over\s+|nearly\s+|about\s+|around\s+|at\s+least\s+|more\s+than\s+)?(?:${COUNT}|hundreds|thousands|dozens|scores|all|the|its|their|some|more)`;
 
 const RUNNING_TOTAL = [
   /\bso far (?:this|in) (?:week|month|year)\b/i,
@@ -44,7 +50,19 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
+  // Four-digit-plus cumulative casualty/displacement tolls over a whole war or
+  // ceasefire window ("Almost 1,700 Palestinians, including 360 children,
+  // killed during Gaza ceasefire"). Deliberately omits taken/abducted/missing
+  // so mass prisoner or hostage releases ("Hamas releases 1,000 prisoners taken
+  // during war") are never matched as running totals.
+  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
 ];
+
+// Stop at the first ceasefire/truce token or clause/conflict boundary so a
+// later ceasefire event ("1,700 killed during truce as ceasefire collapses",
+// "1,700 killed during war as ceasefire announced") survives.
+const CEASEFIRE_WINDOW_RE = /\b(?:during|since)\s+(?:the\s+)?(?:(?!(?:ceasefire|truce|war|conflict|offensive|campaign|siege|invasion|as|after|while|when|before|amid|with|and|but|or|despite)\b)[\w'\u2019-]+\s+){0,3}(?:ceasefire|truce)\b/gi;
+const CEASEFIRE_MENTION_RE = /\b(?:ceasefire|truce)\b/i;
 
 const NEW_EVENT = [
   /\b(?:as|after|amid|with) (?:a |an )?(?:new|fresh|latest|another)\b/i,
@@ -59,14 +77,27 @@ const NEW_EVENT = [
   new RegExp(String.raw`\b${SINGLE_ATTACK}\b(?:\s+(?:on|in|at|near|against|hitting|targeting)\b(?:\s+\S+){1,5})?\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b`, 'i'),
   new RegExp(String.raw`\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
+  new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
-  /\b(?:ceasefire|truce|coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
+  new RegExp(String.raw`\b${SINGLE_DISASTER}\b(?:\s+(?:in|near|off|across|on)\b(?:\s+\S+){1,5})?\s+(?:kills?|killed|wounds?|wounded|injures?|injured|hits?|strikes?|destroys?|leaves?|left|claims?)\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|dead|deaths|wounded|injured|displaced|fatalities|casualties)\s+(?:in|by|from|after)\s+(?:a\s+|an\s+|the\s+)?(?:[A-Za-z0-9.'-]+\s+){0,3}${SINGLE_DISASTER}\b`, 'i'),
+  new RegExp(
+    String.raw`\b(?:releases?|frees|swaps?|exchanges?)\s+(?:\S+\s+){0,4}?(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:free|released|freed|swapped|exchanged)\s+${RELEASE_QUANTIFIER}\b.{0,30}\b(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:prisoners?|hostages?|captives?|detainees?)\s+(?:are\s+|were\s+|have\s+been\s+)?(?:released|freed|swapped|exchanged)\b|\b(?:prisoner|hostage|captive|detainee)\s+(?:swap|exchange|release)\b`,
+    'i',
+  ),
+  /\b(?:coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
 ];
 
 export function isRunningTally(title) {
   if (typeof title !== 'string') return false;
   const text = title.slice(0, MAX_TITLE_CHARS);
-  return RUNNING_TOTAL.some((re) => re.test(text)) && !NEW_EVENT.some((re) => re.test(text));
+  if (!RUNNING_TOTAL.some((re) => re.test(text))) return false;
+  if (NEW_EVENT.some((re) => re.test(text))) return false;
+  // Blank only the cumulative time-window phrase ("during Gaza ceasefire",
+  // "during truce") so a separate ceasefire event in the same headline
+  // ("Gaza ceasefire extended after 1,700 killed during truce") still exempts it.
+  if (CEASEFIRE_MENTION_RE.test(text.replace(CEASEFIRE_WINDOW_RE, ' '))) return false;
+  return true;
 }

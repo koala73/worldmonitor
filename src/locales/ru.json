@@ -1303,7 +1303,15 @@
         "conflict": "Зона конфликта",
         "diseaseAlert": "Оповещение о болезни",
         "diseaseWarning": "Предупреждение о болезни",
-        "diseaseWatch": "Наблюдение за болезнью"
+        "diseaseWatch": "Наблюдение за болезнью",
+        "resilienceVeryLow": "Устойчивость: очень низкая",
+        "resilienceLow": "Устойчивость: низкая",
+        "resilienceModerate": "Устойчивость: средняя",
+        "resilienceHigh": "Устойчивость: высокая",
+        "resilienceVeryHigh": "Устойчивость: очень высокая",
+        "breakthrough": "Прорыв",
+        "happyCountry": "Счастливая страна",
+        "instabilityScale": "Шкала нестабильности"
       },
       "layerGuide": "Справочник слоёв",
       "layerWarningTitle": "Уведомление о производительности",
@@ -1375,7 +1383,20 @@
         "canadaAlerts": "Canada Alerts",
         "notamAirspace": "Ограничения воздушного пространства NOTAM",
         "no2Activity": "Промышленная активность",
-        "reservoirLevels": "Уровни воды"
+        "reservoirLevels": "Уровни воды",
+        "radiationWatch": "Мониторинг радиации",
+        "aircraftEmergencies": "Чрезвычайные ситуации в авиации",
+        "resilienceScore": "Устойчивость стран",
+        "sanctions": "Санкции",
+        "miningSites": "Места добычи",
+        "processingPlants": "Перерабатывающие заводы",
+        "commodityPorts": "Сырьевые порты",
+        "webcams": "Веб-камеры онлайн",
+        "diseaseOutbreaks": "Вспышки болезней",
+        "storageFacilities": "Хранилища",
+        "fuelShortages": "Дефицит топлива",
+        "liveTankers": "Текущие позиции танкеров",
+        "hormuzBypass": "Обход Ормуза (STS)"
       },
       "tooltip": {
         "earthquake": "Землетрясение",
@@ -1409,7 +1430,99 @@
         "lastMonth": "в прошлом месяце",
         "sourceUnhcrOdp": "Источник: портал оперативных данных УВКБ ООН",
         "displaced": "перемещённые люди",
-        "sourceIdmc": "Источник: IDMC"
+        "sourceIdmc": "Источник: IDMC",
+        "forecastTrack": "Прогнозная траектория",
+        "pastTrack": "Прошлая траектория",
+        "forecastCone": "Прогнозный конус неопределенности",
+        "notObservedFootprint": "Не наблюдаемая область шторма",
+        "imdCyclone": "Циклон IMD",
+        "forecastWindRadii": "Прогнозный радиус ветра {{threshold}} уз",
+        "imdSource": "Индийское метеорологическое управление · не наблюдаемая область",
+        "vsBaseline": "{{delta}} относительно базовой линии",
+        "notamClosure": "ЗАКРЫТИЕ NOTAM",
+        "noNo2Region": "Нет региона активности NO2",
+        "plantTypes": {
+          "smelter": "Плавильный завод",
+          "refinery": "Рафинировочный завод",
+          "separation": "Разделительный завод",
+          "processing": "Перерабатывающий завод"
+        },
+        "gpsJamming": "Глушение GPS",
+        "trafficAnomaly": "Аномалия трафика",
+        "positiveEvent": "Позитивное событие",
+        "happiness": "Счастье",
+        "noCiiData": "Нет данных о нестабильности страны",
+        "noResilienceData": "Нет данных об устойчивости",
+        "insufficientData": "Недостаточно данных",
+        "lowConfidence": "Низкая достоверность",
+        "outsideHeadlineRanking": "Вне основного рейтинга",
+        "visualBand": "Визуальный уровень",
+        "apiLevel": "Уровень API",
+        "renewable": "Возобновляемая энергия",
+        "resolution": "Разрешение",
+        "webcam": "Веб-камера",
+        "parties": "Стороны",
+        "casualties": "Потери",
+        "escalation": "Эскалация: {{score}}/5",
+        "usniInPort": "в порту, по данным USNI",
+        "usniApprox": "приблизительно, по данным USNI",
+        "activity": "Активность",
+        "ddosTarget": "DDoS-цель: {{country}}",
+        "attackTrafficShare": "{{share}} трафика атаки",
+        "wildfire": "Лесной пожар",
+        "fire": "Пожар",
+        "brightness": "Яркость",
+        "versus": "{{a}} против {{b}}",
+        "displacement": "Перемещение",
+        "refugees": "Беженцы",
+        "level": "Уровень",
+        "launchFrequency": "Частота пусков",
+        "avgDelay": "среднее {{minutes}} мин",
+        "noUcdpData": "Данные UCDP не найдены.",
+        "historyLoadFailed": "Не удалось загрузить историю.",
+        "namedFinancialCenter": "финансовый центр {{name}}",
+        "basesCount_one": "{{value}} база",
+        "basesCount_few": "{{value}} базы",
+        "basesCount_many": "{{value}} баз",
+        "basesCount_other": "{{value}} баз",
+        "cases_one": "{{value}} случай",
+        "cases_few": "{{value}} случая",
+        "cases_many": "{{value}} случаев",
+        "cases_other": "{{value}} случаев",
+        "sourcesReporting_one": "{{value}} источник сообщает",
+        "sourcesReporting_few": "{{value}} источника сообщают",
+        "sourcesReporting_many": "{{value}} источников сообщают",
+        "sourcesReporting_other": "{{value}} источников сообщают",
+        "webcamsCount_one": "{{value}} веб-камера",
+        "webcamsCount_few": "{{value}} веб-камеры",
+        "webcamsCount_many": "{{value}} веб-камер",
+        "webcamsCount_other": "{{value}} веб-камер",
+        "conflictEventsCount_one": "{{value}} событие конфликта",
+        "conflictEventsCount_few": "{{value}} события конфликта",
+        "conflictEventsCount_many": "{{value}} событий конфликта",
+        "conflictEventsCount_other": "{{value}} событий конфликта",
+        "fatalitiesCount_one": "{{value}} жертва",
+        "fatalitiesCount_few": "{{value}} жертвы",
+        "fatalitiesCount_many": "{{value}} жертв",
+        "fatalitiesCount_other": "{{value}} жертв",
+        "climateTypes": {
+          "warm": "Теплая аномалия",
+          "cold": "Холодная аномалия",
+          "wet": "Влажная аномалия",
+          "dry": "Сухая аномалия",
+          "mixed": "Смешанная аномалия"
+        },
+        "renewableTypes": {
+          "solar": "Солнечная",
+          "wind": "Ветровая",
+          "hydro": "Гидроэнергетика",
+          "geothermal": "Геотермальная"
+        },
+        "recoveryStatus": {
+          "recovered": "Восстановлено",
+          "recovering": "Восстанавливается",
+          "stabilized": "Стабилизировано"
+        }
       },
       "layerHelp": {
         "title": "Справочник слоёв карты",
@@ -1512,6 +1625,72 @@
         "exitShort": "Выход",
         "reset": "Сбросить измерение",
         "exit": "Выход из измерения"
+      },
+      "explainLayer": "Объяснить слой {{layer}}",
+      "timeRange": "Временной диапазон",
+      "markerBudget": "{{shown}}/{{total}} маркеров",
+      "markerBudgetHint": "Показано {{shown}} из {{total}} маркеров — наиболее значимые и ближайшие к текущему виду. Карта ограничивает количество маркеров на слое для сохранения отзывчивости; перемещайтесь или масштабируйте, чтобы увидеть остальные.",
+      "webcamMarker": "Маркер",
+      "webcamModeToggle": "Переключить стиль маркера веб-камеры",
+      "webcamIconMode": "режим значков",
+      "webcamEmojiMode": "режим эмодзи",
+      "webcam": {
+        "openOnWindy": "Открыть в Windy ↗",
+        "poweredByWindy": "При поддержке Windy",
+        "previewUnavailable": "Предпросмотр недоступен",
+        "loadingPreview": "Загрузка предпросмотра…",
+        "loadingList": "Загрузка списка…",
+        "listFailed": "Не удалось загрузить список веб-камер",
+        "countLoading_one": "{{value}} веб-камера — загрузка…",
+        "countLoading_few": "{{value}} веб-камеры — загрузка…",
+        "countLoading_many": "{{value}} веб-камер — загрузка…",
+        "countLoading_other": "{{value}} веб-камер — загрузка…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Воздушное пространство закрыто",
+          "tfr": "Временное ограничение полетов",
+          "prohibited": "Запрещенная зона",
+          "restricted": "Ограниченная зона",
+          "danger": "Опасная зона",
+          "military": "Зона военных операций",
+          "reserved": "Резервирование воздушного пространства",
+          "overflight": "Ограничение на пролет"
+        },
+        "feet": "{{value}} фт",
+        "feetAboveGround": "{{value}} фт над землей",
+        "anyAltitude": "Любая высота",
+        "andHigher": "{{from}} и выше",
+        "upTo": "До {{to}}",
+        "groundTo": "От земли до {{to}}",
+        "range": "{{from}} – {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Начинается сегодня в {{time}}",
+        "startsOn": "Начинается {{date}}, {{time}}",
+        "permanent": "Постоянно",
+        "todayAt": "сегодня в {{time}}",
+        "setTimesUntil": "В установленное время до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Усиление",
+          "weakening": "Ослабление",
+          "unchanged": "Без изменений",
+          "pending": "Ожидается базовое значение",
+          "excluded": "Нет данных"
+        },
+        "exclusions": {
+          "requestFailed": "Ошибка при запросе данных",
+          "baselineBackfillPending": "Ожидается дозаполнение базовых данных",
+          "insufficientValidDays": "Недостаточно корректных дней",
+          "insufficientBaselineYears": "Недостаточно базовых лет"
+        },
+        "vsPriorYears": "{{state}} {{change}} по сравнению с предыдущими годами",
+        "industrialCluster": "Промышленный кластер",
+        "country": "Страна",
+        "kindLine": "{{kind}} · активность NO2",
+        "window": "{{start}} – {{end}} · корректных дней: {{days}}"
       }
     },
     "cii": {
@@ -2103,9 +2282,6 @@
       "expandPanel": "Развернуть панель",
       "addPanel": "Добавить панель",
       "addPanelsMore": "Добавить панели (ещё {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Подписи на карте пока отображаются на английском для вьетнамского языка."
     },
     "serviceStatus": {
       "checkingServices": "Проверка служб...",
@@ -4002,13 +4178,23 @@
     },
     "financialCenter": {
       "gfciRank": "РЕЙТИНГ GFCI",
-      "specialties": "СПЕЦИАЛИЗАЦИЯ"
+      "specialties": "СПЕЦИАЛИЗАЦИЯ",
+      "types": {
+        "global": "Глобальный",
+        "regional": "Региональный",
+        "offshore": "Офшорный"
+      }
     },
     "centralBank": {
       "currency": "ВАЛЮТА"
     },
     "commodityHub": {
-      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ"
+      "commodities": "СЫРЬЕВЫЕ ТОВАРЫ",
+      "types": {
+        "exchange": "Биржа",
+        "port": "Порт",
+        "refinery": "НПЗ"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Связанные события"
@@ -4055,13 +4241,16 @@
       "unknown": "Неизвестно",
       "critical": "Критический",
       "high": "Высокий",
+      "veryHigh": "Очень высокий",
       "medium": "Средний",
       "low": "Низкий",
+      "veryLow": "Очень низкий",
       "elevated": "Повышенный",
       "normal": "Обычный",
       "spike": "Всплеск",
       "watch": "Наблюдение",
-      "stable": "Стабильный"
+      "stable": "Стабильный",
+      "confirmed": "Подтверждено"
     },
     "statusValues": {
       "active": "Действует",
@@ -4093,7 +4282,10 @@
       "operational": "Работает",
       "reduced": "Снижена",
       "offline": "Не работает",
-      "disputed": "Спорный"
+      "disputed": "Спорный",
+      "flowing": "Поток идёт",
+      "cancelled": "Отменено",
+      "closed": "Закрыто"
     },
     "aptTactics": {
       "reconnaissance": "Разведка",
@@ -4476,6 +4668,12 @@
         "death": "Гибель",
         "encounter": "Зафиксированные случаи"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Срочные новости",
+      "high": "Высокая активность",
+      "elevated": "Повышенная активность",
+      "recent": "Последние упоминания"
     }
   },
   "signals": {

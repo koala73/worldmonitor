@@ -25,6 +25,11 @@ const RUNNING_TOTALS = [
   'Israeli shelling kills 200 in Gaza so far this month',
   'Russian bombardment kills 150 civilians this month',
   '200 killed in Israeli bombardment this month',
+  'Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire - TASS',
+  'Over 2,500 civilians killed during Sudan conflict',
+  '200 freed prisoners killed in Sudan over the past month',
+  '200 freed Palestinian prisoners killed in Sudan over the past month',
+  '50 released hostages killed in airstrikes this month',
 ];
 
 const NEW_EVENTS = [
@@ -61,6 +66,20 @@ const NEW_EVENTS = [
   'Death toll in RSF assault on El Fasher rises to 1,500',
   'Death toll after Myanmar earthquake rises to 2,000',
   'Israel and Hamas agree ceasefire after war that killed 70,000 since October 7',
+  'Gaza ceasefire collapses after 1,700 killed during Gaza ceasefire',
+  'Gaza ceasefire extended after 1,700 killed during truce',
+  '1,700 killed during truce as ceasefire collapses',
+  '1,700 killed during war as ceasefire announced',
+  '15 civilians killed during Gaza ceasefire in overnight strike',
+  '1,200 civilians killed during Gaza ceasefire in overnight strike',
+  'Hamas releases 1,000 prisoners taken during war',
+  'Hamas releases 1,000 prisoners wounded during war',
+  'Hamas released 1,000 prisoners wounded during war',
+  '1,000 wounded prisoners freed in Gaza this month',
+  'Russia frees 1,200 Ukrainians abducted during invasion in prisoner swap',
+  'Earthquake leaves 1,200 dead during Gaza ceasefire',
+  'Magnitude 7.2 earthquake in Myanmar kills 1,200 during civil war',
+  '1,200 dead after earthquake during Gaza ceasefire',
 ];
 
 describe('isRunningTally', () => {

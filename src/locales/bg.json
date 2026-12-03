@@ -1295,7 +1295,15 @@
         "conflict": "Зона на конфликт",
         "diseaseAlert": "Предупреждение за болест",
         "diseaseWarning": "Внимание за болест",
-        "diseaseWatch": "Наблюдение на болест"
+        "diseaseWatch": "Наблюдение на болест",
+        "resilienceVeryLow": "Устойчивост: Много ниска",
+        "resilienceLow": "Устойчивост: Ниска",
+        "resilienceModerate": "Устойчивост: Средна",
+        "resilienceHigh": "Устойчивост: Висока",
+        "resilienceVeryHigh": "Устойчивост: Много висока",
+        "breakthrough": "Пробив",
+        "happyCountry": "Щастлива страна",
+        "instabilityScale": "Скала на нестабилност"
       },
       "layerGuide": "Ръководство на слои",
       "layerWarningTitle": "Бележка за производителността",
@@ -1367,7 +1375,20 @@
         "canadaAlerts": "Сигнали за Канада",
         "notamAirspace": "Ограничения на въздушното пространство NOTAM",
         "no2Activity": "Промишлена активност",
-        "reservoirLevels": "Водни нива"
+        "reservoirLevels": "Водни нива",
+        "radiationWatch": "Мониториране на радиация",
+        "aircraftEmergencies": "Извънредни ситуации със самолети",
+        "resilienceScore": "Устойчивост на страната",
+        "sanctions": "Санкции",
+        "miningSites": "Минни обекти",
+        "processingPlants": "Преработвателни предприятия",
+        "commodityPorts": "Портове за суровини",
+        "webcams": "Уебкамери на живо",
+        "diseaseOutbreaks": "Огнища на болести",
+        "storageFacilities": "Съоръжения за съхранение",
+        "fuelShortages": "Липса на гориво",
+        "liveTankers": "Позиции на танкери на живо",
+        "hormuzBypass": "Обход на Ормуз (STS)"
       },
       "tooltip": {
         "earthquake": "Земетресение",
@@ -1401,7 +1422,87 @@
         "lastMonth": "миналия месец",
         "sourceUnhcrOdp": "Източник: Портал за оперативни данни на ВКБООН",
         "displaced": "разселени",
-        "sourceIdmc": "Източник: IDMC"
+        "sourceIdmc": "Източник: IDMC",
+        "forecastTrack": "Прогнозна траектория",
+        "pastTrack": "Минала траектория",
+        "forecastCone": "Прогнозен конус на неопределеност",
+        "notObservedFootprint": "Не е наблюдаван отпечатък на буря",
+        "imdCyclone": "IMD циклон",
+        "forecastWindRadii": "Прогнозен радиус на вятъра {{threshold}} kt",
+        "imdSource": "Индийски метеорологичен департамент · не е наблюдаван отпечатък",
+        "vsBaseline": "{{delta}} спрямо базовата стойност",
+        "notamClosure": "ЗАТВАРЯНЕ ПО NOTAM",
+        "noNo2Region": "Няма регион за NO2 активност",
+        "plantTypes": {
+          "smelter": "Топилня",
+          "refinery": "Рафинерия",
+          "separation": "Разделителна инсталация",
+          "processing": "Преработвателна инсталация"
+        },
+        "gpsJamming": "Заглушаване на GPS",
+        "trafficAnomaly": "Аномалия в трафика",
+        "positiveEvent": "Положително събитие",
+        "happiness": "Щастие",
+        "noCiiData": "Няма данни за нестабилност на страната",
+        "noResilienceData": "Няма данни за устойчивост",
+        "insufficientData": "Недостатъчни данни",
+        "lowConfidence": "Ниска достоверност",
+        "outsideHeadlineRanking": "Извън основното класиране",
+        "visualBand": "Визуално ниво",
+        "apiLevel": "API ниво",
+        "renewable": "Възобновяемо",
+        "resolution": "Разделителна способност",
+        "webcam": "Уеб камера",
+        "parties": "Страни",
+        "casualties": "Загуби",
+        "escalation": "Ескалация: {{score}}/5",
+        "usniInPort": "в пристанище, по USNI",
+        "usniApprox": "приблизително, по USNI",
+        "activity": "Активност",
+        "ddosTarget": "DDoS цел: {{country}}",
+        "attackTrafficShare": "{{share}} от атакуващия трафик",
+        "wildfire": "Горски пожар",
+        "fire": "Пожар",
+        "brightness": "Яркост",
+        "versus": "{{a}} срещу {{b}}",
+        "displacement": "Разселване",
+        "refugees": "Бежанци",
+        "level": "Ниво",
+        "launchFrequency": "Честота на изстрелване",
+        "avgDelay": "средно {{minutes}} мин",
+        "noUcdpData": "Няма намерени данни от UCDP.",
+        "historyLoadFailed": "Не можа да се зареди историята.",
+        "namedFinancialCenter": "Финансов център {{name}}",
+        "basesCount_one": "{{value}} база",
+        "basesCount_other": "{{value}} бази",
+        "cases_one": "{{value}} случай",
+        "cases_other": "{{value}} случаи",
+        "sourcesReporting_one": "{{value}} източник съобщава",
+        "sourcesReporting_other": "{{value}} източници съобщават",
+        "webcamsCount_one": "{{value}} уебкамера",
+        "webcamsCount_other": "{{value}} уебкамери",
+        "conflictEventsCount_one": "{{value}} конфликтно събитие",
+        "conflictEventsCount_other": "{{value}} конфликтни събития",
+        "fatalitiesCount_one": "{{value}} жертва",
+        "fatalitiesCount_other": "{{value}} жертви",
+        "climateTypes": {
+          "warm": "Топла аномалия",
+          "cold": "Студена аномалия",
+          "wet": "Влажна аномалия",
+          "dry": "Суха аномалия",
+          "mixed": "Смесена аномалия"
+        },
+        "renewableTypes": {
+          "solar": "Слънчева енергия",
+          "wind": "Вятърна енергия",
+          "hydro": "Хидроенергия",
+          "geothermal": "Геотермална енергия"
+        },
+        "recoveryStatus": {
+          "recovered": "Възстановено",
+          "recovering": "Възстановяване",
+          "stabilized": "Стабилизирано"
+        }
       },
       "layerHelp": {
         "title": "Ръководство за слоевете",
@@ -1504,6 +1605,70 @@
         "exitShort": "Излез",
         "reset": "Нулирай измерването",
         "exit": "Излез от измерването"
+      },
+      "explainLayer": "Обяснение на слоя {{layer}}",
+      "timeRange": "Времеви диапазон",
+      "markerBudget": "{{shown}}/{{total}} маркери",
+      "markerBudgetHint": "Показване на {{shown}} от {{total}} маркери — най-значимите и тези най-близо до текущия преглед. Картата ограничава маркерите на слой, за да запази реактивния интерфейс; панирайте или увеличете мащаба, за да видите други.",
+      "webcamMarker": "Маркер",
+      "webcamModeToggle": "Преключване на стил на маркер уебкамера",
+      "webcamIconMode": "режим икона",
+      "webcamEmojiMode": "режим емодзи",
+      "webcam": {
+        "openOnWindy": "Отворете на Windy ↗",
+        "poweredByWindy": "Предоставено от Windy",
+        "previewUnavailable": "Преглед недостъпен",
+        "loadingPreview": "Зареждане на преглед…",
+        "loadingList": "Зареждане на списък…",
+        "listFailed": "Неуспешно зареждане на списък с уебкамери",
+        "countLoading_one": "{{value}} уебкамера — зареждане…",
+        "countLoading_other": "{{value}} уебкамери — зареждане…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Въздушното пространство е затворено",
+          "tfr": "Временно ограничение на полетите",
+          "prohibited": "Забранена зона",
+          "restricted": "Ограничена зона",
+          "danger": "Опасна зона",
+          "military": "Военна оперативна зона",
+          "reserved": "Резервирано въздушно пространство",
+          "overflight": "Ограничение на прелитането"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft над земята",
+        "anyAltitude": "Всяка височина",
+        "andHigher": "{{from}} и по-нагоре",
+        "upTo": "До {{to}}",
+        "groundTo": "От земята до {{to}}",
+        "range": "{{from}} до {{to}}",
+        "at": "На {{at}}",
+        "startsToday": "Започва днес в {{time}}",
+        "startsOn": "Започва {{date}}, {{time}}",
+        "permanent": "Постоянно",
+        "todayAt": "днес в {{time}}",
+        "setTimesUntil": "В определено време до {{until}}",
+        "until": "До {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Укрепване",
+          "weakening": "Отслабване",
+          "unchanged": "Без промяна",
+          "pending": "Базова линия в очакване",
+          "excluded": "Няма отчет"
+        },
+        "exclusions": {
+          "requestFailed": "Запитването към източника е неуспешно",
+          "baselineBackfillPending": "Попълване на базова линия в очакване",
+          "insufficientValidDays": "Недостатъчно валидни дни",
+          "insufficientBaselineYears": "Недостатъчни години на базова линия"
+        },
+        "vsPriorYears": "{{state}} {{change}} спрямо предходните години",
+        "industrialCluster": "Индустриален клъстер",
+        "country": "Държава",
+        "kindLine": "{{kind}} · NO2 активност",
+        "window": "{{start}} до {{end}} · {{days}} валидни дни"
       }
     },
     "cii": {
@@ -2091,9 +2256,6 @@
       "expandPanel": "Разширете панела",
       "addPanel": "Добавяне на панел",
       "addPanelsMore": "Добавяне на панели (още {{count}})"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Надписите на картата засега са на английски за виетнамски."
     },
     "serviceStatus": {
       "checkingServices": "Проверка на услугите...",
@@ -3958,13 +4120,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI РАНГ",
-      "specialties": "СПЕЦИАЛНОСТИ"
+      "specialties": "СПЕЦИАЛНОСТИ",
+      "types": {
+        "global": "Глобален",
+        "regional": "Регионален",
+        "offshore": "Офшор"
+      }
     },
     "centralBank": {
       "currency": "ВАЛУТА"
     },
     "commodityHub": {
-      "commodities": "СТОКИ"
+      "commodities": "СТОКИ",
+      "types": {
+        "exchange": "Борса",
+        "port": "Пристанище",
+        "refinery": "Рафинерия"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Свързани събитие"
@@ -4011,13 +4183,16 @@
       "unknown": "Неизвестно",
       "critical": "Критично",
       "high": "Високо",
+      "veryHigh": "Много високо",
       "medium": "Средно",
       "low": "Ниско",
+      "veryLow": "Много ниско",
       "elevated": "Повишено",
       "normal": "Нормално",
       "spike": "Скок",
       "watch": "Наблюдение",
-      "stable": "Стабилно"
+      "stable": "Стабилно",
+      "confirmed": "Потвърдено"
     },
     "statusValues": {
       "active": "Активен",
@@ -4049,7 +4224,10 @@
       "operational": "Работещ",
       "reduced": "Намален",
       "offline": "Извън експлоатация",
-      "disputed": "Спорен"
+      "disputed": "Спорен",
+      "flowing": "Тече",
+      "cancelled": "Отменено",
+      "closed": "Затворено"
     },
     "aptTactics": {
       "reconnaissance": "Разузнаване",
@@ -4430,6 +4608,12 @@
         "death": "Загинали",
         "encounter": "Засечени случаи"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Последни новини",
+      "high": "Висока активност",
+      "elevated": "Повишена активност",
+      "recent": "Скорошни споменавания"
     }
   },
   "signals": {

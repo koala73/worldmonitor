@@ -59,6 +59,7 @@ export interface ChokepointInfo {
   warRiskTier: WarRiskTier;
   navigationalWarningsAvailable: boolean;
   aisSnapshotAvailable: boolean;
+  liveMonitor?: ChokepointLiveMonitor;
 }
 
 export interface DirectionalDwt {
@@ -115,6 +116,14 @@ export interface FlowEstimate {
   hazardAlertLevel: string;
   hazardAlertName: string;
   latestDate: string;
+}
+
+export interface ChokepointLiveMonitor {
+  in24h: number;
+  out24h: number;
+  oil7d: number;
+  bypass7d: number;
+  darkOut: number;
 }
 
 export interface GetChokepointHistoryRequest {
@@ -865,6 +874,61 @@ export interface ListVulnerabilityRankingsResponse {
   upstreamUnavailable: boolean;
 }
 
+export interface GetHormuzMonitorRequest {
+}
+
+export interface GetHormuzMonitorResponse {
+  lastPoll: string;
+  fetchedAt: string;
+  calls: FujairahCall[];
+  stsTransfers: GulfStsTransfer[];
+  recentCrossings: StraitCrossing[];
+  upstreamUnavailable: boolean;
+}
+
+export interface FujairahCall {
+  mmsi: string;
+  vesselName: string;
+  vesselType: string;
+  flag: string;
+  dwt: number;
+  estBarrels: number;
+  durationHours: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface GulfStsTransfer {
+  vesselAName: string;
+  vesselBName: string;
+  vesselAFlag: string;
+  vesselBFlag: string;
+  estBarrels: number;
+  durationHours: number;
+  closestKm: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface StraitCrossing {
+  strait: string;
+  vesselName: string;
+  mmsi: string;
+  flag: string;
+  direction: string;
+  vesselType: string;
+  dwt: number;
+  transitPath: string;
+  gapHours: number;
+  estBarrels: number;
+  sanctioned: boolean;
+  timestamp: string;
+}
+
 export type CorridorStatus = "CORRIDOR_STATUS_UNSPECIFIED" | "CORRIDOR_STATUS_ACTIVE" | "CORRIDOR_STATUS_PROPOSED" | "CORRIDOR_STATUS_UNAVAILABLE";
 
 export type DependencyFlag = "DEPENDENCY_FLAG_UNSPECIFIED" | "DEPENDENCY_FLAG_SINGLE_SOURCE_CRITICAL" | "DEPENDENCY_FLAG_SINGLE_CORRIDOR_CRITICAL" | "DEPENDENCY_FLAG_COMPOUND_RISK" | "DEPENDENCY_FLAG_DIVERSIFIABLE";
@@ -945,6 +1009,7 @@ export interface SupplyChainServiceHandler {
   getCountryVulnerabilities(ctx: ServerContext, req: GetCountryVulnerabilitiesRequest): Promise<GetCountryVulnerabilitiesResponse>;
   getChokepointDependencies(ctx: ServerContext, req: GetChokepointDependenciesRequest): Promise<GetChokepointDependenciesResponse>;
   listVulnerabilityRankings(ctx: ServerContext, req: ListVulnerabilityRankingsRequest): Promise<ListVulnerabilityRankingsResponse>;
+  getHormuzMonitor(ctx: ServerContext, req: GetHormuzMonitorRequest): Promise<GetHormuzMonitorResponse>;
 }
 
 export function createSupplyChainServiceRoutes(
@@ -2080,6 +2145,43 @@ export function createSupplyChainServiceRoutes(
 
           const result = await handler.listVulnerabilityRankings(ctx, body);
           return new Response(JSON.stringify(result as ListVulnerabilityRankingsResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/supply-chain/v1/get-hormuz-monitor",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = {} as GetHormuzMonitorRequest;
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getHormuzMonitor(ctx, body);
+          return new Response(JSON.stringify(result as GetHormuzMonitorResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });

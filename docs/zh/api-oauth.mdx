@@ -120,6 +120,28 @@ client_id=<from DCR>
 
 Access 与 refresh 令牌为不透明 UUID。所有令牌端点响应均包含 `Cache-Control: no-store, Pragma: no-cache`。
 
+### `POST /api/oauth/revoke`
+
+令牌撤销（[RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)），也可通过 `/oauth/revoke` 访问。AS 元数据将其公布为 `revocation_endpoint`，并声明 `revocation_endpoint_auth_methods_supported: ["none"]`：公共客户端无需 secret 即可调用。
+
+**请求**（form-encoded）：
+```
+token=<access or refresh token>
+token_type_hint=refresh_token
+client_id=<from DCR>
+```
+
+`token_type_hint`（`access_token` 或 `refresh_token`）与 `client_id` 均为可选。提示只决定先查找哪种令牌；两种令牌始终都会被查找，不支持的提示会被忽略。
+
+- **Refresh token**：撤销整个授权。同一次授权签发的所有 access token 与轮换后的 refresh token 立即失效，客户端必须重新授权。
+- **Access token**：只撤销该 access token。Refresh token 仍然有效。
+- **未知、已过期或已撤销的令牌**：仍返回 `200`，因此端点不会泄露令牌是否有效。
+- **`client_id` 不匹配**：请求携带当前的 refresh token，或 60 秒内刚被轮换掉的 refresh token，且 `client_id` 与其签发对象不一致时，不撤销任何令牌，响应仍为 `200`。更早被轮换掉的 refresh token 撤销授权时不检查 `client_id`。
+
+**响应**：成功时返回空响应体的 `200`。缺少 `token` 或请求体超过 8 KB 时返回 `400 invalid_request`。`POST` 与 `OPTIONS` 以外的方法返回 `405`。令牌存储不可用时返回带 `Retry-After: 5` 的 `503 server_error`，请重试该请求。除 `OPTIONS` 预检（`204`）外，所有响应均包含 `Cache-Control: no-store, Pragma: no-cache`。
+
+**速率限制**：30 次请求 / 60 秒 / IP。
+
 ## Enterprise Managed Auth
 
 [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) 让 Claude 无需浏览器即可为 World Monitor 企业账户成员登录。仅接受 Claude 颁发的断言。管理员指南见[从 Claude 登录（Enterprise Managed Auth）](/zh/enterprise-managed-auth)。

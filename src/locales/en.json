@@ -1556,7 +1556,15 @@
         "conflict": "Conflict Zone",
         "diseaseAlert": "Disease Alert",
         "diseaseWarning": "Disease Warning",
-        "diseaseWatch": "Disease Watch"
+        "diseaseWatch": "Disease Watch",
+        "resilienceVeryLow": "Resilience: Very low",
+        "resilienceLow": "Resilience: Low",
+        "resilienceModerate": "Resilience: Moderate",
+        "resilienceHigh": "Resilience: High",
+        "resilienceVeryHigh": "Resilience: Very high",
+        "breakthrough": "Breakthrough",
+        "happyCountry": "Happy country",
+        "instabilityScale": "Instability scale"
       },
       "layerGuide": "Layer Guide",
       "layerWarningTitle": "Performance notice",
@@ -1628,7 +1636,20 @@
         "canadaAlerts": "Canada Alerts",
         "notamAirspace": "NOTAM Airspace Restrictions",
         "no2Activity": "Industrial Activity",
-        "reservoirLevels": "Water Levels"
+        "reservoirLevels": "Water Levels",
+        "radiationWatch": "Radiation Watch",
+        "aircraftEmergencies": "Aircraft Emergencies",
+        "resilienceScore": "Country Resilience",
+        "sanctions": "Sanctions",
+        "miningSites": "Mining Sites",
+        "processingPlants": "Processing Plants",
+        "commodityPorts": "Commodity Ports",
+        "webcams": "Live Webcams",
+        "diseaseOutbreaks": "Disease Outbreaks",
+        "storageFacilities": "Storage Facilities",
+        "fuelShortages": "Fuel Shortages",
+        "liveTankers": "Live Tanker Positions",
+        "hormuzBypass": "Hormuz Bypass STS"
       },
       "tooltip": {
         "earthquake": "Earthquake",
@@ -1662,7 +1683,87 @@
         "lastMonth": "last month",
         "sourceUnhcrOdp": "Source: UNHCR Operational Data Portal",
         "displaced": "displaced",
-        "sourceIdmc": "Source: IDMC"
+        "sourceIdmc": "Source: IDMC",
+        "basesCount_one": "{{value}} base",
+        "basesCount_other": "{{value}} bases",
+        "forecastTrack": "Forecast track",
+        "pastTrack": "Past track",
+        "forecastCone": "Forecast cone of uncertainty",
+        "notObservedFootprint": "Not an observed storm footprint",
+        "imdCyclone": "IMD cyclone",
+        "forecastWindRadii": "Forecast wind radii {{threshold}} kt",
+        "imdSource": "India Meteorological Department · not an observed footprint",
+        "cases_one": "{{value}} case",
+        "cases_other": "{{value}} cases",
+        "vsBaseline": "{{delta}} vs baseline",
+        "notamClosure": "NOTAM CLOSURE",
+        "noNo2Region": "No NO2 activity region",
+        "plantTypes": {
+          "smelter": "Smelter",
+          "refinery": "Refinery",
+          "separation": "Separation plant",
+          "processing": "Processing plant"
+        },
+        "gpsJamming": "GPS jamming",
+        "trafficAnomaly": "Traffic anomaly",
+        "positiveEvent": "Positive event",
+        "sourcesReporting_one": "{{value}} source reporting",
+        "sourcesReporting_other": "{{value}} sources reporting",
+        "happiness": "Happiness",
+        "noCiiData": "No country instability data",
+        "noResilienceData": "No resilience data",
+        "insufficientData": "Insufficient data",
+        "lowConfidence": "Low confidence",
+        "outsideHeadlineRanking": "Outside headline ranking",
+        "visualBand": "Visual band",
+        "apiLevel": "API level",
+        "renewable": "Renewable",
+        "resolution": "Resolution",
+        "webcamsCount_one": "{{value}} webcam",
+        "webcamsCount_other": "{{value}} webcams",
+        "webcam": "Webcam",
+        "parties": "Parties",
+        "casualties": "Casualties",
+        "escalation": "Escalation: {{score}}/5",
+        "usniInPort": "in port, per USNI",
+        "usniApprox": "approximate, per USNI",
+        "activity": "Activity",
+        "ddosTarget": "DDoS target: {{country}}",
+        "attackTrafficShare": "{{share}} of attack traffic",
+        "wildfire": "Wildfire",
+        "fire": "Fire",
+        "brightness": "Brightness",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Displacement",
+        "refugees": "Refugees",
+        "level": "Level",
+        "launchFrequency": "Launch frequency",
+        "avgDelay": "avg {{minutes}} min",
+        "noUcdpData": "No UCDP data found.",
+        "historyLoadFailed": "Could not load history.",
+        "conflictEventsCount_one": "{{value}} conflict event",
+        "conflictEventsCount_other": "{{value}} conflict events",
+        "fatalitiesCount_one": "{{value}} fatality",
+        "fatalitiesCount_other": "{{value}} fatalities",
+        "namedFinancialCenter": "{{name}} financial center",
+        "climateTypes": {
+          "warm": "Warm anomaly",
+          "cold": "Cold anomaly",
+          "wet": "Wet anomaly",
+          "dry": "Dry anomaly",
+          "mixed": "Mixed anomaly"
+        },
+        "renewableTypes": {
+          "solar": "Solar",
+          "wind": "Wind",
+          "hydro": "Hydropower",
+          "geothermal": "Geothermal"
+        },
+        "recoveryStatus": {
+          "recovered": "Recovered",
+          "recovering": "Recovering",
+          "stabilized": "Stabilized"
+        }
       },
       "layerHelp": {
         "title": "Map Layers Guide",
@@ -1751,6 +1852,70 @@
         "notes": {
           "timeAffects": "Affects: Earthquakes, Weather, Protests, Outages"
         }
+      },
+      "explainLayer": "Explain {{layer}} layer",
+      "timeRange": "Time range",
+      "markerBudget": "{{shown}}/{{total}} markers",
+      "markerBudgetHint": "Showing {{shown}} of {{total}} markers — the most significant, and those nearest the current view. The map caps markers per layer to keep interaction responsive; pan or zoom to bring others in.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Toggle webcam marker style",
+      "webcamIconMode": "icon mode",
+      "webcamEmojiMode": "emoji mode",
+      "webcam": {
+        "openOnWindy": "Open on Windy ↗",
+        "poweredByWindy": "Powered by Windy",
+        "previewUnavailable": "Preview unavailable",
+        "loadingPreview": "Loading preview…",
+        "loadingList": "Loading list…",
+        "countLoading_one": "{{value}} webcam — loading…",
+        "countLoading_other": "{{value}} webcams — loading…",
+        "listFailed": "Failed to load webcam list"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Airspace closed",
+          "tfr": "Temporary flight restriction",
+          "prohibited": "Prohibited area",
+          "restricted": "Restricted area",
+          "danger": "Danger area",
+          "military": "Military operating area",
+          "reserved": "Airspace reservation",
+          "overflight": "Overflight restriction"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft above ground",
+        "anyAltitude": "Any altitude",
+        "andHigher": "{{from}} and higher",
+        "upTo": "Up to {{to}}",
+        "groundTo": "Ground to {{to}}",
+        "range": "{{from}} to {{to}}",
+        "at": "At {{at}}",
+        "startsToday": "Starts {{time}} today",
+        "startsOn": "Starts {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "{{time}} today",
+        "setTimesUntil": "At set times until {{until}}",
+        "until": "Until {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Strengthening",
+          "weakening": "Weakening",
+          "unchanged": "Unchanged",
+          "pending": "Baseline pending",
+          "excluded": "No reading"
+        },
+        "exclusions": {
+          "requestFailed": "Source request failed",
+          "baselineBackfillPending": "Baseline backfill pending",
+          "insufficientValidDays": "Insufficient valid days",
+          "insufficientBaselineYears": "Insufficient baseline years"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs prior years",
+        "industrialCluster": "Industrial cluster",
+        "country": "Country",
+        "kindLine": "{{kind}} · NO2 activity",
+        "window": "{{start}} to {{end}} · {{days}} valid days"
       }
     },
     "cii": {
@@ -2549,9 +2714,6 @@
       "expandPanel": "Expand panel",
       "addPanel": "Add Panel",
       "addPanelsMore": "Add panels ({{count}} more)"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Map labels currently fall back to English for Vietnamese."
     },
     "internetDisruptions": {
       "noOutages": "No active outages detected",
@@ -4078,13 +4240,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANK",
-      "specialties": "SPECIALTIES"
+      "specialties": "SPECIALTIES",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "CURRENCY"
     },
     "commodityHub": {
-      "commodities": "COMMODITIES"
+      "commodities": "COMMODITIES",
+      "types": {
+        "exchange": "Exchange",
+        "port": "Port",
+        "refinery": "Refinery"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Related Events"
@@ -4126,13 +4298,16 @@
       "unknown": "Unknown",
       "critical": "Critical",
       "high": "High",
+      "veryHigh": "Very high",
       "medium": "Medium",
       "low": "Low",
+      "veryLow": "Very low",
       "elevated": "Elevated",
       "normal": "Normal",
       "spike": "Spike",
       "watch": "Watch",
-      "stable": "Stable"
+      "stable": "Stable",
+      "confirmed": "Confirmed"
     },
     "statusValues": {
       "active": "Active",
@@ -4164,7 +4339,10 @@
       "operational": "Operational",
       "reduced": "Reduced",
       "offline": "Offline",
-      "disputed": "Disputed"
+      "disputed": "Disputed",
+      "flowing": "Flowing",
+      "cancelled": "Cancelled",
+      "closed": "Closed"
     },
     "aptTactics": {
       "reconnaissance": "Reconnaissance",
@@ -4545,6 +4723,12 @@
         "death": "Deaths",
         "encounter": "Encounters"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Breaking news",
+      "high": "High activity",
+      "elevated": "Elevated activity",
+      "recent": "Recent mentions"
     }
   },
   "signals": {

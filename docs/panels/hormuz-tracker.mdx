@@ -25,7 +25,10 @@ Panel id is `hormuz-tracker`; canonical component is `src/components/HormuzPanel
 
 ## Data sources
 
-`fetchHormuzTracker()` in `@/services/hormuz-tracker` reads the Redis key `supply_chain:hormuz_tracker:v1`. `scripts/seed-hormuz.mjs` writes it once a day from the [WTO DataLab Strait of Hormuz Trade Tracker](https://datalab.wto.org/Strait-of-Hormuz-Trade-Tracker) (AXSMarine data): the last 30 days of each index from the tracker's Power BI report, plus the title, summary and body of WTO's latest written analysis, from which the status is derived.
+`fetchHormuzTracker()` in `@/services/hormuz-tracker` reads two Redis keys merged by `GET /api/supply-chain/hormuz-tracker`:
+
+1. `supply_chain:hormuz_monitor:v1` — written every 30 minutes by `scripts/seed-hormuz-monitor.mjs` from [Hormuz Ship Monitor](https://hormuz.data-tracking.net/) (CC BY 4.0): live Strait crossings (with dark-gap recovery and Iran/Oman lane classification), crude/product and LNG/LPG exports, Fujairah pipeline bypass loadings, Gulf of Oman STS exports, and dry cargo. Observed crossings are screened against WorldMonitor's own OFAC/US-CSL/SEMA sanctions index (`sanctions:entities:v1`).
+2. `supply_chain:hormuz_tracker:v1` — written once a day by `scripts/seed-hormuz.mjs` from the [WTO DataLab Strait of Hormuz Trade Tracker](https://datalab.wto.org/Strait-of-Hormuz-Trade-Tracker) (AXSMarine data): the last 30 days of each shipment volume index (crude oil, LNG, fertilizer outbound; agricultural products inbound) plus WTO's latest written analysis.
 
 This panel uses a legacy/special platform proxy rather than a generated `SupplyChainService` RPC:
 
