@@ -20,7 +20,9 @@
 //
 // A listener may mark the event as a Sentry-chunk failure (sentry-defer.ts).
 // The guard skips that failure: a blocked Sentry chunk fails on every load, so
-// it is not deploy skew. The mark is not `preventDefault()`. Vite treats
+// it is not deploy skew. A hover prefetch (prefetch-on-intent.ts) marks its
+// own failures the same way: the user has not acted yet, and the click that
+// follows retries the import. The mark is not `preventDefault()`. Vite treats
 // `preventDefault()` as "handled" and resolves the import to `undefined`, and
 // the caller then throws while destructuring the module. The guard decides
 // after every listener has run, so registration order does not matter.
@@ -112,6 +114,7 @@ export function stripChunkReloadParamFromUrl(): void {
 
 interface ChunkPreloadEvent extends Event {
   wmSentryChunkClaim?: boolean;
+  wmPrefetchChunkClaim?: boolean;
 }
 
 interface InstalledChunkReloadGuard {
@@ -129,6 +132,19 @@ export function markSentryChunkClaim(event: Event): void {
 
 function isMarkedSentryChunkClaim(event: Event): boolean {
   return (event as ChunkPreloadEvent).wmSentryChunkClaim === true;
+}
+
+/**
+ * Tell the chunk-reload guard this preload failure came from a speculative
+ * prefetch (prefetch-on-intent.ts). Hovering a control must not reload the
+ * page; the click that follows retries the import and reaches the guard.
+ */
+export function markPrefetchChunkClaim(event: Event): void {
+  (event as ChunkPreloadEvent).wmPrefetchChunkClaim = true;
+}
+
+function isMarkedPrefetchChunkClaim(event: Event): boolean {
+  return (event as ChunkPreloadEvent).wmPrefetchChunkClaim === true;
 }
 
 function browserStorages(): StorageLike[] {
@@ -201,6 +217,7 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
     queueMicrotask(() => {
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
+      if (isMarkedPrefetchChunkClaim(event)) return;
       if (!claimReload(storages, version)) return;
       markPageUnloading();
       reload();

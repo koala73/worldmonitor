@@ -557,6 +557,8 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
     ['@/components/McpConnectModal', 'export function openMcpConnectModal(){}'],
     ['@/components/DownloadBanner', 'export function detectPlatform(){ return "web"; } export const allButtons = []; export function buttonsForPlatform(){ return []; }'],
     ['@/components/UnifiedSettings', 'export class UnifiedSettings { refreshPanelToggles(){} open(){} }'],
+    // The search button prefetches this chunk on hover; the real module pulls in page CSS.
+    ['@/app/search-manager', 'export class SearchManager {}'],
     ['@/components/AuthLauncher', 'export class AuthLauncher { open(){} close(){} destroy(){} }'],
     ['@/components/AuthHeaderWidget', 'export class AuthHeaderWidget { constructor(){} getElement(){ return document.createElement("div"); } }'],
   ]);
