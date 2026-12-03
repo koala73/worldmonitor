@@ -4,7 +4,6 @@ import {
   isStockResearchPath,
   stockResearchSymbolFromPath,
 } from '@/features/stock-research/stock-research-route';
-import { openStockResearchOverlay } from '@/features/stock-research/stock-research-overlay';
 import { openExternalUrl } from '@/services/external-navigation';
 import { normalizeExclusiveChoropleths } from '@/components/resilience-choropleth-utils';
 import type { AppContext } from '@/app/app-context';
@@ -123,6 +122,7 @@ import type { NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelat
 import type { PositioningPanel } from '@/components/PositioningPanel';
 import type { GoldIntelligencePanel } from '@/components/GoldIntelligencePanel';
 import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
+import { primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
 import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics, trackMapViewChange } from '@/services/analytics';
@@ -2783,6 +2783,10 @@ export class App {
     // A failed load is still thrown below, where it is awaited.
     const i18nReady = initI18n();
     i18nReady.catch(() => {});
+    // initI18n() sets the language synchronously, so the digest the data
+    // loader will ask for is known now. Starting it here means the first news
+    // panel no longer waits for its own chunk before requesting it.
+    primeNewsDigest();
     await openStorageForBoot();
     startFlightHistoryCleanup();
     // Re-arm the lazy vessel runtime (a no-op on first boot; matters on a
@@ -4316,7 +4320,8 @@ export class App {
         this.stockDeepLinkTimer = window.setTimeout(() => {
           this.stockDeepLinkTimer = null;
           if (this.state.isDestroyed) return;
-          void openStockResearchOverlay(stockSymbol);
+          void import('@/features/stock-research/stock-research-overlay')
+            .then(({ openStockResearchOverlay }) => openStockResearchOverlay(stockSymbol));
         }, DEEP_LINK_INITIAL_DELAY_MS);
         return;
       }

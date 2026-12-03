@@ -82,11 +82,10 @@ import type { IntelBriefEvidence } from '@/utils/format-intel-brief';
 import { preloadInfrastructureTables } from '@/services/related-assets';
 import { preloadMilitaryBases } from '@/services/military-base-config';
 import { toFlagEmoji } from '@/utils/country-flag';
-import { buildDependencyGraph } from '@/services/infrastructure-cascade';
+import type { DependencyGraph } from '@/services/infrastructure-cascade';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import { buildImfEconomicIndicators, type ImfCountryBundle } from '@/services/imf-country-data';
-import { getChinaDecisionSignalsData } from '@/services/china-decision-signals';
-import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signals';
+import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signal-manifest';
 import { showToast as showGlobalToast } from '@/utils/toast';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
@@ -684,7 +683,7 @@ export class CountryIntelManager implements AppModule {
         this.ctx.countryBriefPage.updateChinaCountrySummary?.(data);
       };
       if (isChina) {
-        getChinaDecisionSignalsData().then((snapshot) => {
+        import('@/services/china-decision-signals').then(({ getChinaDecisionSignalsData }) => getChinaDecisionSignalsData()).then((snapshot) => {
           if (
             token !== this.briefRequestToken
             || this.ctx.countryBriefPage?.getCode()?.toUpperCase() !== 'CN'
@@ -808,6 +807,9 @@ export class CountryIntelManager implements AppModule {
 
       try {
         const context: Record<string, unknown> = {};
+        // Loads beside the awaits below; the brief prompt reads it synchronously.
+        const infrastructureGraph = import('@/services/infrastructure-cascade')
+          .then((m) => m.buildDependencyGraph, () => null);
         Object.assign(context, signals);
 
         const aggregator = await getSignalAggregator();
@@ -850,7 +852,11 @@ export class CountryIntelManager implements AppModule {
         try {
           // Temporal feed can arrive after the initial signal snapshot; re-read
           // so chips, prompt, and fallback lines share one fresh observation set.
-          signals = await this.getCountrySignals(code, country);
+          const [nextSignals, buildDependencyGraph] = await Promise.all([
+            this.getCountrySignals(code, country),
+            infrastructureGraph,
+          ]);
+          signals = nextSignals;
           if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
           if (!this.isCurrentPresentation(presentation)) return;
           const currentScore = presentation.score;
@@ -866,7 +872,7 @@ export class CountryIntelManager implements AppModule {
             context.change24h = currentScore.change24h;
           }
 
-          let contextSnapshot = this.buildBriefContextSnapshot(country, code, currentScore, signals, context);
+          let contextSnapshot = this.buildBriefContextSnapshot(country, code, currentScore, signals, context, buildDependencyGraph);
 
           if (isHeadlineMemoryEnabled() && mlWorker.isAvailable && mlWorker.isModelLoaded('embeddings') && briefHeadlines.length > 0) {
             try {
@@ -1175,12 +1181,13 @@ export class CountryIntelManager implements AppModule {
     score: CountryScore | null,
     signals: WebsiteCountrySignals,
     context: Record<string, unknown>,
+    buildDependencyGraph: (() => DependencyGraph) | null,
   ): string {
     const lines: string[] = [];
     lines.push(`Country: ${country} (${code})`);
 
     // Infrastructure grounding must appear early so it survives the context char limit
-    const infraContext = this.buildInfrastructureContext(code);
+    const infraContext = buildDependencyGraph ? this.buildInfrastructureContext(code, buildDependencyGraph) : '';
     if (infraContext) lines.push(infraContext);
 
     const briefSources = collectBriefSources(
@@ -1243,7 +1250,7 @@ export class CountryIntelManager implements AppModule {
     return lines.join('\n');
   }
 
-  private buildInfrastructureContext(code: string): string {
+  private buildInfrastructureContext(code: string, buildDependencyGraph: () => DependencyGraph): string {
     try {
       const graph = buildDependencyGraph();
       const countryId = `country:${code}`;

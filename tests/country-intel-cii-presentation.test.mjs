@@ -28,7 +28,6 @@ const canonicalizeCountryCode = code => code.toUpperCase();
 const throwIfWebMcpAborted = signal => { signal?.throwIfAborted(); };
 const raceWebMcpAbort = promise => promise;
 const trackCountryBriefOpened = () => {};
-const getChinaDecisionSignalsData = async () => ({});
 const projectChinaCountrySummary = () => ({groups: []});
 const CHINA_DECISION_SIGNAL_GROUP_IDS = [];
 const t = key => key;
@@ -63,6 +62,8 @@ export { CountryBriefController };
       '@/services/aviation': 'export const fetchFlightDelays = async () => [];',
       '@/services/country-coverage': 'export async function fetchCountryCoverage() { return {headlines: [], timelineEvents: []}; }',
       '@/app/orbital-watch': 'export const openOrbitalWatch = () => {};',
+      '@/services/china-decision-signals': 'export const getChinaDecisionSignalsData = async () => ({});',
+      '@/services/infrastructure-cascade': 'export const buildDependencyGraph = () => ({ nodes: new Map(), edges: [], outgoing: new Map(), incoming: new Map() });',
       '@/components/CountryDeepDivePanel': 'export const CountryDeepDivePanel = class { constructor() { return globalThis.__ciiPresentationTest.makePanel(); } };',
     };
     builder.onResolve({ filter: /^@\// }, args => args.path in stubs
