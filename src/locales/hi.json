@@ -1537,7 +1537,8 @@
         "diseaseOutbreaks": "रोग प्रकोप",
         "storageFacilities": "भंडारण सुविधाएँ",
         "fuelShortages": "ईंधन की कमी",
-        "liveTankers": "लाइव टैंकर की स्थिति"
+        "liveTankers": "लाइव टैंकर की स्थिति",
+        "hormuzBypass": "हर्मुज बाईपास STS"
       },
       "tooltip": {
         "earthquake": "भूकंप",

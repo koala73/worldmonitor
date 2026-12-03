@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "Bùng phát bệnh dịch",
         "storageFacilities": "Cơ sở lưu trữ",
         "fuelShortages": "Thiếu hụt nhiên liệu",
-        "liveTankers": "Vị trí tàu chở dầu trực tiếp"
+        "liveTankers": "Vị trí tàu chở dầu trực tiếp",
+        "hormuzBypass": "Vượt tuyến Hormuz STS"
       },
       "tooltip": {
         "earthquake": "Động đất",

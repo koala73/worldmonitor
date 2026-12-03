@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "Ohniska nemocí",
         "storageFacilities": "Skladovací zařízení",
         "fuelShortages": "Nedostatek paliva",
-        "liveTankers": "Pozice tankerů v reálném čase"
+        "liveTankers": "Pozice tankerů v reálném čase",
+        "hormuzBypass": "Obchvat Hormuzu (STS)"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",

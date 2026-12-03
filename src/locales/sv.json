@@ -624,7 +624,8 @@
         "diseaseOutbreaks": "Sjukdomsutbrott",
         "storageFacilities": "Lagranläggningar",
         "fuelShortages": "Bränslebrister",
-        "liveTankers": "Livepositioner för tankfartyg"
+        "liveTankers": "Livepositioner för tankfartyg",
+        "hormuzBypass": "Hormuz-omledning STS"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",

@@ -1387,7 +1387,8 @@
         "diseaseOutbreaks": "Εξάρσεις νοσημάτων",
         "storageFacilities": "Εγκαταστάσεις αποθήκευσης",
         "fuelShortages": "Έλλειψη καυσίμων",
-        "liveTankers": "Ζωντανές θέσεις δεξαμενόπλοιων"
+        "liveTankers": "Ζωντανές θέσεις δεξαμενόπλοιων",
+        "hormuzBypass": "Παράκαμψη Ορμούζ STS"
       },
       "tooltip": {
         "earthquake": "Σεισμός",

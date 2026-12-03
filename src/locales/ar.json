@@ -1345,7 +1345,8 @@
         "diseaseOutbreaks": "تفشي الأمراض",
         "storageFacilities": "منشآت التخزين",
         "fuelShortages": "نقص الوقود",
-        "liveTankers": "مواقع ناقلات النفط مباشرة"
+        "liveTankers": "مواقع ناقلات النفط مباشرة",
+        "hormuzBypass": "التفاف هرمز ونقل STS"
       },
       "tooltip": {
         "earthquake": "زلزال",

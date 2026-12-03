@@ -1213,7 +1213,8 @@
         "diseaseOutbreaks": "Brotes de enfermedades",
         "storageFacilities": "Instalaciones de almacenamiento",
         "fuelShortages": "Escasez de combustible",
-        "liveTankers": "Posiciones de buques tanque en vivo"
+        "liveTankers": "Posiciones de buques tanque en vivo",
+        "hormuzBypass": "Desvío de Ormuz STS"
       },
       "layersTitle": "capas",
       "layerSearch": "Buscar capas...",

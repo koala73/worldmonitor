@@ -1387,7 +1387,8 @@
         "diseaseOutbreaks": "Огнища на болести",
         "storageFacilities": "Съоръжения за съхранение",
         "fuelShortages": "Липса на гориво",
-        "liveTankers": "Позиции на танкери на живо"
+        "liveTankers": "Позиции на танкери на живо",
+        "hormuzBypass": "Обход на Ормуз (STS)"
       },
       "tooltip": {
         "earthquake": "Земетресение",

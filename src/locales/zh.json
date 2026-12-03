@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "疾病爆发",
         "storageFacilities": "储存设施",
         "fuelShortages": "燃料短缺",
-        "liveTankers": "油轮实时位置"
+        "liveTankers": "油轮实时位置",
+        "hormuzBypass": "霍尔木兹绕行与过驳"
       },
       "tooltip": {
         "earthquake": "地震",

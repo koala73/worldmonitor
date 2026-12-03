@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "질병 발생",
         "storageFacilities": "저장 시설",
         "fuelShortages": "연료 부족",
-        "liveTankers": "실시간 유조선 위치"
+        "liveTankers": "실시간 유조선 위치",
+        "hormuzBypass": "호르무즈 우회 STS"
       },
       "tooltip": {
         "earthquake": "지진",

@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "การระบาดของโรค",
         "storageFacilities": "สถานที่จัดเก็บ",
         "fuelShortages": "ขาดแคลนเชื้อเพลิง",
-        "liveTankers": "ตำแหน่งเรือบรรทุกน้ำมันแบบสด"
+        "liveTankers": "ตำแหน่งเรือบรรทุกน้ำมันแบบสด",
+        "hormuzBypass": "เส้นทางเลี่ยงฮอร์มุซ STS"
       },
       "tooltip": {
         "earthquake": "แผ่นดินไหว",

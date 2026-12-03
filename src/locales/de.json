@@ -1223,7 +1223,8 @@
         "diseaseOutbreaks": "Krankheitsausbrüche",
         "storageFacilities": "Speicheranlagen",
         "fuelShortages": "Treibstoffmangel",
-        "liveTankers": "Live-Tankerpositionen"
+        "liveTankers": "Live-Tankerpositionen",
+        "hormuzBypass": "Hormus-Umgehung STS"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
