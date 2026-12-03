@@ -6530,6 +6530,10 @@ export class DeckGLMap {
           if (layer === 'bases' && enabled) this.debouncedFetchBases();
           if (this.state.layers.weather && !prevRadar) this.startWeatherRadar();
           else if (!this.state.layers.weather && prevRadar) this.stopWeatherRadar();
+          if (layer === 'hormuzBypass') {
+            if (!enabled) this.stopHormuzBypassLoop();
+            else if (!this.renderPaused) this.ensureHormuzBypassLoop();
+          }
           if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
           this.render();
           this.updateLegend();
@@ -7199,7 +7203,7 @@ export class DeckGLMap {
     if (this.state.layers.weather && !prevRadar) this.startWeatherRadar();
     else if (!this.state.layers.weather && prevRadar) this.stopWeatherRadar();
     if (!this.state.layers.hormuzBypass) this.stopHormuzBypassLoop();
-    else this.ensureHormuzBypassLoop();
+    else if (!this.renderPaused) this.ensureHormuzBypassLoop();
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     this.render(); // Debounced
     this.updateLegend();
@@ -8905,7 +8909,7 @@ export class DeckGLMap {
     if (this.state.layers.weather && !prevRadar) this.startWeatherRadar();
     else if (!this.state.layers.weather && prevRadar) this.stopWeatherRadar();
     if (!this.state.layers.hormuzBypass) this.stopHormuzBypassLoop();
-    else this.ensureHormuzBypassLoop();
+    else if (!this.renderPaused) this.ensureHormuzBypassLoop();
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     if (layer === 'flights') this.manageAircraftTimer(this.state.layers.flights);
     if (layer === 'bases' && this.state.layers.bases) this.debouncedFetchBases();
