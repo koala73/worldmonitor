@@ -2086,9 +2086,6 @@
       "addPanel": "Thêm bảng điều khiển",
       "addPanelsMore": "Thêm bảng điều khiển (còn {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Nhãn bản đồ hiện sẽ dùng tiếng Anh khi chọn tiếng Việt."
-    },
     "serviceStatus": {
       "checkingServices": "Đang kiểm tra dịch vụ...",
       "allOperational": "Tất cả dịch vụ hoạt động bình thường",

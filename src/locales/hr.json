@@ -2438,9 +2438,6 @@
       "addPanel": "Dodaj ploču",
       "addPanelsMore": "Dodaj ploče (još {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Oznake na karti trenutno padaju na engleski za vijetnamski."
-    },
     "internetDisruptions": {
       "noOutages": "Nema aktivnih prekida",
       "noDdos": "Nema dostupnih DDoS podataka",

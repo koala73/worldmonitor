@@ -1523,9 +1523,6 @@
       "addPanel": "Lägg till panel",
       "addPanelsMore": "Lägg till paneler ({{count}} till)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartetiketter faller för närvarande tillbaka på engelska för vietnamesiska."
-    },
     "serviceStatus": {
       "checkingServices": "Kontrollerar tjänster...",
       "allOperational": "Alla tjänster fungerar",

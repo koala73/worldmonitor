@@ -2428,9 +2428,6 @@
       "addPanel": "Panel hozzáadása",
       "addPanelsMore": "Panelek hozzáadása (még {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "A térképcímkék jelenleg angolra esnek vissza a vietnámi nyelvben."
-    },
     "internetDisruptions": {
       "noOutages": "Nincsenek aktív leállások detektálva",
       "noDdos": "Nincsenek DDoS adatok",

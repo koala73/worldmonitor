@@ -2083,9 +2083,6 @@
       "addPanel": "Přidat panel",
       "addPanelsMore": "Přidat panely (zbývá: {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Popisky mapy aktuálně používají angličtinu jako náhradní jazyk pro vietnamštinu."
-    },
     "serviceStatus": {
       "checkingServices": "Kontrola služeb...",
       "allOperational": "Všechny služby jsou v provozu",

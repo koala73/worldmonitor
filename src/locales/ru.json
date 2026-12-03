@@ -2104,9 +2104,6 @@
       "addPanel": "Добавить панель",
       "addPanelsMore": "Добавить панели (ещё {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Подписи на карте пока отображаются на английском для вьетнамского языка."
-    },
     "serviceStatus": {
       "checkingServices": "Проверка служб...",
       "allOperational": "Все службы функционируют нормально",

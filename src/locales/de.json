@@ -2039,9 +2039,6 @@
       "addPanel": "Panel hinzufügen",
       "addPanelsMore": "Panels hinzufügen ({{count}} weitere)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartenbeschriftungen verwenden derzeit Englisch als Ersatz für Vietnamesisch."
-    },
     "serviceStatus": {
       "checkingServices": "Dienste werden geprüft...",
       "allOperational": "Alle Dienste betriebsbereit",

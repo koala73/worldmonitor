@@ -2092,9 +2092,6 @@
       "addPanel": "Προσθήκη πίνακα",
       "addPanelsMore": "Προσθήκη πινάκων ({{count}} ακόμα)"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Οι ετικέτες χάρτη εμφανίζονται στα αγγλικά για τα βιετναμέζικα."
-    },
     "serviceStatus": {
       "checkingServices": "Έλεγχος υπηρεσιών...",
       "allOperational": "Όλες οι υπηρεσίες λειτουργούν",

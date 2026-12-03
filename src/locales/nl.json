@@ -1523,9 +1523,6 @@
       "addPanel": "Paneel toevoegen",
       "addPanelsMore": "Panelen toevoegen (nog {{count}})"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kaartlabels vallen momenteel terug op Engels voor Vietnamees."
-    },
     "serviceStatus": {
       "checkingServices": "Diensten controleren...",
       "allOperational": "Alle diensten operationeel",

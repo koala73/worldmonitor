@@ -2086,9 +2086,6 @@
       "addPanel": "パネルを追加",
       "addPanelsMore": "パネルを追加（他{{count}}件）"
     },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "ベトナム語の地図ラベルは現在英語にフォールバックされます。"
-    },
     "serviceStatus": {
       "checkingServices": "サービスを確認中...",
       "allOperational": "すべてのサービスが正常に稼働中",
