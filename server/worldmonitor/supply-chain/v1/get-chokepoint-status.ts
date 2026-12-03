@@ -476,7 +476,7 @@ export function buildChokepointLiveMonitor(
 ): ChokepointLiveMonitor | undefined {
   if (!rawMonitor || typeof rawMonitor !== 'object') return undefined;
   const maybeEnv = rawMonitor as Record<string, unknown>;
-  const blob = (maybeEnv.data && typeof maybeEnv.data === 'object' && 'schemaVersion' in maybeEnv
+  const blob = (maybeEnv.data && typeof maybeEnv.data === 'object' && '_seed' in maybeEnv
     ? maybeEnv.data
     : maybeEnv) as HormuzMonitorBlob & { fetchedAt?: unknown };
 

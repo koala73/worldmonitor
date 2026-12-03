@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildChokepointLiveMonitor } from '../server/worldmonitor/supply-chain/v1/get-chokepoint-status';
 
 const SAMPLE_MONITOR_BLOB = {
-  schemaVersion: 1,
+  _seed: { schemaVersion: 1, fetchedAt: 1_796_268_000_000 },
   data: {
     fetchedAt: 1_796_268_000_000,
     lastPoll: '2026-12-03T03:01:20+00:00',
