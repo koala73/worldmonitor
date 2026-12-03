@@ -84,7 +84,6 @@ import {
   applyDigestScoreFloor,
   createDigestMemo,
   carouselUrlsFrom,
-  digestMemoKey,
   digestWindowStartMs,
   getDigestScoreMin,
   pickWinningCandidateWithPool,
@@ -93,6 +92,7 @@ import {
   selectCanonicalSendRule,
   shouldDropTrackByAge,
   subjectForBrief,
+  uncacheableDigestResult,
 } from './lib/digest-orchestration-helpers.mjs';
 import {
   DIGEST_CRITICAL_LIMIT,
@@ -156,6 +156,13 @@ import {
   BASE_STORY_TRACK_FIELDS,
   createDigestAccumulatorCache,
 } from './lib/digest-accumulator-cache.mjs';
+import {
+  mgetStringsRaw as mgetStringsRawWithPipeline,
+  parseCachedDigestAccessRecord,
+  parseLastSentAtRaw,
+  prefetchCooldownRowsFailOpen,
+  prefetchLastSentAndAccess as prefetchLastSentAndAccessBatch,
+} from './lib/digest-redis-batch.mjs';
 
 const EPHEMERAL_LIVE_LOG_TITLE_SAMPLE_LIMIT = 5;
 const EPHEMERAL_LIVE_LOG_TITLE_MAX_CHARS = 160;
@@ -488,43 +495,8 @@ async function upstashPipeline(commands) {
   return res.json();
 }
 
-const MGET_CHUNK_SIZE = 100;
-
-/**
- * Chunked raw MGET via Upstash pipeline (100 keys/command). Returns a Map of
- * key -> string|null when every chunk succeeds, or null on any chunk/transport
- * failure so callers can preserve their existing fallback semantics.
- *
- * @param {readonly string[]} keys
- * @param {number} [timeoutMs=5000]
- * @returns {Promise<Map<string, string | null> | null>}
- */
-async function mgetStringsRaw(keys, timeoutMs = 5_000) {
-  const unique = [...new Set(keys.filter((k) => typeof k === 'string' && k.length > 0))];
-  const out = new Map();
-  if (unique.length === 0) return out;
-  const chunks = [];
-  for (let offset = 0; offset < unique.length; offset += MGET_CHUNK_SIZE) {
-    chunks.push(unique.slice(offset, offset + MGET_CHUNK_SIZE));
-  }
-  const results = await redisPipeline(
-    chunks.map((chunk) => ['MGET', ...chunk]),
-    timeoutMs,
-    true,
-  );
-  if (!Array.isArray(results) || results.length !== chunks.length) return null;
-  for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
-    const entry = results[chunkIdx];
-    const chunk = chunks[chunkIdx];
-    if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) {
-      return null;
-    }
-    for (let i = 0; i < chunk.length; i++) {
-      const value = entry.result[i];
-      out.set(chunk[i], typeof value === 'string' ? value : null);
-    }
-  }
-  return out;
+function mgetStringsRaw(keys, timeoutMs = 5_000) {
+  return mgetStringsRawWithPipeline(keys, redisPipeline, timeoutMs);
 }
 
 function compactDigestLastRunReason(reason) {
@@ -595,16 +567,6 @@ function toLocalHour(nowMs, timezone) {
  * @returns {Promise<number | null>}
  */
 const runLastSentCache = new Map();
-
-function parseLastSentAtRaw(raw) {
-  if (typeof raw !== 'string' || raw.length === 0) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed?.sentAt === 'number' ? parsed.sentAt : null;
-  } catch {
-    return null;
-  }
-}
 
 async function getLastSentAt(rule) {
   if (!rule?.userId || !rule.variant) return null;
@@ -836,16 +798,7 @@ function logDigestImportanceObservability(stories, { variant, lang, sensitivity 
 // is imported from the Jaccard module so the text/HTML formatters
 // below keep their current per-story title cleanup.
 
-// Per-run memo of built digest pools keyed by digestMemoKey(rule, windowStartMs)
-// so Pass 1 (compose), the send loop (main), and Pass 2 (brief-only) share one
-// buildDigest result without re-running dedup, embeddings, or replay logs.
-// Transient accumulator read failures (windowData === null) are NOT cached.
-const runBuiltDigestPools = new Map();
-
 async function buildDigest(rule, windowStartMs) {
-  const poolKey = digestMemoKey(rule, windowStartMs);
-  if (runBuiltDigestPools.has(poolKey)) return runBuiltDigestPools.get(poolKey);
-
   const variant = rule.variant ?? 'full';
   const lang = rule.lang ?? 'en';
   const accKey = `digest:accumulator:v1:${variant}:${lang}`;
@@ -863,11 +816,10 @@ async function buildDigest(rule, windowStartMs) {
     windowEndMs,
     [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
-  if (windowData === null) return null;
-  const cacheablePool = !windowData.incomplete;
+  if (windowData === null) return uncacheableDigestResult(null);
+  let cacheablePool = !windowData.incomplete;
   if (windowData.hashes.length === 0) {
-    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
-    return null;
+    return cacheablePool ? null : uncacheableDigestResult(null);
   }
   const { hashes, trackResults } = windowData;
 
@@ -1033,8 +985,7 @@ async function buildDigest(rule, windowStartMs) {
   }
 
   if (stories.length === 0) {
-    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
-    return null;
+    return cacheablePool ? null : uncacheableDigestResult(null);
   }
 
   stories.sort((a, b) => b.currentScore - a.currentScore);
@@ -1095,7 +1046,12 @@ async function buildDigest(rule, windowStartMs) {
             ? dedupedAll[i].mergedHashes
             : [dedupedAll[i].hash];
           for (const h of repHashes) {
-            const arr = sourcesByHash.get(h) ?? [];
+            if (typeof h !== 'string' || h.length === 0) continue;
+            const arr = sourcesByHash.get(h);
+            if (arr === undefined) {
+              cacheablePool = false;
+              continue;
+            }
             for (const src of arr) {
               if (!dedupedAll[i].sources.includes(src)) dedupedAll[i].sources.push(src);
             }
@@ -1103,9 +1059,10 @@ async function buildDigest(rule, windowStartMs) {
         }
       } catch (err) {
         // Best-effort: if the source pipeline fails, replay-log carries
-        // empty source arrays (the pre-fix shape). Cooldown evolution
-        // bypass goes blind for that tick — preferable to crashing the
-        // cron over a non-load-bearing diagnostic write.
+        // empty source arrays (the pre-fix shape). Mark the pool uncacheable
+        // so subsequent users/passes retry source hydration instead of
+        // inheriting source-empty stories from the shared memo.
+        cacheablePool = false;
         console.warn(
           `[digest] U6 pre-hydrate sources failed: ${err?.message ?? err} — replay records will carry empty sources for this tick`,
         );
@@ -1151,8 +1108,7 @@ async function buildDigest(rule, windowStartMs) {
           `(DIGEST_SCORE_MIN=${scoreFloor}) — skipping user`,
       );
     }
-    if (cacheablePool) runBuiltDigestPools.set(poolKey, null);
-    return null;
+    return cacheablePool ? null : uncacheableDigestResult(null);
   }
   const sliced = deduped.slice(0, DIGEST_MAX_ITEMS);
 
@@ -1203,8 +1159,7 @@ async function buildDigest(rule, windowStartMs) {
     sensitivity: rule.sensitivity ?? 'high',
   });
 
-  if (cacheablePool) runBuiltDigestPools.set(poolKey, top);
-  return top;
+  return cacheablePool ? top : uncacheableDigestResult(top);
 }
 
 // target: 'plain' | 'telegram' | 'slack' | 'discord'. Chat targets return
@@ -1561,27 +1516,6 @@ async function cacheRelayValue(key, value, ttlSeconds) {
   }
 }
 
-function parseTrialCacheValue(raw) {
-  if (raw === 'none') return { hit: true, digestTrialStartedAt: null, digestTrialEndsAt: null };
-  if (typeof raw !== 'string') return { hit: false, digestTrialStartedAt: null, digestTrialEndsAt: null };
-  try {
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      typeof parsed.startedAt === 'number' &&
-      typeof parsed.endsAt === 'number'
-    ) {
-      return {
-        hit: true,
-        digestTrialStartedAt: parsed.startedAt,
-        digestTrialEndsAt: parsed.endsAt,
-      };
-    }
-  } catch { /* treat malformed cache entry as miss */ }
-  return { hit: false, digestTrialStartedAt: null, digestTrialEndsAt: null };
-}
-
 async function getUserDigestAccessRecord(userId) {
   if (runDigestAccessCache.has(userId)) {
     return runDigestAccessCache.get(userId);
@@ -1595,23 +1529,8 @@ async function getUserDigestAccessRecord(userId) {
     ]);
     const cachedTier = tierRes.status === 'fulfilled' ? tierRes.value : null;
     const cachedTrial = trialRes.status === 'fulfilled' ? trialRes.value : null;
-    const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
-    if (Number.isFinite(tierNum) && tierNum >= 1) {
-      const record = {
-        tier: tierNum,
-        digestTrialStartedAt: null,
-        digestTrialEndsAt: null,
-      };
-      runDigestAccessCache.set(userId, record);
-      return record;
-    }
-    const trialParsed = parseTrialCacheValue(cachedTrial);
-    if (Number.isFinite(tierNum) && trialParsed.hit) {
-      const record = {
-        tier: tierNum,
-        digestTrialStartedAt: trialParsed.digestTrialStartedAt,
-        digestTrialEndsAt: trialParsed.digestTrialEndsAt,
-      };
+    const record = parseCachedDigestAccessRecord(cachedTier, cachedTrial);
+    if (record) {
       runDigestAccessCache.set(userId, record);
       return record;
     }
@@ -1749,56 +1668,13 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', tri
 
 // ── Brief composition (runs once per cron tick, before digest loop) ─────────
 
-async function prefetchLastSentAndAccess(groupedRules) {
-  const lastSentKeys = [];
-  const accessUserIds = [];
-  for (const [userId, candidates] of groupedRules) {
-    const allBriefOnly = candidates.every((r) => r.briefOnly);
-    if (!allBriefOnly && !runDigestAccessCache.has(userId)) {
-      accessUserIds.push(userId);
-    }
-    for (const rule of candidates) {
-      if (!rule.briefOnly && rule.userId && rule.variant) {
-        const key = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
-        if (!runLastSentCache.has(key)) lastSentKeys.push(key);
-      }
-    }
-  }
-  const allKeys = [
-    ...lastSentKeys,
-    ...accessUserIds.flatMap((id) => [`relay:entitlement:${id}`, `relay:digest-trial:${id}`]),
-  ];
-  if (allKeys.length === 0) return;
-
-  try {
-    const values = await mgetStringsRaw(allKeys, 5_000);
-    if (!values) return;
-
-    for (const key of lastSentKeys) {
-      runLastSentCache.set(key, parseLastSentAtRaw(values.get(key) ?? null));
-    }
-    for (const userId of accessUserIds) {
-      const cachedTier = values.get(`relay:entitlement:${userId}`) ?? null;
-      const cachedTrial = values.get(`relay:digest-trial:${userId}`) ?? null;
-      const tierNum = cachedTier !== null ? Number(cachedTier) : NaN;
-      if (Number.isFinite(tierNum) && tierNum >= 1) {
-        runDigestAccessCache.set(userId, {
-          tier: tierNum,
-          digestTrialStartedAt: null,
-          digestTrialEndsAt: null,
-        });
-        continue;
-      }
-      const trialParsed = parseTrialCacheValue(cachedTrial);
-      if (Number.isFinite(tierNum) && trialParsed.hit) {
-        runDigestAccessCache.set(userId, {
-          tier: tierNum,
-          digestTrialStartedAt: trialParsed.digestTrialStartedAt,
-          digestTrialEndsAt: trialParsed.digestTrialEndsAt,
-        });
-      }
-    }
-  } catch { /* best-effort prefetch — per-key fallbacks remain intact */ }
+function prefetchLastSentAndAccess(groupedRules) {
+  return prefetchLastSentAndAccessBatch(groupedRules, {
+    mgetStrings: mgetStringsRaw,
+    lastSentCache: runLastSentCache,
+    accessCache: runDigestAccessCache,
+    timeoutMs: 5_000,
+  });
 }
 
 /**
@@ -1819,7 +1695,7 @@ async function prefetchLastSentAndAccess(groupedRules) {
  * @param {{ deadlineMs?: number }} [opts] stop starting new users at this wall-clock time
  * @returns {Promise<{ briefByUser: Map<string, object>; composeSuccess: number; composeFailed: number }>}
  */
-async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
+async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor } = {}) {
   const briefByUser = new Map();
   // Missing secret without explicit operator-disable = misconfigured
   // rollout. Count it as a compose failure so the end-of-run exit
@@ -1859,7 +1735,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   // scripts/lib/digest-orchestration-helpers.mjs (createDigestMemo) so
   // tests/digest-memo-sensitivity.test.mjs can prove a stricter user never
   // inherits a looser populator's pool, rather than grepping this file.
-  const digestFor = createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS });
+  const digestFor = sharedDigestFor ?? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS });
 
   // Pre-annotate every eligible rule with its lastSentAt + isDue
   // status. The compose flow uses this to prefer a "due-this-tick"
@@ -2649,7 +2525,14 @@ async function main() {
   // enter the send loop below (it iterates `rules`), so nothing is delivered;
   // they are composed after deliveries (see the default-brief pass below).
   const briefOnlyRules = buildBriefOnlyRules(briefOnlyUserIds, rules);
-  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(rules, nowMs);
+  const runDigestMemo = typeof createDigestMemo === 'function'
+    ? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS })
+    : null;
+  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(
+    rules,
+    nowMs,
+    runDigestMemo ? { digestFor: runDigestMemo } : undefined,
+  );
 
   // Sprint 1 / U2 — option (a) canonical-send mapping. Build a per-user
   // rule index ONCE so each iteration of the send loop can resolve the
@@ -2759,7 +2642,9 @@ async function main() {
       }
 
       const windowStart = digestWindowStartMs(lastSentAt, nowMs, DIGEST_LOOKBACK_MS);
-      const stories = await buildDigest(rule, windowStart);
+      const stories = runDigestMemo
+        ? await runDigestMemo.get(rule, windowStart)
+        : await buildDigest(rule, windowStart);
       if (!stories) {
         console.log(`[digest] No stories in window for ${rule.userId} (${rule.variant})`);
         continue;
@@ -2968,14 +2853,12 @@ async function main() {
           }
         }
         let prefetchedCooldownRows = null;
-        if (typeof mgetStringsRaw === 'function') {
-          try {
-            prefetchedCooldownRows = await mgetStringsRaw(cooldownKeys, 5_000);
-          } catch (err) {
-            console.warn(
-              `[digest] U5 cooldown: MGET failed for user=${rule.userId}: ${err?.message ?? err} — treating as no prior delivery`,
-            );
-          }
+        if (typeof prefetchCooldownRowsFailOpen === 'function' && typeof mgetStringsRaw === 'function') {
+          prefetchedCooldownRows = await prefetchCooldownRowsFailOpen(
+            cooldownKeys,
+            mgetStringsRaw,
+            { userId: rule.userId, timeoutMs: 5_000, warn: (msg) => console.warn(msg) },
+          );
         }
 
         for (const ch of deliverableChannels) {
@@ -3417,6 +3300,7 @@ async function main() {
     const composedAtByUser = await fetchBriefComposeTimes(briefOnlyRules.map((r) => r.userId));
     const briefOnly = await composeBriefsForRun(orderBriefOnlyRulesByStaleness(briefOnlyRules, composedAtByUser), nowMs, {
       deadlineMs: Date.now() + BRIEF_ONLY_COMPOSE_BUDGET_MS,
+      ...(runDigestMemo ? { digestFor: runDigestMemo } : {}),
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;

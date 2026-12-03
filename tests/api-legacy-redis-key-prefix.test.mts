@@ -227,6 +227,17 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
         assert.equal(upstash.getKeyPrefix(), serverRedis.getKeyPrefix(),
           `api and server prefixes must agree for VERCEL_ENV=${env ?? '<unset>'}`);
       }
+
+      process.env.VERCEL_ENV = 'preview';
+      process.env.VERCEL_GIT_COMMIT_SHA = SHA;
+      serverRedis.__resetKeyPrefixCacheForTests();
+      stubUpstash();
+      await serverRedis.runRedisPipeline([['MGET', 'app:e', 'app:f']]);
+      await serverRedis.runRedisPipeline([['MGET', 'seed:b', 'seed:c']], true);
+      assert.deepEqual(pipelineBodies, [
+        [['MGET', `${PREFIX}app:e`, `${PREFIX}app:f`]],
+        [['MGET', 'seed:b', 'seed:c']],
+      ], 'server/_shared/redis.ts runRedisPipeline must mirror MGET multi-key prefixing');
     } finally {
       if (savedEnv === undefined) delete process.env.VERCEL_ENV;
       else process.env.VERCEL_ENV = savedEnv;

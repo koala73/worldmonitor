@@ -235,6 +235,12 @@ export function createDigestAccumulatorCache({
    * not yet seen this tick. Throws on pipeline failure so callers keep their
    * existing best-effort fallback without caching empty lists on error.
    *
+   * Per-row SMEMBERS failures are omitted from both `sourcesByHash` and the
+   * returned Map (rather than mapped to `[]`) so callers can distinguish a
+   * confirmed empty source set (`out.has(hash) === true`, `[]`) from an
+   * unconfirmed per-row failure (`out.has(hash) === false`) and avoid caching
+   * degraded pools.
+   *
    * @param {readonly string[]} hashes
    * @returns {Promise<Map<string, string[]>>}
    */
@@ -266,7 +272,9 @@ export function createDigestAccumulatorCache({
 
     const out = new Map();
     for (const hash of unique) {
-      out.set(hash, sourcesByHash.get(hash) ?? []);
+      if (sourcesByHash.has(hash)) {
+        out.set(hash, sourcesByHash.get(hash));
+      }
     }
     return out;
   }

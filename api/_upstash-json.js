@@ -216,10 +216,11 @@ export function readExistsFlags(results, keys) {
 }
 
 /**
- * Prefix the key argument of one pipeline command, mirroring
+ * Prefix the key argument(s) of one pipeline command, mirroring
  * `server/_shared/redis.ts::normalizePipelineCommand` so the two layers
- * behave identically: only the first string argument after the verb is a key,
- * and EVAL's KEYS are found via its key-count argument.
+ * behave identically: EVAL's KEYS are found via its key-count argument, MGET
+ * prefixes every string key argument, and all other commands prefix the first
+ * string argument after the verb.
  */
 const prefixArg = (item) => (typeof item === 'string' ? applyRedisKeyPrefix(item) : item);
 

@@ -353,4 +353,69 @@ describe('digest-accumulator-cache', () => {
 
     assert.equal(scanResult.enqueued, 1, 'recovered finance:en read must replace empty full:en row');
   });
+
+  it('omits failed SMEMBERS rows from the returned Map while preserving confirmed empty sets and retries failed hashes', async () => {
+    let failSecondHash = true;
+    const cache = createDigestAccumulatorCache({
+      upstashRest: async () => [],
+      upstashPipeline: async (commands) =>
+        commands.map((cmd) => {
+          if (cmd[1] === 'story:sources:v1:empty-confirmed') return { result: [] };
+          if (cmd[1] === 'story:sources:v1:flaky') {
+            if (failSecondHash) {
+              failSecondHash = false;
+              return { error: 'ERR transient SMEMBERS row error' };
+            }
+            return { result: ['Reuters'] };
+          }
+          return { result: ['AP'] };
+        }),
+      readStoryTracksChunked,
+    });
+
+    const first = await cache.getSourcesForHashes(['ok', 'empty-confirmed', 'flaky']);
+    assert.deepEqual(first.get('ok'), ['AP']);
+    assert.equal(first.has('empty-confirmed'), true);
+    assert.deepEqual(first.get('empty-confirmed'), []);
+    assert.equal(
+      first.has('flaky'),
+      false,
+      'failed SMEMBERS hash must be omitted from Map so callers can detect incomplete source hydration',
+    );
+
+    const second = await cache.getSourcesForHashes(['ok', 'empty-confirmed', 'flaky']);
+    assert.equal(second.has('flaky'), true);
+    assert.deepEqual(second.get('flaky'), ['Reuters']);
+  });
+
+  it('throws on invalid SMEMBERS pipeline response and returns null without caching when ZRANGEBYSCORE fails', async () => {
+    let failRange = true;
+    const cache = createDigestAccumulatorCache({
+      upstashRest: async () => {
+        if (failRange) {
+          failRange = false;
+          return null;
+        }
+        return ['h1', '1000'];
+      },
+      upstashPipeline: async (commands) => {
+        if (commands[0]?.[0] === 'SMEMBERS') return []; // short response
+        return commands.map(() => ({ result: ['Story Title', 'high'] }));
+      },
+      readStoryTracksChunked,
+    });
+
+    await assert.rejects(
+      () => cache.getSourcesForHashes(['h1']),
+      /Invalid story:sources SMEMBERS pipeline response/,
+    );
+    assert.equal(
+      await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 2000, ['title', 'severity']),
+      null,
+      'ZRANGEBYSCORE null must return null without caching an empty range',
+    );
+    const recovered = await cache.getAccumulatorWindow('digest:accumulator:v1:full:en', 500, 2000, ['title', 'severity']);
+    assert.ok(recovered !== null);
+    assert.deepEqual(recovered.hashes, ['h1']);
+  });
 });
