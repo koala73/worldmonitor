@@ -7229,10 +7229,16 @@
       "provider": "hormuz.data-tracking.net",
       "kind": "structured",
       "observed": true,
-      "license": "Documented public API, no key (https://hormuz.data-tracking.net/api-docs, reviewed 2026-10-29): data reusable including commercially under CC BY 4.0 with attribution to hormuz.data-tracking.net; republished UKMTO incident reports stay under the Open Government Licence v3.0. The publisher refreshes every 30 minutes and asks clients not to poll faster.",
-      "attribution": "UK Maritime Trade Operations (https://www.ukmto.org/recent-incidents), contains public sector information licensed under the Open Government Licence v3.0; republished by hormuz.data-tracking.net (CC BY 4.0).",
+      "license": "Public API, CC BY 4.0 (operator-approved, 30m poll); UKMTO under OGL v3.0. /api/sanctioned_vessels (CC BY-NC) excluded.",
+      "attribution": "Hormuz Ship Monitor (https://hormuz.data-tracking.net/, CC BY 4.0); UK Maritime Trade Operations (https://www.ukmto.org/recent-incidents, Open Government Licence v3.0).",
       "status": "reviewed",
       "references": [
+        {
+          "path": "api/supply-chain/hormuz-tracker.js"
+        },
+        {
+          "path": "scripts/seed-hormuz-monitor.mjs"
+        },
         {
           "path": "scripts/seed-ukmto-incidents.mjs"
         }
