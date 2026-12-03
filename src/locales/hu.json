@@ -1537,7 +1537,8 @@
         "diseaseOutbreaks": "Járványkitörések",
         "storageFacilities": "Tárolólétesítmények",
         "fuelShortages": "Üzemanyaghiány",
-        "liveTankers": "Tankerek élő pozíciói"
+        "liveTankers": "Tankerek élő pozíciói",
+        "hormuzBypass": "Hormuzi elkerülő STS"
       },
       "tooltip": {
         "earthquake": "Földrengés",

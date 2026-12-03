@@ -1648,7 +1648,8 @@
         "diseaseOutbreaks": "Disease Outbreaks",
         "storageFacilities": "Storage Facilities",
         "fuelShortages": "Fuel Shortages",
-        "liveTankers": "Live Tanker Positions"
+        "liveTankers": "Live Tanker Positions",
+        "hormuzBypass": "Hormuz Bypass STS"
       },
       "tooltip": {
         "earthquake": "Earthquake",

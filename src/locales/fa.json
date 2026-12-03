@@ -1537,7 +1537,8 @@
         "diseaseOutbreaks": "شیوع بیماری‌ها",
         "storageFacilities": "تاسیسات ذخیره‌سازی",
         "fuelShortages": "کمبود سوخت",
-        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش"
+        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش",
+        "hormuzBypass": "مسیر جایگزین هرمز STS"
       },
       "tooltip": {
         "earthquake": "زمین‌لرزه",

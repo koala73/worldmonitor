@@ -1537,7 +1537,8 @@
         "diseaseOutbreaks": "Mlipuko wa Magonjwa",
         "storageFacilities": "Vituo vya Hifadhi",
         "fuelShortages": "Upungufu wa Mafuta",
-        "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa"
+        "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa",
+        "hormuzBypass": "Njia Mbadala ya Hormuz STS"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",

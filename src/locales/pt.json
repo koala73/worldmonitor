@@ -625,7 +625,8 @@
         "diseaseOutbreaks": "Surtos de doenças",
         "storageFacilities": "Instalações de armazenamento",
         "fuelShortages": "Escassez de combustível",
-        "liveTankers": "Posições de navios-tanque em tempo real"
+        "liveTankers": "Posições de navios-tanque em tempo real",
+        "hormuzBypass": "Desvio de Ormuz STS"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",

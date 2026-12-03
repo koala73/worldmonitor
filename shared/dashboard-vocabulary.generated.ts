@@ -206,6 +206,7 @@ export const DASHBOARD_LAYER_LABELS: Readonly<Record<string, readonly string[]>>
   "gpsJamming": ["GPS Jamming","Navigation Interference"],
   "gulfInvestments": ["GCC Investments","Gulf Cooperation Council Investments"],
   "happiness": ["World Happiness"],
+  "hormuzBypass": ["Hormuz Bypass STS"],
   "hotspots": ["Intel Hotspots"],
   "iranAttacks": ["Middle East Strikes"],
   "irradiators": ["Gamma Irradiators"],

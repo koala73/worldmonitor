@@ -1387,7 +1387,8 @@
         "diseaseOutbreaks": "Hastalık Salgınları",
         "storageFacilities": "Depolama Tesisleri",
         "fuelShortages": "Yakıt Kıtlıkları",
-        "liveTankers": "Canlı Tanker Konumları"
+        "liveTankers": "Canlı Tanker Konumları",
+        "hormuzBypass": "Hormuç Baypas STS"
       },
       "tooltip": {
         "earthquake": "Deprem",

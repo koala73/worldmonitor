@@ -1383,7 +1383,8 @@
         "diseaseOutbreaks": "感染症の流行",
         "storageFacilities": "保管施設",
         "fuelShortages": "燃料不足",
-        "liveTankers": "タンカーのライブ位置情報"
+        "liveTankers": "タンカーのライブ位置情報",
+        "hormuzBypass": "ホルムズ迂回・瀬取り"
       },
       "tooltip": {
         "earthquake": "地震",

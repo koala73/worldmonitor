@@ -1336,7 +1336,8 @@
         "diseaseOutbreaks": "Foyers épidémiques",
         "storageFacilities": "Installations de stockage",
         "fuelShortages": "Pénuries de carburant",
-        "liveTankers": "Positions des pétroliers en direct"
+        "liveTankers": "Positions des pétroliers en direct",
+        "hormuzBypass": "Contournement d’Ormuz STS"
       },
       "tooltip": {
         "earthquake": "Tremblement de terre",

@@ -1547,7 +1547,8 @@
         "diseaseOutbreaks": "Спалахи хвороб",
         "storageFacilities": "Сховища",
         "fuelShortages": "Дефіцит палива",
-        "liveTankers": "Поточні позиції танкерів"
+        "liveTankers": "Поточні позиції танкерів",
+        "hormuzBypass": "Обхід Ормуза (STS)"
       },
       "tooltip": {
         "earthquake": "Землетрус",

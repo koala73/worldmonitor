@@ -25,6 +25,7 @@ import "worldmonitor/supply_chain/v1/get_china_corridor_control_towers.proto";
 import "worldmonitor/supply_chain/v1/get_country_vulnerabilities.proto";
 import "worldmonitor/supply_chain/v1/get_chokepoint_dependencies.proto";
 import "worldmonitor/supply_chain/v1/list_vulnerability_rankings.proto";
+import "worldmonitor/supply_chain/v1/get_hormuz_monitor.proto";
 
 service SupplyChainService {
   option (sebuf.http.service_config) = {base_path: "/api/supply-chain/v1"};
@@ -179,5 +180,10 @@ service SupplyChainService {
   // ListVulnerabilityRankings returns a bounded global ranking with optional filters.
   rpc ListVulnerabilityRankings(ListVulnerabilityRankingsRequest) returns (ListVulnerabilityRankingsResponse) {
     option (sebuf.http.config) = {path: "/list-vulnerability-rankings", method: HTTP_METHOD_GET};
+  }
+
+  // GetHormuzMonitor returns active Fujairah bypass calls, Gulf of Oman STS transfers, and recent Hormuz/Bab el-Mandeb crossings from the 30-minute AIS monitor seed.
+  rpc GetHormuzMonitor(GetHormuzMonitorRequest) returns (GetHormuzMonitorResponse) {
+    option (sebuf.http.config) = {path: "/get-hormuz-monitor", method: HTTP_METHOD_GET};
   }
 }

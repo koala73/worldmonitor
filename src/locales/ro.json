@@ -1391,7 +1391,8 @@
         "diseaseOutbreaks": "Focare de boli",
         "storageFacilities": "Depozite de stocare",
         "fuelShortages": "Lipsuri de combustibil",
-        "liveTankers": "Poziții live ale navelor-cisternă"
+        "liveTankers": "Poziții live ale navelor-cisternă",
+        "hormuzBypass": "Ocolire Ormuz STS"
       },
       "tooltip": {
         "earthquake": "Cutremur",

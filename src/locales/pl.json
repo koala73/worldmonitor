@@ -1173,7 +1173,8 @@
         "diseaseOutbreaks": "Ogniska chorób",
         "storageFacilities": "Obiekty magazynowe",
         "fuelShortages": "Niedobory paliwa",
-        "liveTankers": "Bieżące pozycje tankowców"
+        "liveTankers": "Bieżące pozycje tankowców",
+        "hormuzBypass": "Obejście Ormuzu STS"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",

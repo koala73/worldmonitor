@@ -1213,7 +1213,8 @@
         "diseaseOutbreaks": "Focolai di malattia",
         "storageFacilities": "Impianti di stoccaggio",
         "fuelShortages": "Carenze di carburante",
-        "liveTankers": "Posizioni live delle petroliere"
+        "liveTankers": "Posizioni live delle petroliere",
+        "hormuzBypass": "Aggiramento Hormuz STS"
       },
       "layersTitle": "Livelli",
       "layerSearch": "Cerca livelli...",

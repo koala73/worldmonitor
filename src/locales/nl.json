@@ -624,7 +624,8 @@
         "diseaseOutbreaks": "Ziekte-uitbraken",
         "storageFacilities": "Opslagfaciliteiten",
         "fuelShortages": "Brandstoftekort",
-        "liveTankers": "Live tankerposities"
+        "liveTankers": "Live tankerposities",
+        "hormuzBypass": "Hormuz-omleiding STS"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
