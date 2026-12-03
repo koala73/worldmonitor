@@ -66,6 +66,7 @@ const NEW_EVENTS = [
   'Gaza ceasefire collapses after 1,700 killed during Gaza ceasefire',
   'Gaza ceasefire extended after 1,700 killed during truce',
   '15 civilians killed during Gaza ceasefire in overnight strike',
+  '1,200 civilians killed during Gaza ceasefire in overnight strike',
 ];
 
 describe('isRunningTally', () => {

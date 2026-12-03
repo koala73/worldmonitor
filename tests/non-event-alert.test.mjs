@@ -60,6 +60,7 @@ const BREAKING_EVENTS = [
   ['‘Not an accident’: Russian missiles hit Poland as Ukraine’s allies wrap first major postwar force drill', 'https://www.defensenews.com/2026/12/01/poland'],
   ['Can the ceasefire hold? - Russia launches 100 missiles at Kyiv', 'https://example.com/world/kyiv-strikes'],
   ['Can the ceasefire hold? - Russia strikes Kyiv', 'https://example.com/world/kyiv-strikes-2'],
+  ['Can the ceasefire hold? - Russia bombs Kyiv', 'https://example.com/world/kyiv-bombs'],
   ['Can the truce hold? - Houthis sink tanker', 'https://example.com/world/hormuz-sink'],
   ['Who hit the tanker? Iran strikes second vessel in Hormuz', 'https://example.com/world/hormuz'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
