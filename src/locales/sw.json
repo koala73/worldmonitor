@@ -1524,7 +1524,19 @@
         "canadaAlerts": "Tahadhari za Kanada",
         "notamAirspace": "Vikwazo vya Anga la NOTAM",
         "no2Activity": "Shughuli za viwanda",
-        "reservoirLevels": "Viwango vya Maji"
+        "reservoirLevels": "Viwango vya Maji",
+        "radiationWatch": "Ufuatiliaji wa Mionzi",
+        "aircraftEmergencies": "Dharura za Ndege",
+        "resilienceScore": "Ustahimilivu wa Nchi",
+        "sanctions": "Vikwazo",
+        "miningSites": "Maeneo ya Uchimbaji",
+        "processingPlants": "Viwanda vya Uchakataji",
+        "commodityPorts": "Bandari za Bidhaa",
+        "webcams": "Kamera za Moja kwa Moja",
+        "diseaseOutbreaks": "Mlipuko wa Magonjwa",
+        "storageFacilities": "Vituo vya Hifadhi",
+        "fuelShortages": "Upungufu wa Mafuta",
+        "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",

@@ -1524,7 +1524,19 @@
         "canadaAlerts": "कनाडा अलर्ट",
         "notamAirspace": "NOTAM हवाई क्षेत्र प्रतिबंध",
         "no2Activity": "औद्योगिक गतिविधि",
-        "reservoirLevels": "जल स्तर"
+        "reservoirLevels": "जल स्तर",
+        "radiationWatch": "विकिरण निगरानी",
+        "aircraftEmergencies": "विमान आपातकाल",
+        "resilienceScore": "देश लचीलापन",
+        "sanctions": "प्रतिबंध",
+        "miningSites": "खनन स्थल",
+        "processingPlants": "प्रसंस्करण संयंत्र",
+        "commodityPorts": "कमोडिटी बंदरगाह",
+        "webcams": "लाइव वेबकैम",
+        "diseaseOutbreaks": "रोग प्रकोप",
+        "storageFacilities": "भंडारण सुविधाएँ",
+        "fuelShortages": "ईंधन की कमी",
+        "liveTankers": "लाइव टैंकर की स्थिति"
       },
       "tooltip": {
         "earthquake": "भूकंप",

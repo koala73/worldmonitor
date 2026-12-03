@@ -1370,7 +1370,19 @@
         "canadaAlerts": "การแจ้งเตือนแคนาดา",
         "notamAirspace": "ข้อจำกัดเขตอากาศ NOTAM",
         "no2Activity": "กิจกรรมอุตสาหกรรม",
-        "reservoirLevels": "ระดับน้ำ"
+        "reservoirLevels": "ระดับน้ำ",
+        "radiationWatch": "เฝ้าระวังรังสี",
+        "aircraftEmergencies": "เหตุฉุกเฉินเครื่องบิน",
+        "resilienceScore": "ความยืดหยุ่นของประเทศ",
+        "sanctions": "การคว่ำบาตร",
+        "miningSites": "แหล่งเหมืองแร่",
+        "processingPlants": "โรงงานแปรรูป",
+        "commodityPorts": "ท่าเรือสินค้า",
+        "webcams": "เว็บแคมสด",
+        "diseaseOutbreaks": "การระบาดของโรค",
+        "storageFacilities": "สถานที่จัดเก็บ",
+        "fuelShortages": "ขาดแคลนเชื้อเพลิง",
+        "liveTankers": "ตำแหน่งเรือบรรทุกน้ำมันแบบสด"
       },
       "tooltip": {
         "earthquake": "แผ่นดินไหว",

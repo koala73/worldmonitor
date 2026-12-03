@@ -1374,7 +1374,19 @@
         "canadaAlerts": "Сигнали за Канада",
         "notamAirspace": "Ограничения на въздушното пространство NOTAM",
         "no2Activity": "Промишлена активност",
-        "reservoirLevels": "Водни нива"
+        "reservoirLevels": "Водни нива",
+        "radiationWatch": "Мониториране на радиация",
+        "aircraftEmergencies": "Извънредни ситуации със самолети",
+        "resilienceScore": "Устойчивост на страната",
+        "sanctions": "Санкции",
+        "miningSites": "Минни обекти",
+        "processingPlants": "Преработвателни предприятия",
+        "commodityPorts": "Портове за суровини",
+        "webcams": "Уебкамери на живо",
+        "diseaseOutbreaks": "Огнища на болести",
+        "storageFacilities": "Съоръжения за съхранение",
+        "fuelShortages": "Липса на гориво",
+        "liveTankers": "Позиции на танкери на живо"
       },
       "tooltip": {
         "earthquake": "Земетресение",

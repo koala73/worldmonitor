@@ -1524,7 +1524,19 @@
         "canadaAlerts": "هشدارهای کانادا",
         "notamAirspace": "محدودیت‌های فضای هوایی NOTAM",
         "no2Activity": "فعالیت صنعتی",
-        "reservoirLevels": "سطح آب"
+        "reservoirLevels": "سطح آب",
+        "radiationWatch": "نظارت بر تشعشع",
+        "aircraftEmergencies": "وضعیت‌های اضطراری هواپیما",
+        "resilienceScore": "تاب‌آوری کشور",
+        "sanctions": "تحریم‌ها",
+        "miningSites": "معادن",
+        "processingPlants": "کارخانه‌های فرآوری",
+        "commodityPorts": "بنادر کالایی",
+        "webcams": "دوربین‌های زنده",
+        "diseaseOutbreaks": "شیوع بیماری‌ها",
+        "storageFacilities": "تاسیسات ذخیره‌سازی",
+        "fuelShortages": "کمبود سوخت",
+        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش"
       },
       "tooltip": {
         "earthquake": "زمین‌لرزه",

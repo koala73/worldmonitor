@@ -1370,7 +1370,19 @@
         "canadaAlerts": "캐나다 경보",
         "notamAirspace": "NOTAM 공역 제한",
         "no2Activity": "산업 활동",
-        "reservoirLevels": "수위"
+        "reservoirLevels": "수위",
+        "radiationWatch": "방사능 감시",
+        "aircraftEmergencies": "항공기 긴급 상황",
+        "resilienceScore": "국가 회복력",
+        "sanctions": "제재",
+        "miningSites": "채광 지역",
+        "processingPlants": "가공 시설",
+        "commodityPorts": "원자재 항구",
+        "webcams": "실시간 웹캠",
+        "diseaseOutbreaks": "질병 발생",
+        "storageFacilities": "저장 시설",
+        "fuelShortages": "연료 부족",
+        "liveTankers": "실시간 유조선 위치"
       },
       "tooltip": {
         "earthquake": "지진",

@@ -1370,7 +1370,19 @@
         "canadaAlerts": "Cảnh báo Canada",
         "notamAirspace": "Hạn chế không phận NOTAM",
         "no2Activity": "Hoạt động công nghiệp",
-        "reservoirLevels": "Mực nước"
+        "reservoirLevels": "Mực nước",
+        "radiationWatch": "Giám sát bức xạ",
+        "aircraftEmergencies": "Tình huống khẩn cấp máy bay",
+        "resilienceScore": "Khả năng phục hồi quốc gia",
+        "sanctions": "Lệnh trừng phạt",
+        "miningSites": "Các địa điểm khai thác",
+        "processingPlants": "Nhà máy chế biến",
+        "commodityPorts": "Cảng hàng hóa",
+        "webcams": "Webcam trực tiếp",
+        "diseaseOutbreaks": "Bùng phát bệnh dịch",
+        "storageFacilities": "Cơ sở lưu trữ",
+        "fuelShortages": "Thiếu hụt nhiên liệu",
+        "liveTankers": "Vị trí tàu chở dầu trực tiếp"
       },
       "tooltip": {
         "earthquake": "Động đất",

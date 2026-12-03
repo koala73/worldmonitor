@@ -1382,7 +1382,19 @@
         "canadaAlerts": "Canada Alerts",
         "notamAirspace": "Ограничения воздушного пространства NOTAM",
         "no2Activity": "Промышленная активность",
-        "reservoirLevels": "Уровни воды"
+        "reservoirLevels": "Уровни воды",
+        "radiationWatch": "Мониторинг радиации",
+        "aircraftEmergencies": "Чрезвычайные ситуации в авиации",
+        "resilienceScore": "Устойчивость стран",
+        "sanctions": "Санкции",
+        "miningSites": "Места добычи",
+        "processingPlants": "Перерабатывающие заводы",
+        "commodityPorts": "Сырьевые порты",
+        "webcams": "Веб-камеры онлайн",
+        "diseaseOutbreaks": "Вспышки болезней",
+        "storageFacilities": "Хранилища",
+        "fuelShortages": "Дефицит топлива",
+        "liveTankers": "Текущие позиции танкеров"
       },
       "tooltip": {
         "earthquake": "Землетрясение",

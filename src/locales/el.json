@@ -1374,7 +1374,19 @@
         "canadaAlerts": "Ειδοποιήσεις Καναδά",
         "notamAirspace": "Περιορισμοί Εναέριου Χώρου NOTAM",
         "no2Activity": "Βιομηχανική δραστηριότητα",
-        "reservoirLevels": "Στάθμες υδάτων"
+        "reservoirLevels": "Στάθμες υδάτων",
+        "radiationWatch": "Παρακολούθηση ακτινοβολίας",
+        "aircraftEmergencies": "Έκτακτα περιστατικά αεροσκαφών",
+        "resilienceScore": "Ανθεκτικότητα χώρας",
+        "sanctions": "Κυρώσεις",
+        "miningSites": "Ορυχεία",
+        "processingPlants": "Εγκαταστάσεις επεξεργασίας",
+        "commodityPorts": "Λιμάνια εμπορευμάτων",
+        "webcams": "Ζωντανές κάμερες",
+        "diseaseOutbreaks": "Εξάρσεις νοσημάτων",
+        "storageFacilities": "Εγκαταστάσεις αποθήκευσης",
+        "fuelShortages": "Έλλειψη καυσίμων",
+        "liveTankers": "Ζωντανές θέσεις δεξαμενόπλοιων"
       },
       "tooltip": {
         "earthquake": "Σεισμός",

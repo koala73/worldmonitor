@@ -1635,7 +1635,19 @@
         "canadaAlerts": "Canada Alerts",
         "notamAirspace": "NOTAM Airspace Restrictions",
         "no2Activity": "Industrial Activity",
-        "reservoirLevels": "Water Levels"
+        "reservoirLevels": "Water Levels",
+        "radiationWatch": "Radiation Watch",
+        "aircraftEmergencies": "Aircraft Emergencies",
+        "resilienceScore": "Country Resilience",
+        "sanctions": "Sanctions",
+        "miningSites": "Mining Sites",
+        "processingPlants": "Processing Plants",
+        "commodityPorts": "Commodity Ports",
+        "webcams": "Live Webcams",
+        "diseaseOutbreaks": "Disease Outbreaks",
+        "storageFacilities": "Storage Facilities",
+        "fuelShortages": "Fuel Shortages",
+        "liveTankers": "Live Tanker Positions"
       },
       "tooltip": {
         "earthquake": "Earthquake",

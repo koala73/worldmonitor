@@ -1378,7 +1378,19 @@
         "canadaAlerts": "Alerte Canada",
         "notamAirspace": "Restricții de spațiu aerian NOTAM",
         "no2Activity": "Activitate industrială",
-        "reservoirLevels": "Niveluri ale apei"
+        "reservoirLevels": "Niveluri ale apei",
+        "radiationWatch": "Monitorizare radiații",
+        "aircraftEmergencies": "Urgențe aeriene",
+        "resilienceScore": "Reziliența țărilor",
+        "sanctions": "Sancțiuni",
+        "miningSites": "Situri de extracție",
+        "processingPlants": "Fabrici de prelucrare",
+        "commodityPorts": "Porturi de mărfuri",
+        "webcams": "Camere web live",
+        "diseaseOutbreaks": "Focare de boli",
+        "storageFacilities": "Depozite de stocare",
+        "fuelShortages": "Lipsuri de combustibil",
+        "liveTankers": "Poziții live ale navelor-cisternă"
       },
       "tooltip": {
         "earthquake": "Cutremur",

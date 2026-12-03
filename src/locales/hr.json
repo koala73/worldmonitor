@@ -1532,7 +1532,19 @@
         "canadaAlerts": "Upozorenja Kanada",
         "notamAirspace": "NOTAM ograničenja zračnog prostora",
         "no2Activity": "Industrijska aktivnost",
-        "reservoirLevels": "Vodostaji"
+        "reservoirLevels": "Vodostaji",
+        "radiationWatch": "Nadzor radijacije",
+        "aircraftEmergencies": "Hitne situacije zrakoplova",
+        "resilienceScore": "Otpornost država",
+        "sanctions": "Sankcije",
+        "miningSites": "Rudnici",
+        "processingPlants": "Pogoni za preradu",
+        "commodityPorts": "Robne luke",
+        "webcams": "Web kamere uživo",
+        "diseaseOutbreaks": "Izbijanja bolesti",
+        "storageFacilities": "Skladišni objekti",
+        "fuelShortages": "Nestašice goriva",
+        "liveTankers": "Pozicije tankera uživo"
       },
       "tooltip": {
         "earthquake": "Zemljotres",

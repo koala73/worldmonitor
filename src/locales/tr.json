@@ -1374,7 +1374,19 @@
         "canadaAlerts": "Kanada Uyarıları",
         "notamAirspace": "NOTAM Hava Sahasına İlişkin Kısıtlamalar",
         "no2Activity": "Sanayi faaliyeti",
-        "reservoirLevels": "Su Seviyeleri"
+        "reservoirLevels": "Su Seviyeleri",
+        "radiationWatch": "Radyasyon İzleme",
+        "aircraftEmergencies": "Uçak Acil Durumları",
+        "resilienceScore": "Ülke Dayanıklılığı",
+        "sanctions": "Yaptırımlar",
+        "miningSites": "Madencilik Sahaları",
+        "processingPlants": "İşleme Tesisleri",
+        "commodityPorts": "Emtia Limanları",
+        "webcams": "Canlı Web Kameraları",
+        "diseaseOutbreaks": "Hastalık Salgınları",
+        "storageFacilities": "Depolama Tesisleri",
+        "fuelShortages": "Yakıt Kıtlıkları",
+        "liveTankers": "Canlı Tanker Konumları"
       },
       "tooltip": {
         "earthquake": "Deprem",

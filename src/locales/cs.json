@@ -1370,7 +1370,19 @@
         "canadaAlerts": "Výstrahy Kanada",
         "notamAirspace": "Omezení vzdušného prostoru NOTAM",
         "no2Activity": "Průmyslová aktivita",
-        "reservoirLevels": "Vodní hladiny"
+        "reservoirLevels": "Vodní hladiny",
+        "radiationWatch": "Monitoring radiace",
+        "aircraftEmergencies": "Nouzové situace letadel",
+        "resilienceScore": "Odolnost zemí",
+        "sanctions": "Sankce",
+        "miningSites": "Těžební lokality",
+        "processingPlants": "Zpracovatelské závody",
+        "commodityPorts": "Komoditní přístavy",
+        "webcams": "Živé webkamery",
+        "diseaseOutbreaks": "Ohniska nemocí",
+        "storageFacilities": "Skladovací zařízení",
+        "fuelShortages": "Nedostatek paliva",
+        "liveTankers": "Pozice tankerů v reálném čase"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
