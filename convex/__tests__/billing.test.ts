@@ -5978,10 +5978,12 @@ describe("getSubscriptionForUser activation onboarding eligibility", () => {
         revision: 0,
         finalized: false,
       },
-    )).rejects.toThrow(/integer from 1 to 5/);
+    )).rejects.toThrow(/integer from 1 to 6/);
 
-    // The cap is 5, not 4, since #5617: a mid-flow permission denial flushes an
-    // extra progress snapshot before the user advances past the blocked step.
+    // The cap is 6: one progress write per persisted step (3), one for the
+    // client-only About-you step, which also resolves through a progress write
+    // even though its outcome is never persisted, one for a mid-flow permission
+    // denial (#5617), and the final write on exit.
     await expect(t.withIdentity(IDENTITY).mutation(
       api.payments.billing.recordProActivationOutcome,
       {
@@ -5990,10 +5992,10 @@ describe("getSubscriptionForUser activation onboarding eligibility", () => {
         confirmedSteps: ["brief"],
         skippedSteps: [],
         failedSteps: [],
-        revision: 6,
+        revision: 7,
         finalized: false,
       },
-    )).rejects.toThrow(/integer from 1 to 5/);
+    )).rejects.toThrow(/integer from 1 to 6/);
 
     // The new top of the range must still be ACCEPTED — a cap that rejects the
     // real worst-case write sequence would silently drop the final snapshot.
@@ -6007,6 +6009,23 @@ describe("getSubscriptionForUser activation onboarding eligibility", () => {
         blockedSteps: ["alerts"],
         failedSteps: [],
         revision: 5,
+        finalized: false,
+      },
+    )).toBe(true);
+
+    // brief, alerts blocked, alerts advanced, power, about, then the final
+    // write on exit: revision 6 is the final snapshot and must be accepted.
+    // (Sent unfinalized here so the row stays open for the checks below.)
+    expect(await t.withIdentity(IDENTITY).mutation(
+      api.payments.billing.recordProActivationOutcome,
+      {
+        activationKey,
+        claimNonce: "device-a",
+        confirmedSteps: ["brief"],
+        skippedSteps: [],
+        blockedSteps: ["alerts"],
+        failedSteps: [],
+        revision: 6,
         finalized: false,
       },
     )).toBe(true);
