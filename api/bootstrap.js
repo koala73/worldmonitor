@@ -279,6 +279,9 @@ async function getCachedJsonBatch(keys) {
   return result;
 }
 
+// Exported for the MGET chunk-boundary test only.
+export { getCachedJsonBatch as __getCachedJsonBatchForTests };
+
 function authFailure(body, status, cors, extraHeaders = {}) {
   // no-store is spread last so a caller-supplied Cache-Control in extraHeaders
   // can never weaken the non-cacheable posture of an auth-failure response.

@@ -1334,3 +1334,40 @@ test('desktop key (bootstrap): an entitlement outage is the retryable 503', asyn
     assert.equal((await resp.json()).code, 'entitlement_verification_unavailable');
   });
 });
+
+test('bootstrap batch read splits keys into 100-key raw MGETs and maps values across the chunk boundary', async () => {
+  const { __getCachedJsonBatchForTests } = await import('./bootstrap.js');
+  const originalFetch = globalThis.fetch;
+  const oldUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const oldToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'redis-token';
+  const keys = Array.from({ length: 105 }, (_, i) => `seed:key:${i}`);
+  let pipelines = [];
+  let shortChunk = false;
+  globalThis.fetch = async (_input, init) => {
+    const commands = JSON.parse(String(init?.body || '[]'));
+    pipelines.push(commands);
+    return new Response(JSON.stringify(commands.map((cmd, idx) => ({
+      result: cmd.slice(1, shortChunk && idx === 1 ? -1 : undefined).map((key) => JSON.stringify({ key })),
+    }))), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const values = await __getCachedJsonBatchForTests(keys);
+    assert.equal(pipelines.length, 1);
+    assert.deepEqual(pipelines[0].map((cmd) => [cmd[0], cmd.length - 1]), [['MGET', 100], ['MGET', 5]]);
+    assert.equal(pipelines[0][1][1], 'seed:key:100', 'bootstrap reads unprefixed keys');
+    assert.equal(values.size, 105);
+    assert.deepEqual(values.get('seed:key:99'), { key: 'seed:key:99' });
+    assert.deepEqual(values.get('seed:key:100'), { key: 'seed:key:100' });
+
+    shortChunk = true;
+    pipelines = [];
+    await assert.rejects(__getCachedJsonBatchForTests(keys), /pipeline command failed/,
+      'a chunk whose result count does not match its keys fails the read instead of shifting values');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (oldUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = oldUrl;
+    if (oldToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = oldToken;
+  }
+});

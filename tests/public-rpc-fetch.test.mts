@@ -3,7 +3,7 @@ import { afterEach, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { publicRpcFetch } from '../src/services/public-rpc-fetch.ts';
-import { isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
+import { addPublicSharedRpcMarker, isPublicSharedRpcRequest } from '../src/shared/public-rpc-cache.ts';
 
 const originalFetch = globalThis.fetch;
 
@@ -47,6 +47,51 @@ describe('publicRpcFetch', () => {
       false,
       'requests without public=1 stay credentialed',
     );
+  });
+
+  it('accepts only the one serialization of each list-source-items query, so no variant mints its own CDN key', () => {
+    const base = 'https://api.worldmonitor.app/api/news/v1/list-source-items?';
+    const canonical = 'editions=full&editions=tech&category=europe&sources=BBC+World&sources=Reuters&lang=en&public=1';
+    assert.equal(isPublicSharedRpcRequest(base + canonical), true);
+    // A 24-source, 120-character request is the largest the server accepts.
+    const maxSources = Array.from({ length: 24 }, (_, i) => `S${String(i).padStart(2, '0')}${'x'.repeat(117)}`);
+    assert.equal(
+      isPublicSharedRpcRequest(`${base}editions=full&category=europe&${maxSources.map((s) => `sources=${s}`).join('&')}&lang=en&public=1`),
+      true,
+    );
+
+    const rejected: Array<[string, string]> = [
+      // The server trims each source, so a padded name returns the canonical body under a new key.
+      ['editions=full&category=europe&sources=Reuters+&lang=en&public=1', 'trailing-space source'],
+      ['editions=full&category=europe&sources=+Reuters&lang=en&public=1', 'leading-space source'],
+      ['editions=full&category=europe&sources=BBC%20World&sources=Reuters&lang=en&public=1', 'percent-encoded space'],
+      ['category=europe&editions=full&sources=Reuters&lang=en&public=1', 'reordered keys'],
+      ['editions=full&category=europe&sources=Reuters&public=1&lang=en', 'public before lang'],
+      ['editions=full&category=europe&sources=Reuters&lang=en&public=1&extra=1', 'extra key'],
+      ['editions=full&category=euro_pe&sources=Reuters&lang=en&public=1', 'bad category'],
+      ['editions=full&category=europe&sources=Reuters&lang=EN&public=1', 'uppercase lang'],
+      ['editions=full&category=europe&sources=Reuters&lang=xx&public=1', 'unknown lang'],
+      ['editions=full&editions=full&category=europe&sources=Reuters&lang=en&public=1', 'duplicate edition'],
+      ['editions=world&category=europe&sources=Reuters&lang=en&public=1', 'unknown edition'],
+      [`editions=full&category=europe&sources=${'x'.repeat(121)}&lang=en&public=1`, '121-character source'],
+      [
+        `editions=full&category=europe&${[...maxSources, 'Zz'].map((s) => `sources=${s}`).join('&')}&lang=en&public=1`,
+        '25 sources',
+      ],
+    ];
+    for (const [query, label] of rejected) {
+      assert.equal(isPublicSharedRpcRequest(base + query), false, label);
+    }
+  });
+
+  it('builds the canonical public list-source-items URL from the generated client request', () => {
+    const params = new URLSearchParams();
+    ['full', 'tech'].forEach((v) => params.append('editions', v));
+    params.set('category', 'europe');
+    ['BBC World', 'Reuters'].forEach((v) => params.append('sources', v));
+    params.set('lang', 'en');
+    const url = addPublicSharedRpcMarker(`/api/news/v1/list-source-items?${params.toString()}`);
+    assert.equal(isPublicSharedRpcRequest(url), true);
   });
 
   it('keeps the allowlist-only transport scoped to the displacement summary call', () => {
