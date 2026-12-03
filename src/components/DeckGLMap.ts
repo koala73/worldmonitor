@@ -5426,7 +5426,7 @@ export class DeckGLMap {
       case 'earthquakes-layer':
         return { html: `<div class="deckgl-tooltip"><strong>M${numericLabel(obj.magnitude, 1)} ${t('components.deckgl.tooltip.earthquake')}</strong><br/>${text(obj.place)}</div>` };
       case 'military-vessels-layer':
-        return { html: renderMilitaryVesselTooltipHtml(obj, t) };
+        return { html: renderMilitaryVesselTooltipHtml(obj, t, (name) => countryLabel(name)) };
       case 'military-flights-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.callsign || obj.registration || t('components.deckgl.tooltip.militaryAircraft'))}</strong><br/>${text(lookupLabel('popups.militaryFlight.types', obj.aircraftType) ?? obj.aircraftType)}</div>` };
       case 'military-vessel-clusters-layer':
