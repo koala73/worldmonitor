@@ -4,7 +4,39 @@ import { describe, it } from 'node:test';
 import { installChunkReloadGuard } from '../src/bootstrap/chunk-reload.ts';
 import { prefetchOnIntent } from '../src/bootstrap/prefetch-on-intent.ts';
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+// The guard decides in a setTimeout(0) task; a later timer runs after it.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Vite's preload helper dispatches `vite:preloadError` with the failure as
+// `payload`, then rejects that import with the same error.
+function preloadError(error) {
+  const event = new Event('vite:preloadError', { cancelable: true });
+  event.payload = error;
+  return event;
+}
+
+function guardHarness(version) {
+  const errors = new EventTarget();
+  const storage = new Map();
+  const state = { reloads: 0 };
+  installChunkReloadGuard(version, {
+    eventTarget: errors,
+    storages: [{ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }],
+    reload: () => { state.reloads += 1; },
+  });
+  return { errors, state };
+}
+
+// A control whose prefetch fails the way Vite does: event first, then rejection.
+function failingControl(errors) {
+  const target = new EventTarget();
+  const control = { target, fail: null, succeed: null };
+  prefetchOnIntent(target, () => new Promise((resolve, reject) => {
+    control.succeed = resolve;
+    control.fail = (error) => { errors.dispatchEvent(preloadError(error)); reject(error); };
+  }));
+  return control;
+}
 
 describe('prefetchOnIntent', () => {
   for (const type of ['pointerenter', 'focusin', 'touchstart']) {
@@ -59,50 +91,52 @@ describe('prefetchOnIntent', () => {
   });
 
   it('keeps a failed prefetch from spending the chunk-reload guard, but not a later click', async () => {
-    const errors = new EventTarget();
-    const storage = new Map();
-    let reloads = 0;
-    installChunkReloadGuard('prefetch-test', {
-      eventTarget: errors,
-      storages: [{ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }],
-      reload: () => { reloads += 1; },
-    });
-    let rejectLoad;
-    const target = new EventTarget();
-    prefetchOnIntent(target, () => new Promise((_, reject) => { rejectLoad = reject; }), { preloadErrorTarget: errors });
-    target.dispatchEvent(new Event('pointerenter'));
-    // Vite dispatches the event, then rejects the import.
-    errors.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
-    rejectLoad(new Error('chunk 404'));
+    const { errors, state } = guardHarness('prefetch-test');
+    const settings = failingControl(errors);
+    settings.target.dispatchEvent(new Event('pointerenter'));
+    settings.fail(new Error('chunk 404'));
     await settle();
-    assert.equal(reloads, 0, 'a hover must not reload the page');
+    assert.equal(state.reloads, 0, 'a hover must not reload the page');
 
-    // The click path imports again after the prefetch settled; its failure is unclaimed.
-    errors.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    // The click path imports again; its failure is its own.
+    errors.dispatchEvent(preloadError(new Error('chunk 404')));
     await settle();
-    assert.equal(reloads, 1, 'a failed click import still gets its one reload');
+    assert.equal(state.reloads, 1, 'a failed click import still gets its one reload');
   });
 
   it('does not claim a click import that fails while the prefetch is still in flight', async () => {
-    const errors = new EventTarget();
-    const storage = new Map();
-    let reloads = 0;
-    installChunkReloadGuard('prefetch-inflight-test', {
-      eventTarget: errors,
-      storages: [{ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }],
-      reload: () => { reloads += 1; },
-    });
-    let rejectLoad;
-    const target = new EventTarget();
-    prefetchOnIntent(target, () => new Promise((_, reject) => { rejectLoad = reject; }), { preloadErrorTarget: errors });
-    target.dispatchEvent(new Event('pointerenter'));
-    // The user clicks before the prefetch settles; the click's import fails first.
-    target.dispatchEvent(new Event('click'));
-    errors.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    const { errors, state } = guardHarness('prefetch-inflight-test');
+    const settings = failingControl(errors);
+    settings.target.dispatchEvent(new Event('pointerenter'));
+    settings.target.dispatchEvent(new Event('click'));
+    errors.dispatchEvent(preloadError(new Error('click import 404')));
     await settle();
-    assert.equal(reloads, 1, 'the click owns its failure once the user commits');
-    rejectLoad(new Error('chunk 404'));
+    assert.equal(state.reloads, 1, 'the click owns its failure');
+    settings.fail(new Error('prefetch 404'));
     await settle();
-    assert.equal(reloads, 1);
+    assert.equal(state.reloads, 1);
+  });
+
+  it('does not claim an unrelated import that fails while a prefetch is pending', async () => {
+    const { errors, state } = guardHarness('prefetch-unrelated-test');
+    const settings = failingControl(errors);
+    settings.target.dispatchEvent(new Event('pointerenter'));
+    // Ctrl/Cmd+K loads search through its own import while settings downloads.
+    errors.dispatchEvent(preloadError(new Error('search chunk 404')));
+    await settle();
+    assert.equal(state.reloads, 1, 'search keeps its recovery reload');
+  });
+
+  it('keeps each overlapping prefetch claimed after another one settles', async () => {
+    const { errors, state } = guardHarness('prefetch-overlap-test');
+    const settings = failingControl(errors);
+    const search = failingControl(errors);
+    settings.target.dispatchEvent(new Event('pointerenter'));
+    search.target.dispatchEvent(new Event('pointerenter'));
+    settings.succeed({});
+    await settle();
+    search.fail(new Error('search chunk 404'));
+    await settle();
+    assert.equal(state.reloads, 0, 'a hover-only failure must not reload the page');
   });
 });

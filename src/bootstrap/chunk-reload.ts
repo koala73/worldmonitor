@@ -20,12 +20,17 @@
 //
 // A listener may mark the event as a Sentry-chunk failure (sentry-defer.ts).
 // The guard skips that failure: a blocked Sentry chunk fails on every load, so
-// it is not deploy skew. A hover prefetch (prefetch-on-intent.ts) marks its
-// own failures the same way: the user has not acted yet, and the click that
-// follows retries the import. The mark is not `preventDefault()`. Vite treats
+// it is not deploy skew. The mark is not `preventDefault()`. Vite treats
 // `preventDefault()` as "handled" and resolves the import to `undefined`, and
-// the caller then throws while destructuring the module. The guard decides
-// after every listener has run, so registration order does not matter.
+// the caller then throws while destructuring the module.
+//
+// A hover prefetch (prefetch-on-intent.ts) records the error its own import
+// rejected with. Vite sets that same error as the event's `payload` and then
+// rejects the import with it, so the guard skips exactly the prefetch's
+// failure: the user has not acted yet, and the click that follows retries the
+// import. Any other import that fails meanwhile keeps its reload. The
+// rejection reaches the prefetch a few microtasks after the event, so the
+// guard decides in a task, after every listener and microtask has run.
 //
 // A dynamic import can still fulfill with `undefined` when some other listener
 // does call `preventDefault()`. `readChunkModule` spends the same one reload
@@ -114,7 +119,7 @@ export function stripChunkReloadParamFromUrl(): void {
 
 interface ChunkPreloadEvent extends Event {
   wmSentryChunkClaim?: boolean;
-  wmPrefetchChunkClaim?: boolean;
+  payload?: unknown;
 }
 
 interface InstalledChunkReloadGuard {
@@ -134,17 +139,21 @@ function isMarkedSentryChunkClaim(event: Event): boolean {
   return (event as ChunkPreloadEvent).wmSentryChunkClaim === true;
 }
 
+const prefetchFailures = new WeakSet<object>();
+
 /**
- * Tell the chunk-reload guard this preload failure came from a speculative
- * prefetch (prefetch-on-intent.ts). Hovering a control must not reload the
- * page; the click that follows retries the import and reaches the guard.
+ * Tell the chunk-reload guard that a speculative prefetch
+ * (prefetch-on-intent.ts) rejected with `error`. Hovering a control must not
+ * reload the page; the click that follows retries the import and reaches the
+ * guard with its own error.
  */
-export function markPrefetchChunkClaim(event: Event): void {
-  (event as ChunkPreloadEvent).wmPrefetchChunkClaim = true;
+export function claimPrefetchFailure(error: unknown): void {
+  if (typeof error === 'object' && error !== null) prefetchFailures.add(error);
 }
 
-function isMarkedPrefetchChunkClaim(event: Event): boolean {
-  return (event as ChunkPreloadEvent).wmPrefetchChunkClaim === true;
+function isPrefetchFailure(event: Event): boolean {
+  const payload = (event as ChunkPreloadEvent).payload;
+  return typeof payload === 'object' && payload !== null && prefetchFailures.has(payload);
 }
 
 function browserStorages(): StorageLike[] {
@@ -212,15 +221,16 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
   installed = { version, storages, reload };
 
   eventTarget.addEventListener(eventName, (event) => {
-    // Vite reads `defaultPrevented` synchronously after dispatch, so a
-    // microtask runs after every listener had its chance to claim the event.
-    queueMicrotask(() => {
+    // Vite reads `defaultPrevented` synchronously after dispatch. A task runs
+    // after every listener had its chance to claim the event, and after the
+    // failed import's rejection reached a prefetch.
+    setTimeout(() => {
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
-      if (isMarkedPrefetchChunkClaim(event)) return;
+      if (isPrefetchFailure(event)) return;
       if (!claimReload(storages, version)) return;
       markPageUnloading();
       reload();
-    });
+    }, 0);
   });
 }
