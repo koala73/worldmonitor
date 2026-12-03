@@ -140,7 +140,8 @@ function isMarkedSentryChunkClaim(event: Event): boolean {
   return (event as ChunkPreloadEvent).wmSentryChunkClaim === true;
 }
 
-const prefetchFailures = new WeakSet<object>();
+/** How many prefetch rejections each error still excuses. */
+const prefetchFailures = new WeakMap<object, number>();
 
 /**
  * Tell the chunk-reload guard that a speculative prefetch
@@ -149,17 +150,26 @@ const prefetchFailures = new WeakSet<object>();
  * guard with its own error.
  */
 export function claimPrefetchFailure(error: unknown): void {
-  if (typeof error === 'object' && error !== null) prefetchFailures.add(error);
+  if (typeof error === 'object' && error !== null) {
+    prefetchFailures.set(error, (prefetchFailures.get(error) ?? 0) + 1);
+  }
 }
 
 /**
  * True once per recorded failure. A chunk that fails to parse or link keeps
- * its error in the module map, so the click's later import can reject with the
- * same object; consuming the record leaves that failure its reload.
+ * its error in the module map, so two prefetches of it (the desktop and mobile
+ * search buttons) and the click's later import can all reject with the same
+ * object. Each recorded rejection excuses one event, and the click keeps its
+ * reload.
  */
 function consumePrefetchFailure(event: Event): boolean {
   const payload = (event as ChunkPreloadEvent).payload;
-  return typeof payload === 'object' && payload !== null && prefetchFailures.delete(payload);
+  if (typeof payload !== 'object' || payload === null) return false;
+  const remaining = prefetchFailures.get(payload) ?? 0;
+  if (remaining === 0) return false;
+  if (remaining === 1) prefetchFailures.delete(payload);
+  else prefetchFailures.set(payload, remaining - 1);
+  return true;
 }
 
 function browserStorages(): StorageLike[] {

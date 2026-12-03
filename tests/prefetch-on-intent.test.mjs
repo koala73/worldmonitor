@@ -119,6 +119,23 @@ describe('prefetchOnIntent', () => {
     assert.equal(state.reloads, 1, 'the click import keeps its reload');
   });
 
+  it('skips one event per prefetch when two prefetches share a cached error', async () => {
+    // The desktop and mobile search buttons prefetch the same chunk.
+    const { errors, state } = guardHarness('prefetch-shared-error-test');
+    const desktop = failingControl(errors);
+    const mobile = failingControl(errors);
+    const cached = new SyntaxError('Unexpected token');
+    desktop.target.dispatchEvent(new Event('pointerenter'));
+    mobile.target.dispatchEvent(new Event('focusin'));
+    desktop.fail(cached);
+    mobile.fail(cached);
+    await settle();
+    assert.equal(state.reloads, 0, 'neither hover may reload the page');
+    errors.dispatchEvent(preloadError(cached));
+    await settle();
+    assert.equal(state.reloads, 1, 'the click import keeps its reload');
+  });
+
   it('does not claim a click import that fails while the prefetch is still in flight', async () => {
     const { errors, state } = guardHarness('prefetch-inflight-test');
     const settings = failingControl(errors);
