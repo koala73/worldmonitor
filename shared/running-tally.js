@@ -44,9 +44,12 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
-  // Four-digit-plus cumulative tolls over a whole war or ceasefire window
-  // ("Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire").
-  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|taken|abducted|missing)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
+  // Four-digit-plus cumulative casualty/displacement tolls over a whole war or
+  // ceasefire window ("Almost 1,700 Palestinians, including 360 children,
+  // killed during Gaza ceasefire"). Deliberately omits taken/abducted/missing
+  // so mass prisoner or hostage releases ("Hamas releases 1,000 prisoners taken
+  // during war") are never matched as running totals.
+  new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'i'),
 ];
 
 // Stop at the first ceasefire/truce token or clause/conflict boundary so a
@@ -72,6 +75,7 @@ const NEW_EVENT = [
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
+  /\b(?:releases?|released|frees?|freed|swaps?|swapped|exchang(?:es?|ed))\b.{0,40}\b(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:prisoner|hostage|captive|detainee)\s+(?:swap|exchange|release)\b/i,
   /\b(?:coup|nuclear|pandemic|invades|invaded|declares|declared|closes|closed|agree|agrees|agreed|signs|signed)\b/i,
 ];
 

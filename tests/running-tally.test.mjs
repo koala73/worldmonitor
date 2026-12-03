@@ -26,7 +26,7 @@ const RUNNING_TOTALS = [
   'Russian bombardment kills 150 civilians this month',
   '200 killed in Israeli bombardment this month',
   'Almost 1,700 Palestinians, including 360 children, killed during Gaza ceasefire - TASS',
-  'As many as 38,000 children taken from Ukraine to Russia during war, report finds',
+  'Over 2,500 civilians killed during Sudan conflict',
 ];
 
 const NEW_EVENTS = [
@@ -69,6 +69,8 @@ const NEW_EVENTS = [
   '1,700 killed during war as ceasefire announced',
   '15 civilians killed during Gaza ceasefire in overnight strike',
   '1,200 civilians killed during Gaza ceasefire in overnight strike',
+  'Hamas releases 1,000 prisoners taken during war',
+  'Russia frees 1,200 Ukrainians abducted during invasion in prisoner swap',
 ];
 
 describe('isRunningTally', () => {

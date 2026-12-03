@@ -24,7 +24,8 @@ const VIDEO_WRAPPER_RE = [
   /^\s*(?:video|footage|clip|photos?|pictures?)\s+(?:shows?|captures?|emerges?|surfaces?)\b/i,
   // Viral clip wrappers ("Moment missile hits central Kyiv", "The moment blast
   // rocks port") circulate hours after the event and are never wire alerts.
-  /^\s*(?:the\s+)?moment\s+/i,
+  // Exclude prepositional idioms ("Moment of truth: Russia invades Moldova").
+  /^\s*(?:the\s+)?moment\s+(?!(?:of|for|to|in|before|after)\b)/i,
 ];
 
 // WordPress tag/category archives ("... Archives - TV ONE USA") and literal
@@ -87,27 +88,45 @@ const LIVE_EVENT_CONTEXT_RE =
 // losing its grip on the strait?", "Explosions on two tankers—is the Strait of
 // Hormuz becoming increasingly dangerous? - The Business Standard") are not
 // breaking event reports. Strip only a confirmed trailing publisher credit or
-// format tag (exact publisher match, bare host/URL, or known outlet/format
-// noun) so an event clause after a dash ("Can the truce hold? - Houthis sink
-// tanker") is never discarded.
+// format tag (exact publisher match, bare host/URL, standalone format tag, or
+// Title-Case outlet masthead with no clause punctuation or event verbs) so an
+// event clause after a dash ("Can the ceasefire hold? - Iran attacks US base
+// today", "Will Iran retaliate? - US bombs Fordow, AP") is never discarded.
 const TRAILING_CREDIT_RE = /\s+[-\u2013\u2014|]\s+([^-\u2013\u2014|]{1,60})$/;
 const QUESTION_END_RE = /\?["'\u201d\u2019)\]]*$/;
-const PUBLISHER_CREDIT_RE =
-  /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|cnbc|nbc|cbs|abc|npr|pbs|sbs|afp|ap|dw|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online|video|opinion|analysis|explainer|podcast)\b|^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/i;
+const BARE_HOST_OR_URL_RE = /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/i;
+const FORMAT_TAG_RE = /^(?:video|opinion|analysis|explainer|podcast|watch|editorial|commentary|live)$/i;
+const CREDIT_CONNECTOR_WORDS = new Set(['of', 'the', 'and', 'for', 'in', 'on', 'at', 'to', 'by', 'de', 'la', 'le', 'el', 'al', 'di', '&']);
+const OUTLET_NAME_WORD_RE =
+  /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|cnbc|nbc|cbs|abc|npr|pbs|sbs|afp|ap|dw|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online)\b/i;
+const EVENT_CLAUSE_VERB_RE =
+  /\b(?:attacks?|attacked|attacking|bombs?|bombed|bombing|strikes?|striking|struck|kills?|killed|killing|hits?|hitting|sinks?|sank|sunk|fires?|fired|firing|launches?|launched|launching|seizes?|seized|seizing|closes?|closed|closing|invades?|invaded|invading|destroys?|destroyed|destroying|shells?|shelled|shelling|pounds?|pounded|pounding|storms?|stormed|storming|blasts?|shoots?|shot|downs?|downed|targets?|targeted|raids?|halts?|blocks?|retaliates?|warns?|vows?)\b/i;
 
 function normalizeCredit(value) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 }
 
+function isTitleCaseOutletName(rawTail) {
+  if (/[,;:]/.test(rawTail)) return false;
+  const words = rawTail.trim().split(/\s+/);
+  if (words.length === 0 || words.length > 4) return false;
+  return words.every((word) => {
+    if (CREDIT_CONNECTOR_WORDS.has(word.toLowerCase())) return true;
+    return /^[A-Z0-9\p{Lu}]/u.test(word);
+  });
+}
+
 function isConfirmedPublisherCredit(tail, publisher) {
-  const normalizedTail = normalizeCredit(tail);
+  const trimmed = typeof tail === 'string' ? tail.trim().replace(/\s+/g, ' ') : '';
+  const normalizedTail = normalizeCredit(trimmed);
   if (!normalizedTail) return false;
   const normalizedPublisher = normalizeCredit(publisher);
   if (normalizedPublisher && normalizedTail === normalizedPublisher) return true;
-  const words = normalizedTail.split(' ');
-  return words.length <= 6
+  if (BARE_HOST_OR_URL_RE.test(trimmed) || FORMAT_TAG_RE.test(trimmed)) return true;
+  return isTitleCaseOutletName(trimmed)
     && !LIVE_EVENT_CONTEXT_RE.test(normalizedTail)
-    && PUBLISHER_CREDIT_RE.test(normalizedTail);
+    && !EVENT_CLAUSE_VERB_RE.test(normalizedTail)
+    && OUTLET_NAME_WORD_RE.test(normalizedTail);
 }
 
 function isQuestionHeadline(text, publisher) {

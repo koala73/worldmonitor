@@ -61,8 +61,13 @@ const BREAKING_EVENTS = [
   ['Can the ceasefire hold? - Russia launches 100 missiles at Kyiv', 'https://example.com/world/kyiv-strikes'],
   ['Can the ceasefire hold? - Russia strikes Kyiv', 'https://example.com/world/kyiv-strikes-2'],
   ['Can the ceasefire hold? - Russia bombs Kyiv', 'https://example.com/world/kyiv-bombs'],
+  ['Can the ceasefire hold? - Iran attacks US base today', 'https://example.com/world/iran-base'],
+  ['Can the ceasefire hold? - Iran Attacks US Base Today', 'https://example.com/world/iran-base-tc'],
+  ['Will Iran retaliate? - US bombs Fordow, AP', 'https://example.com/world/fordow'],
+  ['Will Iran retaliate? - US Bombs Fordow, AP', 'https://example.com/world/fordow-tc'],
   ['Can the truce hold? - Houthis sink tanker', 'https://example.com/world/hormuz-sink'],
   ['Who hit the tanker? Iran strikes second vessel in Hormuz', 'https://example.com/world/hormuz'],
+  ['Moment of truth: Russia invades Moldova', 'https://example.com/world/moldova'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
 ];
 
