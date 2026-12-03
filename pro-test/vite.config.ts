@@ -114,6 +114,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
+      // Shared modules outside this package import noble hashes by subpath.
+      // Node resolution starts at the importer (../shared), so a dependency
+      // installed only in pro-test is invisible unless Vite aliases it here.
+      '@noble/hashes/hmac': path.resolve(__dirname, 'node_modules/@noble/hashes/esm/hmac.js'),
+      '@noble/hashes/sha256': path.resolve(__dirname, 'node_modules/@noble/hashes/esm/sha256.js'),
+      '@noble/hashes/utils': path.resolve(__dirname, 'node_modules/@noble/hashes/esm/utils.js'),
     },
   },
 });
