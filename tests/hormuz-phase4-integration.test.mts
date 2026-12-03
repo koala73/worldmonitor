@@ -29,7 +29,7 @@ describe('Phase 4 Hormuz monitor integration (Energy Shock + MCP)', () => {
     assert.match(note, /does not alter the modeled bypass shares/);
   });
 
-  it('returns null when monitor payload is missing, stale (>6h), incomplete, or has null/blank flow values', () => {
+  it('returns null when monitor payload is missing, stale (>6h), future-dated, incomplete, or has null/blank flow values', () => {
     assert.equal(formatObservedHormuzBypassNote(null, FRESH_NOW_MS), null);
     assert.equal(formatObservedHormuzBypassNote({ hormuz: {} }, FRESH_NOW_MS), null);
     assert.equal(formatObservedHormuzBypassNote({
@@ -38,6 +38,12 @@ describe('Phase 4 Hormuz monitor integration (Energy Shock + MCP)', () => {
         flows: { strait7dAvgMbd: 0.76, fujairah7dAvgMbd: 3.09, stsExports7dAvgMbd: 1.73, totalMeasured7dAvgMbd: 5.58 },
       },
     }, Date.parse('2026-12-03T12:00:00Z')), null);
+    assert.equal(formatObservedHormuzBypassNote({
+      lastPoll: '2026-12-04T04:00:00+00:00',
+      hormuz: {
+        flows: { strait7dAvgMbd: 0.76, fujairah7dAvgMbd: 3.09, stsExports7dAvgMbd: 1.73, totalMeasured7dAvgMbd: 5.58 },
+      },
+    }, FRESH_NOW_MS), null);
     assert.equal(formatObservedHormuzBypassNote({
       lastPoll: '2026-12-03T03:01:20+00:00',
       hormuz: {

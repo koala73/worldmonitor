@@ -238,6 +238,7 @@ function balanceTerm(row: ProductBalanceRow, attributed: boolean): string {
 }
 
 const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+const HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS = 15 * 60 * 1000; // reject future-dated lastPoll beyond small clock skew
 
 export function formatObservedHormuzBypassNote(rawMonitor: unknown, nowMs = Date.now()): string | null {
   if (!rawMonitor || typeof rawMonitor !== 'object') return null;
@@ -258,7 +259,12 @@ export function formatObservedHormuzBypassNote(rawMonitor: unknown, nowMs = Date
     };
   };
   const pollMs = typeof blob.lastPoll === 'string' && blob.lastPoll.trim() ? Date.parse(blob.lastPoll) : NaN;
-  if (!Number.isFinite(pollMs) || pollMs <= 0 || nowMs - pollMs > HORMUZ_MONITOR_MAX_AGE_MS) return null;
+  if (
+    !Number.isFinite(pollMs)
+    || pollMs <= 0
+    || pollMs > nowMs + HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS
+    || nowMs - pollMs > HORMUZ_MONITOR_MAX_AGE_MS
+  ) return null;
   const f = blob.hormuz?.flows;
   if (!f) return null;
   const parseFlow = (v: unknown): number | null => (
