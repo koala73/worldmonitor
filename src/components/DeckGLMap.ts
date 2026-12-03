@@ -735,6 +735,9 @@ export class DeckGLMap {
   private liveTankers: Array<{ mmsi: string; lat: number; lon: number; speed: number; shipType: number; name: string }> = [];
   private liveTankersAbort: AbortController | null = null;
   private liveTankersTimer: ReturnType<typeof setInterval> | null = null;
+  private hormuzBypassMarkers: Array<import('@/services/hormuz-monitor').HormuzBypassMarker> = [];
+  private hormuzBypassAbort: AbortController | null = null;
+  private hormuzBypassTimer: ReturnType<typeof setInterval> | null = null;
   private cableAdvisories: CableAdvisory[] = [];
   private repairShips: RepairShip[] = [];
   private healthByCableId: Record<string, CableHealthRecord> = {};
@@ -2223,6 +2226,16 @@ export class DeckGLMap {
       // relay even when the map is still on screen.
       this.stopLiveTankersLoop();
       this.layerCache.delete('live-tankers-layer');
+    }
+
+    if (mapLayers.hormuzBypass) {
+      this.ensureHormuzBypassLoop();
+      if (this.hormuzBypassMarkers.length > 0) {
+        layers.push(this.createHormuzBypassLayer());
+      }
+    } else {
+      this.stopHormuzBypassLoop();
+      this.layerCache.delete('hormuz-bypass-layer');
     }
 
     // Conflict zones layer — heavy GeoJson tessellation routed through the
@@ -4220,6 +4233,66 @@ export class DeckGLMap {
     }
   }
 
+  private createHormuzBypassLayer(): ScatterplotLayer {
+    return new ScatterplotLayer({
+      id: 'hormuz-bypass-layer',
+      data: this.hormuzBypassMarkers,
+      getPosition: (d) => [d.lon, d.lat],
+      getRadius: (d) => (d.kind === 'sts' ? 4500 : 3500),
+      getFillColor: (d) => {
+        if (d.sanctioned) return [239, 68, 68, 240] as [number, number, number, number];
+        if (d.kind === 'sts') return [245, 158, 11, 230] as [number, number, number, number];
+        return [16, 185, 129, 230] as [number, number, number, number];
+      },
+      stroked: true,
+      getLineColor: [255, 255, 255, 180],
+      lineWidthMinPixels: 1,
+      radiusMinPixels: 5,
+      radiusMaxPixels: 12,
+      pickable: true,
+    });
+  }
+
+  private ensureHormuzBypassLoop(): void {
+    if (this.hormuzBypassTimer !== null) return;
+    void this.loadHormuzBypass();
+    this.hormuzBypassTimer = setInterval(() => {
+      void this.loadHormuzBypass();
+    }, 300_000);
+  }
+
+  private stopHormuzBypassLoop(): void {
+    if (this.hormuzBypassTimer !== null) {
+      clearInterval(this.hormuzBypassTimer);
+      this.hormuzBypassTimer = null;
+    }
+    if (this.hormuzBypassAbort) {
+      this.hormuzBypassAbort.abort();
+      this.hormuzBypassAbort = null;
+    }
+  }
+
+  public async loadHormuzBypass(): Promise<void> {
+    if (this.hormuzBypassAbort) {
+      this.hormuzBypassAbort.abort();
+    }
+    const controller = new AbortController();
+    this.hormuzBypassAbort = controller;
+    try {
+      const { fetchHormuzMonitor, buildHormuzBypassMarkers } = await import('@/services/hormuz-monitor');
+      const resp = await fetchHormuzMonitor({ signal: controller.signal });
+      if (controller.signal.aborted || this.hormuzBypassAbort !== controller) {
+        return;
+      }
+      if (!resp.upstreamUnavailable) {
+        this.hormuzBypassMarkers = buildHormuzBypassMarkers(resp);
+        this.updateLayers();
+      }
+    } catch {
+      // Leave last-known bypass markers in place on transient errors.
+    }
+  }
+
   private createGpsJammingLayer(): PolygonLayer<GpsJamHexWithPolygon> {
     return new PolygonLayer<GpsJamHexWithPolygon>({
       id: 'gps-jamming-layer',
@@ -5606,6 +5679,17 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type === 'gap_spike' ? t('popups.aisGapSpike') : obj.type === 'chokepoint_congestion' ? t('popups.chokepointCongestion') : `AIS ${obj.type || t('components.deckgl.tooltip.disruption')}`)}</strong><br/>${t('popups.severity')}: ${text(popupSeverityLabel(obj.severity, { upper: false }))}<br/>${text(obj.description)}</div>` };
       case 'ukmto-incidents-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(ukmtoIncidentLabel(obj))}</strong><br/>${text(obj.description)}</div>` };
+      case 'hormuz-bypass-layer': {
+        const kindLabel = obj.kind === 'sts' ? 'Gulf of Oman STS Transfer' : 'Fujairah Bypass Loading';
+        const mb = obj.barrels > 0 ? `${(Number(obj.barrels) / 1_000_000).toFixed(2)}M bbl` : 'est. cargo n/a';
+        const dur = obj.durationHours > 0 ? `${Number(obj.durationHours).toFixed(1)}h` : '';
+        const sep = obj.kind === 'sts' && obj.closestKm > 0 ? ` · ${Number(obj.closestKm).toFixed(2)} km sep` : '';
+        const meta = [mb, dur].filter(Boolean).join(' · ') + sep;
+        const sanc = obj.sanctioned ? '<br/><strong>SANCTIONED (OFAC/EU/UK/UN)</strong>' : '';
+        return {
+          html: `<div class="deckgl-tooltip"><strong>${text(obj.title)}</strong><br/>${kindLabel}${obj.subtitle ? ` · ${text(obj.subtitle)}` : ''}<br/>${text(meta)} · ${text(obj.status || '')}${sanc}</div>`,
+        };
+      }
       case 'reservoir-levels-layer': {
         const r = obj as ReservoirLevel;
         const headline = reservoirHeadline(r, { t, locale: getLocale(), nowMs: Date.now() });
@@ -9516,6 +9600,7 @@ export class DeckGLMap {
       this.aircraftFetchTimer = null;
     }
     this.stopLiveTankersLoop();
+    this.stopHormuzBypassLoop();
 
 
     this.layerCache.clear();

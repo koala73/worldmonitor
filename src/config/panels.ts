@@ -1115,6 +1115,7 @@ const ENERGY_MAP_LAYERS: MapLayers = {
   storageFacilities: true, // UGS / SPR / LNG / crude hubs (Day 9-10 registry)
   fuelShortages: true,     // Global fuel shortage alerts (Day 11-12 registry)
   liveTankers: true,       // AIS ship type 80-89 inside chokepoint bboxes (parity-push PR 3)
+  hormuzBypass: true,      // Fujairah bypass calls & Gulf of Oman STS transfers (#11725)
   reservoirLevels: false,
 };
 
@@ -1176,6 +1177,7 @@ const ENERGY_MOBILE_MAP_LAYERS: MapLayers = {
   storageFacilities: true,
   fuelShortages: true,
   liveTankers: true,
+  hormuzBypass: true,
   reservoirLevels: false,
 };
 

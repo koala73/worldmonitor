@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-12-02 — the Data Coverage section explains how each figure is derived.
+Facts reconciled: 2026-12-03 — the Data Coverage section explains how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -55,12 +55,12 @@ World Monitor is useful for investors, portfolio managers, energy and commodity 
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-12-02. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2026-12-03. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
 - 1,364 active data providers across 1,399 observed source hosts (410 structured/API, 974 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — full catalog at https://www.worldmonitor.app/sources/
 - 1,350 feed definitions in the shared feed registry — distinct from the 974 news & OSINT feed hosts among the 1,399 observed source hosts, since one host can back several feed definitions
 - 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's 10 signal domains, which group the source catalog by subject
-- 61 map layer types in the shared registry, 60 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
+- 62 map layer types in the shared registry, 61 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
 - 119 concrete panel implementations across 6 product variants
 - 108 MCP tools; use `tools/list` for the live inventory
 - 28 supported interface languages

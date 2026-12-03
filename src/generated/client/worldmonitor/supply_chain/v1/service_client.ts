@@ -874,6 +874,61 @@ export interface ListVulnerabilityRankingsResponse {
   upstreamUnavailable: boolean;
 }
 
+export interface GetHormuzMonitorRequest {
+}
+
+export interface GetHormuzMonitorResponse {
+  lastPoll: string;
+  fetchedAt: string;
+  calls: FujairahCall[];
+  stsTransfers: GulfStsTransfer[];
+  recentCrossings: StraitCrossing[];
+  upstreamUnavailable: boolean;
+}
+
+export interface FujairahCall {
+  mmsi: string;
+  vesselName: string;
+  vesselType: string;
+  flag: string;
+  dwt: number;
+  estBarrels: number;
+  durationHours: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface GulfStsTransfer {
+  vesselAName: string;
+  vesselBName: string;
+  vesselAFlag: string;
+  vesselBFlag: string;
+  estBarrels: number;
+  durationHours: number;
+  closestKm: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface StraitCrossing {
+  strait: string;
+  vesselName: string;
+  mmsi: string;
+  flag: string;
+  direction: string;
+  vesselType: string;
+  dwt: number;
+  transitPath: string;
+  gapHours: number;
+  estBarrels: number;
+  sanctioned: boolean;
+  timestamp: string;
+}
+
 export type CorridorStatus = "CORRIDOR_STATUS_UNSPECIFIED" | "CORRIDOR_STATUS_ACTIVE" | "CORRIDOR_STATUS_PROPOSED" | "CORRIDOR_STATUS_UNAVAILABLE";
 
 export type DependencyFlag = "DEPENDENCY_FLAG_UNSPECIFIED" | "DEPENDENCY_FLAG_SINGLE_SOURCE_CRITICAL" | "DEPENDENCY_FLAG_SINGLE_CORRIDOR_CRITICAL" | "DEPENDENCY_FLAG_COMPOUND_RISK" | "DEPENDENCY_FLAG_DIVERSIFIABLE";
@@ -1569,6 +1624,29 @@ export class SupplyChainServiceClient {
     }
 
     return await resp.json() as ListVulnerabilityRankingsResponse;
+  }
+
+  async getHormuzMonitor(_req: GetHormuzMonitorRequest, options?: SupplyChainServiceCallOptions): Promise<GetHormuzMonitorResponse> {
+    let path = "/api/supply-chain/v1/get-hormuz-monitor";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as GetHormuzMonitorResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

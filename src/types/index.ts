@@ -787,6 +787,8 @@ export interface MapLayers {
   /** Live tanker positions (AIS ship type 80-89) inside chokepoint bboxes.
    *  Refreshed every 60s via getVesselSnapshot. Energy Atlas parity-push. */
   liveTankers?: boolean;
+  /** Fujairah bypass loading calls & Gulf of Oman STS transfers (30m AIS monitor). */
+  hormuzBypass?: boolean;
 }
 
 export interface AIDataCenter {
