@@ -53,7 +53,7 @@ function stripLeadingInterjection(query: string): string {
 }
 
 const DIRECT_COMMAND_PREFIX_RE =
-  /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:map|globe|settings?|preferences?)\b)/i;
+  /^\s*(?:please\s+)?(?:(?:open|pull\s+up|bring\s+up|go\s+to|switch\s+to|add|enable|turn\s+on|switch\s+on|activate|restore|pin|save)\s+(?:the\s+|my\s+|a\s+|this\s+|notification|account|billing|subscription|alert|digest|display|theme|panel|panels|news|sources?|map|ai|analyst|api|mcp|sync|settings?|preferences?|(?:investigation\s+)?inv[_-])|(?:zoom|pan|fly|center|move|focus)\s+(?:the\s+|my\s+|in|out|to|on)\b|show(?:\s+(?:me|us))?\s+(?:the\s+|my\s+)?(?:(?:map|globe|settings?|preferences?)\b|(?:investigation\s+)?inv[_-]))/i;
 
 function isAnalyticalQuestion(rawQuery: string): boolean {
   const query = stripLeadingInterjection(rawQuery);
@@ -315,7 +315,7 @@ const INVESTIGATION_ID_IN_TEXT_RE = /\binv[_-][a-z0-9][a-z0-9_-]{1,120}\b/i;
 const PIN_INVESTIGATION_RE =
   /\b(?:pin|save)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:pin|save)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
 const OPEN_INVESTIGATION_RE =
-  /\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:open|show|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
+  /\b(?:open|show(?:\s+(?:me|us))?|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?(?:investigation\s+)?inv[_-][a-z0-9][a-z0-9_-]{1,120}\b|\b(?:open|show(?:\s+(?:me|us))?|focus(?:\s+on)?|pull\s+up|go\s+to|bring\s+up)\s+(?:(?:the|this|my)\s+)?investigation\b/i;
 
 const VIEW_INTENTS = [
   { view: 'global', label: 'Show global map', pattern: /\b(global|world(?:wide)?)\b/i },

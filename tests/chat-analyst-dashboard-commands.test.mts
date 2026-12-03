@@ -613,6 +613,27 @@ describe('WM Analyst dashboard commands — a request for analysis after the com
     assert.deepEqual(mismatches([
       ['Open Markets and tell me how to cancel my subscription', ['open_panel:markets', 'open_billing']],
       ['Open Markets and show me a chart of oil prices', ['open_panel:markets', 'suggest-widget']],
+      ['Open notification settings and tell me how to cancel my subscription', ['open_settings:notifications', 'open_billing']],
+      ['Go to settings, then tell me how to cancel my subscription', [...summarize('Go to settings'), 'open_billing']],
+    ]), []);
+  });
+
+  it('runs an investigation command that ends in a question mark', () => {
+    const cases: Array<[string, string[]]> = [];
+    for (const name of ['inv_abc123', 'investigation inv_abc123', 'the investigation inv_abc123', 'my investigation inv_abc123']) {
+      for (const tail of ['', '?', ' and tell me what changed?', ', then explain what it means?']) {
+        for (const verb of ['Open', 'Pull up', 'Bring up', 'Go to', 'Show', 'Show me', 'Focus on']) {
+          cases.push([`${verb} ${name}${tail}`, ['open_investigation']]);
+        }
+        for (const verb of ['Pin', 'Save']) cases.push([`${verb} ${name}${tail}`, ['pin_investigation']]);
+      }
+    }
+    assert.deepEqual(mismatches(cases), []);
+    assert.deepEqual(mismatches([
+      ['Is investigation inv_abc123 still open?', []],
+      ['What does investigation inv_abc123 show?', []],
+      ['Did anyone open investigation inv_abc123?', []],
+      ['Open investigation into what changed?', []],
     ]), []);
   });
 
