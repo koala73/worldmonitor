@@ -64684,6 +64684,8 @@ components:
                     description: |-
                         True when the AIS snapshot source returned a valid response; owns
                          ais_disruptions and congestion_level. A missing value fails closed.
+                liveMonitor:
+                    $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointLiveMonitor'
         worldmonitor_supply_chain_v1_DirectionalDwt:
             type: object
             properties:
@@ -64855,6 +64857,29 @@ components:
                 latestDate:
                     type: string
                     description: Last PortWatch day behind flow_ratio, YYYY-MM-DD; may be empty.
+        worldmonitor_supply_chain_v1_ChokepointLiveMonitor:
+            type: object
+            properties:
+                in24h:
+                    type: integer
+                    format: int32
+                    description: 24h in/N.
+                out24h:
+                    type: integer
+                    format: int32
+                    description: 24h out/S.
+                oil7d:
+                    type: number
+                    format: double
+                    description: 7d oil mb/d.
+                bypass7d:
+                    type: number
+                    format: double
+                    description: 7d bypass mb/d.
+                darkOut:
+                    type: integer
+                    format: int32
+                    description: 24h dark out.
         worldmonitor_supply_chain_v1_GetChokepointHistoryRequest:
             type: object
             properties:

@@ -3,6 +3,7 @@ import type {
   GetChokepointStatusRequest,
   GetChokepointStatusResponse,
   ChokepointInfo,
+  ChokepointLiveMonitor,
   FlowSource,
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 
@@ -23,6 +24,7 @@ import { CHOKEPOINT_STATUS_KEY as REDIS_CACHE_KEY } from '../../../_shared/cache
 import { narrowFlowSource } from '../../../_shared/flow-source';
 const TRANSIT_SUMMARIES_KEY = 'supply_chain:transit-summaries:v1';
 const FLOWS_KEY = 'energy:chokepoint-flows:v1';
+const HORMUZ_MONITOR_KEY = 'supply_chain:hormuz_monitor:v1';
 // NOTE: historical fallback via supply_chain:portwatch:v1 / corridorrisk / chokepoint_transits
 // was removed — those keys are ~500KB each, and reading them on top of the already-large
 // transit-summaries payload was causing Vercel-edge Redis timeouts (1.5s budget) and pinning
@@ -414,10 +416,106 @@ function narrowServedSources(response: GetChokepointStatusResponse): GetChokepoi
   };
 }
 
+interface HormuzMonitorBlob {
+  lastPoll?: string;
+  hormuz?: {
+    summary?: {
+      totalCrossings?: number;
+      inbound?: number;
+      outbound?: number;
+      outboundIran?: number;
+      outboundOman?: number;
+      outboundUnidentified?: number;
+      inStrait?: number;
+    };
+    flows?: {
+      strait24hMbd?: number;
+      strait7dAvgMbd?: number;
+      fujairah7dAvgMbd?: number;
+      stsExports7dAvgMbd?: number;
+      totalMeasured7dAvgMbd?: number;
+      gas7dAvgKt?: number;
+      dryCargo24hKt?: number;
+    };
+    sanctionedCrossings24h?: number;
+  };
+  bab?: {
+    lastPoll?: string;
+    summary?: {
+      totalCrossings?: number;
+      northbound?: number;
+      southbound?: number;
+      inStrait?: number;
+      oilBarrels24h?: number;
+      oil7dAvgMbd?: number;
+      gasTons24h?: number;
+    };
+  } | null;
+}
+
+const finite = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+const HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS = 15 * 60 * 1000;
+
+function isMonitorFresh(lastPoll: string | undefined, fetchedAt: unknown, nowMs: number): boolean {
+  const pollMs = typeof lastPoll === 'string' && lastPoll.trim() ? Date.parse(lastPoll) : NaN;
+  const ts = Number.isFinite(pollMs) && pollMs > 0
+    ? pollMs
+    : (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt) && fetchedAt > 0 ? fetchedAt : NaN);
+  if (!Number.isFinite(ts)) return false;
+  return ts <= nowMs + HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS && nowMs - ts <= HORMUZ_MONITOR_MAX_AGE_MS;
+}
+
+export function buildChokepointLiveMonitor(
+  cpId: string,
+  rawMonitor: unknown,
+  nowMs = Date.now(),
+): ChokepointLiveMonitor | undefined {
+  if (!rawMonitor || typeof rawMonitor !== 'object') return undefined;
+  const maybeEnv = rawMonitor as Record<string, unknown>;
+  const blob = (maybeEnv.data && typeof maybeEnv.data === 'object' && '_seed' in maybeEnv
+    ? maybeEnv.data
+    : maybeEnv) as HormuzMonitorBlob & { fetchedAt?: unknown };
+
+  if (cpId === 'hormuz_strait') {
+    if (!isMonitorFresh(blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
+    const s = blob.hormuz?.summary;
+    const f = blob.hormuz?.flows;
+    if (!s || !f) return undefined;
+    const bypass7d = Math.round((finite(f.fujairah7dAvgMbd) + finite(f.stsExports7dAvgMbd)) * 100) / 100;
+    return {
+      in24h: Math.round(finite(s.inbound)),
+      out24h: Math.round(finite(s.outbound)),
+      oil7d: finite(f.strait7dAvgMbd),
+      bypass7d,
+      darkOut: Math.round(finite(s.outboundUnidentified)),
+    };
+  }
+
+  if (cpId === 'bab_el_mandeb') {
+    if (!isMonitorFresh(blob.bab?.lastPoll ?? blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
+    const s = blob.bab?.summary;
+    if (!s) return undefined;
+    return {
+      in24h: Math.round(finite(s.northbound)),
+      out24h: Math.round(finite(s.southbound)),
+      oil7d: finite(s.oil7dAvgMbd),
+      bypass7d: 0,
+      darkOut: 0,
+    };
+  }
+
+  return undefined;
+}
+
 async function fetchChokepointData(): Promise<ChokepointFetchResult> {
   const ctx = makeInternalCtx();
 
-  const [navResult, vesselResult, transitSummariesData, flowsData] = await Promise.all([
+  const [navResult, vesselResult, transitSummariesData, flowsData, hormuzMonitorRaw] = await Promise.all([
     listNavigationalWarnings(ctx, { area: '', pageSize: 0, cursor: '' }).catch((): ListNavigationalWarningsResponse => ({ warnings: [], pagination: undefined, dataAvailable: false })),
     // All-zero bbox = "no filter, full snapshot" per the new bbox extractor
     // in get-vessel-snapshot.ts. Previously this passed (-90, -180, 90, 180)
@@ -429,6 +527,7 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
     getVesselSnapshot(ctx, { neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: false, includeTankers: false }).catch((): GetVesselSnapshotResponse => ({ snapshot: undefined, fetchedAt: 0, dataAvailable: false })),
     getCachedJson(TRANSIT_SUMMARIES_KEY, true).catch(() => null) as Promise<TransitSummariesPayload | null>,
     getCachedJson(FLOWS_KEY, true).catch(() => null) as Promise<Record<string, FlowEstimateEntry> | null>,
+    getCachedJson(HORMUZ_MONITOR_KEY, true).catch(() => null),
   ]);
 
   const summaries = transitSummariesData?.summaries ?? {};
@@ -546,6 +645,7 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
         latestDate: flowsData[cp.id]!.latestDate ?? '',
       } : undefined,
       warRiskTier: threatLevelToWarRiskTier(cp.threatLevel),
+      liveMonitor: buildChokepointLiveMonitor(cp.id, hormuzMonitorRaw),
     };
   });
 
