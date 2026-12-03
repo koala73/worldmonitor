@@ -3586,14 +3586,14 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Supply-chain pressure and trade flows',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY and carrier-equity shipping-stress proxy, monthly customs revenue and UN COMTRADE flows. Freight includes FRED levels and history, plus SSE change percentages, direction and z-scores against stored prior observations, with at least 12 baseline points. SSE raw levels and Baltic indices are excluded. GSCPI is monthly, in standard deviations, and subject to revision. Customs revenue is stale after 2 days; freight after 19 hours; GSCPI after 2 days. Requires a paid plan; no live fetch, weight 1 on API plans.',
+    description: 'Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY/carrier shipping-stress proxy, monthly customs revenue, UN COMTRADE flows, and 30-min Hormuz/Bab AIS flows (with Fujairah/STS bypass). Freight includes FRED levels and history plus SSE change %, direction and z-scores (>=12 baseline points); SSE raw levels and Baltic indices excluded. GSCPI is monthly and revisable. Stale: freight 19h, customs/GSCPI 2d. Paid plan; cache read, weight 1.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
-          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi'] },
-          description: 'Sub-datasets to return: shipping_stress (BDRY and carrier-equity stress proxy), customs-revenue (monthly customs revenue), flows (UN COMTRADE trade flows), freight-rates (freight indices) or gscpi (NY Fed supply-chain pressure index). Omit for all.',
+          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor'] },
+          description: 'Sub-datasets: shipping_stress, customs-revenue, flows, freight-rates, gscpi, hormuz_monitor. Omit for all.',
         },
         commodity: {
           type: 'string',
@@ -3666,6 +3666,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           } },
         },
       },
+      hormuz_monitor: { type: ['object', 'null'] },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
@@ -3697,6 +3698,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       'comtrade:flows:v1',
       'supply_chain:shipping:v2',
       'economic:fred:v1:GSCPI:0',
+      'supply_chain:hormuz_monitor:v1',
     ],
     _freshnessChecks: [
       { key: 'seed-meta:trade:customs-revenue', maxStaleMin: 2880 },

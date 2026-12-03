@@ -90,6 +90,7 @@ const bilateralPartnersKey = (iso2: string): string => `comtrade:bilateral-hs4-p
 // Importer-declared monthly crude imports from World and the Gulf, in the
 // crudeImportOrigin section of the oil trade series (seed-oil-trade-series.mjs).
 const OIL_TRADE_SERIES_KEY = 'energy:oil-trade-series:v1';
+const HORMUZ_MONITOR_KEY = 'supply_chain:hormuz_monitor:v1';
 // HS 2711 mixes LPG with LNG, so LPG imports get no Gulf attribution.
 const GULF_ATTRIBUTED_PRODUCTS = new Set<RefineryProductKey>(['gasoline', 'diesel', 'jet', 'naphtha']);
 
@@ -236,6 +237,37 @@ function balanceTerm(row: ProductBalanceRow, attributed: boolean): string {
   return `${row.label} ${kbd(balance.outputLossKbd)} + ${imports} − ${exports} = ${kbd(balance.shortfallKbd)} of ${kbd(flows.demandKbd)} (${balance.deficitPct.toFixed(1)}%)`;
 }
 
+export function formatObservedHormuzBypassNote(rawMonitor: unknown): string | null {
+  if (!rawMonitor || typeof rawMonitor !== 'object') return null;
+  const env = rawMonitor as Record<string, unknown>;
+  const blob = (
+    env.data && typeof env.data === 'object' && 'schemaVersion' in env
+      ? env.data
+      : env
+  ) as {
+    lastPoll?: unknown;
+    hormuz?: {
+      flows?: {
+        strait7dAvgMbd?: unknown;
+        fujairah7dAvgMbd?: unknown;
+        stsExports7dAvgMbd?: unknown;
+        totalMeasured7dAvgMbd?: unknown;
+      };
+    };
+  };
+  const f = blob.hormuz?.flows;
+  if (!f) return null;
+  const strait = Number(f.strait7dAvgMbd);
+  const fujairah = Number(f.fujairah7dAvgMbd);
+  const sts = Number(f.stsExports7dAvgMbd);
+  const total = Number(f.totalMeasured7dAvgMbd);
+  if (![strait, fujairah, sts, total].every(Number.isFinite)) return null;
+  const asOf = typeof blob.lastPoll === 'string' && blob.lastPoll.length >= 10
+    ? `, as of ${blob.lastPoll.slice(0, 10)}`
+    : '';
+  return `Hormuz bypass live AIS observation (7d avg, hormuz.data-tracking.net${asOf}): ${strait.toFixed(2)} mb/d strait + ${fujairah.toFixed(2)} mb/d Fujairah + ${sts.toFixed(2)} mb/d Gulf of Oman STS = ${total.toFixed(2)} mb/d leaving the Gulf (AIS lower bound; context only, does not alter the modeled bypass shares).`;
+}
+
 export async function computeEnergyShockScenario(
   _ctx: ServerContext,
   req: ComputeEnergyShockScenarioRequest,
@@ -308,7 +340,7 @@ export async function computeEnergyShockScenario(
   if (cached) return cached as ComputeEnergyShockScenarioResponse;
 
   const hormuzGas = needsGas && chokepointId === 'hormuz_strait';
-  const [jodiOilResult, ieaStocksResult, gulfShareResult, emberResult, jodiGasResult, gasStorageResult, lngOriginResult, productShareResult, oilTradeResult] = await Promise.allSettled([
+  const [jodiOilResult, ieaStocksResult, gulfShareResult, emberResult, jodiGasResult, gasStorageResult, lngOriginResult, productShareResult, oilTradeResult, hormuzMonitorResult] = await Promise.allSettled([
     getCachedJson(`energy:jodi-oil:v1:${code}`, true),
     getCachedJson(`energy:iea-oil-stocks:v1:${code}`, true),
     getGulfCrudeShare(code),
@@ -320,7 +352,9 @@ export async function computeEnergyShockScenario(
     hormuzGas ? getCachedJson(LNG_HORMUZ_SHARE_KEY, true) : Promise.resolve(null),
     needsOil ? getGulfProductShare(code) : Promise.resolve(NO_GULF_SHARE),
     needsOil ? getCachedJson(OIL_TRADE_SERIES_KEY, true) : Promise.resolve(null),
+    needsOil && chokepointId === 'hormuz_strait' ? getCachedJson(HORMUZ_MONITOR_KEY, true) : Promise.resolve(null),
   ]);
+  const hormuzMonitorRaw = hormuzMonitorResult.status === 'fulfilled' ? hormuzMonitorResult.value : null;
   const gulfProductShare: GulfShareMeasurement = productShareResult.status === 'fulfilled' ? productShareResult.value : NO_GULF_SHARE;
 
   const jodiOil = jodiOilResult.status === 'fulfilled' ? (jodiOilResult.value as JodiOil | null) : null;
@@ -519,6 +553,8 @@ export async function computeEnergyShockScenario(
     } else {
       limitations.push(`Hormuz bypass recovery is not modeled for ${code}: per-exporter shares are unavailable for the pre-crisis baseline, so every Gulf barrel counts as lost.`);
     }
+    const observedBypassNote = formatObservedHormuzBypassNote(hormuzMonitorRaw);
+    if (observedBypassNote) limitations.push(observedBypassNote);
   }
   // Shown beside the headline only: the latest filings already reflect the
   // closure (cargoes rerouted via Yanbu and Fujairah, replacement supply), so
