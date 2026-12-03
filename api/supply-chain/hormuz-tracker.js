@@ -5,10 +5,11 @@ import { readJsonFromUpstash } from '../_upstash-json.js';
 export const config = { runtime: 'edge' };
 
 const REDIS_KEY = 'supply_chain:hormuz_tracker:v1';
+const MONITOR_REDIS_KEY = 'supply_chain:hormuz_monitor:v1';
 
 let cached = null;
 let cachedAt = 0;
-const CACHE_TTL = 1_800_000; // 30 min
+const CACHE_TTL = 900_000; // 15 min (matches 30m live monitor cadence)
 
 let negUntil = 0;
 const NEG_TTL = 60_000;
@@ -53,19 +54,95 @@ function withIsoSeries(data) {
   };
 }
 
+function unwrapPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return raw.data && typeof raw.data === 'object' && 'schemaVersion' in raw ? raw.data : raw;
+}
+
+function deriveStatusFromLiveMonitor(monitor) {
+  const flows = monitor?.hormuz?.flows;
+  const summary = monitor?.hormuz?.summary;
+  if (!flows || !summary) return null;
+  const prewar = Number(flows.prewarStraitMbd) || 20;
+  const straitRatio = Number(flows.strait7dAvgMbd) / prewar;
+  const totalRatio = Number(flows.totalMeasured7dAvgMbd) / (Number(flows.prewarTotalMbd) || 21.2);
+  if (summary.totalCrossings === 0 && flows.strait7dAvgMbd === 0) return 'closed';
+  if (straitRatio < 0.25 || totalRatio < 0.5) return 'disrupted';
+  if (straitRatio < 0.7 || totalRatio < 0.85) return 'restricted';
+  return 'open';
+}
+
+function extractLiveMonitorSlice(rawMonitor) {
+  const monitor = unwrapPayload(rawMonitor);
+  if (!monitor?.hormuz?.summary || !monitor?.hormuz?.flows) return null;
+  return {
+    fetchedAt: monitor.fetchedAt ?? Date.now(),
+    lastPoll: monitor.lastPoll ?? null,
+    summary: monitor.hormuz.summary,
+    flows: monitor.hormuz.flows,
+    daily: monitor.hormuz.daily ?? { crossings: [], oil: [], gas: [], dryCargo: [], fujairah: [], stsExports: [] },
+    sanctionedCrossings24h: monitor.hormuz.sanctionedCrossings24h ?? 0,
+    sanctionsSource: monitor.hormuz.sanctionsSource ?? null,
+    attribution: monitor.attribution ?? {
+      source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
+      url: 'https://hormuz.data-tracking.net/',
+      license: 'CC BY 4.0',
+    },
+  };
+}
+
+function mergePayloads(wtoRaw, monitorRaw) {
+  const wto = wtoRaw ? withIsoSeries(unwrapPayload(wtoRaw)) : null;
+  const liveMonitor = extractLiveMonitorSlice(monitorRaw);
+  if (!wto && !liveMonitor) return null;
+
+  const liveStatus = liveMonitor ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
+  if (!wto) {
+    return {
+      fetchedAt: liveMonitor.fetchedAt,
+      updatedDate: null,
+      title: null,
+      summary: null,
+      paragraphs: [],
+      status: liveStatus ?? 'disrupted',
+      charts: [],
+      attribution: {
+        source: liveMonitor.attribution.source,
+        url: liveMonitor.attribution.url,
+      },
+      liveMonitor,
+    };
+  }
+
+  // Prefer live flow status when WTO commentary is older than 14 days relative to live poll.
+  let status = wto.status;
+  if (liveStatus && liveMonitor?.lastPoll) {
+    const pollMs = Date.parse(liveMonitor.lastPoll);
+    const wtoMs = wto.updatedDate ? Date.parse(`${wto.updatedDate}T00:00:00Z`) : NaN;
+    if (!Number.isFinite(wtoMs) || (Number.isFinite(pollMs) && pollMs - wtoMs > 14 * 86_400_000)) {
+      status = liveStatus;
+    }
+  }
+
+  return liveMonitor ? { ...wto, status, liveMonitor } : wto;
+}
+
 async function fetchData() {
   const now = Date.now();
   if (cached && now - cachedAt < CACHE_TTL) return cached;
   if (now < negUntil) return null;
-  let data;
-  // Seeder-owned key (#7674): scripts/seed-hormuz.mjs publishes it bare —
-  // read raw in every environment so preview sees the fleet row.
-  try { data = await readJsonFromUpstash(REDIS_KEY, 3_000, true); } catch { data = null; }
-  if (!data) {
+  // Seeder-owned keys (#7674): scripts/seed-hormuz.mjs and seed-hormuz-monitor.mjs
+  // publish bare keys — read raw in every environment so preview sees the fleet row.
+  const [wtoRaw, monitorRaw] = await Promise.all([
+    readJsonFromUpstash(REDIS_KEY, 3_000, true).catch(() => null),
+    readJsonFromUpstash(MONITOR_REDIS_KEY, 3_000, true).catch(() => null),
+  ]);
+  const merged = mergePayloads(wtoRaw, monitorRaw);
+  if (!merged) {
     negUntil = now + NEG_TTL;
     return null;
   }
-  cached = withIsoSeries(data);
+  cached = merged;
   cachedAt = now;
   return cached;
 }
@@ -85,7 +162,7 @@ export default async function handler(req) {
     });
   }
   return jsonResponse(data, 200, {
-    'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600, stale-if-error=7200',
+    'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=1800, stale-if-error=7200',
     ...corsHeaders,
   });
 }

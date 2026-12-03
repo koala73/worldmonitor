@@ -371,6 +371,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'deferred: LLM-generated narrative composite; underlying inputs already exposed via existing data tools. A future LLM-narrative tool would bundle this.'],
   ['supply_chain:hormuz_tracker:v1',
     'deferred: specialized Strait-of-Hormuz tracker; broader chokepoint coverage via get_chokepoint_status. Hormuz-specific tool deferred.'],
+  ['supply_chain:hormuz_monitor:v1',
+    'deferred: live Hormuz & Bab el-Mandeb AIS monitor seeder; dedicated get_hormuz_flows MCP tool ships in the Phase 4 PR.'],
   ['resilience:static:index:v1',
     'deferred to a future resilience tool (paired with resilience:ranking:v29).'],
   ['resilience:static:fao',
