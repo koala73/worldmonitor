@@ -285,16 +285,22 @@ export const wmAnalystAdoptionSpec: ReadoutSpecDefinition = {
   ],
   passLine: ">= 10.0% once-per-session locked-panel exposure (vs 5.6% baseline) with > 0 questions sent after 14 days",
   killLine: "<= 5.6% once-per-session locked-panel exposure (no lift over baseline) after 14 days",
-  window: { kind: "rolling", days: ANALYST_ADOPTION_WINDOW_DAYS },
+  window: {
+    kind: "fixed",
+    startMs: ANALYST_ADOPTION_START_MS,
+    endMs: ANALYST_ADOPTION_FINAL_MS,
+    days: ANALYST_ADOPTION_WINDOW_DAYS,
+  },
   retireOnFinal: true,
   frozenBaseline: "5.6% of non-paying /dashboard sessions saw locked chat-analyst panel (14d to 2026-11-25)",
   minimumSample: "14 days (>= 1,000 /dashboard visits)",
   dataSources: ["umami", "convex-table"],
   cadence: { kind: "weekly", dayOfWeek: "wednesday" },
+  specVersion: 2,
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
-    const windowEndMs = ctx.now;
-    const windowStartMs = Math.max(ANALYST_ADOPTION_START_MS, ctx.now - ANALYST_ADOPTION_WINDOW_DAYS * DAY_MS);
+    const windowStartMs = ANALYST_ADOPTION_START_MS;
+    const windowEndMs = Math.max(windowStartMs, Math.min(ctx.now, ANALYST_ADOPTION_FINAL_MS));
 
     const umamiPromise = fetchUmamiDailyEvents({
       windowStartMs,

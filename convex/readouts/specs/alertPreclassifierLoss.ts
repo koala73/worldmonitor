@@ -62,17 +62,13 @@ const gateList = (gates: Record<string, number>) =>
     .join(", ") || "none";
 const redoBy = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + SCORE_LOG_RETENTION_MS).toISOString().slice(0, 10);
+const settlesOn = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + 2 * DAY_MS).toISOString().slice(5, 10);
 
-export function dayIncompleteReasons(s: PreclassifierSummary): string[] {
+/** Incomplete reasons that re-running `alert-preclassifier-audit` can fix. */
+export function dayReauditableReasons(s: PreclassifierSummary): string[] {
   const reasons: string[] = [];
   if (!s.settled) reasons.push("audited with --unsettled, before the day's late copies arrived");
-  if (s.coverage.partial) reasons.push("capture started late or never ran this day");
-  if (s.coverage.largestGapMs > MAX_CAPTURE_GAP_MS) {
-    reasons.push(`a ${minutes(s.coverage.largestGapMs)} gap between captures`);
-  }
-  if (s.coverage.googleLargestGapMs > MAX_GOOGLE_GAP_MS) {
-    reasons.push(`a ${minutes(s.coverage.googleLargestGapMs)} gap between Google captures`);
-  }
   if (!s.classifier.llm) {
     reasons.push("run with --no-llm: severities are the keyword level only");
   } else if (!s.classifier.ready) {
@@ -83,6 +79,23 @@ export function dayIncompleteReasons(s: PreclassifierSummary): string[] {
     );
   }
   return reasons;
+}
+
+/** Historical capture-gap reasons that re-running the audit workflow cannot retroactively fix. */
+export function dayCaptureGapReasons(s: PreclassifierSummary): string[] {
+  const reasons: string[] = [];
+  if (s.coverage.partial) reasons.push("capture started late or never ran this day");
+  if (s.coverage.largestGapMs > MAX_CAPTURE_GAP_MS) {
+    reasons.push(`a ${minutes(s.coverage.largestGapMs)} gap between captures`);
+  }
+  if (s.coverage.googleLargestGapMs > MAX_GOOGLE_GAP_MS) {
+    reasons.push(`a ${minutes(s.coverage.googleLargestGapMs)} gap between Google captures`);
+  }
+  return reasons;
+}
+
+export function dayIncompleteReasons(s: PreclassifierSummary): string[] {
+  return [...dayReauditableReasons(s), ...dayCaptureGapReasons(s)];
 }
 
 export function dayStatus(s: PreclassifierSummary): Exclude<PreclassifierDayStatus, "missing" | "pending" | "failed"> {
@@ -203,14 +216,32 @@ export function evaluateAlertPreclassifierLoss(
   const lostRows = state.rows.filter((r) => r.status === "lost_critical");
   // Include days that lost a critical story AND are incomplete (e.g. settled=false)
   // because dayStatus prioritizes "lost_critical" ahead of "incomplete".
-  const redoRows = state.rows.filter(
+  const reauditableRows = state.rows.filter(
     (r) =>
       r.status === "missing" ||
-      r.status === "incomplete" ||
-      (r.summary !== null && dayIncompleteReasons(r.summary).length > 0),
+      (r.summary !== null && dayReauditableReasons(r.summary).length > 0),
   );
+  const captureGapOnlyRows = state.rows.filter(
+    (r) =>
+      r.summary !== null &&
+      dayReauditableReasons(r.summary).length === 0 &&
+      dayCaptureGapReasons(r.summary).length > 0,
+  );
+  const redoRows = [...reauditableRows, ...captureGapOnlyRows];
   const hasPending = state.rows.some((r) => r.status === "pending");
   const totalLostCritical = auditedRows.reduce((sum, r) => sum + (r.summary?.lost.critical ?? 0), 0);
+
+  const incompleteSummaryParts: string[] = [];
+  if (reauditableRows.length > 0) {
+    incompleteSummaryParts.push(
+      `${reauditableRows.length} day(s) need redo: ${reauditableRows.map((r) => r.day).join(", ")}`,
+    );
+  }
+  if (captureGapOnlyRows.length > 0) {
+    incompleteSummaryParts.push(
+      `${captureGapOnlyRows.length} day(s) had capture gaps (cannot be re-audited): ${captureGapOnlyRows.map((r) => r.day).join(", ")}`,
+    );
+  }
 
   const guardrails: GuardrailResult[] = [
     {
@@ -241,8 +272,8 @@ export function evaluateAlertPreclassifierLoss(
       severity: "amber",
       triggered: redoRows.length > 0,
       summary:
-        redoRows.length > 0
-          ? `${redoRows.length} day(s) need redo: ${redoRows.map((r) => r.day).join(", ")}`
+        incompleteSummaryParts.length > 0
+          ? incompleteSummaryParts.join("; ")
           : "All audited days complete",
     },
   ];
@@ -293,9 +324,10 @@ export function evaluateAlertPreclassifierLoss(
     nextAction = `Inspect alert-preclassifier-audit workflow and rerun for ${failedRows.map((r) => r.day).join(", ")} before retention expires`;
   } else if (state.verdict === "change_cap") {
     verdict = "KILL";
-    // Keep KILL provisional (running) while any day is pending, missing, or
-    // incomplete so the full 7-day cap-sizing table finishes before retiring.
-    phase = hasPending || redoRows.length > 0 ? "running" : "final";
+    // Keep KILL provisional (running) while any day is pending or re-auditable
+    // so the full 7-day cap-sizing table finishes before retiring; non-redoable
+    // historical capture gaps should not block finalization once all days settle.
+    phase = hasPending || reauditableRows.length > 0 ? "running" : "final";
     needsAction = true;
     const caps = state.capChanges
       .filter((c) => c.cap !== null)
@@ -304,26 +336,42 @@ export function evaluateAlertPreclassifierLoss(
       ? ` Other gates: ${gateList(state.otherGates)}.`
       : "";
     const redoNote =
-      redoRows.length > 0
-        ? ` Also redo ${redoRows.map((r) => r.day).join(", ")} before ${redoBy(redoRows[0]!.day)}.`
+      reauditableRows.length > 0
+        ? ` Also redo ${reauditableRows.map((r) => r.day).join(", ")} before ${redoBy(reauditableRows[0]!.day)}.`
+        : "";
+    const gapNote =
+      captureGapOnlyRows.length > 0
+        ? ` Note: ${captureGapOnlyRows.map((r) => r.day).join(", ")} had historical capture gaps (cannot be re-audited).`
         : "";
     cause = `${totalLostCritical} critical lost across ${lostRows.map((r) => r.day).join(", ")}.${other}`;
     nextAction =
       (caps.length
         ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
-        : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) + redoNote;
+        : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) +
+      redoNote +
+      gapNote;
   } else if (state.verdict === "close") {
     verdict = "PASS";
     phase = "final";
     needsAction = true;
     cause = `All ${totalDays} days clean with 0 lost critical stories`;
     nextAction = `Close #11492 (${totalDays}/${totalDays} days clean, 0 lost critical)`;
-  } else if (state.verdict === "redo" || redoRows.length > 0) {
+  } else if (reauditableRows.length > 0) {
     verdict = "INCONCLUSIVE";
     phase = "running";
     needsAction = true;
-    cause = `${redoRows.length} day(s) missing or incomplete (${redoRows.map((r) => r.day).join(", ")})`;
-    nextAction = `Redo ${redoRows.length} day(s) via workflow_dispatch before ${redoBy(redoRows[0]!.day)}`;
+    cause = `${reauditableRows.length} day(s) missing or need re-audit (${reauditableRows.map((r) => r.day).join(", ")})`;
+    nextAction = `Redo ${reauditableRows.length} day(s) via workflow_dispatch before ${redoBy(reauditableRows[0]!.day)}`;
+  } else if (captureGapOnlyRows.length > 0) {
+    // Historical capture gaps cannot be retroactively fixed by workflow_dispatch;
+    // avoid paging mid-window while remaining days are still settling.
+    verdict = "INCONCLUSIVE";
+    phase = "running";
+    needsAction = !hasPending;
+    cause = `${captureGapOnlyRows.length} day(s) had capture gaps (${captureGapOnlyRows.map((r) => r.day).join(", ")})`;
+    nextAction = hasPending
+      ? undefined
+      : `Capture gap on ${captureGapOnlyRows.map((r) => r.day).join(", ")} cannot be re-audited; extend window or review remaining clean days (#11492)`;
   } else if (auditedRows.length === 0) {
     verdict = "INCONCLUSIVE";
     phase = "running";
@@ -400,15 +448,18 @@ export function evaluateAlertPreclassifierLoss(
     headers: ["Day", "Reference", "Lost", "Critical", "Coverage", "Status"],
     rows: state.rows.map((r) => {
       const x = r.summary;
+      const statusText =
+        r.status === "pending" ? `settles ${settlesOn(r.day)} 12:00 UTC` : STATUS_LABEL[r.status];
       return [
         r.day,
         x ? String(x.referenceStories.alertable) : "—",
         x ? String(x.lost.stories) : "—",
         x ? String(x.lost.critical) : "—",
         x ? `${x.coverage.runs} runs, ${minutes(x.coverage.largestGapMs)} gap` : "—",
-        STATUS_LABEL[r.status],
+        statusText,
       ];
     }),
+    note: "Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.",
   });
 
   const allLostCritical = auditedRows.flatMap((r) =>

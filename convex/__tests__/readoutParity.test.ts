@@ -518,6 +518,80 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(zeroAudited.phase).toBe("running");
     expect(zeroAudited.needsAction).toBe(false);
     expect(zeroAudited.cause).toContain("0/7d audited");
+
+    // 6. Historical capture-gap day (e.g. 279m Google gap on day 1) while remaining days are
+    // still settling -> INCONCLUSIVE, needsAction=false (no bogus workflow_dispatch redo prompt),
+    // and pending rows show their exact 36h settle timestamp.
+    const day1GoogleGap = makeCleanPreclassifierDay("2026-11-30", {
+      coverage: {
+        runs: 70,
+        largestGapMs: 44 * 60_000,
+        partial: false,
+        googleRuns: 40,
+        googleLargestGapMs: 279 * 60_000,
+        feedFailures: 0,
+      },
+    });
+    const midWindowGap = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...Object.fromEntries(days.map((d) => [d, null])),
+          "2026-11-30": day1GoogleGap,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-03", now: Date.parse("2026-12-03T02:00:00Z") },
+    );
+    expect(midWindowGap.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowGap.phase).toBe("running");
+    expect(midWindowGap.needsAction).toBe(false);
+    expect(midWindowGap.nextAction).toBeUndefined();
+    expect(midWindowGap.cause).toContain("capture gaps");
+    const windowTable = midWindowGap.detailSlots.find((s) => s.kind === "table");
+    expect(windowTable?.kind).toBe("table");
+    if (windowTable?.kind === "table") {
+      expect(windowTable.rows[1]?.[5]).toBe("settles 12-03 12:00 UTC");
+      expect(windowTable.note).toContain("36h");
+    }
+
+    // 7. Same historical capture-gap day once all 7 days have settled -> needsAction=true
+    // with accurate non-redoable guidance (never telling the operator to re-run workflow_dispatch).
+    const settledGap = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...allCleanSummaries,
+          "2026-11-30": day1GoogleGap,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+    );
+    expect(settledGap.verdict).toBe("INCONCLUSIVE");
+    expect(settledGap.needsAction).toBe(true);
+    expect(settledGap.nextAction).toContain("cannot be re-audited");
+    expect(settledGap.nextAction).not.toContain("workflow_dispatch");
+
+    // 8. Re-auditable incomplete day (LLM fallbacks > 0) while remaining days are pending
+    // still flags needsAction=true with workflow_dispatch redo instruction.
+    const day1LlmFallback = makeCleanPreclassifierDay("2026-11-30", {
+      classifier: { llm: true, ready: true, verdicts: 2, wanted: 3, fallbacks: 1 },
+    });
+    const midWindowReauditable = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...Object.fromEntries(days.map((d) => [d, null])),
+          "2026-11-30": day1LlmFallback,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-03", now: Date.parse("2026-12-03T02:00:00Z") },
+    );
+    expect(midWindowReauditable.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowReauditable.needsAction).toBe(true);
+    expect(midWindowReauditable.nextAction).toContain("Redo 1 day(s) via workflow_dispatch");
   });
 
   test("#11626 seo-answer-pages parity: t19..t24 prompts, inputsDigest WoW gate, healthy ongoing monitor, missing GSC/freeze & declined red alerts", () => {

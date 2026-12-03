@@ -401,6 +401,7 @@
 *Could not find public function for 'payments/webhookMutations:reportDodoWebhookFailure'*
 *Could not find public function for 'payments/webhookMutations:resolveWebhookFailure'*
 *Could not find public function for 'readouts/dispatch:dispatchDailyReadout'*
+*Could not find public function for 'readouts/dispatch:recomputeSpecs'*
 *Could not find public function for 'readouts/dispatch:retryReadoutDelivery'*
 *Could not find public function for 'readouts/ledger:abandonSendPayload'*
 *Could not find public function for 'readouts/ledger:claimSendPayload'*

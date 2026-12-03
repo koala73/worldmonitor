@@ -361,6 +361,7 @@ export const signUpEscapeSpec: ReadoutSpecDefinition = {
   minimumSample: "14-day window (whole UTC days >= 1 for interim rate)",
   dataSources: ["umami", "clerk"],
   cadence: { kind: "weekly", dayOfWeek: "monday" },
+  specVersion: 2,
 
   async isActive(ctx: SpecRunContext) {
     if (ctx.now < ESCAPE_EXPERIMENT_START_MS) {
