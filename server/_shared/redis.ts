@@ -594,6 +594,14 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
  * under the 50 MiB ceiling while cutting billed commands up to 100x.
  */
 const MGET_CHUNK_SIZE = 100;
+/**
+ * Max concurrent per-chunk MGET HTTP requests in `getCachedJsonBatchWithStatus`.
+ * Sending each 100-key chunk in its own `/pipeline` POST keeps the same Upstash
+ * billed command count (`ceil(N / 100)`), shrinks each HTTP response ~10x on
+ * large batches (such as `full:en` feed prefetching), and isolates a single
+ * timeout or HTTP error to its 100-key chunk instead of invalidating the batch.
+ */
+const MGET_MAX_CONCURRENCY = 4;
 
 export interface BatchJsonReadResult {
   /** Parsed values for keys that hit in cache (misses, sentinels, and failed chunks omitted). */
@@ -607,10 +615,10 @@ export interface BatchJsonReadResult {
 }
 
 /**
- * Batch GET using Upstash pipeline API with chunked MGET — single HTTP
- * round-trip for N keys, billed as ceil(N / 100) commands instead of N.
- * Preserves per-chunk read confirmation so callers can distinguish confirmed
- * misses from unreadable chunks.
+ * Batch GET using Upstash pipeline API with chunked MGET — billed as
+ * ceil(N / 100) commands instead of N. Each 100-key chunk runs in its own
+ * bounded-concurrency HTTP request so a timeout or HTTP failure on one chunk
+ * cannot invalidate the remaining chunks.
  */
 export async function getCachedJsonBatchWithStatus(keys: string[], raw = false): Promise<BatchJsonReadResult> {
   const values = new Map<string, unknown>();
@@ -638,33 +646,33 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
     return { values, confirmed };
   }
 
-  try {
-    const chunks: string[][] = [];
-    for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
-      chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
-    }
-    const pipeline = chunks.map((chunk) => ['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]);
-    const resp = await fetch(`${url}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-server/1.0 (redis)',
-      },
-      body: JSON.stringify(pipeline),
-      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
-    });
-    if (!resp.ok) {
-      console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
-      return { values, confirmed };
-    }
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
 
-    const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
-    if (!Array.isArray(data)) return { values, confirmed };
-    for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
-      const entry = data[chunkIdx];
-      const chunk = chunks[chunkIdx]!;
-      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) continue;
+  const fetchChunk = async (chunk: string[]): Promise<void> => {
+    const pipeline = [['MGET', ...chunk.map((k) => (raw ? k : prefixKey(k)))]];
+    try {
+      const resp = await fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'worldmonitor-server/1.0 (redis)',
+        },
+        body: JSON.stringify(pipeline),
+        signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
+      });
+      if (!resp.ok) {
+        console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status} chunkKeys=${chunk.length}`);
+        return;
+      }
+
+      const data = (await resp.json()) as Array<{ result?: unknown; error?: string }>;
+      if (!Array.isArray(data)) return;
+      const entry = data[0];
+      if (!entry || entry.error || !Array.isArray(entry.result) || entry.result.length !== chunk.length) return;
       const chunkValues = entry.result as Array<string | null | undefined>;
       for (let i = 0; i < chunk.length; i++) {
         const key = chunk[i]!;
@@ -681,14 +689,29 @@ export async function getCachedJsonBatchWithStatus(keys: string[], raw = false):
           /* skip malformed */
         }
       }
+    } catch (err) {
+      // sentry-coverage-ok: failed chunk leaves keys omitted from confirmed so
+      // callers fall back to per-key reads without silently treating them as absent.
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (isTimeout) {
+        console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${chunk.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
+      } else {
+        console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
+      }
     }
-  } catch (err) {
-    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    if (isTimeout) {
-      console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
-    } else {
-      console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
-    }
+  };
+
+  if (chunks.length === 1) {
+    await fetchChunk(chunks[0]!);
+  } else {
+    let nextChunk = 0;
+    const workerCount = Math.min(MGET_MAX_CONCURRENCY, chunks.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (nextChunk < chunks.length) {
+        const chunk = chunks[nextChunk++]!;
+        await fetchChunk(chunk);
+      }
+    }));
   }
   return { values, confirmed };
 }

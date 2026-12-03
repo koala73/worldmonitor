@@ -238,11 +238,12 @@ describe('US interest rate handler', () => {
 
   it('merges decade shards when history is requested', async () => {
     redisEnv();
+    const seenKeys = new Set<string>();
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (!init?.body) return redisResult({ fedFundsEffective: { date: '2026-09-18', value: 3.88 } });
       const pipeline = JSON.parse(String(init.body)) as string[][];
       const requestedKeys = pipeline.flatMap(([verb, ...keys]) => (verb === 'MGET' ? keys : [keys[0] ?? '']));
-      assert.equal(requestedKeys.length, SERVER_SERIES.length * SERVER_DECADES.length);
+      for (const k of requestedKeys) seenKeys.add(k);
       const lookup = (key: string) => (key.endsWith('fed-funds-effective:2020')
         ? JSON.stringify({ points: [{ date: '2020-01-02', value: 1.55 }] })
         : null);
@@ -253,6 +254,7 @@ describe('US interest rate handler', () => {
     }) as typeof fetch;
 
     const response = await getUsInterestRates({} as never, { history: true });
+    assert.equal(seenKeys.size, SERVER_SERIES.length * SERVER_DECADES.length);
     assert.equal(response.unavailable, false);
     const effective = response.series.find((row) => row.id === 'fed_funds_effective');
     assert.equal(effective?.points[0]?.percent, 1.55);

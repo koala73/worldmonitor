@@ -2688,8 +2688,11 @@ export function createDomainGateway(
         const rateLimitCheck = checkRateLimit(request, corsHeaders, rateLimitOptions);
         // All remaining pre-handler gates must be inactive before speculating.
         // A caller already denied in this window waits, so its handler never
-        // runs: repeat 429s cost no handler Redis reads.
+        // runs: repeat 429s cost no handler Redis reads. Unauthenticated
+        // public=1 cache misses also wait for checkRateLimit so cache-busting
+        // probes cannot execute handler Redis reads ahead of rate-limit enforcement.
         if (GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname) && request.method === 'GET' && !denialKnown
+          && !isPublicNoAuthRpc
           && !pendingPostToGetCompatError && !requiresDirectLlmQuota && !hasIdempotencyKey && !isCountryHistoryRpc) {
           pendingGlobalRateLimit = rateLimitCheck;
           void pendingGlobalRateLimit.catch(() => {});
