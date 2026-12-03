@@ -183,14 +183,15 @@ describe('served HTML runs under the site-wide CSP', () => {
     assert.deepEqual(failures, [], `blocked by the site-wide CSP:\n  ${failures.join('\n  ')}`);
   });
 
-  it('no served HTML contains raw emails or mailto: links that trigger Cloudflare email-decode.min.js', () => {
+  it('no served HTML or HTML-rendering handler contains raw emails or mailto: links that trigger Cloudflare email-decode.min.js', async () => {
     const failures = [];
-    const htmlFiles = [
-      ...servedSources().filter((f) => f.endsWith('.html')),
-      ...PRO_SOURCES,
-    ];
-    for (const file of htmlFiles) {
-      failures.push(...unguardedEmailsInHtml(file, readFileSync(new URL(file, ROOT), 'utf8')));
+    for (const file of [...servedSources(), ...PRO_SOURCES]) {
+      const text = readFileSync(new URL(file, ROOT), 'utf8');
+      if (!file.endsWith('.html') && !/<!doctype\s+html\b/i.test(text)) continue;
+      failures.push(...unguardedEmailsInHtml(file, text));
+    }
+    for (const page of ROUTE_PAGES) {
+      failures.push(...unguardedEmailsInHtml(page.name, await page.render()));
     }
     assert.deepEqual(failures, [], `would inject nonceless Cloudflare email-decode.min.js under strict-dynamic:\n  ${failures.join('\n  ')}`);
   });
