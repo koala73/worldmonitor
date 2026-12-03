@@ -1,15 +1,17 @@
 /**
  * A headline that reports a running total ("16 schoolchildren killed so far
- * this month", "Gaza death toll rises to 74,736") counts deaths or attacks over
- * weeks, months or a whole war. It is not a new event, so it never pages a
- * realtime subscriber, whatever level the classifier gave it.
+ * this month", "Russian attacks on Kyiv kill 19, injure about 160 over past
+ * three days", "Gaza death toll rises to 74,736") counts deaths or attacks
+ * over multiple days, weeks, months or a whole war. It is not a new event, so
+ * it never pages a realtime subscriber, whatever level the classifier gave it.
  *
- * Matches only an explicit long window. A toll from one attack or disaster
- * ("death toll in the El Fasher assault rises to 1,500"), or a count over the
- * past day, is not matched. A headline that also reports a new event, one of
- * the event kinds the classifier prompt calls critical (a ceasefire, a coup, a
- * closure), or uses an ordinal or superlative ("third strike in two weeks"),
- * is treated as a new event: a missed cap costs one extra alert, a wrong cap
+ * Matches only an explicit multi-day or longer window. A toll from one attack
+ * or disaster ("death toll in the El Fasher assault rises to 1,500"), or a
+ * count over the past day or 48 hours, is not matched. A headline that also
+ * reports a new event, one of the event kinds the classifier prompt calls
+ * critical (a ceasefire, a coup, a closure), or uses an ordinal or superlative
+ * ("third strike in two weeks", "second tanker attacked in two days"), is
+ * treated as a new event: a missed cap costs one extra alert, a wrong cap
  * silently drops a critical one.
  *
  * Lives in `shared/` because the AIS relay needs it (Dockerfile.relay copies
@@ -20,7 +22,17 @@
 const MAX_TITLE_CHARS = 300;
 const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
 const THOUSANDS = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
-const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several)`;
+const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several)`;
+const PLURAL_NUMBER = String.raw`(?:[2-9]|[1-9]\d{1,3})`;
+const MULTI_DAY = String.raw`(?:${PLURAL_NUMBER}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple(?: of)?|multiple)`;
+const MULTI_DAY_SPAN = String.raw`(?:${MULTI_DAY} days|(?:7[2-9]|[89]\d|[1-9]\d{2}) hours)`;
+// Plural and uncountable mass-action campaign nouns only — singular "attack" or
+// "strike" can describe one continuous assault ("two-day attack"), not a recap.
+const CONFLICT_CAMPAIGN = String.raw`(?:attacks|strikes|airstrikes|drone strikes|missile strikes|rocket strikes|shelling|bombardment|bombings|raids|barrages|clashes|fighting|violence|hostilities)`;
+// Stay inside the tally's own clause when matching bare "in <N> days" so a
+// future subordinate clause ("as NATO summit begins in three days") never
+// suppresses a new strike.
+const SAME_CLAUSE_GAP = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)[^,.;:]){0,40}`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not
@@ -46,6 +58,17 @@ const RUNNING_TOTAL = [
   new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
   /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
   /\bin (?:one|a single) (?:week|month|year)\b/i,
+  // Multi-day cumulative windows ("over past three days", "in the last 3 days",
+  // "over the past few days", "over past 72 hours", "in three days of strikes").
+  // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
+  // "bombs Beirut during three days of mourning" stays critical; bare "in <N>
+  // days" requires a same-clause tally so future clauses stay critical.
+  new RegExp(String.raw`\b(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}\b`, 'i'),
+  new RegExp(String.raw`\bover ${MULTI_DAY_SPAN}\b`, 'i'),
+  new RegExp(String.raw`\b(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b`, 'i'),
+  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+(?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b`, 'i'),
+  new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|attacked|strikes|struck|bombs|blasts|shells|rockets|tankers|ships|vessels)\b${SAME_CLAUSE_GAP}\bin ${MULTI_DAY_SPAN}\b`, 'i'),
+  new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck)\b.{0,40}\b${COUNT}\b${SAME_CLAUSE_GAP}\bin ${MULTI_DAY_SPAN}\b`, 'i'),
   new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),

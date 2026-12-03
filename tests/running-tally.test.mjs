@@ -30,6 +30,22 @@ const RUNNING_TOTALS = [
   '200 freed prisoners killed in Sudan over the past month',
   '200 freed Palestinian prisoners killed in Sudan over the past month',
   '50 released hostages killed in airstrikes this month',
+  'Russian attacks on Kyiv kill 19, injure about 160 over past three days',
+  'Russian strikes on Kyiv kill 19 over the last 3 days',
+  '16 terrorists killed in multiple Balochistan IBOs over past 3 days: ISPR',
+  '25 civilians killed in Sudan over the past few days',
+  'Russian strikes kill 19 in Kyiv in the past couple of days',
+  'Russian strikes kill 19 in Kyiv over past several days',
+  '19 killed in Kyiv over three days',
+  '19 killed in three days of Russian strikes on Kyiv',
+  '30 killed during three days of clashes in Sudan',
+  'Two days of Russian attacks on Kyiv leave 14 dead and 96 injured',
+  'Ukraine: Two days of Russian attacks on Kyiv leave 14 dead',
+  'Past three days of Russian strikes on Kyiv leave 19 dead',
+  'Three Tankers Attacked in Two Days in Strait of Hormuz Crisis - The Maritime Executive',
+  'Russia fires 200 drones at Ukraine in two days',
+  'Russian attacks on Kyiv kill 19, injure about 160 over past 72 hours',
+  '25 killed in Gaza in the past 72 hours',
 ];
 
 const NEW_EVENTS = [
@@ -80,6 +96,17 @@ const NEW_EVENTS = [
   'Earthquake leaves 1,200 dead during Gaza ceasefire',
   'Magnitude 7.2 earthquake in Myanmar kills 1,200 during civil war',
   '1,200 dead after earthquake during Gaza ceasefire',
+  'Second tanker carrying Indian seafarers attacked in Hormuz in two days',
+  'Third Russian strike on Kyiv in two days kills 14',
+  'A third straight day of Russian daylight strikes kills 4 in Kyiv - AP News',
+  'Russian strike on Kyiv shopping mall kills four, after days of deadly attacks - Reuters',
+  'Russian drones hit Kyiv mall after two days of Russian attacks',
+  'Israel launches ground operation after three days of airstrikes',
+  'Niger: Bandits kill 52 in two-day attack',
+  'Russia strikes Kyiv killing 10 as NATO summit begins in three days',
+  'Russia bombs Kyiv, killing 10, ahead of NATO summit in three days',
+  'Israel bombs Beirut during three days of national mourning',
+  'IRGC reports three oil tanker explosions in Strait of Hormuz in one day',
 ];
 
 describe('isRunningTally', () => {
