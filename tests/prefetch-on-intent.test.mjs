@@ -82,4 +82,27 @@ describe('prefetchOnIntent', () => {
     await settle();
     assert.equal(reloads, 1, 'a failed click import still gets its one reload');
   });
+
+  it('does not claim a click import that fails while the prefetch is still in flight', async () => {
+    const errors = new EventTarget();
+    const storage = new Map();
+    let reloads = 0;
+    installChunkReloadGuard('prefetch-inflight-test', {
+      eventTarget: errors,
+      storages: [{ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }],
+      reload: () => { reloads += 1; },
+    });
+    let rejectLoad;
+    const target = new EventTarget();
+    prefetchOnIntent(target, () => new Promise((_, reject) => { rejectLoad = reject; }), { preloadErrorTarget: errors });
+    target.dispatchEvent(new Event('pointerenter'));
+    // The user clicks before the prefetch settles; the click's import fails first.
+    target.dispatchEvent(new Event('click'));
+    errors.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
+    assert.equal(reloads, 1, 'the click owns its failure once the user commits');
+    rejectLoad(new Error('chunk 404'));
+    await settle();
+    assert.equal(reloads, 1);
+  });
 });

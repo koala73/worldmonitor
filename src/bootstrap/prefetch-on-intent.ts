@@ -5,8 +5,9 @@
 //
 // A failed prefetch is ignored. Vite still dispatches `vite:preloadError` for
 // it, so the prefetch marks those events and the chunk-reload guard skips
-// them: hovering must not reload the page. The click retries the import, and
-// a failure there reaches the guard as before.
+// them: hovering must not reload the page. The claim ends when the prefetch
+// settles or the user clicks the control, so a failed click import still
+// reaches the guard as before.
 
 import { markPrefetchChunkClaim } from '@/bootstrap/chunk-reload';
 
@@ -34,6 +35,9 @@ export function prefetchOnIntent(
       ?? (typeof window === 'undefined' ? undefined : window);
     errorTarget?.addEventListener('vite:preloadError', markPrefetchChunkClaim);
     const release = (): void => errorTarget?.removeEventListener('vite:preloadError', markPrefetchChunkClaim);
+    // A click commits the user: from then on a failure belongs to the click's
+    // own import. Capture runs before the control's click handler starts it.
+    target.addEventListener('click', release, { once: true, capture: true });
     let pending: Promise<unknown>;
     try {
       pending = load();
