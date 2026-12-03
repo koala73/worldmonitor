@@ -2,6 +2,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 
 vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
+// The locked preview differs per site variant, and an exported VITE_VARIANT
+// would otherwise choose it.
+vi.mock('@/config/variant', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config/variant')>()),
+  SITE_VARIANT: 'full',
+}));
 import { premiumFetch } from '@/services/premium-fetch';
 import { ChatAnalystPanel } from '@/components/ChatAnalystPanel';
 import { PanelGateReason } from '@/services/panel-gating';
