@@ -611,7 +611,7 @@ describe('HormuzPanel liveMonitor enrichment', () => {
       stsExports: [{ date: '2026-12-02', barrels: 833_496, transfers: 2 }],
     },
     sanctionedCrossings24h: 2,
-    sanctionsSource: 'OFAC/EU/UK/UN (WorldMonitor)',
+    sanctionsSource: 'OFAC/US-CSL/SEMA (WorldMonitor)',
     attribution: {
       source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
       url: 'https://hormuz.data-tracking.net/',

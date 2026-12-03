@@ -1984,5 +1984,5 @@ index instead.
 On success it publishes `supply_chain:hormuz_monitor:v1` (24h TTL) and
 `seed-meta:supply_chain:hormuz_monitor`, then sets the permanent marker
 `seed-activated:supply-chain:hormuz-monitor`. The `hormuzMonitor` health probe
-stays pending before that marker and becomes strict (`maxStaleMin: 75`) after it.
+stays pending before that marker and becomes strict (`maxStaleMin: 120`, `maxContentAgeMin: 360`) after it.
 Last-good data retains its original timestamp on upstream errors.

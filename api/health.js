@@ -2051,9 +2051,10 @@ const SEED_META = {
   hormuzMonitor:     {
     key: 'seed-meta:supply_chain:hormuz_monitor',
     maxStaleMin: 120,
+    maxContentAgeMin: 360,
     activationKey: 'seed-activated:supply-chain:hormuz-monitor',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11725, activationKey: 'seed-activated:supply-chain:hormuz-monitor' },
-  }, // 30min bundle member (seed-bundle-relay-backup); 120min = 4x interval, bridged until first publish
+  }, // 30min bundle member (seed-bundle-relay-backup); 120min = 4x interval, 360min content age, bridged until first publish
   earningsCalendar:  { key: 'seed-meta:market:earnings-calendar',     maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   econCalendar:      { key: 'seed-meta:economic:econ-calendar',       maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   cotPositioning:    { key: 'seed-meta:market:cot',                   maxStaleMin: 14400 }, // weekly CFTC release; 14400min = 10d = 1.4x interval (weekend + delay buffer)

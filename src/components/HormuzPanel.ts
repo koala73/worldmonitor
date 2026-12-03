@@ -174,7 +174,7 @@ function renderLiveFlowTable(live: HormuzLiveMonitor): string {
       <td class="hz-num ${r.delta.cls}">${escapeHtml(r.delta.text)}</td>
     </tr>`).join('');
 
-  const sanctionBadge = live.sanctionedCrossings24h > 0
+  const sanctionBadge = (live.sanctionedCrossings24h ?? 0) > 0
     ? `<span class="hz-sanctioned-badge">Sanctioned 24h: ${live.sanctionedCrossings24h}</span>`
     : '';
 
@@ -406,7 +406,9 @@ export class HormuzPanel extends Panel {
       const tab = btn?.dataset.hzTab;
       if ((tab === 'live' || tab === 'wto') && this.activeTab !== tab) {
         this.activeTab = tab;
-        this.renderPanel(true);
+        this.renderPanel(true, () => {
+          this.element?.querySelector<HTMLButtonElement>(`[data-hz-tab="${tab}"]`)?.focus();
+        });
       }
     });
 
@@ -445,7 +447,7 @@ export class HormuzPanel extends Panel {
     });
   }
 
-  private renderPanel(immediate = false): void {
+  private renderPanel(immediate = false, afterUpdate?: () => void): void {
     if (!this.data) return;
     const d = this.data;
     const live = d.liveMonitor;
@@ -526,7 +528,7 @@ export class HormuzPanel extends Panel {
       </div>`;
 
     const safe = unsafeRawHtml(html, 'legacy Panel.setContent() migration');
-    if (immediate) this.setSafeContentImmediate(safe);
+    if (immediate) this.setSafeContentImmediate(safe, afterUpdate);
     else this.setSafeContent(safe);
   }
 

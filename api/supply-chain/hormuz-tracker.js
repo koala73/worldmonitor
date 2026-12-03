@@ -72,6 +72,14 @@ function deriveStatusFromLiveMonitor(monitor) {
   return 'open';
 }
 
+const MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+
+function isMonitorFresh(liveMonitor, now = Date.now()) {
+  if (!liveMonitor?.lastPoll) return false;
+  const pollMs = Date.parse(liveMonitor.lastPoll);
+  return Number.isFinite(pollMs) && pollMs > 0 && now - pollMs <= MONITOR_MAX_AGE_MS;
+}
+
 function extractLiveMonitorSlice(rawMonitor) {
   const monitor = unwrapPayload(rawMonitor);
   if (!monitor?.hormuz?.summary || !monitor?.hormuz?.flows) return null;
@@ -81,7 +89,7 @@ function extractLiveMonitorSlice(rawMonitor) {
     summary: monitor.hormuz.summary,
     flows: monitor.hormuz.flows,
     daily: monitor.hormuz.daily ?? { crossings: [], oil: [], gas: [], dryCargo: [], fujairah: [], stsExports: [] },
-    sanctionedCrossings24h: monitor.hormuz.sanctionedCrossings24h ?? 0,
+    sanctionedCrossings24h: monitor.hormuz.sanctionedCrossings24h ?? null,
     sanctionsSource: monitor.hormuz.sanctionsSource ?? null,
     attribution: monitor.attribution ?? {
       source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
@@ -91,12 +99,13 @@ function extractLiveMonitorSlice(rawMonitor) {
   };
 }
 
-function mergePayloads(wtoRaw, monitorRaw) {
+function mergePayloads(wtoRaw, monitorRaw, now = Date.now()) {
   const wto = wtoRaw ? withIsoSeries(unwrapPayload(wtoRaw)) : null;
   const liveMonitor = extractLiveMonitorSlice(monitorRaw);
   if (!wto && !liveMonitor) return null;
 
-  const liveStatus = liveMonitor ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
+  const freshLive = isMonitorFresh(liveMonitor, now);
+  const liveStatus = freshLive ? deriveStatusFromLiveMonitor({ hormuz: liveMonitor }) : null;
   if (!wto) {
     return {
       fetchedAt: liveMonitor.fetchedAt,
@@ -114,7 +123,7 @@ function mergePayloads(wtoRaw, monitorRaw) {
     };
   }
 
-  // Prefer live flow status when WTO commentary is older than 14 days relative to live poll.
+  // Prefer live flow status only when live poll is fresh AND WTO commentary is older than 14 days.
   let status = wto.status;
   if (liveStatus && liveMonitor?.lastPoll) {
     const pollMs = Date.parse(liveMonitor.lastPoll);

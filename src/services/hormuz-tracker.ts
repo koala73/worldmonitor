@@ -62,7 +62,7 @@ export interface HormuzLiveMonitor {
   summary: HormuzLiveSummary;
   flows: HormuzLiveFlows;
   daily: HormuzLiveDaily;
-  sanctionedCrossings24h: number;
+  sanctionedCrossings24h: number | null;
   sanctionsSource: string | null;
   attribution: { source: string; url: string; license?: string };
 }

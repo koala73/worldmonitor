@@ -6,6 +6,8 @@ import {
   isVesselSanctioned,
   normalizeMonitorPayload,
   fetchHormuzMonitor,
+  loadSanctionsFromRedis,
+  hormuzMonitorContentMeta,
   seedOptions,
   canonicalKey,
   activationKey,
@@ -141,7 +143,7 @@ describe('seed-hormuz-monitor', () => {
     assert.equal(payload.hormuz.recentCrossings[0].sanctioned, false);
     assert.equal(payload.hormuz.recentCrossings[1].sanctioned, true);
     assert.equal(payload.hormuz.bypass.stsTransfers[0].sanctioned, true);
-    assert.equal(payload.hormuz.sanctionsSource, 'OFAC/EU/UK/UN (WorldMonitor)');
+    assert.equal(payload.hormuz.sanctionsSource, 'OFAC/US-CSL/SEMA (WorldMonitor)');
 
     // Bab el-Mandeb normalized alongside Hormuz
     assert.equal(payload.bab.summary.totalCrossings, 27);
@@ -154,7 +156,7 @@ describe('seed-hormuz-monitor', () => {
   });
 
   it('rejects malformed summaries and handles missing sanctions gracefully', () => {
-    assert.throws(() => normalizeMonitorPayload({ summary: {} }), /missing last_poll/);
+    assert.throws(() => normalizeMonitorPayload({ summary: {} }), /missing or invalid last_poll/);
     const lookup = buildSanctionsLookup(null);
     assert.equal(lookup.loaded, false);
     assert.equal(isVesselSanctioned(lookup, { imo: '9722924', name: 'ANY' }), false);
@@ -183,5 +185,48 @@ describe('seed-hormuz-monitor', () => {
     assert.equal(result.hormuz.summary.totalCrossings, 22);
     assert.equal(result.bab, null);
     assert.deepEqual(result.hormuz.recentCrossings, []);
+    assert.equal(result.hormuz.sanctionedCrossings24h, null);
+  });
+
+  it('anchors all 7-day averages to the shared lastPoll reporting date', () => {
+    const fx = makeFixtureSources();
+    // Sparse route with only a 3-week-old shipment must contribute 0 to the current 7-day average
+    fx.bypass.sts.exports = [{ day: '2026-11-10', barrels: 7_000_000, transfers: 4 }];
+    const payload = normalizeMonitorPayload(fx, null, 1_796_268_000_000);
+    assert.equal(payload.hormuz.flows.stsExports7dAvgMbd, 0);
+    assert.equal(payload.hormuz.flows.totalMeasured7dAvgMbd, 1.2); // 0.2 strait + 1.0 fujairah + 0 sts
+  });
+
+  it('counts sanctioned crossings across the full 24h sample beyond the 50-row recentCrossings cap', () => {
+    const fx = makeFixtureSources();
+    fx.crossings = Array.from({ length: 65 }, (_, i) => ({
+      crossing_id: 1000 + i,
+      ship_name: i === 60 ? 'SANCTIONED TANKER' : `CLEAN VESSEL ${i}`,
+      direction: 'outbound',
+      detected_at: '2026-12-03T01:00:00+00:00',
+    }));
+    const sanctions = [{ id: 'OFAC:1', name: 'SANCTIONED TANKER', et: 'vessel' }];
+    const payload = normalizeMonitorPayload(fx, sanctions, 1_796_268_000_000);
+    assert.equal(payload.hormuz.recentCrossings.length, 50);
+    assert.equal(payload.hormuz.sanctionedCrossings24h, 1);
+  });
+
+  it('unwraps upstashCommand { result } responses when loading sanctions from Redis', async () => {
+    const entities = [{ id: 'OFAC:1', name: 'SANCTIONED TANKER', et: 'vessel' }];
+    const loaded = await loadSanctionsFromRedis(
+      async () => ({ result: JSON.stringify({ data: entities }) }),
+      { restUrl: 'https://example.upstash.io', token: 'test' },
+    );
+    assert.deepEqual(loaded, entities);
+  });
+
+  it('extracts contentMeta from lastPoll and rejects non-parseable lastPoll in validateFn', () => {
+    const payload = normalizeMonitorPayload(makeFixtureSources(), null, 1_796_268_000_000);
+    const meta = hormuzMonitorContentMeta(payload);
+    assert.equal(meta.newestItemAt, Date.parse('2026-12-03T03:01:20+00:00'));
+    assert.equal(meta.oldestItemAt, meta.newestItemAt);
+    assert.equal(hormuzMonitorContentMeta({ lastPoll: 'not-a-date' }), null);
+    assert.equal(seedOptions.validateFn({ ...payload, lastPoll: 'not-a-date' }), false);
+    assert.equal(seedOptions.maxContentAgeMin, 360);
   });
 });

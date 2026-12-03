@@ -13,7 +13,7 @@
 //
 // Redis key: supply_chain:hormuz_monitor:v1
 // Cron: every 30 minutes (*/30 * * * *)
-// TTL: 86400s (24h — well above 75m maxStaleMin)
+// TTL: 86400s (24h — well above 120m maxStaleMin)
 
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
@@ -100,10 +100,11 @@ export function isVesselSanctioned(lookup, { imo, name } = {}) {
   return norm.length >= 4 && lookup.names.has(norm);
 }
 
-function trailingWindowAvg(rows, valueFn, windowDays = 7) {
+function trailingWindowAvg(rows, valueFn, windowDays = 7, endDate = null) {
   if (!Array.isArray(rows) || rows.length === 0) return 0;
-  // Average over a fixed N-day window ending at the latest complete date (or latest date
-  // present) so days with zero crossings count as 0 rather than being inflated.
+  // Average over a fixed N-day window ending at one shared reporting date (derived from
+  // lastPoll when available) so sparse routes never mix different calendar weeks and
+  // days with zero activity count as 0 rather than inflating the mean.
   const byDate = new Map();
   let latest = '';
   for (const row of rows) {
@@ -111,8 +112,9 @@ function trailingWindowAvg(rows, valueFn, windowDays = 7) {
     byDate.set(row.date, num(valueFn(row)));
     if (row.date > latest) latest = row.date;
   }
-  if (!latest) return 0;
-  const endMs = Date.parse(`${latest}T00:00:00Z`);
+  const anchor = isIsoDay(endDate) ? endDate : latest;
+  if (!anchor) return 0;
+  const endMs = Date.parse(`${anchor}T00:00:00Z`);
   let total = 0;
   for (let i = 0; i < windowDays; i++) {
     const day = new Date(endMs - i * 86_400_000).toISOString().slice(0, 10);
@@ -304,10 +306,17 @@ function normalizeBabDaily(raw) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function isoDayFromTimestamp(ts) {
+  if (typeof ts !== 'string' || !ts.trim()) return null;
+  const ms = Date.parse(ts);
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : null;
+}
+
 export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Date.now()) {
   const { summary, crossingsDaily, oilDaily, gasDaily, bypass, dryCargo, crossings, babSummary, babDaily, babCrossings } = sources ?? {};
-  if (!summary || typeof summary !== 'object' || !str(summary.last_poll)) {
-    throw new Error('Invalid Hormuz monitor summary: missing last_poll');
+  const lastPoll = str(summary?.last_poll);
+  if (!summary || typeof summary !== 'object' || !lastPoll || !Number.isFinite(Date.parse(lastPoll))) {
+    throw new Error('Invalid Hormuz monitor summary: missing or invalid last_poll');
   }
 
   const sanctions = buildSanctionsLookup(sanctionsRaw);
@@ -317,25 +326,31 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
   const dailyDryCargo = normalizeDryCargoDaily(dryCargo);
   const dailyFujairah = normalizeFujairahDaily(bypass);
   const dailyStsExports = normalizeStsExportsDaily(bypass);
-  const recentCrossings = normalizeCrossingsList(crossings, sanctions, 50);
+  const allCrossings = Array.isArray(crossings) ? normalizeCrossingsList(crossings, sanctions, crossings.length) : null;
+  const recentCrossings = allCrossings ? allCrossings.slice(0, 50) : [];
+  const sanctionedCrossings24h = allCrossings === null
+    ? null
+    : (sanctions.loaded ? allCrossings.filter(c => c.sanctioned).length : 0);
 
+  const reportingEndDate = isoDayFromTimestamp(lastPoll);
   const strait24hMbd = round2(num(summary.oil_export_barrels) / BBL_PER_MBD);
-  const strait7dAvgMbd = round2(trailingWindowAvg(dailyOil, r => r.totalBarrels, 7) / BBL_PER_MBD);
+  const strait7dAvgMbd = round2(trailingWindowAvg(dailyOil, r => r.totalBarrels, 7, reportingEndDate) / BBL_PER_MBD);
   const fujairah24hMbd = round2(num(bypass?.period_barrels) / BBL_PER_MBD);
-  const fujairah7dAvgMbd = round2(trailingWindowAvg(dailyFujairah, r => r.barrels, 7) / BBL_PER_MBD);
+  const fujairah7dAvgMbd = round2(trailingWindowAvg(dailyFujairah, r => r.barrels, 7, reportingEndDate) / BBL_PER_MBD);
   const stsExports24hMbd = round2(num(bypass?.sts_export_period_barrels) / BBL_PER_MBD);
-  const stsExports7dAvgMbd = round2(trailingWindowAvg(dailyStsExports, r => r.barrels, 7) / BBL_PER_MBD);
+  const stsExports7dAvgMbd = round2(trailingWindowAvg(dailyStsExports, r => r.barrels, 7, reportingEndDate) / BBL_PER_MBD);
   const totalMeasured24hMbd = round2(strait24hMbd + fujairah24hMbd + stsExports24hMbd);
   const totalMeasured7dAvgMbd = round2(strait7dAvgMbd + fujairah7dAvgMbd + stsExports7dAvgMbd);
 
-  const gas7dAvgKt = round1(trailingWindowAvg(dailyGas, r => r.tons, 7) / KG_PER_KT);
+  const gas7dAvgKt = round1(trailingWindowAvg(dailyGas, r => r.tons, 7, reportingEndDate) / KG_PER_KT);
   const dryIn24hKt = round1(num(dryCargo?.period?.in_tons) / KG_PER_KT);
   const dryOut24hKt = round1(num(dryCargo?.period?.out_tons) / KG_PER_KT);
   const dryCargo24hKt = round1(dryIn24hKt + dryOut24hKt);
-  const dryCargo7dAvgKt = round1(trailingWindowAvg(dailyDryCargo, r => r.totalTons, 7) / KG_PER_KT);
+  const dryCargo7dAvgKt = round1(trailingWindowAvg(dailyDryCargo, r => r.totalTons, 7, reportingEndDate) / KG_PER_KT);
 
   const babDailyNorm = normalizeBabDaily(babDaily);
-  const babOil7dAvgMbd = round2(trailingWindowAvg(babDailyNorm, r => r.oilBarrels, 7) / BBL_PER_MBD);
+  const babEndDate = isoDayFromTimestamp(babSummary?.last_poll) ?? reportingEndDate;
+  const babOil7dAvgMbd = round2(trailingWindowAvg(babDailyNorm, r => r.oilBarrels, 7, babEndDate) / BBL_PER_MBD);
 
   const bab = babSummary && typeof babSummary === 'object' && str(babSummary.last_poll) ? {
     lastPoll: str(babSummary.last_poll),
@@ -409,8 +424,8 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
         stsTransfers: normalizeStsTransfers(bypass, sanctions),
       },
       recentCrossings,
-      sanctionedCrossings24h: recentCrossings.filter(c => c.sanctioned).length,
-      sanctionsSource: sanctions.loaded ? 'OFAC/EU/UK/UN (WorldMonitor)' : null,
+      sanctionedCrossings24h,
+      sanctionsSource: sanctions.loaded ? 'OFAC/US-CSL/SEMA (WorldMonitor)' : null,
     },
     bab,
     attribution: {
@@ -442,11 +457,12 @@ async function fetchJson(path, fetchFn = fetch) {
   }
 }
 
-async function loadSanctionsFromRedis() {
-  const creds = getOptionalUpstashCreds();
+export async function loadSanctionsFromRedis(commandFn = upstashCommand, credsOverride = null) {
+  const creds = credsOverride ?? getOptionalUpstashCreds();
   if (!creds) return null;
   try {
-    const raw = await upstashCommand(creds, ['GET', SANCTIONS_KEY]);
+    const response = await commandFn(creds, ['GET', SANCTIONS_KEY]);
+    const raw = typeof response === 'string' ? response : response?.result;
     if (typeof raw !== 'string' || !raw) return null;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.data) ? parsed.data : null);
@@ -466,7 +482,7 @@ export async function fetchHormuzMonitor(_context, fetchFn = fetch, sanctionsLoa
   ]);
 
   const [crossingsRes, babSummaryRes, babDailyRes, babCrossingsRes, sanctionsRes] = await Promise.allSettled([
-    fetchJson('/api/crossings?hours=24&limit=50', fetchFn),
+    fetchJson('/api/crossings?hours=24&limit=250', fetchFn),
     fetchJson('/api/bab/summary?hours=24', fetchFn),
     fetchJson('/api/bab/daily?days=30', fetchFn),
     fetchJson('/api/bab/crossings?hours=24&limit=25', fetchFn),
@@ -481,7 +497,7 @@ export async function fetchHormuzMonitor(_context, fetchFn = fetch, sanctionsLoa
       gasDaily,
       bypass,
       dryCargo,
-      crossings: crossingsRes.status === 'fulfilled' ? crossingsRes.value : [],
+      crossings: crossingsRes.status === 'fulfilled' ? crossingsRes.value : null,
       babSummary: babSummaryRes.status === 'fulfilled' ? babSummaryRes.value : null,
       babDaily: babDailyRes.status === 'fulfilled' ? babDailyRes.value : null,
       babCrossings: babCrossingsRes.status === 'fulfilled' ? babCrossingsRes.value : [],
@@ -491,17 +507,28 @@ export async function fetchHormuzMonitor(_context, fetchFn = fetch, sanctionsLoa
   );
 }
 
+export function hormuzMonitorContentMeta(data) {
+  const pollMs = typeof data?.lastPoll === 'string' ? Date.parse(data.lastPoll) : NaN;
+  if (!Number.isFinite(pollMs) || pollMs <= 0) return null;
+  return { newestItemAt: pollMs, oldestItemAt: pollMs };
+}
+
 export const seedOptions = {
-  validateFn: (data) => Boolean(
-    data &&
-    typeof data.lastPoll === 'string' &&
-    data.lastPoll.length > 0 &&
-    Number.isFinite(data.fetchedAt) &&
-    data.fetchedAt > 0 &&
-    data.hormuz?.summary &&
-    Array.isArray(data.hormuz?.daily?.crossings) &&
-    data.hormuz.daily.crossings.length > 0,
-  ),
+  validateFn: (data) => {
+    if (!data || typeof data.lastPoll !== 'string' || !data.lastPoll.length) return false;
+    const pollMs = Date.parse(data.lastPoll);
+    return Boolean(
+      Number.isFinite(pollMs) &&
+      pollMs > 0 &&
+      Number.isFinite(data.fetchedAt) &&
+      data.fetchedAt > 0 &&
+      data.hormuz?.summary &&
+      Array.isArray(data.hormuz?.daily?.crossings) &&
+      data.hormuz.daily.crossings.length > 0,
+    );
+  },
+  contentMeta: hormuzMonitorContentMeta,
+  maxContentAgeMin: 360,
   declareRecords: (data) => (data?.hormuz?.daily?.crossings?.length ?? 0) + (data?.bab?.daily?.length ?? 0),
   ttlSeconds: 86_400,
   maxStaleMin: 120,
