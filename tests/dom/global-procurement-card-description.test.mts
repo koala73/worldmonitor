@@ -62,7 +62,7 @@ describe('Global procurement card description', () => {
     return panel.getElement();
   }
 
-  it('turns http(s) URLs in the description into escaped external links', () => {
+  it('replaces http(s) URLs in the description with short external links', () => {
     const url = 'https://londonconstructionprogramme.co.uk/services/dynamic-purchasing-systems/';
     const el = render(response(`Additional information: ${url} <b>x</b> javascript:alert(1)`));
     const desc = el.querySelector('.award-desc');
@@ -70,7 +70,8 @@ describe('Global procurement card description', () => {
     const links = [...desc.querySelectorAll('a')];
     expect(links).toHaveLength(1);
     expect(links[0]!.getAttribute('href')).toBe(url);
-    expect(links[0]!.textContent).toBe(url);
+    expect(links[0]!.textContent).toBe('londonconstructionprogramme.co.uk ↗');
+    expect(desc.textContent).not.toContain('/services/dynamic-purchasing-systems/');
     expect(links[0]!.getAttribute('target')).toBe('_blank');
     expect(links[0]!.getAttribute('rel')).toBe('noopener noreferrer nofollow');
     expect(desc.querySelector('b')).toBeNull();
@@ -78,10 +79,10 @@ describe('Global procurement card description', () => {
   });
 
   it('keeps trailing sentence punctuation out of the link', () => {
-    const el = render(response('See https://example.org/a/b. Then apply.'));
+    const el = render(response('See https://www.example.org/a/b. Then apply.'));
     const link = el.querySelector('.award-desc a');
-    expect(link?.getAttribute('href')).toBe('https://example.org/a/b');
-    expect(el.querySelector('.award-desc')?.textContent).toBe('See https://example.org/a/b. Then apply.');
+    expect(link?.getAttribute('href')).toBe('https://www.example.org/a/b');
+    expect(el.querySelector('.award-desc')?.textContent).toBe('See example.org ↗. Then apply.');
   });
 
   it('does not show a partial-coverage banner', () => {

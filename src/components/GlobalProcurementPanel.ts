@@ -1130,10 +1130,19 @@ const DESCRIPTION_MAX_CHARS = 240;
 const DESCRIPTION_URL_RE = /https?:\/\/[^\s<>"']+/g;
 const URL_TRAILING_PUNCTUATION_RE = /[.,;:!?)\]}]+$/;
 
+/** Short link text for a URL: its host without "www.", plus an external-link arrow. */
+function linkLabel(url: string): string {
+  try {
+    return `${new URL(url).hostname.replace(/^www\./, '')} ↗`;
+  } catch {
+    return 'link ↗';
+  }
+}
+
 /**
- * Escape a tender description and turn its http(s) URLs into external links.
- * Text is cut at DESCRIPTION_MAX_CHARS, but a URL that starts before the cut is
- * kept whole so the link still works.
+ * Escape a tender description and replace its http(s) URLs with short external
+ * links labelled by host. Text is cut at DESCRIPTION_MAX_CHARS; a link that
+ * starts before the cut is always kept.
  */
 function renderDescription(description: string): string {
   let html = '';
@@ -1155,10 +1164,11 @@ function renderDescription(description: string): string {
     cursor = match.index + url.length;
     if (used >= DESCRIPTION_MAX_CHARS) return `${html}…`;
     const safeUrl = sanitizeUrl(url);
+    const label = safeUrl ? linkLabel(url) : url;
     html += safeUrl
-      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(url)}</a>`
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" title="${safeUrl}">${escapeHtml(label)}</a>`
       : escapeHtml(url);
-    used += url.length;
+    used += label.length;
   }
   appendText(description.slice(cursor));
   return html;
