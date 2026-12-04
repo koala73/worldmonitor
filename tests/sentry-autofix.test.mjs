@@ -142,11 +142,12 @@ describe('event trimming', () => {
         { type: 'breadcrumbs', data: { values: [{ category: 'fetch', message: 'GET https://b.example/q?key=SECRETC#SECRETH done' }] } },
       ],
     };
-    const trimmed = trimEvent(withUrls, { shortId: 'WORLDMONITOR-1' });
+    const trimmed = trimEvent(withUrls, { shortId: 'WORLDMONITOR-1', title: 'Error: GET https://c.example/r?q=SECRETI failed' });
     const json = JSON.stringify(trimmed);
-    for (const leaked of ['SECRETM', 'SECRETV', 'SECRETF', 'SECRETC', 'SECRETH']) assert.ok(!json.includes(leaked), `${leaked} leaked`);
+    for (const leaked of ['SECRETM', 'SECRETV', 'SECRETF', 'SECRETC', 'SECRETH', 'SECRETI']) assert.ok(!json.includes(leaked), `${leaked} leaked`);
     assert.equal(trimmed.exceptions[0].frames[0].filename, 'https://www.worldmonitor.app/assets/b.js');
     assert.equal(trimmed.breadcrumbs[0].message, 'GET https://b.example/q done');
+    assert.equal(trimmed.issue.title, 'Error: GET https://c.example/r failed');
   });
 
   it('rejects something that is not an event', () => {
@@ -218,7 +219,8 @@ describe('patch gate', () => {
       'src/bootstrap/sentry-init.ts', 'api/_sentry-common.js', 'src/services/checkout-sentry-policy.ts',
       'scripts/data/sentry-convex-internal-probe-filters.txt', 'package.json', 'package-lock.json',
       '.github/workflows/test.yml', 'scripts/run-data-tests.mjs', 'scripts/sentry-autofix/verify.mjs',
-      'vitest.dom.config.mts', 'tsconfig.json', '.env.local',
+      'vitest.dom.config.mts', 'tsconfig.json', '.env.local', 'node_modules/.bin/vitest', 'tests/node_modules/x.js',
+      'tests/package.json', '.gitignore', '.npmrc', '.nvmrc',
     ]) {
       assert.equal(gate(diff(path), diff('tests/a.test.mjs')).ok, false, path);
     }

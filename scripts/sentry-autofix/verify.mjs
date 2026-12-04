@@ -20,7 +20,11 @@ import { asTestUser, isSupportedTest, run, testCommands } from './run-tests.mjs'
 // Paths a Sentry fix has no business changing. Filters are the cheapest way to make an error disappear, and
 // install, CI, runner and agent files would change what the checks themselves mean.
 export const FORBIDDEN = Object.freeze([
-  /^package(?:-lock)?\.json$/u,
+  /(?:^|\/)package(?:-lock)?\.json$/u,
+  // The runner resolves binaries from node_modules, and root dotfiles (.npmrc, .gitignore, .nvmrc) configure npm,
+  // git and node, so a patch may supply neither.
+  /(?:^|\/)node_modules(?:\/|$)/u,
+  /^\.[^/]+$/u,
   /^\.github\//u,
   /^\.agents\//u,
   /^\.claude\//u,
@@ -223,7 +227,12 @@ export function main(argv = process.argv.slice(2)) {
   });
   writeFileSync(join(values.out, 'verify-install.log'), `${install.stdout ?? ''}${install.stderr ?? ''}`);
   if (install.status !== 0) return write({ status: 'error', stage: 'install', reason: 'npm ci failed on the base commit' });
-  for (const name of ['green', 'related']) execFileSync('cp', ['-a', join(trees.red.dir, 'node_modules'), join(trees[name].dir, 'node_modules')]);
+  for (const name of ['green', 'related']) {
+    // cp -a nests the install under a node_modules that already exists, which would leave that one's .bin first.
+    const target = join(trees[name].dir, 'node_modules');
+    if (existsSync(target)) return write({ status: 'rejected', stage: 'gate', reason: `the ${name} tree already has node_modules` });
+    execFileSync('cp', ['-a', join(trees.red.dir, 'node_modules'), target]);
+  }
   for (const { dir, user } of Object.values(trees)) {
     if (user) execFileSync('sudo', ['-n', 'chown', '-R', `${user}:`, dir]);
   }

@@ -152,7 +152,7 @@ export function trimEvent(event, issue = {}) {
   return {
     issue: {
       shortId: clip(issue.shortId, 40),
-      title: clip(issue.title, 500),
+      title: clip(stripQueries(issue.title), 500),
       level: clip(issue.level, 20),
       substatus: clip(issue.substatus, 40),
       count: Number(issue.count) || 0,
