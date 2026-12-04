@@ -8,6 +8,7 @@
 
 import {
   addBreadcrumb,
+  addEventProcessor,
   captureEvent,
   captureException,
   captureMessage,
@@ -1399,6 +1400,7 @@ export async function loadAndInitSentry(): Promise<SentryNs> {
   init(buildSentryInitOptions());
   return {
     addBreadcrumb,
+    addEventProcessor,
     captureEvent,
     captureException,
     captureMessage,

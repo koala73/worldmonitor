@@ -236,30 +236,53 @@ describe('Clerk UMD injectScript timeout', () => {
     ['dashboard clerk.ts', () => import('../src/services/clerk.ts')],
     ['/pro clerk.ts', () => import('../pro-test/src/services/clerk.ts')],
   ] as const) {
-    it(`${label} rejects with TimeoutError and removes a stalled <script> tag`, async () => {
+    // A timed-out <script> keeps downloading, and the browser still runs it
+    // when it arrives, even if the tag was removed. clerk.browser.js reads its
+    // key with document.querySelector('script[data-clerk-publishable-key]'),
+    // so removing the tag made the late run throw "Missing publishableKey"
+    // (Sentry WORLDMONITOR-1HQ, slow connections after #11771). The tag must
+    // stay in the document with its attributes.
+    it(`${label} rejects with TimeoutError and leaves the stalled <script> tag in the document`, async () => {
       const { injectScript } = await loader();
-      const appended: Array<{ removed: boolean }> = [];
+      type FakeScript = {
+        src: string;
+        async: boolean;
+        attrs: Record<string, string>;
+        listeners: Record<string, () => void>;
+        setAttribute: (k: string, v: string) => void;
+        addEventListener: (type: string, fn: () => void) => void;
+        remove: () => void;
+      };
+      const inDocument: FakeScript[] = [];
       const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
       const fakeDoc = {
         createElement: () => {
-          const el = {
+          const el: FakeScript = {
             src: '',
             async: false,
-            removed: false,
-            setAttribute: () => {},
-            addEventListener: () => {},
-            remove: () => { el.removed = true; },
+            attrs: {},
+            listeners: {},
+            setAttribute: (k, v) => { el.attrs[k] = v; },
+            addEventListener: (type, fn) => { el.listeners[type] = fn; },
+            remove: () => {
+              const i = inDocument.indexOf(el);
+              if (i >= 0) inDocument.splice(i, 1);
+            },
           };
           return el;
         },
         head: {
-          appendChild: (el: { removed: boolean }) => { appended.push(el); },
+          appendChild: (el: FakeScript) => { inDocument.push(el); },
         },
       };
       Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: fakeDoc });
       try {
         await assert.rejects(
-          () => injectScript('https://clerk.worldmonitor.app/npm/stalled.js', undefined, 20),
+          () => injectScript(
+            'https://clerk.worldmonitor.app/npm/stalled.js',
+            { 'data-clerk-publishable-key': 'pk_test_synthetic' },
+            20,
+          ),
           (err: unknown) => {
             assert.ok(err instanceof Error);
             assert.equal(err.name, 'TimeoutError');
@@ -267,8 +290,12 @@ describe('Clerk UMD injectScript timeout', () => {
             return true;
           },
         );
-        assert.equal(appended.length, 1);
-        assert.equal(appended[0]!.removed, true);
+        // What clerk.browser.js does when the slow download finally runs.
+        const tag = inDocument.find((el) => 'data-clerk-publishable-key' in el.attrs);
+        assert.ok(tag, 'the timed-out tag must still be findable by its data-clerk-publishable-key attribute');
+        assert.equal(tag.attrs['data-clerk-publishable-key'], 'pk_test_synthetic');
+        // The late load event after the timeout is ignored, not thrown.
+        assert.doesNotThrow(() => tag.listeners.load?.());
       } finally {
         if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
         else Reflect.deleteProperty(globalThis, 'document');

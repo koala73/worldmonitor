@@ -69,7 +69,11 @@ export function injectScript(
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      script.remove();
+      // Leave the tag in the document. The download keeps going and the
+      // browser still runs the script when it arrives; clerk.browser.js then
+      // looks up its key with document.querySelector, so a removed tag makes
+      // it throw "Missing publishableKey". A late run that succeeds sets
+      // window.Clerk, which the next loadClerkUmd() call picks up.
       const err = new Error(`[clerk] timed out loading ${src}`);
       err.name = 'TimeoutError';
       reject(err);

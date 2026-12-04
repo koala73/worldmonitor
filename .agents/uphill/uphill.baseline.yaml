@@ -1,0 +1,38 @@
+# Each measurement's `baseline`, the size, count, or check `uphill --update` accepted, and its
+# `target`. Edit a target here, and each run reports what changed since the baseline.
+
+footprint:
+  initial-js: { baseline: 429039B, target: 140kB }
+  initial-js-gzip: { baseline: 141575B, target: 45kB }
+  app-js: { baseline: 1629647B, target: 530kB }
+  app-js-gzip: { baseline: 456875B, target: 160kB }
+  initial-chunk:
+    analytics: { baseline: 59328B }
+    auth-state: { baseline: 645B }
+    clerk: { baseline: 29398B }
+    convex-client: { baseline: 7436B }
+    debugbear-rum: { baseline: 4713B }
+    dom-utils: { baseline: 3046B }
+    entitlements: { baseline: 3105B }
+    font-settings: { baseline: 574B }
+    globe-marker-probe: { baseline: 541B }
+    i18n-url: { baseline: 488B }
+    main: { baseline: 151293B }
+    map-layer-definitions: { baseline: 15267B }
+    panels: { baseline: 39612B }
+    runtime-config: { baseline: 10344B }
+    safe-storage: { baseline: 1275B }
+    sensitive-url-params: { baseline: 3401B }
+    tab-store: { baseline: 15703B }
+    tauri-bridge: { baseline: 1644B }
+    theme-colors: { baseline: 76584B }
+    theme-manager: { baseline: 1616B }
+    web-origin: { baseline: 3026B }
+  pro-js: { baseline: 2111453B }
+  embed-js: { baseline: 2974B }
+
+field:
+  lcp: { target: 1s }
+  inp: { target: 100ms }
+  cls: { target: 0.01 }
+  ttfb: { target: 200ms }

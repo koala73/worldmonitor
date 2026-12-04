@@ -8,7 +8,8 @@ import { installLcpAttributionDebug } from '@/bootstrap/lcp-attribution';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { registerWebMcpTools, type WebMcpAppBindings } from '@/services/webmcp';
 import { safeStorageRemove } from '@/utils/safe-storage';
-import { enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { addSentryEventProcessor, enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { tagEventWithPlan } from '@/services/sentry-plan-tags';
 import { renderBootFailureScreen } from '@/bootstrap/boot-failure';
 import { activateDeferredDashboardStyles } from '@/bootstrap/dashboard-styles';
 import { registerClsReporting } from '@/bootstrap/cls-report';
@@ -47,6 +48,8 @@ installLcpAttributionDebug();
 // the actual SDK load via requestIdleCallback. The init options + SDK ship in
 // the deferred sentry-*.js chunk, not the main entry.
 installPreInitErrorQueue();
+// Tags every event with the viewer's plan; registered before the queue drains, so queued reports carry it too.
+addSentryEventProcessor(tagEventWithPlan);
 scheduleSentryInit();
 
 // Report field INP attribution to Sentry (through the deferred-Sentry queue) so
