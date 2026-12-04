@@ -279,14 +279,13 @@ describe("pass payment webhooks", () => {
       expect((purchase?.args[0] as { userEmail?: string }).userEmail).toBe("new@example.com");
       // The reminder must not fall back to the older users-row address.
       const reminder = scheduled.find((job) => job.name.includes("sendPassExpiryReminder"));
-      const booked = reminder?.args[0] as { userEmail: string; emailVerifiedAt?: number };
+      const booked = reminder?.args[0] as { userEmail: string };
       expect(booked.userEmail).toBe("new@example.com");
       const state = await t.query(internal.payments.passEmails.passReminderState, {
         userId: USER_ID,
         grantsPlanKey: "pro_monthly",
         accessUntil: paidAt + 30 * DAY_MS,
         fallbackEmail: booked.userEmail,
-        fallbackVerifiedAt: booked.emailVerifiedAt,
       });
       expect(state).toEqual({ send: true, recipient: "new@example.com" });
 
@@ -352,6 +351,78 @@ describe("pass expiry reminder", () => {
       accessUntil: paidAt + 30 * DAY_MS,
     });
     expect(state).toEqual({ send: true, recipient: "changed@example.com" });
+  });
+
+  test("a settings write that leaves the email alone does not revive an older address", async () => {
+    process.env.DODO_IDENTITY_SIGNING_SECRET = "pass-email-signing-secret";
+    try {
+      const t = await setup();
+      const paidAt = Date.now();
+      const userRowId = await t.run((ctx) => ctx.db.insert("users", {
+        userId: USER_ID, email: "old@example.com", firstSeenAt: paidAt - 10 * DAY_MS,
+        lastSeenAt: paidAt - 5 * DAY_MS, emailSeenAt: paidAt - 5 * DAY_MS,
+      }));
+      const metadata = {
+        wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d", wm_login_email: "new@example.com",
+        wm_login_email_sig: await signCheckoutLoginEmail(USER_ID, "new@example.com", paidAt - 60_000),
+      };
+      await deliver(t, "wh_pass_1", passPayment("payment.succeeded", { metadata }), paidAt);
+      // setBriefLanguage-style write: bumps lastSeenAt, email untouched.
+      await t.run((ctx) => ctx.db.patch(userRowId, { briefLanguage: "zh", lastSeenAt: paidAt + DAY_MS }));
+      const state = await t.query(internal.payments.passEmails.passReminderState, {
+        userId: USER_ID, grantsPlanKey: "pro_monthly", accessUntil: paidAt + 30 * DAY_MS,
+      });
+      expect(state).toEqual({ send: true, recipient: "new@example.com" });
+    } finally {
+      delete process.env.DODO_IDENTITY_SIGNING_SECRET;
+    }
+  });
+
+  test("with no login email the latest checkout address wins", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    const noLogin = { wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d" };
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded", { metadata: noLogin, customer: { customer_id: CUSTOMER_ID, email: "first@example.com", name: "B" } }), paidAt);
+    await deliver(t, "wh_pass_2", passPayment("payment.succeeded", { payment_id: "pay_pass_002", metadata: noLogin, customer: { customer_id: CUSTOMER_ID, email: "second@example.com", name: "B" } }), paidAt + DAY_MS);
+    const state = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID, grantsPlanKey: "pro_monthly", accessUntil: paidAt + 60 * DAY_MS, fallbackEmail: "first@example.com",
+    });
+    expect(state).toEqual({ send: true, recipient: "second@example.com" });
+  });
+
+  test("a reminder booked before a later verified purchase sends to the later address", async () => {
+    process.env.DODO_IDENTITY_SIGNING_SECRET = "pass-email-signing-secret";
+    try {
+      const t = await setup();
+      const paidAt = Date.now();
+      const signed = async (email: string, issuedAt: number) => ({
+        wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d", wm_login_email: email,
+        wm_login_email_sig: await signCheckoutLoginEmail(USER_ID, email, issuedAt),
+      });
+      await deliver(t, "wh_pass_a", passPayment("payment.succeeded", { metadata: await signed("a@example.com", paidAt - 60_000) }), paidAt);
+      await deliver(t, "wh_pass_b", passPayment("payment.succeeded", { payment_id: "pay_pass_002", metadata: await signed("b@example.com", paidAt + DAY_MS - 60_000) }), paidAt + DAY_MS);
+      await deliver(t, "wh_refund_b", passPayment("refund.succeeded", { payment_id: "pay_pass_002", refund_id: "ref_b", metadata: {} }), paidAt + 2 * DAY_MS);
+      // A's original job still carries a@example.com for the restored day-30 end.
+      const state = await t.query(internal.payments.passEmails.passReminderState, {
+        userId: USER_ID, grantsPlanKey: "pro_monthly", accessUntil: paidAt + 30 * DAY_MS, fallbackEmail: "a@example.com",
+      });
+      expect(state).toEqual({ send: true, recipient: "b@example.com" });
+    } finally {
+      delete process.env.DODO_IDENTITY_SIGNING_SECRET;
+    }
+  });
+
+  test("a reminder booked by the previous deploy still runs", async () => {
+    const t = await setup();
+    // #11791 booked jobs with emailVerifiedAt; they must pass validation.
+    // accessUntil matches no pass, so the job ends before any send.
+    await expect(t.action(internal.payments.passEmails.sendPassExpiryReminder, {
+      userId: USER_ID,
+      userEmail: "buyer@example.com",
+      emailVerifiedAt: Date.now(),
+      grantsPlanKey: "pro_monthly",
+      accessUntil: Date.now() + 30 * DAY_MS,
+    } as never)).resolves.toBeNull();
   });
 
   test("refunding one of two stacked passes books a reminder for the new end", async () => {

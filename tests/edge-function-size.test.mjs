@@ -10,11 +10,13 @@ import { build } from 'esbuild';
 // measurement. MCP reserves 10 KiB below the 1 MiB Edge ceiling; displacement
 // gets a separate 300 KiB growth budget even though it has more platform room.
 for (const [entry, budget] of [
-  // MCP bundles the server news catalog for claim search (#11363), @upstash/redis 1.41 /
-  // @upstash/ratelimit 2.2 (+4.2 KB gzip from new Redis class commands, #11602), Living
-  // Investigations tools, resource template, and prompt (+4.5 KB gzip, #11556), four African
-  // tech feeds in the catalog (#11773), and opt-in physical verification proxy schema (#11763, +1 KiB).
-  ['api/mcp.ts', 1024 * 1014],
+  // MCP bundles @upstash/redis 1.41 / @upstash/ratelimit 2.2 (+4.2 KB gzip from new Redis
+  // class commands, #11602) and Living Investigations tools, resource template, and prompt
+  // (+4.5 KB gzip, #11556). Four African tech feeds took it to 1,036,749 bytes (+1 KiB budget,
+  // #11773), and opt-in physical verification proxy schema added about 1 KiB (#11763). Claim
+  // search then switched from the whole server news catalog to its own name/url/depthUrl slice,
+  // leaving room for catalog growth.
+  ['api/mcp.ts', 1024 * 1013],
   ['api/displacement/v1/[rpc].ts', 300 * 1024],
   // Orbital Watch point and country RPCs: about 166 KiB after #10725 added per-mission coverage grids (85 KB minified);
   // the budget leaves room for one more mission grid.
@@ -23,8 +25,14 @@ for (const [entry, budget] of [
   test(`${entry} stays within its compressed function budget`, async (t) => {
     const result = await build({
       entryPoints: [entry], bundle: true, minify: true, write: false,
-      format: 'esm', platform: 'browser', target: 'es2022',
+      format: 'esm', platform: 'browser', target: 'es2022', metafile: true,
     });
+    if (entry === 'api/mcp.ts') {
+      // Claim search reads shared/news-catalog.claim-search.generated.ts; the
+      // server slice carries every edition's fetch metadata (~30 KB gzip).
+      assert.equal(result.metafile.inputs['shared/news-catalog.server.generated.ts'], undefined,
+        'api/mcp.ts bundles the whole server news catalog; import the claim-search slice instead of _feeds');
+    }
     const bytes = gzipSync(result.outputFiles[0].contents, { level: 9 }).length;
     t.diagnostic(`${bytes} bytes gzip-9 / ${budget} byte budget`);
     assert.ok(bytes <= budget, `${entry}: ${bytes} bytes exceeds ${budget}; reduce the bundle before shipping`);

@@ -30,3 +30,35 @@ field:
   inp: { target: 100ms }
   cls: { target: 0.01 }
   ttfb: { target: 200ms }
+
+synthetic:
+  lcp:
+    "*": { target: 2.5s }
+    desktop:
+      "/ us-east": { target: 1.2s }
+      "/blog/glossary/hotspot/ us-east": { target: 1.2s }
+      "/chokepoints/ us-east": { target: 1.2s }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 1.2s }
+      "/countries/ us-east": { target: 1.2s }
+      "/countries/uk/ us-east": { target: 1.2s }
+      "/dashboard france": { target: 1.2s }
+      "/dashboard uk": { target: 1.2s }
+      "/dashboard us-east": { target: 1.2s }
+      "/pro us-east": { target: 1.2s }
+      "/reference/changelog/page/8/ us-east": { target: 1.2s }
+  tbt:
+    "*": { target: 200ms }
+    desktop:
+      "/ us-east": { target: 100ms }
+      "/blog/glossary/hotspot/ us-east": { target: 100ms }
+      "/chokepoints/ us-east": { target: 100ms }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 100ms }
+      "/countries/ us-east": { target: 100ms }
+      "/countries/uk/ us-east": { target: 100ms }
+      "/dashboard france": { target: 100ms }
+      "/dashboard uk": { target: 100ms }
+      "/dashboard us-east": { target: 100ms }
+      "/pro us-east": { target: 100ms }
+      "/reference/changelog/page/8/ us-east": { target: 100ms }
+  cls: { target: 0.01 }
+  script-bytes: { target: 700kB }
