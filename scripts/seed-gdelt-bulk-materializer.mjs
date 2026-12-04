@@ -24,7 +24,7 @@ import {
 import {
   loadEnvFile,
   markPreservableFetchFailure,
-  readExistingSeedMeta,
+  readExistingSeedMetaStrict,
   readSeedSnapshot,
   runSeed,
   writeExtraKey,
@@ -840,17 +840,22 @@ async function readPreviousGdeltMetaSafely(reader) {
 }
 
 function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, { historyReadFailed = false, ...extra } = {}) {
-  const previousCount = !historyReadFailed
-    && GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)
-    && Number.isInteger(previousMeta?.consecutiveSourceFailures)
-    && previousMeta.consecutiveSourceFailures >= 1
-    ? previousMeta.consecutiveSourceFailures
-    : 0;
+  let consecutiveSourceFailures;
+  if (historyReadFailed) {
+    consecutiveSourceFailures = null;
+  } else if (GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)) {
+    consecutiveSourceFailures = Number.isInteger(previousMeta?.consecutiveSourceFailures)
+      && previousMeta.consecutiveSourceFailures >= 1
+      ? Math.min(previousMeta.consecutiveSourceFailures + 1, 100)
+      : null;
+  } else {
+    consecutiveSourceFailures = 1;
+  }
   return {
     sourceState: 'degraded',
     errorCode,
     lastSourceFailureCode: errorCode,
-    consecutiveSourceFailures: historyReadFailed ? null : Math.min(previousCount + 1, 100),
+    consecutiveSourceFailures,
     errorReason,
     ...extra,
   };
@@ -860,7 +865,7 @@ export async function afterPublish(data, _meta, deps = {}) {
   const {
     _writeExtraKey = writeExtraKey,
     _writeExtraKeyWithMeta = writeExtraKeyWithMeta,
-    _readExistingSeedMeta = () => readExistingSeedMeta('intelligence', 'gdelt-intel'),
+    _readExistingSeedMeta = () => readExistingSeedMetaStrict('intelligence', 'gdelt-intel'),
     _writeActivationMarker = () => writeActivation(COUNTRY_ARTICLES_ACTIVATION_KEY),
     _writeDyadActivationMarker = () => writeActivation('seed-activated:gdelt:bulk:dyad-tension'),
     _writeCountryEventsActivationMarker = () => writeActivation(COUNTRY_EVENTS_ACTIVATION_KEY),

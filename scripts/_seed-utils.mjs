@@ -767,16 +767,29 @@ export function freshnessMetaDiagnosticsPatch(existingMeta) {
 }
 
 /**
+ * Strict read of the current seed-meta value for a domain/resource.
+ * Returns the bare meta object, or null ONLY when the key is confirmed absent.
+ * Throws on Redis/network errors or malformed payloads so callers can avoid
+ * granting first-failure grace when history could not be read.
+ */
+export async function readExistingSeedMetaStrict(domain, resource) {
+  const { url, token } = getRedisCredentials();
+  const metaKey = `seed-meta:${domain}:${resource}`;
+  const value = await redisGet(url, token, metaKey, { strict: true });
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${metaKey} is not an object`);
+  }
+  return value;
+}
+
+/**
  * Best-effort read of the current seed-meta value for a domain/resource.
  * Returns the bare meta object, or null when missing / unreadable. Never throws.
  */
 export async function readExistingSeedMeta(domain, resource) {
   try {
-    const { url, token } = getRedisCredentials();
-    const metaKey = `seed-meta:${domain}:${resource}`;
-    const value = await redisGet(url, token, metaKey);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    return value;
+    return await readExistingSeedMetaStrict(domain, resource);
   } catch {
     return null;
   }
@@ -3273,13 +3286,20 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       let validationSkipResult = null;
       let validationSkipMetaRead = false;
       let validationSkipExistingMeta = null;
+      let validationSkipExistingMetaReadFailed = false;
       if (!strictFailure && afterValidationSkip) {
-        validationSkipExistingMeta = await readExistingSeedMeta(domain, resource);
+        try {
+          validationSkipExistingMeta = await readExistingSeedMetaStrict(domain, resource);
+        } catch {
+          validationSkipExistingMeta = null;
+          validationSkipExistingMetaReadFailed = true;
+        }
         validationSkipMetaRead = true;
         assertLockStillHeld();
         validationSkipResult = await afterValidationSkip(data, {
           ...validationSkipContext,
           existingSeedMeta: validationSkipExistingMeta,
+          existingSeedMetaReadFailed: validationSkipExistingMetaReadFailed,
         });
       }
       if (strictFailure) {

@@ -44,19 +44,25 @@ function unavailableSnapshot(semantic, result, startedAt) {
 
 export const TPS_SOURCE_FAILURE_CODE = 'TPS_SOURCE_FAILED';
 
-export function tpsSeedFreshnessPatch(snapshot, sourceState = 'ok', existingSeedMeta = null) {
+export function tpsSeedFreshnessPatch(snapshot, sourceState = 'ok', existingSeedMeta = null, { historyReadFailed = false } = {}) {
   const content = tpsContentMeta(snapshot);
   const failurePatch = sourceState === 'degraded'
     ? (() => {
-        const previousCount = existingSeedMeta?.lastSourceFailureCode === TPS_SOURCE_FAILURE_CODE
-          && Number.isInteger(existingSeedMeta?.consecutiveSourceFailures)
-          && existingSeedMeta.consecutiveSourceFailures >= 1
-          ? existingSeedMeta.consecutiveSourceFailures
-          : 0;
+        let consecutiveSourceFailures;
+        if (historyReadFailed) {
+          consecutiveSourceFailures = null;
+        } else if (existingSeedMeta?.lastSourceFailureCode === TPS_SOURCE_FAILURE_CODE) {
+          consecutiveSourceFailures = Number.isInteger(existingSeedMeta?.consecutiveSourceFailures)
+            && existingSeedMeta.consecutiveSourceFailures >= 1
+            ? Math.min(existingSeedMeta.consecutiveSourceFailures + 1, 100)
+            : null;
+        } else {
+          consecutiveSourceFailures = 1;
+        }
         return {
           errorCode: TPS_SOURCE_FAILURE_CODE,
           lastSourceFailureCode: TPS_SOURCE_FAILURE_CODE,
-          consecutiveSourceFailures: Math.min(previousCount + 1, 100),
+          consecutiveSourceFailures,
         };
       })()
     : {
@@ -127,7 +133,12 @@ export function tpsSeedArguments(kind, { fetchMci, fetchCalls } = {}) {
       maxStaleMin: TPS_MAX_STALE_MIN,
       contentMeta: tpsContentMeta,
       maxContentAgeMin: definition.maxContentAgeMin,
-      afterValidationSkip: async (snapshot, ctx) => tpsSeedFreshnessPatch(snapshot, 'degraded', ctx?.existingSeedMeta),
+      afterValidationSkip: async (snapshot, ctx) => tpsSeedFreshnessPatch(
+        snapshot,
+        'degraded',
+        ctx?.existingSeedMeta ?? null,
+        { historyReadFailed: ctx?.existingSeedMetaReadFailed === true },
+      ),
       afterPublish: async (snapshot) => tpsSeedFreshnessPatch(snapshot, 'ok'),
     },
   ];

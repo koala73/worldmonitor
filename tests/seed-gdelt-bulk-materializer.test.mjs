@@ -1021,6 +1021,36 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       _readExistingSeedMeta: async () => { throw new Error('redis read failed'); },
     });
     assert.equal(failedHistory.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Preserves an unknown streak (null) across subsequent degraded ticks until a clean publish.
+    const afterUnknown = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_CURSOR_WRITE_FAILED',
+        consecutiveSourceFailures: null,
+      }),
+    });
+    assert.equal(afterUnknown.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Exercises the production strict reader against an HTTP 500 from Redis (no stubbed throw).
+    const priorFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('down', { status: 500 });
+    try {
+      const prodReadFailure = await afterPublish(data, undefined, {
+        _writeExtraKey: async (key) => {
+          if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+          return undefined;
+        },
+        _writeExtraKeyWithMeta: async () => true,
+      });
+      assert.equal(prodReadFailure.freshnessMetaPatch.consecutiveSourceFailures, null);
+    } finally {
+      globalThis.fetch = priorFetch;
+    }
   });
 });
 
