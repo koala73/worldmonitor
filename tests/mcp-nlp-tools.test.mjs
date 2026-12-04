@@ -499,7 +499,7 @@ describe('#5697 NLP MCP tools', () => {
     const previousFetch = globalThis.fetch;
     globalThis.fetch = async (input, init = {}) => {
       const url = String(input);
-      if (url.includes('/api/news/v1/list-feed-digest')) {
+      if (url.includes('/api/news/v1/list-feed-digest') || url.includes('/api/news/v1/list-news-pool')) {
         requests.push({ url, init });
         const budget = budgets.get(init.signal);
         if (budget !== undefined && latencyMs < budget) return Response.json(digestResponse);
@@ -536,6 +536,11 @@ describe('#5697 NLP MCP tools', () => {
         assert.equal(body.error?.data?.retryable, true);
         assert.deepEqual(body.error?.data?.failed_inputs, ['news:digest:v1:tech:en']);
       }
+      const { body, result } = await callTool('get_news_clusters', { languages: ['fr'] });
+      assert.equal(result, null);
+      assert.equal(body.error?.code, -32003, `pool: ${JSON.stringify(body.error)}`);
+      assert.equal(body.error?.data?.retryable, true);
+      assert.deepEqual(body.error?.data?.failed_inputs, ['list-news-pool']);
     });
   });
 

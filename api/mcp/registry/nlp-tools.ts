@@ -133,6 +133,8 @@ const NEWS_SCOPE_INPUT_PROPERTIES = {
     description: 'Dashboard editions whose headline pools to read, e.g. finance or energy. Pass this or variant, not both: the call errors unless editions is exactly [variant]. Omitted means the variant edition, full by default.',
   },
 } as const;
+const NLP_DIGEST_COVERAGE_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
+type NlpDigestCoverageState = typeof NLP_DIGEST_COVERAGE_STATES[number];
 const NEWS_SCOPE_OUTPUT_PROPERTIES = {
   languages: { type: 'array', items: { type: 'string' }, description: 'Applied languages; present when languages or editions were passed.' },
   editions: { type: 'array', items: { type: 'string' }, description: 'Applied editions; present when languages or editions were passed.' },
@@ -140,7 +142,7 @@ const NEWS_SCOPE_OUTPUT_PROPERTIES = {
     type: 'object',
     description: 'Present on reads beyond one English edition. state is complete, partial (some sources were not cached; never read partial as quiet), stale or unavailable; cells lists each edition and language read.',
     properties: {
-      state: { type: 'string', enum: ['complete', 'partial', 'stale', 'unavailable'] },
+      state: { type: 'string', enum: [...NLP_DIGEST_COVERAGE_STATES] },
       cells: {
         type: 'array',
         items: {
@@ -225,8 +227,6 @@ type NlpDigestCategoryGroup = {
   items?: NlpDigestRawItem[];
 };
 
-const NLP_DIGEST_COVERAGE_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
-type NlpDigestCoverageState = typeof NLP_DIGEST_COVERAGE_STATES[number];
 
 const NLP_DIGEST_COVERAGE_OUTPUT_SCHEMA = {
   type: 'object',
@@ -419,7 +419,6 @@ async function fetchNlpNewsItems(
   // One downstream call either way, so a widened read weighs what a default read does.
   const url = `${base}/api/news/v1/${path}?${query}`;
   const auth = await buildAuthHeaders(context, 'GET', url, null);
-  let body: unknown;
   try {
     const res = await fetchMcpDownstream(url, {
       headers: { ...auth, 'User-Agent': NLP_UA },
@@ -427,21 +426,22 @@ async function fetchNlpNewsItems(
     }, execution);
     await assertToolFetchOk(res, path);
     // Inside the try: the timeout also aborts the body read.
-    body = await res.json();
+    const body = await res.json();
+    return pool
+      ? nlpPoolFetch(body as NlpPoolBody, category)
+      : nlpDigestFetch(body as NlpDigestBody, scope.editions[0]!, category);
   } catch (err) {
     // A digest that did not answer in time is a source outage the caller can
     // retry, not an implementation failure.
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      const keys = pool
-        ? scope.editions.flatMap((edition) => scope.languages.map((lang) => `news:digest:v1:${edition}:${lang}`))
-        : [`news:digest:v1:${scope.editions[0]!}:en`];
-      throw new McpSourceUnavailableError(`${path} timed out`, [], keys);
+      throw new McpSourceUnavailableError(
+        `${path} timed out`,
+        [],
+        [pool ? path : `news:digest:v1:${scope.editions[0]!}:en`],
+      );
     }
     throw err;
   }
-  return pool
-    ? nlpPoolFetch(body as NlpPoolBody, category)
-    : nlpDigestFetch(body as NlpDigestBody, scope.editions[0]!, category);
 }
 
 /** One digest item, bounded field by field. The caller has checked title and source. */
@@ -482,12 +482,10 @@ type NlpPoolBody = {
   generatedAt?: string;
 };
 
-const NLP_POOL_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
-
 function nlpPoolFetch(body: NlpPoolBody, category: string): NlpDigestFetch {
   // An unrecognized state is not evidence of coverage.
-  const state = (NLP_POOL_STATES as readonly string[]).includes(body.state ?? '')
-    ? body.state as NlpPoolCoverage['state']
+  const state: NlpPoolCoverage['state'] = isNlpDigestCoverageState(body.state)
+    ? body.state
     : 'unavailable';
   const items: NlpNewsItem[] = [];
   for (const entry of body.items ?? []) {
@@ -1204,7 +1202,7 @@ export const NLP_TOOLS: ToolDef[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _execute: async (params, base, context, execution) => {
-      const startedAt = Date.now();
+      const deadline = Date.now() + NLP_DIGEST_TIMEOUT_MS;
       // Not argStr: it lowercases, and the card echoes the claim as given.
       const claim = (typeof params.claim === 'string' ? params.claim : '').trim().slice(0, CLAIM_MAX_CHARS);
       const empty = { ...buildClaimCard(claim, []), generatedAt: '' };
@@ -1231,7 +1229,7 @@ export const NLP_TOOLS: ToolDef[] = [
       // The pool search and fact-check lookup above already spent part of the digest budget.
       const digest = await fetchNlpNewsItems(
         base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution,
-        NLP_DIGEST_TIMEOUT_MS - (Date.now() - startedAt),
+        deadline - Date.now(),
       );
       return {
         ...claimCardWithOutletProfiles(claim, digest.items),
