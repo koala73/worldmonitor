@@ -4834,7 +4834,9 @@
         "lapsed": "계정의 Pro 플랜이 활성 상태가 아닙니다.",
         "unavailable": "World Monitor에 도달하여 이 키를 확인할 수 없습니다. 나중에 다시 시도하세요."
       }
-    }
+    },
+    "productAnalytics": "제품 분석",
+    "productAnalyticsDesc": "페이지 뷰와 기능 사용을 기록하여 무엇이 효과적인지 파악합니다. 로그인 시 이벤트에는 계정 ID와 플랜이 포함됩니다. 이를 끄면 모든 제품 분석이 중지되며, 로그인한 계정은 모든 기기에서 선택 사항을 유지합니다."
   },
   "contextMenu": {
     "openCountryBrief": "국가 개요 열기",
@@ -6107,6 +6109,13 @@
         "accountChangedTitle": "계정 변경됨",
         "accountChangedBody": "견적을 받은 후 계정이 전환되었습니다. Pro 연간 요금제로 전환할 계정에서 다시 시작하세요.",
         "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요."
+      },
+      "dataExport": {
+        "heading": "내 데이터",
+        "desc": "이 계정이 저장하는 데이터의 JSON 사본을 다운로드합니다: 프로필, 환경설정, 알림, 키(시크릿 제외), 청구 기록 및 이메일 기록.",
+        "button": "내 데이터 다운로드",
+        "preparing": "다운로드 준비 중…",
+        "failed": "다운로드에 실패했습니다. 다시 시도하거나 계정 이메일에서 지원팀에 문의하세요."
       }
     },
     "keywords": {

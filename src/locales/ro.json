@@ -4894,7 +4894,9 @@
         "lapsed": "Planul Pro al contului nu este activ.",
         "unavailable": "Nu s-a putut atinge World Monitor pentru a verifica această cheie. Încearcă mai târziu."
       }
-    }
+    },
+    "productAnalytics": "Analiză de produs",
+    "productAnalyticsDesc": "Înregistrează vizualizări de pagini și utilizare de funcții pentru a vedea ce funcționează. Când ești conectat, evenimentele conțin ID-ul contului și planul tău. Dezactivează pentru a opri toată analiza de produs; un cont conectat păstrează această alegere pe fiecare dispozitiv."
   },
   "contextMenu": {
     "openCountryBrief": "Deschide prezentarea țării",
@@ -6195,6 +6197,13 @@
         "accountChangedTitle": "Cont schimbat",
         "accountChangedBody": "Ați schimbat contul după această estimare. Porniți din nou schimbarea din contul pe care doriți să-l treceți la Pro Yearly.",
         "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Datele tale",
+        "desc": "Descarcă o copie JSON a datelor pe care acest cont le stochează: profil, preferințe, alerte, chei (fără secrete), înregistrări de facturare și istoric de e-mailuri.",
+        "button": "Descarcă datele mele",
+        "preparing": "Se pregătește descărcarea…",
+        "failed": "Descărcarea a eșuat. Încearcă din nou sau scrie la support de la e-mailul tău de cont."
       }
     },
     "keywords": {

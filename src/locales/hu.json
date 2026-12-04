@@ -4938,7 +4938,9 @@
         "lapsed": "A fiók Pro csomagja nem aktív.",
         "unavailable": "Nem lehetett elérni a World Monitort a kulcs ellenőrzéséhez. Próbálja újra később."
       }
-    }
+    },
+    "productAnalytics": "Termékanalitika",
+    "productAnalyticsDesc": "Feljegyezzük az oldalnézeteket és a funkciók használatát, hogy lássuk, mi működik. Bejelentkezéskor az események az azonosítódat és a csomagod adatait tartalmazzák. Kapcsold ki, hogy megállítsd a termékanalitikát; egy bejelentkezett fiók megtartja a választást minden eszközön."
   },
   "premium": {
     "pro": "PRO",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
         "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."
+      },
+      "dataExport": {
+        "heading": "Az adataid",
+        "desc": "Töltsd le az adatok JSON másolatát, amelyet ez a fiók tárol: profil, beállítások, riasztások, kulcsok (titkok nélkül), számlázási nyilvántartások és e-mail történet.",
+        "button": "Az adataim letöltése",
+        "preparing": "Letöltés előkészítése…",
+        "failed": "A letöltés meghiúsult. Próbálkozz újra, vagy írj az ügyfélszolgálatnak a fiók e-mail címéről."
       }
     },
     "keywords": {

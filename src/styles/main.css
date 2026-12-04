@@ -28411,6 +28411,55 @@ body.map-width-resizing {
   margin-top: 24px;
 }
 
+.us-toggle-save-error {
+  margin: -4px 0 8px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+  color: var(--semantic-critical-text, var(--semantic-critical));
+}
+
+.us-signout + .account-data-zone {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.account-data-title {
+  font-weight: var(--fw-strong);
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  color: var(--text);
+  margin: 0 0 8px;
+}
+
+.account-data-desc {
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+
+.account-data-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-weight: var(--fw-strong);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+}
+
+.account-data-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.account-data-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .us-signout + .account-deletion-zone {
   margin-top: 16px;
 }

@@ -29,6 +29,7 @@
 
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { hasNativeAbortSignalAny, hasNativeAbortSignalTimeout } from '@/services/timeout-signal';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import {
   extractCollectorFailureMetadata,
   isBotFilteredBody,
@@ -1210,6 +1211,15 @@ function resumeCollectorLatchDeadlines(): void {
 }
 
 async function runCollectorRequest(request: CollectorRequest, generation: number): Promise<void> {
+  // A write queued before the user opted out of product analytics must not
+  // leave afterwards, whether the queue drains or is flushed on unload. It is
+  // dropped without an outcome so it never counts as a delivery failure.
+  if (isAnalyticsOptedOut()) {
+    const optedOut = new DOMException('Product analytics is turned off', 'AbortError');
+    request.reject(optedOut);
+    request.rejectDelivery(optedOut);
+    return;
+  }
   let timeoutBoundInit: TimeoutBoundInit | undefined;
   try {
     // The re-entrancy guard must cover ONLY the synchronous call into the
