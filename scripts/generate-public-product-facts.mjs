@@ -263,6 +263,21 @@ const mcpOfferPlans = json({
     })),
 });
 emit('shared/mcp-offer-plans.generated.json', mcpOfferPlans);
+// One-time passes (a fixed number of days of a plan, paid once so WeChat Pay
+// can be offered). /pro reads this to show the WeChat Pay button; no pricing
+// card or public catalog lists them.
+emit('pro-test/src/generated/pass-products.json', json({
+  _generated: facts._generated,
+  passes: Object.entries(PRODUCT_CATALOG)
+    .filter(([, entry]) => entry.pass && !entry.publicVisible && entry.dodoProductId)
+    .map(([planKey, entry]) => ({
+      planKey,
+      dodoProductId: entry.dodoProductId,
+      tierGroup: entry.tierGroup,
+      days: entry.pass.days,
+      grantsPlanKey: entry.pass.grantsPlanKey,
+    })),
+}));
 // Slim homepage proof numerals. Hero.tsx imports this file — not the full
 // facts bundle — so the welcome JS payload grows by bytes, not kilobytes.
 emit('pro-test/src/generated/hero-stats.json', json(facts.heroProofStats));

@@ -1,4 +1,7 @@
 import {
+  AUTH_UNAVAILABLE_EVENT,
+  AUTH_UNAVAILABLE_REASONS,
+  CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
   CHECKOUT_UNAVAILABLE_REASONS,
 } from "../../../shared/checkout-unavailable-telemetry";
@@ -26,16 +29,30 @@ export const CHECKOUT_UNAVAILABLE_RED_RATE_PCT = 10;
 export const CHECKOUT_UNAVAILABLE_MIN_STARTS_FOR_RATE = 10;
 /** Red guardrail also fires if >=10 starts occurred in 24h with 0 server-side Dodo sessions created. */
 export const CHECKOUT_ZERO_SESSIONS_MIN_STARTS = 10;
+/** Red guardrail for interactive Clerk sign-in/sign-up failures across /pro and dashboard. */
+export const AUTH_UNAVAILABLE_RED_COUNT = 5;
+/** Red guardrail when paid buyers return from Dodo and fail to unlock within 30s. */
+export const CHECKOUT_ENTITLEMENT_TIMEOUT_RED_COUNT = 3;
+/** Amber spike guardrail for Dodo payment declines/failures returned to the dashboard. */
+export const CHECKOUT_FAILED_SPIKE_MIN_COUNT = 10;
+export const CHECKOUT_FAILED_SPIKE_RATE_PCT = 40;
+export const CHECKOUT_FAILED_SPIKE_MIN_SESSIONS = 10;
 
 export const CHECKOUT_AVAILABILITY_EVENTS = [
   "checkout-start",
   CHECKOUT_UNAVAILABLE_EVENT,
+  AUTH_UNAVAILABLE_EVENT,
+  "checkout-failed",
+  CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
 ] as const;
 
 export const CHECKOUT_AVAILABILITY_PROPERTY_SPLITS = [
   { event: "checkout-start", propertyName: "surface" },
   { event: CHECKOUT_UNAVAILABLE_EVENT, propertyName: "surface" },
   { event: CHECKOUT_UNAVAILABLE_EVENT, propertyName: "reason" },
+  { event: AUTH_UNAVAILABLE_EVENT, propertyName: "surface" },
+  { event: AUTH_UNAVAILABLE_EVENT, propertyName: "reason" },
+  { event: "checkout-failed", propertyName: "status" },
 ] as const;
 
 export interface CheckoutSessionsWindowSummary {
@@ -51,17 +68,20 @@ function fmtPct(num: number, denom: number): string {
   return `${((num / denom) * 100).toFixed(1)}%`;
 }
 
-function formatReasonBreakdown(reasonCounts: Record<string, number>): string {
+function formatBreakdown(
+  counts: Record<string, number>,
+  knownOrder: readonly string[],
+): string {
   const ordered: Array<[string, number]> = [];
   const seen = new Set<string>();
-  for (const reason of CHECKOUT_UNAVAILABLE_REASONS) {
-    const count = reasonCounts[reason] ?? 0;
+  for (const key of knownOrder) {
+    const count = counts[key] ?? 0;
     if (count > 0) {
-      ordered.push([reason, count]);
-      seen.add(reason);
+      ordered.push([key, count]);
+      seen.add(key);
     }
   }
-  for (const [key, count] of Object.entries(reasonCounts)) {
+  for (const [key, count] of Object.entries(counts)) {
     if (!seen.has(key) && count > 0) {
       ordered.push([key, count]);
     }
@@ -147,7 +167,35 @@ export function evaluateCheckoutAvailability(
   const unavailDashboard = unavailSurface.dashboard ?? umami.totalsBySurface[CHECKOUT_UNAVAILABLE_EVENT]?.dashboard ?? 0;
   const unavailOtherSurface = Math.max(0, unavailableTotal - unavailProPage - unavailDashboard);
   const unavailReasons = props[CHECKOUT_UNAVAILABLE_EVENT]?.reason ?? {};
-  const reasonBreakdown = formatReasonBreakdown(unavailReasons);
+  const reasonBreakdown = formatBreakdown(unavailReasons, CHECKOUT_UNAVAILABLE_REASONS);
+
+  const authUnavailableTotal = totals[AUTH_UNAVAILABLE_EVENT] ?? 0;
+  const authSurface = props[AUTH_UNAVAILABLE_EVENT]?.surface ?? {};
+  const authProPage = authSurface["pro-page"] ?? 0;
+  const authProNav = authSurface["pro-nav"] ?? 0;
+  const authDashboard = authSurface.dashboard ?? 0;
+  const authReasons = props[AUTH_UNAVAILABLE_EVENT]?.reason ?? {};
+  const authSiteDataBlocked = authReasons.site_data_blocked ?? 0;
+  // User-browser cookie/storage blocks (`site_data_blocked`) are environmental
+  // browser settings rather than a Clerk/site outage — keep them visible in the
+  // facts row and snapshot without tripping the amber/red auth-outage guardrails.
+  const actionableAuthUnavailable = Math.max(0, authUnavailableTotal - authSiteDataBlocked);
+  const authReasonBreakdown = formatBreakdown(authReasons, AUTH_UNAVAILABLE_REASONS);
+
+  const checkoutFailedTotal = totals["checkout-failed"] ?? 0;
+  const checkoutFailedStatuses = props["checkout-failed"]?.status ?? {};
+  const checkoutDeclinedTotal =
+    (checkoutFailedStatuses.failed ?? 0) + (checkoutFailedStatuses.declined ?? 0);
+  const checkoutCancelledTotal =
+    (checkoutFailedStatuses.cancelled ?? 0) + (checkoutFailedStatuses.canceled ?? 0);
+  const checkoutFailedBreakdown = formatBreakdown(checkoutFailedStatuses, [
+    "failed",
+    "declined",
+    "cancelled",
+    "canceled",
+    "other",
+  ]);
+  const entitlementTimeoutTotal = totals[CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT] ?? 0;
 
   const unavailableRatePct = totalStarts > 0 ? (unavailableTotal / totalStarts) * 100 : null;
   const anyUnavailable = unavailableTotal > 0;
@@ -158,6 +206,24 @@ export function evaluateCheckoutAvailability(
       unavailableRatePct >= CHECKOUT_UNAVAILABLE_RED_RATE_PCT);
   const zeroSessionsWithStarts =
     totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
+  const anyAuthUnavailable = actionableAuthUnavailable > 0;
+  const elevatedAuthUnavailable = actionableAuthUnavailable >= AUTH_UNAVAILABLE_RED_COUNT;
+  const anyEntitlementTimeout = entitlementTimeoutTotal > 0;
+  const elevatedEntitlementTimeout =
+    entitlementTimeoutTotal >= CHECKOUT_ENTITLEMENT_TIMEOUT_RED_COUNT;
+  // Exclude voluntary buyer cancellations (`cancelled` / `canceled`) from the
+  // payment-decline spike guardrail so cancellations never page as issuer/fraud failures.
+  // Also treat the rate as incomplete when the session scan hit its bounded cap
+  // (`sessions.truncated`), since a truncated denominator would overstate the rate.
+  const checkoutDeclinedRatePct =
+    !sessions.truncated && sessions.sessions > 0
+      ? (checkoutDeclinedTotal / sessions.sessions) * 100
+      : null;
+  const elevatedCheckoutFailed =
+    checkoutDeclinedTotal >= CHECKOUT_FAILED_SPIKE_MIN_COUNT &&
+    sessions.sessions >= CHECKOUT_FAILED_SPIKE_MIN_SESSIONS &&
+    checkoutDeclinedRatePct !== null &&
+    checkoutDeclinedRatePct >= CHECKOUT_FAILED_SPIKE_RATE_PCT;
 
   const guardrails: GuardrailResult[] = [
     {
@@ -187,6 +253,64 @@ export function evaluateCheckoutAvailability(
       triggered: zeroSessionsWithStarts,
       summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events`,
     },
+    {
+      id: "auth_unavailable_elevated",
+      label: "Elevated sign-in / sign-up failures (24h)",
+      severity: "red",
+      triggered: elevatedAuthUnavailable,
+      summary:
+        actionableAuthUnavailable === 0
+          ? authSiteDataBlocked > 0
+            ? `0 actionable auth failures (${authSiteDataBlocked} site_data_blocked)`
+            : "0 auth-unavailable failures in last 24h"
+          : `${actionableAuthUnavailable} actionable auth failures (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`,
+    },
+    {
+      id: "auth_unavailable_any",
+      label: "Any sign-in / sign-up failure (24h)",
+      severity: "amber",
+      triggered: anyAuthUnavailable && !elevatedAuthUnavailable,
+      summary:
+        actionableAuthUnavailable === 0
+          ? authSiteDataBlocked > 0
+            ? `0 actionable auth failures (${authSiteDataBlocked} site_data_blocked)`
+            : "0 auth-unavailable failures in last 24h"
+          : `${actionableAuthUnavailable} actionable auth failure${actionableAuthUnavailable === 1 ? "" : "s"} (${authReasonBreakdown}) — check Sentry kind=auth_surface_failed`,
+    },
+    {
+      id: "entitlement_timeout_elevated",
+      label: "Elevated post-checkout Pro activation timeouts (24h)",
+      severity: "red",
+      triggered: elevatedEntitlementTimeout,
+      summary:
+        entitlementTimeoutTotal === 0
+          ? "0 entitlement-activation timeouts in last 24h"
+          : `${entitlementTimeoutTotal} paid returns timed out waiting for Pro unlock (>30s)`,
+    },
+    {
+      id: "entitlement_timeout_any",
+      label: "Any post-checkout Pro activation timeout (24h)",
+      severity: "amber",
+      triggered: anyEntitlementTimeout && !elevatedEntitlementTimeout,
+      summary:
+        entitlementTimeoutTotal === 0
+          ? "0 entitlement-activation timeouts in last 24h"
+          : `${entitlementTimeoutTotal} paid return${entitlementTimeoutTotal === 1 ? "" : "s"} timed out waiting for Pro unlock`,
+    },
+    {
+      id: "checkout_failed_elevated",
+      label: "Elevated Dodo payment declines/failures (24h)",
+      severity: "amber",
+      triggered: elevatedCheckoutFailed,
+      summary:
+        checkoutDeclinedTotal === 0
+          ? checkoutCancelledTotal > 0
+            ? `0 payment declines/failures (${checkoutCancelledTotal} cancelled)`
+            : "0 Dodo payment declines/failures returned in last 24h"
+          : sessions.truncated
+            ? `${checkoutDeclinedTotal} payment declines/failures (rate incomplete: session scan truncated at ${sessions.sessions} · ${checkoutFailedBreakdown})`
+            : `${checkoutDeclinedTotal} payment declines/failures (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`,
+    },
   ];
 
   // Never send out-of-band immediate owner emails from unauthenticated
@@ -211,16 +335,47 @@ export function evaluateCheckoutAvailability(
     cause = `${unavailableTotal} checkout-unavailable errors in 24h (${fmtPct(unavailableTotal, totalStarts)} of ${totalStarts} starts · pro=${unavailProPage}, dashboard=${unavailDashboard} · ${reasonBreakdown}) · ${sessions.sessions} Dodo sessions`;
     nextAction =
       "Inspect Sentry (kind=checkout_request_failed, cfRay/responseHost) and Vercel edge logs for /api/create-checkout";
+  } else if (elevatedAuthUnavailable) {
+    verdict = "KILL";
+    needsAction = true;
+    cause = `${actionableAuthUnavailable} actionable sign-in/sign-up failures in 24h (pro-page=${authProPage}, pro-nav=${authProNav}, dashboard=${authDashboard} · ${authReasonBreakdown})`;
+    nextAction =
+      "Check clerk.worldmonitor.app UMD reachability and Sentry (kind=auth_surface_failed) immediately";
+  } else if (elevatedEntitlementTimeout) {
+    verdict = "KILL";
+    needsAction = true;
+    cause = `${entitlementTimeoutTotal} paid buyers timed out waiting for Pro unlock in 24h (${sessions.sessions} Dodo sessions)`;
+    nextAction =
+      "Inspect Dodo webhook delivery, Convex payments/webhooks logs, and Sentry (action=entitlement-timeout) immediately";
   } else if (anyUnavailable) {
     verdict = "INCONCLUSIVE";
     needsAction = true;
     cause = `${unavailableTotal} checkout-unavailable error${unavailableTotal === 1 ? "" : "s"} in 24h (pro=${unavailProPage}, dashboard=${unavailDashboard} · ${reasonBreakdown}) · ${sessions.sessions} Dodo sessions`;
     nextAction =
       "Corroborate checkout-unavailable error in Sentry (kind=checkout_request_failed) and Umami session details";
+  } else if (anyAuthUnavailable) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = `${actionableAuthUnavailable} actionable sign-in/sign-up failure${actionableAuthUnavailable === 1 ? "" : "s"} in 24h (${authReasonBreakdown})`;
+    nextAction =
+      "Corroborate auth-unavailable event in Sentry (kind=auth_surface_failed) and Clerk status";
+  } else if (anyEntitlementTimeout) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = `${entitlementTimeoutTotal} paid return${entitlementTimeoutTotal === 1 ? "" : "s"} timed out waiting for Pro unlock in 24h`;
+    nextAction =
+      "Check Dodo webhook latency and affected subscription activation in Convex";
+  } else if (elevatedCheckoutFailed) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = `${checkoutDeclinedTotal} Dodo payment declines/failures in 24h (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`;
+    nextAction =
+      "Inspect Dodo payment decline codes (3DS, issuer, fraud filter) in Dodo dashboard";
   } else {
     verdict = "PASS";
     needsAction = false;
-    cause = `0 checkout-unavailable errors in last 24h (${totalStarts} starts, ${sessions.sessions} server Dodo sessions across ${sessions.accounts} accounts)`;
+    const siteDataNote = authSiteDataBlocked > 0 ? `; ${authSiteDataBlocked} site_data_blocked` : "";
+    cause = `0 checkout-unavailable, 0 actionable auth-unavailable, and 0 entitlement-timeout errors in last 24h (${totalStarts} starts, ${sessions.sessions} server Dodo sessions across ${sessions.accounts} accounts${siteDataNote})`;
   }
 
   const primaryValue = `${unavailableTotal} error${unavailableTotal === 1 ? "" : "s"} (${sessions.sessions} sessions)`;
@@ -232,7 +387,7 @@ export function evaluateCheckoutAvailability(
   const detailSlots: DetailSlot[] = [
     {
       kind: "facts",
-      title: "Checkout availability & client errors (last 24h)",
+      title: "Login, checkout & activation availability (last 24h)",
       accent: verdict === "PASS" ? "green" : verdict === "KILL" ? "red" : "amber",
       rows: [
         {
@@ -246,6 +401,26 @@ export function evaluateCheckoutAvailability(
         {
           label: "By reason",
           value: reasonBreakdown,
+        },
+        {
+          label: "auth-unavailable",
+          value:
+            authUnavailableTotal === 0
+              ? "0"
+              : `${authUnavailableTotal} (pro-page=${authProPage} · pro-nav=${authProNav} · dashboard=${authDashboard} · ${authReasonBreakdown})`,
+        },
+        {
+          label: "checkout-failed (Dodo)",
+          value:
+            checkoutFailedTotal === 0
+              ? "0"
+              : sessions.truncated
+                ? `declined/failed=${checkoutDeclinedTotal} (rate incomplete: session scan truncated) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`
+                : `declined/failed=${checkoutDeclinedTotal} (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of sessions) · cancelled=${checkoutCancelledTotal} · ${checkoutFailedBreakdown}`,
+        },
+        {
+          label: "entitlement-timeout",
+          value: `${entitlementTimeoutTotal}`,
         },
         {
           label: "checkout-start",
@@ -283,6 +458,14 @@ export function evaluateCheckoutAvailability(
       unavailProPage,
       unavailDashboard,
       unavailReasons,
+      authUnavailableTotal,
+      actionableAuthUnavailable,
+      authSiteDataBlocked,
+      authReasons,
+      checkoutFailedTotal,
+      checkoutDeclinedTotal,
+      checkoutCancelledTotal,
+      entitlementTimeoutTotal,
       totalStarts,
       sessions: sessions.sessions,
       accounts: sessions.accounts,
@@ -294,10 +477,10 @@ export function evaluateCheckoutAvailability(
 
 export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
   id: "checkout-availability",
-  title: "Checkout availability & unavailable errors",
+  title: "Login, checkout & activation availability",
   linkedIssue: null,
   hypothesis:
-    "Every checkout-unavailable error shown to a buyer on /pro or the dashboard is tracked and surfaced daily alongside server-side Dodo session creation so broken checkout paths never go unnoticed.",
+    "Every login failure, checkout-unavailable error, Dodo payment failure spike, and post-payment activation timeout across /pro and the dashboard is tracked and surfaced daily alongside server-side Dodo session creation so broken conversion paths never go unnoticed.",
   primaryMetric: {
     id: "checkout_unavailable_24h",
     label: "Checkout unavailable errors (24h)",
@@ -307,9 +490,14 @@ export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
     { id: "checkout_unavailable_elevated", label: "Elevated checkout-unavailable errors (24h)", severity: "red" },
     { id: "checkout_unavailable_any", label: "Any buyer shown checkout-unavailable error (24h)", severity: "amber" },
     { id: "zero_sessions_with_starts", label: "Checkout starts without server Dodo sessions", severity: "red" },
+    { id: "auth_unavailable_elevated", label: "Elevated sign-in / sign-up failures (24h)", severity: "red" },
+    { id: "auth_unavailable_any", label: "Any sign-in / sign-up failure (24h)", severity: "amber" },
+    { id: "entitlement_timeout_elevated", label: "Elevated post-checkout Pro activation timeouts (24h)", severity: "red" },
+    { id: "entitlement_timeout_any", label: "Any post-checkout Pro activation timeout (24h)", severity: "amber" },
+    { id: "checkout_failed_elevated", label: "Elevated Dodo payment declines/failures (24h)", severity: "amber" },
   ],
-  passLine: "0 checkout-unavailable errors in 24h with healthy server Dodo session creation",
-  killLine: ">=5 checkout-unavailable errors, >=10% failure rate (n>=10 starts), or 0 Dodo sessions on >=10 starts",
+  passLine: "0 checkout-unavailable, 0 auth-unavailable, and 0 entitlement-timeout errors in 24h with healthy server Dodo sessions",
+  killLine: ">=5 checkout/auth errors, >=10% checkout failure rate (n>=10), >=3 activation timeouts, or 0 Dodo sessions on >=10 starts",
   window: { kind: "rolling", days: CHECKOUT_AVAILABILITY_WINDOW_DAYS },
   retireOnFinal: false,
   frozenBaseline: "Day-over-day ledger snapshot",

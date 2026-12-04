@@ -322,6 +322,7 @@ export const SCANNER_BUNDLE_EXCLUDED_OPERATIONS = Object.freeze({
   '/api/news/v1/review-error-report': 'Operator review decision, secret-gated (#9093).',
   '/api/news/v1/search-fact-checks': 'Fact-check lookup for the /verify page and verify_claim (#9094); documented in the NewsService spec.',
   '/api/news/v1/search-claim-headlines': 'Claim headline search for the /verify page and verify_claim; documented in the NewsService spec.',
+  '/api/news/v1/verify-claim-physical': 'Physical sensor corroboration for the /verify page and verify_claim (#11763); documented in the NewsService spec and YAML bundle.',
   '/api/news/v1/search-headlines': 'Cmd+K headline search over the last 24 hours of served headlines, built for the dashboard; documented in the NewsService spec.',
   '/api/news/v1/search-headline-archive': 'Cmd+K headline search over up to 7 days by language (Pro), built for the dashboard; documented in the NewsService spec.',
   '/api/news/v1/list-source-items': 'Cached rows for a dashboard panel\'s enabled sources below the digest category cap (#9796); documented in the NewsService spec.',

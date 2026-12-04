@@ -39,6 +39,7 @@ interface HarnessState {
   assignedUrls: string[];
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
+  entitlementTimeoutCount: number;
 }
 
 declare global {
@@ -140,6 +141,7 @@ function resetHarness(): void {
     assignedUrls: [],
     dialogCalls: [],
     clearAttemptReasons: [],
+    entitlementTimeoutCount: 0,
   };
   installBrowserGlobals();
 }
@@ -169,6 +171,10 @@ const stubSources: Record<string, string> = {
   './analytics': `
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {
+      globalThis.__pendingDialogHarness.entitlementTimeoutCount =
+        (globalThis.__pendingDialogHarness.entitlementTimeoutCount ?? 0) + 1;
+    };
   `,
   // #5911 pulled the desktop detector into checkout.ts (desktop routes
   // checkout to the OS browser). Stubbed so these web-path suites STATE their
@@ -208,6 +214,7 @@ const stubSources: Record<string, string> = {
       code: input.code,
       kind: CHECKOUT_REPORT_KIND,
     });
+    export const buildCheckoutReportFingerprint = (input) => ['checkout-error', input.surface, input.action, input.code];
   `,
   './entitlements': `
     export const isEntitled = () => false;
@@ -264,11 +271,12 @@ async function loadCheckoutModule(): Promise<{
     options?: { discountCode?: string; referralCode?: string; bypassPendingGuard?: boolean },
     behavior?: { fallbackToPricingPage?: boolean },
   ) => Promise<boolean>;
+  showCheckoutSuccess: (options?: { waitForEntitlement?: boolean }) => void;
 }> {
   const result = await build({
     absWorkingDir: process.cwd(),
     stdin: {
-      contents: `export { startCheckout } from './src/services/checkout.ts';`,
+      contents: `export { startCheckout, showCheckoutSuccess } from './src/services/checkout.ts';`,
       resolveDir: process.cwd(),
       loader: 'ts',
     },
@@ -332,5 +340,63 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
     assert.equal(harness.fetchBodies.length, 1, 'cancel does not issue another request');
     assert.equal(harness.assignedUrls.length, 0, 'cancel does not navigate');
+  });
+
+  it('calls trackCheckoutEntitlementTimeout once when showCheckoutSuccess wait times out', async () => {
+    resetHarness();
+    const checkout = await loadCheckoutModule();
+
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    const prevSetTimeout = win.setTimeout;
+    const prevClearTimeout = win.clearTimeout;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      timers.push({ fn, ms });
+      return timers.length;
+    };
+    win.clearTimeout = () => {};
+    const makeEl = () => ({
+      id: '',
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      type: '',
+      style: {} as Record<string, string>,
+      setAttribute: () => {},
+      addEventListener: () => {},
+      appendChild: () => {},
+      remove: () => {},
+    });
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        getElementById: () => null,
+        createElement: () => makeEl(),
+        body: { appendChild: () => {} },
+      },
+    });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (cb: () => void) => { cb(); return 1; },
+    });
+
+    try {
+      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      const timeoutTimer = timers.find((t) => t.ms === 30_000);
+      assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
+      timeoutTimer.fn();
+      assert.equal(globalThis.__pendingDialogHarness.entitlementTimeoutCount, 1);
+    } finally {
+      win.setTimeout = prevSetTimeout;
+      win.clearTimeout = prevClearTimeout;
+      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+      else Reflect.deleteProperty(globalThis, 'document');
+      if (prevRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevRaf);
+      else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    }
   });
 });

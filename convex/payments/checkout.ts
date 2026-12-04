@@ -52,6 +52,25 @@ import { acquisitionCheckoutMetadata } from "../../shared/acquisition-source";
 import { activePromoFor } from "../../shared/promo-campaign";
 
 const ACTIVE_SUBSCRIPTION_EXISTS = "ACTIVE_SUBSCRIPTION_EXISTS";
+
+/**
+ * Payment methods a pass checkout offers. Dodo shows WeChat Pay only on
+ * one-time checkouts, which is why the pass exists, and the pass is the
+ * WeChat Pay option (owner decision 2026-12-04): card buyers use the
+ * subscription button. Dodo's docs recommend a card fallback; it is left out
+ * on purpose, and PASS_BILLING_CURRENCY keeps WeChat Pay available to every
+ * buyer. Mainland Alipay (`ali_pay`) is in the SDK enum but undocumented by
+ * Dodo; add it once they confirm it.
+ */
+export const PASS_PAYMENT_METHODS = ["we_chat_pay"] as const;
+/**
+ * Dodo offers WeChat Pay only for USD or CNY billing, so a pass buyer whose
+ * billing country would default to another currency (AED, HKD) would see no
+ * way to pay. Pinned to CNY: China pays the ¥199 country price, everyone else
+ * the converted list price (live probe 2026-12-04: US CN¥266.50, AE CN¥279.82
+ * with VAT, both under WeChat's ¥1,000 cap).
+ */
+export const PASS_BILLING_CURRENCY = "CNY" as const;
 const PAYMENT_IN_PROGRESS = "PAYMENT_IN_PROGRESS";
 
 const CHECKOUT_ADMISSION_LIMIT = 5;
@@ -430,6 +449,7 @@ async function _createCheckoutSession(
   if (planKey) {
     metadata.wm_plan_key = planKey;
   }
+  const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -482,6 +502,9 @@ async function _createCheckoutSession(
           ...checkoutCustomerPrefill(loginEmail, user.name),
           ...(discountCode ? { discount_code: discountCode } : {}),
           ...(Object.keys(sessionMetadata).length > 0 ? { metadata: sessionMetadata } : {}),
+          ...(isPass
+            ? { allowed_payment_method_types: [...PASS_PAYMENT_METHODS], billing_currency: PASS_BILLING_CURRENCY }
+            : {}),
           // Country, plus state/ZIP only where tax needs them, instead of a
           // full street address.
           minimal_address: true,
@@ -601,6 +624,15 @@ export const internalCreateCheckout = internalAction({
       throw new ConvexError("userId is required");
     }
     requireCheckoutProduct(args.productId, args.checkoutChannel);
+    // A pass is access recorded against the paying account, and an anonymous
+    // buyer's claim moves subscriptions only. Passes are sold signed in.
+    const passPlanKey = resolveProductToPlan(args.productId);
+    if (passPlanKey && PRODUCT_CATALOG[passPlanKey]?.pass && ANON_ID_V4_REGEX.test(args.userId)) {
+      throw new ConvexError({
+        code: "INVALID_CHECKOUT_PRODUCT",
+        message: "Sign in to buy this product.",
+      });
+    }
     if (args.bypassPendingGuard) {
       // Audit trail: the user confirmed "start a new checkout anyway" past a
       // pending-payment block. Logged server-side so a future double-charge

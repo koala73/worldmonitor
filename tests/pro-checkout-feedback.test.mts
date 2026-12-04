@@ -24,7 +24,7 @@ before(async () => {
              export const setAuthReturnUrls = (urls) => { globalThis.__checkoutFixture.authReturnUrls.push(urls); };
              export const registerSignUpEscapeFunnel = () => {};`
           : `export const captureException = (...args) => { globalThis.__checkoutFixture.captures.push(args); };
-             export const captureMessage = () => {};`,
+             export const captureMessage = (...args) => { globalThis.__checkoutFixture.messages.push(args); };`,
       }));
     } }],
   });
@@ -58,6 +58,7 @@ async function fixture(options: {
   const signUps: Array<{ forceRedirectUrl?: string; signInForceRedirectUrl?: string }> = [];
   const pageListeners = new Map<string, Set<(event: { persisted: boolean }) => void>>();
   const captures: unknown[][] = [];
+  const messages: unknown[][] = [];
   const authReturnUrls: unknown[] = [];
   const returnUrlsAtOpen: number[] = [];
   const analyticsEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
@@ -84,7 +85,7 @@ async function fixture(options: {
       requests++;
       return options.response?.() ?? Response.json({ checkout_url: 'https://checkout.dodopayments.com/test' });
     },
-    __checkoutFixture: { captures, authReturnUrls, clerk: async ({ SiteDataBlockedError }: { SiteDataBlockedError: new (message: string) => Error }) => {
+    __checkoutFixture: { captures, messages, authReturnUrls, clerk: async ({ SiteDataBlockedError }: { SiteDataBlockedError: new (message: string) => Error }) => {
       if (options.siteDataBlocked) throw new SiteDataBlockedError('localStorage is not readable');
       if (options.clerkError) throw new Error('Synthetic auth failure');
       return {
@@ -158,7 +159,11 @@ it('keeps the retry toast and the Sentry report for any other auth load failure'
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Sign-in could not load. Please try again.');
   assert.equal(f.captures.length, 1);
-  assert.deepEqual(f.captures[0]?.[1], { tags: { surface: 'pro-marketing', action: 'load-clerk' } });
+  assert.deepEqual(f.captures[0]?.[1], {
+    tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+    fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk', 'Error'],
+  });
+  assert.ok(f.analyticsEvents.some(e => e.event === 'auth-unavailable' && e.data?.reason === 'clerk_load_failed'));
 });
 
 it('shows loading before auth resolves and leaves dismissed sign-up retryable', async () => {
@@ -263,7 +268,10 @@ it('reports a sign-in modal failure with the checkout-sign-in tag', async () => 
   const f = await fixture({ signedOut: true, signInError: true, authChoice: /sign in/i });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Sign-in could not open. Please try again.');
-  assert.deepEqual(f.captures[0]?.[1], { tags: { surface: 'pro-marketing', action: 'checkout-sign-in' } });
+  assert.deepEqual(f.captures[0]?.[1], {
+    tags: { surface: 'pro-marketing', action: 'checkout-sign-in', kind: 'auth_surface_failed' },
+    fingerprint: ['pro-auth-failed', 'pro-marketing', 'checkout-sign-in', 'Error'],
+  });
 });
 
 it('reports a sign-up modal failure with the checkout-sign-up tag', async () => {
@@ -271,7 +279,10 @@ it('reports a sign-up modal failure with the checkout-sign-up tag', async () => 
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
   assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Sign-up could not open. Please try again.');
   assert.equal(f.captures.length, 1);
-  assert.deepEqual(f.captures[0]?.[1], { tags: { surface: 'pro-marketing', action: 'checkout-sign-up' } });
+  assert.deepEqual(f.captures[0]?.[1], {
+    tags: { surface: 'pro-marketing', action: 'checkout-sign-up', kind: 'auth_surface_failed' },
+    fingerprint: ['pro-auth-failed', 'pro-marketing', 'checkout-sign-up', 'Error'],
+  });
 });
 
 it('clears the old error and redirects when a later attempt succeeds', async () => {
@@ -353,8 +364,27 @@ it('records that the auth modal opened for a signed-out checkout click', async (
 it('records auth-open-failed instead of auth-shown when the auth modal fails to open', async () => {
   const f = await fixture({ signedOut: true, signUpError: true });
   assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
-  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice', 'checkout-auth-open-failed']);
+  assert.deepEqual(f.analyticsEvents.map(item => item.event), ['checkout-start', 'checkout-chooser-shown', 'checkout-auth-choice', 'checkout-auth-open-failed', 'auth-unavailable']);
   assert.deepEqual(f.analyticsEvents[3]?.data, { productId: 'unknown', surface: 'pro-page', form: 'sign-up' });
+  assert.deepEqual(f.analyticsEvents[4]?.data, { surface: 'pro-page', reason: 'auth_open_failed', action: 'checkout-sign-up' });
+});
+
+it('tracks and fingerprints missing-token checkout failures on /pro', async () => {
+  const f = await fixture({ missingToken: true });
+  assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
+  assert.ok(f.analyticsEvents.some(e => e.event === 'checkout-unavailable' && e.data?.reason === 'no_token'));
+  const msg = (globalThis as unknown as { __checkoutFixture: { messages: unknown[][] } }).__checkoutFixture.messages[0];
+  assert.ok(msg, 'no-token failure must report to Sentry');
+  assert.deepEqual((msg[1] as { fingerprint?: string[] })?.fingerprint, ['checkout-error', 'pro-marketing', 'no-token']);
+});
+
+it('isolates /pro checkout network exceptions with an explicit Sentry fingerprint', async () => {
+  const f = await fixture({ response: async () => { throw new TypeError('Failed to fetch'); } });
+  assert.equal(await f.checkout.startCheckout('synthetic-product'), false);
+  assert.equal(f.captures.length, 1);
+  const meta = f.captures[0]?.[1] as { tags?: Record<string, string>; fingerprint?: string[] };
+  assert.equal(meta.tags?.kind, 'checkout_request_failed');
+  assert.deepEqual(meta.fingerprint, ['checkout-request-failed', 'pro-marketing', 'exception', 'TypeError']);
 });
 
 it('counts an account as new only within the window after creation', async () => {

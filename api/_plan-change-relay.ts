@@ -175,10 +175,16 @@ export function createPlanChangeHandler(route: PlanChangeRoute) {
       if (!resp.ok) {
         // A Convex deployment without this route answers 404: a generic
         // failure, so nothing is retried elsewhere.
-        const code = typeof data.error === 'string' && PASSTHROUGH_ERRORS.has(data.error)
-          ? data.error
-          : 'Upgrade unavailable';
+        const isPassthrough = typeof data.error === 'string' && PASSTHROUGH_ERRORS.has(data.error);
+        const code = isPassthrough ? (data.error as string) : 'Upgrade unavailable';
         console.error(`[${route.routeName}] Relay error:`, resp.status, data);
+        if (resp.status !== 409 && !isPassthrough) {
+          captureSilentError(new Error(`${route.routeName} relay returned HTTP ${resp.status}`), {
+            tags: { route: `api/${route.routeName}`, step: 'relay-http', httpStatus: String(resp.status) },
+            fingerprint: [`api/${route.routeName}`, 'relay-http', 'error'],
+            ctx,
+          });
+        }
         const status = resp.status === 409 ? 409 : 502;
         return completeStandaloneIdempotency(idempotency, json({ error: code }, status, cors));
       }

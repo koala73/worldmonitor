@@ -12,7 +12,12 @@ import {
   Landmark, Fuel, Compass, Bot, Users
 } from 'lucide-react';
 import { t } from './i18n';
-import { ensureClerk, showCheckoutErrorToast, tryResumeCheckoutFromUrl } from './services/checkout';
+import {
+  ensureClerk,
+  showCheckoutErrorToast,
+  trackProAuthUnavailable,
+  tryResumeCheckoutFromUrl,
+} from './services/checkout';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
 import { hasLiveClientSession } from './services/clerk-session';
@@ -56,7 +61,15 @@ import { PressNav } from './components/PressNav';
 import { ABOUT_DOCS_PATH, SILICON_CANALS_2M_URL } from '../../shared/press';
 import { parseMissionPreviewAttributionFromSearch } from '../../shared/checkout-attribution';
 import { parseDesktopCheckoutHandoff } from '../../shared/desktop-checkout-handoff';
-import { resolveProApiBase } from '../../shared/checkout-api-origin';
+import {
+  fetchWithProFailover,
+  resolveProApiBase,
+  resolveProEndpointFallbackUrl,
+} from '../../shared/checkout-api-origin';
+import {
+  classifyAuthUnavailableThrown,
+  isChineseInAppBrowserUserAgent,
+} from '../../shared/checkout-unavailable-telemetry';
 
 const TURNSTILE_SITE_KEY = '0x4AAAAAACnaYgHIyxclu8Tj';
 
@@ -153,17 +166,33 @@ function appendRefToUrl(url: string, refCode: string | undefined): string {
 }
 
 function openSignIn(): void {
+  let clerkLoaded = false;
   ensureClerk().then((c) => {
+    clerkLoaded = true;
     // Nav sign-in: no checkout to resume, so drop any earlier checkout's URLs.
     setAuthReturnUrls(null);
     c.openSignIn();
   }).catch((err) => {
     if (err instanceof SiteDataBlockedError) {
+      trackProAuthUnavailable('pro-nav', 'site_data_blocked', 'open-sign-in');
       showCheckoutErrorToast(SITE_DATA_BLOCKED_MESSAGE);
       return;
     }
     console.error('[auth] Failed to open sign in:', err);
-    Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'open-sign-in' } });
+    const reason = clerkLoaded ? 'auth_open_failed' : classifyAuthUnavailableThrown(err);
+    trackProAuthUnavailable('pro-nav', reason, 'open-sign-in');
+    if (clerkLoaded || !isChineseInAppBrowserUserAgent()) {
+      const errorName = err instanceof Error && err.name ? err.name : 'Error';
+      Sentry.captureException(err, {
+        tags: { surface: 'pro-marketing', action: 'open-sign-in', kind: 'auth_surface_failed' },
+        fingerprint: ['pro-auth-failed', 'pro-marketing', 'open-sign-in', errorName],
+      });
+    }
+    showCheckoutErrorToast(
+      clerkLoaded
+        ? 'Sign-in could not open. Please try again.'
+        : 'Sign-in could not load. Please try again.',
+    );
   });
 }
 
@@ -191,7 +220,11 @@ function useClerkUser(): ClerkUserState {
       onLoadError(err) {
         console.error('[auth] Failed to load Clerk for nav auth state:', err);
         if (!(err instanceof SiteDataBlockedError)) {
-          Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'load-clerk-for-nav' } });
+          const errorName = err instanceof Error && err.name ? err.name : 'Error';
+          Sentry.captureException(err, {
+            tags: { surface: 'pro-marketing', action: 'load-clerk-for-nav' },
+            fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk-for-nav', errorName],
+          });
         }
         setState({ user: null, isLoaded: true, signedIn: false });
       },
@@ -223,6 +256,14 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
   const [state, setState] = useState<ProEntitlementState>({ isPro: false, isChecked: false });
 
   useEffect(() => {
+    // Mirror src/services/auth-state.ts: opaque Clerk user ID only (no PII) so
+    // /pro Sentry issues report accurate impacted-user counts instead of 0.
+    if (typeof Sentry.setUser === 'function') {
+      Sentry.setUser(userId ? { id: userId } : null);
+    }
+  }, [userId]);
+
+  useEffect(() => {
     if (!signedIn) {
       setState({ isPro: false, isChecked: true });
       return;
@@ -250,10 +291,17 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
-        const resp = await fetch(`${resolveProApiBase()}/me/entitlement`, {
+        const apiBase = resolveProApiBase();
+        const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/me/entitlement');
+        const fetchEntitlement = (url: string): Promise<Response> => fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
           signal: createTimeoutSignal(8_000),
         });
+        const resp = await fetchWithProFailover(
+          `${apiBase}/me/entitlement`,
+          fallbackUrl,
+          fetchEntitlement,
+        );
         if (!resp.ok) {
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
@@ -264,8 +312,14 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
         console.error('[auth] Failed to check pro entitlement:', err);
         // WORLDMONITOR-10F: 8s createTimeoutSignal / page teardown aborts are
         // expected (Safari: AbortError "Fetch is aborted"). Do not page Sentry.
+        // Deliberately omit `tags.kind` on this passive background pageview fetch
+        // so `marketingBeforeSend` still drops ordinary offline/adblock network
+        // TypeErrors while keeping genuine non-network failures isolated by fingerprint.
         if (!isTimeoutOrAbortError(err)) {
-          Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'check-entitlement' } });
+          Sentry.captureException(err, {
+            tags: { surface: 'pro-marketing', action: 'check-entitlement' },
+            fingerprint: ['pro-entitlement-failed', 'pro-marketing', err instanceof Error && err.name ? err.name : 'Error'],
+          });
         }
         if (!cancelled) setState({ isPro: false, isChecked: true });
       }

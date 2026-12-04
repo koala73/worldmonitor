@@ -342,7 +342,7 @@ describe('prepare_travel_risk_assessment registration', () => {
 
 describe('plan-feature denial copy', () => {
   it('recommends only plans whose catalog entry carries the flag', () => {
-    const planKeys = [...new Set(Object.values(PRODUCT_CATALOG).map((product) => product.planKey).filter(Boolean))];
+    const planKeys = [...new Set(Object.values(PRODUCT_CATALOG).filter((product) => !product.pass).map((product) => product.planKey).filter(Boolean))];
     const recommended = new Set();
     for (const planKey of [...planKeys, 'free']) {
       const plan = recommendedPlanForFeature(planKey, 'travelRiskAssessment');

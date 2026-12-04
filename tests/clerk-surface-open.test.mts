@@ -230,3 +230,192 @@ describe('reportClerkSurfaceFailure (#9396)', () => {
     assert.match(notices[0]!, /create (an )?account/i);
   });
 });
+
+describe('Clerk UMD injectScript timeout', () => {
+  for (const [label, loader] of [
+    ['dashboard clerk.ts', () => import('../src/services/clerk.ts')],
+    ['/pro clerk.ts', () => import('../pro-test/src/services/clerk.ts')],
+  ] as const) {
+    // A timed-out <script> keeps downloading, and the browser still runs it
+    // when it arrives, even if the tag was removed. clerk.browser.js reads its
+    // key with document.querySelector('script[data-clerk-publishable-key]'),
+    // so removing the tag made the late run throw "Missing publishableKey"
+    // (Sentry WORLDMONITOR-1HQ, slow connections after #11771). The tag must
+    // stay in the document with its attributes.
+    it(`${label} rejects with TimeoutError and leaves the stalled <script> tag in the document`, async () => {
+      const { injectScript } = await loader();
+      type FakeScript = {
+        src: string;
+        async: boolean;
+        attrs: Record<string, string>;
+        listeners: Record<string, () => void>;
+        setAttribute: (k: string, v: string) => void;
+        addEventListener: (type: string, fn: () => void) => void;
+        remove: () => void;
+      };
+      const inDocument: FakeScript[] = [];
+      const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+      const fakeDoc = {
+        createElement: () => {
+          const el: FakeScript = {
+            src: '',
+            async: false,
+            attrs: {},
+            listeners: {},
+            setAttribute: (k, v) => { el.attrs[k] = v; },
+            addEventListener: (type, fn) => { el.listeners[type] = fn; },
+            remove: () => {
+              const i = inDocument.indexOf(el);
+              if (i >= 0) inDocument.splice(i, 1);
+            },
+          };
+          return el;
+        },
+        head: {
+          appendChild: (el: FakeScript) => { inDocument.push(el); },
+        },
+      };
+      Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: fakeDoc });
+      try {
+        await assert.rejects(
+          () => injectScript(
+            'https://clerk.worldmonitor.app/npm/stalled.js',
+            { 'data-clerk-publishable-key': 'pk_test_synthetic' },
+            20,
+          ),
+          (err: unknown) => {
+            assert.ok(err instanceof Error);
+            assert.equal(err.name, 'TimeoutError');
+            assert.match(err.message, /timed out loading/i);
+            return true;
+          },
+        );
+        // What clerk.browser.js does when the slow download finally runs.
+        const tag = inDocument.find((el) => 'data-clerk-publishable-key' in el.attrs);
+        assert.ok(tag, 'the timed-out tag must still be findable by its data-clerk-publishable-key attribute');
+        assert.equal(tag.attrs['data-clerk-publishable-key'], 'pk_test_synthetic');
+        // The late load event after the timeout is ignored, not thrown.
+        assert.doesNotThrow(() => tag.listeners.load?.());
+      } finally {
+        if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+        else Reflect.deleteProperty(globalThis, 'document');
+      }
+    });
+  }
+});
+
+describe('toDashboardAuthUnavailableReason & auth-unavailable DOM bridge', () => {
+  it('maps every dashboard failure reason arm accurately without mislabeling escape hatches', async () => {
+    const { toDashboardAuthUnavailableReason } = await import('../src/services/clerk.ts');
+    assert.equal(
+      toDashboardAuthUnavailableReason('desktop-browser-sign-in', new Error('relay failed')),
+      'desktop_sign_in_failed',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('ui-components-not-ready', new Error('not ready')),
+      'auth_open_failed',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('sign-up-escape', new Error('modal open threw')),
+      'auth_open_failed',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('sign-in-escape', new Error('modal open threw')),
+      'auth_open_failed',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('clerk-load-failed', new DOMException('timed out', 'TimeoutError')),
+      'clerk_load_timeout',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('clerk-load-failed', new DOMException('aborted', 'AbortError')),
+      'clerk_load_timeout',
+    );
+    assert.equal(
+      toDashboardAuthUnavailableReason('clerk-load-failed', new Error('[clerk] failed to load')),
+      'clerk_load_failed',
+    );
+  });
+
+  it('bridges reportClerkSurfaceFailure -> wm:auth-unavailable -> analytics, suppresses CN WebViews, and dedupes per session', async () => {
+    const { reportClerkSurfaceFailure } = await import('../src/services/clerk.ts');
+    const { AUTH_UNAVAILABLE_DOM_EVENT, AUTH_UNAVAILABLE_EVENT } = await import('../shared/checkout-unavailable-telemetry.ts');
+    const { handleAuthUnavailableDomEvent, resetAuthUnavailableDedupeForTesting } = await import('../src/services/analytics.ts');
+
+    const prevWin = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const tracked: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const dispatched: Event[] = [];
+
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: {
+        umami: {
+          track: (event: string, payload: Record<string, unknown>) => {
+            tracked.push({ event, payload });
+          },
+        },
+        dispatchEvent: (event: Event) => {
+          dispatched.push(event);
+          if (event.type === AUTH_UNAVAILABLE_DOM_EVENT) handleAuthUnavailableDomEvent(event);
+          return true;
+        },
+      },
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0 Safari/537.36' },
+    });
+
+    try {
+      resetAuthUnavailableDedupeForTesting();
+
+      // 1. Valid interactive sign-in failure dispatches typed DOM event and reaches analytics once.
+      reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new DOMException('timed out', 'TimeoutError'));
+      // 2. Repeated rage-click for the same reason in the same session is deduplicated.
+      reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new DOMException('timed out', 'TimeoutError'));
+      // 3. Distinct reason (escape open failure) still emits once with `auth_open_failed`.
+      reportClerkSurfaceFailure('open-sign-in', 'sign-up-escape', new Error('not ready'));
+      // 4. Malformed / invalid DOM event detail is ignored safely.
+      handleAuthUnavailableDomEvent(new CustomEvent(AUTH_UNAVAILABLE_DOM_EVENT, {
+        detail: { reason: 'not_a_real_reason', action: 'open-sign-in' },
+      }));
+      handleAuthUnavailableDomEvent(new CustomEvent(AUTH_UNAVAILABLE_DOM_EVENT, {
+        detail: { reason: 'clerk_load_failed', action: 'mount-sign-up' },
+      }));
+
+      assert.equal(dispatched.length, 3);
+      assert.deepEqual(tracked, [
+        {
+          event: AUTH_UNAVAILABLE_EVENT,
+          payload: { surface: 'dashboard', reason: 'clerk_load_timeout', action: 'open-sign-in' },
+        },
+        {
+          event: AUTH_UNAVAILABLE_EVENT,
+          payload: { surface: 'dashboard', reason: 'auth_open_failed', action: 'open-sign-in' },
+        },
+      ]);
+
+      // 5. Chinese in-app WebView (MicroMessenger) suppresses clerk-load-failed BEFORE dispatching DOM event.
+      resetAuthUnavailableDedupeForTesting();
+      tracked.length = 0;
+      dispatched.length = 0;
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        writable: true,
+        value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.50' },
+      });
+      reportClerkSurfaceFailure('open-sign-in', 'clerk-load-failed', new Error('[clerk] failed to load'));
+      assert.equal(dispatched.length, 0);
+      assert.equal(tracked.length, 0);
+    } finally {
+      resetAuthUnavailableDedupeForTesting();
+      if (prevWin) Object.defineProperty(globalThis, 'window', prevWin);
+      else Reflect.deleteProperty(globalThis, 'window');
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  });
+});

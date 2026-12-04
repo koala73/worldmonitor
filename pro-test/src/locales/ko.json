@@ -384,6 +384,10 @@
       "title": "직접 실행하기, 무료",
       "body": "World Monitor는 오픈소스(AGPL-3.0)입니다. 대시보드를 무료로 자체 호스팅하고 자신의 AI를 연결하세요: OpenAI API, OpenRouter, 로컬 Ollama 또는 OpenAI 호환 엔드포인트. 계정과 플랜이 필요 없습니다. 클라우드에서 제공하는 Pro 기능은 여전히 Pro 데스크톱 키가 필요합니다.",
       "link": "자체 호스팅 가이드"
+    },
+    "wechatPass": {
+      "cta": "WeChat Pay로 결제",
+      "note": "중국 본토에서 ¥199로 30일간의 Pro 이용 가능, 1회 결제. 자동 갱신되지 않습니다."
     }
   },
   "welcome": {

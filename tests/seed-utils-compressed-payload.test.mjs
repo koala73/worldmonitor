@@ -19,7 +19,9 @@ const {
   MAX_PAYLOAD_BYTES,
   readCanonicalEnvelopeMeta,
   readSeedSnapshot,
+  serializeExtraKeyValue,
   verifySeedKey,
+  writeExtraKeyWithMeta,
 } = await import('../scripts/_seed-utils.mjs');
 const { GZIP_PAYLOAD_PREFIX, MAX_DECODED_PAYLOAD_BYTES, encodeGzipPayload, parseStoredSeedJson } = await import('../scripts/_seed-payload-codec.mjs');
 const { readRedisJson: readResolutionsJson } = await import('../scripts/seed-forecast-resolutions.mjs');
@@ -151,5 +153,21 @@ describe('compressed seed payloads', () => {
     const value = { _seed: { fetchedAt: 1, recordCount: 1 }, data: { 'k@1': { key: 'k@1', status: 'pending' } } };
     storedValueFetch(encodeGzipPayload(JSON.stringify(value)));
     assert.deepEqual(await readResolutionsJson('forecast:resolutions:v1'), value);
+  });
+
+  it('writeExtraKeyWithMeta and serializeExtraKeyValue support compressPayload and round-trip via verifySeedKey', async () => {
+    const commands = recordingFetch();
+    const value = { v: 2, updatedAt: '2026-12-04T00:00:00.000Z', cells: { '50.5:30.5|Ukraine': [[29900000, 3, 45.2]] } };
+    const serialized = serializeExtraKeyValue('thermal:escalation:history:v1', value, undefined, { compressPayload: true });
+    assert.ok(serialized.startsWith(GZIP_PAYLOAD_PREFIX));
+    assert.deepEqual(parseStoredSeedJson(serialized), value);
+
+    await writeExtraKeyWithMeta('thermal:escalation:history:v1', value, 3600, 1, undefined, undefined, undefined, undefined, { compressPayload: true });
+    const dataSet = commands.find((c) => c[0] === 'SET' && c[1] === 'thermal:escalation:history:v1');
+    assert.ok(dataSet, 'extra key written');
+    assert.ok(dataSet[2].startsWith(GZIP_PAYLOAD_PREFIX));
+
+    storedValueFetch(dataSet[2]);
+    assert.deepEqual(await verifySeedKey('thermal:escalation:history:v1'), value);
   });
 });
