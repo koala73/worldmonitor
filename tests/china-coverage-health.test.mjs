@@ -483,6 +483,17 @@ describe('China coverage manifest', () => {
       reasonCodes: [CHINA_COVERAGE_REASON_CODES.CHINA_COVERAGE_PARTIAL],
       missingValues: ['MIIT (China)'],
     }]);
+
+    const missingPayload = evaluate(news, {}, { 'seed-meta:news:insights': { fetchedAt: NOW, status: 'ok' } });
+    assert.deepEqual(missingPayload.entries[0].content, {
+      status: 'missing', ageMin: null, maxAgeMin: 10_080, required: 3, present: 0,
+      missingValues: ['MIIT (China)', 'MOFCOM (China)', 'Xinhua'],
+    });
+    const missingArray = evaluate(news, { 'news:insights:v1:CN': { countryCode: 'CN' } }, { 'seed-meta:news:insights': { fetchedAt: NOW, status: 'ok' } });
+    assert.deepEqual(missingArray.entries[0].content, {
+      status: 'missing', ageMin: null, maxAgeMin: 10_080, required: 3, present: 0,
+      missingValues: ['MIIT (China)', 'MOFCOM (China)', 'Xinhua'],
+    });
   });
 
   it('fails read-only audits cleanly on missing credentials and partial pipelines', async () => {

@@ -77,7 +77,13 @@ function hasSubstantiveValue(value, ignoredFields = new Set()) {
 }
 
 function probeContent(payload, probe) {
-  if (!payload || typeof payload !== 'object') return { status: 'missing', rows: [] };
+  const missingArrayCoverage = () => {
+    const missingValues = [...new Set((probe.values ?? []).map(String))].sort();
+    return { status: 'missing', rows: [], required: missingValues.length, present: 0, missingValues };
+  };
+  if (!payload || typeof payload !== 'object') {
+    return probe.kind === 'array-coverage' ? missingArrayCoverage() : { status: 'missing', rows: [] };
+  }
 
   if (probe.kind === 'object') {
     if (probe.requiredTruthyPaths?.some((path) => !valuesAtPath(payload, path).some(Boolean))) {
@@ -98,7 +104,9 @@ function probeContent(payload, probe) {
   }
 
   const source = valuesAtPath(payload, probe.path)[0];
-  if (!Array.isArray(source)) return { status: 'missing', rows: [] };
+  if (!Array.isArray(source)) {
+    return probe.kind === 'array-coverage' ? missingArrayCoverage() : { status: 'missing', rows: [] };
+  }
   const wanted = new Set((probe.values ?? []).map(String));
   const matched = source.filter((row) => wanted.has(String(row?.[probe.field] ?? '')));
 

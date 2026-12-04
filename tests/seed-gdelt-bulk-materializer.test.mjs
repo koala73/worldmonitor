@@ -1002,7 +1002,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       },
       _writeExtraKeyWithMeta: async () => true,
       _readExistingSeedMeta: async () => ({
-        lastSourceFailureCode: 'GDELT_BULK_CURSOR_WRITE_FAILED',
+        lastSourceFailureCode: 'GDELT_BULK_OUTPUTS_INCOMPLETE',
         consecutiveSourceFailures: 1,
       }),
     });
@@ -1011,6 +1011,16 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_CURSOR_WRITE_FAILED');
     assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 2);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_cursor_write_failed');
+
+    const failedHistory = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => { throw new Error('redis read failed'); },
+    });
+    assert.equal(failedHistory.freshnessMetaPatch.consecutiveSourceFailures, null);
   });
 });
 

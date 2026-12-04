@@ -826,8 +826,22 @@ export function declareRecords(data) {
   );
 }
 
-function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, extra = {}) {
-  const previousCount = previousMeta?.lastSourceFailureCode === errorCode
+const GDELT_BULK_DEGRADED_CODES = new Set([
+  'GDELT_BULK_OUTPUTS_INCOMPLETE',
+  'GDELT_BULK_CURSOR_WRITE_FAILED',
+]);
+
+async function readPreviousGdeltMetaSafely(reader) {
+  try {
+    return { previousMeta: await reader(), historyReadFailed: false };
+  } catch {
+    return { previousMeta: null, historyReadFailed: true };
+  }
+}
+
+function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, { historyReadFailed = false, ...extra } = {}) {
+  const previousCount = !historyReadFailed
+    && GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)
     && Number.isInteger(previousMeta?.consecutiveSourceFailures)
     && previousMeta.consecutiveSourceFailures >= 1
     ? previousMeta.consecutiveSourceFailures
@@ -836,7 +850,7 @@ function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, extra = {}
     sourceState: 'degraded',
     errorCode,
     lastSourceFailureCode: errorCode,
-    consecutiveSourceFailures: Math.min(previousCount + 1, 100),
+    consecutiveSourceFailures: historyReadFailed ? null : Math.min(previousCount + 1, 100),
     errorReason,
     ...extra,
   };
@@ -965,14 +979,14 @@ export async function afterPublish(data, _meta, deps = {}) {
     // health absorb a single transient failure before alarming SEED_ERROR.
     const summary = failures.map((error) => error?.message || error).join('; ');
     console.warn(`  WARNING: GDELT bulk output publication incomplete (cursor held): ${summary}`);
-    const previousMeta = await _readExistingSeedMeta().catch(() => null);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
       freshnessMetaPatch: nextGdeltDegradedPatch(
         'GDELT_BULK_OUTPUTS_INCOMPLETE',
         'gdelt_bulk_outputs_incomplete',
         previousMeta,
-        { failedOutputs: failures.length },
+        { historyReadFailed, failedOutputs: failures.length },
       ),
     };
   }
@@ -984,13 +998,14 @@ export async function afterPublish(data, _meta, deps = {}) {
     // Same reasoning: a cursor write failure must not crash a run whose
     // products all landed. Holding the cursor replays the cohort next tick.
     console.warn(`  WARNING: GDELT bulk cursor write failed (cohort will replay): ${error?.message || error}`);
-    const previousMeta = await _readExistingSeedMeta().catch(() => null);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
       freshnessMetaPatch: nextGdeltDegradedPatch(
         'GDELT_BULK_CURSOR_WRITE_FAILED',
         'gdelt_bulk_cursor_write_failed',
         previousMeta,
+        { historyReadFailed },
       ),
     };
   }
