@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  buildCheckoutReportFingerprint,
   buildCheckoutReportTags,
   CHECKOUT_REPORT_KIND,
   shouldSkipSentryForAction,
@@ -155,6 +156,49 @@ describe('reportCheckoutError call sites in src/services/checkout.ts', () => {
       src,
       /tags:\s*buildCheckoutReportTags\(/,
       'reportCheckoutError must build its tag block via buildCheckoutReportTags, so the assertion above tests the shipped object',
+    );
+    assert.match(
+      src,
+      /fingerprint:\s*buildCheckoutReportFingerprint\(/,
+      'reportCheckoutError must isolate checkout failures with an explicit fingerprint so TimeoutError/Failed-to-fetch never collapse into archived generic buckets',
+    );
+  });
+
+  it('produces low-cardinality fingerprints that isolate thrown and HTTP checkout failures', () => {
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'exception',
+        code: 'service_unavailable',
+        errorName: 'TimeoutError',
+      }),
+      ['checkout-request-failed', 'dashboard', 'exception', 'service_unavailable', 'TimeoutError'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'http-error',
+        code: 'service_unavailable',
+        httpStatus: 502,
+      }),
+      ['checkout-error', 'dashboard', 'http-error', 'service_unavailable', '5xx'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'http-error',
+        code: 'service_unavailable',
+        httpStatus: 403,
+      }),
+      ['checkout-error', 'dashboard', 'http-error', 'service_unavailable', '403'],
+    );
+    assert.deepEqual(
+      buildCheckoutReportFingerprint({
+        surface: 'dashboard',
+        action: 'no-token',
+        code: 'session_expired',
+      }),
+      ['checkout-error', 'dashboard', 'no-token', 'session_expired'],
     );
   });
 

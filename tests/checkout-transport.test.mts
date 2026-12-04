@@ -398,6 +398,59 @@ describe('postCreateCheckout cross-host fallbackUrl', () => {
   });
 });
 
+describe('shared /pro endpoint failover & auth-unavailable telemetry helpers', () => {
+  it('resolves production fallback URLs for portal, plan switches, entitlement, and catalog, never crossing previews', async () => {
+    const {
+      isRetryableProFailoverStatus,
+      resolveProEndpointFallbackUrl,
+    } = await import('../shared/checkout-api-origin.ts');
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', '/customer-portal'),
+      'https://api.worldmonitor.app/api/customer-portal',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', 'pro-business-upgrade'),
+      'https://api.worldmonitor.app/api/pro-business-upgrade',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://www.worldmonitor.app/api', '/me/entitlement'),
+      'https://api.worldmonitor.app/api/me/entitlement',
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://preview-123.vercel.app/api', '/customer-portal'),
+      undefined,
+    );
+    assert.equal(
+      resolveProEndpointFallbackUrl('https://api.worldmonitor.app/api', '/customer-portal'),
+      undefined,
+    );
+    for (const s of [403, 502, 503, 504, 520, 522, 525]) {
+      assert.equal(isRetryableProFailoverStatus(s), true, `status ${s} should fail over`);
+    }
+    for (const s of [200, 400, 401, 404, 409, 429, 500, 524]) {
+      assert.equal(isRetryableProFailoverStatus(s), false, `status ${s} must not fail over`);
+    }
+  });
+
+  it('classifies auth-unavailable errors into a closed vocabulary', async () => {
+    const {
+      classifyAuthUnavailableThrown,
+      isAuthUnavailableReason,
+      isCheckoutUnavailableReason,
+    } = await import('../shared/checkout-unavailable-telemetry.ts');
+    const timeoutErr = new Error('timed out');
+    timeoutErr.name = 'TimeoutError';
+    const siteDataErr = new Error('blocked');
+    siteDataErr.name = 'SiteDataBlockedError';
+    assert.equal(classifyAuthUnavailableThrown(timeoutErr), 'clerk_load_timeout');
+    assert.equal(classifyAuthUnavailableThrown(siteDataErr), 'site_data_blocked');
+    assert.equal(classifyAuthUnavailableThrown(new TypeError('Failed to fetch')), 'clerk_load_failed');
+    assert.equal(isAuthUnavailableReason('clerk_load_timeout'), true);
+    assert.equal(isAuthUnavailableReason('arbitrary-string'), false);
+    assert.equal(isCheckoutUnavailableReason('no_token'), true);
+  });
+});
+
 /**
  * WORLDMONITOR-109: Chrome Mobile 101 (and the other Baseline-2024 gaps) has
  * AbortSignal but not AbortSignal.timeout, and calling timeout() throws

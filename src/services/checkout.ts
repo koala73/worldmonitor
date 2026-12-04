@@ -43,7 +43,11 @@ import {
   postCreateCheckout,
 } from './checkout-transport';
 import { runNoUserPath } from './checkout-no-user-policy';
-import { buildCheckoutReportTags, shouldSkipSentryForAction } from './checkout-sentry-policy';
+import {
+  buildCheckoutReportFingerprint,
+  buildCheckoutReportTags,
+  shouldSkipSentryForAction,
+} from './checkout-sentry-policy';
 import { isEntitled, onEntitlementChange } from './entitlements';
 import {
   CLASSIC_AUTO_DISMISS_MS,
@@ -771,6 +775,7 @@ export async function startCheckout(
     if (!token) {
       const error = classifySyntheticCheckoutError('session_expired');
       reportCheckoutError(error, { productId, action: 'no-token' });
+      trackCheckoutUnavailable('no_token', productId);
       renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
       return false;
     }
@@ -1114,8 +1119,20 @@ function reportCheckoutError(
   upstream?: UpstreamSnapshot,
 ): void {
   const level = checkoutErrorTelemetryLevel(error);
+  const errorName = caught instanceof Error
+    ? caught.name || 'Error'
+    : caught !== undefined
+      ? 'ThrownValue'
+      : undefined;
   const payload = {
     level,
+    fingerprint: buildCheckoutReportFingerprint({
+      surface: 'dashboard',
+      action: context.action,
+      code: error.code,
+      httpStatus: error.httpStatus,
+      errorName,
+    }),
     tags: buildCheckoutReportTags({
       action: context.action,
       code: error.code,
@@ -1376,9 +1393,13 @@ export function showCheckoutSuccess(
         if (state === 'active') _currentBannerCleanup = null;
       },
       onTimeoutReport: () => {
+        void import('./analytics')
+          .then((m) => (m as { trackCheckoutEntitlementTimeout?: () => void }).trackCheckoutEntitlementTimeout?.())
+          .catch(() => { /* best-effort telemetry */ });
         enqueueSentryCall((s) => s.captureMessage('Checkout entitlement-activation timeout', {
           level: 'warning',
           tags: { component: 'dodo-checkout', action: 'entitlement-timeout' },
+          fingerprint: ['dodo-checkout', 'entitlement-timeout'],
         }));
       },
     },

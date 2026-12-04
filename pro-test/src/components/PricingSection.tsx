@@ -31,21 +31,48 @@ interface Tier {
   annualProductId?: string;
 }
 
-import { resolveProApiBase } from '../../../shared/checkout-api-origin';
+import {
+  isRetryableProFailoverStatus,
+  resolveProApiBase,
+  resolveProEndpointFallbackUrl,
+} from '../../../shared/checkout-api-origin';
 
 function usePricingData(): Tier[] {
   const [tiers, setTiers] = useState<Tier[]>(fallbackTiers as Tier[]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${resolveProApiBase()}/product-catalog`, { signal: createTimeoutSignal(5000) })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
+    const apiBase = resolveProApiBase();
+    const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/product-catalog');
+    const loadCatalog = async (): Promise<void> => {
+      try {
+        let res: Response | undefined;
+        let primaryErr: unknown;
+        try {
+          res = await fetch(`${apiBase}/product-catalog`, { signal: createTimeoutSignal(5000) });
+        } catch (err) {
+          primaryErr = err;
+        }
+        const primaryErrName = (primaryErr as { name?: unknown } | null)?.name;
+        if (
+          fallbackUrl
+          && ((res && isRetryableProFailoverStatus(res.status))
+            || (primaryErr !== undefined && primaryErrName !== 'TimeoutError' && primaryErrName !== 'AbortError'))
+        ) {
+          res = await fetch(fallbackUrl, { signal: createTimeoutSignal(5000) });
+        } else if (primaryErr !== undefined) {
+          throw primaryErr;
+        }
+        if (!res || !res.ok) return;
+        const data = await res.json();
         if (!cancelled && data?.tiers?.length) {
           setTiers(data.tiers as Tier[]);
         }
-      })
-      .catch(() => { /* keep fallback */ });
+      } catch {
+        /* keep fallback */
+      }
+    };
+    void loadCatalog();
     return () => { cancelled = true; };
   }, []);
 

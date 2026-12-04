@@ -1,8 +1,12 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
+  AUTH_UNAVAILABLE_EVENT,
+  CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
+  isAuthUnavailableReason,
   isCheckoutUnavailableReason,
+  type AuthUnavailableReason,
   type CheckoutUnavailableReason,
 } from '../../shared/checkout-unavailable-telemetry';
 export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
@@ -17,7 +21,11 @@ import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
-import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
+import {
+  getClerkUserCreatedAt,
+  registerAuthFailureTracker,
+  registerSignInEscapeFunnel,
+} from './clerk';
 import { createSignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { DODO_PRODUCT_IDS } from '@/config/product-ids.generated';
 import type { McpAgentClientId } from '@/config/mcp-agent-clients';
@@ -308,6 +316,8 @@ const EVENTS = {
   'checkout-success': true,
   'checkout-failed': true,
   'checkout-unavailable': true,
+  'checkout-entitlement-timeout': true,
+  'auth-unavailable': true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
@@ -1693,6 +1703,34 @@ export function trackCheckoutUnavailable(
     reason,
     ...(productId ? { productId: bucketProductIdForAnalytics(productId) } : {}),
   });
+}
+
+/**
+ * Fired when an interactive Sign in / Create account click fails on the
+ * dashboard (Clerk UMD load timeout/failure, UI components not ready, or
+ * desktop sign-in failure). Closed vocabulary only so daily readouts catch
+ * auth bottlenecks even when client Sentry ingest is blocked.
+ */
+export function trackAuthUnavailable(
+  reason: AuthUnavailableReason,
+  action: 'open-sign-in' | 'open-sign-up',
+): void {
+  if (!isAuthUnavailableReason(reason)) return;
+  track(AUTH_UNAVAILABLE_EVENT, {
+    surface: 'dashboard',
+    reason,
+    action,
+  });
+}
+
+registerAuthFailureTracker(trackAuthUnavailable);
+
+/**
+ * Fired when a paid buyer returns from Dodo and Pro entitlement does not
+ * unlock within the 30s post-checkout wait window.
+ */
+export function trackCheckoutEntitlementTimeout(): void {
+  track(CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT, { surface: 'dashboard' });
 }
 
 const API_ACTIONS = ['key-created', 'key-revoked'] as const;

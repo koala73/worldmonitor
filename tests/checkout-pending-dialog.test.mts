@@ -208,6 +208,7 @@ const stubSources: Record<string, string> = {
       code: input.code,
       kind: CHECKOUT_REPORT_KIND,
     });
+    export const buildCheckoutReportFingerprint = (input) => ['checkout-error', input.surface, input.action, input.code];
   `,
   './entitlements': `
     export const isEntitled = () => false;

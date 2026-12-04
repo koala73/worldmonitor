@@ -1147,7 +1147,57 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(zeroSessions.needsAction).toBe(true);
     expect(zeroSessions.guardrails.find((g) => g.id === "zero_sessions_with_starts")?.triggered).toBe(true);
 
-    // 5. Adapter failure -> BROKEN
+    // 5. Auth-unavailable amber (2) & red (>=5), entitlement-timeout amber (1) & red (>=3), and Dodo checkout-failed spike
+    const authAmber = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 2 },
+        { "auth-unavailable": { surface: { "pro-page": 1, dashboard: 1 }, reason: { clerk_load_timeout: 2 } } },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authAmber.verdict).toBe("INCONCLUSIVE");
+    expect(authAmber.needsAction).toBe(true);
+    expect(authAmber.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(true);
+
+    const authRed = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 6 },
+        { "auth-unavailable": { surface: { "pro-nav": 4, dashboard: 2 }, reason: { clerk_load_failed: 6 } } },
+      ),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(authRed.verdict).toBe("KILL");
+    expect(authRed.needsAction).toBe(true);
+    expect(authRed.guardrails.find((g) => g.id === "auth_unavailable_elevated")?.triggered).toBe(true);
+
+    const entitlementRed = evaluateCheckoutAvailability(
+      makeUmamiResult({
+        "checkout-start": 30,
+        "checkout-unavailable": 0,
+        "checkout-entitlement-timeout": 3,
+      }),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(entitlementRed.verdict).toBe("KILL");
+    expect(entitlementRed.needsAction).toBe(true);
+    expect(entitlementRed.guardrails.find((g) => g.id === "entitlement_timeout_elevated")?.triggered).toBe(true);
+
+    const declineSpike = evaluateCheckoutAvailability(
+      makeUmamiResult(
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-failed": 12 },
+        { "checkout-failed": { status: { declined: 9, failed: 3 } } },
+      ),
+      makeSessions({ sessions: 20 }),
+      { period: "2026-12-08", now },
+    );
+    expect(declineSpike.verdict).toBe("INCONCLUSIVE");
+    expect(declineSpike.needsAction).toBe(true);
+    expect(declineSpike.guardrails.find((g) => g.id === "checkout_failed_elevated")?.triggered).toBe(true);
+
+    // 6. Adapter failure -> BROKEN
     const broken = evaluateCheckoutAvailability(
       errorAdapterResult("umami", { code: "http_500", status: 500, message: "umami down", retryable: true }),
       makeSessions(),

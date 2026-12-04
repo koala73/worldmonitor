@@ -61,16 +61,21 @@ export function resolveProApiBase(locationHref?: string): string {
 }
 
 /**
- * Alternate host URL for `/pro`'s create-checkout POST.
+ * Alternate host URL for any `/pro` API endpoint (`endpointPath` like
+ * `'/create-checkout'`, `'/customer-portal'`, `'/me/entitlement'`).
  *
  * Only production `*.worldmonitor.app` origins fail over to
- * `https://api.worldmonitor.app/api/create-checkout` (same deployment & Redis
+ * `https://api.worldmonitor.app/api<endpointPath>` (same deployment & Redis
  * idempotency namespace). Preview (`*.vercel.app`) and already-canonical bases
  * return `undefined`.
  */
-export function resolveProCheckoutFallbackUrl(primaryApiBase: string): string | undefined {
-  const canonicalUrl = `${CANONICAL_API_BASE}/create-checkout`;
-  const primaryUrl = `${primaryApiBase}/create-checkout`;
+export function resolveProEndpointFallbackUrl(
+  primaryApiBase: string,
+  endpointPath: string,
+): string | undefined {
+  const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+  const canonicalUrl = `${CANONICAL_API_BASE}${normalizedPath}`;
+  const primaryUrl = `${primaryApiBase}${normalizedPath}`;
   if (primaryUrl === canonicalUrl) return undefined;
   try {
     const parsed = new URL(primaryApiBase);
@@ -79,6 +84,29 @@ export function resolveProCheckoutFallbackUrl(primaryApiBase: string): string | 
     return undefined;
   }
   return canonicalUrl;
+}
+
+/**
+ * HTTP statuses that indicate a host-specific edge/WAF/origin failure where
+ * failing over to the alternate WorldMonitor host can still succeed.
+ */
+export function isRetryableProFailoverStatus(status: number): boolean {
+  return status === 403
+    || status === 502
+    || status === 503
+    || status === 504
+    || status === 520
+    || status === 521
+    || status === 522
+    || status === 523
+    || status === 525;
+}
+
+/**
+ * Alternate host URL for `/pro`'s create-checkout POST.
+ */
+export function resolveProCheckoutFallbackUrl(primaryApiBase: string): string | undefined {
+  return resolveProEndpointFallbackUrl(primaryApiBase, '/create-checkout');
 }
 
 /**

@@ -52,14 +52,38 @@ function clerkFapiHost(publishableKey: string): string {
   }
 }
 
-function injectScript(src: string, attrs?: Record<string, string>): Promise<void> {
+/** Bound Clerk UMD <script> injection so a blackholed CDN never spins forever. */
+export const CLERK_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+
+export function injectScript(
+  src: string,
+  attrs?: Record<string, string>,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
     const script = document.createElement('script');
     script.src = src;
     script.async = true;
     if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    script.addEventListener('load', () => resolve(), { once: true });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      script.remove();
+      const err = new Error(`[clerk] timed out loading ${src}`);
+      err.name = 'TimeoutError';
+      reject(err);
+    }, timeoutMs);
+    script.addEventListener('load', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
     script.addEventListener('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       script.remove();
       reject(new Error(`[clerk] failed to load ${src}`));
     }, { once: true });

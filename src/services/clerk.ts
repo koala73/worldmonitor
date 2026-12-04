@@ -248,15 +248,39 @@ export function clerkRuntimeLoadOptions(desktop: boolean): { standardBrowser?: f
 
 let umdLoadPromise: Promise<void> | null = null;
 
+/** Bound Clerk UMD <script> injection so a blackholed CDN never spins forever. */
+export const CLERK_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+
 /** Inject a <script> from the Frontend API and resolve on load. */
-function injectScript(src: string, attrs?: Record<string, string>): Promise<void> {
+export function injectScript(
+  src: string,
+  attrs?: Record<string, string>,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
     const script = document.createElement('script');
     script.src = src;
     script.async = true;
     if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    script.addEventListener('load', () => resolve(), { once: true });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      script.remove();
+      const err = new Error(`[clerk] timed out loading ${src}`);
+      err.name = 'TimeoutError';
+      reject(err);
+    }, timeoutMs);
+    script.addEventListener('load', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
     script.addEventListener('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       script.remove();
       reject(new Error(`[clerk] failed to load ${src}`));
     }, { once: true });
@@ -472,14 +496,55 @@ export function getClerk(): ClerkInstance | null {
 // other browser, so the load-failure capture keeps its value.
 const CN_INAPP_BROWSER_RE = /MicroMessenger|Weibo|QQBrowser|UCBrowser|baiduboxapp/i;
 
+type DashboardAuthUnavailableReason =
+  | 'clerk_load_failed'
+  | 'clerk_load_timeout'
+  | 'auth_open_failed'
+  | 'desktop_sign_in_failed';
+
+type AuthFailureTracker = (
+  reason: DashboardAuthUnavailableReason,
+  action: 'open-sign-in' | 'open-sign-up',
+) => void;
+
+let authFailureTracker: AuthFailureTracker | null = null;
+
+/**
+ * Registered by analytics.ts so clerk.ts never imports analytics.ts directly
+ * (avoids circular imports and keeps analytics out of clerk-only test bundles).
+ */
+export function registerAuthFailureTracker(tracker: AuthFailureTracker | null): void {
+  authFailureTracker = tracker;
+}
+
+function toDashboardAuthUnavailableReason(
+  reason: string,
+  err: unknown,
+): DashboardAuthUnavailableReason {
+  if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
+  if (reason === 'ui-components-not-ready') return 'auth_open_failed';
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError' ? 'clerk_load_timeout' : 'clerk_load_failed';
+}
+
 // Report a Clerk UI-open failure as a single handled Sentry event. The deferred
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
+  if (action === 'open-sign-in' || action === 'open-sign-up') {
+    try {
+      authFailureTracker?.(toDashboardAuthUnavailableReason(reason, err), action);
+    } catch {
+      /* best-effort telemetry */
+    }
+  }
   if (reason === 'clerk-load-failed' && typeof navigator !== 'undefined' && CN_INAPP_BROWSER_RE.test(navigator.userAgent)) return;
+  const normalized = err instanceof Error ? err : new Error(String(err));
+  const errorName = normalized.name || 'Error';
   enqueueSentryCall((Sentry) => {
-    Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
-      tags: { surface: 'clerk', action, reason },
+    Sentry.captureException(normalized, {
+      tags: { surface: 'clerk', action, reason, kind: 'auth_surface_failed' },
+      fingerprint: ['dashboard-clerk', action, reason, errorName],
     });
   });
 }

@@ -25,13 +25,18 @@ import {
 export { ensureClerk } from './clerk';
 
 import {
+  isRetryableProFailoverStatus,
   resolveProApiBase,
   resolveProCheckoutFallbackUrl,
+  resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 import {
+  AUTH_UNAVAILABLE_EVENT,
   CHECKOUT_UNAVAILABLE_EVENT,
+  classifyAuthUnavailableThrown,
   classifyCheckoutUnavailableHttpStatus,
   classifyCheckoutUnavailableThrown,
+  type AuthUnavailableReason,
 } from '../../../shared/checkout-unavailable-telemetry';
 
 const DODO_PORTAL_FALLBACK_URL = 'https://customer.dodopayments.com';
@@ -359,6 +364,22 @@ export async function startCheckout(
   }
 }
 
+function errorNameForFingerprint(err: unknown): string {
+  return err instanceof Error && err.name ? err.name : 'Error';
+}
+
+export function trackProAuthUnavailable(
+  surface: 'pro-page' | 'pro-nav',
+  reason: AuthUnavailableReason,
+  action?: string,
+): void {
+  trackFunnelEvent(AUTH_UNAVAILABLE_EVENT, {
+    surface,
+    reason,
+    ...(action ? { action } : {}),
+  });
+}
+
 async function startCheckoutInner(
   productId: string,
   options?: {
@@ -376,11 +397,16 @@ async function startCheckoutInner(
     c = await ensureClerk();
   } catch (err) {
     if (err instanceof SiteDataBlockedError) {
+      trackProAuthUnavailable('pro-page', 'site_data_blocked', 'load-clerk');
       showCheckoutErrorToast(SITE_DATA_BLOCKED_MESSAGE);
       return false;
     }
     console.error('[checkout] Failed to load Clerk:', err);
-    Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'load-clerk' } });
+    trackProAuthUnavailable('pro-page', classifyAuthUnavailableThrown(err), 'load-clerk');
+    Sentry.captureException(err, {
+      tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+      fingerprint: ['pro-auth-failed', 'pro-marketing', 'load-clerk', errorNameForFingerprint(err)],
+    });
     showCheckoutErrorToast('Sign-in could not load. Please try again.');
     return false;
   }
@@ -423,7 +449,11 @@ async function startCheckoutInner(
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
       trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
-      Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: `checkout-${form}` } });
+      trackProAuthUnavailable('pro-page', 'auth_open_failed', `checkout-${form}`);
+      Sentry.captureException(err, {
+        tags: { surface: 'pro-marketing', action: `checkout-${form}`, kind: 'auth_surface_failed' },
+        fingerprint: ['pro-auth-failed', 'pro-marketing', `checkout-${form}`, errorNameForFingerprint(err)],
+      });
       showCheckoutErrorToast(`${form === 'sign-up' ? 'Sign-up' : 'Sign-in'} could not open. Please try again.`);
       return false;
     }
@@ -508,7 +538,11 @@ async function confirmDesktopAccount(
       await c.signOut(() => c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl }));
     } catch (err) {
       console.error('[checkout] Failed to switch account:', err);
-      Sentry.captureException(err, { tags: { surface: 'pro-marketing', action: 'desktop-account-switch' } });
+      trackProAuthUnavailable('pro-page', 'auth_open_failed', 'desktop-account-switch');
+      Sentry.captureException(err, {
+        tags: { surface: 'pro-marketing', action: 'desktop-account-switch', kind: 'auth_surface_failed' },
+        fingerprint: ['pro-auth-failed', 'pro-marketing', 'desktop-account-switch', errorNameForFingerprint(err)],
+      });
       showCheckoutErrorToast('Sign-in could not open. Please try again.');
     }
   }
@@ -646,6 +680,20 @@ async function doCheckout(
     const token = await getAuthToken();
     if (!token) {
       console.error('[checkout] No auth token after retry');
+      trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+        surface: 'pro-page',
+        reason: 'no_token',
+        productId: bucketProductIdForAnalytics(productId),
+      });
+      Sentry.captureMessage('Checkout missing auth token after retry', {
+        level: 'warning',
+        tags: {
+          surface: 'pro-marketing',
+          code: 'session_expired',
+          kind: 'checkout_request_failed',
+        },
+        fingerprint: ['checkout-error', 'pro-marketing', 'no-token'],
+      });
       showCheckoutErrorToast('Your sign-in could not be verified. Please sign in again and retry.');
       return false;
     }
@@ -811,9 +859,10 @@ async function doCheckout(
         // `idempotency_conflict` a replay draws when it races a still-running
         // first attempt. The dashboard classifies that as retryable; here it
         // has no branch at all. Reporting is the half that was never mirrored.
+        const httpReason = classifyCheckoutUnavailableHttpStatus(resp.status);
         trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
           surface: 'pro-page',
-          reason: classifyCheckoutUnavailableHttpStatus(resp.status),
+          reason: httpReason,
           productId: bucketProductIdForAnalytics(productId),
         });
         Sentry.captureMessage(`Checkout edge error: ${resp.status}`, {
@@ -825,6 +874,7 @@ async function doCheckout(
             // same contract src/services/checkout-sentry-policy.ts encodes.
             kind: 'checkout_request_failed',
           },
+          fingerprint: ['checkout-edge-error', 'pro-marketing', httpReason],
           extra: {
             httpStatus: resp.status,
             serverMessage: err?.message ?? err?.error,
@@ -851,7 +901,12 @@ async function doCheckout(
       });
       Sentry.captureMessage('Checkout returned 200 without a usable checkout_url', {
         level: 'error',
-        tags: { surface: 'pro-marketing', code: 'missing_checkout_url' },
+        tags: {
+          surface: 'pro-marketing',
+          code: 'missing_checkout_url',
+          kind: 'checkout_request_failed',
+        },
+        fingerprint: ['checkout-error', 'pro-marketing', 'missing_checkout_url'],
       });
       showCheckoutErrorToast();
       return false;
@@ -888,6 +943,7 @@ async function doCheckout(
         code: 'service_unavailable',
         kind: 'checkout_request_failed',
       },
+      fingerprint: ['checkout-request-failed', 'pro-marketing', 'exception', errorNameForFingerprint(err)],
       extra: {
         primaryApiBase: apiBase,
         fallbackUrl: checkoutFallbackUrl,
@@ -1148,14 +1204,37 @@ async function openBillingPortal(
     }
   };
 
+  const primaryUrl = `${apiBase}/customer-portal`;
+  const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/customer-portal');
+  const idempotencyKey = crypto.randomUUID();
+  const requestPortal = (url: string): Promise<Response> => fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Idempotency-Key': idempotencyKey,
+    },
+    signal: createTimeoutSignal(15_000),
+  });
+
   try {
-    const resp = await fetch(`${apiBase}/customer-portal`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      signal: createTimeoutSignal(15_000),
-    });
+    let resp: Response | undefined;
+    let primaryErr: unknown;
+    try {
+      resp = await requestPortal(primaryUrl);
+    } catch (err) {
+      primaryErr = err;
+    }
+    const primaryErrName = (primaryErr as { name?: unknown } | null)?.name;
+    if (
+      fallbackUrl
+      && ((resp && isRetryableProFailoverStatus(resp.status))
+        || (primaryErr !== undefined && primaryErrName !== 'TimeoutError' && primaryErrName !== 'AbortError'))
+    ) {
+      resp = await requestPortal(fallbackUrl);
+    } else if (primaryErr !== undefined) {
+      throw primaryErr;
+    }
+    if (!resp) throw new Error('Customer portal response missing');
 
     const result = await resp.json().catch(() => ({}));
     const url = typeof result?.portal_url === 'string'
@@ -1164,11 +1243,33 @@ async function openBillingPortal(
 
     if (!resp.ok) {
       console.error('[checkout] Customer portal error:', resp.status, result);
+      const bucket = resp.status >= 500 ? '5xx' : resp.status === 404 ? '404' : '4xx';
+      Sentry.captureMessage(`Customer portal error: ${resp.status}`, {
+        level: 'warning',
+        tags: {
+          surface: 'pro-marketing',
+          component: 'dodo-billing',
+          action: 'open-billing-portal',
+          kind: 'billing_portal_failed',
+        },
+        fingerprint: ['billing-portal-failed', 'pro-marketing', bucket],
+        extra: { httpStatus: resp.status },
+      });
     }
 
     navigate(url);
   } catch (err) {
     console.error('[checkout] Failed to open billing portal:', err);
+    Sentry.captureException(err, {
+      level: 'warning',
+      tags: {
+        surface: 'pro-marketing',
+        component: 'dodo-billing',
+        action: 'open-billing-portal',
+        kind: 'billing_portal_failed',
+      },
+      fingerprint: ['billing-portal-failed', 'pro-marketing', errorNameForFingerprint(err)],
+    });
     navigate(DODO_PORTAL_FALLBACK_URL);
   }
 }

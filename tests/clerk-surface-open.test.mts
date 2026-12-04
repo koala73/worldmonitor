@@ -230,3 +230,49 @@ describe('reportClerkSurfaceFailure (#9396)', () => {
     assert.match(notices[0]!, /create (an )?account/i);
   });
 });
+
+describe('Clerk UMD injectScript timeout', () => {
+  for (const [label, loader] of [
+    ['dashboard clerk.ts', () => import('../src/services/clerk.ts')],
+    ['/pro clerk.ts', () => import('../pro-test/src/services/clerk.ts')],
+  ] as const) {
+    it(`${label} rejects with TimeoutError and removes a stalled <script> tag`, async () => {
+      const { injectScript } = await loader();
+      const appended: Array<{ removed: boolean }> = [];
+      const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+      const fakeDoc = {
+        createElement: () => {
+          const el = {
+            src: '',
+            async: false,
+            removed: false,
+            setAttribute: () => {},
+            addEventListener: () => {},
+            remove: () => { el.removed = true; },
+          };
+          return el;
+        },
+        head: {
+          appendChild: (el: { removed: boolean }) => { appended.push(el); },
+        },
+      };
+      Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: fakeDoc });
+      try {
+        await assert.rejects(
+          () => injectScript('https://clerk.worldmonitor.app/npm/stalled.js', undefined, 20),
+          (err: unknown) => {
+            assert.ok(err instanceof Error);
+            assert.equal(err.name, 'TimeoutError');
+            assert.match(err.message, /timed out loading/i);
+            return true;
+          },
+        );
+        assert.equal(appended.length, 1);
+        assert.equal(appended[0]!.removed, true);
+      } finally {
+        if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+        else Reflect.deleteProperty(globalThis, 'document');
+      }
+    });
+  }
+});
