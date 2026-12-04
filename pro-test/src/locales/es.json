@@ -669,14 +669,14 @@
     "title": "Novedades en World Monitor",
     "subtitle": "Nuevas funciones de los últimos 30 días — correcciones e infraestructura no incluidas.",
     "proTag": "Pro",
-    "m1": "Perspectiva mediática — cómo los medios de cada país cubren a cualquier país, para agentes de IA y la API",
-    "m2": "Niveles de agua estratégicos — niveles medidos por lidar satelital en 50 embalses y lagos, en el mapa y para agentes de IA",
-    "m3": "Recuento de fuentes que corroboran en alertas, resúmenes y ventanas del mapa, más una página pública /trust",
-    "m4": "Seguimiento automático de ataques — el riesgo de un país sube bajo ataque y se recupera cuando cesan",
-    "m5": "Cierres de espacio aéreo a partir de NOTAM de la FAA y una capa de mapa de emergencias aéreas reportadas",
-    "m6": "Mapa de actividad industrial con datos satelitales de NO2 de Sentinel-5P",
-    "m7": "Flujos de capital de 230 economías y de cualquier par de países, para agentes de IA y la API",
-    "m8": "Panel en la terminal y mapa CLI con zoom — brew install worldmonitor"
+    "m1": "Aplicación de ChatGPT — World Monitor en ChatGPT con vistas a pantalla completa de noticias y países, además de vistas en el panel lateral de Claude y el complemento de Antigravity",
+    "m2": "Orbital Watch — cuándo pasan satélites de observación sobre cualquier punto, con imágenes de archivo, comparación antes y después y trazas de paso en el mapa",
+    "m3": "Monitor AIS en directo del estrecho de Ormuz y Bab el-Mandeb — cruces de petroleros, flujos de desvío por Fuyaira y una capa de mapa de transbordos entre buques en el golfo de Omán",
+    "m4": "Analista de IA flotante — siempre junto al mapa, abre paneles, cambia de capa y hace zoom en países con opción integrada de deshacer, además de una vista previa gratuita",
+    "m5": "Alertas de hallazgos de inteligencia — alertas automáticas ante convergencia de señales, picos de velocidad y repuntes militares en todos los canales de alerta",
+    "m6": "Panel Perspectiva mediática — cómo enmarcan una noticia los medios de cada país y cómo se cubre cualquier país en el extranjero",
+    "m7": "Memoria histórica de inteligencia — los análisis a fondo por país y el analista de IA recuperan eventos pasados similares",
+    "m8": "Alertas de colapso del tráfico aéreo nacional — alertas en tiempo real cuando se desploman las salidas de vuelos comerciales en EE. UU., Reino Unido, Francia, Alemania, España o Italia"
   },
   "sourceMarquee": {
     "label": "Fuentes que monitoreamos"
