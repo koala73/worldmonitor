@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% έκπτωση Pro Yearly",
       "srReferencePrice": "Σε σύγκριση με:",
       "srOfferPrice": "Τιμή προσφοράς:",
-      "stripEnds": "Λήγει {{date}}.",
+      "stripEnds": "Παράταση — λήγει {{date}}.",
       "cancelNote": "Ακύρωση ανά πάσα στιγμή. Ακυρώστε πριν λήξει το πρώτο έτος σας και δεν θα χρεωθείτε ξανά.",
       "annualNoteShort": "{{perMonth}}/μήνα, χρέωση ετησίως. Στη συνέχεια {{listPrice}}/έτος.",
       "annualNoteShortYearlyOnly": "Στη συνέχεια {{listPrice}}/έτος."

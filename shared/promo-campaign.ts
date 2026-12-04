@@ -36,11 +36,12 @@ export interface PromoCampaign {
 }
 
 /**
- * Black Friday 2026: 60% off the first year of Pro Yearly, until 23:45 UTC on
- * Friday 4 December. Dodo discount dsc_0NsmwQ6SsXiCP60KPHg4X: amount 6000 bps,
- * one cycle, restricted to Pro Yearly, expiring 2026-12-04T23:59:59.999Z, so
- * the server stops 15 minutes before Dodo does. `percentOff` must match the
- * Dodo amount; it is never derived from the code text.
+ * Black Friday 2026: 60% off the first year of Pro Yearly, extended through
+ * 23:45 UTC on Sunday 6 December. Dodo discount dsc_0NsmwQ6SsXiCP60KPHg4X:
+ * amount 6000 bps, one cycle, restricted to Pro Yearly, expiring
+ * 2026-12-06T23:59:59.999Z, so the server stops 15 minutes before Dodo does.
+ * `percentOff` must match the Dodo amount; it is never derived from the code
+ * text.
  */
 export const ACTIVE_PROMO: PromoCampaign | null = {
   id: 'black-friday-2026',
@@ -50,7 +51,7 @@ export const ACTIVE_PROMO: PromoCampaign | null = {
   monthlyPlanKey: 'pro_monthly',
   percentOff: 60,
   startsAtMs: Date.UTC(2026, 10, 26, 0, 0, 0),
-  endsAtMs: Date.UTC(2026, 11, 4, 23, 45, 0),
+  endsAtMs: Date.UTC(2026, 11, 6, 23, 45, 0),
 };
 
 /** The running promotion, or null when none is configured or it has ended. */

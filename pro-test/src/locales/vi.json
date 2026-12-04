@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: Giảm {{percent}}% Pro Yearly",
       "srReferencePrice": "So với:",
       "srOfferPrice": "Giá ưu đãi:",
-      "stripEnds": "Kết thúc {{date}}.",
+      "stripEnds": "Gia hạn — kết thúc {{date}}.",
       "cancelNote": "Hủy bất kỳ lúc nào. Hủy trước khi năm đầu tiên kết thúc và bạn sẽ không bị tính phí lần nữa.",
       "annualNoteShort": "{{perMonth}}/tháng, thanh toán hàng năm. Sau đó {{listPrice}}/năm.",
       "annualNoteShortYearlyOnly": "Sau đó {{listPrice}}/năm."

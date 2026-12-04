@@ -627,7 +627,7 @@ describe("D1: the recovery email", () => {
 
   test("a retry sends the stored email even when the price has changed since", async () => {
     // Inside the Black Friday 2026 window, so the first attempt quotes the offer.
-    vi.setSystemTime(Date.UTC(2026, 11, 4, 20, 0, 0));
+    vi.setSystemTime(Date.UTC(2026, 11, 6, 20, 0, 0));
     const t = convexTest(schema, modules);
     await seedUser(t);
     await seedSession(t, { occurredAt: Date.now() - 50 * MINUTE_MS, productId: PRO_ANNUAL });
@@ -640,8 +640,8 @@ describe("D1: the recovery email", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await runScan(t);
 
-    // The offer ends at 23:45 UTC; a freshly built email would quote list price.
-    vi.setSystemTime(Date.UTC(2026, 11, 5, 0, 30, 0));
+    // The offer ends on 6 Dec at 23:45 UTC; a freshly built email would quote list price.
+    vi.setSystemTime(Date.UTC(2026, 11, 7, 0, 30, 0));
     expect((await runScan(t)).retried).toBe(1);
 
     const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);

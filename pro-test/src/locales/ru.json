@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Чёрная пятница: скидка {{percent}}% на Pro Yearly",
       "srReferencePrice": "Сравнение с:",
       "srOfferPrice": "Цена предложения:",
-      "stripEnds": "Завершается {{date}}.",
+      "stripEnds": "Продлено — завершается {{date}}.",
       "cancelNote": "Отмена в любой момент. Отмените до конца первого года, и повторного списания не будет.",
       "annualNoteShort": "{{perMonth}}/мес., счёт ежегодно. Затем {{listPrice}}/год.",
       "annualNoteShortYearlyOnly": "Затем {{listPrice}}/год."

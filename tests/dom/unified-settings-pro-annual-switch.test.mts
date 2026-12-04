@@ -190,7 +190,7 @@ afterEach(() => {
 });
 
 const DURING_OFFER = Date.UTC(2026, 10, 27, 12, 0, 0);
-const AFTER_OFFER = Date.UTC(2026, 11, 5, 0, 0, 0);
+const AFTER_OFFER = PROMO.endsAtMs + 60_000;
 
 function proSubscription(planKey: string, status: SubscriptionInfo['status'] = 'active'): SubscriptionInfo {
   return { planKey, displayName: 'Pro', status, currentPeriodEnd: Date.now() + 1e9, renewalVerificationState: null };

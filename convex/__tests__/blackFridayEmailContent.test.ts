@@ -130,7 +130,9 @@ describe("the offer the copy states matches the promo config", () => {
 
   // Skips itself once the campaign is retired (ACTIVE_PROMO = null or a new one).
   test.runIf(ACTIVE_PROMO?.id === BLACK_FRIDAY_OFFER.campaignId)("the running promotion is this offer", () => {
-    expect(ACTIVE_PROMO?.endsAtMs).toBe(BLACK_FRIDAY_OFFER.endsAtMs);
+    // The site/checkout offer was extended through 6 Dec with no extra email send;
+    // the sent email copy stays pinned to its original 4 Dec deadline.
+    expect(ACTIVE_PROMO!.endsAtMs).toBeGreaterThanOrEqual(BLACK_FRIDAY_OFFER.endsAtMs);
     expect(ACTIVE_PROMO?.percentOff).toBe(60);
     expect(ACTIVE_PROMO?.planKey).toBe("pro_annual");
     expect(ACTIVE_PROMO?.monthlyPlanKey).toBe("pro_monthly");

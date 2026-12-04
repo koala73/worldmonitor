@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% kedvezmény a Pro Éves verzióra",
       "srReferencePrice": "Összehasonlítva:",
       "srOfferPrice": "Ajánlati ár:",
-      "stripEnds": "Lejár: {{date}}.",
+      "stripEnds": "Meghosszabbítva — lejár: {{date}}.",
       "cancelNote": "Bármikor lemondhatod. Ha az első év vége előtt lemondod, nem terhelünk meg újra.",
       "annualNoteShort": "{{perMonth}}/hó, éves számlázással. Utána {{listPrice}}/év.",
       "annualNoteShortYearlyOnly": "Utána {{listPrice}}/év."

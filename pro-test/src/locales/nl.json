@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% korting op Pro Yearly",
       "srReferencePrice": "Vergeleken met:",
       "srOfferPrice": "Aanbiedingsprijs:",
-      "stripEnds": "Eindigt {{date}}.",
+      "stripEnds": "Verlengd — eindigt {{date}}.",
       "cancelNote": "Annuleer op elk moment. Annuleer voor het einde van je eerste jaar en je wordt niet opnieuw gefactureerd.",
       "annualNoteShort": "{{perMonth}}/maand, jaarlijks gefactureerd. Daarna {{listPrice}}/jaar.",
       "annualNoteShortYearlyOnly": "Daarna {{listPrice}}/jaar."
