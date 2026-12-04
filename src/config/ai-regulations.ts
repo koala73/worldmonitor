@@ -1270,6 +1270,10 @@ export const AI_REGULATIONS: AIRegulation[] = [
     status: 'active',
     announcedDate: '2025-12-10',
     effectiveDate: '2026-03-01',
+    deadlines: [
+      { date: '2027-03-01', label: 'AI systems in operation before March 1, 2026 must comply (Article 35.1(b))', source: 'https://en.baochinhphu.vn/viet-nams-law-on-artificial-intelligence-111260715113551787.htm' },
+      { date: '2027-09-01', label: 'Existing AI systems in healthcare, education and finance must comply (Article 35.1(a))', source: 'https://en.baochinhphu.vn/viet-nams-law-on-artificial-intelligence-111260715113551787.htm' },
+    ],
     scope: ['High-Risk AI', 'Generative AI', 'AI Industry Promotion'],
     keyProvisions: [
       'AI systems classified as high, medium or low risk',

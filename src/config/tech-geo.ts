@@ -371,7 +371,7 @@ export const ACCELERATORS: Accelerator[] = [
   { id: 'dmz', name: 'DMZ', city: 'Toronto', country: 'Canada', lat: 43.6577, lon: -79.3788, type: 'incubator', founded: 2010 },
   { id: 'ubc-venture-founder', name: 'UBC Venture Founder', city: 'Vancouver', country: 'Canada', lat: 49.2606, lon: -123.246, type: 'accelerator' },
   // ============ LATIN AMERICA & CARIBBEAN (Programs active in 2025/2026, one or two per hub city) ============
-  { id: 'incubate-palermo', name: 'IncuBAte (Universidad de Palermo)', city: 'Buenos Aires', country: 'Argentina', lat: -34.5885, lon: -58.4108, type: 'incubator', founded: 2026 },
+  { id: 'incubate-palermo', name: 'IncuBAte (Universidad de Palermo)', city: 'Buenos Aires', country: 'Argentina', lat: -34.5885, lon: -58.4108, type: 'incubator' },
   { id: 'distritolab', name: 'DistritoLab', city: 'Bogotá', country: 'Colombia', lat: 4.711, lon: -74.0721, type: 'accelerator' },
   // ============ EUROPE (Programs active in 2025/2026, one or two per hub city) ============
   { id: 'unternehmertum', name: 'UnternehmerTUM', city: 'Munich', country: 'Germany', lat: 48.1351, lon: 11.582, type: 'incubator', founded: 2002 },

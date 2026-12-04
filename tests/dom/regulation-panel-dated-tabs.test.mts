@@ -174,6 +174,17 @@ describe.each(TIMEZONES)('RegulationPanel Deadlines tab in %s', (tz) => {
     panel.destroy();
   });
 
+  it('counts down to Vietnam\'s AI Law transition deadlines', () => {
+    freezeClock('2026-12-04T12:00:00Z');
+    const { panel, content } = mount('deadlines');
+
+    const vietnam = [...content.querySelectorAll('.deadline-item')]
+      .filter((item) => text(item.querySelector('h5')) === 'Vietnam AI Law')
+      .map((item) => text(item.querySelector('.deadline-date')));
+    expect(vietnam).toEqual(['📅 March 1, 2027', '📅 September 1, 2027']);
+    panel.destroy();
+  });
+
   it('counts down to the EU AI Act staged dates on 2026-11-02 and lists the later high-risk dates', () => {
     freezeClock('2026-11-02T12:00:00Z');
     const { panel, content } = mount('deadlines');
