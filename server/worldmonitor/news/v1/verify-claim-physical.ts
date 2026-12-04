@@ -214,18 +214,22 @@ async function inspectMediaProvenance(
     readCache(`${MEDIA_SIGHTING_KEY_PREFIX}meta`, false),
     ...keyPairs.map(({ key }) => readCache(key, false)),
   ]);
+  const hasIndexMeta = metaRead.status === 'hit' && Boolean(metaRead.value);
+  let uncheckedUrlCount = 0;
   for (const read of reads) {
     if (read.status === 'error') {
       degraded = true;
       continue;
     }
-    if (read.status === 'hit') {
-      historicalSightings.push(...parseHistoricalSightingRows(read.value));
+    const rows = read.status === 'hit' ? parseHistoricalSightingRows(read.value) : [];
+    if (rows.length > 0) {
+      historicalSightings.push(...rows);
+    } else if (!hasIndexMeta) {
+      uncheckedUrlCount++;
     }
   }
 
-  const historicalIndexUnavailable =
-    historicalSightings.length === 0 && (metaRead.status !== 'hit' || !metaRead.value);
+  const historicalIndexUnavailable = uncheckedUrlCount > 0;
   if (historicalIndexUnavailable) {
     degraded = true;
   }
@@ -357,7 +361,7 @@ export async function runVerifyClaimPhysical(
   let caveat = verdict.caveat;
   if (media.historicalIndexUnavailable) {
     rulesEvaluated.push('rule:media_history_index_unavailable');
-    caveat = `${caveat} Historical media-reuse index is currently unavailable; submitted media URLs were collapsed for duplicates only and not checked against prior windows.`;
+    caveat = `${caveat} Historical media-reuse index is currently unavailable for one or more submitted media URLs; unchecked URLs were collapsed for duplicates only and could not be checked against prior windows.`;
   }
 
   const verdictTrace: PhysicalVerdictTrace = {

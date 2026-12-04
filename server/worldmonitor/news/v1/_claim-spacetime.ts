@@ -87,6 +87,7 @@ export interface SpacetimeResolution {
   readonly nearbyWatchedSiteId: string | null;
   readonly targetAirportIata?: string | null;
   readonly targetAirportIcao?: string | null;
+  readonly targetAirportConflict?: boolean;
   readonly isCountryScoped?: boolean;
   readonly abstentionReason: string | null;
 }
@@ -301,11 +302,32 @@ interface CatalogMatch {
   readonly matchedLength: number;
 }
 
+function hasAviationContext(claim: string, category: ClaimCategory): boolean {
+  return (
+    category === 'airspace_closure' ||
+    /\b(airport|airspace|notam|flight|flights|runway|tarmac)\b/i.test(claim)
+  );
+}
+
+function matchNamedAirports(claim: string, category: ClaimCategory): readonly (typeof MONITORED_AIRPORTS)[number][] {
+  const normalizedClaim = normalizeMatchText(claim);
+  const aviationContext = hasAviationContext(claim, category);
+  const matches: (typeof MONITORED_AIRPORTS)[number][] = [];
+  for (const airport of MONITORED_AIRPORTS) {
+    const explicitAliases = [normalizeMatchText(airport.name), normalizeMatchText(`${airport.city} airport`)];
+    const matchedName = explicitAliases.some((alias) => alias.length >= 4 && containsWholePhrase(normalizedClaim, alias));
+    const matchedIata = aviationContext && new RegExp(`\\b${escapeRegExp(airport.iata)}\\b`).test(claim);
+    const matchedIcao = new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i').test(claim);
+    if (matchedName || matchedIata || matchedIcao) {
+      matches.push(airport);
+    }
+  }
+  return matches;
+}
+
 function matchCatalogEntries(claim: string, category: ClaimCategory, catalog: readonly CatalogEntry[]): CatalogMatch[] {
   const normalizedClaim = normalizeMatchText(claim);
-  const aviationContext =
-    category === 'airspace_closure' ||
-    /\b(airport|airspace|notam|flight|flights|runway|tarmac)\b/i.test(claim);
+  const aviationContext = hasAviationContext(claim, category);
 
   const matches: CatalogMatch[] = [];
   for (const entry of catalog) {
@@ -354,14 +376,15 @@ function cleanCandidatePhrase(raw: string): string {
 
 /** Extracts the strongest candidate geographic phrase from a claim for bounded geocoder lookup. */
 export function extractCandidatePlacePhrase(claim: string): string | null {
+  const normalizedClaim = claim.normalize('NFC');
   const prepRe = /(?<![\p{L}\p{N}])(?:in|near|at|off|around|over|across|outside|beside|towards)\s+([\p{L}\p{N}'’-]+(?:\s+(?:of|the|el|al|[\p{L}\p{N}'’-]+)){0,4})/giu;
-  for (const match of claim.matchAll(prepRe)) {
+  for (const match of normalizedClaim.matchAll(prepRe)) {
     const cleaned = cleanCandidatePhrase(match[1] ?? '');
     if (cleaned.length >= 2) return cleaned;
   }
 
   const properSeqRe = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}'’-]+(?:\s+(?:of|the|el|al|\p{Lu}[\p{L}\p{N}'’-]+)){0,3})(?![\p{L}\p{N}])/gu;
-  for (const match of claim.matchAll(properSeqRe)) {
+  for (const match of normalizedClaim.matchAll(properSeqRe)) {
     const cleaned = cleanCandidatePhrase(match[1] ?? '');
     if (cleaned.length >= 3) return cleaned;
   }
@@ -467,6 +490,10 @@ export async function resolveClaimSpacetime(
     Number.isFinite(input.lon)
   ) {
     const nearest = findNearestWatchedSite(input.lat, input.lon, NEARBY_WATCHED_SITE_KM, watchedSites);
+    const namedAirports = matchNamedAirports(input.claim, claimCategory);
+    const targetAirportIata = namedAirports.length === 1 ? namedAirports[0]!.iata : null;
+    const targetAirportIcao = namedAirports.length === 1 ? namedAirports[0]!.icao : null;
+    const targetAirportConflict = namedAirports.length > 1;
     const countryCode =
       normalizeCountryToIso2(nearest?.site.countryCode) ??
       findUniqueAirportCountry(input.lat, input.lon) ??
@@ -487,8 +514,9 @@ export async function resolveClaimSpacetime(
       countryName: null,
       surface: nearest?.site.surface ?? null,
       nearbyWatchedSiteId: nearest?.site.id ?? null,
-      targetAirportIata: null,
-      targetAirportIcao: null,
+      targetAirportIata,
+      targetAirportIcao,
+      targetAirportConflict,
       isCountryScoped: false,
       abstentionReason: null,
     };

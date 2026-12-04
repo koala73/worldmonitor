@@ -35,7 +35,8 @@ class CallerBudgetRefusal extends ApiError {
   }
 }
 
-export const isCallerBudgetRefusal = (error: unknown): boolean => error instanceof CallerBudgetRefusal;
+export const isCallerBudgetRefusal = (error: unknown): boolean =>
+  error instanceof CallerBudgetRefusal || error instanceof GeocoderBudgetError;
 
 export class GeocoderBudgetError extends Error {
   constructor(message = 'Geocoder budget exhausted') {

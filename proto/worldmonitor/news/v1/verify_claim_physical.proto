@@ -18,7 +18,11 @@ message VerifyClaimPhysicalRequest {
   // Optional explicit target longitude in decimal degrees [-180, 180].
   optional double lon = 3 [(buf.validate.field).double.gte = -180, (buf.validate.field).double.lte = 180];
   // Optional claimed event timestamp in Unix epoch milliseconds.
-  optional int64 claimed_at_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  optional int64 claimed_at_ms = 4 [
+    (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER,
+    (buf.validate.field).int64.gte = 946684800000,
+    (sebuf.http.field_examples) = { values: ["1775000000000"] }
+  ];
   // Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
   repeated string media_urls = 5 [
     (buf.validate.field).repeated.max_items = 5,

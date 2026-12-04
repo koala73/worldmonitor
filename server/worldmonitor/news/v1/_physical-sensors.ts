@@ -26,7 +26,7 @@ import {
   type SensorObservation,
 } from '../../../../shared/physical-corroboration';
 import { readUkmtoSnapshot } from '../../../../shared/ukmto-incidents';
-import { AVIATIONSTACK_AIRPORTS, FAA_AIRPORTS, MONITORED_AIRPORTS } from '../../../../src/config/airports';
+import { MONITORED_AIRPORTS } from '../../../../src/config/airports';
 import { CHOKEPOINT_REGISTRY } from '../../../../src/config/chokepoint-registry';
 import { ORBITAL_CATALOG_KEY } from '../../../_shared/cache-keys';
 import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
@@ -63,13 +63,84 @@ export const FIRMS_MONITORED_BBOXES: Readonly<Record<string, readonly [number, n
   Turkey: [26, 36, 45, 42],
 };
 
-function isWithinFirmsMonitoredRegion(lat: number, lon: number): boolean {
+function dedupeSorted(values: number[]): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const v of sorted) {
+    if (out.length === 0 || v - out[out.length - 1]! > 1e-9) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function isPointInFirmsMonitoredRegion(lat: number, lon: number): boolean {
+  if (lon < -180 || lon > 180 || lat < -90 || lat > 90) return false;
   for (const [west, south, east, north] of Object.values(FIRMS_MONITORED_BBOXES)) {
     if (lat >= south && lat <= north && lon >= west && lon <= east) {
       return true;
     }
   }
   return false;
+}
+
+function classifyFirmsRegionCoverage(lat: number, lon: number, radiusKm: number): 'full' | 'partial' | 'outside' {
+  const effectiveRadiusKm = Math.max(0, radiusKm);
+  if (effectiveRadiusKm === 0) {
+    return isPointInFirmsMonitoredRegion(lat, lon) ? 'full' : 'outside';
+  }
+  const dLat = effectiveRadiusKm / 111.32;
+  if (Math.abs(lat) + dLat >= 89.9) {
+    return isPointInFirmsMonitoredRegion(lat, lon) ? 'partial' : 'outside';
+  }
+  const qSouth = Math.max(-90, lat - dLat);
+  const qNorth = Math.min(90, lat + dLat);
+  const cosLat = Math.cos((Math.max(Math.abs(qSouth), Math.abs(qNorth)) * Math.PI) / 180);
+  const dLon = effectiveRadiusKm / (111.32 * cosLat);
+  const qWest = lon - dLon;
+  const qEast = lon + dLon;
+
+  const xSplits: number[] = [qWest, qEast];
+  const ySplits: number[] = [qSouth, qNorth];
+  for (const [west, south, east, north] of Object.values(FIRMS_MONITORED_BBOXES)) {
+    if (east <= qWest || west >= qEast || north <= qSouth || south >= qNorth) {
+      continue;
+    }
+    xSplits.push(Math.max(qWest, west), Math.min(qEast, east));
+    ySplits.push(Math.max(qSouth, south), Math.min(qNorth, north));
+  }
+
+  const xs = dedupeSorted(xSplits);
+  const ys = dedupeSorted(ySplits);
+  let hasCovered = false;
+  let hasUncovered = false;
+
+  for (let i = 0; i < xs.length - 1; i++) {
+    const x0 = xs[i]!;
+    const x1 = xs[i + 1]!;
+    const midLon = (x0 + x1) / 2;
+    const closestLon = Math.max(x0, Math.min(lon, x1));
+    for (let j = 0; j < ys.length - 1; j++) {
+      const y0 = ys[j]!;
+      const y1 = ys[j + 1]!;
+      const closestLat = Math.max(y0, Math.min(lat, y1));
+      if (haversineKm(lat, lon, closestLat, closestLon) > effectiveRadiusKm) {
+        continue;
+      }
+      const midLat = (y0 + y1) / 2;
+      if (isPointInFirmsMonitoredRegion(midLat, midLon)) {
+        hasCovered = true;
+      } else {
+        hasUncovered = true;
+      }
+      if (hasCovered && hasUncovered) {
+        return 'partial';
+      }
+    }
+  }
+
+  if (!hasCovered) return 'outside';
+  return hasUncovered ? 'partial' : 'full';
 }
 
 const WILDFIRE_CANONICAL_KEY = 'wildfire:fires:v1';
@@ -85,9 +156,6 @@ const OUTAGE_SEED_KEY = 'infra:outages:v1';
 const OUTAGE_META_KEY = 'seed-meta:infra:outages';
 const SEISMIC_SEED_KEY = 'seismology:earthquakes:v1';
 const SEISMIC_META_KEY = 'seed-meta:seismology:earthquakes';
-
-const FAA_AIRPORT_SET = new Set(FAA_AIRPORTS);
-const INTL_AIRPORT_SET = new Set(AVIATIONSTACK_AIRPORTS);
 
 export interface SensorAdapterContext {
   readonly spacetime: ResolvedSpacetime;
@@ -206,7 +274,7 @@ function checkRollingWindowCoverage(
   if (
     spacetime.windowStartMs < coverageStart ||
     (spacetime.windowEndMs <= nowMs && fetchedAt < spacetime.windowEndMs) ||
-    (spacetime.windowEndMs > nowMs && fetchedAt < nowMs - LIVE_OBSERVATION_LAG_MS)
+    (spacetime.windowEndMs > nowMs && (fetchedAt < anchorMs || fetchedAt < nowMs - LIVE_OBSERVATION_LAG_MS))
   ) {
     return {
       ok: false,
@@ -448,14 +516,21 @@ async function queryThermalAdapter(
     };
   }
 
-  if (!isWithinFirmsMonitoredRegion(spacetime.lat, spacetime.lon)) {
+  const regionCoverage = classifyFirmsRegionCoverage(spacetime.lat, spacetime.lon, spacetime.radiusKm);
+  if (regionCoverage !== 'full') {
     return {
       modality: 'thermal',
       state: 'blind',
-      summary: 'Target coordinates lie outside the nine regional bounding boxes polled by NASA FIRMS.',
+      summary:
+        regionCoverage === 'outside'
+          ? 'Target search area lies outside the nine regional bounding boxes polled by NASA FIRMS.'
+          : 'Target search radius extends outside the nine regional bounding boxes polled by NASA FIRMS.',
       sourceKey: WILDFIRE_CANONICAL_KEY,
       evidenceIds: [],
-      reasonCode: 'thermal_outside_monitored_regions',
+      reasonCode:
+        regionCoverage === 'outside'
+          ? 'thermal_outside_monitored_regions'
+          : 'thermal_partial_monitored_region_coverage',
     };
   }
 
@@ -468,7 +543,7 @@ async function queryThermalAdapter(
   if (partialFirms) {
     return {
       modality: 'thermal',
-      state: 'blind',
+      state: 'unavailable',
       summary: 'NASA FIRMS snapshot reported partial or degraded region coverage.',
       sourceKey: WILDFIRE_CANONICAL_KEY,
       evidenceIds: [],
@@ -674,13 +749,24 @@ async function queryAviationAdapter(
   loadNotams: typeof loadNotamClosures,
 ): Promise<SensorObservation> {
   const { spacetime, resolution, nowMs, anchorMs } = ctx;
+  if (resolution.targetAirportConflict) {
+    return {
+      modality: 'aviation',
+      state: 'blind',
+      summary: 'Claim names multiple airports that conflict with target coordinates.',
+      sourceKey: AVIATION_NOTAM_KEY,
+      evidenceIds: [],
+      reasonCode: 'aviation_named_airport_conflict',
+    };
+  }
+
   const searchRadiusKm = Math.max(spacetime.radiusKm, 75);
   const targetIata = resolution.targetAirportIata?.toUpperCase() ?? null;
   const targetIcao = resolution.targetAirportIcao?.toUpperCase() ?? null;
   const scopedToNamedAirport = Boolean(targetIata || targetIcao);
 
-  // When a claim names a specific airport, evaluate only that airport so nearby
-  // hubs (e.g., EWR vs JFK) cannot corroborate or mask the named airport.
+  // When a claim names a specific airport, evaluate only that airport within radius
+  // so neighboring hubs (e.g., EWR vs JFK) cannot corroborate or mask it.
   const nearbyAirports = MONITORED_AIRPORTS.filter((airport) =>
     scopedToNamedAirport
       ? (targetIata !== null && airport.iata.toUpperCase() === targetIata) ||
@@ -691,17 +777,19 @@ async function queryAviationAdapter(
       airport,
       distanceKm: haversineKm(spacetime.lat, spacetime.lon, airport.lat, airport.lon),
     }))
-    .filter((entry) => (scopedToNamedAirport ? true : entry.distanceKm <= searchRadiusKm))
+    .filter((entry) => entry.distanceKm <= searchRadiusKm)
     .sort((a, b) => a.distanceKm - b.distanceKm);
 
   if (nearbyAirports.length === 0) {
     return {
       modality: 'aviation',
       state: 'blind',
-      summary: `No monitored airport within ${Math.round(searchRadiusKm)} km of target coordinates.`,
+      summary: scopedToNamedAirport
+        ? 'Named airport conflicts with supplied target coordinates.'
+        : `No monitored airport within ${Math.round(searchRadiusKm)} km of target coordinates.`,
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [],
-      reasonCode: 'aviation_no_monitored_airport_nearby',
+      reasonCode: scopedToNamedAirport ? 'aviation_named_airport_conflict' : 'aviation_no_monitored_airport_nearby',
     };
   }
 
@@ -740,14 +828,6 @@ async function queryAviationAdapter(
         (Array.isArray(intlData.coverage) && intlData.coverage.every(isValidIntlCoverage))),
   );
   const intlAlerts = intlValid ? (intlData!.alerts as AirportDelayAlert[]) : [];
-  const intlCovered = new Set(
-    intlValid && Array.isArray(intlData?.coverage)
-      ? intlData.coverage
-          .filter(isValidIntlCoverage)
-          .filter((hub) => hub.status === 'normal' || hub.status === 'disruption')
-          .map((hub) => hub.iata)
-      : [],
-  );
 
   const notamData = notamResult.data;
   const closedIcaos = new Set(notamData?.closedIcaos ?? []);
@@ -793,10 +873,8 @@ async function queryAviationAdapter(
       continue;
     }
 
-    const coveredByFaa = FAA_AIRPORT_SET.has(airport.iata) && faaValid;
-    const coveredByIntl = INTL_AIRPORT_SET.has(airport.iata) && intlCovered.has(airport.iata);
-    const coveredByNotam = notamCovered.has(airport.icao);
-    if (!coveredNormalEntry && (coveredByFaa || coveredByIntl || coveredByNotam)) {
+    const coveredByNotam = !notamResult.unavailable && notamCovered.has(airport.icao);
+    if (!coveredNormalEntry && coveredByNotam) {
       coveredNormalEntry = { iata: airport.iata, distanceKm };
     }
   }
@@ -814,6 +892,17 @@ async function queryAviationAdapter(
     };
   }
 
+  if (notamResult.unavailable || (!faaValid && !intlValid)) {
+    return {
+      modality: 'aviation',
+      state: 'unavailable',
+      summary: 'Aviation NOTAM or airport delay caches are unavailable.',
+      sourceKey: AVIATION_NOTAM_KEY,
+      evidenceIds: [],
+      reasonCode: 'aviation_feeds_unavailable',
+    };
+  }
+
   if (coveredNormalEntry) {
     return {
       modality: 'aviation',
@@ -824,17 +913,6 @@ async function queryAviationAdapter(
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [`airport:${coveredNormalEntry.iata}`],
       reasonCode: 'aviation_normal_ops_observed',
-    };
-  }
-
-  if (notamResult.unavailable || (!faaValid && !intlValid)) {
-    return {
-      modality: 'aviation',
-      state: 'unavailable',
-      summary: 'Aviation NOTAM or airport delay caches are unavailable.',
-      sourceKey: AVIATION_NOTAM_KEY,
-      evidenceIds: [],
-      reasonCode: 'aviation_feeds_unavailable',
     };
   }
 
