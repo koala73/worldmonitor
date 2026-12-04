@@ -39,20 +39,22 @@ const TALLY_VERB = String.raw`(?:${CASUALTY_VERB}|fir(?:es?|ed|ing)|launch(?:es|
 const CLAUSE_CHAR = String.raw`(?:[^,.;:]|(?<=\d),(?=\d))`;
 // Stay inside the tally's own clause so neither a semicolon/comma boundary
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
-// subordinate clause ("as NATO summit begins in three days") suppresses a new strike.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)${CLAUSE_CHAR})`;
+// clause ("as NATO summit begins in three days", "warned it will launch ...")
+// suppresses a new strike or warning.
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
-// Reject multi-day counts inside a same-clause background phrase introduced by
-// after/following/despite/amid, including count modifiers or verbs in between
-// ("Russian drones hit Kyiv after at least 10 strikes over past three days",
-// "Russia launches fresh strikes on Kyiv, killing 5, after firing 200 drones in three days").
-const NOT_AFTER_BACKGROUND = String.raw`(?<!\b(?:after|following|despite|amid)\b${CLAUSE_CHAR}{0,80})`;
-const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)`;
-const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)`;
+// Reject multi-day counts preceded by a separate semicolon clause ("Israel
+// launches ground operation; 200 drones fired over past three days") or inside
+// a same-clause background/future phrase ("after at least 10 strikes",
+// "after firing 200 drones", "will launch 200 missiles in three days").
+const NOT_AFTER_BACKGROUND = String.raw`(?<!;[^;]{0,300})(?<!\b(?:after|following|despite|amid|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b${CLAUSE_CHAR}{0,80})`;
+const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
+const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
+const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
 // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
-// "bombs Beirut during three days of mourning" stays critical.
-const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN})`;
+// "bombs Beirut during/in three days of mourning" stays critical.
+const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN}(?!\s+of\b))`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not

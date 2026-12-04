@@ -54,6 +54,8 @@ const RUNNING_TOTALS = [
   'Amid ongoing clashes, 25 civilians killed in Sudan over the past three days',
   'Two days of Russian attacks on Kyiv claim 14 lives',
   'Two days of Russian attacks on Kyiv raise death toll to 40',
+  '200 drones fired over past three days',
+  '19 killed in Kyiv over past three days; UN calls emergency meeting',
 ];
 
 const NEW_EVENTS = [
@@ -125,7 +127,12 @@ const NEW_EVENTS = [
   'Over the past three days, 3 NATO countries joined the war',
   'Rebels claim 3 cities in two days',
   'US leaves 2 bases in three days',
+  'Israel launches ground operation; 200 drones fired over past three days',
+  'Russia will launch 200 missiles at Ukraine in three days',
+  'Over the past three days, Iran warned it will launch 200 missiles tomorrow',
+  'Over the past three days, Iran threatened to launch 200 missiles',
   'Israel bombs Beirut during three days of national mourning',
+  'Israel bombs Beirut in three days of national mourning',
   'IRGC reports three oil tanker explosions in Strait of Hormuz in one day',
 ];
 
