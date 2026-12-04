@@ -17,9 +17,12 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  classifyEntitlementTimeoutReason,
   startEntitlementWait,
+  type EntitlementWaitAuthSnapshot,
   type EntitlementWaitDeps,
   type EntitlementWaitState,
+  type EntitlementWaitTimeoutDiagnostic,
 } from '../src/services/checkout-entitlement-wait.ts';
 
 type Timer = { at: number; fn: () => void; every: number | null };
@@ -222,14 +225,21 @@ describe('checkout entitlement wait', () => {
   });
 
   it('stops watching once the late-activation grace window expires', () => {
-    start();
+    let doneCount = 0;
+    startEntitlementWait(
+      { timeoutMs: TIMEOUT_MS, pollMs: POLL_MS, lateGraceMs: GRACE_MS },
+      { ...deps(), onDone: () => { doneCount += 1; } },
+    );
     clock.advance(TIMEOUT_MS);
     assert.deepEqual(states, ['timeout']);
+    assert.equal(doneCount, 0, 'onDone must wait for the late-activation grace window');
     clock.advance(GRACE_MS + POLL_MS);
     assert.equal(clock.pendingCount(), 0, 'the grace window must be bounded, not a page-lifetime leak');
+    assert.equal(doneCount, 1, 'onDone must fire once when the grace window expires');
     // An activation after the window closed is nobody's business any more.
     grantWithEvent();
     assert.deepEqual(states, ['timeout'], 'no state may be reported after teardown');
+    assert.equal(doneCount, 1, 'onDone must never fire twice');
   });
 
   it('polls only until it settles — no timers survive an active resolution', () => {
@@ -240,5 +250,333 @@ describe('checkout entitlement wait', () => {
     assert.deepEqual(states, ['active']);
     assert.equal(clock.pendingCount(), 0, 'the deadline and the poll must both be cleared');
     assert.ok(unsubscribeCount >= 1, 'must unsubscribe once settled');
+  });
+
+  // ---- WORLDMONITOR-1HT: eager auth hydration, bounded retry, and sign-in recovery ----
+
+  it('1HT: starts ensureAuth immediately and retries transient failures to unlock without timeout', async () => {
+    let attempts = 0;
+    let authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: false,
+      authPending: true,
+      signedIn: false,
+      clerkHydrationError: null,
+    };
+    const flushMicrotasks = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        clerkRetryDelaysMs: [2_000, 5_000],
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+        ensureAuth: async () => {
+          attempts += 1;
+          if (attempts === 1) {
+            authSnap = {
+              ...authSnap,
+              authPending: false,
+              clerkHydrationError: { name: 'Error', message: '[clerk] failed to load' },
+            };
+            throw new Error('[clerk] failed to load');
+          }
+          authSnap = {
+            ...authSnap,
+            clerkReady: true,
+            authPending: false,
+            signedIn: true,
+            clerkHydrationError: null,
+          };
+          grantWithEvent();
+        },
+      },
+    );
+
+    await flushMicrotasks();
+    assert.equal(attempts, 1, 'first auth load must start immediately without waiting for poll');
+    assert.deepEqual(states, [], 'transient failure must stay pending, not flip to sign-in-required');
+
+    clock.advance(2_000);
+    await flushMicrotasks();
+    assert.equal(attempts, 2, 'must retry after the first backoff delay');
+    assert.deepEqual(states, ['active'], 'successful retry must unlock seamlessly');
+    assert.equal(timeoutReports, 0, 'recovered wait must not emit a timeout report');
+  });
+
+  it('1HT: reports clerk_load_failed diagnostic after exhausting retries at the deadline', async () => {
+    let attempts = 0;
+    const diagnostics: EntitlementWaitTimeoutDiagnostic[] = [];
+    const authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: false,
+      authPending: false,
+      signedIn: false,
+      clerkHydrationError: { name: 'TimeoutError', message: '[clerk] timed out loading clerk.browser.js' },
+    };
+    const flushMicrotasks = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        clerkRetryDelaysMs: [2_000, 5_000],
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+        onTimeoutReport: (diag) => {
+          timeoutReports += 1;
+          diagnostics.push(diag);
+        },
+        ensureAuth: async () => {
+          attempts += 1;
+          throw new Error('timed out');
+        },
+      },
+    );
+
+    await flushMicrotasks();
+    clock.advance(2_000);
+    await flushMicrotasks();
+    clock.advance(5_000);
+    await flushMicrotasks();
+    assert.equal(attempts, 3, 'initial attempt plus 2 retries');
+    assert.deepEqual(states, [], 'failed Clerk loads must stay pending until deadline');
+
+    clock.advance(TIMEOUT_MS);
+    assert.deepEqual(states, ['timeout']);
+    assert.equal(timeoutReports, 1);
+    assert.equal(diagnostics[0]?.reason, 'clerk_load_failed');
+    assert.equal(diagnostics[0]?.clerkLoadAttempts, 3);
+    assert.equal(diagnostics[0]?.clerkReady, false);
+    assert.equal(diagnostics[0]?.clerkHydrationError?.name, 'TimeoutError');
+  });
+
+  it('1HT: transitions to sign-in-required once Clerk confirms signed out, reports once, and still recovers on sign-in', async () => {
+    const authListeners: Array<() => void> = [];
+    const diagnostics: EntitlementWaitTimeoutDiagnostic[] = [];
+    let authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: false,
+      authPending: true,
+      signedIn: false,
+      clerkHydrationError: null,
+    };
+    const flushMicrotasks = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        signInRequiredSettleMs: 2_000,
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+        onAuthChange: (listener) => {
+          authListeners.push(listener);
+          return () => {};
+        },
+        onTimeoutReport: (diag) => {
+          timeoutReports += 1;
+          diagnostics.push(diag);
+        },
+        ensureAuth: async () => {
+          authSnap = {
+            ...authSnap,
+            clerkReady: true,
+            authPending: false,
+            signedIn: false,
+          };
+          for (const l of [...authListeners]) l();
+        },
+      },
+    );
+
+    await flushMicrotasks();
+    assert.deepEqual(states, [], 'must wait for the brief settle grace before showing sign-in-required');
+
+    clock.advance(2_000);
+    assert.deepEqual(states, ['sign-in-required']);
+    assert.equal(timeoutReports, 1);
+    assert.equal(diagnostics[0]?.reason, 'signed_out_after_checkout');
+    assert.equal(diagnostics[0]?.clerkReady, true);
+    assert.equal(diagnostics[0]?.signedIn, false);
+
+    // Passing the original 30s deadline must NOT double-report or overwrite sign-in-required.
+    clock.advance(TIMEOUT_MS);
+    assert.deepEqual(states, ['sign-in-required']);
+    assert.equal(timeoutReports, 1);
+
+    // Buyer clicks Sign in and authenticates inside the grace window -> unlocks immediately.
+    authSnap = { ...authSnap, signedIn: true };
+    grantWithEvent();
+    assert.deepEqual(states, ['sign-in-required', 'active']);
+    assert.equal(timeoutReports, 1);
+    assert.equal(clock.pendingCount(), 0);
+  });
+
+  it('1HT: cancels sign-in-required settle timer when the session hydrates before grace elapses', () => {
+    const authListeners: Array<() => void> = [];
+    let authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: true,
+      authPending: false,
+      signedIn: false,
+      clerkHydrationError: null,
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        signInRequiredSettleMs: 2_000,
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+        onAuthChange: (listener) => {
+          authListeners.push(listener);
+          return () => {};
+        },
+      },
+    );
+
+    clock.advance(1_000);
+    authSnap = { ...authSnap, signedIn: true };
+    for (const l of [...authListeners]) l();
+    clock.advance(5_000);
+    assert.deepEqual(states, [], 'a late sign-in before settle grace must cancel sign-in-required');
+    assert.equal(timeoutReports, 0);
+  });
+
+  it('1HT: upgrades timeout to sign-in-required when Clerk loads signed-out during late grace without double-reporting', () => {
+    let authSnap: EntitlementWaitAuthSnapshot = {
+      clerkConfigured: true,
+      clerkReady: false,
+      authPending: true,
+      signedIn: false,
+      clerkHydrationError: null,
+    };
+
+    startEntitlementWait(
+      {
+        timeoutMs: TIMEOUT_MS,
+        pollMs: POLL_MS,
+        lateGraceMs: GRACE_MS,
+        signInRequiredSettleMs: 2_000,
+      },
+      {
+        ...deps(),
+        getAuthDiagnostic: () => authSnap,
+      },
+    );
+
+    clock.advance(TIMEOUT_MS);
+    assert.deepEqual(states, ['timeout']);
+    assert.equal(timeoutReports, 1);
+
+    // Clerk finishes loading cleanly after the deadline, with no active session.
+    authSnap = { ...authSnap, clerkReady: true, authPending: false, signedIn: false };
+    clock.advance(POLL_MS + 2_000);
+    assert.deepEqual(states, ['timeout', 'sign-in-required']);
+    assert.equal(timeoutReports, 1, 'upgrading timeout to sign-in-required must not emit a second report');
+
+    // Buyer signs in during grace -> unlocks immediately.
+    authSnap = { ...authSnap, signedIn: true };
+    grantWithEvent();
+    assert.deepEqual(states, ['timeout', 'sign-in-required', 'active']);
+    assert.equal(timeoutReports, 1);
+  });
+
+  it('classifies every timeout reason accurately', () => {
+    assert.equal(classifyEntitlementTimeoutReason(null), 'entitlement_pending');
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: false,
+        authPending: false,
+        signedIn: false,
+        clerkHydrationError: { name: 'Error', message: 'failed' },
+      }),
+      'clerk_load_failed',
+    );
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: false,
+        authPending: true,
+        signedIn: false,
+        clerkHydrationError: null,
+      }),
+      'auth_pending',
+    );
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: true,
+        authPending: false,
+        signedIn: false,
+        clerkHydrationError: null,
+      }),
+      'signed_out_after_checkout',
+    );
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: true,
+        authPending: false,
+        signedIn: true,
+        clerkHydrationError: null,
+        entitlementVerificationStatus: 'unavailable',
+      }),
+      'entitlement_unavailable',
+    );
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: true,
+        authPending: false,
+        signedIn: true,
+        clerkHydrationError: null,
+        entitlementLoaded: true,
+        entitlementPlanKey: 'free',
+        entitlementVerificationStatus: 'ready',
+      }),
+      'entitlement_free',
+    );
+    assert.equal(
+      classifyEntitlementTimeoutReason({
+        clerkConfigured: true,
+        clerkReady: true,
+        authPending: false,
+        signedIn: true,
+        clerkHydrationError: null,
+        entitlementLoaded: false,
+        entitlementPlanKey: null,
+        entitlementVerificationStatus: 'pending',
+      }),
+      'entitlement_pending',
+    );
   });
 });

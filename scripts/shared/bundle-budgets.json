@@ -7,19 +7,19 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 428890
+    "raw": 432057
   },
   "chunks": {
     "analytics": {
-      "raw": 58772,
+      "raw": 59435,
       "files": 1
     },
     "auth-state": {
-      "raw": 645,
+      "raw": 1113,
       "files": 1
     },
     "clerk": {
-      "raw": 29398,
+      "raw": 31725,
       "files": 1
     },
     "convex-client": {
@@ -35,7 +35,7 @@
       "files": 1
     },
     "entitlements": {
-      "raw": 3105,
+      "raw": 3193,
       "files": 1
     },
     "font-settings": {
@@ -51,7 +51,7 @@
       "files": 1
     },
     "main": {
-      "raw": 151700,
+      "raw": 151321,
       "files": 1
     },
     "map-layer-definitions": {
@@ -97,11 +97,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1623698
+      "raw": 1634869
     },
     "chunks": {
       "App": {
-        "raw": 918716,
+        "raw": 926452,
         "files": 1
       },
       "ai-flow-settings": {
@@ -125,7 +125,7 @@
         "files": 1
       },
       "checkout": {
-        "raw": 17539,
+        "raw": 19875,
         "files": 1
       },
       "cloud-prefs-events": {
@@ -137,7 +137,7 @@
         "files": 1
       },
       "corroboration": {
-        "raw": 46595,
+        "raw": 46703,
         "files": 1
       },
       "cross-domain-storage": {
@@ -149,11 +149,11 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1582,
+        "raw": 1566,
         "files": 1
       },
       "feeds": {
-        "raw": 191035,
+        "raw": 191756,
         "files": 1
       },
       "index": {
@@ -161,7 +161,7 @@
         "files": 2
       },
       "intelligence-snapshots": {
-        "raw": 75777,
+        "raw": 75780,
         "files": 1
       },
       "layout-batch": {
@@ -209,11 +209,11 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8617,
+        "raw": 8620,
         "files": 1
       },
       "source-provenance": {
-        "raw": 190897,
+        "raw": 191188,
         "files": 1
       },
       "storage-quota": {
@@ -225,7 +225,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28280,
+        "raw": 28269,
         "files": 1
       }
     }
