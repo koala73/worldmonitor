@@ -141,6 +141,6 @@ For mutations this avoids duplicating the side effect, including async enqueues 
 ## Debugging
 
 - Every edge response includes `x-vercel-id` and `x-worldmonitor-deploy` headers — include those when reporting issues. An agent can send `x-vercel-id` as the `requestId` of a `report_issue` call.
-- A response without `x-vercel-id` came from Cloudflare, not from World Monitor. Report its `cf-ray` value instead. The most common cause is a [call from a Cloudflare Worker without an API key](#calls-from-cloudflare-workers-need-an-api-key).
+- A response without `x-vercel-id` came from Cloudflare, not from World Monitor. Report its `cf-ray` value instead. Check this in a server-side client or the browser's network panel: cross-origin JavaScript cannot read `x-vercel-id`, so `response.headers.get('x-vercel-id')` returns `null` even when World Monitor answered. The most common cause is a [call from a Cloudflare Worker without an API key](#calls-from-cloudflare-workers-need-an-api-key).
 - Sentry alerts forward to [status.worldmonitor.app](https://status.worldmonitor.app/).
 - `GET /api/health` and `GET /api/seed-health` show per-seed freshness; a stale seed is the most common root cause of unexpected empty payloads.
