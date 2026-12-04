@@ -175,3 +175,24 @@ describe('AI regulations dataset: Canada AIDA', () => {
     assert.ok(ca && !ca.proposedRegulations.includes('ca-aida'));
   });
 });
+
+describe('AI regulations dataset: identifiers', () => {
+  const duplicates = (ids: string[]) => ids.filter((id, i) => ids.indexOf(id) !== i);
+
+  it('gives every regulation and every regulatory action a unique id', () => {
+    assert.deepEqual(duplicates(AI_REGULATIONS.map((r) => r.id)), []);
+    assert.deepEqual(duplicates(REGULATORY_ACTIONS.map((a) => a.id)), []);
+  });
+
+  it('links actions and country profiles only to regulations that exist', () => {
+    const ids = new Set(AI_REGULATIONS.map((r) => r.id));
+    for (const action of REGULATORY_ACTIONS) {
+      if (action.regulationId) assert.ok(ids.has(action.regulationId), `${action.id} -> ${action.regulationId}`);
+    }
+    for (const profile of COUNTRY_REGULATION_PROFILES) {
+      for (const id of [...profile.activeRegulations, ...profile.proposedRegulations]) {
+        assert.ok(ids.has(id), `${profile.countryCode} -> ${id}`);
+      }
+    }
+  });
+});

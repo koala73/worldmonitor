@@ -821,7 +821,7 @@ export const REGULATORY_ACTIONS: RegulatoryAction[] = [
     sourceUrl: 'https://www.industry.gov.au/publications/national-ai-plan',
   },
   {
-    id: 'action-029',
+    id: 'action-030',
     date: '2024-07-19',
     country: 'African Union',
     title: 'AU Executive Council Endorses Continental AI Strategy',
@@ -833,7 +833,7 @@ export const REGULATORY_ACTIONS: RegulatoryAction[] = [
     sourceUrl: auContinentalAiStrategy,
   },
   {
-    id: 'action-030',
+    id: 'action-031',
     date: '2025-03-27',
     country: 'Kenya',
     title: 'Kenya Launches National AI Strategy 2025-2030',
@@ -845,7 +845,7 @@ export const REGULATORY_ACTIONS: RegulatoryAction[] = [
     sourceUrl: keAiStrategy,
   },
   {
-    id: 'action-031',
+    id: 'action-032',
     date: '2025-09-19',
     country: 'Nigeria',
     title: 'Nigeria Publishes National AI Strategy',
@@ -857,7 +857,7 @@ export const REGULATORY_ACTIONS: RegulatoryAction[] = [
     sourceUrl: ngAiStrategy,
   },
   {
-    id: 'action-032',
+    id: 'action-033',
     date: '2026-06-05',
     country: 'South Africa',
     title: 'South Africa Withdraws Draft National AI Policy',
@@ -868,7 +868,7 @@ export const REGULATORY_ACTIONS: RegulatoryAction[] = [
     sourceUrl: 'https://www.sanews.gov.za/south-africa/cabinet-approves-withdrawal-ai-policy',
   },
   {
-    id: 'action-033',
+    id: 'action-034',
     date: '2026-06-08',
     country: 'Rwanda',
     title: 'Rwanda Approves a National AI Agency',
