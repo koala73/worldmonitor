@@ -687,9 +687,9 @@ export class GlobalProcurementPanel extends Panel {
       const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString()}` : '';
       return `${source.source}: ${source.state} (${source.recordCount})${lastSuccess}`;
     }).join(' · ');
-    const availability = data.availability === 'partial'
-      ? '<div class="economic-warning">Partial coverage — healthy sources remain visible while one or more sources are unavailable.</div>'
-      : data.availability === 'stale'
+    // Partial availability gets no banner: healthy sources render normally and
+    // the footer already lists each source's state.
+    const availability = data.availability === 'stale'
         ? '<div class="economic-warning">Showing stale last-good opportunities while all source refreshes are failing.</div>'
         : data.availability === 'empty'
           ? '<div class="economic-empty">Official sources returned no matching open opportunities.</div>'
@@ -1119,9 +1119,47 @@ export class GlobalProcurementPanel extends Panel {
       <div class="award-header"><span class="award-amount">${escapeHtml(tender.status.toUpperCase())}</span><span class="award-icon">${closingSoon ? '⏰' : '📄'}</span></div>
       <div class="award-recipient">${escapeHtml(tender.title)}</div>
       <div class="award-agency">${meta}</div>
-      ${tender.description ? `<div class="award-desc">${escapeHtml(tender.description.slice(0, 240))}${tender.description.length > 240 ? '…' : ''}</div>` : ''}
+      ${tender.description ? `<div class="award-desc">${renderDescription(tender.description)}</div>` : ''}
       ${relevance}
       ${safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" class="award-agency">Official notice ↗</a>` : ''}
     </article>`;
   }
+}
+
+const DESCRIPTION_MAX_CHARS = 240;
+const DESCRIPTION_URL_RE = /https?:\/\/[^\s<>"']+/g;
+const URL_TRAILING_PUNCTUATION_RE = /[.,;:!?)\]}]+$/;
+
+/**
+ * Escape a tender description and turn its http(s) URLs into external links.
+ * Text is cut at DESCRIPTION_MAX_CHARS, but a URL that starts before the cut is
+ * kept whole so the link still works.
+ */
+function renderDescription(description: string): string {
+  let html = '';
+  let used = 0;
+  let cursor = 0;
+  const appendText = (text: string): boolean => {
+    const room = DESCRIPTION_MAX_CHARS - used;
+    if (text.length > room) {
+      html += `${escapeHtml(text.slice(0, room))}…`;
+      return false;
+    }
+    html += escapeHtml(text);
+    used += text.length;
+    return true;
+  };
+  for (const match of description.matchAll(DESCRIPTION_URL_RE)) {
+    if (!appendText(description.slice(cursor, match.index))) return html;
+    const url = match[0].replace(URL_TRAILING_PUNCTUATION_RE, '');
+    cursor = match.index + url.length;
+    if (used >= DESCRIPTION_MAX_CHARS) return `${html}…`;
+    const safeUrl = sanitizeUrl(url);
+    html += safeUrl
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(url)}</a>`
+      : escapeHtml(url);
+    used += url.length;
+  }
+  appendText(description.slice(cursor));
+  return html;
 }
