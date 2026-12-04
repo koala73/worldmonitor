@@ -669,14 +669,14 @@
     "title": "Co nowego w World Monitor",
     "subtitle": "Nowe funkcje z ostatnich 30 dni — poprawki i infrastruktura nie uwzględnione.",
     "proTag": "Pro",
-    "m1": "Perspektywa mediów — jak media z każdego kraju relacjonują dowolny kraj, dla agentów AI i API",
-    "m2": "Strategiczne poziomy wód — satelitarne pomiary lidarowe poziomu 50 zbiorników i jezior, na mapie i dla agentów AI",
-    "m3": "Liczba potwierdzających źródeł w alertach, podsumowaniach i okienkach mapy oraz publiczna strona /trust",
-    "m4": "Automatyczne śledzenie ataków — ryzyko kraju rośnie pod ostrzałem i spada, gdy ataki ustają",
-    "m5": "Zamknięcia przestrzeni powietrznej z NOTAM FAA i warstwa mapy ze zgłoszonymi sytuacjami awaryjnymi samolotów",
-    "m6": "Mapa aktywności przemysłowej z satelitarnych danych NO2 z Sentinel-5P",
-    "m7": "Przepływy kapitału dla 230 gospodarek i dowolnej pary krajów, dla agentów AI i API",
-    "m8": "Panel w terminalu i powiększalna mapa CLI — brew install worldmonitor"
+    "m1": "Aplikacja ChatGPT — World Monitor w ChatGPT z pełnoekranowymi widokami wiadomości i krajów, a także widokami panelu bocznego w Claude i wtyczką Antigravity",
+    "m2": "Orbital Watch — kiedy satelity obserwacyjne przelatują nad dowolnym punktem, z archiwalnymi zdjęciami, porównaniem przed i po oraz śladami przelotów na mapie",
+    "m3": "Monitor AIS na żywo dla Cieśniny Ormuz i Bab el-Mandeb — przejścia tankowców, przepływy obejściowe przez Fudżajrę oraz warstwa mapy przeładunków burta w burtę w Zatoce Omańskiej",
+    "m4": "Pływający analityk AI — zawsze obok mapy, otwiera panele, przełącza warstwy i przybliża kraje z wbudowanym cofaniem zmian oraz bezpłatnym podglądem",
+    "m5": "Alerty o ustaleniach wywiadowczych — automatyczne alerty o konwergencji sygnałów, skokach tempa wydarzeń i wzmożonej aktywności wojskowej we wszystkich kanałach alertów",
+    "m6": "Panel perspektywy medialnej — jak media w każdym kraju przedstawiają dany temat i jak o dowolnym kraju piszą media zagraniczne",
+    "m7": "Historyczna pamięć wywiadowcza — pogłębione analizy krajów i analityk AI przywołują podobne wydarzenia z przeszłości",
+    "m8": "Alerty o załamaniu krajowego ruchu lotniczego — alerty w czasie rzeczywistym, gdy załamują się odloty linii lotniczych w USA, Wielkiej Brytanii, Francji, Niemczech, Hiszpanii lub we Włoszech"
   },
   "sourceMarquee": {
     "label": "Źródła, które monitorujemy"

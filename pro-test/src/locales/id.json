@@ -669,14 +669,14 @@
     "title": "Yang baru di World Monitor",
     "subtitle": "Fitur baru dari 30 hari terakhir — tidak termasuk perbaikan dan pekerjaan di balik layar.",
     "proTag": "Pro",
-    "m1": "Perspektif media — bagaimana media dari tiap negara memberitakan negara mana pun, untuk agen AI dan API",
-    "m2": "Strategic Water Levels — tinggi muka air 50 waduk dan danau dari lidar satelit, di peta dan untuk agen AI",
-    "m3": "Jumlah sumber yang mengonfirmasi pada peringatan, rangkuman, dan popup peta, plus halaman publik /trust",
-    "m4": "Pelacakan serangan otomatis — risiko negara naik saat diserang dan pulih setelah serangan berhenti",
-    "m5": "Penutupan ruang udara dari NOTAM FAA dan lapisan peta laporan keadaan darurat pesawat",
-    "m6": "Peta aktivitas industri dari data NO2 satelit Sentinel-5P",
-    "m7": "Arus modal untuk 230 perekonomian dan pasangan negara mana pun, untuk agen AI dan API",
-    "m8": "Dasbor terminal dan peta CLI yang bisa diperbesar — brew install worldmonitor"
+    "m1": "Aplikasi ChatGPT — World Monitor di ChatGPT dengan tampilan berita dan negara layar penuh, plus tampilan panel samping Claude dan pengaya Antigravity",
+    "m2": "Orbital Watch — saat satelit pencitraan melintas di atas titik mana pun, dengan citra arsip, perbandingan sebelum-sesudah, dan jalur lintasan di peta",
+    "m3": "Pemantau AIS langsung Selat Hormuz & Bab el-Mandeb — perlintasan kapal tanker, arus jalur pintas Fujairah, dan lapisan peta alih muat antar-kapal di Teluk Oman",
+    "m4": "Analis AI Mengambang — selalu di samping peta, membuka panel, mengganti lapisan, dan memperbesar ke negara dengan tombol Urungkan langsung, plus pratinjau gratis",
+    "m5": "Peringatan temuan intelijen — peringatan otomatis untuk konvergensi sinyal, lonjakan laju, dan peningkatan tajam aktivitas militer di setiap saluran peringatan",
+    "m6": "Panel Perspektif Media — cara media di tiap negara membingkai sebuah berita, dan cara negara mana pun diliput media asing",
+    "m7": "Memori intelijen historis — analisis mendalam negara dan analis AI mengingat kembali peristiwa serupa di masa lalu",
+    "m8": "Peringatan lumpuhnya lalu lintas udara nasional — peringatan waktu nyata saat keberangkatan maskapai anjlok di AS, Britania Raya, Prancis, Jerman, Spanyol, atau Italia"
   },
   "sourceMarquee": {
     "label": "Sumber yang kami pantau"
