@@ -11,6 +11,7 @@ import { runHydrationTier, type HydrationTask } from '@/app/hydration-scheduler'
 import { ViewportHydrationLedger, type LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { yieldToMain } from '@/utils/after-paint';
 import { getSignalAggregator, type SignalAggregator } from '@/app/lazy-services';
+import { CANADA_ROAD_FRESHNESS_IDS } from '@/services/canada-roads-freshness';
 import { getMilitaryFlightsModule, isFlightRuntimeStoppedError } from '@/services/military-flights-lazy';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
 import type { ClusteredEvent, Feed, NewsItem, MapLayers, MilitaryFlight } from '@/types';
@@ -1544,7 +1545,7 @@ export class DataLoaderManager implements AppModule {
           await this.loadPositiveEvents();
           break;
         case 'kindness':
-          this.loadKindnessData();
+          await this.loadKindnessData();
           break;
         case 'iranAttacks':
           await this.loadIranEvents();
@@ -3623,11 +3624,11 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadCanadaRoads(): Promise<void> {
-    const [{ CANADA_ROAD_FRESHNESS_IDS, fetchCanadaRoads, getCanadaRoadSourceStates }, { isReportableCanadaRoad }] = await Promise.all([
-      import('@/services/canada-roads'),
-      import('@/services/canada-road-report'),
-    ]);
     try {
+      const [{ fetchCanadaRoads, getCanadaRoadSourceStates }, { isReportableCanadaRoad }] = await Promise.all([
+        import('@/services/canada-roads'),
+        import('@/services/canada-road-report'),
+      ]);
       const records = await fetchCanadaRoads();
       const sourceStates = getCanadaRoadSourceStates();
       const degradedSources = Object.entries(sourceStates)

@@ -217,7 +217,8 @@ const defaultSources: PointContextSources = {
       ];
     },
     'military-flights': async () => {
-      const { fetchMilitaryFlights } = await import('@/services/military-flights');
+      const { getMilitaryFlightsModule } = await import('@/services/military-flights-lazy');
+      const { fetchMilitaryFlights } = await getMilitaryFlightsModule();
       const { flights, dataState } = await fetchMilitaryFlights();
       if (dataState.mode === 'unavailable') throw new Error('military flights unavailable');
       return flights.map((flight) => ({ id: flight.id, lat: flight.lat, lon: flight.lon, label: flight.callsign || flight.hexCode }));
