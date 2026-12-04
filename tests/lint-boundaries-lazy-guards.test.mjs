@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+
+import {
+  checkBarrelBlockedDynamicImports,
+  checkLazyWrapperBypass,
+  checkUnawaitedAsyncLayerLoaders,
+} from '../scripts/lib/lazy-boundary-checks.mjs';
+
+const tempDirs = [];
+
+function makeFixture(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'wm-lazy-guard-'));
+  tempDirs.push(dir);
+  for (const [rel, content] of Object.entries(files)) {
+    const full = join(dir, rel);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content, 'utf8');
+  }
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length) {
+    rmSync(tempDirs.pop(), { recursive: true, force: true });
+  }
+});
+
+describe('lazy boundary lint guards', () => {
+  describe('checkBarrelBlockedDynamicImports', () => {
+    it('flags a service re-exported from src/services/index.ts when dynamically imported in src/', () => {
+      const root = makeFixture({
+        'src/services/index.ts': "export * from './foo';\nexport * from './bar';\n",
+        'src/app/loader.ts': "async function run() { const m = await import('@/services/foo'); return m; }\n",
+      });
+      const violations = checkBarrelBlockedDynamicImports(root);
+      assert.equal(violations.length, 1);
+      assert.equal(violations[0].file, 'src/services/index.ts');
+      assert.equal(violations[0].line, 1);
+      assert.match(violations[0].to, /@\/services\/foo/);
+    });
+
+    it('ignores TypeScript type-only import() expressions', () => {
+      const root = makeFixture({
+        'src/services/index.ts': "export * from './foo';\n",
+        'src/app/context.ts': "export type Foo = import('@/services/foo').Foo;\ntype M = typeof import('@/services/foo');\n",
+      });
+      assert.deepEqual(checkBarrelBlockedDynamicImports(root), []);
+    });
+
+    it('passes when dynamically imported services are not in src/services/index.ts', () => {
+      const root = makeFixture({
+        'src/services/index.ts': "export * from './bar';\n",
+        'src/app/loader.ts': "async function run() { return import('@/services/foo'); }\n",
+      });
+      assert.deepEqual(checkBarrelBlockedDynamicImports(root), []);
+    });
+  });
+
+  describe('checkLazyWrapperBypass', () => {
+    it('flags direct static or dynamic value imports that bypass a *-lazy.ts wrapper', () => {
+      const root = makeFixture({
+        'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
+        'src/services/flights.ts': 'export function fetchFlights() {}\n',
+        'src/services/orbital/ctx.ts': "const { fetchFlights } = await import('@/services/flights');\n",
+        'src/app/bad-static.ts': "import { fetchFlights } from '@/services/flights';\n",
+      });
+      const violations = checkLazyWrapperBypass(root);
+      assert.equal(violations.length, 2);
+      assert.deepEqual(
+        violations.map((v) => v.file).sort(),
+        ['src/app/bad-static.ts', 'src/services/orbital/ctx.ts'],
+      );
+    });
+
+    it('allows import type and calls routed through *-lazy.ts', () => {
+      const root = makeFixture({
+        'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
+        'src/services/flights.ts': 'export type Flight = { id: string };\n',
+        'src/app/good.ts': "import type { Flight } from '@/services/flights';\nimport { getFlights } from '@/services/flights-lazy';\n",
+      });
+      assert.deepEqual(checkLazyWrapperBypass(root), []);
+    });
+  });
+
+  describe('checkUnawaitedAsyncLayerLoaders', () => {
+    it('flags an unawaited async load* call inside loadDataForLayer', () => {
+      const root = makeFixture({
+        'src/app/data-loader.ts': [
+          'export class DataLoaderManager {',
+          '  async loadDataForLayer(layer: string): Promise<void> {',
+          '    switch (layer) {',
+          "      case 'kindness':",
+          '        this.loadKindnessData();',
+          '        break;',
+          "      case 'good':",
+          '        await this.loadGoodData();',
+          '        break;',
+          "      case 'parallel':",
+          '        await Promise.all([this.loadGoodData(), this.loadKindnessData()]);',
+          '        break;',
+          '    }',
+          '  }',
+          '  private async loadKindnessData(): Promise<void> {}',
+          '  private async loadGoodData(): Promise<void> {}',
+          '}',
+        ].join('\n'),
+      });
+      const violations = checkUnawaitedAsyncLayerLoaders(root);
+      assert.equal(violations.length, 1);
+      assert.equal(violations[0].line, 5);
+      assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
+    });
+
+    it('allows synchronous load* calls without await', () => {
+      const root = makeFixture({
+        'src/app/data-loader.ts': [
+          'export class DataLoaderManager {',
+          '  async loadDataForLayer(layer: string): Promise<void> {',
+          "    if (layer === 'sync') this.loadSyncStuff();",
+          '  }',
+          '  private loadSyncStuff(): void {}',
+          '}',
+        ].join('\n'),
+      });
+      assert.deepEqual(checkUnawaitedAsyncLayerLoaders(root), []);
+    });
+  });
+});

@@ -56,16 +56,7 @@ import { fetchPredictionCandidates, reprioritizeMarketsForRegion as reprioritize
 import {
   fetchEarthquakes,
   fetchWeatherAlerts,
-  fetchInternetOutages,
-  fetchTrafficAnomalies,
-  fetchDdosAttacks,
-  isOutagesConfigured,
-  fetchAisSignals,
-  getAisStatus,
-  isAisConfigured,
   fetchCableHealth,
-  fetchProtestEvents,
-  getProtestStatus,
   updateBaseline,
   calculateDeviation,
   addToSignalHistory,
@@ -77,6 +68,14 @@ import {
   fetchSanctionsPressure,
   fetchRadiationWatch,
 } from '@/services';
+import {
+  fetchInternetOutages,
+  fetchTrafficAnomalies,
+  fetchDdosAttacks,
+  isOutagesConfigured,
+} from '@/services/infrastructure';
+import { fetchAisSignals, getAisStatus, isAisConfigured } from '@/services/maritime';
+import { fetchProtestEvents, getProtestStatus } from '@/services/unrest';
 import {
   getCatalogSelection,
   getMarketWatchlistEntries,

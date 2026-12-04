@@ -509,6 +509,8 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
     `],
     ['@/services', `
       export async function saveSnapshot() {}
+    `],
+    ['@/services/maritime', `
       export function isAisConfigured() {
         return globalThis.__missionAisConfigured !== false;
       }

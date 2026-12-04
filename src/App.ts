@@ -45,11 +45,9 @@ import { applyCanadaRoadsOptInMigration } from '@/services/canada-roads-opt-in';
 import {
   openStorageForBoot,
   cleanOldSnapshots,
-  isAisConfigured,
-  initAisStream,
-  isOutagesConfigured,
-  disconnectAisStream,
 } from '@/services';
+import { isOutagesConfigured } from '@/services/infrastructure';
+import { isAisConfigured, initAisStream, disconnectAisStream } from '@/services/maritime';
 import { enableFlightRuntime, stopLoadedFlightHistoryCleanup } from '@/services/military-flights-lazy';
 import { enableVesselRuntime, stopLoadedVesselHistoryCleanup } from '@/services/military-vessels-lazy';
 import { isProUser, isProTierResolved, loadWidgets, subscribeWidgetAccess } from '@/services/widget-store';

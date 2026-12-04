@@ -11,7 +11,10 @@ const AIS_MILITARY_OPERATIONS = 35;
 
 export async function loadHostCountryMilitaryActivity(source: CountryBriefSource, code: string, country: string, signal: AbortSignal) {
   signal.throwIfAborted();
-  const [{ classifyMilitaryVessel }, { mapProtoToReport, mergeUSNIWithAIS }] = await Promise.all([import('./military-vessels'), import('./usni-fleet')]);
+  const [{ classifyMilitaryVessel }, { mapProtoToReport, mergeUSNIWithAIS }] = await Promise.all([
+    import('./military-vessels-lazy').then(({ getMilitaryVesselsModule }) => getMilitaryVesselsModule()),
+    import('./usni-fleet'),
+  ]);
   signal.throwIfAborted();
   const queries = countryActivityQueries(code);
   const flightRead = async () => {
