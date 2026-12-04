@@ -669,14 +669,14 @@
     "title": "Ce e nou în World Monitor",
     "subtitle": "Funcții noi din ultimele 30 de zile — corecții și lucrări de infrastructură nu incluse.",
     "proTag": "Pro",
-    "m1": "Perspectiva media — cum relatează presa din fiecare țară despre orice țară, pentru agenți AI și API",
-    "m2": "Niveluri strategice ale apei — niveluri măsurate prin lidar din satelit pentru 50 de lacuri de acumulare și lacuri naturale, pe hartă și pentru agenți AI",
-    "m3": "Numărul surselor care confirmă în alerte, rezumate și ferestrele hărții, plus o pagină publică /trust",
-    "m4": "Urmărire automată a atacurilor — riscul unei țări crește sub atac și scade când atacurile încetează",
-    "m5": "Închideri ale spațiului aerian din NOTAM-urile FAA și un strat de hartă cu urgențele aeriene raportate",
-    "m6": "Hartă a activității industriale din datele satelitare NO2 Sentinel-5P",
-    "m7": "Fluxuri de capital pentru 230 de economii și orice pereche de țări, pentru agenți AI și API",
-    "m8": "Panou în terminal și hartă CLI cu zoom — brew install worldmonitor"
+    "m1": "Aplicația ChatGPT — World Monitor în ChatGPT cu vizualizări pe tot ecranul pentru știri și țări, plus vizualizări în panoul lateral din Claude și extensia Antigravity",
+    "m2": "Orbital Watch — când sateliții de observație trec peste orice punct, cu imagini din arhivă, comparație înainte-după și traseele trecerilor pe hartă",
+    "m3": "Monitor AIS în timp real pentru Strâmtoarea Ormuz și Bab el-Mandeb — traversări de petroliere, fluxuri de ocolire prin Fujairah și un strat de hartă pentru transferurile de la navă la navă în Golful Oman",
+    "m4": "Analist AI flotant — mereu lângă hartă, deschide panouri, schimbă straturi și face zoom pe țări cu anulare integrată, plus o previzualizare gratuită",
+    "m5": "Alerte pentru descoperiri de informații — alerte automate pentru convergența semnalelor, vârfuri de viteză și creșteri bruște ale activității militare pe toate canalele de alertă",
+    "m6": "Panoul Perspectivă media — cum încadrează publicațiile din fiecare țară o știre și cum este prezentată orice țară în presa străină",
+    "m7": "Memoria istorică a informațiilor — analizele aprofundate pe țări și analistul AI evocă evenimente similare din trecut",
+    "m8": "Alerte de prăbușire a traficului aerian național — alerte în timp real când plecările companiilor aeriene se prăbușesc în SUA, Regatul Unit, Franța, Germania, Spania sau Italia"
   },
   "sourceMarquee": {
     "label": "Sursele pe care le monitorizăm"
