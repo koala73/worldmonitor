@@ -3,6 +3,7 @@ import { SITE_VARIANT } from '@/config/variant';
 import { getConvexApi, getConvexClient, waitForConvexAuthForUser } from '@/services/convex-client';
 import { loadTabsState, readStoredTabs, type TabsState } from '@/services/tab-store';
 import { safeStorageGetChecked, safeStorageSet, safeStorageSetChecked } from '@/utils/safe-storage';
+import { registerTabCloudSyncRuntime } from './tab-cloud-sync-registry';
 import {
   MAX_DASHBOARD_TAB_CHANGES_PER_CALL,
   MAX_SYNCED_DASHBOARD_TABS,
@@ -1125,3 +1126,13 @@ function settle(
   saveTabSyncMeta(meta);
   return conflicts;
 }
+
+registerTabCloudSyncRuntime({
+  notePageTabsLoaded,
+  notifyTabsChangedLocally,
+  recordTabDeleted,
+  prepareTabSyncSignIn,
+  startTabSync,
+  stopTabSync,
+  signOutTabSync,
+});

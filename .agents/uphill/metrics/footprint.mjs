@@ -12,7 +12,7 @@
 // In a linked worktree this script refuses instead of reporting wrong numbers.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
@@ -93,5 +93,26 @@ lines.push(`app-js-gzip ${gzipBytes(deferredFiles)}B`);
 
 lines.push(`pro-js ${measureProDistChunks('dist/pro').total.raw}B`);
 lines.push(`embed-js ${measureEmbedJs('dist').total.raw}B`);
+
+// Tripwires for the heaviest post-boot lazy chunks so growth in map, media,
+// settings, or catalog chunks shows by name in review.
+const HEAVY_CHUNK_NAMES = [
+  'GlobeMap',
+  'deck-stack',
+  'maplibre',
+  'hls',
+  'panels-intel',
+  'UnifiedSettings',
+  'search-manager',
+  'source-provenance',
+  'news-catalog.browser.generated',
+];
+const assetFiles = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
+for (const chunkName of HEAVY_CHUNK_NAMES) {
+  const match = assetFiles.find((file) => file.replace(/-[A-Za-z0-9_-]{8}\.js$/, '') === chunkName);
+  if (match) {
+    lines.push(`heavy-chunk ${chunkName} ${statSync(join('dist/assets', match)).size}B`);
+  }
+}
 
 appendFileSync(out, `${lines.join('\n')}\n`);

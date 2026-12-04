@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 
 const panelLayout = readFileSync(resolve(process.cwd(), 'src/app/panel-layout.ts'), 'utf8');
 const appSrc = readFileSync(resolve(process.cwd(), 'src/App.ts'), 'utf8');
+const webMcpBindingsSrc = readFileSync(resolve(process.cwd(), 'src/app/webmcp-app-bindings.ts'), 'utf8');
 
 const applyBody = panelLayout.slice(
   panelLayout.indexOf('public applyWebMcpTabAction'),
@@ -52,7 +53,11 @@ describe('WebMCP tab-action wiring', () => {
   it('routes App WebMCP tab actions through PanelLayoutManager', () => {
     assert.match(
       appSrc,
-      /applyDashboardTabAction:\s*async\s*\(action,\s*execution\)\s*=>\s*\{[\s\S]*?return this\.panelLayout\.applyWebMcpTabAction\(action\);/,
+      /applyDashboardTabAction:\s*async\s*\(action,\s*execution\)\s*=>\s*\(\s*\(await this\.ensureWebMcpAppBindings\(execution\?\.signal\)\)\.applyDashboardTabAction\(action,\s*execution\)\s*\)/,
+    );
+    assert.match(
+      webMcpBindingsSrc,
+      /applyDashboardTabAction:\s*async\s*\(action,\s*execution\)\s*=>\s*\{[\s\S]*?return host\.panelLayout\.applyWebMcpTabAction\(action\);/,
     );
   });
 

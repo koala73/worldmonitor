@@ -34,11 +34,11 @@ import {
   BRAZIL_OPT_IN_SOURCES,
   COUNTRY_COVERAGE_OPT_IN_SOURCES,
   PUBLISHER_DIRECT_OPT_IN_SOURCES,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getStrategicDefaultSources,
-  INTEL_SOURCES,
-} from '@/config/feeds';
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import { FREE_MAX_SOURCES } from '@/config/panels';
 import { getCurrentLanguage } from '@/services/i18n';
 import { computeCapDisabledSources } from '@/services/source-cap';

@@ -9,7 +9,7 @@ vi.mock('@/services/breaking-news-alerts', () => ({
   }),
 }));
 
-vi.mock('@/config/feeds', () => ({
+vi.mock('@/config/feeds-meta', () => ({
   getSourcePanelId: () => 'news',
 }));
 
