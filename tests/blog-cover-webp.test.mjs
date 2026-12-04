@@ -40,6 +40,10 @@ describe('blog cover WebP siblings', () => {
         sources,
         `${post}: missing .webp/-640.webp siblings for ${heroImage} — regenerate with cwebp`
       );
+      assert.ok(
+        sources.avif && sources.avif640,
+        `${post}: missing .avif/-640.avif siblings for ${heroImage} — regenerate with sharp/avifenc`
+      );
     }
   });
 
@@ -58,7 +62,9 @@ describe('blog cover WebP siblings', () => {
     const index = readFileSync(resolve(__dirname, '../blog-site/src/pages/index.astro'), 'utf-8');
     for (const [name, source] of [['BlogPost.astro', blogPost], ['index.astro', index]]) {
       assert.match(source, /coverWebpSources/, `${name} must resolve covers via coverWebpSources`);
+      assert.match(source, /type="image\/avif"/, `${name} must emit an AVIF <source>`);
       assert.match(source, /type="image\/webp"/, `${name} must emit a WebP <source>`);
+      assert.match(source, /preloadImage=/, `${name} must preload its LCP cover image`);
     }
   });
 });

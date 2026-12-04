@@ -93,6 +93,15 @@ const breadcrumbLd = {
     }
   ]
 };
+const CARD_IMAGE_SIZES = '(max-width: 740px) calc(100vw - 3rem), 350px';
+const firstCover = coverWebpSources(posts[0]?.data.heroImage);
+const lcpPreload = firstCover?.avif && firstCover.avif640
+  ? { srcset: `${firstCover.avif640} 640w, ${firstCover.avif} 1200w`, sizes: CARD_IMAGE_SIZES, type: 'image/avif' }
+  : firstCover
+    ? { srcset: `${firstCover.webp640} 640w, ${firstCover.webp} 1200w`, sizes: CARD_IMAGE_SIZES, type: 'image/webp' }
+    : posts[0]?.data.heroImage
+      ? { href: posts[0].data.heroImage }
+      : undefined;
 ---
 
 <Base
@@ -101,6 +110,7 @@ const breadcrumbLd = {
   metaTitle="World Monitor Blog | Intelligence & OSINT"
   jsonLd={jsonLd}
   breadcrumbLd={breadcrumbLd}
+  preloadImage={lcpPreload}
 >
   <div class="blog-hero">
     <div class="badge">
@@ -114,24 +124,35 @@ const breadcrumbLd = {
   </div>
   <div class="blog-list">
     <div class="post-grid">
-      {posts.map((post) => {
+      {posts.map((post, index) => {
         const cover = coverWebpSources(post.data.heroImage);
+        const isFirstCard = index === 0;
+        const isAboveFold = index < 3;
         return (
         <a href={`/blog/posts/${post.id}/`} class:list={['post-card', { pinned: post.data.pinned }]}>
           {post.data.heroImage && (
             <picture>
+              {cover?.avif && cover.avif640 && (
+                <source
+                  type="image/avif"
+                  srcset={`${cover.avif640} 640w, ${cover.avif} 1200w`}
+                  sizes={CARD_IMAGE_SIZES}
+                />
+              )}
               {cover && (
                 <source
                   type="image/webp"
                   srcset={`${cover.webp640} 640w, ${cover.webp} 1200w`}
-                  sizes="(max-width: 740px) calc(100vw - 3rem), 350px"
+                  sizes={CARD_IMAGE_SIZES}
                 />
               )}
               <img
                 src={post.data.heroImage}
                 alt={post.data.title}
                 class="post-card-img"
-                loading="lazy"
+                loading={isAboveFold ? 'eager' : 'lazy'}
+                fetchpriority={isFirstCard ? 'high' : undefined}
+                decoding="async"
                 width="600"
                 height="315"
               />

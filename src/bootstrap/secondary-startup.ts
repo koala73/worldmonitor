@@ -32,22 +32,13 @@ export function dashboardFontFamilies(context: DashboardFontContext = {}): Dashb
   return families;
 }
 
-// Self-hosted @fontsource loaders — Vite bundles these to hashed /assets/*.woff2,
-// served immutable (vercel.json) and therefore cached at the CDN/Cloudflare edge
-// (unlike fonts.gstatic.com, a third-party origin). Each family pulls only the
-// weights the UI actually uses.
+// Self-hosted WOFF2-only @fontsource loaders — Vite bundles these to hashed
+// /assets/*.woff2 (dropping legacy .woff fallbacks), served immutable
+// (vercel.json) and therefore cached at the CDN/Cloudflare edge. Each family
+// pulls only the weights the UI actually uses with unicode-range subsetting.
 const DASHBOARD_FONT_LOADERS: Record<DashboardFontFamily, () => Promise<unknown>> = {
-  nunito: () => Promise.all([
-    import('@fontsource/nunito/400.css'),
-    import('@fontsource/nunito/600.css'),
-    import('@fontsource/nunito/700.css'),
-    import('@fontsource/nunito/400-italic.css'),
-  ]),
-  tajawal: () => Promise.all([
-    import('@fontsource/tajawal/400.css'),
-    import('@fontsource/tajawal/500.css'),
-    import('@fontsource/tajawal/700.css'),
-  ]),
+  nunito: () => import('./fonts-nunito.css'),
+  tajawal: () => import('./fonts-tajawal.css'),
 };
 
 function getBuildVariant(): string {
