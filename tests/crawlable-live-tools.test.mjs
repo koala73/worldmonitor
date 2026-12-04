@@ -592,6 +592,138 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(document.querySelector('[data-chokepoint-score]').textContent, '70');
   });
 
+  it('renders and hydrates 30-minute live AIS monitor metrics for Hormuz and Bab el-Mandeb', async () => {
+    const babPayload = {
+      fetchedAt: new Date(Date.now() - 60_000).toISOString(),
+      upstreamUnavailable: false,
+      chokepoints: [
+        {
+          id: 'bab_el_mandeb',
+          disruptionScore: 48,
+          status: 'yellow',
+          congestionLevel: 'moderate',
+          activeWarnings: 1,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 0,
+          aisSnapshotAvailable: true,
+          description: 'Red Sea security advisories active.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 42,
+            officialAvg7d: 40.5,
+            baselineAvgDaily: 68.0,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: 1.5,
+          },
+          liveMonitor: {
+            in24h: 30,
+            out24h: 36,
+            oil7d: 9.59,
+            bypass7d: 0,
+            darkOut: 0,
+          },
+        },
+        {
+          id: 'hormuz_strait',
+          disruptionScore: 82,
+          status: 'red',
+          congestionLevel: 'high',
+          activeWarnings: 2,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 1,
+          aisSnapshotAvailable: true,
+          description: 'Active maritime advisories.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 4,
+            officialAvg7d: 3.7,
+            baselineAvgDaily: 87.4,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: -10.3,
+          },
+          liveMonitor: {
+            in24h: 13,
+            out24h: 11,
+            oil7d: 0.5,
+            bypass7d: 4.66,
+            darkOut: 10,
+          },
+        },
+      ],
+    };
+
+    const babView = chokepointStatusViewModel(babPayload, 'bab_el_mandeb', Date.now());
+    assert.deepEqual(babView.liveMonitor, { in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 });
+    const html = renderChokepointLiveSection({
+      chokepoint: { id: 'bab_el_mandeb', displayName: 'Bab el-Mandeb Strait' },
+      pulse: chokepointPulseRecord(babView),
+      live: true,
+    });
+    const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/bab-el-mandeb/' });
+    document.body.innerHTML = html;
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').textContent, '66 (30 N / 36 S)');
+    assert.equal(document.querySelector('[data-chokepoint-live-oil]').textContent, '9.59 mb/d');
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+    assert.equal(document.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+    assert.match(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /30 northbound, 36 southbound.*9\.59 mb\/d/,
+    );
+    assert.doesNotMatch(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /Fujairah|dark-gap/,
+      'Bab el-Mandeb must not emit Hormuz-only bypass or dark-gap wording',
+    );
+
+    // Exercise client-side loadChokepoint() hydration for both waterways, then a
+    // subsequent refresh without liveMonitor to confirm metrics and note hide cleanly.
+    const originalFetch = globalThis.fetch;
+    let currentPayload = babPayload;
+    globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+      ? { ok: true, status: 200, json: async () => ({ ...currentPayload, fetchedAt: new Date(Date.now() - 30_000).toISOString() }) }
+      : anonymousSessionResponse());
+    try {
+      for (const [id, displayName, expectedCrossings, expectedOil, expectedNoteRe] of [
+        ['hormuz_strait', 'Strait of Hormuz', '24 (13 in / 11 out · 10 dark)', '0.50 mb/d strait + 4.66 mb/d bypass', /Fujairah pipeline.*5\.16 mb\/d/],
+        ['bab_el_mandeb', 'Bab el-Mandeb Strait', '66 (30 N / 36 S)', '9.59 mb/d', /30 northbound, 36 southbound/],
+      ]) {
+        const win = new Window({ url: `https://www.worldmonitor.app/chokepoints/${id}/` });
+        win.document.body.innerHTML = renderChokepointLiveSection({
+          chokepoint: { id, displayName },
+          pulse: null,
+        });
+        const tool = win.document.querySelector('[data-live-chokepoint]');
+        currentPayload = babPayload;
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, expectedCrossings);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, expectedOil);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+        assert.match(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, expectedNoteRe);
+
+        // Second refresh drops liveMonitor — both metrics and the note must clear and hide.
+        currentPayload = {
+          ...babPayload,
+          chokepoints: babPayload.chokepoints.map(({ liveMonitor: _omitted, ...rest }) => rest),
+        };
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, true);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('normalizes and ranks a complete current CII response', () => {
     const view = ciiRankingViewModel({
       ciiScores: [

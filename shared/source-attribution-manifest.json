@@ -7247,6 +7247,9 @@
         },
         {
           "path": "scripts/seed-ukmto-incidents.mjs"
+        },
+        {
+          "path": "src/components/map-popup-hormuz.ts"
         }
       ]
     },

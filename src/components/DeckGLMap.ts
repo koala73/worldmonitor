@@ -6151,6 +6151,7 @@ export class DeckGLMap {
       'apt-groups-layer': 'apt',
       'minerals-layer': 'mineral',
       'ais-disruptions-layer': 'ais',
+      'hormuz-bypass-layer': 'hormuzBypass',
       'gps-jamming-layer': 'gpsJamming',
       'cable-advisories-layer': 'cable-advisory',
       'repair-ships-layer': 'repair-ship',
@@ -6181,6 +6182,14 @@ export class DeckGLMap {
         .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0))
         .slice(0, 5);
       data = { ...data, relatedEvents: related };
+    }
+
+    if (popupType === 'hormuzBypass') {
+      data = {
+        ...data,
+        lastPoll: this.hormuzBypassLastPoll,
+        stale: this.hormuzBypassStale,
+      };
     }
 
     // Get click coordinates relative to container
