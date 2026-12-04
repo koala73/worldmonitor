@@ -111,6 +111,8 @@ export interface EntitlementWaitDeps {
   getAuthDiagnostic?: () => EntitlementWaitAuthSnapshot;
   /** Optional auth state change subscription so sign-in-required triggers promptly. */
   onAuthChange?: (listener: () => void) => () => void;
+  /** Optional terminal callback invoked once when the wait stops (active, grace expiry, or cleanup). */
+  onDone?: () => void;
 }
 
 export interface EntitlementWaitConfig {
@@ -140,6 +142,7 @@ export function startEntitlementWait(
 ): () => void {
   if (deps.isEntitled()) {
     deps.onState('active');
+    deps.onDone?.();
     return () => {};
   }
 
@@ -163,6 +166,7 @@ export function startEntitlementWait(
   };
 
   const stopAll = (): void => {
+    if (done) return;
     done = true;
     unsubscribe?.();
     unsubscribe = null;
@@ -185,6 +189,7 @@ export function startEntitlementWait(
       clerkRetryHandle = null;
     }
     clearSignInSettle();
+    deps.onDone?.();
   };
 
   const buildDiagnostic = (

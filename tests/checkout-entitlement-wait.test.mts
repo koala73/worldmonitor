@@ -225,14 +225,21 @@ describe('checkout entitlement wait', () => {
   });
 
   it('stops watching once the late-activation grace window expires', () => {
-    start();
+    let doneCount = 0;
+    startEntitlementWait(
+      { timeoutMs: TIMEOUT_MS, pollMs: POLL_MS, lateGraceMs: GRACE_MS },
+      { ...deps(), onDone: () => { doneCount += 1; } },
+    );
     clock.advance(TIMEOUT_MS);
     assert.deepEqual(states, ['timeout']);
+    assert.equal(doneCount, 0, 'onDone must wait for the late-activation grace window');
     clock.advance(GRACE_MS + POLL_MS);
     assert.equal(clock.pendingCount(), 0, 'the grace window must be bounded, not a page-lifetime leak');
+    assert.equal(doneCount, 1, 'onDone must fire once when the grace window expires');
     // An activation after the window closed is nobody's business any more.
     grantWithEvent();
     assert.deepEqual(states, ['timeout'], 'no state may be reported after teardown');
+    assert.equal(doneCount, 1, 'onDone must never fire twice');
   });
 
   it('polls only until it settles — no timers survive an active resolution', () => {

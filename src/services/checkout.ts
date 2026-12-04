@@ -1392,7 +1392,8 @@ export function showCheckoutSuccess(
   // sign-in CTA if Clerk confirms no session in this browser, and keeps
   // watching for a bounded grace period afterwards (WORLDMONITOR-PZ, WORLDMONITOR-1HT).
   setCheckoutActivationPending(true);
-  let settledActive = false;
+  let waitFinished = false;
+  let observedSignedInUserId: string | null = getAuthState().user?.id ?? getCurrentClerkUser()?.id ?? null;
   const stopWait = startEntitlementWait(
     {
       timeoutMs: EXTENDED_UNLOCK_TIMEOUT_MS,
@@ -1419,7 +1420,17 @@ export function showCheckoutSuccess(
           entitlementVerificationStatus: getEntitlementVerificationStatus(),
         };
       },
-      onAuthChange: (listener) => subscribeAuthState(() => listener()),
+      onAuthChange: (listener) => subscribeAuthState((state) => {
+        const nextUserId = state.user?.id ?? getCurrentClerkUser()?.id ?? null;
+        if (observedSignedInUserId === null && nextUserId !== null) {
+          observedSignedInUserId = nextUserId;
+        } else if (observedSignedInUserId !== null && nextUserId !== observedSignedInUserId) {
+          // Account signed out or switched to another user — release ProBanner
+          // suppression so a different free account never inherits it.
+          setCheckoutActivationPending(false);
+        }
+        listener();
+      }),
       setTimeout: (handler, ms) => window.setTimeout(handler, ms),
       clearTimeout: (id) => window.clearTimeout(id),
       setInterval: (handler, ms) => window.setInterval(handler, ms),
@@ -1428,15 +1439,11 @@ export function showCheckoutSuccess(
         stopEmailWatchers();
         currentState = state;
         setBannerText(banner, state, currentMaskedEmail, false, diagnostic?.reason);
-        // Only an `active` verdict is final. After `timeout` or
-        // `sign-in-required`, the wait is still watching for a late activation,
-        // so the cleanup must stay registered or a re-entrant banner would
-        // orphan those watchers.
-        if (state === 'active') {
-          settledActive = true;
-          setCheckoutActivationPending(false);
-          _currentBannerCleanup = null;
-        }
+      },
+      onDone: () => {
+        waitFinished = true;
+        setCheckoutActivationPending(false);
+        _currentBannerCleanup = null;
       },
       onTimeoutReport: (diagnostic) => {
         trackCheckoutEntitlementTimeout();
@@ -1468,11 +1475,8 @@ export function showCheckoutSuccess(
   // Register cleanup so a re-entrant showCheckoutSuccess call (e.g. a
   // double-fire of `checkout.status=succeeded`) tears down this
   // banner's watchers before mounting a replacement.
-  if (!settledActive) {
-    _currentBannerCleanup = () => {
-      setCheckoutActivationPending(false);
-      stopWait();
-    };
+  if (!waitFinished) {
+    _currentBannerCleanup = stopWait;
   }
 }
 
