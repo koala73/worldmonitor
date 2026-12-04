@@ -885,6 +885,7 @@ export class SafeWebMcpError extends Error {
 export function buildWebMcpTools(
   bindings: WebMcpAppBindings | Promise<WebMcpAppBindings>,
   trackEvent: WebMcpAnalytics = trackPrivacyRestrictedDeferred,
+  loadExecutorsModule: () => Promise<Pick<typeof import('./webmcp-executors'), 'createWebMcpToolExecutors'>> = () => import('./webmcp-executors'),
 ): DashboardWebMcpTool[] {
   const bindingsGate = createWebMcpBindingsGate(bindings);
   type LazyExecutor = (
@@ -903,20 +904,21 @@ export function buildWebMcpTools(
   const ensureExecutorsLoading = (): void => {
     if (loadedExecutors || executorsLoading) return;
     executorsLoading = true;
-    void import('./webmcp-executors').then(
-      (mod) => {
-        const value = mod.createWebMcpToolExecutors(bindingsGate, trackEvent);
-        loadedExecutors = value;
-        executorsLoading = false;
-        for (const notify of executorWaiters) notify({ value });
-        executorWaiters.clear();
-      },
-      (error: unknown) => {
-        executorsLoading = false;
-        for (const notify of executorWaiters) notify({ error });
-        executorWaiters.clear();
-      },
-    );
+    void loadExecutorsModule()
+      .then((mod) => mod.createWebMcpToolExecutors(bindingsGate, trackEvent))
+      .then(
+        (value) => {
+          loadedExecutors = value;
+          executorsLoading = false;
+          for (const notify of executorWaiters) notify({ value });
+          executorWaiters.clear();
+        },
+        (error: unknown) => {
+          executorsLoading = false;
+          for (const notify of executorWaiters) notify({ error });
+          executorWaiters.clear();
+        },
+      );
   };
 
   const waitForExecutors = (signal?: AbortSignal): Promise<ExecutorMap> => {

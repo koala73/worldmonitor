@@ -48,11 +48,11 @@ export class ProActivationBoot implements AppModule {
       void import('@/app/pro-activation-controller')
         .then(({ ProActivationController }) => {
           if (this.destroyed || this.ctx.isDestroyed) return;
+          const controller = new ProActivationController(this.ctx, this.options);
+          controller.init();
+          this.delegate = controller;
           this.authUnsubscribe?.();
           this.authUnsubscribe = null;
-          const controller = new ProActivationController(this.ctx, this.options);
-          this.delegate = controller;
-          controller.init();
         })
         .catch(() => {
           this.loading = false;

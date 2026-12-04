@@ -3867,11 +3867,11 @@ export class PanelLayoutManager implements AppModule {
       void import('@/components/payment-failure-banner')
         .then(({ initPaymentFailureBanner }) => {
           if (disposed || this.ctx.isDestroyed) return;
+          realUnsub = initPaymentFailureBanner();
           subUnsub?.();
           entUnsub?.();
           subUnsub = null;
           entUnsub = null;
-          realUnsub = initPaymentFailureBanner();
         })
         .catch(() => {
           loading = false;

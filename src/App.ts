@@ -4177,26 +4177,37 @@ export class App {
 
   private async initBreakingAlerts(): Promise<void> {
     this.attachEarlyBreakingAlertBuffer();
-    try {
-      const [{ initBreakingNewsAlerts, destroyBreakingNewsAlerts }, { BreakingNewsBanner }] = await Promise.all([
-        import('@/services/breaking-news-alerts'),
-        import('@/components/BreakingNewsBanner'),
-      ]);
-      if (this.state.isDestroyed) {
+    // Initialize the alerts module as soon as its chunk resolves (do not wait
+    // for the larger BreakingNewsBanner chunk) so startup grace and dedupe
+    // persistence are armed before early news batches arrive.
+    const alertsPromise = import('@/services/breaking-news-alerts')
+      .then(({ initBreakingNewsAlerts, destroyBreakingNewsAlerts }) => {
+        if (this.state.isDestroyed) {
+          destroyBreakingNewsAlerts();
+          return;
+        }
+        initBreakingNewsAlerts();
+        this.destroyBreakingAlerts = destroyBreakingNewsAlerts;
+      });
+    const bannerPromise = import('@/components/BreakingNewsBanner')
+      .then(({ BreakingNewsBanner }) => {
+        if (this.state.isDestroyed) {
+          this.detachEarlyBreakingAlertBuffer();
+          return;
+        }
+        const queuedAlerts = this.earlyBreakingAlertBuffer;
         this.detachEarlyBreakingAlertBuffer();
-        return;
+        this.state.breakingBanner = new BreakingNewsBanner();
+        for (const alert of queuedAlerts) {
+          this.state.breakingBanner.deliverAlert(alert);
+        }
+      });
+    const results = await Promise.allSettled([alertsPromise, bannerPromise]);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        this.detachEarlyBreakingAlertBuffer();
+        console.warn('[BreakingNewsBanner] Failed to initialize:', result.reason);
       }
-      const queuedAlerts = this.earlyBreakingAlertBuffer;
-      this.detachEarlyBreakingAlertBuffer();
-      initBreakingNewsAlerts();
-      this.destroyBreakingAlerts = destroyBreakingNewsAlerts;
-      this.state.breakingBanner = new BreakingNewsBanner();
-      for (const alert of queuedAlerts) {
-        this.state.breakingBanner.deliverAlert(alert);
-      }
-    } catch (err) {
-      this.detachEarlyBreakingAlertBuffer();
-      console.warn('[BreakingNewsBanner] Failed to initialize:', err);
     }
   }
 

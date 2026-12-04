@@ -513,18 +513,26 @@ export function installWebApiRedirect(): void {
     if (headers.has('Authorization') || headers.has('X-WorldMonitor-Key')) return init;
     // Legacy test seam. In production, tester keys live in HttpOnly cookies
     // and are sent through credentials: 'include'.
-    const { getBrowserTesterKey } = await import('@/services/widget-store');
-    const testerKey = getBrowserTesterKey();
-    if (testerKey) {
-      headers.set('X-WorldMonitor-Key', testerKey);
-      return { ...withCredentials(init), headers };
+    try {
+      const { getBrowserTesterKey } = await import('@/services/widget-store');
+      const testerKey = getBrowserTesterKey();
+      if (testerKey) {
+        headers.set('X-WorldMonitor-Key', testerKey);
+        return { ...withCredentials(init), headers };
+      }
+    } catch {
+      // Optional auth chunk failure falls back to unauthenticated request.
     }
     // Clerk Pro: inject Bearer token (fallback for users without a tester key)
-    const { getClerkToken } = await import('@/services/clerk');
-    const token = await getClerkToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-      return { ...withCredentials(init), headers };
+    try {
+      const { getClerkToken } = await import('@/services/clerk');
+      const token = await getClerkToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+        return { ...withCredentials(init), headers };
+      }
+    } catch {
+      // Optional auth chunk failure falls back to unauthenticated request.
     }
     return init;
   };
