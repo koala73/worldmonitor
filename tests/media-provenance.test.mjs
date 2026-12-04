@@ -321,7 +321,7 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     assert.equal(verdict.trace.overrides[0]?.ruleId, 'rule:recycled_media_override');
   });
 
-  it('caps per-claim media normalization deterministically at MAX_MEDIA_ITEMS_PER_CLAIM', () => {
+  it('caps per-claim media normalization deterministically at MAX_MEDIA_ITEMS_PER_CLAIM and guards truncated projection', () => {
     const baseMs = Date.parse('2026-10-15T00:00:00Z');
     const manyItems = Array.from({ length: 40 }, (_, i) => ({
       id: `item-${i}`,
@@ -336,7 +336,64 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
 
     assert.equal(forward.totalItems, MAX_MEDIA_ITEMS_PER_CLAIM);
     assert.equal(forward.originCount, 32);
+    assert.equal(forward.truncated, true);
+    assert.equal(forward.droppedItemCount, 8);
+    assert.equal(toMediaProvenanceInput(forward), null);
     assert.deepEqual(reversed, forward);
+
+    const overflowRecycled = collapseMediaProvenance(manyItems, {
+      currentClaimAtMs: baseMs,
+      historicalSightings: [
+        {
+          url: 'https://media.example.org/clip-0.jpg',
+          firstSeenAtMs: baseMs - 48 * 3_600_000,
+          title: 'Earlier verified reuse within cap',
+        },
+      ],
+    });
+    assert.equal(overflowRecycled.truncated, true);
+    assert.equal(overflowRecycled.recycledAcrossWindows, true);
+    assert.deepEqual(toMediaProvenanceInput(overflowRecycled), {
+      originCount: 32,
+      repostCount: 0,
+      recycledAcrossWindows: true,
+      priorSeenAt: new Date(baseMs - 48 * 3_600_000).toISOString(),
+      priorTitle: 'Earlier verified reuse within cap',
+    });
+
+    const withinCap = collapseMediaProvenance(manyItems.slice(0, 5));
+    assert.equal(withinCap.truncated, false);
+    assert.equal(withinCap.droppedItemCount, 0);
+    assert.equal(toMediaProvenanceInput(withinCap)?.originCount, 5);
+  });
+
+  it('bridges current items linked by a shared exact historical sighting record into one origin', () => {
+    const tNow = Date.parse('2026-10-20T12:00:00Z');
+    const tHist = Date.parse('2026-10-20T11:00:00Z');
+    const items = [
+      { id: 'only-url', url: 'https://cdn.example.org/event-a.jpg', seenAtMs: tNow, uploader: 'chan_url' },
+      { id: 'only-hash', url: 'https://mirror.example.org/event-b.jpg', dHash: '0f1e2d3c4b5a6978', seenAtMs: tNow + 5_000, uploader: 'chan_hash' },
+    ];
+
+    const unlinked = collapseMediaProvenance(items);
+    assert.equal(unlinked.originCount, 2);
+
+    const bridged = collapseMediaProvenance(items, {
+      historicalSightings: [
+        {
+          url: 'https://cdn.example.org/event-a.jpg',
+          dHash: '0f1e2d3c4b5a6978',
+          firstSeenAtMs: tHist,
+          firstSeenUploader: 'first_witness',
+          outlet: 'Origin Feed',
+        },
+      ],
+    });
+    assert.equal(bridged.originCount, 1);
+    assert.equal(bridged.repostCount, 1);
+    assert.equal(bridged.origins[0]?.itemCount, 2);
+    assert.equal(bridged.origins[0]?.firstSeenUploader, 'first_witness');
+    assert.equal(bridged.origins[0]?.firstSeenAt, '2026-10-20T11:00:00.000Z');
   });
 
   it('rejects out-of-range Date timestamps, breaks title ties deterministically, and picks older batch vs historical prior', () => {
@@ -463,6 +520,9 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     assert.equal(report.minUnseenLocationConfidence, DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE);
     assert.equal(report.calibration.calibrated, true);
     assert.equal(report.calibration.recommendedThreshold, MIN_UNSEEN_LOCATION_CONFIDENCE);
+    assert.equal(report.heldOutAtCalibrated.threshold, report.calibration.recommendedThreshold);
+    assert.equal(report.heldOutAtCalibrated.confidentWrongCount, 0);
+    assert.ok(report.heldOutAtCalibrated.pinnedCount > 0);
     assert.equal(report.heldOutAtMinConfidence.confidentWrongCount, 0);
     assert.ok(report.heldOutAtMinConfidence.pinnedCount > 0);
     assert.ok(report.unseenAtUnsafeLowFloor.confidentWrongCount > 0);
@@ -495,6 +555,13 @@ describe('Uploader-held-out evaluation split, leakage guard, and confidence cali
     assert.equal(emptyCalibration.calibrated, false);
     assert.equal(emptyCalibration.recommendedThreshold, null);
     assert.equal(gateLocationConfidence(1, emptyCalibration.recommendedThreshold).abstained, true);
+
+    const zeroPinnedCalibration = calibrateMinLocationConfidence([
+      { id: 'all-low', uploader: 'u_low', predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.3 },
+    ]);
+    assert.equal(zeroPinnedCalibration.calibrated, false);
+    assert.equal(zeroPinnedCalibration.recommendedThreshold, null);
+    assert.equal(gateLocationConfidence(1, zeroPinnedCalibration.recommendedThreshold).abstained, true);
 
     const uncalibratable = calibrateMinLocationConfidence([
       { id: 'bad-max-conf', uploader: 'u_bad', predictedCountry: 'US', actualCountry: 'CA', confidence: 1 },
@@ -548,6 +615,34 @@ describe('Fixture versioning and runtime isolation for media-provenance', () => 
         }),
       );
       assert.throws(() => loadUploaderHoldoutFixtures(blankUploaderPath), /non-empty uploader is required/);
+
+      const numericOriginPath = join(tempDir, 'numeric-origin.json');
+      writeFileSync(
+        numericOriginPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          referenceSamples: [
+            { id: 'r1', uploader: 'valid_u', originGroupId: 42, predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.9 },
+          ],
+          evaluationSamples: [],
+        }),
+      );
+      assert.throws(() => loadUploaderHoldoutFixtures(numericOriginPath), /originGroupId must be a string or null/);
+
+      const nullableOriginPath = join(tempDir, 'nullable-origin.json');
+      writeFileSync(
+        nullableOriginPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          referenceSamples: [
+            { id: 'r1', uploader: 'valid_u', originGroupId: null, predictedCountry: 'UA', actualCountry: 'UA', confidence: 0.9 },
+          ],
+          evaluationSamples: [
+            { id: 'e1', uploader: 'valid_v', predictedCountry: 'SD', actualCountry: 'SD', confidence: 0.8 },
+          ],
+        }),
+      );
+      assert.equal(loadUploaderHoldoutFixtures(nullableOriginPath).referenceSamples.length, 1);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -559,7 +654,9 @@ describe('Fixture versioning and runtime isolation for media-provenance', () => 
     const builtinSet = new Set(builtinModules.flatMap((m) => [m, m.replace(/^node:/, '')]));
     const specifiers = [
       ...[...codeOnly.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]),
+      ...[...codeOnly.matchAll(/\bimport\s+['"]([^'"]+)['"]/g)].map((m) => m[1]),
       ...[...codeOnly.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]),
+      ...[...codeOnly.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]),
     ];
     for (const spec of specifiers) {
       const bare = spec.replace(/^node:/, '');

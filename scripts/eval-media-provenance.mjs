@@ -47,6 +47,14 @@ function assertValidFixtureSample(sample, splitName, index, fixturesPath) {
       `Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): confidence must be finite in [0, 1]`,
     );
   }
+  for (const field of ['originGroupId', 'url', 'dHash']) {
+    const val = sample[field];
+    if (val !== undefined && val !== null && typeof val !== 'string') {
+      throw new Error(
+        `Invalid holdout sample at ${String(fixturesPath)} (${splitName}[${index}]): ${field} must be a string or null when supplied`,
+      );
+    }
+  }
 }
 
 /** Loads and validates frozen uploader-holdout fixtures. */
@@ -103,16 +111,17 @@ export function runMediaProvenanceEval(fixturesPath = DEFAULT_HOLDOUT_FIXTURES_P
     loadUploaderHoldoutFixtures(fixturesPath);
 
   const leakage = assertZeroUploaderLeakage(referenceSamples, evaluationSamples);
-  const calibration = calibrateMinLocationConfidence(evaluationSamples, {
+  const calibration = calibrateMinLocationConfidence(referenceSamples, {
     maxConfidentWrongRate: 0,
   });
+  const heldOutAtCalibrated = evaluateLocationConfidenceThreshold(
+    evaluationSamples,
+    calibration.recommendedThreshold,
+  );
   const heldOutAtMinConfidence = evaluateLocationConfidenceThreshold(
     evaluationSamples,
     MIN_UNSEEN_LOCATION_CONFIDENCE,
   );
-  const referenceAtCalibration = calibrateMinLocationConfidence(referenceSamples, {
-    maxConfidentWrongRate: 0,
-  });
 
   const combined = [...referenceSamples, ...evaluationSamples];
   const randomControl = buildSeededRandomControlSplit(combined, evaluationSamples.length);
@@ -128,11 +137,13 @@ export function runMediaProvenanceEval(fixturesPath = DEFAULT_HOLDOUT_FIXTURES_P
 
   const passed =
     leakage.valid &&
-    heldOutAtMinConfidence.pinnedCount > 0 &&
-    heldOutAtMinConfidence.confidentWrongCount === 0 &&
     calibration.calibrated &&
     calibration.recommendedThreshold !== null &&
-    calibration.recommendedThreshold <= MIN_UNSEEN_LOCATION_CONFIDENCE;
+    calibration.recommendedThreshold <= MIN_UNSEEN_LOCATION_CONFIDENCE &&
+    heldOutAtCalibrated.pinnedCount > 0 &&
+    heldOutAtCalibrated.confidentWrongCount === 0 &&
+    heldOutAtMinConfidence.pinnedCount > 0 &&
+    heldOutAtMinConfidence.confidentWrongCount === 0;
 
   return {
     evaluatedAt: new Date().toISOString(),
@@ -143,8 +154,8 @@ export function runMediaProvenanceEval(fixturesPath = DEFAULT_HOLDOUT_FIXTURES_P
     passed,
     leakage,
     calibration,
+    heldOutAtCalibrated,
     heldOutAtMinConfidence,
-    referenceCalibrationThreshold: referenceAtCalibration.recommendedThreshold,
     unseenAtUnsafeLowFloor,
     randomControl: {
       leakage: randomControlLeakage,

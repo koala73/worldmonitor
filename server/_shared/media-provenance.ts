@@ -74,6 +74,8 @@ export interface MediaProvenanceSummary {
   readonly originCount: number;
   readonly totalItems: number;
   readonly repostCount: number;
+  readonly truncated: boolean;
+  readonly droppedItemCount: number;
   readonly recycledAcrossWindows: boolean;
   readonly priorSeenAt: string | null;
   readonly priorTitle: string | null;
@@ -623,11 +625,15 @@ export function collapseMediaProvenance(
 
   const sorted = normalizeMediaItems(items);
   const bounded = sorted.slice(0, MAX_MEDIA_ITEMS_PER_CLAIM);
+  const droppedItemCount = sorted.length - bounded.length;
+  const truncated = droppedItemCount > 0;
   if (bounded.length === 0) {
     return {
       originCount: 0,
       totalItems: 0,
       repostCount: 0,
+      truncated: false,
+      droppedItemCount: 0,
       recycledAcrossWindows: false,
       priorSeenAt: null,
       priorTitle: null,
@@ -648,6 +654,21 @@ export function collapseMediaProvenance(
     }
   }
 
+  const sightings = normalizeHistoricalSightings(options.historicalSightings);
+  // Bridge distinct current items matched to the exact same historical URL/dHash identity.
+  for (const sighting of sightings) {
+    let firstMatch = -1;
+    for (let i = 0; i < bounded.length; i++) {
+      const item = bounded[i]!;
+      const exactUrl = sighting.canonicalUrl !== null && item.canonicalUrl === sighting.canonicalUrl;
+      const exactHash = sighting.dHash !== null && item.dHash === sighting.dHash;
+      if (exactUrl || exactHash) {
+        if (firstMatch === -1) firstMatch = i;
+        else dsu.union(firstMatch, i);
+      }
+    }
+  }
+
   const buckets = new Map<number, NormalizedMediaItem[]>();
   for (let i = 0; i < bounded.length; i++) {
     const root = dsu.find(i);
@@ -656,7 +677,6 @@ export function collapseMediaProvenance(
     buckets.set(root, list);
   }
 
-  const sightings = normalizeHistoricalSightings(options.historicalSightings);
   const origins: MediaOriginGroup[] = [];
 
   for (const members of buckets.values()) {
@@ -771,6 +791,8 @@ export function collapseMediaProvenance(
     originCount: origins.length,
     totalItems: bounded.length,
     repostCount: bounded.length - origins.length,
+    truncated,
+    droppedItemCount,
     recycledAcrossWindows: summaryRecycled,
     priorSeenAt: summaryPriorSeenAtMs !== null ? new Date(summaryPriorSeenAtMs).toISOString() : null,
     priorTitle: summaryPriorTitle,
@@ -778,8 +800,15 @@ export function collapseMediaProvenance(
   };
 }
 
-/** Projects a `MediaProvenanceSummary` into the Phase 1 `MediaProvenanceInput` contract. */
-export function toMediaProvenanceInput(summary: MediaProvenanceSummary): MediaProvenanceInput {
+/**
+ * Projects a `MediaProvenanceSummary` into the Phase 1 `MediaProvenanceInput`
+ * contract, returning `null` if input truncation omitted unchecked items without
+ * finding a recycled match (so Phase 1 does not treat an incomplete scan as clean).
+ */
+export function toMediaProvenanceInput(summary: MediaProvenanceSummary): MediaProvenanceInput | null {
+  if (summary.truncated && !summary.recycledAcrossWindows) {
+    return null;
+  }
   return {
     originCount: summary.originCount,
     repostCount: summary.repostCount,
@@ -1110,19 +1139,8 @@ export function calibrateMinLocationConfidence(
     };
   }
 
-  const strictZero = candidateMetrics.find((m) => m.confidentWrongRate <= maxRate);
-  if (strictZero) {
-    return {
-      calibrated: true,
-      recommendedThreshold: strictZero.threshold,
-      maxConfidentWrongRate: maxRate,
-      candidates: candidateMetrics,
-      chosenMetrics: strictZero,
-    };
-  }
-
   const atMax = evaluateLocationConfidenceThreshold(evalSamples, 1);
-  if (atMax.confidentWrongRate <= maxRate) {
+  if (atMax.pinnedCount > 0 && atMax.confidentWrongRate <= maxRate) {
     return {
       calibrated: true,
       recommendedThreshold: 1,
