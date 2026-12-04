@@ -96,26 +96,31 @@ jobs:
           - platform: 'macos-15'
             args: '--target aarch64-apple-darwin'
             node_target: 'aarch64-apple-darwin'
+            node_arch: 'arm64'
             label: 'macOS-ARM64'
             timeout: 180
           - platform: 'macos-latest'
             args: '--target x86_64-apple-darwin'
             node_target: 'x86_64-apple-darwin'
+            node_arch: 'x64'
             label: 'macOS-x64'
             timeout: 180
           - platform: 'windows-latest'
             args: ''
             node_target: 'x86_64-pc-windows-msvc'
+            node_arch: 'x64'
             label: 'Windows-x64'
             timeout: 120
           - platform: 'ubuntu-24.04'
             args: ''
             node_target: 'x86_64-unknown-linux-gnu'
+            node_arch: 'x64'
             label: 'Linux-x64'
             timeout: 120
           - platform: 'ubuntu-24.04-arm'
             args: '--target aarch64-unknown-linux-gnu'
             node_target: 'aarch64-unknown-linux-gnu'
+            node_arch: 'arm64'
             label: 'Linux-ARM64'
             timeout: 120
 
@@ -218,11 +223,22 @@ jobs:
         # that gets audited, not just the PR that touched src-tauri.
         run: node scripts/check-rust-security-floors.mjs
 
+      - name: Setup bundled Node.js runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version-file: scripts/bundled-node-version
+          architecture: ${{ matrix.node_arch }}
+
       - name: Bundle Node.js runtime
         shell: bash
         env:
           NODE_TARGET: ${{ matrix.node_target }}
-        run: bash scripts/download-node.sh --target "$NODE_TARGET"
+        run: node scripts/bundle-node-runtime.mjs --target "$NODE_TARGET"
+
+      - name: Restore build Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version-file: .nvmrc
 
       - name: Verify bundled Node.js payload
         shell: bash

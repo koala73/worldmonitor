@@ -115,24 +115,23 @@ if (!skipNodeRuntime) {
   const nodeTarget = resolveNodeTarget();
   if (!nodeTarget) {
     console.error(
-      `Unable to infer Node runtime target for OS=${os} ARCH=${process.arch}. Set NODE_TARGET explicitly or pass --skip-node-runtime.`
+      `Unable to infer Node runtime target for OS=${os} ARCH=${process.arch}. Set NODE_TARGET explicitly or pass --skip-node-runtime. The runtime itself must come from nvm or WM_BUNDLED_NODE.`
     );
     process.exit(1);
   }
-  const downloadResult = spawnSync('bash', ['scripts/download-node.sh', '--target', nodeTarget], {
+  const bundleResult = spawnSync(process.execPath, ['scripts/bundle-node-runtime.mjs', '--target', nodeTarget], {
     env: {
       ...env,
       NODE_TARGET: nodeTarget
     },
-    stdio: 'inherit',
-    shell: process.platform === 'win32'
+    stdio: 'inherit'
   });
-  if (downloadResult.error) {
-    console.error(downloadResult.error.message);
+  if (bundleResult.error) {
+    console.error(bundleResult.error.message);
     process.exit(1);
   }
-  if ((downloadResult.status ?? 1) !== 0) {
-    process.exit(downloadResult.status ?? 1);
+  if ((bundleResult.status ?? 1) !== 0) {
+    process.exit(bundleResult.status ?? 1);
   }
 }
 
