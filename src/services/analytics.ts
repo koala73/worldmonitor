@@ -954,6 +954,8 @@ function onAccountRestoreAuth(state: AuthSession): void {
   if (!accountRestoreGateEnabled || state.isPending) return;
   if (!accountRestoreGateOpen) {
     if (!state.user) {
+      // An account that signed out before its restore settled has not settled.
+      accountRestoreUserId = null;
       openAccountRestoreGate();
       return;
     }

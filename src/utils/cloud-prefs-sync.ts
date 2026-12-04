@@ -1062,6 +1062,12 @@ async function adoptInheritedAccountWidePreferences(token: string, variant: stri
   if (changedKeys.length > 0) dispatchCloudPrefsApplied(changedKeys, row.syncVersion);
 }
 
+/** Adopt, then report whether this sign-in generation is still current. */
+async function adoptAndConfirmGeneration(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  await adoptInheritedAccountWidePreferences(token, variant, callerGeneration);
+  return _authGeneration === callerGeneration;
+}
+
 async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
   const fresh = await fetchCloudPrefs(token, variant);
   if (_authGeneration !== callerGeneration) return false;
@@ -1272,12 +1278,17 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
             completeSignInAttempt(attempt, 'error');
             return;
           }
-        } else if (setSyncVersion(result.syncVersion)) {
+        } else if (
+          // Adopt before advancing the local version: if the read-back fails,
+          // local stays behind the new row and the retry applies it.
+          (result.syncVersion !== 1 || await adoptAndConfirmGeneration(token, variant, myGeneration))
+          && setSyncVersion(result.syncVersion)
+        ) {
           clearSettledDirtyKeys(prepared.data);
-          if (result.syncVersion === 1) await adoptInheritedAccountWidePreferences(token, variant, myGeneration);
-          if (_authGeneration !== myGeneration) return;
           safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
           setState('synced');
+        } else if (_authGeneration !== myGeneration) {
+          return;
         } else {
         // The durable marker did not land. Settling dirty keys and reporting
         // synced on top of a stale version would claim a reconciliation that
@@ -1524,6 +1535,8 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
       // user's dirty-key entry using this upload's stale postedBlob. Match the
       // 503 retry branch and the flush-success path — bail if the generation
       // moved.
+      // Adopt before advancing the local version (see the sign-in branch).
+      if (result.syncVersion === 1 && !await adoptAndConfirmGeneration(token, variant, myGeneration)) return 'stopped';
       if (!setSyncVersion(result.syncVersion)) {
         // Same contract as the sign-in branch: a stale durable version must not
         // be reported as synced with its dirty keys settled.
@@ -1531,8 +1544,6 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
         return 'stopped';
       }
       clearSettledDirtyKeys(postedBlob);
-      if (result.syncVersion === 1) await adoptInheritedAccountWidePreferences(token, variant, myGeneration);
-      if (_authGeneration !== myGeneration) return 'stopped';
       safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
       setState('synced');
     }

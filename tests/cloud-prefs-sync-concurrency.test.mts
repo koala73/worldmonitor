@@ -825,6 +825,24 @@ describe('cloud preference write serialization', () => {
     });
   });
 
+  it('still adopts the inherited choice when reading the new row back fails once', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      const held = controls.holdNextPost();
+      void cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 7 });
+      await held.started;
+      // The read-back after the row-creating upload answers 503 once.
+      controls.failNextGetTemporarily();
+      held.release();
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      assert.equal(cloudPrefs.hasPendingCloudPrefsRetry(), true);
+
+      controls.fireSignInRetry();
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
   it('keeps a local account-wide choice the user changed while the first upload was in flight', async () => {
     await runHarness(async (cloudPrefs, controls) => {
       controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });

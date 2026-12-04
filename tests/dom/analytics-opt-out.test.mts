@@ -259,6 +259,19 @@ describe('product analytics opt-out', () => {
       expect(umami.track).not.toHaveBeenCalled();
     });
 
+    it('holds an account that signs out before its restore and then signs back in', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      emitAuth({ user: null, isPending: false });
+      const umami = installTracker();
+
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      expect(umami.identify).not.toHaveBeenCalled();
+      restoreFinished('user_1');
+      expect(umami.identify).toHaveBeenCalled();
+    });
+
     it('sends the held identity once that account\'s restore reports no opt-out', () => {
       initAnalytics({ waitForAccountRestore: true });
       initAuthAnalytics();
