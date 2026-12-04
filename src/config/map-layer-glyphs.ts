@@ -68,6 +68,7 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'tech-hq-clusters-layer': 'techHQs',
   'accelerators-layer': 'accelerators',
   'cloud-regions-layer': 'cloudRegions',
+  'ai-labs-layer': 'aiLabs',
   'tech-event-clusters-layer': 'techEvents',
   'stock-exchanges-layer': 'stockExchanges',
   'financial-centers-layer': 'financialCenters',

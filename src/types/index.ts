@@ -745,6 +745,7 @@ export interface MapLayers {
   accelerators: boolean;
   techHQs: boolean;
   techEvents: boolean;
+  aiLabs: boolean;
   // Finance variant layers
   stockExchanges: boolean;
   financialCenters: boolean;

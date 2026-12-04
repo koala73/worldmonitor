@@ -47,6 +47,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { AI_RESEARCH_LABS } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
@@ -753,7 +754,7 @@ export class MapComponent {
     ];
     const techLayers: (keyof MapLayers)[] = [
       'cables', 'datacenters', 'outages',                // tech infrastructure
-      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', // tech ecosystem
+      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', 'aiLabs', // tech ecosystem
       'natural', 'weather',                               // natural events
       'economic',                                         // economic/geographic
     ];
@@ -978,6 +979,7 @@ export class MapComponent {
       helpItem(label('cloudRegions'), 'techCloudRegions'),
       helpItem(label('techHQs'), 'techHQs'),
       helpItem(label('accelerators'), 'techAccelerators'),
+      helpItem(label('aiLabs'), 'techAILabs'),
       helpItem(label('techEvents'), 'techEvents'),
     ])}
         ${helpSection('infrastructure', [
@@ -2309,6 +2311,7 @@ export class MapComponent {
     if (layers.cloudRegions) add('cloudRegions', CLOUD_REGIONS);
     if (layers.techHQs) add('techHQs', TECH_HQS);
     if (layers.accelerators) add('accelerators', ACCELERATORS);
+    if (layers.aiLabs) add('aiLabs', AI_RESEARCH_LABS);
     if (layers.techEvents) add('techEvents', this.techEvents);
     if (layers.displacement) {
       add('displacement', this.crossBorderPoints);
@@ -3435,6 +3438,45 @@ export class MapComponent {
           this.popup.show({
             type: 'accelerator',
             data: acc,
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+          });
+        });
+
+        this.appendOverlay(div);
+      });
+    }
+
+    // AI research labs (🤖 icons)
+    if (this.state.layers.aiLabs) {
+      AI_RESEARCH_LABS.forEach((lab) => {
+        if (this.isOverlayMarkerCut(lab)) return;
+        const pos = projection([lab.lon, lab.lat]);
+        if (!pos) return;
+
+        const div = document.createElement('div');
+        div.className = 'ai-lab-marker';
+        div.style.left = `${pos[0]}px`;
+        div.style.top = `${pos[1]}px`;
+
+        const icon = document.createElement('div');
+        icon.className = 'ai-lab-icon';
+        icon.textContent = '🤖';
+        div.appendChild(icon);
+
+        if (this.state.zoom >= 3) {
+          const label = document.createElement('div');
+          label.className = 'ai-lab-label';
+          label.textContent = lab.name;
+          div.appendChild(label);
+        }
+
+        div.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const rect = this.container.getBoundingClientRect();
+          this.popup.show({
+            type: 'aiLab',
+            data: lab,
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
           });
