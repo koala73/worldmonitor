@@ -71,7 +71,7 @@ async function invoke(deps, body) {
 
 const upgrade = (args) => callBody('start_upgrade', args);
 const SELF_SERVE = Object.values(PRODUCT_CATALOG)
-  .filter((entry) => entry.selfServe && entry.currentForCheckout)
+  .filter((entry) => entry.selfServe && entry.currentForCheckout && !entry.pass)
   .map((entry) => entry.planKey);
 const FREE_ACCOUNT_CACHE_TOOL = TOOL_REGISTRY.find((tool) => tool._execute === undefined && toolAccess(tool) === 'free-account' && tool.inputSchema.required.length === 0);
 const SUBSCRIPTION_TOOL = TOOL_REGISTRY.find((tool) => toolAccess(tool) === 'subscription' && tool.inputSchema.required.length === 0);

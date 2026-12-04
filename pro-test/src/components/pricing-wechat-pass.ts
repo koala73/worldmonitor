@@ -10,7 +10,7 @@
  * Pure and React-free so the visibility rule is unit-testable.
  */
 
-import passProducts from '../../../shared/pass-products.generated.json';
+import passProducts from '../generated/pass-products.json';
 
 // IANA zones for mainland China. A browser behind a VPN keeps its system time
 // zone, so this catches buyers whose IP looks foreign; the language check

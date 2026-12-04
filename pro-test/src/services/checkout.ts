@@ -111,7 +111,7 @@ import {
 } from './checkout-rate-limit';
 import { DASHBOARD_CHECKOUT_RETURN_URL } from '../routes';
 import fallbackTiers from '../generated/tiers.json';
-import passProducts from '../../../shared/pass-products.generated.json';
+import passProducts from '../generated/pass-products.json';
 import {
   getContentAttributionForAnalytics,
   withContentAttribution,

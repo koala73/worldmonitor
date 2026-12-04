@@ -266,7 +266,7 @@ emit('shared/mcp-offer-plans.generated.json', mcpOfferPlans);
 // One-time passes (a fixed number of days of a plan, paid once so WeChat Pay
 // can be offered). /pro reads this to show the WeChat Pay button; no pricing
 // card or public catalog lists them.
-emit('shared/pass-products.generated.json', json({
+emit('pro-test/src/generated/pass-products.json', json({
   _generated: facts._generated,
   passes: Object.entries(PRODUCT_CATALOG)
     .filter(([, entry]) => entry.pass && !entry.publicVisible && entry.dodoProductId)
