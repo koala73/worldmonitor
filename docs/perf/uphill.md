@@ -15,8 +15,8 @@ npx uphill@0.0.14
 # One category: footprint (bundle bytes, ~40 s build), field (CrUX) or synthetic (DebugBear).
 npx uphill@0.0.14 footprint
 
-# Footprint of this branch against main's committed baselines.
-npx uphill@0.0.14 --compare main footprint
+# Footprint of this branch against main's committed baselines. Fetch first.
+git fetch origin && npx uphill@0.0.14 --compare origin/main footprint
 
 # Accept the current values as the baseline. Commit the rewritten uphill.baseline.yaml.
 npx uphill@0.0.14 --update
@@ -52,7 +52,8 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   ([local Sentry uploads](../solutions/workflow-issues/local-builds-upload-sentry-source-maps.md)).
   The script's build then matches `bundle:check` byte for byte.
 - **`--compare` reads size changes against the baselines the other revision committed**, not a
-  fresh build of it.
+  fresh build of it. A revision without `uphill.baseline.yaml` reports "No changes", so compare
+  with `origin/main` after a fetch: a local `main` that predates the scoreboard passes silently.
 - **Field sources disagree.** DebugBear RUM for `/dashboard` (2026-11-06 to 2026-12-04) read
   mobile LCP 884 ms and INP 248 ms; CrUX PHONE read 1211 ms and 404 ms. CrUX counts only
   Chrome users with usage statistics on and pools a different population, so the scoreboard
@@ -62,8 +63,8 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 
 1. Before the change, run `npx uphill@0.0.14` from an env-clean worktree and note the
    scores and the top opportunities.
-2. For a bundle change, run `npx uphill@0.0.14 --compare main footprint` on the branch. The
-   "Against main" section names each size that moved and the chunk it moved in.
+2. For a bundle change, run `npx uphill@0.0.14 --compare origin/main footprint` on the branch
+   after `git fetch origin`. The "Against origin/main" section names each size that moved and the chunk it moved in.
 3. After it deploys, re-run `synthetic` the day after the next DebugBear test, and `field`
    over the following weeks.
 4. Accept the new values with `--update` and commit `uphill.baseline.yaml` with the change.
