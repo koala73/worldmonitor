@@ -36,6 +36,9 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/services', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services')>()),
   openStorageForBoot: vi.fn(async () => true),
+}));
+vi.mock('@/services/maritime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/maritime')>()),
   disconnectAisStream: spies.disconnectAisStream,
 }));
 vi.mock('@/services/military-flights', () => ({

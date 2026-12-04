@@ -80,12 +80,12 @@ import {
   type MissionPreset,
   type MissionPresetId,
 } from '@/services/mission-presets';
+import { saveSnapshot } from '@/services';
 import {
-  saveSnapshot,
   initAisStream,
   disconnectAisStream,
   isAisConfigured,
-} from '@/services';
+} from '@/services/maritime';
 import {
   track,
   trackMissionPickerDismissed,

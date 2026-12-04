@@ -12,17 +12,14 @@ export * from './weather';
 // (new EconomicServiceClient() + circuit breakers), so an `export *` re-export
 // keeps it un-tree-shakeable in eager main.js. Its consumers import it directly
 // (`@/services/economic`) or dynamically (data-loader), so it tree-shakes out.
-export * from './infrastructure';
+// infrastructure / maritime / conflict / wildfires / unrest: not re-exported —
+// dynamically imported in orbital/GlobeMap; direct callers import from their module.
 // cyber: not re-exported (#4649) — eager service client; kept tree-shakeable out of main.js
-export * from './maritime';
 // cable-activity: not re-exported (#4649) — eager service client; kept tree-shakeable out of main.js
 export * from './cable-health';
-export * from './conflict';
 // displacement: not re-exported — lazy-loaded in data-loader (#11736)
 // research: not re-exported (#4649) — eager service client; kept tree-shakeable out of main.js
-export * from './wildfires';
 export * from './climate';
-export * from './unrest';
 // aviation: not re-exported (#4571) — eager service client; kept tree-shakeable out of main.js
 // military-flights / usni-fleet: not re-exported — lazy-loaded via military-flights-lazy & data-loader
 export * from './pizzint';
