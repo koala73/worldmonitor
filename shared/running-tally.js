@@ -20,24 +20,36 @@
 // A headline is short. The clip and the bounded numbers keep every pattern
 // linear on a crafted publisher title.
 const MAX_TITLE_CHARS = 300;
-const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
-const THOUSANDS = String.raw`(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
+const NUMBER = String.raw`(?<!\d,)(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})`;
+const THOUSANDS = String.raw`(?<!\d,)(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9})`;
 const COUNT = String.raw`(?:${NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several)`;
-const PLURAL_NUMBER = String.raw`(?:[2-9]|[1-9]\d{1,3})`;
+const PLURAL_NUMBER = String.raw`(?<!\d,)(?:[2-9]|[1-9]\d{1,3})`;
 const MULTI_DAY = String.raw`(?:${PLURAL_NUMBER}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple(?: of)?|multiple)`;
 const MULTI_DAY_SPAN = String.raw`(?:${MULTI_DAY} days|(?:7[2-9]|[89]\d|[1-9]\d{2}) hours)`;
 // Plural and uncountable mass-action campaign nouns only — singular "attack" or
 // "strike" can describe one continuous assault ("two-day attack"), not a recap.
 const CONFLICT_CAMPAIGN = String.raw`(?:attacks|strikes|airstrikes|drone strikes|missile strikes|rocket strikes|shelling|bombardment|bombings|raids|barrages|clashes|fighting|violence|hostilities)`;
 const TALLY_COUNT = String.raw`(?:${COUNT}|hundreds|thousands|dozens|scores)`;
-const TALLY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|attacked|strikes|struck|airstrikes|bombs|blasts|shells|rockets|tankers|ships|vessels)`;
-const TALLY_VERB = String.raw`(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck|leav(?:es?|ing)|left|claim(?:s|ed|ing)?)`;
+const CASUALTY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|lives)`;
+const CASUALTY_VERB = String.raw`(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing))`;
+const TALLY_NOUN = String.raw`(?:${CASUALTY_NOUN}|missiles|drones|attacks|attacked|strikes|struck|airstrikes|bombs|blasts|shells|rockets|tankers|ships|vessels)`;
+const TALLY_VERB = String.raw`(?:${CASUALTY_VERB}|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck)`;
+// Treat thousands-separator commas inside numbers ("1,200") as intra-clause,
+// not clause boundaries.
+const CLAUSE_CHAR = String.raw`(?:[^,.;:]|(?<=\d),(?=\d))`;
 // Stay inside the tally's own clause so neither a semicolon/comma boundary
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // subordinate clause ("as NATO summit begins in three days") suppresses a new strike.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)[^,.;:])`;
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|due|set|expected|scheduled|begins?|opens?|starts?)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
+// Reject multi-day counts inside a same-clause background phrase introduced by
+// after/following/despite/amid, including count modifiers or verbs in between
+// ("Russian drones hit Kyiv after at least 10 strikes over past three days",
+// "Russia launches fresh strikes on Kyiv, killing 5, after firing 200 drones in three days").
+const NOT_AFTER_BACKGROUND = String.raw`(?<!\b(?:after|following|despite|amid)\b${CLAUSE_CHAR}{0,80})`;
+const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)`;
+const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)`;
 // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
 // "bombs Beirut during three days of mourning" stays critical.
 const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of (?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN})`;
@@ -73,11 +85,11 @@ const RUNNING_TOTAL = [
   // Kyiv after lull in attacks over past three days") and cross-clause future
   // counts ("Russia strikes Kyiv; NATO to deploy 200 troops in three days")
   // stay critical.
-  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`(?<!\b(?:after|following|despite|amid)\s+)\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
-  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+(?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b`, 'i'),
-  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}\b(?:${TALLY_COUNT}|death toll)\b`, 'i'),
+  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  new RegExp(String.raw`${NOT_AFTER_BACKGROUND}\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'i'),
+  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+(?:[A-Za-z'\u2019-]+\s+){0,3}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
+  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
   new RegExp(String.raw`\b${COUNT}\b.{0,40}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|missiles|drones|attacks|strikes|bombs|shells|rockets)\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
