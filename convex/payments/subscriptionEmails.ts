@@ -75,7 +75,13 @@ async function sendEmail(
   to: string,
   subject: string,
   html: string,
-  options: { replyTo: string | null; purpose?: EmailPurpose; from?: string; headers?: Record<string, string> },
+  options: {
+    replyTo: string | null;
+    purpose?: EmailPurpose;
+    from?: string;
+    headers?: Record<string, string>;
+    idempotencyKey?: string;
+  },
 ): Promise<boolean> {
   try {
     const result = await sendResendEmail(ctx, {
@@ -87,6 +93,7 @@ async function sendEmail(
       replyTo: options.replyTo,
       purpose: options.purpose ?? "transactional",
       headers: options.headers,
+      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     });
     return result.sent;
   } catch (err) {
@@ -920,8 +927,15 @@ const sendDisputeAdminAlertArgs = {
   reason: v.optional(v.string()),
   customerName: v.optional(v.string()),
   customerEmail: v.optional(v.string()),
+  attempt: v.optional(v.number()),
 };
 type DisputeAlertArgs = ObjectType<typeof sendDisputeAdminAlertArgs>;
+
+// Delays before retries 2..5 of a failed dispute alert. The webhook has
+// already committed, so these retries are the only path to the inbox. The
+// total (~2.6h) stays inside Resend's 24h idempotency window, so an attempt
+// that timed out after Resend accepted it cannot produce a second email.
+const DISPUTE_ALERT_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
 
 const DISPUTE_OUTCOME: Record<DisputeAlertArgs["eventType"], string> = {
   "dispute.opened": "opened",
@@ -975,14 +989,34 @@ export const sendDisputeAdminAlert = internalAction({
       console.error("[subscriptionEmails] RESEND_API_KEY not set — dispute alert not sent");
       return;
     }
-    const sent = await sendEmail(
-      ctx,
-      apiKey,
-      ADMIN_EMAIL,
-      disputeAlertSubject(args),
-      adminDisputeAlertHtml(args),
-      { replyTo: null },
-    );
+    const attempt = args.attempt ?? 1;
+    let sent: boolean;
+    try {
+      sent = await sendEmail(
+        ctx,
+        apiKey,
+        ADMIN_EMAIL,
+        disputeAlertSubject(args),
+        adminDisputeAlertHtml(args),
+        {
+          replyTo: null,
+          idempotencyKey: `dispute-alert/${args.disputeId ?? args.paymentId}/${args.eventType}`,
+        },
+      );
+    } catch (err) {
+      const delay = DISPUTE_ALERT_RETRY_MS[attempt - 1];
+      if (delay === undefined) {
+        console.error(
+          `[subscriptionEmails] dispute alert for ${args.disputeId ?? args.paymentId} (${args.eventType}) failed after ${attempt} attempts`,
+        );
+        throw err;
+      }
+      await ctx.scheduler.runAfter(delay, internal.payments.subscriptionEmails.sendDisputeAdminAlert, {
+        ...args,
+        attempt: attempt + 1,
+      });
+      return;
+    }
     if (!sent) console.warn(`[subscriptionEmails] dispute alert skipped: ${ADMIN_EMAIL} is suppressed`);
   },
 });

@@ -2815,6 +2815,59 @@ describe("webhook processWebhookEvent", () => {
     expect(alert.html).not.toContain("<b>Customer</b>");
   });
 
+  test("dispute alert retries a transient Resend failure under one idempotency key", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    let resendCalls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).includes("api.resend.com") && resendCalls++ < 2) {
+        return new Response("upstream down", { status: 503 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "user_dispute_retry",
+        dodoCustomerId: "cust_dispute_retry",
+        email: "retry@example.com",
+        normalizedEmail: "retry@example.com",
+        createdAt: BASE_TIMESTAMP,
+        updatedAt: BASE_TIMESTAMP,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_dispute_retry",
+      eventType: "dispute.opened",
+      rawPayload: {
+        type: "dispute.opened",
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_retry_001",
+          payment_id: "pay_dispute_retry",
+          amount: "1000",
+          currency: "USD",
+          reason: "fraudulent",
+          customer: { customer_id: "cust_dispute_retry", email: "retry@example.com" },
+          metadata: { wm_user_id: "user_dispute_retry" },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const attempts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => (init as RequestInit).headers as Record<string, string>);
+    expect(attempts).toHaveLength(3);
+    expect(new Set(attempts.map((h) => h["Idempotency-Key"]))).toEqual(
+      new Set(["dispute-alert/dp_retry_001/dispute.opened"]),
+    );
+  });
+
   // #4436 — Dodo delivers the 3DS/SCA-pending state as a `payment.processing`
   // event whose payload `data.status` (IntentStatus) is `requires_customer_action`
   // (`payment.requires_customer_action` is NOT a Dodo event type). Before the
