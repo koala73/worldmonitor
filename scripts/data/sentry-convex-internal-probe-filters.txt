@@ -376,6 +376,7 @@
 *Could not find public function for 'payments/subscriptionEmails:reserveResendSlot'*
 *Could not find public function for 'payments/subscriptionEmails:runDunningScan'*
 *Could not find public function for 'payments/subscriptionEmails:sendAdminNewSubscriptionAlertRetry'*
+*Could not find public function for 'payments/subscriptionEmails:sendDisputeAdminAlert'*
 *Could not find public function for 'payments/subscriptionEmails:sendDunningEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendPlanUpgradeAdminEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendReactivationEmail'*

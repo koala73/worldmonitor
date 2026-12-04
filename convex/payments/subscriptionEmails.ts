@@ -903,6 +903,90 @@ export const sendPlanUpgradeAdminEmail = internalAction({
   },
 });
 
+const sendDisputeAdminAlertArgs = {
+  eventType: v.union(
+    v.literal("dispute.opened"),
+    v.literal("dispute.won"),
+    v.literal("dispute.lost"),
+    v.literal("dispute.closed"),
+  ),
+  userId: v.string(),
+  disputeId: v.optional(v.string()),
+  paymentId: v.string(),
+  subscriptionId: v.optional(v.string()),
+  planKey: v.optional(v.string()),
+  amount: v.number(),
+  currency: v.string(),
+  reason: v.optional(v.string()),
+  customerName: v.optional(v.string()),
+  customerEmail: v.optional(v.string()),
+};
+type DisputeAlertArgs = ObjectType<typeof sendDisputeAdminAlertArgs>;
+
+const DISPUTE_OUTCOME: Record<DisputeAlertArgs["eventType"], string> = {
+  "dispute.opened": "opened",
+  "dispute.won": "won",
+  "dispute.lost": "lost",
+  "dispute.closed": "closed",
+};
+
+export function disputeAlertSubject(args: DisputeAlertArgs): string {
+  const who = args.customerName || args.customerEmail || args.userId;
+  const reason = args.reason ? ` (${args.reason})` : "";
+  return `[WM] Chargeback ${DISPUTE_OUTCOME[args.eventType]}: ${formatMoney(args.amount, args.currency)}, ${who}${reason}`;
+}
+
+export function adminDisputeAlertHtml(args: DisputeAlertArgs): string {
+  const rows = [
+    adminRow("Status", DISPUTE_OUTCOME[args.eventType]),
+    adminRow("Amount", formatMoney(args.amount, args.currency)),
+    adminRow("Reason", args.reason || "not given"),
+  ];
+  if (args.customerName) rows.push(adminRow("Customer", args.customerName));
+  if (args.customerEmail) rows.push(adminRow("Email", args.customerEmail));
+  if (args.planKey) rows.push(adminRow("Plan", PLAN_DISPLAY[args.planKey] ?? args.planKey));
+  if (args.disputeId) rows.push(adminRow("Dispute", args.disputeId));
+  rows.push(adminRow("Payment", args.paymentId));
+  if (args.subscriptionId) rows.push(adminRow("Subscription", args.subscriptionId));
+  rows.push(adminRow("User ID", args.userId));
+  const action = args.eventType === "dispute.opened"
+    ? `<p style="color: #e0e0e0; font-size: 13px;">Respond in the Dodo dashboard (Disputes) before the deadline shown on the dispute.</p>`
+    : "";
+  return `<div style="font-family: monospace; padding: 20px; background: #0a0a0a; color: #e0e0e0;">
+        <p style="color: #f87171; font-size: 16px; font-weight: bold;">Chargeback ${DISPUTE_OUTCOME[args.eventType]}</p>
+        ${action}
+        <table style="font-size: 14px; line-height: 1.8;">
+          ${rows.join("\n          ")}
+        </table>
+      </div>`;
+}
+
+/**
+ * Admin-only alert for every dispute event. A chargeback carries a response
+ * deadline, so it must reach the inbox, not only the paymentEvents table.
+ * Not gated on account deletion: a deleted account can still dispute, and the
+ * customer block is retained billing evidence (see redactBillingPayload).
+ */
+export const sendDisputeAdminAlert = internalAction({
+  args: sendDisputeAdminAlertArgs,
+  handler: async (ctx, args) => {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.error("[subscriptionEmails] RESEND_API_KEY not set — dispute alert not sent");
+      return;
+    }
+    const sent = await sendEmail(
+      ctx,
+      apiKey,
+      ADMIN_EMAIL,
+      disputeAlertSubject(args),
+      adminDisputeAlertHtml(args),
+      { replyTo: null },
+    );
+    if (!sent) console.warn(`[subscriptionEmails] dispute alert skipped: ${ADMIN_EMAIL} is suppressed`);
+  },
+});
+
 /**
  * Confirm a subscription.active transition that restored a previously
  * non-active subscription. This is deliberately a customer-only transactional

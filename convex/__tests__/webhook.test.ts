@@ -2737,6 +2737,84 @@ describe("webhook processWebhookEvent", () => {
     expect(rows.entitlement?.compUntil).toBe(compUntil);
   });
 
+  // A chargeback has a response deadline, so every dispute event must reach
+  // the owner's inbox. Payload shape copied from a real dispute.opened.
+  test.each([
+    ["dispute.opened", "[WM] Chargeback opened"],
+    ["dispute.won", "[WM] Chargeback won"],
+    ["dispute.lost", "[WM] Chargeback lost"],
+    ["dispute.closed", "[WM] Chargeback closed"],
+  ] as const)("%s emails the owner", async (eventType, subjectPrefix) => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+    const userId = "user_dispute_alert";
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId,
+        dodoSubscriptionId: "sub_dispute_alert",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_TIMESTAMP - 86400000,
+        currentPeriodEnd: BASE_TIMESTAMP + 30 * 86400000,
+        rawPayload: {},
+        updatedAt: BASE_TIMESTAMP - 1000,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: `wh_${eventType}_alert`,
+      eventType,
+      rawPayload: {
+        type: eventType,
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_alert_001",
+          payment_id: "pay_dispute_alert",
+          subscription_id: "sub_dispute_alert",
+          amount: "6893",
+          currency: "AUD",
+          dispute_stage: "dispute",
+          dispute_status: eventType.replace(".", "_"),
+          reason: "fraudulent",
+          remarks: null,
+          created_at: "2026-03-21T10:00:01Z",
+          customer: {
+            customer_id: "cust_dispute_alert",
+            email: "disputer@example.com",
+            name: "Dispute <b>Customer</b>",
+          },
+          metadata: { wm_user_id: userId },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const alerts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as {
+        to: string[]; subject: string; html: string;
+      })
+      .filter((send) => send.subject.startsWith("[WM] Chargeback"));
+    expect(alerts).toHaveLength(1);
+    const [alert] = alerts;
+    expect(alert.to).toEqual(["elie@worldmonitor.app"]);
+    expect(alert.subject).toBe(`${subjectPrefix}: $68.93 AUD, Dispute <b>Customer</b> (fraudulent)`);
+    for (const value of ["disputer@example.com", "dp_alert_001", "pay_dispute_alert", "sub_dispute_alert", userId, "Pro (Monthly)"]) {
+      expect(alert.html).toContain(value);
+    }
+    expect(alert.html).toContain("Dispute &lt;b&gt;Customer&lt;/b&gt;");
+    expect(alert.html).not.toContain("<b>Customer</b>");
+  });
+
   // #4436 — Dodo delivers the 3DS/SCA-pending state as a `payment.processing`
   // event whose payload `data.status` (IntentStatus) is `requires_customer_action`
   // (`payment.requires_customer_action` is NOT a Dodo event type). Before the
