@@ -1802,6 +1802,8 @@ export class App {
       allNews: [],
       newsByCategory: {},
       latestMarkets: [],
+      latestCommodities: [],
+      latestCrypto: [],
       latestPredictions: [],
       latestTechEvents: [],
       latestClusters: [],

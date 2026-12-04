@@ -146,6 +146,7 @@ describe('fetchInputData envelope handling', () => {
       'market:commodities-bootstrap:v1',
       'market:crypto:v1',
       'news:insights:v1',
+      'news:insights:v1:pool',
     ]);
   });
 
@@ -255,7 +256,7 @@ describe('fetchInputData envelope handling', () => {
     assert.deepEqual(warnings[0][1].byReason, {
       invalid_shape: 1,
       malformed_json: 1,
-      missing: 4,
+      missing: 5,
       null_payload: 1,
       pipeline_error: 1,
     });
@@ -391,11 +392,34 @@ describe('fetchInputData freshness gate', () => {
       assert.equal(warnings.length, 1);
       assert.deepEqual(warnings[0][1].byReason, {
         invalid_fetched_at: 1,
-        missing: 8,
+        missing: 9,
       });
       assert.equal(JSON.stringify(warnings).includes(String(value)), false);
     });
   }
+
+  it('accepts a fresh news:insights:v1:pool payload and drops stale or malformed generatedAt', async () => {
+    const freshPayload = {
+      stories: [{ primaryTitle: 'Oil tanker struck near Strait of Hormuz', threatLevel: 'high', countryCodes: ['IR'] }],
+      generatedAt: new Date(Date.now() - 5 * MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(freshPayload) });
+    assert.deepEqual((await fetchInputData())['news:insights:v1:pool'], freshPayload);
+
+    const stalePayload = {
+      ...freshPayload,
+      generatedAt: new Date(Date.now() - 31 * MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(stalePayload) });
+    assert.equal('news:insights:v1:pool' in (await fetchInputData()), false);
+
+    const futurePayload = {
+      ...freshPayload,
+      generatedAt: new Date(Date.now() + MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(futurePayload) });
+    assert.equal('news:insights:v1:pool' in (await fetchInputData()), false);
+  });
 });
 
 describe('military flight observation timestamps', () => {

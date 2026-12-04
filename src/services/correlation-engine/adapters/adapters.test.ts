@@ -13,8 +13,10 @@ vi.mock('../country-normalization', () => ({
 }));
 
 const { disasterAdapter } = await import('./disaster');
+const { economicAdapter } = await import('./economic');
 const { escalationAdapter } = await import('./escalation');
 const { militaryAdapter } = await import('./military');
+const { CorrelationEngine } = await import('../engine');
 
 const NOW = Date.now();
 
@@ -43,12 +45,49 @@ describe('local correlation card text', () => {
       .toBe('Disaster cascade: M6.8 seismic \u2014 Hokkaido, Japan');
   });
 
-  it('does not turn unverified media mentions into conflict signals', () => {
+  it('includes GDELT unrest signals at low individual severity with readable labels', () => {
     const signals = escalationAdapter.collectSignals(escalationContext([
       unrest({}),
-      unrest({ id: 'gdelt', title: 'Lagos', country: 'Nigeria', sourceType: 'gdelt', eventType: 'civil_unrest', confidence: 'low', validated: false }),
+      unrest({ id: 'gdelt', title: 'Lagos (12 reports)', country: 'Nigeria', sourceType: 'gdelt', eventType: 'civil_unrest', severity: 'low', confidence: 'low', validated: false }),
     ]));
-    expect(signals.filter(s => s.type === 'conflict_event').map(s => s.country)).toEqual(['FR']);
+    expect(signals.filter(s => s.type === 'conflict_event').map(s => s.country)).toEqual(['FR', 'NG']);
+    const gdeltSignal = signals.find(s => s.country === 'NG');
+    expect(gdeltSignal?.severity).toBe(30);
+    expect(gdeltSignal?.label).toBe('Unrest signal: Lagos (12 reports)');
+  });
+
+  it('clusters commodity, crypto, and sanctions news in Economic Warfare', async () => {
+    Object.defineProperty(globalThis, 'document', {
+      value: { dispatchEvent() {} },
+      configurable: true,
+    });
+    const engine = new CorrelationEngine();
+    engine.registerAdapter(economicAdapter);
+    await engine.run({
+      latestMarkets: [
+        { symbol: 'NVDA', name: 'NVIDIA', display: 'NVDA', price: 139, change: -7.5 },
+      ],
+      latestCommodities: [
+        { symbol: 'HO=F', name: 'HO=F', display: 'HO=F', price: 3.4, change: -3.2 },
+        { symbol: 'RB=F', name: 'RB=F', display: 'RB=F', price: 2.4, change: -1.8 },
+      ],
+      latestCrypto: [
+        { symbol: 'BTC', name: 'Bitcoin', display: 'Bitcoin', price: 49500, change: -4.5 },
+        { symbol: 'SOL', name: 'Solana', display: 'Solana', price: 63, change: -6.1 },
+      ],
+      latestClusters: [
+        { primaryTitle: 'New oil sanctions target crude exports', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
+        { primaryTitle: 'Export controls hit advanced semiconductors', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
+      ],
+    } as unknown as AppContext);
+
+    const cards = engine.getCards('economic');
+    const ids = cards.map(c => c.id);
+    expect(ids).toContain('economic:oil');
+    expect(ids).toContain('economic:semiconductor');
+    expect(ids).toContain('economic:crypto');
+    const oilCard = cards.find(c => c.id === 'economic:oil');
+    expect(oilCard?.title).toBe('Heating Oil/Gasoline spike (-3.2%) + sanctions');
   });
 
   it('labels unrest events with readable event types', () => {

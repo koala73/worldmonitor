@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  clusterByEntity,
+  collectEconomicSignals,
   collectEscalationSignals,
   generateDisasterTitle,
+  generateEconomicTitle,
   generateEscalationTitle,
   generateMilitaryTitle,
 } from '../scripts/seed-correlation.mjs';
@@ -21,7 +24,7 @@ const verifiedProtest = {
 };
 
 const gdeltMention = {
-  title: 'Lagos', country: 'Nigeria', eventType: 'UNREST_EVENT_TYPE_UNSPECIFIED',
+  title: 'Lagos (14 reports)', country: 'Nigeria', eventType: 'UNREST_EVENT_TYPE_UNSPECIFIED',
   severity: 'SEVERITY_LEVEL_UNSPECIFIED', sourceType: 'UNREST_SOURCE_TYPE_GDELT', confidence: 'CONFIDENCE_LEVEL_LOW',
   summary: 'Unverified media signal. This location is mentioned in unrest-related articles; a local event is not verified.',
   occurredAt: now - 60_000, location: { latitude: 6.52, longitude: 3.38 },
@@ -33,14 +36,75 @@ describe('seeded correlation card text', () => {
     assert.equal(title, 'Disaster cascade: M6.8 seismic \u2014 Hokkaido, Japan');
   });
 
-  it('does not turn unverified media mentions into conflict signals', () => {
+  it('includes GDELT unrest signals at low individual severity with readable labels', () => {
     const signals = collectEscalationSignals([verifiedProtest, gdeltMention], [], []);
-    assert.deepEqual(signals.map(s => s.country), ['FR']);
+    assert.deepEqual(signals.map(s => s.country), ['FR', 'NG']);
+    const gdeltSignal = signals.find(s => s.country === 'NG');
+    assert.equal(gdeltSignal.severity, 30);
+    assert.equal(gdeltSignal.source, 'gdelt');
+    assert.equal(gdeltSignal.label, 'Unrest signal: Lagos (14 reports)');
   });
 
   it('labels unrest events with readable event types', () => {
     const [signal] = collectEscalationSignals([verifiedProtest], [], []);
     assert.equal(signal.label, 'Protest: Dockworkers march on parliament');
+  });
+
+  it('matches escalation plurals/variants and credits multi-country headlines', () => {
+    const signals = collectEscalationSignals([], [], [
+      {
+        primaryTitle: 'Russia Helping Iran Build Missiles That Could Reach Europe',
+        threat: { level: 'high' },
+        lastUpdated: now - 60_000,
+        countryCodes: ['RU', 'IR'],
+      },
+      {
+        primaryTitle: 'Protests, clashes in Lebanon as Hezbollah calls day of rage',
+        threat: { level: 'high' },
+        lastUpdated: now - 60_000,
+      },
+      {
+        primaryTitle: 'IAEA Mission says Italy is Committed to Nuclear Safety',
+        threat: { level: 'medium' },
+        lastUpdated: now - 60_000,
+      },
+    ]);
+    assert.deepEqual(signals.map(s => s.country), ['RU', 'IR', 'LB']);
+  });
+
+  it('clusters ticker-only commodity quotes with plural sanctions/oil headlines', () => {
+    const signals = collectEconomicSignals(
+      [
+        { symbol: 'HO=F', display: 'HO=F', name: 'HO=F', price: 3.48, change: -3.2 },
+        { symbol: 'RB=F', display: 'RB=F', name: 'RB=F', price: 2.46, change: -1.9 },
+        { symbol: 'NVDA', display: 'NVDA', name: 'NVIDIA', price: 139.2, change: -7.5 },
+        { symbol: 'BTC', name: 'Bitcoin', price: 49587, change: -4.5 },
+        { symbol: 'SOL', name: 'Solana', price: 63, change: -6.1 },
+      ],
+      [
+        {
+          primaryTitle: 'US imposes new oil sanctions and tariffs on crude tankers',
+          threat: { level: 'high' },
+          lastUpdated: now - 60_000,
+          countryCodes: ['IR'],
+        },
+        {
+          primaryTitle: 'New export controls target advanced semiconductors',
+          threat: { level: 'high' },
+          lastUpdated: now - 60_000,
+          countryCodes: ['CN'],
+        },
+      ],
+    );
+    const clusters = clusterByEntity(signals);
+    const byKey = new Map(clusters.map(c => [c.entityKey, c]));
+    assert.ok(byKey.has('oil'), 'HO=F + RB=F + oil sanctions headline should cluster under oil');
+    assert.ok(byKey.has('semiconductor'), 'NVDA + semiconductors headline should cluster under semiconductor');
+    assert.ok(byKey.has('crypto'), 'BTC + SOL should cluster under crypto');
+    assert.equal(
+      generateEconomicTitle(byKey.get('oil').signals, 'oil'),
+      'Heating Oil/Gasoline spike (-3.2%) + sanctions',
+    );
   });
 
   it('names the escalation country instead of its ISO code', () => {

@@ -2,7 +2,6 @@
 import type { AppContext } from '@/app/app-context';
 import type { DomainAdapter, SignalEvidence } from '../types';
 import { normalizeToCountryCode } from '../country-normalization';
-import { isVerifiedUnrestEvent } from './unrest-verification';
 
 // v1 weights: wildfire and cable_alert deferred — renormalized to sum to 1.0.
 const WEIGHTS: Record<string, number> = {
@@ -52,7 +51,6 @@ export const disasterAdapter: DomainAdapter = {
     // inflating correlation scores with duplicate signals)
     const conflictCountries = new Set(
       (cache.protests?.events ?? [])
-        .filter(isVerifiedUnrestEvent)
         .filter(p => {
           const age = now - (p.time?.getTime?.() ?? now);
           return age <= windowMs;
