@@ -675,7 +675,7 @@
     "m4": "Vizsgálati hadiszoba — folyamatosan frissülő vizsgálatok ellenőrzött bizonyítékokkal, előrejelzett valószínűségekkel és dátumhoz kötött ellenőrzési pontokkal",
     "m5": "Történeti hírszerzési memória — az országelemzések és az AI-elemző felidézik a hasonló múltbeli eseményeket",
     "m6": "A Cmd+K megtalálja az irányítópultról már lekerült címeket, valamint a neked küldött riasztásokat",
-    "m7": "Fókuszált irányítópult-lapok — válassz országokat, és a panelek követik őket, a lapok pedig szinkronizálódnak az eszközeid között",
+    "m7": "Az irányítópult lapjai szinkronizálódnak az összes eszközödön, ha be vagy jelentkezve, és te választod ki, mely panelekkel nyíljanak az új lapok",
     "m8": "Távolságmérő vonalzó a térképen, élő méretarányléc és helymeghatározó gomb a nagyítási vezérlők mellett"
   },
   "sourceMarquee": {

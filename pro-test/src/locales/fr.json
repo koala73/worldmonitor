@@ -675,7 +675,7 @@
     "m4": "Salle de crise des enquêtes — enquêtes en cours avec preuves vérifiées, probabilités prévisionnelles et déclencheurs datés",
     "m5": "Mémoire historique du renseignement — les analyses approfondies par pays et l'analyste IA retrouvent des événements passés similaires",
     "m6": "Cmd+K retrouve les titres qui ont déjà quitté le tableau de bord, ainsi que les alertes qui vous ont été envoyées",
-    "m7": "Onglets ciblés du tableau de bord — choisissez des pays et les panneaux suivent, avec des onglets synchronisés sur tous vos appareils",
+    "m7": "Les onglets du tableau de bord se synchronisent sur tous vos appareils une fois connecté, et vous choisissez les panneaux affichés dans les nouveaux onglets",
     "m8": "Règle de mesure des distances sur la carte, barre d'échelle en direct et bouton de localisation à côté des commandes de zoom"
   },
   "sourceMarquee": {

@@ -675,7 +675,7 @@
     "m4": "Soruşturma Kriz Masası — doğrulanmış kanıtlar, tahmin olasılıkları ve tarihli tetik koşullarıyla süren soruşturmalar",
     "m5": "Tarihsel istihbarat hafızası — ülke derinlemesine incelemeleri ve yapay zekâ analisti benzer geçmiş olayları hatırlatır",
     "m6": "Cmd+K artık panoda görünmeyen başlıkları ve size gönderilen uyarıları da bulur",
-    "m7": "Odaklı pano sekmeleri — ülkeleri seçin, paneller seçiminize uyum sağlasın; sekmeler tüm cihazlarınızda senkronize edilir",
+    "m7": "Oturum açtığınızda pano sekmeleri tüm cihazlarınızda eşitlenir ve yeni sekmelerin hangi panellerle açılacağını siz seçersiniz",
     "m8": "Harita mesafe cetveli, canlı ölçek çubuğu ve yakınlaştırma düğmelerinin yanında bir konum düğmesi"
   },
   "sourceMarquee": {

@@ -675,7 +675,7 @@
     "m4": "Sala de situación de investigaciones — investigaciones en curso con pruebas verificadas, probabilidades de pronóstico y umbrales de alerta con fecha",
     "m5": "Memoria histórica de inteligencia — los análisis a fondo por país y el analista de IA recuperan eventos pasados similares",
     "m6": "Cmd+K encuentra titulares que ya no están en el panel, además de las alertas que te enviamos",
-    "m7": "Pestañas enfocadas del panel — elige países y los paneles se ajustan, con pestañas sincronizadas entre tus dispositivos",
+    "m7": "Las pestañas del panel se sincronizan en todos tus dispositivos con la sesión iniciada, y tú eliges con qué paneles empiezan las pestañas nuevas",
     "m8": "Regla de distancias en el mapa, barra de escala en vivo y botón de ubicación junto a los controles de zoom"
   },
   "sourceMarquee": {

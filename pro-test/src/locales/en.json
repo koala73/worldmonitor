@@ -675,7 +675,7 @@
     "m4": "Investigation War Room — living investigations with verified evidence, forecast odds and dated tripwires",
     "m5": "Historical intelligence memory — country deep dives and the AI analyst recall similar past events",
     "m6": "Cmd+K finds headlines that already left the dashboard, plus the alerts sent to you",
-    "m7": "Focused dashboard tabs — pick countries and the panels follow, with tabs synced across your devices",
+    "m7": "Dashboard tabs sync across your devices when signed in, and you choose which panels new tabs start with",
     "m8": "Map distance ruler, live scale bar and a locate button beside the zoom controls"
   },
   "sourceMarquee": {

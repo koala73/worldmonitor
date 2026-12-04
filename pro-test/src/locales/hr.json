@@ -675,7 +675,7 @@
     "m4": "Istražna ratna soba — tekuće istrage s provjerenim dokazima, prognoziranim vjerojatnostima i datiranim okidačima",
     "m5": "Povijesna obavještajna memorija — analize zemalja i AI analitičar prisjećaju se sličnih prošlih događaja",
     "m6": "Cmd+K pronalazi naslove koji su već nestali s nadzorne ploče, kao i upozorenja koja su vam poslana",
-    "m7": "Fokusirane kartice nadzorne ploče — odaberite zemlje i paneli ih prate, a kartice se sinkroniziraju na svim vašim uređajima",
+    "m7": "Kartice nadzorne ploče sinkroniziraju se na svim vašim uređajima kada ste prijavljeni, a vi birate s kojim se panelima nove kartice otvaraju",
     "m8": "Ravnalo za udaljenost na karti, dinamičko mjerilo i gumb za lociranje uz kontrole zumiranja"
   },
   "sourceMarquee": {

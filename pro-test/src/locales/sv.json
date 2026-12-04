@@ -675,7 +675,7 @@
     "m4": "Krigsrum för utredningar — pågående utredningar med verifierade bevis, prognossannolikheter och daterade utlösarvillkor",
     "m5": "Historiskt underrättelseminne — landfördjupningar och AI-analytikern tar fram liknande tidigare händelser",
     "m6": "Cmd+K hittar rubriker som redan försvunnit från instrumentpanelen, plus varningarna som skickats till dig",
-    "m7": "Fokuserade instrumentpanelsflikar — välj länder så följer panelerna efter, med flikar synkade mellan dina enheter",
+    "m7": "Flikarna på instrumentpanelen synkroniseras mellan dina enheter när du är inloggad, och du väljer vilka paneler nya flikar börjar med",
     "m8": "Avståndslinjal på kartan, dynamisk skalstock och en positionsknapp bredvid zoomknapparna"
   },
   "sourceMarquee": {
