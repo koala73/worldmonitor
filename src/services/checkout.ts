@@ -17,6 +17,7 @@ import {
   openBillingPortal,
   prereserveBillingPortalTab,
   requestApiStarterSwitch,
+  requestProAnnualSaveSwitch,
   requestProAnnualSwitch,
   requestProBusinessUpgrade,
 } from './billing';
@@ -488,6 +489,40 @@ export async function startProAnnualSwitch(
     requestSwitch: requestProAnnualSwitch,
     currentUserId: () => getCurrentClerkUser()?.id,
     openPortal: openPortalFromDialog,
+    afterSuccess: () => window.location.reload(),
+    showDialog: showCheckoutConfirmDialog,
+    errorKind: extractBillingErrorKind,
+    reportError: reportPlanChangeError,
+    ...(onDismiss ? { onDismiss } : {}),
+  });
+}
+
+/**
+ * The cancel save offer from Settings → Account: Pro Yearly at the offer
+ * price for a Pro Monthly with a cancellation scheduled.
+ */
+export async function startProAnnualSaveSwitch(
+  offer: { priceCents: number; listCents: number },
+  fallback: () => void,
+  onDismiss?: () => void,
+  onUnavailable?: () => void,
+): Promise<void> {
+  const [flowModule, i18n] = await Promise.all([
+    import('./pro-business-upgrade-dialog').catch(() => null),
+    import('./i18n').catch(() => null),
+  ]);
+  if (!flowModule || !i18n) {
+    fallback();
+    return;
+  }
+  await flowModule.runProAnnualSaveFlow({
+    ...(onUnavailable ? { onUnavailable } : {}),
+    offer,
+    translate: i18n.t,
+    locale: i18n.getLocale(),
+    fallback,
+    requestSwitch: requestProAnnualSaveSwitch,
+    currentUserId: () => getCurrentClerkUser()?.id,
     afterSuccess: () => window.location.reload(),
     showDialog: showCheckoutConfirmDialog,
     errorKind: extractBillingErrorKind,

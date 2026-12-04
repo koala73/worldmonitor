@@ -6151,6 +6151,17 @@
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
         "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Sie haben Pro Monthly gekündigt. Behalten Sie Pro mit Pro Yearly für {{offer}} im ersten Jahr statt {{list}}. Das Angebot gilt bis {{date}}.",
+        "entryLabel": "Pro für {{offer}} behalten",
+        "title": "Pro mit Pro Yearly behalten",
+        "confirm": "Wechseln und Pro behalten",
+        "previewCharge": "Sie zahlen heute {{charge}}: Ihr erstes Jahr für {{offer}} statt {{list}}, abzüglich des ungenutzten Teils dieses Monats.",
+        "previewUncancel": "Ihre Kündigung wird zurückgenommen, sobald die Zahlung bestätigt ist.",
+        "successBody": "Ihr Plan wird umgestellt und Ihre Kündigung zurückgenommen, sobald die Zahlung bestätigt ist, meist innerhalb einer Minute.",
+        "unavailableTitle": "Angebot nicht verfügbar",
+        "unavailableBody": "Dieses Angebot ist nicht mehr verfügbar. Es wurde nichts berechnet."
       }
     },
     "keywords": {

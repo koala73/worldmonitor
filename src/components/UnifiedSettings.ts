@@ -15,7 +15,7 @@ import {
 } from '@/config/panels';
 import { isProUser } from '@/services/widget-store';
 import { SITE_VARIANT } from '@/config/variant';
-import { I18N_RESOURCES_LOADED_EVENT, t } from '@/services/i18n';
+import { I18N_RESOURCES_LOADED_EVENT, getLocale, t } from '@/services/i18n';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { createSettingsButton } from '@/components/settings-button';
@@ -68,7 +68,7 @@ import {
   onEntitlementVerificationChange,
 } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
+import { fetchCancelSaveOffer, getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type CancelSaveOffer, type SubscriptionInfo } from '@/services/billing';
 import { BusinessSeatsSection } from '@/components/BusinessSeatsSection';
 import { EnterpriseSeatsSection } from '@/components/EnterpriseSeatsSection';
 import {
@@ -125,7 +125,9 @@ import {
   PRO_ANNUAL_SWITCH_SOURCE_PLAN,
   UPGRADE_ENTRY_LABEL,
   UPGRADE_UNAVAILABLE_BODY,
+  buildSaveOfferLine,
   buildSwitchPromoLine,
+  saveOfferCopy,
   switchCopy,
 } from '@/services/pro-business-upgrade-copy';
 import { activePromo, promoDisplayPrices, type PromoCampaign, type PromoDisplayPrices } from '../../shared/promo-campaign';
@@ -165,6 +167,9 @@ export interface UnifiedSettingsConfig {
 const DELETION_PHRASE = 'DELETE';
 /** setTimeout's largest delay; a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647;
+// A failed save-offer lookup: tries per Settings session, and the wait between them.
+const SAVE_OFFER_MAX_ATTEMPTS = 3;
+const SAVE_OFFER_RETRY_MS = 15_000;
 
 const SELF_HOST_KEY_TONE: Record<SelfHostKeyStatus, 'ok' | 'warn' | 'bad' | 'neutral'> = {
   none: 'neutral',
@@ -389,6 +394,24 @@ export class UnifiedSettings {
             showToast(t('settings.account.portal.unavailable'));
           }
         });
+        return;
+      }
+
+      if (target.closest('.save-offer-btn')) {
+        const offer = this.saveOffer;
+        if (!offer) return;
+        import('@/services/checkout')
+          .then((m) => m.startProAnnualSaveSwitch(
+            offer,
+            () => showToast(switchCopy(t).unavailableBody),
+            () => this.focusSaveOfferButton(),
+            // The server closed the offer: stop advertising it.
+            () => {
+              this.saveOffer = null;
+              this.replaceUpgradeSection();
+            },
+          ))
+          .catch(() => showToast(switchCopy(t).unavailableBody));
         return;
       }
 
@@ -800,6 +823,9 @@ export class UnifiedSettings {
     this.mcpClientsError = '';
     this.mcpQuota = null;
     this.stopMcpQuotaPolling();
+    this.saveOffer = undefined;
+    this.saveOfferLoad = null;
+    this.saveOfferAttempts = 0;
     this.businessSeatsSection.resetForAccountChange();
     this.enterpriseSeatsSection.resetForAccountChange();
 
@@ -951,7 +977,17 @@ export class UnifiedSettings {
     const fresh = document.createElement('template');
     setTrustedHtml(fresh, trustedHtml(this.renderUpgradeSection().trim(), "legacy direct innerHTML migration"));
     const next = fresh.content.firstElementChild;
-    if (next) upgradeSection.replaceWith(next);
+    if (!next) return;
+    // A background refresh must not drop keyboard focus: move it to the same
+    // control in the new section, or its first control.
+    const active = document.activeElement;
+    const hadFocus = active instanceof HTMLElement && upgradeSection.contains(active);
+    const activeClass = hadFocus ? active.classList[0] : undefined;
+    upgradeSection.replaceWith(next);
+    if (!hadFocus) return;
+    const target = (activeClass ? next.querySelector<HTMLElement>(`.${CSS.escape(activeClass)}`) : null)
+      ?? next.querySelector<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    target?.focus();
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {
@@ -1146,6 +1182,10 @@ export class UnifiedSettings {
 
   private startSession(): void {
     this.endSession();
+    // Re-read on every open: the offer closes, or is taken, between sessions.
+    this.saveOffer = undefined;
+    this.saveOfferLoad = null;
+    this.saveOfferAttempts = 0;
     this.scrollOffsets.clear();
     this.clearSearch();
     this.attachLegalLinkHandoff();
@@ -1709,6 +1749,20 @@ export class UnifiedSettings {
    */
   private renderProAnnualSwitch(sub: SubscriptionInfo | null, now: number): string {
     if (sub?.planKey !== PRO_ANNUAL_SWITCH_SOURCE_PLAN || sub.status !== 'active') return '';
+    // A cancelled Pro Monthly with an open save offer gets the offer in place
+    // of the switch (which would only answer "resume first").
+    if (sub.cancelAtPeriodEnd) {
+      if (this.saveOffer === undefined) this.loadSaveOffer();
+      const offer = this.saveOffer;
+      // Until the first lookup answers, show neither: the plain switch would
+      // only answer "resume first" to someone holding an offer.
+      if (offer === undefined) return '';
+      if (offer && offer.offerEndsAt > now) {
+        const line = buildSaveOfferLine(offer, t, getLocale());
+        return `<div class="upgrade-pro-offer-line">${escapeHtml(line)}</div>`
+          + `<button type="button" class="save-offer-btn">${escapeHtml(saveOfferCopy(t, offer.priceCents).entryLabel)}</button>`;
+      }
+    }
     const promo = activePromo(now);
     let offerLine = '';
     if (promo) {
@@ -1728,6 +1782,48 @@ export class UnifiedSettings {
       }
     }
     return `${offerLine}<button type="button" class="switch-to-yearly-btn">${escapeHtml(switchCopy(t).entryLabel)}</button>`;
+  }
+
+  private saveOffer: CancelSaveOffer | null | undefined;
+  private saveOfferLoad: Promise<void> | null = null;
+  private saveOfferAttempts = 0;
+
+  // A session start or an account change clears saveOfferLoad, so an answer
+  // for an earlier load (another account's offer) is dropped. Every answer
+  // re-renders, since nothing shows while the first lookup is pending. A
+  // failed lookup shows the plain switch and is tried again in the background
+  // a few times, never per render.
+  private loadSaveOffer(): void {
+    if (this.saveOfferLoad) return;
+    this.saveOfferAttempts += 1;
+    const load: Promise<void> = fetchCancelSaveOffer().then(
+      (offer) => {
+        if (this.saveOfferLoad !== load) return;
+        this.saveOffer = offer;
+        this.replaceUpgradeSection();
+      },
+      () => {
+        if (this.saveOfferLoad !== load) return;
+        const firstAnswer = this.saveOffer === undefined;
+        this.saveOffer = null;
+        if (firstAnswer) this.replaceUpgradeSection();
+        if (this.saveOfferAttempts >= SAVE_OFFER_MAX_ATTEMPTS) return;
+        setTimeout(() => {
+          if (this.saveOfferLoad !== load) return;
+          this.saveOfferLoad = null;
+          this.loadSaveOffer();
+        }, SAVE_OFFER_RETRY_MS);
+      },
+    );
+    this.saveOfferLoad = load;
+  }
+
+  private focusSaveOfferButton(): void {
+    if (!this.overlay.classList.contains('active')) return;
+    // A closed offer was replaced by the plain switch: focus lands there.
+    const button = this.overlay.querySelector<HTMLButtonElement>('.save-offer-btn')
+      ?? this.overlay.querySelector<HTMLButtonElement>('.switch-to-yearly-btn');
+    if (button?.isConnected) button.focus();
   }
 
   // The switch dialog takes focus. When it is dismissed, focus goes back to

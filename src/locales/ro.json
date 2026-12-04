@@ -6195,6 +6195,17 @@
         "accountChangedTitle": "Cont schimbat",
         "accountChangedBody": "Ați schimbat contul după această estimare. Porniți din nou schimbarea din contul pe care doriți să-l treceți la Pro Yearly.",
         "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Ați anulat Pro Monthly. Păstrați Pro cu Pro Yearly la {{offer}} pentru primul an în loc de {{list}}. Oferta este valabilă până la {{date}}.",
+        "entryLabel": "Păstrați Pro pentru {{offer}}",
+        "title": "Păstrați Pro cu Pro Yearly",
+        "confirm": "Treceți și păstrați Pro",
+        "previewCharge": "Plătiți astăzi {{charge}}: primul an la {{offer}} în loc de {{list}}, minus partea neutilizată din această lună.",
+        "previewUncancel": "Anularea dvs. este retrasă imediat ce plata este confirmată.",
+        "successBody": "Planul dvs. se schimbă și anularea este retrasă imediat ce plata este confirmată, de obicei în decurs de un minut.",
+        "unavailableTitle": "Oferta nu este disponibilă",
+        "unavailableBody": "Această ofertă nu mai este disponibilă. Nu s-a perceput nicio sumă."
       }
     },
     "keywords": {

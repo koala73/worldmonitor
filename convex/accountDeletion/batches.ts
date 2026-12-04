@@ -55,6 +55,7 @@ export const PERSONAL_DELETE_TABLES = [
   "userDashboardTabVersionFloors",
   "emailEngagementEvents",
   "checkoutRecoveryEmails",
+  "cancelSaveOffers",
   "users",
   "investigationVotes",
   "investigationSubscriptions",
@@ -130,6 +131,11 @@ async function takePersonalRows(
       return ctx.db
         .query("checkoutRecoveryEmails")
         .withIndex("by_user_episode", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "cancelSaveOffers":
+      return ctx.db
+        .query("cancelSaveOffers")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(limit);
     case "alertScopeNotices":
       return ctx.db

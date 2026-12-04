@@ -28741,6 +28741,7 @@ body.map-width-resizing {
 .manage-billing-btn,
 .upgrade-to-pro-business-btn,
 .switch-to-yearly-btn,
+.save-offer-btn,
 .switch-to-api-starter-btn {
   width: 100%;
   padding: 8px 16px;
@@ -28760,6 +28761,7 @@ body.map-width-resizing {
    Billing's outline, one step brighter because they are the section's actions. */
 .upgrade-to-pro-business-btn,
 .switch-to-yearly-btn,
+.save-offer-btn,
 .switch-to-api-starter-btn {
   color: var(--text);
   margin-bottom: 8px;
@@ -28767,6 +28769,7 @@ body.map-width-resizing {
 
 .upgrade-to-pro-business-btn:hover,
 .switch-to-yearly-btn:hover,
+.save-offer-btn:hover,
 .switch-to-api-starter-btn:hover { border-color: var(--text-dim); }
 
 /* Paused plan: updating the card is the only way back, so the button takes

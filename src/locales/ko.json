@@ -6107,6 +6107,17 @@
         "accountChangedTitle": "계정 변경됨",
         "accountChangedBody": "견적을 받은 후 계정이 전환되었습니다. Pro 연간 요금제로 전환할 계정에서 다시 시작하세요.",
         "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요."
+      },
+      "saveOffer": {
+        "line": "Pro 월간 구독을 취소하셨습니다. 첫해를 {{list}} 대신 {{offer}}에 이용할 수 있는 Pro 연간 요금제로 Pro를 계속 이용하세요. 이 혜택은 {{date}}까지 유효합니다.",
+        "entryLabel": "{{offer}}에 Pro 계속 이용",
+        "title": "Pro 연간 요금제로 Pro 계속 이용",
+        "confirm": "전환하고 Pro 계속 이용",
+        "previewCharge": "오늘 결제 금액은 {{charge}}입니다. 첫해 {{list}} 대신 {{offer}}이며, 이번 달 미사용분을 차감한 금액입니다.",
+        "previewUncancel": "결제가 확인되면 취소가 철회됩니다.",
+        "successBody": "결제가 확인되는 즉시 요금제가 변경되고 취소가 철회됩니다. 보통 1분 이내에 완료됩니다.",
+        "unavailableTitle": "혜택을 이용할 수 없음",
+        "unavailableBody": "이 혜택은 더 이상 이용할 수 없습니다. 요금은 청구되지 않았습니다."
       }
     },
     "keywords": {

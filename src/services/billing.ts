@@ -678,6 +678,51 @@ export async function requestProAnnualSwitch(
   );
 }
 
+/** The signed-in user's open cancel save offer (USD cents), or null. */
+export interface CancelSaveOffer {
+  priceCents: number;
+  listCents: number;
+  offerEndsAt: number;
+}
+
+/**
+ * The open cancel save offer, or null when the lookup finds none (or nobody is
+ * signed in). Rejects when the lookup cannot run yet, so the caller can retry.
+ */
+export async function fetchCancelSaveOffer(): Promise<CancelSaveOffer | null> {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId) return null;
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('save offer lookup: Convex client unavailable');
+  if (!await waitForConvexAuthForUser(userId)) throw new Error('save offer lookup: sign-in not ready');
+  return settleAccountOperation(
+    userId,
+    'loading your offer',
+    () => client.query(api.payments.cancelSaveOffer.getMySaveOffer, {}),
+  );
+}
+
+/**
+ * Preview or apply the cancel save offer: Pro Monthly with a cancellation
+ * scheduled → Pro Yearly at the offer price, then the cancellation is
+ * withdrawn. Every confirm names the charge the quote showed.
+ */
+export async function requestProAnnualSaveSwitch(
+  request:
+    | { confirm: false }
+    | { confirm: true; acceptedChargeAmount: number; acceptedChargeCurrency: string },
+): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('switch to Pro Yearly');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'switching to Pro Yearly');
+  return settleAccountOperation(
+    userId,
+    'switching to Pro Yearly',
+    () => client.action(api.payments.billing.switchToProAnnualSaveOffer, request),
+  );
+}
+
 /**
  * Preview or apply the in-place individual Pro → API Starter switch. Every
  * confirm names the charge the quote showed; the server refuses a higher one

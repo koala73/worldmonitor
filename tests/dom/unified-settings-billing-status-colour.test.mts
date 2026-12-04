@@ -106,6 +106,7 @@ vi.mock('@/services/billing', () => ({
   onSubscriptionChange: () => () => {},
   openBillingPortal: async () => ({ outcome: 'no-customer' as const }),
   prereserveBillingPortalTab: () => null,
+  fetchCancelSaveOffer: async () => null,
   listBusinessSeats: async () => ({
     businessSubscriptionId: null,
     ownerDomain: null,

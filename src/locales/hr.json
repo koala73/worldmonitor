@@ -6205,6 +6205,17 @@
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
         "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Otkazali ste Pro Mjesečno. Zadržite Pro uz Pro Godišnje za {{offer}} za prvu godinu umjesto {{list}}. Ponuda vrijedi do {{date}}.",
+        "entryLabel": "Zadržite Pro za {{offer}}",
+        "title": "Zadržite Pro uz Pro Godišnje",
+        "confirm": "Prijeđite i zadržite Pro",
+        "previewCharge": "Danas plaćate {{charge}}: prvu godinu za {{offer}} umjesto {{list}}, umanjeno za neiskorišteni dio ovog mjeseca.",
+        "previewUncancel": "Vaše se otkazivanje povlači čim se plaćanje potvrdi.",
+        "successBody": "Vaš se plan mijenja i vaše se otkazivanje povlači čim se plaćanje potvrdi, obično u roku od minute.",
+        "unavailableTitle": "Ponuda nije dostupna",
+        "unavailableBody": "Ova ponuda više nije dostupna. Ništa nije naplaćeno."
       }
     },
     "keywords": {

@@ -43,6 +43,7 @@ import {
   companyMonitoringXStorageStateValidator,
 } from "./companyMonitoring/validators";
 import { entitlementFeaturesValidator } from "./lib/entitlementFeaturesValidator";
+import { cancelSaveOfferPayloadValidator } from "./lib/cancelSaveOfferConfig";
 import { teamDashboardLayoutValidator } from "./lib/teamDashboardLayout";
 import { dashboardTabRecordValidator } from "./lib/dashboardTabRecord";
 
@@ -1805,6 +1806,43 @@ export default defineSchema({
     // The scan's read of rows still in flight (held, claimed), oldest first.
     .index("by_status_claimedAt", ["status", "claimedAt"]),
 
+  // Cancel save offer: one row per Pro Monthly subscription the scan looked
+  // at after its cancellation was scheduled, and at most one `sent` (or later)
+  // row per user, ever. See payments/cancelSaveOffer.ts.
+  cancelSaveOffers: defineTable({
+    userId: v.string(),
+    dodoSubscriptionId: v.string(),
+    // claimed: send scheduled. sent: Resend accepted the offer email.
+    // declined: not offered (reason says why); never looked at again.
+    // abandoned: the send never settled; nothing was offered.
+    // accepted: the switch to Pro Yearly was sent to Dodo.
+    status: v.union(
+      v.literal("claimed"),
+      v.literal("sent"),
+      v.literal("declined"),
+      v.literal("abandoned"),
+      v.literal("accepted"),
+    ),
+    reason: v.optional(v.string()),
+    claimedAt: v.number(),
+    // The exact email, kept from the first attempt until Resend accepts it.
+    payload: v.optional(cancelSaveOfferPayloadValidator),
+    sentAt: v.optional(v.number()),
+    // The offer can be taken until the paid month ends (Dodo next_billing_date).
+    offerEndsAt: v.optional(v.number()),
+    acceptedAt: v.optional(v.number()),
+    // Set when the switch was sent; cleared once Dodo shows Pro Yearly with no
+    // cancellation scheduled. The scan finishes rows that still carry it.
+    uncancelPendingSince: v.optional(v.number()),
+    // The switch never applied (Dodo still shows Pro Monthly after the offer
+    // ended); the cancellation was left as it was.
+    uncancelOutcome: v.optional(v.string()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_subscription", ["dodoSubscriptionId"])
+    .index("by_status_claimedAt", ["status", "claimedAt"])
+    .index("by_uncancelPendingSince", ["uncancelPendingSince"]),
+
   productPlans: defineTable({
     dodoProductId: v.string(),
     planKey: v.string(),
@@ -2436,6 +2474,7 @@ export default defineSchema({
       v.literal("discovery_drop"),
       v.literal("checkout_recovery"),
       v.literal("lifecycle"),
+      v.literal("cancel_save_offer"),
     ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),

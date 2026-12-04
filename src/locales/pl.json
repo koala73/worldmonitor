@@ -6239,6 +6239,17 @@
         "accountChangedTitle": "Zmieniono konto",
         "accountChangedBody": "Konto zostało zmienione po otrzymaniu tej wyceny. Rozpocznij przejście od nowa z konta, które chcesz przenieść na Pro Yearly.",
         "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Anulowano Pro Monthly. Zachowaj Pro z Pro Yearly za {{offer}} za pierwszy rok zamiast {{list}}. Oferta jest ważna do {{date}}.",
+        "entryLabel": "Zachowaj Pro za {{offer}}",
+        "title": "Zachowaj Pro z Pro Yearly",
+        "confirm": "Przejdź i zachowaj Pro",
+        "previewCharge": "Dziś płacisz {{charge}}: pierwszy rok za {{offer}} zamiast {{list}}, po odliczeniu niewykorzystanej części tego miesiąca.",
+        "previewUncancel": "Twoje anulowanie zostanie wycofane po potwierdzeniu płatności.",
+        "successBody": "Twój plan zmieni się, a anulowanie zostanie wycofane natychmiast po potwierdzeniu płatności, zwykle w ciągu minuty.",
+        "unavailableTitle": "Oferta niedostępna",
+        "unavailableBody": "Ta oferta nie jest już dostępna. Nic nie zostało pobrane."
       }
     },
     "keywords": {

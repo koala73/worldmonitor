@@ -6195,6 +6195,17 @@
         "accountChangedTitle": "Compte modifié",
         "accountChangedBody": "Vous avez changé de compte après ce devis. Recommencez le changement depuis le compte que vous souhaitez faire passer à Pro Annuel.",
         "unavailable": "Nous ne pouvons pas calculer le tarif du changement pour le moment. Réessayez dans quelques minutes, ou écrivez à support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Vous avez annulé Pro Mensuel. Gardez Pro avec Pro Annuel à {{offer}} pour votre première année au lieu de {{list}}. L'offre est valable jusqu'au {{date}}.",
+        "entryLabel": "Garder Pro pour {{offer}}",
+        "title": "Gardez Pro avec Pro Annuel",
+        "confirm": "Changer et garder Pro",
+        "previewCharge": "Vous payez {{charge}} aujourd'hui : votre première année à {{offer}} au lieu de {{list}}, déduction faite de la partie inutilisée de ce mois.",
+        "previewUncancel": "Votre annulation est retirée dès que le paiement est confirmé.",
+        "successBody": "Votre plan change et votre annulation est retirée dès que le paiement est confirmé, généralement en moins d'une minute.",
+        "unavailableTitle": "Offre indisponible",
+        "unavailableBody": "Cette offre n'est plus disponible. Rien n'a été facturé."
       }
     },
     "keywords": {

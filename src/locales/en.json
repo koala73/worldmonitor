@@ -6013,6 +6013,17 @@
         "accountChangedBody": "You switched accounts after this quote. Start the switch again from the account you want to move to Pro Yearly.",
         "unavailable": "We could not price the switch right now. Try again in a few minutes, or email support@worldmonitor.app."
       },
+      "saveOffer": {
+        "line": "You cancelled Pro Monthly. Keep Pro with Pro Yearly at {{offer}} for your first year instead of {{list}}. The offer is open until {{date}}.",
+        "entryLabel": "Keep Pro for {{offer}}",
+        "title": "Keep Pro with Pro Yearly",
+        "confirm": "Switch and keep Pro",
+        "previewCharge": "You pay {{charge}} today: your first year at {{offer}} instead of {{list}}, less the unused part of this month.",
+        "previewUncancel": "Your cancellation is withdrawn once the payment confirms.",
+        "successBody": "Your plan changes and your cancellation is withdrawn as soon as the payment confirms, usually within a minute.",
+        "unavailableTitle": "Offer not available",
+        "unavailableBody": "This offer is no longer available. Nothing was charged."
+      },
       "unavailable": {
         "heading": "Plan status unavailable",
         "desc": "We could not verify your current plan. Try again or view plans in a new tab."

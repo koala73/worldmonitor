@@ -113,6 +113,7 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "proBusinessUpgradeAdmissions", action: "delete", notes: "Pro Business upgrade admission counters" },
   { target: "checkoutSessionEvents", action: "delete", notes: "Checkout funnel session log" },
   { target: "checkoutRecoveryEmails", action: "delete", notes: "Checkout recovery send ledger; an unsent claim holds the email and its address" },
+  { target: "cancelSaveOffers", action: "delete", notes: "Cancel save offer ledger; an unsent claim holds the email and its address" },
   {
     target: "proActivationPresentations",
     action: "delete",

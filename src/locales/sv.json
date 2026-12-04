@@ -6151,6 +6151,17 @@
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
         "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+      },
+      "saveOffer": {
+        "line": "Du har sagt upp Pro Monthly. Behåll Pro med Pro Yearly för {{offer}} ditt första år i stället för {{list}}. Erbjudandet gäller till {{date}}.",
+        "entryLabel": "Behåll Pro för {{offer}}",
+        "title": "Behåll Pro med Pro Yearly",
+        "confirm": "Byt och behåll Pro",
+        "previewCharge": "Du betalar {{charge}} idag: ditt första år för {{offer}} i stället för {{list}}, minus den oanvända delen av den här månaden.",
+        "previewUncancel": "Din uppsägning dras tillbaka så snart betalningen bekräftas.",
+        "successBody": "Din plan ändras och din uppsägning dras tillbaka så snart betalningen bekräftas, vanligtvis inom en minut.",
+        "unavailableTitle": "Erbjudandet är inte tillgängligt",
+        "unavailableBody": "Det här erbjudandet är inte längre tillgängligt. Inget har debiterats."
       }
     },
     "keywords": {

@@ -508,6 +508,10 @@ const PERSONAL_ROW_SEEDERS: Record<
   checkoutRecoveryEmails: (ctx, userId, _email, now) => ctx.db.insert("checkoutRecoveryEmails", {
     userId, step: "d1", episodeAt: now, productId: "pdt_coverage", status: "sent", claimedAt: now, sentAt: now,
   }),
+  cancelSaveOffers: (ctx, userId, email, now) => ctx.db.insert("cancelSaveOffers", {
+    userId, dodoSubscriptionId: `sub_save_${userId}`, status: "claimed", claimedAt: now,
+    payload: { to: email, subject: "offer", html: "<p>offer</p>", text: "offer", unsubscribeUrl: null },
+  }),
   followedCountriesUserMeta: (ctx, userId, _email, now) => ctx.db.insert("followedCountriesUserMeta", {
     userId, count: 1, updatedAt: now,
   }),

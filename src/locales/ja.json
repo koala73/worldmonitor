@@ -6107,6 +6107,17 @@
         "accountChangedTitle": "アカウントが変更されました",
         "accountChangedBody": "お見積もりの取得後にアカウントが切り替えられました。Pro 年間プランに移行したいアカウントで、もう一度切り替えを開始してください。",
         "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。"
+      },
+      "saveOffer": {
+        "line": "Pro 月額プランをキャンセルされました。初年度を {{list}} ではなく {{offer}} で利用できる Pro 年間プランで、Pro を継続できます。このオファーは {{date}} まで有効です。",
+        "entryLabel": "{{offer}} で Pro を継続",
+        "title": "Pro 年間プランで Pro を継続",
+        "confirm": "切り替えて Pro を継続",
+        "previewCharge": "本日のお支払いは{{charge}}です。初年度は {{list}} ではなく {{offer}} で、今月の未使用分を差し引いた金額です。",
+        "previewUncancel": "お支払いが確認され次第、キャンセルは取り消されます。",
+        "successBody": "お支払いが確認され次第、プランが変更され、キャンセルは取り消されます。通常1分以内に完了します。",
+        "unavailableTitle": "オファーはご利用いただけません",
+        "unavailableBody": "このオファーはご利用いただけなくなりました。料金は請求されていません。"
       }
     },
     "keywords": {
