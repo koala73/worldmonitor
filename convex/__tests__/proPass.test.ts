@@ -412,6 +412,19 @@ describe("pass expiry reminder", () => {
     }
   });
 
+  test("a reminder booked by the previous deploy still runs", async () => {
+    const t = await setup();
+    // #11791 booked jobs with emailVerifiedAt; they must pass validation.
+    // accessUntil matches no pass, so the job ends before any send.
+    await expect(t.action(internal.payments.passEmails.sendPassExpiryReminder, {
+      userId: USER_ID,
+      userEmail: "buyer@example.com",
+      emailVerifiedAt: Date.now(),
+      grantsPlanKey: "pro_monthly",
+      accessUntil: Date.now() + 30 * DAY_MS,
+    } as never)).resolves.toBeNull();
+  });
+
   test("refunding one of two stacked passes books a reminder for the new end", async () => {
     const t = await setup();
     const paidAt = Date.now();

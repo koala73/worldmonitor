@@ -967,7 +967,7 @@ async function passCandidatesAt(
 }
 
 /** A user's pass charges and the refunds and disputes recorded against them. */
-async function passPaymentRows(ctx: QueryCtx, userId: string): Promise<Array<Doc<"paymentEvents">>> {
+export async function passPaymentRows(ctx: QueryCtx, userId: string): Promise<Array<Doc<"paymentEvents">>> {
   // Every pass payment, not a recent window: passes stack from the end of the
   // ones before them, so a pass bought long ago can still push today's end
   // out. Only pass rows are read (charges carry the pass plan key, see
@@ -2997,10 +2997,11 @@ async function bookPassExpiryReminders(
 ): Promise<void> {
   // The job carries this address only as a fallback: passReminderState
   // resolves the recipient again when it sends.
-  const userEmail = await passReminderRecipient(ctx, userId);
+  const rows = await passPaymentRows(ctx, userId);
+  const userEmail = await passReminderRecipient(ctx, userId, rows);
   if (!userEmail) return;
   const now = Date.now();
-  for (const pass of await passCandidatesAt(ctx, userId, now)) {
+  for (const pass of passCoverageFromPayments(rows, now)) {
     // A refund can pull the end inside the lead time; remind right away then.
     const remindAt = Math.max(pass.currentPeriodEnd - PASS_EXPIRY_REMINDER_LEAD_MS, now);
     await ctx.scheduler.runAt(remindAt, internal.payments.passEmails.sendPassExpiryReminder, {
@@ -3018,11 +3019,16 @@ async function bookPassExpiryReminders(
  * purchase (signed checkout email or the users row, see freshestLoginEmail),
  * the later purchase winning a tie. So a reminder booked before a later
  * purchase, a refund or an email change still reaches the current address.
- * Empty when no purchase yields one.
+ * Empty when no purchase yields one. `rows` is passPaymentRows for the user,
+ * passed in so a caller that also computes coverage reads them once.
  */
-export async function passReminderRecipient(ctx: QueryCtx, userId: string): Promise<string> {
+export async function passReminderRecipient(
+  ctx: QueryCtx,
+  userId: string,
+  rows: ReadonlyArray<Doc<"paymentEvents">>,
+): Promise<string> {
   const purchases = new Map<string, Doc<"paymentEvents">>();
-  for (const row of await passPaymentRows(ctx, userId)) {
+  for (const row of rows) {
     if (row.type === "charge" && row.status === "succeeded" && passPlanForPayment(row) && !purchases.has(row.dodoPaymentId)) {
       purchases.set(row.dodoPaymentId, row);
     }

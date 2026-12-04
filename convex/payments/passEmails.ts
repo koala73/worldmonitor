@@ -15,7 +15,14 @@ import { internal } from "../_generated/api";
 import { getEntitlementFeatures, PRODUCT_CATALOG } from "../config/productCatalog";
 import { formatAccessEndDate } from "./cancellationEmailCopy";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
-import { accessEndAt, billingDeletionForUser, hasAccessAt, passCoverageForUser, passReminderRecipient } from "./subscriptionHelpers";
+import {
+  accessEndAt,
+  billingDeletionForUser,
+  hasAccessAt,
+  passCoverageFromPayments,
+  passPaymentRows,
+  passReminderRecipient,
+} from "./subscriptionHelpers";
 
 const FROM = "World Monitor <noreply@worldmonitor.app>";
 const ADMIN_EMAIL = "elie@worldmonitor.app";
@@ -200,7 +207,8 @@ export const passReminderState = internalQuery({
   handler: async (ctx, args) => {
     if (await billingDeletionForUser(ctx, args.userId)) return { send: false as const };
     const now = Date.now();
-    const pass = (await passCoverageForUser(ctx, args.userId, now))
+    const rows = await passPaymentRows(ctx, args.userId);
+    const pass = passCoverageFromPayments(rows, now)
       .find((c) => c.planKey === args.grantsPlanKey);
     if (!pass || Math.abs(pass.currentPeriodEnd - args.accessUntil) > SAME_END_TOLERANCE_MS) {
       return { send: false as const };
@@ -222,7 +230,7 @@ export const passReminderState = internalQuery({
       && PRODUCT_CATALOG[sub.planKey] !== undefined
       && getEntitlementFeatures(sub.planKey).tier >= passTier);
     if (continues) return { send: false as const };
-    const recipient = await passReminderRecipient(ctx, args.userId) || (args.fallbackEmail ?? "").trim();
+    const recipient = await passReminderRecipient(ctx, args.userId, rows) || (args.fallbackEmail ?? "").trim();
     if (!recipient) return { send: false as const };
     return { send: true as const, recipient };
   },
@@ -232,6 +240,9 @@ export const sendPassExpiryReminder = internalAction({
   args: {
     userId: v.string(),
     userEmail: v.string(),
+    // Jobs booked while #11791 was live carry this; ignored. Remove once no
+    // pending sendPassExpiryReminder job in _scheduled_functions has it.
+    emailVerifiedAt: v.optional(v.number()),
     grantsPlanKey: v.string(),
     accessUntil: v.number(),
   },
