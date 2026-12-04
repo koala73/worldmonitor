@@ -62,21 +62,21 @@ const MARKET_SYMBOL_ENTITY: Record<string, string> = {
 };
 
 const ECONOMIC_ENTITY_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
   ['oil', /\b(oil\s+prices?|crude|brent|wti|opec|oils?|petroleum|gasoline|heating\s+oil)\b/i],
   ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|\bgas\b)\b/i],
   ['semiconductor', /\b(semiconductors?|chip\s+bans?|chipmakers?|chips?|tsmc|nvidia|asml)\b/i],
-  ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
-  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
-  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
-  ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
-  ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['gold', /\b(gold|bullion)\b/i],
   ['silver', /\bsilver\b/i],
   ['copper', /\bcopper\b/i],
   ['wheat', /\b(wheat|grain)\b/i],
+  ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['energy', /\b(energy|coal|uranium|lithium)\b/i],
   ['commodity', /\b(commodit(?:y|ies)|cocoa|coffee|sugar|cotton|platinum|palladium|aluminum)\b/i],
+  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
+  ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
+  ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
+  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
+  ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
 ];
 
 export function matchEconomicEntity(text?: string): string | undefined {
@@ -104,43 +104,46 @@ export const economicAdapter: DomainAdapter = {
     const windowMs = 24 * 60 * 60 * 1000;
 
     // Market moves (stocks + commodities + crypto, deduplicated by symbol)
-    const combinedMarkets = [
-      ...(ctx.latestMarkets ?? []),
-      ...(ctx.latestCommodities ?? []),
-      ...(ctx.latestCrypto ?? []),
+    const marketBuckets: Array<{ quotes?: typeof ctx.latestMarkets; updatedAt?: number }> = [
+      { quotes: ctx.latestMarkets, updatedAt: ctx.latestMarketsUpdatedAt },
+      { quotes: ctx.latestCommodities, updatedAt: ctx.latestCommoditiesUpdatedAt },
+      { quotes: ctx.latestCrypto, updatedAt: ctx.latestCryptoUpdatedAt },
     ];
     const seenSymbols = new Set<string>();
-    for (const m of combinedMarkets) {
-      if (!m?.symbol || seenSymbols.has(m.symbol)) continue;
-      seenSymbols.add(m.symbol);
-      if (m.change == null || m.price == null) continue;
-      const absPct = Math.abs(m.change);
-      if (absPct < SIGNIFICANT_CHANGE_PCT) continue;
+    for (const bucket of marketBuckets) {
+      if (bucket.updatedAt != null && now - bucket.updatedAt > windowMs) continue;
+      const observedAt = bucket.updatedAt ?? now;
+      for (const m of bucket.quotes ?? []) {
+        if (!m?.symbol || seenSymbols.has(m.symbol)) continue;
+        seenSymbols.add(m.symbol);
+        if (m.change == null || m.price == null) continue;
+        const absPct = Math.abs(m.change);
+        if (absPct < SIGNIFICANT_CHANGE_PCT) continue;
 
-      const rawDisplay = m.display && m.display !== m.symbol ? m.display : undefined;
-      const display = rawDisplay
-        ?? COMMODITY_DISPLAY_NAMES[m.symbol]
-        ?? (m.name && m.name !== m.symbol ? m.name : undefined)
-        ?? m.display
-        ?? m.symbol;
-      const entityKey = MARKET_SYMBOL_ENTITY[m.symbol]
-        ?? matchEconomicEntity(`${display ?? ''} ${m.name ?? ''}`);
-      if (!entityKey) continue;
+        const rawDisplay = m.display && m.display !== m.symbol ? m.display : undefined;
+        const display = rawDisplay
+          ?? COMMODITY_DISPLAY_NAMES[m.symbol]
+          ?? (m.name && m.name !== m.symbol ? m.name : undefined)
+          ?? m.display
+          ?? m.symbol;
+        const entityKey = MARKET_SYMBOL_ENTITY[m.symbol]
+          ?? matchEconomicEntity(`${display ?? ''} ${m.name ?? ''}`);
+        if (!entityKey) continue;
 
-      const isCommodity = COMMODITY_SYMBOLS.has(m.symbol);
-      const type = isCommodity ? 'commodity_spike' : 'market_move';
-      const severity = Math.min(100, absPct * 10);
+        const isCommodity = COMMODITY_SYMBOLS.has(m.symbol);
+        const type = isCommodity ? 'commodity_spike' : 'market_move';
+        const severity = Math.min(100, absPct * 10);
 
-      // Market data is current-session quotes (no per-quote timestamp), so use `now`.
-      signals.push({
-        type,
-        source: 'markets',
-        severity,
-        entityKey,
-        timestamp: now,
-        label: `${display} ${m.change > 0 ? '+' : ''}${m.change.toFixed(1)}%`,
-        rawData: { ...m, display },
-      });
+        signals.push({
+          type,
+          source: 'markets',
+          severity,
+          entityKey,
+          timestamp: observedAt,
+          label: `${display} ${m.change > 0 ? '+' : ''}${m.change.toFixed(1)}%`,
+          rawData: { ...m, display },
+        });
+      }
     }
 
     // Sanctions/trade news clusters

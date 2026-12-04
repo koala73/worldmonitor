@@ -550,21 +550,21 @@ const MARKET_SYMBOL_ENTITY = {
 };
 
 const ECONOMIC_ENTITY_PATTERNS = [
-  ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
   ['oil', /\b(oil\s+prices?|crude|brent|wti|opec|oils?|petroleum|gasoline|heating\s+oil)\b/i],
   ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|\bgas\b)\b/i],
   ['semiconductor', /\b(semiconductors?|chip\s+bans?|chipmakers?|chips?|tsmc|nvidia|asml)\b/i],
-  ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
-  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
-  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
-  ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
-  ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['gold', /\b(gold|bullion)\b/i],
   ['silver', /\bsilver\b/i],
   ['copper', /\bcopper\b/i],
   ['wheat', /\b(wheat|grain)\b/i],
+  ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
   ['energy', /\b(energy|coal|uranium|lithium)\b/i],
   ['commodity', /\b(commodit(?:y|ies)|cocoa|coffee|sugar|cotton|platinum|palladium|aluminum)\b/i],
+  ['currency', /\b(currency|currencies|dollar|yuan|euro|yen|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?)\b/i],
+  ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
+  ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
+  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|\btrade\b)\b/i],
+  ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
 ];
 
 export function matchEconomicEntity(text) {

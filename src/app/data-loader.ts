@@ -1260,7 +1260,7 @@ export class DataLoaderManager implements AppModule {
 
     // Happy variant only loads news data -- skip all geopolitical/financial/military data
     if (SITE_VARIANT !== 'happy') {
-      if (shouldLoadAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens'])) {
+      if (shouldLoadAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens', 'economic-correlation'])) {
         tasks.push({ name: 'markets', task: () => runGuarded('markets', () => this.loadMarkets()) });
       }
       if (hasPremiumAccess() && shouldLoad('stock-analysis')) {
@@ -2844,7 +2844,7 @@ export class DataLoaderManager implements AppModule {
     }
     const {
       fetchMultipleStocks, fetchCommodityQuotes, fetchPhysicalDivergence, fetchPhysicalPremiums, fetchSectors, warmCommodityCache, warmSectorCache,
-      fetchCrypto, fetchCryptoSectors, fetchDefiTokens, fetchAiTokens, fetchOtherTokens,
+      fetchCrypto, getLastCryptoUpdatedAt, fetchCryptoSectors, fetchDefiTokens, fetchAiTokens, fetchOtherTokens,
     } = marketMod;
     try {
       const customEntries = getMarketWatchlistEntries();
@@ -2881,6 +2881,7 @@ export class DataLoaderManager implements AppModule {
         }));
         if (isCurrent()) {
           this.ctx.latestMarkets = data;
+          if (data.some(d => d.price !== null)) this.ctx.latestMarketsUpdatedAt = Date.now();
           marketsPanel?.renderMarkets(data);
         }
         stocksResult = {
@@ -2898,6 +2899,7 @@ export class DataLoaderManager implements AppModule {
         });
         if (isCurrent()) {
           this.ctx.latestMarkets = stocksResult.data;
+          if (stocksResult.data.some(d => d.price !== null)) this.ctx.latestMarketsUpdatedAt = Date.now();
           marketsPanel?.renderMarkets(stocksResult.data, stocksResult.rateLimited, stocksResult.unavailableSymbols);
         }
       }
@@ -2988,6 +2990,7 @@ export class DataLoaderManager implements AppModule {
 
       const commoditiesPanel = this.ctx.panels['commodities'] as CommoditiesPanel | undefined;
       const energyPanel = this.ctx.panels['energy-complex'] as EnergyComplexPanel | undefined;
+      const economicCorrelationPanel = this.ctx.panels['economic-correlation'];
       const mapCommodity = (c: MarketData) => ({
         symbol: c.symbol, display: c.display, price: c.price, change: c.change, sparkline: c.sparkline,
         sparklineIntervalSeconds: c.sparklineIntervalSeconds, sparklineStartAt: c.sparklineStartAt,
@@ -2996,14 +2999,15 @@ export class DataLoaderManager implements AppModule {
       const filterCommodityTape = (data: MarketData[]) => data.filter((item) => item.symbol !== '^VIX' && !energySymbols.has(item.symbol));
       const filterEnergyTape = (data: MarketData[]) => data.filter((item) => energySymbols.has(item.symbol));
 
-      if (commoditiesPanel || energyPanel) {
+      if (commoditiesPanel || energyPanel || economicCorrelationPanel) {
         // Hydrate commodities from bootstrap (same pattern as sectors/markets)
         const hydratedCommodities = getHydratedData('commodityQuotes') as ListCommodityQuotesResponse | undefined;
         const skipFetch = stockAvailability.skipCommodityFetch;
-        let metalsLoaded = skipFetch;
-        let energyLoaded = skipFetch;
+        let metalsLoaded = skipFetch || !commoditiesPanel;
+        let energyLoaded = skipFetch || !energyPanel;
+        let correlationCommoditiesLoaded = skipFetch || !economicCorrelationPanel;
 
-        if (!(metalsLoaded && energyLoaded) && hydratedCommodities?.quotes?.length) {
+        if (!(metalsLoaded && energyLoaded && correlationCommoditiesLoaded) && hydratedCommodities?.quotes?.length) {
           // Warm the circuit-breaker cache so SWR serves stale data if the
           // first scheduled live call fails (bootstrap hydration bypasses the RPC).
           warmCommodityCache(hydratedCommodities);
@@ -3023,8 +3027,10 @@ export class DataLoaderManager implements AppModule {
           }));
           const commodityMapped = filterCommodityTape(data).map(mapCommodity);
           const energyMapped = filterEnergyTape(data);
-          if (isCurrent()) {
+          if (isCurrent() && data.some(d => d.price !== null)) {
             this.ctx.latestCommodities = data;
+            this.ctx.latestCommoditiesUpdatedAt = Date.now();
+            correlationCommoditiesLoaded = true;
           }
           if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
             commoditiesPanel.renderCommodities(commodityMapped);
@@ -3036,7 +3042,7 @@ export class DataLoaderManager implements AppModule {
           }
         }
 
-        for (let attempt = 0; attempt < 1 && (!metalsLoaded || !energyLoaded); attempt++) {
+        for (let attempt = 0; attempt < 1 && (!metalsLoaded || !energyLoaded || !correlationCommoditiesLoaded); attempt++) {
           const commoditiesResult = await fetchCommodityQuotes(COMMODITIES, {
             onBatch: (partial) => {
               const commodityMapped = filterCommodityTape(partial).map(mapCommodity);
@@ -3047,8 +3053,10 @@ export class DataLoaderManager implements AppModule {
           });
           const commodityMapped = filterCommodityTape(commoditiesResult.data).map(mapCommodity);
           const energyMapped = filterEnergyTape(commoditiesResult.data);
-          if (isCurrent() && commoditiesResult.data.length > 0) {
+          if (isCurrent() && commoditiesResult.data.some(d => d.price !== null)) {
             this.ctx.latestCommodities = commoditiesResult.data;
+            this.ctx.latestCommoditiesUpdatedAt = Date.now();
+            correlationCommoditiesLoaded = true;
           }
           if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
             commoditiesPanel.renderCommodities(commodityMapped);
@@ -3059,8 +3067,8 @@ export class DataLoaderManager implements AppModule {
             energyLoaded = true;
           }
         }
-        if (!metalsLoaded) commoditiesPanel?.renderCommodities([]);
-        if (!energyLoaded) energyPanel?.updateTape([]);
+        if (commoditiesPanel && !metalsLoaded) commoditiesPanel.renderCommodities([]);
+        if (energyPanel && !energyLoaded) energyPanel.updateTape([]);
       }
 
       // Physical premiums + divergence index are Pro (#6436/#6448). Skipping
@@ -3110,7 +3118,7 @@ export class DataLoaderManager implements AppModule {
     try {
       const cryptoPanel = this.ctx.panels['crypto'] as CryptoPanel | undefined;
       const crypto = await fetchCrypto();
-      if (isCurrent()) {
+      if (isCurrent() && crypto.length > 0) {
         this.ctx.latestCrypto = crypto.map((c) => ({
           symbol: c.symbol,
           name: c.name,
@@ -3119,6 +3127,8 @@ export class DataLoaderManager implements AppModule {
           change: c.change,
           sparkline: c.sparkline,
         }));
+        const cryptoUpdatedAt = getLastCryptoUpdatedAt();
+        if (cryptoUpdatedAt > 0) this.ctx.latestCryptoUpdatedAt = cryptoUpdatedAt;
       }
       cryptoPanel?.renderCrypto(crypto);
       this.ctx.statusPanel?.updateApi('CoinGecko', { status: crypto.length > 0 ? 'ok' : 'error' });

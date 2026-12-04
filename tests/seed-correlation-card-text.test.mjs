@@ -77,6 +77,7 @@ describe('seeded correlation card text', () => {
       [
         { symbol: 'HO=F', display: 'HO=F', name: 'HO=F', price: 3.48, change: -3.2 },
         { symbol: 'RB=F', display: 'RB=F', name: 'RB=F', price: 2.46, change: -1.9 },
+        { symbol: 'GC=F', display: 'GC=F', name: 'GC=F', price: 3784, change: 2.8 },
         { symbol: 'NVDA', display: 'NVDA', name: 'NVIDIA', price: 139.2, change: -7.5 },
         { symbol: 'BTC', name: 'Bitcoin', price: 49587, change: -4.5 },
         { symbol: 'SOL', name: 'Solana', price: 63, change: -6.1 },
@@ -89,6 +90,12 @@ describe('seeded correlation card text', () => {
           countryCodes: ['IR'],
         },
         {
+          primaryTitle: 'Gold hit by sanctions on Russian bullion exports',
+          threat: { level: 'high' },
+          lastUpdated: now - 60_000,
+          countryCodes: ['RU'],
+        },
+        {
           primaryTitle: 'New export controls target advanced semiconductors',
           threat: { level: 'high' },
           lastUpdated: now - 60_000,
@@ -99,6 +106,7 @@ describe('seeded correlation card text', () => {
     const clusters = clusterByEntity(signals);
     const byKey = new Map(clusters.map(c => [c.entityKey, c]));
     assert.ok(byKey.has('oil'), 'HO=F + RB=F + oil sanctions headline should cluster under oil');
+    assert.ok(byKey.has('gold'), 'GC=F + "Gold hit by sanctions" should cluster under gold, not sanctions');
     assert.ok(byKey.has('semiconductor'), 'NVDA + semiconductors headline should cluster under semiconductor');
     assert.ok(byKey.has('crypto'), 'BTC + SOL should cluster under crypto');
     assert.equal(

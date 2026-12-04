@@ -70,13 +70,17 @@ describe('local correlation card text', () => {
       latestCommodities: [
         { symbol: 'HO=F', name: 'HO=F', display: 'HO=F', price: 3.4, change: -3.2 },
         { symbol: 'RB=F', name: 'RB=F', display: 'RB=F', price: 2.4, change: -1.8 },
+        { symbol: 'GC=F', name: 'GC=F', display: 'GC=F', price: 3784, change: 2.6 },
       ],
+      latestCommoditiesUpdatedAt: NOW - 60_000,
       latestCrypto: [
         { symbol: 'BTC', name: 'Bitcoin', display: 'Bitcoin', price: 49500, change: -4.5 },
         { symbol: 'SOL', name: 'Solana', display: 'Solana', price: 63, change: -6.1 },
       ],
+      latestCryptoUpdatedAt: NOW - 60_000,
       latestClusters: [
         { primaryTitle: 'New oil sanctions target crude exports', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
+        { primaryTitle: 'Gold hit by sanctions on bullion exports', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
         { primaryTitle: 'Export controls hit advanced semiconductors', threat: { level: 'high' }, lastUpdated: new Date(NOW - 60_000) },
       ],
     } as unknown as AppContext);
@@ -84,10 +88,26 @@ describe('local correlation card text', () => {
     const cards = engine.getCards('economic');
     const ids = cards.map(c => c.id);
     expect(ids).toContain('economic:oil');
+    expect(ids).toContain('economic:gold');
     expect(ids).toContain('economic:semiconductor');
     expect(ids).toContain('economic:crypto');
     const oilCard = cards.find(c => c.id === 'economic:oil');
     expect(oilCard?.title).toBe('Heating Oil/Gasoline spike (-3.2%) + sanctions');
+  });
+
+  it('drops stale commodity and crypto snapshots older than 24h in Economic Warfare', () => {
+    const staleAt = NOW - 25 * 60 * 60 * 1000;
+    const signals = economicAdapter.collectSignals({
+      latestCommodities: [
+        { symbol: 'HO=F', name: 'Heating Oil', display: 'Heating Oil', price: 3.4, change: -4.0 },
+      ],
+      latestCommoditiesUpdatedAt: staleAt,
+      latestCrypto: [
+        { symbol: 'BTC', name: 'Bitcoin', display: 'Bitcoin', price: 49500, change: -5.0 },
+      ],
+      latestCryptoUpdatedAt: staleAt,
+    } as unknown as AppContext);
+    expect(signals).toEqual([]);
   });
 
   it('labels unrest events with readable event types', () => {

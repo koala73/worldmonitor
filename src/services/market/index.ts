@@ -288,12 +288,21 @@ export async function fetchSectors(): Promise<GetSectorSummaryResponse> {
 // ========================================================================
 
 let lastSuccessfulCrypto: CryptoData[] = [];
+let lastSuccessfulCryptoUpdatedAt = 0;
+
+export function getLastCryptoUpdatedAt(): number {
+  return lastSuccessfulCryptoUpdatedAt;
+}
 
 export async function fetchCrypto(): Promise<CryptoData[]> {
   const hydrated = getHydratedData('cryptoQuotes') as ListCryptoQuotesResponse | undefined;
   if (hydrated?.quotes?.length) {
     const mapped = hydrated.quotes.map(toCryptoData).filter(c => c.price > 0);
-    if (mapped.length > 0) { lastSuccessfulCrypto = mapped; return mapped; }
+    if (mapped.length > 0) {
+      lastSuccessfulCrypto = mapped;
+      lastSuccessfulCryptoUpdatedAt = Date.now();
+      return mapped;
+    }
   }
 
   const resp = await cryptoBreaker.execute(async () => {
@@ -306,6 +315,7 @@ export async function fetchCrypto(): Promise<CryptoData[]> {
 
   if (results.length > 0) {
     lastSuccessfulCrypto = results;
+    lastSuccessfulCryptoUpdatedAt = Date.now();
     return results;
   }
 
