@@ -80,6 +80,7 @@ interface HarnessControls {
   dispatchHidden: () => void;
   events: Array<{ detail: unknown; type: string }>;
   failNextGetTemporarily: () => void;
+  rejectNextGetUnauthorized: () => void;
   fireSignInRetry: () => void;
   holdNextGet: () => HeldRequest;
   /** Pause the next Clerk token fetch; the token is minted on release. */
@@ -289,6 +290,7 @@ async function runHarness(
   } | null = null;
   let timeoutNextRequest = false;
   let failNextGetTemporarily = false;
+  let rejectNextGetUnauthorized = false;
   let inheritedOnFirstRow: Record<string, string> = {};
   let captureSignInRetryTimer = false;
   let pendingSignInRetry: (() => void) | null = null;
@@ -326,6 +328,10 @@ async function runHarness(
     const token = rowOfBearer(authorization.replace(/^Bearer\s+/, '')) || 'anonymous';
     const row = rows.get(token) ?? { data: {}, schemaVersion: 2, syncVersion: 0 };
     if (method === 'GET') {
+      if (rejectNextGetUnauthorized) {
+        rejectNextGetUnauthorized = false;
+        return Response.json({ error: 'UNAUTHENTICATED' }, { status: 401 });
+      }
       if (failNextGetTemporarily) {
         failNextGetTemporarily = false;
         captureSignInRetryTimer = true;
@@ -400,6 +406,9 @@ async function runHarness(
     rejectReadsOf: (key: string) => { rejectedReadKeys.add(key); },
     failNextGetTemporarily: () => {
       failNextGetTemporarily = true;
+    },
+    rejectNextGetUnauthorized: () => {
+      rejectNextGetUnauthorized = true;
     },
     inheritOnFirstRow: (data) => {
       inheritedOnFirstRow = { ...data };
@@ -848,6 +857,40 @@ describe('cloud preference write serialization', () => {
       controls.fireSignInRetry();
       await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
       assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
+  it('does not report a new variant row synced when reading it back is refused, and adopts on the next sign-in', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      const held = controls.holdNextPost();
+      const signIn = cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 9 });
+      await held.started;
+      // The read-back after the row-creating upload answers 401.
+      controls.rejectNextGetUnauthorized();
+      held.release();
+      await signIn;
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), null);
+      assert.equal(Number(localStorage.getItem('wm-cloud-sync-version') ?? 0), 0, 'local stays behind the new row');
+      const terminal = controls.events.filter((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT).at(-1);
+      assert.equal((terminal?.detail as { outcome: string }).outcome, 'error');
+
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 10 });
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), '1');
+    });
+  });
+
+  it('does not report a new variant row synced when the browser refuses the inherited choice', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      controls.inheritOnFirstRow({ 'wm-analytics-opt-out': '1' });
+      controls.rejectWritesTo('wm-analytics-opt-out');
+      await cloudPrefs.onSignIn('user-1', 'tech', { handoffGeneration: 11 });
+
+      assert.equal(localStorage.getItem('wm-analytics-opt-out'), null);
+      assert.equal(Number(localStorage.getItem('wm-cloud-sync-version') ?? 0), 0, 'local stays behind the new row');
+      const terminal = controls.events.filter((event) => event.type === cloudPrefs.CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT).at(-1);
+      assert.equal((terminal?.detail as { outcome: string }).outcome, 'error');
     });
   });
 

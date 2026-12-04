@@ -1042,30 +1042,38 @@ async function postCloudPrefs(
  * A variant's first row starts from the account's ACCOUNT_WIDE_PREFERENCE_KEYS
  * values on the server when the upload omits them. Read the new row back and
  * apply those keys here, unless the user changed one locally since the upload.
- * Called only after the POST that created the row (syncVersion 1).
+ * Called only after the POST that created the row (syncVersion 1). Returns
+ * false when the row could not be read back (401, no row) or a key's write was
+ * refused, so the caller leaves the local version behind the row and a later
+ * sync applies it.
  */
-async function adoptInheritedAccountWidePreferences(token: string, variant: string, callerGeneration: number): Promise<void> {
+async function adoptInheritedAccountWidePreferences(token: string, variant: string, callerGeneration: number): Promise<boolean> {
   const row = await fetchCloudPrefs(token, variant);
-  if (_authGeneration !== callerGeneration || !row || typeof row.data !== 'object' || row.data === null) return;
+  if (_authGeneration !== callerGeneration) return false;
+  if (!row || typeof row.data !== 'object' || row.data === null) return false;
   const data = row.data as Record<string, unknown>;
   const changedKeys: CloudSyncKey[] = [];
+  let allWritesLanded = true;
   _suppressPatch = true;
   try {
     for (const key of ACCOUNT_WIDE_PREFERENCE_KEYS) {
       const value = data[key];
       if (typeof value !== 'string' || _dirtyKeys.has(key)) continue;
-      if (writeCloudKey(key, { kind: 'set', value }) === 'changed') changedKeys.push(key);
+      const outcome = writeCloudKey(key, { kind: 'set', value });
+      if (outcome === 'changed') changedKeys.push(key);
+      else if (outcome === 'failed') allWritesLanded = false;
     }
   } finally {
     _suppressPatch = false;
   }
   if (changedKeys.length > 0) dispatchCloudPrefsApplied(changedKeys, row.syncVersion);
+  return allWritesLanded;
 }
 
-/** Adopt, then report whether this sign-in generation is still current. */
+/** Adopt; true only when every inherited key landed and this sign-in generation is still current. */
 async function adoptAndConfirmGeneration(token: string, variant: string, callerGeneration: number): Promise<boolean> {
-  await adoptInheritedAccountWidePreferences(token, variant, callerGeneration);
-  return _authGeneration === callerGeneration;
+  const adopted = await adoptInheritedAccountWidePreferences(token, variant, callerGeneration);
+  return adopted && _authGeneration === callerGeneration;
 }
 
 async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
@@ -1536,7 +1544,10 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
       // 503 retry branch and the flush-success path — bail if the generation
       // moved.
       // Adopt before advancing the local version (see the sign-in branch).
-      if (result.syncVersion === 1 && !await adoptAndConfirmGeneration(token, variant, myGeneration)) return 'stopped';
+      if (result.syncVersion === 1 && !await adoptAndConfirmGeneration(token, variant, myGeneration)) {
+        if (_authGeneration === myGeneration) setState('error');
+        return 'stopped';
+      }
       if (!setSyncVersion(result.syncVersion)) {
         // Same contract as the sign-in branch: a stale durable version must not
         // be reported as synced with its dirty keys settled.
