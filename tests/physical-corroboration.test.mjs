@@ -222,7 +222,7 @@ describe('Three-way Read Outcome safety invariant', () => {
     assert.ok(resUnavailable.trace.rulesEvaluated.includes('rule:sensor_blind_or_unavailable'));
   });
 
-  it('treats out-of-window and untimestamped quiet observations as blind and disqualifies out-of-window corroborated reads', () => {
+  it('treats out-of-window and untimestamped quiet or corroborated observations as blind and non-finite timestamps as unavailable', () => {
     const windowSpacetime = makeSpacetime({ windowStartMs: 1000, windowEndMs: 2000 });
 
     const beforeWindow = assessPhysicalCorroboration(
@@ -257,7 +257,7 @@ describe('Three-way Read Outcome safety invariant', () => {
     assert.equal(afterWindow.state, 'sensors-blind');
     assert.deepEqual(afterWindow.blindModalities, ['orbital']);
 
-    const missingTimestamp = assessPhysicalCorroboration(
+    const missingQuietTimestamp = assessPhysicalCorroboration(
       [
         makeObs('thermal', 'quiet', { observedAtMs: undefined }),
         makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
@@ -269,8 +269,56 @@ describe('Three-way Read Outcome safety invariant', () => {
         resolvedSpacetime: windowSpacetime,
       },
     );
-    assert.equal(missingTimestamp.state, 'sensors-blind');
-    assert.deepEqual(missingTimestamp.blindModalities, ['thermal']);
+    assert.equal(missingQuietTimestamp.state, 'sensors-blind');
+    assert.deepEqual(missingQuietTimestamp.blindModalities, ['thermal']);
+
+    const missingCorroboratedTimestamp = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'corroborated', { observedAtMs: undefined }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      {
+        claim: 'Missing timestamp cannot corroborate claim window',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(missingCorroboratedTimestamp.state, 'sensors-blind');
+    assert.equal(missingCorroboratedTimestamp.degraded, false);
+    assert.deepEqual(missingCorroboratedTimestamp.corroboratedModalities, []);
+    assert.deepEqual(missingCorroboratedTimestamp.blindModalities, ['thermal']);
+
+    const timelyCorroborated = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'corroborated', { observedAtMs: 1500 }),
+        makeObs('orbital', 'quiet', { observedAtMs: 1500 }),
+      ],
+      null,
+      {
+        claim: 'Timely thermal detection corroborates current claim',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(timelyCorroborated.state, 'sensor-corroborated');
+    assert.deepEqual(timelyCorroborated.corroboratedModalities, ['thermal']);
+
+    const nonFiniteCorroborated = assessPhysicalCorroboration(
+      [
+        makeObs('thermal', 'corroborated', { observedAtMs: Number.NaN }),
+        makeObs('orbital', 'corroborated', { observedAtMs: Number.NaN }),
+      ],
+      null,
+      {
+        claim: 'Non-finite timestamps yield unavailable',
+        claimCategory: 'fire_industrial',
+        resolvedSpacetime: windowSpacetime,
+      },
+    );
+    assert.equal(nonFiniteCorroborated.state, 'unavailable');
+    assert.equal(nonFiniteCorroborated.degraded, true);
+    assert.deepEqual(nonFiniteCorroborated.unavailableModalities, ['orbital', 'thermal']);
 
     const staleCorroborated = assessPhysicalCorroboration(
       [

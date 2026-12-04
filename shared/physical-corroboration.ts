@@ -246,7 +246,7 @@ function normalizeObservationsForSpacetime(
 ): SensorObservation[] {
   return observations.map((rawObs) => {
     const obs = normalizeObservation(rawObs);
-    if (obs.state === 'quiet') {
+    if (obs.state === 'quiet' || obs.state === 'corroborated') {
       if (obs.observedAtMs === undefined) {
         return {
           ...obs,
@@ -264,17 +264,6 @@ function normalizeObservationsForSpacetime(
           reasonCode: 'outside_claim_window',
         };
       }
-    } else if (
-      obs.state === 'corroborated' &&
-      obs.observedAtMs !== undefined &&
-      spacetime !== null &&
-      (obs.observedAtMs < spacetime.windowStartMs || obs.observedAtMs > spacetime.windowEndMs)
-    ) {
-      return {
-        ...obs,
-        state: 'blind',
-        reasonCode: 'outside_claim_window',
-      };
     }
     return obs;
   });
