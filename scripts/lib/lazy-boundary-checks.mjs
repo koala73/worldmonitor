@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, readdirSync } from 'fs';
-import { basename, join, relative } from 'path';
+import { join, posix, relative } from 'path';
 import ts from 'typescript';
+
+function toPosix(p) {
+  return p.replace(/\\/g, '/');
+}
 
 function walkTsFiles(dir) {
   if (!existsSync(dir)) return [];
@@ -28,13 +32,43 @@ function getLineNumber(sf, node) {
   return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 }
 
-function isNodeIgnored(sf, lines, node) {
-  const startLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
-  const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
-  if (lines[startLine]?.includes('boundary-ignore')) return true;
-  if (startLine > 0 && lines[startLine - 1]?.includes('boundary-ignore')) return true;
-  if (endLine !== startLine && lines[endLine]?.includes('boundary-ignore')) return true;
+function hasIgnoreComment(text, ranges) {
+  if (!ranges) return false;
+  return ranges.some((r) => text.slice(r.pos, r.end).includes('boundary-ignore'));
+}
+
+function isNodeIgnored(sf, node) {
+  const text = sf.text;
+  let cur = node;
+  while (cur) {
+    if (
+      hasIgnoreComment(text, ts.getLeadingCommentRanges(text, cur.pos)) ||
+      hasIgnoreComment(text, ts.getTrailingCommentRanges(text, cur.end))
+    ) {
+      return true;
+    }
+    if (ts.isStatement(cur)) break;
+    cur = cur.parent;
+  }
   return false;
+}
+
+/**
+ * Resolves a module specifier (`@/services/<mod>` or relative `./...`/`../...`)
+ * to a top-level service module name under `src/services/<mod>` (stripping `.ts`/`.tsx`/`/index`).
+ */
+function resolveServiceModule(importerRelPosix, spec) {
+  let resolved;
+  if (spec.startsWith('@/')) {
+    resolved = `src/${spec.slice(2)}`;
+  } else if (spec.startsWith('./') || spec.startsWith('../')) {
+    resolved = posix.normalize(posix.join(posix.dirname(importerRelPosix), spec));
+  } else {
+    return null;
+  }
+  resolved = resolved.replace(/\.(?:[cm]?ts|tsx|[cm]?js)$/, '').replace(/\/index$/, '');
+  const match = resolved.match(/^src\/services\/([A-Za-z0-9._-]+)$/);
+  return match ? match[1] : null;
 }
 
 function isTypeOnlyImportDecl(node) {
@@ -86,8 +120,9 @@ function visitAst(node, visitor) {
 /**
  * Rule 4: Barrel-blocked dynamic imports.
  * Any module under `src/services/` that is dynamically imported at runtime
- * (`import('@/services/<mod>')`) must not be statically re-exported as a value
- * by `src/services/index.ts`, or Rollup merges it back into the eager barrel chunk.
+ * (`import('@/services/<mod>')` or equivalent relative path) must not be statically
+ * re-exported as a value by `src/services/index.ts`, or Rollup merges it back into
+ * the eager barrel chunk.
  */
 export function checkBarrelBlockedDynamicImports(rootDir) {
   const barrelPath = join(rootDir, 'src', 'services', 'index.ts');
@@ -101,13 +136,13 @@ export function checkBarrelBlockedDynamicImports(rootDir) {
     if (!ts.isExportDeclaration(stmt) || !stmt.moduleSpecifier || !ts.isStringLiteral(stmt.moduleSpecifier)) {
       continue;
     }
-    if (isNodeIgnored(barrelSf, barrelLines, stmt) || isTypeOnlyExportDecl(stmt)) {
+    if (isNodeIgnored(barrelSf, stmt) || isTypeOnlyExportDecl(stmt)) {
       continue;
     }
-    const match = stmt.moduleSpecifier.text.match(/^\.\/([A-Za-z0-9._-]+)$/);
-    if (match) {
+    const mod = resolveServiceModule('src/services/index.ts', stmt.moduleSpecifier.text);
+    if (mod) {
       const line = getLineNumber(barrelSf, stmt);
-      barrelExports.set(match[1], { line, text: barrelLines[line - 1].trim() });
+      barrelExports.set(mod, { line, text: barrelLines[line - 1].trim() });
     }
   }
   if (barrelExports.size === 0) return [];
@@ -115,17 +150,17 @@ export function checkBarrelBlockedDynamicImports(rootDir) {
   const dynamicImporters = new Map(); // mod -> first relPath:line
   for (const file of walkTsFiles(join(rootDir, 'src'))) {
     const text = readFileSync(file, 'utf8');
-    if (!text.includes('@/services/')) continue;
+    if (!text.includes('import(') && !text.includes('import (')) continue;
 
-    const { sf, lines } = parseSource(file, text);
+    const rel = toPosix(relative(rootDir, file));
+    const { sf } = parseSource(file, text);
     visitAst(sf, (node) => {
       const spec = getRuntimeDynamicImportSpecifier(node);
       if (!spec) return;
-      const match = spec.match(/^@\/services\/([A-Za-z0-9._-]+)$/);
-      if (!match || isNodeIgnored(sf, lines, node)) return;
-      const mod = match[1];
+      const mod = resolveServiceModule(rel, spec);
+      if (!mod || !barrelExports.has(mod) || isNodeIgnored(sf, node)) return;
       if (!dynamicImporters.has(mod)) {
-        dynamicImporters.set(mod, `${relative(rootDir, file)}:${getLineNumber(sf, node)}`);
+        dynamicImporters.set(mod, `${rel}:${getLineNumber(sf, node)}`);
       }
     });
   }
@@ -152,7 +187,8 @@ export function checkBarrelBlockedDynamicImports(rootDir) {
  * Rule 5: Single-entry lazy service wrappers (`src/services/*-lazy.ts`).
  * When `src/services/<name>-lazy.ts` owns a module's lazy lifecycle and teardown,
  * other files in `src/` must not import or re-export `@/services/<name>` as a value
- * (static or runtime dynamic), or teardown can miss timers/streams started by the bypass.
+ * (static, relative, or runtime dynamic), or teardown can miss timers/streams started
+ * by the bypass.
  */
 export function checkLazyWrapperBypass(rootDir) {
   const servicesDir = join(rootDir, 'src', 'services');
@@ -166,25 +202,18 @@ export function checkLazyWrapperBypass(rootDir) {
 
   const violations = [];
   for (const file of walkTsFiles(join(rootDir, 'src'))) {
-    const rel = relative(rootDir, file);
-    const inServicesRoot = relative(servicesDir, file) === basename(file);
+    const rel = toPosix(relative(rootDir, file));
     const text = readFileSync(file, 'utf8');
 
-    const candidateTargets = lazyWrappers.filter(
-      (target) =>
-        rel !== `src/services/${target}-lazy.ts` &&
-        rel !== `src/services/${target}.ts` &&
-        text.includes(target),
+    const candidateTargets = new Set(
+      lazyWrappers.filter(
+        (target) =>
+          rel !== `src/services/${target}-lazy.ts` &&
+          rel !== `src/services/${target}.ts` &&
+          text.includes(target),
+      ),
     );
-    if (candidateTargets.length === 0) continue;
-
-    const specToTarget = new Map();
-    for (const target of candidateTargets) {
-      specToTarget.set(`@/services/${target}`, target);
-      if (inServicesRoot) {
-        specToTarget.set(`./${target}`, target);
-      }
-    }
+    if (candidateTargets.size === 0) continue;
 
     const { sf, lines } = parseSource(file, text);
     visitAst(sf, (node) => {
@@ -202,8 +231,8 @@ export function checkLazyWrapperBypass(rootDir) {
       }
 
       if (!spec) return;
-      const target = specToTarget.get(spec);
-      if (!target || isNodeIgnored(sf, lines, node)) return;
+      const target = resolveServiceModule(rel, spec);
+      if (!target || !candidateTargets.has(target) || isNodeIgnored(sf, node)) return;
 
       const line = getLineNumber(sf, node);
       violations.push({
@@ -221,6 +250,11 @@ export function checkLazyWrapperBypass(rootDir) {
 }
 
 const PROMISE_COMBINATORS = new Set(['all', 'allSettled', 'race', 'any']);
+const VALUE_PASSING_BINARY_OPS = new Set([
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
 
 function isPromiseCombinatorCall(node) {
   return (
@@ -232,23 +266,54 @@ function isPromiseCombinatorCall(node) {
   );
 }
 
-function isCallAwaitedOrReturned(callNode) {
+function getEnclosingFunction(node) {
+  let cur = node.parent;
+  while (cur) {
+    if (ts.isFunctionLike(cur)) return cur;
+    cur = cur.parent;
+  }
+  return null;
+}
+
+function isCallAwaitedOrReturned(callNode, ownerMethod) {
   let cur = callNode;
   let parent = cur.parent;
   while (parent) {
-    if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) {
+    if (ts.isAwaitExpression(parent)) {
       return true;
     }
-    if (ts.isCallExpression(parent) && isPromiseCombinatorCall(parent)) {
+    if (ts.isReturnStatement(parent)) {
+      return getEnclosingFunction(parent) === ownerMethod;
+    }
+    if (ts.isArrayLiteralExpression(parent)) {
+      // Only cross an array literal that is directly passed to Promise.all/allSettled/race/any(...)
+      if (parent.parent && isPromiseCombinatorCall(parent.parent)) {
+        cur = parent.parent;
+        parent = cur.parent;
+        continue;
+      }
+      return false;
+    }
+    if (ts.isParenthesizedExpression(parent)) {
       cur = parent;
       parent = cur.parent;
       continue;
     }
+    if (ts.isConditionalExpression(parent) && (cur === parent.whenTrue || cur === parent.whenFalse)) {
+      cur = parent;
+      parent = cur.parent;
+      continue;
+    }
+    if (ts.isBinaryExpression(parent)) {
+      const op = parent.operatorToken.kind;
+      if (VALUE_PASSING_BINARY_OPS.has(op) || (op === ts.SyntaxKind.CommaToken && cur === parent.right)) {
+        cur = parent;
+        parent = cur.parent;
+        continue;
+      }
+      return false;
+    }
     if (
-      ts.isParenthesizedExpression(parent) ||
-      ts.isArrayLiteralExpression(parent) ||
-      ts.isConditionalExpression(parent) ||
-      ts.isBinaryExpression(parent) ||
       (ts.isPropertyAccessExpression(parent) && parent.expression === cur) ||
       (ts.isCallExpression(parent) && parent.expression === cur)
     ) {
@@ -278,19 +343,26 @@ export function checkUnawaitedAsyncLayerLoaders(rootDir) {
   const text = readFileSync(loaderPath, 'utf8');
   const { sf, lines } = parseSource(loaderPath, text);
 
-  const asyncLoadMethods = new Set();
-  let loadDataForLayerMethod = null;
-
+  let managerClass = null;
   visitAst(sf, (node) => {
-    if (!ts.isMethodDeclaration(node) || !ts.isIdentifier(node.name)) return;
-    const name = node.name.text;
-    if (name === 'loadDataForLayer') {
-      loadDataForLayerMethod = node;
-    }
-    if (hasAsyncModifier(node) && /^load\w+$/.test(name)) {
-      asyncLoadMethods.add(name);
+    if (!managerClass && ts.isClassDeclaration(node) && node.name?.text === 'DataLoaderManager') {
+      managerClass = node;
     }
   });
+  if (!managerClass) return [];
+
+  const asyncLoadMethods = new Set();
+  let loadDataForLayerMethod = null;
+  for (const member of managerClass.members) {
+    if (!ts.isMethodDeclaration(member) || !ts.isIdentifier(member.name)) continue;
+    const name = member.name.text;
+    if (name === 'loadDataForLayer') {
+      loadDataForLayerMethod = member;
+    }
+    if (hasAsyncModifier(member) && /^load\w+$/.test(name)) {
+      asyncLoadMethods.add(name);
+    }
+  }
 
   if (!loadDataForLayerMethod?.body || asyncLoadMethods.size === 0) return [];
 
@@ -305,9 +377,9 @@ export function checkUnawaitedAsyncLayerLoaders(rootDir) {
     }
     const fn = node.expression.name.text;
     if (!asyncLoadMethods.has(fn)) return;
-    if (isNodeIgnored(sf, lines, node)) return;
+    if (isNodeIgnored(sf, node)) return;
 
-    if (!isCallAwaitedOrReturned(node)) {
+    if (!isCallAwaitedOrReturned(node, loadDataForLayerMethod)) {
       const line = getLineNumber(sf, node);
       violations.push({
         file: 'src/app/data-loader.ts',

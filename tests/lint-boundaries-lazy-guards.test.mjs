@@ -75,6 +75,16 @@ describe('lazy boundary lint guards', () => {
       assert.deepEqual(checkBarrelBlockedDynamicImports(root), []);
     });
 
+    it('detects relative dynamic imports against the services barrel', () => {
+      const root = makeFixture({
+        'src/services/index.ts': "export * from './foo';\n",
+        'src/services/consumer.ts': "export const run = () => import('./foo');\n",
+      });
+      const violations = checkBarrelBlockedDynamicImports(root);
+      assert.equal(violations.length, 1);
+      assert.match(violations[0].to, /src\/services\/consumer\.ts:1/);
+    });
+
     it('passes when dynamically imported services are not in src/services/index.ts', () => {
       const root = makeFixture({
         'src/services/index.ts': "export * from './bar';\n",
@@ -137,6 +147,17 @@ describe('lazy boundary lint guards', () => {
         violations.map((v) => v.file).sort(),
         ['src/app/bad-mixed.ts', 'src/app/bad-multiline.ts'],
       );
+    });
+
+    it('detects wrapper bypasses through parent-relative paths', () => {
+      const root = makeFixture({
+        'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
+        'src/services/flights.ts': 'export function fetchFlights() {}\n',
+        'src/services/orbital/ctx.ts': "export const run = () => import('../flights');\n",
+      });
+      const violations = checkLazyWrapperBypass(root);
+      assert.equal(violations.length, 1);
+      assert.equal(violations[0].file, 'src/services/orbital/ctx.ts');
     });
 
     it('allows import type and calls routed through *-lazy.ts', () => {
@@ -208,6 +229,34 @@ describe('lazy boundary lint guards', () => {
       assert.equal(violations.length, 1);
       assert.equal(violations[0].line, 10);
       assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
+    });
+
+    it('rejects callback returns, nested Promise.all arrays, comma-dropped promises, and non-comment boundary-ignore strings while scoping to DataLoaderManager', () => {
+      const root = makeFixture({
+        'src/app/data-loader.ts': [
+          'class OtherClass {',
+          '  async loadSyncStuff(): Promise<void> {}',
+          '}',
+          'export class DataLoaderManager {',
+          '  async loadDataForLayer(layer: string): Promise<void> {',
+          "    const label = 'boundary-ignore';",
+          '    this.loadGoodData();',
+          '    [1].forEach(() => { return this.loadGoodData(); });',
+          '    await Promise.all([[this.loadGoodData()]]);',
+          '    await (this.loadGoodData(), this.loadKindnessData());',
+          '    if (layer === label) this.loadSyncStuff();',
+          '  }',
+          '  private loadSyncStuff(): void {}',
+          '  private async loadKindnessData(): Promise<void> {}',
+          '  private async loadGoodData(): Promise<void> {}',
+          '}',
+        ].join('\n'),
+      });
+      const violations = checkUnawaitedAsyncLayerLoaders(root);
+      assert.deepEqual(
+        violations.map((v) => v.line),
+        [7, 8, 9, 10],
+      );
     });
 
     it('allows synchronous load* calls without await', () => {
