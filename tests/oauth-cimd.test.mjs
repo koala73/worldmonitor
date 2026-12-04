@@ -703,6 +703,16 @@ describe('CIMD — rejected documents and client_ids', () => {
     assert.equal((await resolveOAuthClient('https://chatgpt.com/oauth/client.json', deps())).ok, true);
   });
 
+  it('accepts Perplexity callbacks listed in its document, including the testing callback', async () => {
+    const perplexity = 'https://www.perplexity.ai/.well-known/mcp-client.json';
+    const testingCb = 'https://testing.perplexity.ai/rest/connections/oauth_callback';
+    const flow = await startFlow(perplexity, testingCb);
+    assert.equal(flow.res.status, 200, flow.html.slice(0, 400));
+    const code = new URL((await submitConsent(flow.nonce, flow.cookie)).headers.get('Location')).searchParams.get('code');
+    assert.equal((await exchangeCode(code, perplexity, testingCb)).status, 200);
+    assert.equal((await startFlow(perplexity, 'https://evil.perplexity.ai/rest/connections/oauth_callback')).res.status, 400);
+  });
+
   it('answers a vendor 5xx, 403, or HTML page as retryable and a 404 or 410 as invalid', async () => {
     for (const status of [503, 403, 401, 429]) {
       vendor.set(LINEAR, () => new Response('nope', { status }));

@@ -151,6 +151,8 @@ const REJECTED = {
   'Factory staging host': 'https://staging.app.factory.ai/mcp/oauth/callback',
   'Factory dev host': 'https://dev.app.factory.ai/mcp/oauth/callback',
   'Factory preprod EU host': 'https://preprod.app.eu.factory.ai/mcp/oauth/callback',
+  'Perplexity staging host': 'https://staging.perplexity.ai/rest/connections/oauth_callback',
+  'Perplexity testing host': 'https://testing.perplexity.ai/rest/connections/oauth_callback',
   'MCPJam staging host': 'https://staging.mcpjam.com/oauth/callback',
   'MCPJam www.score host': 'https://www.score.mcpjam.com/oauth/callback',
   'MCPJam debug callback': 'https://app.mcpjam.com/oauth/callback/debug',

@@ -329,5 +329,27 @@ export const CLIENT_METADATA_SNAPSHOTS = {
     response_types: [
       'code'
     ]
+  },
+  'https://www.perplexity.ai/.well-known/mcp-client.json': {
+    client_id: 'https://www.perplexity.ai/.well-known/mcp-client.json',
+    client_name: 'Perplexity',
+    redirect_uris: [
+      'https://www.perplexity.ai/rest/connections/oauth_callback',
+      'https://www.perplexity.com/rest/connections/oauth_callback',
+      'https://enterprise.perplexity.ai/rest/connections/oauth_callback',
+      'https://enterprise.perplexity.com/rest/connections/oauth_callback',
+      'https://staging.perplexity.ai/rest/connections/oauth_callback',
+      'https://staging.perplexity.com/rest/connections/oauth_callback',
+      'https://testing.perplexity.ai/rest/connections/oauth_callback',
+      'https://testing.perplexity.com/rest/connections/oauth_callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
   }
 };

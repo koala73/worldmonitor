@@ -23,7 +23,7 @@ const ALLOWED_REDIRECT_URIS = new Set([
   // VS Code for the Web (desktop VS Code uses loopback)
   'https://vscode.dev/redirect',
   'https://insiders.vscode.dev/redirect',
-  // Perplexity
+  // Perplexity (https://www.perplexity.ai/.well-known/mcp-client.json)
   'https://www.perplexity.ai/rest/connections/oauth_callback',
   'https://enterprise.perplexity.ai/rest/connections/oauth_callback',
   // Mistral Le Chat
