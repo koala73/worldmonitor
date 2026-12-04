@@ -199,6 +199,12 @@ export interface WebhookRecord {
   ownerTag: string;
   /** Server-derived account quota identity; legacy records use ownerTag. */
   quotaTag?: string;
+  /** Server-derived user ID for live entitlement checks; never returned by API reads. */
+  ownerUserId?: string;
+  /** Plan key at registration time; used as fallback if live entitlement lookup is unavailable. */
+  planKey?: string;
+  /** Per-account UTC-day delivery cap snapshot (`null` = unlimited). */
+  dailyDeliveryLimit?: number | null;
   callbackUrl: string;
   chokepointIds: string[];
   alertThreshold: number;

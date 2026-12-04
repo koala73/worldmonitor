@@ -142,6 +142,8 @@ export function combinePlanFeatures(base: PlanFeatures, addon: PlanFeatures): Pl
       mcpBurstRequestsPerMinute: maxNullable(a.mcpBurstRequestsPerMinute, b.mcpBurstRequestsPerMinute),
       desktopKeyRequestsPerDay: Math.max(a.desktopKeyRequestsPerDay, b.desktopKeyRequestsPerDay),
       desktopKeyBurstPerMinute: Math.max(a.desktopKeyBurstPerMinute, b.desktopKeyBurstPerMinute),
+      webhookSubscriptionsMax: Math.max(a.webhookSubscriptionsMax, b.webhookSubscriptionsMax),
+      webhookDeliveriesPerDay: maxNullable(a.webhookDeliveriesPerDay, b.webhookDeliveriesPerDay),
     };
   } else if (b) {
     combined.planLimits = b;
@@ -223,6 +225,8 @@ function mergeStoredWithCatalog(
   if (planLimits && catalogDefaults.planLimits) {
     planLimits.desktopKeyRequestsPerDay = catalogDefaults.planLimits.desktopKeyRequestsPerDay;
     planLimits.desktopKeyBurstPerMinute = catalogDefaults.planLimits.desktopKeyBurstPerMinute;
+    planLimits.webhookSubscriptionsMax = catalogDefaults.planLimits.webhookSubscriptionsMax;
+    planLimits.webhookDeliveriesPerDay = catalogDefaults.planLimits.webhookDeliveriesPerDay;
   }
   // Catalog Enterprise limits are the contract default, not a grant-time copy:
   // rows written under the old 100,000/day, 1,000/min catalog must read back at

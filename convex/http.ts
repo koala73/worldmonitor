@@ -1901,9 +1901,15 @@ http.route({
       ),
     ]);
     const tier = ent?.features?.tier ?? 0;
+    const webhookDeliveriesPerDay =
+      ent?.features?.planLimits?.webhookDeliveriesPerDay !== undefined
+        ? ent.features.planLimits.webhookDeliveriesPerDay
+        : 0;
     return new Response(
       JSON.stringify({
         tier,
+        planKey: ent?.planKey ?? "free",
+        webhookDeliveriesPerDay,
         digestTrialStartedAt: trial?.startedAt ?? null,
         digestTrialEndsAt: trial?.endsAt ?? null,
       }),

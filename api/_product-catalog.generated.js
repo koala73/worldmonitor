@@ -107,7 +107,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 1000,
       "travelRiskAssessment": false,
-      "description": "Full Pro dashboard included (1 named user), REST API + official SDKs (npm, PyPI, RubyGems, Go), License / API key included, Real-time data streams, 60 requests/minute, 1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), Webhook notifications, Commercial use — internal only, not customer-facing"
+      "description": "Full Pro dashboard included (1 named user), REST API + official SDKs (npm, PyPI, RubyGems, Go), License / API key included, Event webhooks & scheduled alerts, 60 requests/minute, 1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 webhook subscriptions · 500 deliveries/day, Commercial use — internal only, not customer-facing"
     },
     {
       "planKey": "api_starter_annual",
@@ -139,7 +139,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 10000,
       "travelRiskAssessment": true,
-      "description": "Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 300 requests/minute, 10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 Pro licenses — invite users at any corporate email domain, Shared team dashboards, Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial use — in your customer-facing products"
+      "description": "Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day), 10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 Pro licenses — invite users at any corporate email domain, Shared team dashboards, Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial use — in your customer-facing products"
     },
     {
       "planKey": "api_business_annual",
@@ -171,7 +171,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": false,
       "dashboardAiCallsPerDay": 10000,
       "travelRiskAssessment": true,
-      "description": "Everything in Pro + API, Shared team dashboards, 10,000 API requests a day, more by contract, Dedicated support, Custom integrations, SLA guarantee (by contract), On-premise option, Data processing agreement (DPA), Purchase-order billing, SAML SSO and SCIM (by contract), Custom security and privacy settings, Fully white-labeled — with or without revenue sharing, Travel risk assessment drafts in the dashboard and over MCP"
+      "description": "Everything in Pro + API, Shared team dashboards, 10,000 API requests a day & custom webhook/feed limits (more by contract), Dedicated support, Custom integrations, SLA guarantee (by contract), On-premise option, Data processing agreement (DPA), Purchase-order billing, SAML SSO and SCIM (by contract), Custom security and privacy settings, Fully white-labeled — with or without revenue sharing, Travel risk assessment drafts in the dashboard and over MCP"
     }
   ],
   "heroProofStats": {
@@ -272,6 +272,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 0,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 0,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 3,
@@ -307,6 +309,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 25,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 10,
@@ -339,6 +343,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 50,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 25,
@@ -353,10 +359,10 @@ export const TIER_CONFIG = {
       "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications"
+      "5 webhook subscriptions · 500 deliveries/day"
     ],
     "highlightFeatures": [
       "Commercial use — internal only, not customer-facing"
@@ -369,6 +375,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 5,
+      "webhookDeliveriesPerDay": 500,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 25,
@@ -382,7 +390,7 @@ export const TIER_CONFIG = {
     "features": [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
       "Shared team dashboards",
@@ -400,6 +408,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 100,
@@ -413,7 +423,7 @@ export const TIER_CONFIG = {
     "features": [
       "Everything in Pro + API",
       "Shared team dashboards",
-      "10,000 API requests a day, more by contract",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
       "SLA guarantee (by contract)",
@@ -433,6 +443,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": -1,

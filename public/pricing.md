@@ -92,11 +92,11 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Annual price: $899.99/year
 - Annual savings: about 25 percent versus monthly billing
 - Best for: Developers and teams that want programmatic access to World Monitor intelligence data
-- Includes: the full Pro dashboard for one named user, REST API access, license / API key creation (the `wm_` key used by the desktop app and API), structured JSON, cache headers, OpenAPI docs, real-time data streams and webhook notifications
+- Includes: the full Pro dashboard for one named user, REST API access, license / API key creation (the `wm_` key used by the desktop app and API), structured JSON, cache headers, OpenAPI docs, event webhooks and scheduled alerts
 - License: Commercial license for your organization — build internal tools and reporting on the data; redistributing it to your own customers requires API Business
 - Starter limit: 1,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
-- Starter webhooks: 5 webhook rules
-- Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook rules, and 1 full Pro dashboard seat for internal use
+- Starter webhooks: 5 webhook subscriptions, 500 webhook deliveries/UTC day
+- Pros: Adds REST API access, OpenAPI 3.1 docs, official SDKs (npm, PyPI, RubyGems, Go), 60 requests/minute, 1,000 requests/day, 5 webhook subscriptions (500 deliveries/day), and 1 full Pro dashboard seat for internal use
 - Cons: Commercial use is internal only (no customer redistribution); live MCP calls draw 2-3 units from the shared daily pool; excludes Travel Risk Assessment drafts and shared team dashboards
 - Skip if: You redistribute outputs to external customers or need shared team dashboards (choose API Business)
 
@@ -108,7 +108,7 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 - Best for: Teams with high-volume programmatic workloads that outgrow the Starter quota
 - Includes: Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 5 Pro licenses — invite users at any corporate email domain, shared team dashboards, travel risk assessment drafts in the dashboard and over MCP and priority support
 - License: Commercial license for your customers — redistribute R1–R3 outputs in customer-facing products; OpenSky is excluded; the 5 bundled Pro seats may be assigned to users at any corporate email domain
-- Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3)
+- Limits: 300 requests/minute, 10,000 requests/day (REST + MCP combined; a live MCP call counts as 2-3), 25 webhook subscriptions, 5,000 webhook deliveries/UTC day
 - Pros: Grants R1–R3 customer-facing redistribution rights, scales throughput to 300 req/min and 10,000 req/day, and bundles 5 Pro seats (any corporate domain), shared team dashboards, Travel Risk Assessment drafts, and priority support
 - Cons: OpenSky data is excluded from API, MCP, SDK, webhook, and redistribution outputs; R4 full source content is not redistributable; capped at 5 bundled Pro seats without an Enterprise contract
 - Skip if: All of your usage is internal with no customer redistribution and fits API Starter (1,000 requests/day, 1 seat, no shared team dashboards), or you require more than 5 seats, SAML SSO, or air-gapped hosting (choose Enterprise)
