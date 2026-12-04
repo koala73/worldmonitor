@@ -4,8 +4,8 @@
 footprint:
   initial-js: { baseline: 155972B, target: 140kB }
   initial-js-gzip: { baseline: 55889B, target: 45kB }
-  app-js: { baseline: 1211421B, target: 530kB }
-  app-js-gzip: { baseline: 363896B, target: 160kB }
+  app-js: { baseline: 1211520B, target: 530kB }
+  app-js-gzip: { baseline: 363928B, target: 160kB }
   initial-chunk:
     agent-ref: { baseline: 1729B }
     dashboard-tab-sync: { baseline: 260B }

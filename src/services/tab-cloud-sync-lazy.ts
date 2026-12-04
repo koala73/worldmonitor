@@ -30,6 +30,7 @@ let capturedPageTabsOwner: string | null = null;
 let authGeneration = 0;
 let pendingSignInGen: number | null = null;
 let pendingSignInUserId: string | null = null;
+let pendingSignInInheritedDepartedMarker: string | null = null;
 let pendingDeletedTabIds: string[] = [];
 let pendingLocalChangeGen: number | null = null;
 let pendingDeparture: Promise<void> | null = null;
@@ -69,6 +70,7 @@ function cloneTabsState(state: TabsState): TabsState {
 function clearPendingSignInMutations(): void {
   pendingSignInGen = null;
   pendingSignInUserId = null;
+  pendingSignInInheritedDepartedMarker = null;
   pendingDeletedTabIds = [];
   pendingLocalChangeGen = null;
 }
@@ -109,26 +111,34 @@ export function notifyTabsChangedLocally(): void {
   getLoadedTabCloudSyncRuntime()?.notifyTabsChangedLocally();
 }
 
-function isCurrentSignInAlreadyDeparted(userId: string): boolean {
+function readDepartedSignInMarker(userId: string): string | null {
   const markerRead = safeStorageGetChecked(SIGNED_IN_KEY);
-  if (!markerRead.ok || !markerRead.value) return false;
+  if (!markerRead.ok || !markerRead.value) return null;
   const marker = markerRead.value;
-  if (markerAccount(marker) !== userId) return false;
+  if (markerAccount(marker) !== userId) return null;
   const metaRead = safeStorageGetChecked(META_KEY);
-  if (!metaRead.ok || !metaRead.value) return false;
+  if (!metaRead.ok || !metaRead.value) return null;
   try {
     const parsed: unknown = JSON.parse(metaRead.value);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const departed = (parsed as { departed?: unknown }).departed;
-    return Array.isArray(departed) && departed.includes(marker);
+    return Array.isArray(departed) && departed.includes(marker) ? marker : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export function recordTabDeleted(tabId: string): void {
   if (pendingSignInGen === authGeneration) {
-    if (pendingSignInUserId && isCurrentSignInAlreadyDeparted(pendingSignInUserId)) return;
+    if (pendingSignInUserId) {
+      const departedMarker = readDepartedSignInMarker(pendingSignInUserId);
+      // Drop deletes only when a *concurrent* departure landed after this
+      // sign-in started; an inherited departure from an earlier sign-out will
+      // be renewed and cleared by `prepareTabSyncSignIn`.
+      if (departedMarker !== null && departedMarker !== pendingSignInInheritedDepartedMarker) {
+        return;
+      }
+    }
     if (!pendingDeletedTabIds.includes(tabId)) pendingDeletedTabIds.push(tabId);
     return;
   }
@@ -158,6 +168,7 @@ export async function startTabSyncForUser(options: {
   clearPendingSignInMutations();
   pendingSignInGen = gen;
   pendingSignInUserId = options.userId;
+  pendingSignInInheritedDepartedMarker = readDepartedSignInMarker(options.userId);
 
   if (pendingDeparture) {
     await pendingDeparture;
@@ -165,6 +176,7 @@ export async function startTabSyncForUser(options: {
       if (pendingSignInGen === gen) clearPendingSignInMutations();
       return;
     }
+    pendingSignInInheritedDepartedMarker = readDepartedSignInMarker(options.userId);
   }
 
   let mod: TabCloudSyncRuntime;

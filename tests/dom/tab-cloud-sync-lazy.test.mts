@@ -427,4 +427,68 @@ describe('tab-cloud-sync-lazy race guards', () => {
     expect(savedMeta.heldBack).toEqual(['tab-1']);
     expect(savedMeta.departed).toEqual(['user-a#1']);
   });
+
+  it('replays deletes during a new sign-in when an earlier departure marker was inherited before sign-in started', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const realDriver = await vi.importActual<typeof import('@/services/tab-cloud-sync')>('@/services/tab-cloud-sync');
+    realDriver.__resetTabSyncForTests();
+    const startTabSyncSpy = vi.spyOn(realDriver, 'startTabSync').mockImplementation(() => {});
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return realDriver;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const signedInKey = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+
+    // Earlier sign-out left user-a#1 in both SIGNED_IN_KEY and meta.departed.
+    localStorage.setItem(signedInKey, 'user-a#1');
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: {
+        'tab-1': { version: 1, hash: 'h1' },
+        'tab-new-signin-del': { version: 1, hash: 'h2' },
+      },
+      tombstones: [],
+      carried: {},
+      signedOut: true,
+      departed: ['user-a#1'],
+    }));
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'Main')] }));
+
+    try {
+      const startPromise = lazy.startTabSyncForUser({
+        userId: 'user-a',
+        cloudSyncEnabled: false,
+        host,
+        onSyncReady: () => {},
+        onSyncDisabledOrStopped: () => {},
+        isCurrent: () => true,
+      });
+
+      // User deletes a tab during the new sign-in before the driver chunk loads.
+      lazy.recordTabDeleted('tab-new-signin-del');
+
+      releaseImport();
+      await startPromise;
+
+      const savedMeta = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as {
+        tombstones?: string[];
+        departed?: string[];
+      };
+      expect(savedMeta.tombstones).toEqual(['tab-new-signin-del']);
+      expect(savedMeta.departed).toBeUndefined();
+      expect(localStorage.getItem(signedInKey)).not.toBe('user-a#1');
+    } finally {
+      startTabSyncSpy.mockRestore();
+    }
+  });
 });
