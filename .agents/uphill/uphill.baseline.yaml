@@ -2,14 +2,14 @@
 # `target`. Edit a target here, and each run reports what changed since the baseline.
 
 footprint:
-  initial-js: { baseline: 429039B, target: 140kB }
-  initial-js-gzip: { baseline: 141575B, target: 45kB }
-  app-js: { baseline: 1629647B, target: 530kB }
-  app-js-gzip: { baseline: 456875B, target: 160kB }
+  initial-js: { baseline: 430991B, target: 140kB }
+  initial-js-gzip: { baseline: 142206B, target: 45kB }
+  app-js: { baseline: 1630361B, target: 530kB }
+  app-js-gzip: { baseline: 457015B, target: 160kB }
   initial-chunk:
-    analytics: { baseline: 59328B }
+    analytics: { baseline: 59452B }
     auth-state: { baseline: 645B }
-    clerk: { baseline: 29398B }
+    clerk: { baseline: 31226B }
     convex-client: { baseline: 7436B }
     debugbear-rum: { baseline: 4713B }
     dom-utils: { baseline: 3046B }
@@ -28,7 +28,7 @@ footprint:
     theme-colors: { baseline: 76584B }
     theme-manager: { baseline: 1616B }
     web-origin: { baseline: 3026B }
-  pro-js: { baseline: 2111453B }
+  pro-js: { baseline: 2115348B }
   embed-js: { baseline: 2974B }
 
 field:
@@ -36,3 +36,35 @@ field:
   inp: { target: 100ms }
   cls: { target: 0.01 }
   ttfb: { target: 200ms }
+
+synthetic:
+  lcp:
+    "*": { target: 2.5s }
+    desktop:
+      "/ us-east": { target: 1.2s }
+      "/blog/glossary/hotspot/ us-east": { target: 1.2s }
+      "/chokepoints/ us-east": { target: 1.2s }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 1.2s }
+      "/countries/ us-east": { target: 1.2s }
+      "/countries/uk/ us-east": { target: 1.2s }
+      "/dashboard france": { target: 1.2s }
+      "/dashboard uk": { target: 1.2s }
+      "/dashboard us-east": { target: 1.2s }
+      "/pro us-east": { target: 1.2s }
+      "/reference/changelog/page/8/ us-east": { target: 1.2s }
+  tbt:
+    "*": { target: 200ms }
+    desktop:
+      "/ us-east": { target: 100ms }
+      "/blog/glossary/hotspot/ us-east": { target: 100ms }
+      "/chokepoints/ us-east": { target: 100ms }
+      "/chokepoints/strait-of-hormuz/ us-east": { target: 100ms }
+      "/countries/ us-east": { target: 100ms }
+      "/countries/uk/ us-east": { target: 100ms }
+      "/dashboard france": { target: 100ms }
+      "/dashboard uk": { target: 100ms }
+      "/dashboard us-east": { target: 100ms }
+      "/pro us-east": { target: 100ms }
+      "/reference/changelog/page/8/ us-east": { target: 100ms }
+  cls: { target: 0.01 }
+  script-bytes: { target: 700kB }
