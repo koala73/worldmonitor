@@ -29,11 +29,11 @@ function snapshotSession(): AuthSession {
   const cu = getCurrentClerkUser();
   if (!cu) {
     enqueueSentryCall((s) => s.setUser(null));
-    recordSentryAuth(false);
+    recordSentryAuth(null);
     return { user: null, isPending: false };
   }
   enqueueSentryCall((s) => s.setUser({ id: cu.id }));
-  recordSentryAuth(true);
+  recordSentryAuth(cu.id);
   return {
     user: {
       id: cu.id,

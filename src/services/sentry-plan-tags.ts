@@ -23,25 +23,29 @@ export interface PlanSnapshot {
 }
 
 let lastPlan: PlanSnapshot | null = null;
-/** null until auth-state reads a settled session. */
-let signedIn: boolean | null = null;
+/** The signed-in user id, null when signed out, undefined until auth-state reads a settled session. */
+let userId: string | null | undefined;
 
-/** `signedIn` is null while auth is still loading. */
+/** `isSignedIn` is null while auth is still loading. */
 export function sentryPlanTags(plan: PlanSnapshot | null, isSignedIn: boolean | null, now: number): SentryPlanTags {
-  if (plan !== null) return { plan: plan.planKey, paid: plan.isPaid(now) ? 'yes' : 'no' };
   if (isSignedIn === false) return { plan: 'anonymous', paid: 'no' };
+  if (plan !== null) return { plan: plan.planKey, paid: plan.isPaid(now) ? 'yes' : 'no' };
   return { plan: 'unknown', paid: 'unknown' };
 }
 
 /** The Sentry event processor that main.ts registers once. */
 export function tagEventWithPlan<E extends { tags?: object }>(event: E): E {
-  event.tags = { ...event.tags, ...sentryPlanTags(lastPlan, signedIn, Date.now()) };
+  event.tags = { ...event.tags, ...sentryPlanTags(lastPlan, userId === undefined ? null : userId !== null, Date.now()) };
   return event;
 }
 
-/** Called by auth-state each time it reads a settled session. */
-export function recordSentryAuth(isSignedIn: boolean): void {
-  signedIn = isSignedIn;
+/**
+ * Called by auth-state each time it reads a settled session (`null` when signed out). A different user drops the
+ * previous account's plan, so a switched or signed-out viewer never carries it.
+ */
+export function recordSentryAuth(id: string | null): void {
+  if (userId !== undefined && id !== userId) lastPlan = null;
+  userId = id;
 }
 
 /** Called by entitlements on every emission (null on reset or sign-out). */
@@ -52,5 +56,5 @@ export function recordSentryPlan(plan: PlanSnapshot | null): void {
 /** @internal */
 export function _resetSentryPlanTagsForTests(): void {
   lastPlan = null;
-  signedIn = null;
+  userId = undefined;
 }

@@ -76,7 +76,7 @@ describe('Sentry plan tags', () => {
   it('tags a report queued before Sentry loaded with the plan known when it is sent', async () => {
     await withFakeSentry(async (sent) => {
       enqueueSentryCall((s) => s.captureMessage('csp violation')); // queued before auth settles
-      recordSentryAuth(true);
+      recordSentryAuth('user_a');
       recordSentryPlan(reduce(snapshot('pro_monthly', Date.now() + 86_400_000)));
       await scheduleSentryInit();
       assert.deepEqual(sent, [{ message: 'csp violation', tags: { plan: 'pro_monthly', paid: 'yes' } }]);
@@ -86,7 +86,7 @@ describe('Sentry plan tags', () => {
   it('follows sign-out through the entitlement reset', async () => {
     await withFakeSentry(async (sent) => {
       await scheduleSentryInit();
-      recordSentryAuth(false);
+      recordSentryAuth(null);
       resetEntitlementState();
       enqueueSentryCall((s) => s.captureMessage('after sign-out'));
       assert.deepEqual(sent.at(-1)?.tags, { plan: 'anonymous', paid: 'no' });
@@ -95,21 +95,43 @@ describe('Sentry plan tags', () => {
 
   it('registers one processor however often auth or entitlements change, so the pre-init queue keeps its reports', async () => {
     await withFakeSentry(async (_sent, processors) => {
-      for (let i = 0; i < 100; i += 1) { recordSentryAuth(i % 2 === 0); resetEntitlementState(); }
+      for (let i = 0; i < 100; i += 1) { recordSentryAuth(i % 2 === 0 ? 'user_a' : null); resetEntitlementState(); }
       await scheduleSentryInit();
       assert.equal(processors.length, 1);
     });
   });
 
-  it('reads the plan when each event is sent, so a plan that expires on an open tab stops counting as paid', async () => {
+  it('drops the previous account\'s plan on sign-out or an account switch, before entitlements resets', async () => {
     await withFakeSentry(async (_sent, processors) => {
-      const expiresAt = Date.now() + 50;
-      recordSentryAuth(true);
-      recordSentryPlan(reduce(snapshot('pro_monthly', expiresAt)));
       await scheduleSentryInit();
-      assert.equal(processors[0]!({}).tags?.paid, 'yes');
-      while (Date.now() <= expiresAt) await new Promise((resolve) => setImmediate(resolve));
-      assert.deepEqual(processors[0]!({}).tags, { plan: 'pro_monthly', paid: 'no' });
+      recordSentryAuth('user_a');
+      recordSentryPlan(reduce(snapshot('pro_monthly', Date.now() + 86_400_000)));
+      recordSentryAuth('user_a'); // a repeat read of the same session keeps the plan
+      assert.deepEqual(processors[0]!({}).tags, { plan: 'pro_monthly', paid: 'yes' });
+      recordSentryAuth(null);
+      assert.deepEqual(processors[0]!({}).tags, { plan: 'anonymous', paid: 'no' });
+      recordSentryAuth('user_a');
+      recordSentryPlan(reduce(snapshot('pro_monthly', Date.now() + 86_400_000)));
+      recordSentryAuth('user_b');
+      assert.deepEqual(processors[0]!({}).tags, { plan: 'unknown', paid: 'unknown' });
     });
+  });
+
+  it('reads the plan when each event is sent, so a plan that expires on an open tab stops counting as paid', async () => {
+    const realNow = Date.now;
+    let clock = NOW;
+    Date.now = () => clock;
+    try {
+      await withFakeSentry(async (_sent, processors) => {
+        recordSentryAuth('user_a');
+        recordSentryPlan(reduce(snapshot('pro_monthly', NOW + 60_000)));
+        await scheduleSentryInit();
+        assert.equal(processors[0]!({}).tags?.paid, 'yes');
+        clock = NOW + 60_001;
+        assert.deepEqual(processors[0]!({}).tags, { plan: 'pro_monthly', paid: 'no' });
+      });
+    } finally {
+      Date.now = realNow;
+    }
   });
 });
