@@ -55,11 +55,22 @@ const ACTIVE_SUBSCRIPTION_EXISTS = "ACTIVE_SUBSCRIPTION_EXISTS";
 
 /**
  * Payment methods a pass checkout offers. Dodo shows WeChat Pay only on
- * one-time checkouts, which is why the pass exists. Cards and wallets stay so
- * a buyer without WeChat Pay can still pay. Mainland Alipay (`ali_pay`) is in
- * the SDK enum but undocumented by Dodo; add it once they confirm it.
+ * one-time checkouts, which is why the pass exists, and the pass is the
+ * WeChat Pay option (owner decision 2026-12-04): card buyers use the
+ * subscription button. Dodo's docs recommend a card fallback; it is left out
+ * on purpose, and PASS_BILLING_CURRENCY keeps WeChat Pay available to every
+ * buyer. Mainland Alipay (`ali_pay`) is in the SDK enum but undocumented by
+ * Dodo; add it once they confirm it.
  */
-export const PASS_PAYMENT_METHODS = ["we_chat_pay", "credit", "debit", "apple_pay", "google_pay"] as const;
+export const PASS_PAYMENT_METHODS = ["we_chat_pay"] as const;
+/**
+ * Dodo offers WeChat Pay only for USD or CNY billing, so a pass buyer whose
+ * billing country would default to another currency (AED, HKD) would see no
+ * way to pay. Pinned to CNY: China pays the ¥199 country price, everyone else
+ * the converted list price (live probe 2026-12-04: US CN¥266.50, AE CN¥279.82
+ * with VAT, both under WeChat's ¥1,000 cap).
+ */
+export const PASS_BILLING_CURRENCY = "CNY" as const;
 const PAYMENT_IN_PROGRESS = "PAYMENT_IN_PROGRESS";
 
 const CHECKOUT_ADMISSION_LIMIT = 5;
@@ -491,7 +502,9 @@ async function _createCheckoutSession(
           ...checkoutCustomerPrefill(loginEmail, user.name),
           ...(discountCode ? { discount_code: discountCode } : {}),
           ...(Object.keys(sessionMetadata).length > 0 ? { metadata: sessionMetadata } : {}),
-          ...(isPass ? { allowed_payment_method_types: [...PASS_PAYMENT_METHODS] } : {}),
+          ...(isPass
+            ? { allowed_payment_method_types: [...PASS_PAYMENT_METHODS], billing_currency: PASS_BILLING_CURRENCY }
+            : {}),
           // Country, plus state/ZIP only where tax needs them, instead of a
           // full street address.
           minimal_address: true,

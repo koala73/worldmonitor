@@ -48,25 +48,30 @@ describe("pro pass checkout", () => {
     expect(resolveProductToPlan(PASS_PRODUCT_ID)).toBe("pro_pass_30d");
   });
 
-  test("the pass session offers WeChat Pay and tags the pass plan", async () => {
+  test("the pass session offers only WeChat Pay, bills in CNY and tags the pass plan", async () => {
     const t = convexTest(schema, modules);
     await t.action(internal.payments.checkout.internalCreateCheckout, {
       userId: USER_ID,
       productId: PASS_PRODUCT_ID,
     });
     const session = capturedSession();
-    expect(session.allowed_payment_method_types).toContain("we_chat_pay");
+    // WeChat only, billed in CNY: Dodo offers WeChat Pay only for USD or CNY
+    // billing, so a buyer billed in AED would otherwise see no way to pay.
+    expect(session.allowed_payment_method_types).toEqual(["we_chat_pay"]);
+    expect(session.billing_currency).toBe("CNY");
     expect(session.product_cart).toEqual([{ product_id: PASS_PRODUCT_ID, quantity: 1 }]);
     expect(session.metadata).toMatchObject({ wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d" });
   });
 
-  test("a subscription session sends no payment method list", async () => {
+  test("a subscription session sends no payment method list or currency", async () => {
     const t = convexTest(schema, modules);
     await t.action(internal.payments.checkout.internalCreateCheckout, {
       userId: USER_ID,
       productId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
     });
-    expect(capturedSession().allowed_payment_method_types).toBeUndefined();
+    const session = capturedSession();
+    expect(session.allowed_payment_method_types).toBeUndefined();
+    expect(session.billing_currency).toBeUndefined();
   });
 
   test("an active Pro subscription blocks the pass", async () => {
