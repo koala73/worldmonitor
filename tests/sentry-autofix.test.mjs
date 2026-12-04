@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { attemptsFromLedger, isCandidate, selectCandidates, trimEvent } from '../scripts/sentry-autofix/select.mjs';
-import { gatePatch, judge, parsePatch } from '../scripts/sentry-autofix/verify.mjs';
+import { gatePatch, judge, parsePatch, sameFiles } from '../scripts/sentry-autofix/verify.mjs';
 import { asTestUser, testCommands } from '../scripts/sentry-autofix/run-tests.mjs';
 import { body, fence, patchStatus, readResult, reservation, title } from '../scripts/sentry-autofix/report.mjs';
 
@@ -131,6 +131,24 @@ describe('event trimming', () => {
     assert.equal(trimmed.issue.count, 3);
   });
 
+  it('strips query strings from URLs inside frame filenames, messages and breadcrumb text', () => {
+    const withUrls = {
+      ...event,
+      message: 'failed https://api.worldmonitor.app/x?apiKey=SECRETM',
+      entries: [
+        { type: 'exception', data: { values: [{ type: 'Error', value: 'GET https://a.example/p?token=SECRETV failed', stacktrace: { frames: [
+          { filename: 'https://www.worldmonitor.app/assets/b.js?sig=SECRETF', lineNo: 1 },
+        ] } }] } },
+        { type: 'breadcrumbs', data: { values: [{ category: 'fetch', message: 'GET https://b.example/q?key=SECRETC#SECRETH done' }] } },
+      ],
+    };
+    const trimmed = trimEvent(withUrls, { shortId: 'WORLDMONITOR-1' });
+    const json = JSON.stringify(trimmed);
+    for (const leaked of ['SECRETM', 'SECRETV', 'SECRETF', 'SECRETC', 'SECRETH']) assert.ok(!json.includes(leaked), `${leaked} leaked`);
+    assert.equal(trimmed.exceptions[0].frames[0].filename, 'https://www.worldmonitor.app/assets/b.js');
+    assert.equal(trimmed.breadcrumbs[0].message, 'GET https://b.example/q done');
+  });
+
   it('rejects something that is not an event', () => {
     assert.throws(() => trimEvent({ detail: 'not found' }), /entries/);
   });
@@ -219,6 +237,20 @@ describe('patch gate', () => {
     assert.match(gate(diff('src/a.ts'), diff('tests/sub/a.test.mjs')).reason, /cannot run/);
   });
 
+  it('rejects ---/+++ names that differ from the diff header, which git would apply to another file', () => {
+    const forged = diff('tests/a.test.mjs').replace('+++ b/tests/a.test.mjs', '+++ b/src/services/a.ts');
+    const files = parsePatch(forged);
+    assert.ok(files[0].unsafe);
+    assert.equal(gatePatch(files, () => 1).ok, false);
+    assert.equal(parsePatch(diff('tests/n.test.mjs', { status: 'added' }).replace('--- a/tests/n.test.mjs', '--- /dev/null'))[0].unsafe, null);
+  });
+
+  it('compares the files git would write with the files the headers name', () => {
+    assert.equal(sameFiles(['a', 'b'], ['b', 'a']), true);
+    assert.equal(sameFiles(['a'], ['a', 'b']), false);
+    assert.equal(sameFiles(['a', 'c'], ['a', 'b']), false);
+  });
+
   it('rejects an empty patch', () => {
     assert.match(gatePatch(parsePatch('')).reason, /empty/);
   });
@@ -281,6 +313,11 @@ describe('report', () => {
     const outside = rendered.split(/`{5}[\s\S]*?`{5}/u).join('');
     assert.ok(!outside.includes('@koala73'));
     assert.ok(!outside.includes('evil.example'));
+  });
+
+  it('fences text with more backtick runs than Math.max takes arguments', () => {
+    const fenced = fence('`a'.repeat(200_000) + '````');
+    assert.ok(fenced.startsWith('`````\n'));
   });
 
   it('reserves the attempt with a ledger title select.mjs reads back', () => {

@@ -60,6 +60,12 @@ export function parsePatch(text) {
       else if (line.startsWith('rename from') || line.startsWith('copy from')) current.status = 'renamed';
       else if (line.startsWith('old mode') || line.startsWith('new mode')) current.unsafe = 'a file mode change';
       else if (line.startsWith('GIT binary patch') || line.startsWith('Binary files')) current.unsafe = 'a binary change';
+      // git apply writes the ---/+++ names, so they must name the file the header (and so the gate) names.
+      else if (line.startsWith('--- ') || line.startsWith('+++ ')) {
+        const name = line.slice(4);
+        const expected = line.startsWith('--- ') ? `a/${current.oldPath}` : `b/${current.path}`;
+        if (name !== '/dev/null' && name !== expected) current.unsafe = 'a ---/+++ name that differs from its diff header';
+      }
     }
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/u.exec(line);
     if (hunk) {
@@ -110,6 +116,13 @@ export function gatePatch(files, baseLineCount = () => null) {
   return { ok: true, reason: '', testFiles: testFiles.map((f) => f.path), sourceFiles: sourceFiles.map((f) => f.path) };
 }
 
+/** Whether two path lists name the same set of files. */
+export function sameFiles(a, b) {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((path) => right.has(path));
+}
+
 /** The verdict from the three runs: red on base, green with the fix, related tests green. */
 export function judge({ red, green, related }) {
   if (red.code === 0) return { verified: false, reason: 'the new tests already pass on the base commit' };
@@ -158,13 +171,27 @@ export function main(argv = process.argv.slice(2)) {
       return null;
     }
   };
-  const gate = gatePatch(parsePatch(patch), baseLineCount);
+  const files = parsePatch(patch);
+  const gate = gatePatch(files, baseLineCount);
   if (!gate.ok) return write({ status: 'rejected', stage: 'gate', reason: gate.reason });
+  // The gate read the patch text; git decides what it writes. Both must name the same files, or a hunk the
+  // parser skipped (no diff header, say) could change a path the gate never checked.
+  mkdirSync(values.dir, { recursive: true });
+  let written;
+  try {
+    written = git(values.dir, ['apply', '--numstat', '-z', values.patch], { GIT_CEILING_DIRECTORIES: values.dir })
+      .split('\0').filter(Boolean).map((entry) => entry.split('\t').at(-1));
+  } catch {
+    return write({ status: 'rejected', stage: 'gate', reason: 'git cannot read the patch' });
+  }
+  if (!sameFiles(written, files.map((file) => file.path))) {
+    return write({ status: 'rejected', stage: 'gate', reason: 'git would change files the patch headers do not name' });
+  }
 
   // Three trees from the base commit, all prepared before any test runs: `red` gets only the new tests, `green`
-  // and `related` the whole patch, and `related` a git repo of its own that select-related-tests diffs against.
-  // Each run is a separate account that owns only its own tree, so code in one run cannot change what a later
-  // run executes (Greptile, #11780).
+  // the whole patch, and `related` only the source part plus a git repo of its own that select-related-tests
+  // diffs against, so no test the agent wrote runs there. Each run is a separate account that owns only its own
+  // tree, so code in one run cannot change what a later run executes.
   const prefix = process.env.AUTOFIX_TEST_USER || '';
   const trees = Object.fromEntries(['red', 'green', 'related'].map((name) => [name, {
     dir: join(values.dir, name),
@@ -180,7 +207,7 @@ export function main(argv = process.argv.slice(2)) {
   try {
     apply(trees.red.dir, gate.testFiles.map((path) => `--include=${path}`));
     apply(trees.green.dir, []);
-    apply(related, []);
+    apply(related, gate.sourceFiles.map((path) => `--include=${path}`));
   } catch {
     return write({ status: 'rejected', stage: 'apply', reason: 'the patch does not apply to the base commit' });
   }

@@ -112,10 +112,12 @@ const clip = (value, max = MAX_TEXT) => {
 
 // Query strings can carry keys and tokens, so URLs keep their origin and path only.
 const stripQuery = (url) => clip(String(url ?? '').split(/[?#]/u)[0], 500);
+// The same for any URL inside free text (frame filenames, breadcrumb messages, exception values).
+const stripQueries = (text) => String(text ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/giu, '$1');
 
 function frame(f) {
   return {
-    filename: clip(f?.filename, 300),
+    filename: clip(stripQueries(f?.filename), 300),
     absPath: stripQuery(f?.absPath),
     function: clip(f?.function, 200),
     lineNo: Number.isInteger(f?.lineNo) ? f.lineNo : null,
@@ -136,7 +138,7 @@ export function trimEvent(event, issue = {}) {
   const entry = (type) => event.entries.find((e) => e?.type === type)?.data;
   const exceptions = (entry('exception')?.values ?? []).map((value) => ({
     type: clip(value?.type, 200),
-    value: clip(value?.value),
+    value: clip(stripQueries(value?.value)),
     mechanism: value?.mechanism ? { type: clip(value.mechanism.type, 100), handled: value.mechanism.handled ?? null } : null,
     frames: (value?.stacktrace?.frames ?? []).slice(-MAX_FRAMES).map(frame),
   }));
@@ -144,7 +146,7 @@ export function trimEvent(event, issue = {}) {
     timestamp: clip(crumb?.timestamp, 40),
     category: clip(crumb?.category, 100),
     level: clip(crumb?.level, 20),
-    message: clip(crumb?.message, 500),
+    message: clip(stripQueries(crumb?.message), 500),
   }));
   const request = entry('request');
   return {
@@ -162,9 +164,9 @@ export function trimEvent(event, issue = {}) {
     dateCreated: clip(event.dateCreated, 40),
     release: clip(event.release?.version ?? event.release, 80),
     platform: clip(event.platform, 40),
-    title: clip(event.title, 500),
-    culprit: clip(event.culprit, 500),
-    message: clip(event.message),
+    title: clip(stripQueries(event.title), 500),
+    culprit: clip(stripQueries(event.culprit), 500),
+    message: clip(stripQueries(event.message)),
     tags: (event.tags ?? []).filter((tag) => KEPT_TAGS.has(tag?.key)).map((tag) => ({
       key: tag.key,
       value: tag.key === 'url' ? stripQuery(tag.value) : clip(tag.value, 300),

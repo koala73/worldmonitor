@@ -36,7 +36,9 @@ const text = (value, max = MAX_FIELD) => {
 
 /** A code fence longer than any backtick run inside, so the content cannot close it. */
 export function fence(content, lang = '') {
-  const longest = Math.max(2, ...[...String(content).matchAll(/`+/gu)].map((m) => m[0].length));
+  // A loop, not a spread: event text can hold more backtick runs than Math.max takes arguments.
+  let longest = 2;
+  for (const match of String(content).matchAll(/`+/gu)) longest = Math.max(longest, match[0].length);
   const ticks = '`'.repeat(longest + 1);
   return `${ticks}${lang}\n${String(content).replace(/\n+$/u, '')}\n${ticks}`;
 }
@@ -162,9 +164,16 @@ export async function main(argv = process.argv.slice(2)) {
       'Green run (with the fix)': logTail(join(work, 'verify/verify-green.log')),
       'Related data tests': logTail(join(work, 'verify/verify-related.log')),
     };
+    // This issue is the ledger entry, so a body that fails to render still files the verdict and status.
+    let rendered;
+    try {
+      rendered = body({ shortId, result, stats, status, verify, patchText, event, runUrl: values['run-url'], logs });
+    } catch (error) {
+      rendered = `The report body failed to render (${oneLine(error instanceof Error ? error.message : error)}). Verdict ${result.verdict}, patch ${status}.`;
+    }
     issue = {
       title: title(shortId, result, status, event),
-      body: body({ shortId, result, stats, status, verify, patchText, event, runUrl: values['run-url'], logs }),
+      body: rendered,
       labels: [LEDGER_LABEL, `verdict:${result.verdict}`, `patch:${status}`],
     };
     const line = `${shortId}: ${result.verdict}, patch ${status}, agent ${stats.subtype}, $${stats.cost}`;
