@@ -103,7 +103,9 @@ const OPTIONS = { recordBaselineSample: false };
 const feeds = (names: string[]) => names.map(name => ({ name, url: `https://feeds.example/${encodeURIComponent(name)}` }));
 
 describe('cross-edition panels read the digests of every edition that carries them', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Drain fire-and-forget dynamic imports from the previous test before resetting mocks.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     vi.unstubAllGlobals();
     mocks.fetchCategoryFeeds.mockReset();
     mocks.checkBatchForBreakingAlerts.mockReset();
@@ -171,11 +173,9 @@ describe('cross-edition panels read the digests of every edition that carries th
 
     await loader.loadNewsCategory('podcasts', feeds(['Show']), null, true, OPTIONS);
 
-    expect(mocks.checkBatchForBreakingAlerts).toHaveBeenCalledTimes(1);
-    const alerted = mocks.checkBatchForBreakingAlerts.mock.calls[0]![0] as NewsItemLike[];
-    expect(alerted.map(i => i.source)).toEqual(['Show', 'Show']);
-    // Ingestion is async (dynamic import), so earlier tests' calls can land
-    // here too; look for this panel's batch.
+    // Alerting and ingestion are async (dynamic import); look for this panel's batch.
+    await vi.waitFor(() => expect(mocks.checkBatchForBreakingAlerts.mock.calls.some(([batch]) =>
+      (batch as NewsItemLike[]).length === 2 && (batch as NewsItemLike[]).every(h => h.source === 'Show'))).toBe(true));
     await vi.waitFor(() => expect(mocks.ingestHeadlines.mock.calls.some(([batch]) =>
       (batch as NewsItemLike[]).length === 2 && (batch as NewsItemLike[]).every(h => h.source === 'Show'))).toBe(true));
   });

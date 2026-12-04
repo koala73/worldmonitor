@@ -2604,6 +2604,15 @@ export class EventHandlerManager implements AppModule {
         if (headerLeft) {
           headerLeft.appendChild(this.ctx.pizzintIndicator.getElement());
         }
+        // Replay any PizzINT reading that completed before the indicator chunk loaded.
+        const latest = this.ctx.pizzintLatest;
+        if (latest?.kind === 'data') {
+          this.ctx.pizzintIndicator.show();
+          this.ctx.pizzintIndicator.updateStatus(latest.status);
+          this.ctx.pizzintIndicator.updateTensions(latest.tensions);
+        } else if (latest?.kind === 'error') {
+          this.ctx.pizzintIndicator.hide();
+        }
       })
       .catch((err) => {
         console.warn('[PizzIntIndicator] Failed to load:', err);

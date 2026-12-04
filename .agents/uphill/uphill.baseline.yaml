@@ -2,10 +2,10 @@
 # `target`. Edit a target here, and each run reports what changed since the baseline.
 
 footprint:
-  initial-js: { baseline: 151877B, target: 140kB }
-  initial-js-gzip: { baseline: 54937B, target: 45kB }
-  app-js: { baseline: 1441591B, target: 530kB }
-  app-js-gzip: { baseline: 420494B, target: 160kB }
+  initial-js: { baseline: 155069B, target: 140kB }
+  initial-js-gzip: { baseline: 55628B, target: 45kB }
+  app-js: { baseline: 1449049B, target: 530kB }
+  app-js-gzip: { baseline: 423413B, target: 160kB }
   initial-chunk:
     agent-ref: { baseline: 1729B }
     dashboard-tab-sync: { baseline: 260B }
@@ -15,7 +15,7 @@ footprint:
     font-settings: { baseline: 574B }
     globe-marker-probe: { baseline: 541B }
     landing-utm: { baseline: 5164B }
-    main: { baseline: 99190B }
+    main: { baseline: 102382B }
     safe-storage: { baseline: 1275B }
     sensitive-url-params: { baseline: 3401B }
     sentry-defer: { baseline: 9034B }

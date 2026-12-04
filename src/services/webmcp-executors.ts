@@ -59,7 +59,9 @@ import {
   FOLLOWED_COUNTRY_MUTATION_REASONS,
   MAX_SEARCH_QUERY_CHARS,
   MAX_SEARCH_RESULTS,
+  SafeWebMcpError,
   STALE_DENIAL_REASONS,
+  TOOL_FAILURE_MESSAGES,
   VALIDATION_DENIAL_REASONS,
   WEBMCP_UNSUPPORTED_CANCELLATION_MESSAGE,
   boundWebMcpAccessContext,
@@ -162,46 +164,6 @@ const SEARCH_RESULT_TYPE_BUCKETS = new Set([
   'commodityhub',
   'flight',
 ]);
-const TOOL_FAILURE_MESSAGES: Record<WebMcpSpaToolName, string> = {
-  openCountryBrief: 'World Monitor could not open that country brief.',
-  openSearch: 'World Monitor could not open search.',
-  get_dashboard_context: 'World Monitor could not read dashboard context.',
-  list_map_layers: 'World Monitor could not list map layers.',
-  list_dashboard_panels: 'World Monitor could not list dashboard panels.',
-  switch_monitor: 'World Monitor could not switch monitors.',
-  open_settings: 'World Monitor could not open settings.',
-  open_alerts: 'World Monitor could not open alerts.',
-  open_dashboard_panel: 'World Monitor could not open that dashboard panel.',
-  set_panel_enabled: 'World Monitor could not update that dashboard panel.',
-  get_panel_layout: 'World Monitor could not read the panel layout.',
-  set_panel_collapsed: 'World Monitor could not update that panel collapse state.',
-  move_panel: 'World Monitor could not move that panel.',
-  set_panel_fullscreen: 'World Monitor could not update that panel fullscreen state.',
-  set_map_view: 'World Monitor could not move the map.',
-  set_map_layers: 'World Monitor could not update map layers.',
-  set_time_range: 'World Monitor could not set the map time range.',
-  focus_country: 'World Monitor could not focus that country.',
-  set_map_mode: 'World Monitor could not switch the map mode.',
-  search_dashboard: 'World Monitor could not search the dashboard.',
-  open_search_result: 'World Monitor could not open that search result.',
-  list_dashboard_tabs: 'World Monitor could not list dashboard tabs.',
-  select_dashboard_tab: 'World Monitor could not select that dashboard tab.',
-  create_dashboard_tab: 'World Monitor could not create that dashboard tab.',
-  rename_dashboard_tab: 'World Monitor could not rename that dashboard tab.',
-  delete_dashboard_tab: 'World Monitor could not delete that dashboard tab.',
-  list_mission_presets: 'World Monitor could not list mission presets.',
-  apply_mission_preset: 'World Monitor could not apply that mission preset.',
-  open_mission_picker: 'World Monitor could not open the mission picker.',
-  list_followed_countries: 'World Monitor could not list followed countries.',
-  set_country_followed: 'World Monitor could not update that followed country.',
-  get_access_context: 'World Monitor could not read access context.',
-  open_sign_in: 'World Monitor could not open sign-in.',
-  open_investigation: 'World Monitor could not open that investigation War Room.',
-  pin_investigation_panel: 'World Monitor could not update that pinned investigation.',
-  set_investigation_tripwire: 'World Monitor could not update that tripwire subscription.',
-  vote_investigation: 'World Monitor could not submit that investigation vote.',
-};
-
 function unsupportedCancellationResult(): Record<string, unknown> {
   return {
     ok: false,
@@ -209,16 +171,6 @@ function unsupportedCancellationResult(): Record<string, unknown> {
     reason: 'target_cancellation_unsupported',
     message: WEBMCP_UNSUPPORTED_CANCELLATION_MESSAGE,
   };
-}
-
-class SafeWebMcpError extends Error {
-  public constructor(
-    message: string,
-    public readonly analyticsReason: WebMcpInvocationReason = 'internal',
-  ) {
-    super(message.slice(0, WEBMCP_TOOL_BUDGETS.errorMessageChars));
-    this.name = 'WebMcpToolError';
-  }
 }
 
 interface WebMcpInvocationHooks {
@@ -1234,6 +1186,7 @@ export function createWebMcpToolExecutors(
       ), trackEvent),
     [WEBMCP_SPA_TOOL.listMapLayers]: withBindings(WEBMCP_SPA_TOOL.listMapLayers, async (args, extra) => {
         const { listMapLayerCatalog, parseMapLayerCatalogArgs } = await import('./webmcp-map-layer-catalog');
+        throwIfWebMcpAborted(extra?.signal);
         const parsed = parseMapLayerCatalogArgs(args);
         if (!parsed.ok) return parsed;
         return listMapLayerCatalog(

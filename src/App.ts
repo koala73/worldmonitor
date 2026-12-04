@@ -224,6 +224,8 @@ import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { startAccountAuthHandoff } from '@/app/account-auth-handoff';
 import { TierPreferenceHandoff } from '@/app/tier-preference-handoff';
 import { initialRegionFromCache, resolveUserRegion, resolvePreciseUserCoordinates, type PreciseCoordinates } from '@/utils/user-location';
+import { showProBanner } from '@/components/ProBanner';
+import type { BreakingAlert } from '@/services/breaking-news-alerts';
 import { getAuthState, initAuthState, subscribeAuthState } from '@/services/auth-state';
 import { installSignUpResume } from '@/services/sign-up-resume';
 import { createSignUpResumeOverlay } from '@/components/SignUpResumeOverlay';
@@ -1828,6 +1830,7 @@ export class App {
       exportPanel: null,
       unifiedSettings: null,
       pizzintIndicator: null,
+      pizzintLatest: null,
       correlationEngine: null,
       llmStatusIndicator: null,
       countryBriefPage: null,
@@ -3311,11 +3314,9 @@ export class App {
     await this.panelLayout.init();
     markLcpDebug('wm:layout:init-complete');
     this.eventHandlers.setupSearchControls();
-    void import('@/components/ProBanner')
-      .then(({ showProBanner }) => {
-        if (!this.state.isDestroyed) showProBanner(this.state.container);
-      })
-      .catch(() => {});
+    // Mount synchronously before first paint: lazy-loading the top banner shifts
+    // #panelsGrid down +45px after paint on mobile (CLS > 0.01).
+    showProBanner(this.state.container);
     this.updateConnectivityUi();
     window.addEventListener('online', this.handleConnectivityChange);
     window.addEventListener('offline', this.handleConnectivityChange);
@@ -4130,6 +4131,7 @@ export class App {
       mlWorker.terminate();
       this.state.findingsBadge?.destroy();
       this.state.findingsBadge = null;
+      this.detachEarlyBreakingAlertBuffer();
       this.state.breakingBanner?.destroy();
       this.state.breakingBanner = null;
       this.destroyBreakingAlerts?.();
@@ -4149,18 +4151,51 @@ export class App {
   }
 
   private destroyBreakingAlerts: (() => void) | null = null;
+  private earlyBreakingAlertBuffer: BreakingAlert[] = [];
+  private earlyBreakingAlertListener: ((e: Event) => void) | null = null;
+
+  private attachEarlyBreakingAlertBuffer(): void {
+    if (this.earlyBreakingAlertListener || this.state.breakingBanner) return;
+    this.earlyBreakingAlertListener = (e: Event) => {
+      const detail = (e as CustomEvent<BreakingAlert>).detail;
+      if (!detail) return;
+      if (this.earlyBreakingAlertBuffer.length >= 10) {
+        this.earlyBreakingAlertBuffer.shift();
+      }
+      this.earlyBreakingAlertBuffer.push(detail);
+    };
+    document.addEventListener('wm:breaking-news', this.earlyBreakingAlertListener);
+  }
+
+  private detachEarlyBreakingAlertBuffer(): void {
+    if (this.earlyBreakingAlertListener) {
+      document.removeEventListener('wm:breaking-news', this.earlyBreakingAlertListener);
+      this.earlyBreakingAlertListener = null;
+    }
+    this.earlyBreakingAlertBuffer = [];
+  }
 
   private async initBreakingAlerts(): Promise<void> {
+    this.attachEarlyBreakingAlertBuffer();
     try {
       const [{ initBreakingNewsAlerts, destroyBreakingNewsAlerts }, { BreakingNewsBanner }] = await Promise.all([
         import('@/services/breaking-news-alerts'),
         import('@/components/BreakingNewsBanner'),
       ]);
-      if (this.state.isDestroyed) return;
+      if (this.state.isDestroyed) {
+        this.detachEarlyBreakingAlertBuffer();
+        return;
+      }
+      const queuedAlerts = this.earlyBreakingAlertBuffer;
+      this.detachEarlyBreakingAlertBuffer();
       initBreakingNewsAlerts();
       this.destroyBreakingAlerts = destroyBreakingNewsAlerts;
       this.state.breakingBanner = new BreakingNewsBanner();
+      for (const alert of queuedAlerts) {
+        this.state.breakingBanner.deliverAlert(alert);
+      }
     } catch (err) {
+      this.detachEarlyBreakingAlertBuffer();
       console.warn('[BreakingNewsBanner] Failed to initialize:', err);
     }
   }

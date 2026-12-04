@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 151877
+    "raw": 155069
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 99190,
+      "raw": 102382,
       "files": 1
     },
     "safe-storage": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1441591
+      "raw": 1449049
     },
     "chunks": {
       "App": {
-        "raw": 789824,
+        "raw": 797277,
         "files": 1
       },
       "ai-flow-settings": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6782,
+        "raw": 6787,
         "files": 1
       },
       "panel-storage": {

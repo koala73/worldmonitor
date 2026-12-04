@@ -56,6 +56,7 @@ import { markLcpDebug } from '../utils/lcp-debug';
 import {
   WEBMCP_SPA_TOOL,
   WEBMCP_SPA_TOOL_NAMES,
+  WEBMCP_TOOL_BUDGETS,
   type WebMcpSpaToolName,
 } from '../config/webmcp';
 import { SITE_VARIANTS, type SiteVariant } from '../config/variant';
@@ -831,6 +832,56 @@ export function createWebMcpBindingsGate(
   };
 }
 
+export const TOOL_FAILURE_MESSAGES: Record<WebMcpSpaToolName, string> = {
+  openCountryBrief: 'World Monitor could not open that country brief.',
+  openSearch: 'World Monitor could not open search.',
+  get_dashboard_context: 'World Monitor could not read dashboard context.',
+  list_map_layers: 'World Monitor could not list map layers.',
+  list_dashboard_panels: 'World Monitor could not list dashboard panels.',
+  switch_monitor: 'World Monitor could not switch monitors.',
+  open_settings: 'World Monitor could not open settings.',
+  open_alerts: 'World Monitor could not open alerts.',
+  open_dashboard_panel: 'World Monitor could not open that dashboard panel.',
+  set_panel_enabled: 'World Monitor could not update that dashboard panel.',
+  get_panel_layout: 'World Monitor could not read the panel layout.',
+  set_panel_collapsed: 'World Monitor could not update that panel collapse state.',
+  move_panel: 'World Monitor could not move that panel.',
+  set_panel_fullscreen: 'World Monitor could not update that panel fullscreen state.',
+  set_map_view: 'World Monitor could not move the map.',
+  set_map_layers: 'World Monitor could not update map layers.',
+  set_time_range: 'World Monitor could not set the map time range.',
+  focus_country: 'World Monitor could not focus that country.',
+  set_map_mode: 'World Monitor could not switch the map mode.',
+  search_dashboard: 'World Monitor could not search the dashboard.',
+  open_search_result: 'World Monitor could not open that search result.',
+  list_dashboard_tabs: 'World Monitor could not list dashboard tabs.',
+  select_dashboard_tab: 'World Monitor could not select that dashboard tab.',
+  create_dashboard_tab: 'World Monitor could not create that dashboard tab.',
+  rename_dashboard_tab: 'World Monitor could not rename that dashboard tab.',
+  delete_dashboard_tab: 'World Monitor could not delete that dashboard tab.',
+  list_mission_presets: 'World Monitor could not list mission presets.',
+  apply_mission_preset: 'World Monitor could not apply that mission preset.',
+  open_mission_picker: 'World Monitor could not open the mission picker.',
+  list_followed_countries: 'World Monitor could not list followed countries.',
+  set_country_followed: 'World Monitor could not update that followed country.',
+  get_access_context: 'World Monitor could not read access context.',
+  open_sign_in: 'World Monitor could not open sign-in.',
+  open_investigation: 'World Monitor could not open that investigation War Room.',
+  pin_investigation_panel: 'World Monitor could not update that pinned investigation.',
+  set_investigation_tripwire: 'World Monitor could not update that tripwire subscription.',
+  vote_investigation: 'World Monitor could not submit that investigation vote.',
+};
+
+export class SafeWebMcpError extends Error {
+  public constructor(
+    message: string,
+    public readonly analyticsReason: WebMcpInvocationReason = 'internal',
+  ) {
+    super(message.slice(0, WEBMCP_TOOL_BUDGETS.errorMessageChars));
+    this.name = 'WebMcpToolError';
+  }
+}
+
 export function buildWebMcpTools(
   bindings: WebMcpAppBindings | Promise<WebMcpAppBindings>,
   trackEvent: WebMcpAnalytics = trackPrivacyRestrictedDeferred,
@@ -856,11 +907,52 @@ export function buildWebMcpTools(
   const lazyExecute = (name: WebMcpSpaToolName): DashboardWebMcpTool['execute'] =>
     async (args, context) => {
       const signal = isAbortSignal(context?.signal) ? context.signal : undefined;
+      if (signal?.aborted) {
+        reportWebMcpEvent(trackEvent, 'webmcp-tool-invoked', {
+          tool: name,
+          outcome: 'failure',
+          reason: 'cancelled',
+        });
+        throwIfWebMcpAborted(signal);
+      }
       // Arm bindings wait synchronously before awaiting the lazy executor chunk
       // so the 30s load timeout and abort listeners attach immediately.
-      const bindingsWait = signal?.aborted ? undefined : bindingsGate.wait(signal);
-      bindingsWait?.catch(() => {});
-      const executors = await getExecutors();
+      const bindingsWait = bindingsGate.wait(signal);
+      // Race chunk loading against cancellation and bindings failure so a
+      // stalled chunk cannot hold a canceled or timed-out call pending.
+      let executors: Record<WebMcpSpaToolName, LazyExecutor>;
+      try {
+        executors = await raceWebMcpAbort(
+          new Promise<Record<WebMcpSpaToolName, LazyExecutor>>((resolve, reject) => {
+            void getExecutors().then(resolve, reject);
+            void bindingsWait.then(undefined, reject);
+          }),
+          signal,
+        );
+      } catch (error) {
+        const reason: WebMcpInvocationReason = signal?.aborted || isWebMcpAbortError(error)
+          ? 'cancelled'
+          : error instanceof DashboardBindingError
+            ? 'unavailable'
+            : error instanceof SafeWebMcpError
+              ? error.analyticsReason
+              : 'internal';
+        reportWebMcpEvent(trackEvent, 'webmcp-tool-invoked', {
+          tool: name,
+          outcome: 'failure',
+          reason,
+        });
+        if (signal?.aborted) throwIfWebMcpAborted(signal);
+        if (error instanceof SafeWebMcpError) throw error;
+        if (isWebMcpAbortError(error)) throw error;
+        if (error instanceof DashboardBindingError) {
+          throw new SafeWebMcpError(
+            `Dashboard unavailable: ${boundedText(error.message, 160)} Reason: ${error.reason}.`,
+            'unavailable',
+          );
+        }
+        throw new SafeWebMcpError(TOOL_FAILURE_MESSAGES[name]);
+      }
       return executors[name](args, context, bindingsWait);
     };
   const tools: DashboardWebMcpTool[] = [

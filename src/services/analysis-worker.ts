@@ -224,8 +224,10 @@ class AnalysisWorkerManager {
     // Worker never came up (e.g. browser lacks module-worker support) — skip
     // clustering rather than posting to a null worker. request() below derefs
     // this.worker!, so guarding here keeps the degradation graceful.
-    if (!this.isReady) return [];
+    const worker = this.worker;
+    if (!this.isReady || !worker) return [];
     const { SOURCE_TIERS } = await import('@/config/source-provenance');
+    if (!this.isReady || this.worker !== worker) return [];
     return this.request<ClusteredEvent[]>(
       'cluster',
       { items, sourceTiers: SOURCE_TIERS },
@@ -244,8 +246,10 @@ class AnalysisWorkerManager {
     markets: MarketData[]
   ): Promise<CorrelationSignal[]> {
     await this.waitForReady();
-    if (!this.isReady) return [];
+    const worker = this.worker;
+    if (!this.isReady || !worker) return [];
     const { SOURCE_TYPES } = await import('@/config/source-provenance');
+    if (!this.isReady || this.worker !== worker) return [];
     return this.request<CorrelationSignal[]>(
       'correlation',
       {

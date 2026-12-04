@@ -228,13 +228,23 @@ export interface DataLoaderCallbacks {
 type HydrationTier = 1 | 2 | 3 | 4;
 type DailyMarketBriefModule = typeof import('@/services/daily-market-brief');
 type RssModule = Pick<typeof import('@/services/rss'), 'fetchCategoryFeeds' | 'getFeedFailures'>;
+type BreakingNewsAlertsModule = Pick<typeof import('@/services/breaking-news-alerts'), 'checkBatchForBreakingAlerts' | 'dispatchOrefBreakingAlert'>;
 type TrendingHeadlineInput = import('@/services/trending-keywords').TrendingHeadlineInput;
 type DrainTrendingSignals = typeof import('@/services/trending-keywords').drainTrendingSignals;
 
 let dailyMarketBriefModulePromise: Promise<DailyMarketBriefModule> | null = null;
 let rssModulePromise: Promise<RssModule> | null = null;
+let breakingNewsAlertsModulePromise: Promise<BreakingNewsAlertsModule> | null = null;
 let ingestHeadlinesPromise: Promise<(headlines: TrendingHeadlineInput[]) => void> | null = null;
 let drainTrendingSignalsPromise: Promise<DrainTrendingSignals> | null = null;
+
+function getBreakingNewsAlertsModule(): Promise<BreakingNewsAlertsModule> {
+  breakingNewsAlertsModulePromise ??= import('@/services/breaking-news-alerts').catch((err) => {
+    breakingNewsAlertsModulePromise = null;
+    throw err;
+  });
+  return breakingNewsAlertsModulePromise;
+}
 
 function getDailyMarketBriefModule(): Promise<DailyMarketBriefModule> {
   dailyMarketBriefModulePromise ??= import('@/services/daily-market-brief').catch((err) => {
@@ -1797,21 +1807,18 @@ export class DataLoaderManager implements AppModule {
         // that classifyEvent writes to. Re-firing classifyEvent from every client wastes
         // edge requests even when they're Redis cache hits.
 
+        this.flashMapForNews(items);
+        this.renderNewsForCategory(category, items);
         // #7084: a stale digest replay re-delivers items that already had
-        // their alert opportunity when they were served fresh. The 15-minute
-        // recency gate inside the checker bounds the exposure, but a replay
-        // younger than that would re-fire banners for old events — gate on
-        // the exact selected body's effective freshness, including browser
-        // retained/persisted fallbacks whose stored coverage may say fresh.
+        // their alert opportunity when they were served fresh. Run in the
+        // background after rendering so an optional alert chunk never delays headlines.
         if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-          await import('@/services/breaking-news-alerts')
+          void getBreakingNewsAlertsModule()
             .then(({ checkBatchForBreakingAlerts }) => {
               if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(items);
             })
             .catch(() => {});
         }
-        this.flashMapForNews(items);
-        this.renderNewsForCategory(category, items);
         // #9796: the enabled-source filter dropped digest items, so the panel
         // has free slots. Fill them, after the digest items are on screen,
         // from the cached rows of enabled sources the category's top items
@@ -1860,20 +1867,21 @@ export class DataLoaderManager implements AppModule {
             .catch((err) => {
               console.warn('[News] ingestTrendingHeadlines failed (chunk load?):', err);
             });
-          // Same #7084 gate as the home digest: a stale replay must not re-fire banners.
-          if (this.isCurrentNewsLoad(generation) && !crossEdition.servedStale) {
-            await import('@/services/breaking-news-alerts')
-              .then(({ checkBatchForBreakingAlerts }) => {
-                if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(digestItems);
-              })
-              .catch(() => {});
-          }
           this.flashMapForNews(digestItems);
           const items = mergeSourceFairNewsItems([...digestItems, ...carried], {
             maxItems: this.customCategoryMergedItemLimit,
             enabledSources: enabledNames,
           });
           this.renderNewsForCategory(category, items);
+          // Same #7084 gate as the home digest: a stale replay must not re-fire banners.
+          // Run in the background after rendering so the alert chunk never delays headlines.
+          if (this.isCurrentNewsLoad(generation) && !crossEdition.servedStale) {
+            void getBreakingNewsAlertsModule()
+              .then(({ checkBatchForBreakingAlerts }) => {
+                if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(digestItems);
+              })
+              .catch(() => {});
+          }
           // #9796: the cached rows of enabled sources no carrying edition's
           // top items include, for the panel's free slots.
           if (items.length < this.customCategoryMergedItemLimit) {
@@ -1966,7 +1974,7 @@ export class DataLoaderManager implements AppModule {
           scheduleRender(partialItems);
           this.flashMapForNews(partialItems);
           if (this.isCurrentNewsLoad(generation)) {
-            void import('@/services/breaking-news-alerts')
+            void getBreakingNewsAlertsModule()
               .then(({ checkBatchForBreakingAlerts }) => {
                 if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(partialItems);
               })
@@ -2085,7 +2093,7 @@ export class DataLoaderManager implements AppModule {
       // #7084: same effective-freshness and request-generation gate as the
       // category digest branch above.
       if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-        void import('@/services/breaking-news-alerts')
+        void getBreakingNewsAlertsModule()
           .then(({ checkBatchForBreakingAlerts }) => {
             if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
           })
@@ -2154,7 +2162,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     if (this.isCurrentNewsLoad(generation)) {
-      void import('@/services/breaking-news-alerts')
+      void getBreakingNewsAlertsModule()
         .then(({ checkBatchForBreakingAlerts }) => {
           if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
         })
@@ -2552,6 +2560,7 @@ export class DataLoaderManager implements AppModule {
       const { assessCorroboration, evidenceFromCluster } = locatedClusters.length > 0
         ? await import('@/utils/corroboration-flag')
         : { assessCorroboration: null, evidenceFromCluster: null };
+      if (!this.isCurrentNewsLoad(generation)) return;
       const geoLocated = locatedClusters.map(c => ({
         lat: c.lat,
         lon: c.lon,
@@ -2665,12 +2674,16 @@ export class DataLoaderManager implements AppModule {
         .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
     } catch (error) {
       console.error('[StockAnalysis] failed:', error);
-      const { fetchStockAnalysisHistory, getLatestStockAnalysisSnapshots } = await import('@/services/stock-analysis-history');
-      const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
-      const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
-      if (cachedSnapshots.length > 0) {
-        panel.renderAnalyses(cachedSnapshots, cachedHistory, 'cached');
-        return;
+      try {
+        const { fetchStockAnalysisHistory, getLatestStockAnalysisSnapshots } = await import('@/services/stock-analysis-history');
+        const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
+        const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
+        if (cachedSnapshots.length > 0) {
+          panel.renderAnalyses(cachedSnapshots, cachedHistory, 'cached');
+          return;
+        }
+      } catch (recoveryError) {
+        console.warn('[StockAnalysis] cached recovery import failed:', recoveryError);
       }
       panel.showError('Premium stock analysis is temporarily unavailable.');
     }
@@ -2754,11 +2767,15 @@ export class DataLoaderManager implements AppModule {
       panel.renderBacktests(combined.length > 0 ? combined : results);
     } catch (error) {
       console.error('[StockBacktest] failed:', error);
-      const { fetchStoredStockBacktests } = await import('@/services/stock-backtest');
-      const stored = await fetchStoredStockBacktests().catch(() => []);
-      if (stored.length > 0) {
-        panel.renderBacktests(stored, 'cached');
-        return;
+      try {
+        const { fetchStoredStockBacktests } = await import('@/services/stock-backtest');
+        const stored = await fetchStoredStockBacktests().catch(() => []);
+        if (stored.length > 0) {
+          panel.renderBacktests(stored, 'cached');
+          return;
+        }
+      } catch (recoveryError) {
+        console.warn('[StockBacktest] cached recovery import failed:', recoveryError);
       }
       panel.showError('Premium stock backtesting is temporarily unavailable.');
     }
@@ -3731,8 +3748,10 @@ export class DataLoaderManager implements AppModule {
     };
     if (data.alerts?.length) {
       const alerts = data.alerts;
-      void import('@/services/breaking-news-alerts')
-        .then(({ dispatchOrefBreakingAlert }) => dispatchOrefBreakingAlert(alerts))
+      void getBreakingNewsAlertsModule()
+        .then(({ dispatchOrefBreakingAlert }) => {
+          if (!this.orefDisposed) dispatchOrefBreakingAlert(alerts);
+        })
         .catch(() => {});
     }
   };
@@ -5224,6 +5243,7 @@ export class DataLoaderManager implements AppModule {
         fetchGdeltTensions()
       ]);
 
+      this.ctx.pizzintLatest = { kind: 'data', status, tensions };
       this.ctx.pizzintIndicator?.show();
       this.ctx.pizzintIndicator?.updateStatus(status);
       this.ctx.pizzintIndicator?.updateTensions(tensions);
@@ -5237,6 +5257,7 @@ export class DataLoaderManager implements AppModule {
       dataFreshness.recordUpdate('pizzint', Math.max(status.locationsMonitored, tensions.length));
     } catch (error) {
       console.error('[App] PizzINT load failed:', error);
+      this.ctx.pizzintLatest = { kind: 'error' };
       this.ctx.pizzintIndicator?.hide();
       this.ctx.statusPanel?.updateApi('PizzINT', { status: 'error' });
       dataFreshness.recordError('pizzint', String(error));

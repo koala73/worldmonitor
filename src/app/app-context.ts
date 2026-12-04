@@ -124,6 +124,12 @@ export interface AppContext {
   exportPanel: import('@/utils/export').ExportPanel | null;
   unifiedSettings: UnifiedSettingsController | null;
   pizzintIndicator: import('@/components').PizzIntIndicator | null;
+  // Last PizzINT fetch outcome. PizzIntIndicator loads lazily and can mount
+  // after the first fetch completes; replay this so the header never sits on `--`.
+  pizzintLatest?:
+    | { kind: 'data'; status: import('@/types').PizzIntStatus; tensions: import('@/types').GdeltTensionPair[] }
+    | { kind: 'error' }
+    | null;
   correlationEngine: import('@/services/correlation-engine').CorrelationEngine | null;
   llmStatusIndicator: import('@/components').LlmStatusIndicator | null;
   countryBriefPage: import('@/components/CountryBriefPanel').CountryBriefPanel | null;

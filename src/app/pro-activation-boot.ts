@@ -45,11 +45,11 @@ export class ProActivationBoot implements AppModule {
       if (this.destroyed || this.loading || this.delegate) return;
       if (!getAuthState().user && !hasPendingMarker()) return;
       this.loading = true;
-      this.authUnsubscribe?.();
-      this.authUnsubscribe = null;
       void import('@/app/pro-activation-controller')
         .then(({ ProActivationController }) => {
           if (this.destroyed || this.ctx.isDestroyed) return;
+          this.authUnsubscribe?.();
+          this.authUnsubscribe = null;
           const controller = new ProActivationController(this.ctx, this.options);
           this.delegate = controller;
           controller.init();
@@ -59,14 +59,13 @@ export class ProActivationBoot implements AppModule {
         });
     };
 
-    if (getAuthState().user || hasPendingMarker()) {
-      maybeLoad();
-      return;
-    }
-
     this.authUnsubscribe = subscribeAuthState(() => {
       maybeLoad();
     });
+
+    if (getAuthState().user || hasPendingMarker()) {
+      maybeLoad();
+    }
   }
 
   destroy(): void {

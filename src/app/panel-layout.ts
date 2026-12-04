@@ -538,6 +538,7 @@ export class PanelLayoutManager implements AppModule {
   private mobilePanelNav: MobilePanelNav | null = null;
   private analystFloatingHud: AnalystFloatingHud | null = null;
   private analystHudInitGeneration = 0;
+  private analystHudOpenEpoch = 0;
   private analystHudReadyPromise: Promise<AnalystFloatingHud | null> | null = null;
   private restoreInvestigationReveal: { sessionToken: number; restore: () => void } | null = null;
   private boundOpenAnalystHandler: ((e: Event) => void) | null = null;
@@ -954,6 +955,7 @@ export class PanelLayoutManager implements AppModule {
   private setupAnalystFloatingHud(): void {
     if (this.ctx.isDestroyed || typeof document === 'undefined') return;
     const generation = ++this.analystHudInitGeneration;
+    this.analystHudOpenEpoch += 1;
     this.analystHudReadyPromise = null;
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
@@ -1033,10 +1035,11 @@ export class PanelLayoutManager implements AppModule {
         presentation?: Promise<boolean>;
       }>).detail;
       const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
+      const openEpoch = this.analystHudOpenEpoch;
       const presentation = this.analystFloatingHud
         ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
         : (this.analystHudReadyPromise?.then((hud) => (
-            hud && !this.ctx.isDestroyed
+            hud && !this.ctx.isDestroyed && openEpoch === this.analystHudOpenEpoch
               ? hud.open({ surface, angle: 'open', signal: detail?.signal })
               : false
           )) ?? Promise.resolve(false));
@@ -1421,6 +1424,7 @@ export class PanelLayoutManager implements AppModule {
       this.boundRevealPanelHandler = null;
     }
     this.analystHudInitGeneration += 1;
+    this.analystHudOpenEpoch += 1;
     this.analystHudReadyPromise = null;
     this.analystFloatingHud?.destroy();
     this.analystFloatingHud = null;
@@ -3342,6 +3346,7 @@ export class PanelLayoutManager implements AppModule {
     panelOrder: string[],
     bottomSet: string[],
   ): boolean {
+    this.analystHudOpenEpoch += 1;
     this.analystFloatingHud?.close('control');
     const isDynamicPanel = (k: string) =>
       !ALL_PANELS[k] && (k === 'runtime-config' || k.startsWith('cw-') || k.startsWith('mcp-'));
@@ -3814,13 +3819,13 @@ export class PanelLayoutManager implements AppModule {
       const state = deriveBillingUxState(sub, getEntitlementState(), Date.now());
       if (!getBillingBannerVariant(state, sub?.billingEmailBounced === true)) return;
       loading = true;
-      subUnsub?.();
-      entUnsub?.();
-      subUnsub = null;
-      entUnsub = null;
       void import('@/components/payment-failure-banner')
         .then(({ initPaymentFailureBanner }) => {
           if (disposed || this.ctx.isDestroyed) return;
+          subUnsub?.();
+          entUnsub?.();
+          subUnsub = null;
+          entUnsub = null;
           realUnsub = initPaymentFailureBanner();
         })
         .catch(() => {
@@ -5215,7 +5220,10 @@ export class PanelLayoutManager implements AppModule {
         });
       },
     }, () => this.ctx.authModal?.open(), {
-      onBeforeOpen: () => this.analystFloatingHud?.close('control'),
+      onBeforeOpen: () => {
+        this.analystHudOpenEpoch += 1;
+        this.analystFloatingHud?.close('control');
+      },
       shouldOpen: () => !this.ctx.isDestroyed,
     });
   }
