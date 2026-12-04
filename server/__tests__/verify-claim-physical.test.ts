@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerContext } from '../../src/generated/server/worldmonitor/news/v1/service_server';
 import { sha256Hex } from '../_shared/hash';
@@ -13,7 +15,6 @@ import {
   verifyClaimPhysicalWithDeps,
 } from '../worldmonitor/news/v1/verify-claim-physical';
 import { placeSearchCacheKey } from '../worldmonitor/infrastructure/v1/search-place';
-import { MONITORED_REGIONS } from '../../scripts/wildfire/firms-area.mjs';
 
 const T0 = Date.UTC(2026, 10, 10, 12, 0, 0);
 
@@ -755,7 +756,15 @@ describe('Parallel sensor fan-out and Read Outcome semantics', () => {
 
   it('enforces FIRMS bbox/retention/completeness/usable-payload checks and prevents forward-clamping quiet windows', async () => {
     // FIRMS bbox parity check against scripts/wildfire/firms-area.mjs MONITORED_REGIONS
-    const scriptRegions = MONITORED_REGIONS as Record<string, string>;
+    const firmsAreaSource = readFileSync(resolve(process.cwd(), 'scripts/wildfire/firms-area.mjs'), 'utf8');
+    const regionsBlock = firmsAreaSource.match(/export const MONITORED_REGIONS = Object\.freeze\(\{([\s\S]*?)\}\);/);
+    expect(regionsBlock).not.toBeNull();
+    const scriptRegions = Object.fromEntries(
+      [...regionsBlock![1]!.matchAll(/(?:'([^']+)'|(\w+))\s*:\s*'([^']+)'/g)].map((m) => [
+        m[1] ?? m[2]!,
+        m[3]!,
+      ]),
+    );
     expect(Object.keys(FIRMS_MONITORED_BBOXES).sort()).toEqual(Object.keys(scriptRegions).sort());
     for (const [name, csv] of Object.entries(scriptRegions)) {
       expect(FIRMS_MONITORED_BBOXES[name]).toEqual(csv.split(',').map(Number));
