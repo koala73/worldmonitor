@@ -74,3 +74,32 @@ field:
   ttfb:
     poor: 800ms
     description: Serve each HTML document from the edge cache within 200 ms at p75.
+
+# Not named `lab`: uphill 0.0.14 reads `uphill lab` as a typo of its `log` command.
+synthetic:
+  run: node .agents/uphill/metrics/synthetic.mjs
+  timeout: 2m
+  description: The latest daily DebugBear synthetic test of each monitored page, on a throttled mobile or desktop profile.
+  # Targets are Lighthouse's "good" control points: mobile LCP 2.5 s and TBT 200 ms, desktop
+  # 1.2 s and 100 ms (desktop lines carry their own target; `poor` scales with it). Mobile /dashboard read LCP 11.7 s and TBT 5.9 s on 2026-12-04 while the static pages
+  # read about 1 s, so `poor` sits near the dashboard's value to keep its climb visible.
+  lcp:
+    poor: 12s
+    description: Paint the largest element within 2.5 s on a throttled phone. Defer everything the first view does not draw.
+  tbt:
+    poor: 6s
+    description: Keep main-thread blocking under 200 ms on a throttled phone. Split long startup tasks and defer non-visible panels.
+  cls:
+    poor: 0.1
+    varies: true
+    description: Reserve space for every late panel, banner and image so nothing shifts during load.
+  # Transfer bytes of every script the test loaded, lazy chunks included. Target is a third
+  # of the 2.14 MB mobile /dashboard transferred on 2026-12-04.
+  script-bytes:
+    poor: 2200kB
+    varies: true
+    description: Load only the scripts the first view needs during page load.
+  # One check per page: its latest test is under 48 h old, so a stopped schedule shows.
+  fresh:
+    varies: true
+    description: Keep each monitored page's daily DebugBear test running.

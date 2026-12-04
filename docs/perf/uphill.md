@@ -9,13 +9,13 @@ comments in `uphill.yaml`.
 ## Run it
 
 ```sh
-# Score both categories and list the top opportunities. Reports go to .uphill/ (gitignored).
+# Score every category and list the top opportunities. Reports go to .uphill/ (gitignored).
 npx uphill@0.0.14
 
-# One category: footprint (bundle bytes, ~40 s build) or field (CrUX, a few seconds).
+# One category: footprint (bundle bytes, ~40 s build), field (CrUX) or synthetic (DebugBear).
 npx uphill@0.0.14 footprint
 
-# Footprint of this branch against main's committed baselines (once this config is on main).
+# Footprint of this branch against main's committed baselines.
 npx uphill@0.0.14 --compare main footprint
 
 # Accept the current values as the baseline. Commit the rewritten uphill.baseline.yaml.
@@ -30,6 +30,7 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
 | --- | --- | --- |
 | `footprint` | `scripts/bundle-budgets.mjs` over a fresh `npm run build:pro` + `VITE_VARIANT=full vite build` | Startup JS and the deferred App graph, raw and gzip, plus tripwires for each startup chunk, `/pro` and the embed loader. |
 | `field` | CrUX API, p75 over the trailing 28 days, `phone:` and `desktop:` | LCP, INP, CLS and TTFB for `/dashboard`, `/` and `/pro`. |
+| `synthetic` | DebugBear's latest daily lab test of each monitored page, `mobile:` and `desktop:` | LCP, TBT, CLS and script transfer bytes per page and region, plus a `fresh` check that fails when a page's latest test is over 48 h old. Mobile is throttled to 4x CPU and 1.6 Mbps, so it shows main-thread cost that fast field devices hide. |
 
 ## Caveats
 
@@ -42,8 +43,10 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   checkout, so it needs the same.
 - **field needs `GOOGLE_API_KEY`.** It loads it through `loadEnvFile()`, so in an unlinked
   worktree set `WM_SEED_ENV_FILE` to an env file that has it.
-- **field is production, not the checkout.** `--compare` shows the same values on both sides
-  and `uphill blame` cannot attribute them. A fix takes up to 28 days to show fully.
+- **field and synthetic are production, not the checkout.** `--compare` shows the same values
+  on both sides and `uphill blame` cannot attribute them. A fix shows in synthetic after the
+  next daily test and takes up to 28 days to show fully in field.
+- **synthetic needs `DEBUGBEAR_API_KEY`**, loaded the same way as `GOOGLE_API_KEY`.
 - **footprint builds without `SENTRY_AUTH_TOKEN` and `WM_EMIT_SOURCEMAPS`**, as CI does. With
   the token set, the Sentry plugin uploads source maps and adds about 350 bytes to every chunk
   ([local Sentry uploads](../solutions/workflow-issues/local-builds-upload-sentry-source-maps.md)).
@@ -55,11 +58,19 @@ Pin the version. Uphill is pre-1.0 and its config format may change between rele
   Chrome users with usage statistics on and pools a different population, so the scoreboard
   uses it as the single source rather than mixing the two.
 
+## Validate a change
+
+1. Before the change, run `npx uphill@0.0.14` from an env-clean worktree and note the
+   scores and the top opportunities.
+2. For a bundle change, run `npx uphill@0.0.14 --compare main footprint` on the branch. The
+   "Against main" section names each size that moved and the chunk it moved in.
+3. After it deploys, re-run `synthetic` the day after the next DebugBear test, and `field`
+   over the following weeks.
+4. Accept the new values with `--update` and commit `uphill.baseline.yaml` with the change.
+
 ## Not measured yet
 
 - **Bootstrap payload bytes:** `scripts/_bootstrap-payload-budget.mjs` holds a frozen
   2026-08-21 capture, so no commit can move it.
 - **styleLayout share:** the Playwright harness behind `perf-style-layout-budget.yml` is too
   host-noisy for a per-run score; it stays a share gate.
-- **DebugBear lab and RUM:** the `DEBUGBEAR_API_KEY` in `.env.local` is rejected by the REST
-  API ("API key not found"). A valid key would add lab LCP and TBT per monitored page.
