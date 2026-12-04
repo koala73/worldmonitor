@@ -4427,7 +4427,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Xinhua",
-          "url": "https://news.google.com/rss/search?q=site%3Axinhuanet.com%20OR%20Xinhua%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://news.google.com/rss/search?q=site%3Anews.cn%20OR%20Xinhua%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
           "deadlinePriority": 100
         },
         {
