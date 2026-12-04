@@ -26,7 +26,7 @@ import {
   type FontScaleChangedDetail,
 } from '@/services/font-scale-settings';
 import { escapeHtml } from '@/utils/sanitize';
-import { trackLanguageChange } from '@/services/analytics';
+import { isAnalyticsOptedOut, setAnalyticsOptOut, trackLanguageChange } from '@/services/analytics';
 import { exportSettings, importSettings, type ImportResult } from '@/utils/settings-persistence';
 import { getSyncState, getLastSyncAt, syncNow, isCloudSyncEnabled } from '@/utils/cloud-prefs-sync';
 import { declareOverlay } from '@/utils/open-modal';
@@ -226,6 +226,8 @@ const displaySection: PreferenceSectionSpec = {
     }
     html += `</select>`;
     html += toggleRowHtml('us-badge-anim', t('components.insights.badgeAnimLabel'), t('components.insights.badgeAnimDesc'), getAiFlowSettings().badgeAnimation);
+    html += toggleRowHtml('us-product-analytics', t('preferences.productAnalytics'), t('preferences.productAnalyticsDesc'), !isAnalyticsOptedOut());
+    html += `<div class="us-toggle-save-error" role="alert" data-product-analytics-save-error hidden>${escapeHtml(t('components.intelligenceFindings.breakingAlertsNotSaved'))}</div>`;
     return html;
   },
   onChange: {
@@ -250,6 +252,13 @@ const displaySection: PreferenceSectionSpec = {
     'us-badge-anim': (target) => {
       setAiFlowSetting('badgeAnimation', target.checked);
       return true;
+    },
+    'us-product-analytics': (target, root) => {
+      const saved = setAnalyticsOptOut(!target.checked);
+      if (!saved) target.checked = !target.checked;
+      const error = root.querySelector<HTMLElement>('[data-product-analytics-save-error]');
+      if (error) error.hidden = saved;
+      return saved;
     },
   },
   attach(root, _host, signal) {

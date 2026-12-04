@@ -5,7 +5,7 @@ description: "World Monitor 如何处理个人数据的完整说明：我们收�
 
 {/* REVIEW — operator based in Dubai, UAE; effective date 10 July 2026. Still optional: (1) name the specific registered legal entity if one exists; (2) a dedicated privacy@ inbox vs support@; (3) confirm the subprocessor list matches production. NOT legal advice — a legal review is still recommended. */}
 
-_最后更新：2026 年 11 月 30 日_
+_最后更新：2026 年 12 月 4 日_
 
 **下载：**[PDF](https://www.worldmonitor.app/legal/privacy.pdf) · [Markdown](https://www.worldmonitor.app/docs/privacy.md)（英文原本，具有约束力的版本）
 
@@ -18,7 +18,7 @@ _最后更新：2026 年 11 月 30 日_
 - 基础仪表盘**无需账户、无需注册**即可使用。
 - 我们不出售您的个人数据。
 - 我们使用一小组成熟的子处理方来处理身份验证、支付、托管、错误监控和 AI 分析——完整清单见下文。
-- 您可随时请求访问、导出或删除您的账户数据。
+- 您可以在 **Settings → Account** 中自行下载或删除账户数据，并在 **Settings → Display** 中关闭产品分析。详见[数据请求](#数据请求)。
 
 ## 我们收集的信息
 
@@ -29,7 +29,7 @@ _最后更新：2026 年 11 月 30 日_
 **使用与诊断信息。** 为保持服务可靠，我们收集：
 
 - **错误和崩溃诊断信息**，通过 Sentry 收集（例如错误消息、堆栈跟踪、浏览器和设备类型）。
-- **注重隐私的产品分析数据**，通过 Vercel Web Analytics、Cloudflare 以及我们自托管的 Umami 实例（`abacus.worldmonitor.app`）收集——用于了解流量模式。它们的设计旨在避免跨站跟踪，并在相应配置下不使用 Cookie。对已登录用户，Umami 事件还会携带你的账户标识符、套餐和订阅状态，以便我们了解各套餐如何使用产品。
+- **注重隐私的产品分析数据**，通过 Vercel Web Analytics、Cloudflare 以及我们自托管的 Umami 实例（`abacus.worldmonitor.app`）收集——用于了解流量模式。它们的设计旨在避免跨站跟踪，并在相应配置下不使用 Cookie。对已登录用户，Umami 事件还会携带你的账户标识符、套餐和订阅状态，以便我们了解各套餐如何使用产品。在 **Settings → Display** 中关闭 **Product analytics** 后，该浏览器将不再发送 Umami 和 Vercel Web Analytics 事件；已登录账户会在其登录的每台设备上保留这一选择。Umami 只在 World Monitor 网页域名上记录，因此桌面应用和自托管副本不会向其发送任何数据。
 - **页面性能监测（RUM）**，通过 DebugBear 按 10% 的页面加载抽样收集。它接收页面路径、视口与设备像素比、导航与网页核心指标计时、用户代理，以及任何网络请求都必然包含的 IP 地址，另外还有抽样页面上出现的浏览器错误（错误消息、堆栈跟踪和源 URL）。**URL 查询参数不属于其页面数据** —— 你地址栏中携带的仪表盘状态（地图视图、时间范围、已选图层）不会随页面浏览一起存储。但浏览器错误报告仍可能包含带查询字符串的页面地址，因此这些仪表盘状态可能出现在错误数据中。当地址中含有登录令牌、结账或推荐代码、电子邮件参数时，DebugBear 不会加载。用途是发现缓慢和不稳定的页面，而非识别或追踪你。
 - **服务器和请求日志**，通过 Axiom 及我们的托管/CDN 提供商（Vercel、Cloudflare）收集，包括 IP 地址、用户代理和请求元数据，为安全和调试目的而保留。
 
@@ -92,7 +92,23 @@ _最后更新：2026 年 11 月 30 日_
 
 ## 您的权利
 
-根据您所在地区的法律（包括欧盟/英国 GDPR 以及加利福尼亚州 CCPA/CPRA），您可能有权访问、更正、导出或删除您的个人数据，并有权反对或限制某些处理活动。已登录用户可在 **头像 → Plan & billing → Delete account** 输入 `DELETE` 自行删除账户；详见[账户](/zh/accounts)。如果无法登录，请使用账户邮箱写信至 [support@worldmonitor.app](mailto:support@worldmonitor.app)，以便我们确认 Clerk 用户 id。匿名使用仪表盘时没有服务器账户 — 请清除本地站点数据。要行使上述任何权利，请通过 [support@worldmonitor.app](mailto:support@worldmonitor.app) 联系我们。您还有权向您当地的数据保护机构投诉。
+根据您所在地区的法律（包括欧盟/英国 GDPR 以及加利福尼亚州 CCPA/CPRA），您可能有权访问、更正、导出或删除您的个人数据，并有权反对或限制某些处理活动。已登录用户可在 **头像 → Plan & billing → Delete account** 输入 `DELETE` 自行删除账户；详见[账户](/zh/accounts)。如果无法登录，请使用账户邮箱写信至 [support@worldmonitor.app](mailto:support@worldmonitor.app)，以便我们确认 Clerk 用户 id。匿名使用仪表盘时没有服务器账户 — 请清除本地站点数据。自助下载、删除与关闭分析的方式见[数据请求](#数据请求)。其他请求请通过 [support@worldmonitor.app](mailto:support@worldmonitor.app) 联系我们。您还有权向您当地的数据保护机构投诉。
+
+## 数据请求
+
+**下载您的数据。** 已登录用户可在 **头像 → Plan & billing → Your data → Download my data** 下载账户所存数据的 JSON 副本。其中包括个人资料与偏好、告警规则与已连接渠道、API 密钥、嵌入密钥与 MCP 客户端记录、推荐、订阅、付款与团队邀请记录、公司监控关注列表、我们发给您的邮件，以及您已验证邮箱下的候补名单、联系表单和邮件退订记录。凭据值（密钥哈希、配对令牌、webhook 密钥、推送密钥）会替换为 `[redacted credential]`。使用您推荐链接的人的邮箱地址不属于您的数据，因此不包含在内。服务器日志、错误报告、产品分析、公司监控研究结果和付款 webhook 记录不包含在文件中；如需获取，请写信至 [support@worldmonitor.app](mailto:support@worldmonitor.app)。
+
+**删除您的账户。** **头像 → Plan & billing → Delete account**，然后输入 `DELETE`。删除范围以及账单法规要求保留的内容见[账户](/zh/accounts)。
+
+**反对或退出。** 在 **Settings → Display** 中关闭 **Product analytics** 即可停止与账户关联的分析。每封生命周期与提醒邮件都带有一键退订链接。如需反对其他处理活动，请写信给支持团队。
+
+**谁可以提出请求。** 对于通过支持邮箱提交的请求，我们只处理从相关账户邮箱发出的请求，并且只把账户数据发送到该邮箱。如果请求所用的邮箱没有对应账户，我们会回复说明。我们会在一个月内答复。
+
+**MCP 与 OAuth 访问。** 通过 [MCP 服务器](/zh/mcp-overview)连接的 AI 客户端会在登录时请求权限范围。`mcp` 允许使用所有只读工具。`mcp:write` 只额外开放会更改账户的工具：关注调查告警、置顶调查以及为调查投票。只请求 `mcp` 的客户端为只读。使用账户登录的客户端可在 **Settings → AI agents** 中撤销。使用 API 密钥连接的客户端，在 **Settings → API keys** 中撤销该密钥后即停止工作。删除账户会撤销所有授权和令牌。
+
+**无需账户使用 World Monitor。** 仪表盘无需账户即可使用。World Monitor 是开源项目：[自托管](/zh/self-hosting)副本运行在您自己的服务器上、使用您自己的密钥，设置 `VITE_ANALYTICS_ENABLED=false` 可让其页面不加载分析脚本。[桌面应用](/zh/desktop-app)在本地运行数据处理程序；处理程序失败时会回退到我们的云端。在未登录且未配置 World Monitor 密钥时，该回退不关联任何账户，只能访问公开数据，但每个请求仍会带着您的 IP 地址和标准请求头到达我们的服务器，应用的更新检查也是如此。
+
+本页、[数据处理附录](/zh/dpa)和[条款](/zh/terms)即是我们对隐私与安全问卷的答复。我们不为个人账户填写定制问卷。
 
 ## 跨境传输
 

@@ -1,4 +1,6 @@
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
+import { isAnalyticsHeldForAccountRestore, whenAccountRestoreSettled } from '@/services/analytics';
 import type { BeforeSendEvent } from '@vercel/analytics';
 import {
   STRIPPABLE_AT_BOOT_RE,
@@ -78,10 +80,14 @@ export function initVercelAnalytics(): void {
   if (vercelAnalyticsScheduled || typeof window === 'undefined') return;
   vercelAnalyticsScheduled = true;
   scheduleAfterFirstPaint(() => {
-    void import('@vercel/analytics')
+    // Wait for the same account restore as Umami, so a signed-in account's
+    // stored opt-out is in place before the first pageview can leave.
+    void whenAccountRestoreSettled()
+      .then(() => import('@vercel/analytics'))
       .then(({ inject }) => {
         inject({
           beforeSend: (event) => {
+            if (isAnalyticsOptedOut() || isAnalyticsHeldForAccountRestore()) return null;
             const redacted = redactAnalyticsUrl(event);
             // Sampling is a cost control, not a privacy control: redaction
             // must hold for every event that is kept.

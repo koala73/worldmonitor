@@ -5010,7 +5010,9 @@
         "lapsed": "The account's Pro plan is not active.",
         "unavailable": "Could not reach World Monitor to check this key. Try again later."
       }
-    }
+    },
+    "productAnalytics": "Product analytics",
+    "productAnalyticsDesc": "Record page views and feature use so we can see what works. When signed in, events carry your account ID and plan. Turn this off to stop all product analytics; a signed-in account keeps the choice on every device."
   },
   "premium": {
     "pro": "PRO",
@@ -6024,6 +6026,13 @@
       "portal": {
         "openFailed": "Could not open the billing portal. Please allow pop-ups and try again.",
         "unavailable": "Billing portal unavailable. Email support@worldmonitor.app for help."
+      },
+      "dataExport": {
+        "heading": "Your data",
+        "desc": "Download a JSON copy of the data this account stores: profile, preferences, alerts, keys (without secrets), billing records and email history.",
+        "button": "Download my data",
+        "preparing": "Preparing download…",
+        "failed": "Download failed. Try again, or write to support from your account email."
       },
       "deletion": {
         "heading": "Delete account",

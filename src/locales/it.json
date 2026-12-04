@@ -4894,7 +4894,9 @@
         "lapsed": "Il piano Pro dell'account non è attivo.",
         "unavailable": "Impossibile raggiungere World Monitor per verificare questa chiave. Riprova più tardi."
       }
-    }
+    },
+    "productAnalytics": "Analitiche di prodotto",
+    "productAnalyticsDesc": "Registra le visualizzazioni di pagina e l'utilizzo delle funzioni per capire cosa funziona. Quando sei connesso, gli eventi includono l'ID del tuo account e il tuo piano. Disattiva questa opzione per interrompere tutte le analitiche di prodotto; un account connesso mantiene la scelta su ogni dispositivo."
   },
   "contextMenu": {
     "openCountryBrief": "Apri scheda paese",
@@ -6195,6 +6197,13 @@
         "accountChangedTitle": "Account modificato",
         "accountChangedBody": "Hai cambiato account dopo questo preventivo. Riavvia il passaggio dall'account che vuoi portare a Pro Annuale.",
         "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "I tuoi dati",
+        "desc": "Scarica una copia JSON dei dati archiviati da questo account: profilo, preferenze, avvisi, chiavi (senza segreti), record di fatturazione e cronologia email.",
+        "button": "Scarica i miei dati",
+        "preparing": "Preparazione del download…",
+        "failed": "Il download non è riuscito. Riprova o scrivi al supporto dall'email del tuo account."
       }
     },
     "keywords": {

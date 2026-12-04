@@ -4864,7 +4864,9 @@
         "lapsed": "Der Pro-Plan des Kontos ist nicht aktiv.",
         "unavailable": "Konnte World Monitor nicht erreichen, um diesen Schlüssel zu überprüfen. Versuchen Sie es später erneut."
       }
-    }
+    },
+    "productAnalytics": "Produktanalysen",
+    "productAnalyticsDesc": "Erfasst Seitenaufrufe und Funktionsnutzung, damit wir sehen können, was funktioniert. Bei angemeldeten Konten enthalten Events Ihre Konto-ID und Plan. Deaktivieren Sie dies, um alle Produktanalysen zu stoppen. Ein angemeldetes Konto behält die Einstellung auf allen Geräten bei."
   },
   "contextMenu": {
     "openCountryBrief": "Länderübersicht öffnen",
@@ -6151,6 +6153,13 @@
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
         "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Ihre Daten",
+        "desc": "Laden Sie eine JSON-Kopie der Daten herunter, die dieses Konto speichert: Profil, Einstellungen, Benachrichtigungen, Schlüssel (ohne Geheimnisse), Abrechnungsunterlagen und E-Mail-Verlauf.",
+        "button": "Meine Daten herunterladen",
+        "preparing": "Download wird vorbereitet …",
+        "failed": "Download fehlgeschlagen. Versuchen Sie es erneut, oder kontaktieren Sie den Support von Ihrer Konto-E-Mail aus."
       }
     },
     "keywords": {
