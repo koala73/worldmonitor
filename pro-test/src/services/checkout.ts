@@ -28,6 +28,11 @@ import {
   resolveProApiBase,
   resolveProCheckoutFallbackUrl,
 } from '../../../shared/checkout-api-origin';
+import {
+  CHECKOUT_UNAVAILABLE_EVENT,
+  classifyCheckoutUnavailableHttpStatus,
+  classifyCheckoutUnavailableThrown,
+} from '../../../shared/checkout-unavailable-telemetry';
 
 const DODO_PORTAL_FALLBACK_URL = 'https://customer.dodopayments.com';
 const ACTIVE_SUBSCRIPTION_EXISTS = 'ACTIVE_SUBSCRIPTION_EXISTS';
@@ -791,6 +796,11 @@ async function doCheckout(
         // `idempotency_conflict` a replay draws when it races a still-running
         // first attempt. The dashboard classifies that as retryable; here it
         // has no branch at all. Reporting is the half that was never mirrored.
+        trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+          surface: 'pro-page',
+          reason: classifyCheckoutUnavailableHttpStatus(resp.status),
+          productId: bucketProductIdForAnalytics(productId),
+        });
         Sentry.captureMessage(`Checkout edge error: ${resp.status}`, {
           level: 'error',
           tags: {
@@ -819,6 +829,11 @@ async function doCheckout(
       // with the dashboard's missing-checkout-url path — otherwise this
       // server-contract violation is invisible (was console.error only).
       console.error('[checkout] No usable checkout_url in response');
+      trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+        surface: 'pro-page',
+        reason: 'missing_checkout_url',
+        productId: bucketProductIdForAnalytics(productId),
+      });
       Sentry.captureMessage('Checkout returned 200 without a usable checkout_url', {
         level: 'error',
         tags: { surface: 'pro-marketing', code: 'missing_checkout_url' },
@@ -840,6 +855,11 @@ async function doCheckout(
     return true;
   } catch (err) {
     console.error('[checkout] Failed:', err);
+    trackFunnelEvent(CHECKOUT_UNAVAILABLE_EVENT, {
+      surface: 'pro-page',
+      reason: classifyCheckoutUnavailableThrown(err),
+      productId: bucketProductIdForAnalytics(productId),
+    });
     // The transport's 15s budget and a double network failure both land here.
     // Console-only was the reason WORLDMONITOR-Q4 stayed open on this surface
     // after the dashboard half was fixed: no event is emitted, so no filter

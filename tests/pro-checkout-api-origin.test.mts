@@ -128,6 +128,7 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const messages: unknown[][] = [];
     const exceptions: unknown[][] = [];
+    const analyticsEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
 
     const globals: Record<string, unknown> = {
       document: browser.document,
@@ -138,6 +139,7 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
         removeEventListener: () => {},
         location: { href, assign: (url: string) => navigations.push(url) },
         sessionStorage: browser.sessionStorage,
+        umami: { track: (event: string, data?: Record<string, unknown>) => analyticsEvents.push({ event, data }) },
         setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
         clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
         setInterval: browser.setInterval.bind(browser),
@@ -163,7 +165,7 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
       Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
     const checkout = await import(`${moduleUrl}#${Math.random()}`);
-    return { checkout, navigations, requests, messages, exceptions };
+    return { checkout, navigations, requests, messages, exceptions, analyticsEvents };
   }
 
   it('sends create-checkout same-origin on https://www.worldmonitor.app/pro', async () => {
@@ -229,5 +231,45 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
     assert.equal(opts.extra.responseHost, 'api.worldmonitor.app');
     assert.match(String(opts.extra.bodySnippet), /Access denied/);
     assert.doesNotMatch(String(opts.extra.bodySnippet), /secret_tok_123/);
+    const unavail = f.analyticsEvents.filter((e) => e.event === 'checkout-unavailable');
+    assert.equal(unavail.length, 1);
+    assert.deepEqual(unavail[0]?.data, {
+      surface: 'pro-page',
+      reason: 'edge_403',
+      productId: 'unknown',
+    });
+  });
+
+  it('tracks checkout-unavailable with reason network_error on fetch failure', async () => {
+    const netFail = await setupProCheckout({
+      onFetch: async () => { throw new TypeError('Failed to fetch'); },
+    });
+    assert.equal(await netFail.checkout.startCheckout('synthetic-product'), false);
+    assert.deepEqual(
+      netFail.analyticsEvents.filter((e) => e.event === 'checkout-unavailable').map((e) => e.data),
+      [{ surface: 'pro-page', reason: 'network_error', productId: 'unknown' }],
+    );
+  });
+
+  it('tracks checkout-unavailable with reason missing_checkout_url on unusable 200 payload', async () => {
+    const missingUrl = await setupProCheckout({
+      onFetch: async () => Response.json({ checkout_url: 'https://untrusted.example/pay' }),
+    });
+    assert.equal(await missingUrl.checkout.startCheckout('synthetic-product'), false);
+    assert.deepEqual(
+      missingUrl.analyticsEvents.filter((e) => e.event === 'checkout-unavailable').map((e) => e.data),
+      [{ surface: 'pro-page', reason: 'missing_checkout_url', productId: 'unknown' }],
+    );
+  });
+
+  it('does not emit checkout-unavailable on handled 429 rate-limit responses', async () => {
+    const rateLimited = await setupProCheckout({
+      onFetch: async () => Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '30' } }),
+    });
+    assert.equal(await rateLimited.checkout.startCheckout('synthetic-product'), false);
+    assert.deepEqual(
+      rateLimited.analyticsEvents.filter((e) => e.event === 'checkout-unavailable'),
+      [],
+    );
   });
 });
