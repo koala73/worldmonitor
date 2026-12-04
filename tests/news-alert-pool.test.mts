@@ -112,21 +112,56 @@ it('keeps a 3-hour-old Tier-1 wire item ahead of a saturated pool of older lower
   assert.equal(pool[1]?.title, globalTier2.title);
 });
 
-it('prefers the higher-tier copy within the same freshness band while keeping a <=15m copy ahead of a >15m copy (#11492)', () => {
-  const titleSameBand = 'Tanker struck in Strait of Hormuz';
-  const localSameBand = item(titleSameBand, 25, { source: 'The St. Kitts-Nevis Observer' });
-  const wireSameBand = item(titleSameBand, 90, { source: 'Reuters World' });
+it('keeps the freshest non-Tier-4 duplicate while carrying its best tier into cross-title slot ranking (#11492)', () => {
+  // Inside the 15-minute window, a fresher BBC copy (1m) must beat an older Reuters copy (14m)
+  // so the relay does not reject the 14m copy after async classification under RELAY_GATES_READY=1.
+  const sameBandTitle = 'Tanker struck in Strait of Hormuz';
+  const olderReuters = item(sameBandTitle, 14, { source: 'Reuters World' });
+  const fresherBbc = item(sameBandTitle, 1, { source: 'BBC News' });
+  const otherFreshBbc = item('Regional summit opens in Geneva', 0.5, { source: 'BBC News' });
   assert.deepEqual(
-    alertPoolItems([localSameBand, wireSameBand], [], now, 'en').map(i => [i.title, i.source]),
-    [[titleSameBand, 'Reuters World']],
+    alertPoolItems([olderReuters, fresherBbc, otherFreshBbc], [], now, 'en').map(i => [i.title, i.source]),
+    [
+      // Keeps BBC's 1m copy for recency headroom while inheriting Reuters' Tier-1 slot priority
+      // ahead of another Tier-2 BBC title.
+      [sameBandTitle, 'BBC News'],
+      [otherFreshBbc.title, 'BBC News'],
+    ],
+  );
+  // Input-order independent when the fresher copy arrives first.
+  assert.deepEqual(
+    alertPoolItems([fresherBbc, olderReuters, otherFreshBbc], [], now, 'en').map(i => [i.title, i.source]),
+    [
+      [sameBandTitle, 'BBC News'],
+      [otherFreshBbc.title, 'BBC News'],
+    ],
   );
 
-  const titleFreshWins = 'Missile strike reported near port';
-  const freshLocal = item(titleFreshWins, 5, { source: 'The St. Kitts-Nevis Observer' });
-  const staleWire = item(titleFreshWins, 90, { source: 'Reuters World' });
+  // Across bands, a <=15m copy still beats an older high-tier copy of the same title.
+  const crossBandTitle = 'Missile strike reported near port';
+  const freshLocal = item(crossBandTitle, 5, { source: 'The St. Kitts-Nevis Observer' });
+  const staleWire = item(crossBandTitle, 90, { source: 'Reuters World' });
   assert.deepEqual(
     alertPoolItems([staleWire, freshLocal], [], now, 'en').map(i => [i.title, i.source]),
-    [[titleFreshWins, 'The St. Kitts-Nevis Observer']],
+    [[crossBandTitle, 'The St. Kitts-Nevis Observer']],
+  );
+
+  // An explicit Tier-4 copy (dropped by RELAY_TIER4_SOURCES) must not shadow an alertable copy.
+  const tier4ShadowTitle = 'Explosion reported at refinery';
+  const tier4Copy = item(tier4ShadowTitle, 1, { source: 'Crypto News' });
+  const wireCopy = item(tier4ShadowTitle, 5, { source: 'Reuters World' });
+  assert.deepEqual(
+    alertPoolItems([tier4Copy, wireCopy], [], now, 'en').map(i => [i.title, i.source]),
+    [[tier4ShadowTitle, 'Reuters World']],
+  );
+
+  // Equal timestamps break ties by higher effective source tier.
+  const tiedTitle = 'Airspace closed over capital';
+  const tiedLocal = item(tiedTitle, 4, { source: 'The St. Kitts-Nevis Observer' });
+  const tiedWire = item(tiedTitle, 4, { source: 'Reuters World' });
+  assert.deepEqual(
+    alertPoolItems([tiedLocal, tiedWire], [], now, 'en').map(i => [i.title, i.source]),
+    [[tiedTitle, 'Reuters World']],
   );
 });
 
