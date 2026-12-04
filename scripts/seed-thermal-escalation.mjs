@@ -24,7 +24,7 @@ const HISTORY_KEY = 'thermal:escalation:history:v1';
 const CACHE_TTL = 9 * 60 * 60;
 const SOURCE_VERSION = 'thermal-escalation-v1';
 const MIN_THERMAL_ESCALATION_CLUSTERS = 1;
-let latestHistoryPayload = { updatedAt: '', cells: {} };
+let latestHistoryPayload = { v: 2, updatedAt: '', cells: {} };
 
 async function fetchEscalations() {
   const [rawWildfires, previousHistory] = await Promise.all([
@@ -36,7 +36,7 @@ async function fetchEscalations() {
   if (detections.length === 0) {
     const result = {
       watch: emptyThermalEscalationWatch(Date.now(), SOURCE_VERSION),
-      history: previousHistory?.cells ? previousHistory : { updatedAt: new Date().toISOString(), cells: {} },
+      history: previousHistory?.cells ? previousHistory : { v: 2, updatedAt: new Date().toISOString(), cells: {} },
     };
     latestHistoryPayload = result.history;
     return result;
@@ -83,6 +83,11 @@ async function main() {
         latestHistoryPayload,
         30 * 24 * 60 * 60,
         Object.keys(latestHistoryPayload?.cells ?? {}).length,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { compressPayload: true },
       );
     },
   });

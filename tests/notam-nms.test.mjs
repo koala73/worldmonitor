@@ -16,7 +16,9 @@ import {
   buildClosures,
   classifyNotam,
   compactFeature,
+  compactStoredRecord,
   coveredLocations,
+  fitSynthesizedCircle,
   mergeClosureSources,
   noteLocations,
   parseQCoordinates,
@@ -187,6 +189,114 @@ describe('compactFeature', () => {
 
     const qline = compactFeature(feature('danger_radius', { coordinates: '5434N00119W' }, { type: 'GeometryCollection', geometries: [] }), NOW);
     assert.deepEqual(qline.g.c, [-1.3167, 54.5667]);
+  });
+
+  function circleRing(centerLon, centerLat, radiusNm) {
+    const ring = [];
+    const latDeg = radiusNm / 60;
+    const lonDeg = latDeg / Math.cos((centerLat * Math.PI) / 180);
+    for (let i = 0; i <= 36; i++) {
+      const a = (i * 10 * Math.PI) / 180;
+      ring.push([
+        Math.round((centerLon + lonDeg * Math.cos(a)) * 1e4) / 1e4,
+        Math.round((centerLat + latDeg * Math.sin(a)) * 1e4) / 1e4,
+      ]);
+    }
+    return ring;
+  }
+
+  it('collapses FAA-synthesized 37-vertex circle polygons to { c, r } centered on the circle, not the aerodrome Point', () => {
+    const ring = circleRing(11.5, 34.8667, 34);
+    const geom = {
+      type: 'GeometryCollection',
+      geometries: [
+        { type: 'Point', coordinates: [14.5, 35.9] }, // aerodrome far from circle
+        { type: 'Polygon', coordinates: [ring] },
+      ],
+    };
+    const rec = compactFeature(feature('danger_radius', { radius: '34', coordinates: '3452N01130E' }, geom), NOW);
+    assert.equal(rec.g.p, undefined, 'synthesized circle polygon is collapsed');
+    assert.equal(rec.g.r, 34);
+    assert.ok(Math.abs(rec.g.c[0] - 11.5) < 0.01 && Math.abs(rec.g.c[1] - 34.8667) < 0.01, 'uses circle center, not aerodrome Point');
+  });
+
+  it('enforces MAX_DRAWN_RADIUS_NM on synthesized 999 NM whole-FIR circle polygons', () => {
+    const hugeRing = circleRing(-74.8, 11.0, 998);
+    const geom = {
+      type: 'GeometryCollection',
+      geometries: [
+        { type: 'Point', coordinates: [-74.8, 11.0] },
+        { type: 'Polygon', coordinates: [hugeRing] },
+      ],
+    };
+    const rec = compactFeature(feature('danger_radius', { radius: '999', coordinates: '1100N07448W' }, geom), NOW);
+    assert.equal(rec.g.p, undefined, '999 NM circle polygon must not bypass MAX_DRAWN_RADIUS_NM');
+    assert.equal(rec.g.r, undefined, 'renders as marker past 250 NM cap');
+    assert.deepEqual(rec.g.c, [-74.8, 11]);
+  });
+
+  it('derives radiusNm for FDC TFR 37-vertex circles that omit notam.radius and keeps non-circular polygons', () => {
+    const tfrRing = circleRing(-97.34, 28.71, 5);
+    const tfr = compactFeature(feature('tfr_fdc', { radius: undefined }, {
+      type: 'GeometryCollection',
+      geometries: [{ type: 'Polygon', coordinates: [tfrRing] }],
+    }), NOW);
+    assert.equal(tfr.g.p, undefined);
+    assert.ok(Math.abs(tfr.g.r - 5) <= 0.2);
+
+    // Non-circular 37-vertex elongated shape must remain a polygon.
+    const stretched = circleRing(10, 45, 20).map(([lon, lat], i) => [lon, i % 2 === 0 ? lat + 0.5 : lat]);
+    stretched[36] = stretched[0];
+    assert.equal(fitSynthesizedCircle(stretched), null);
+  });
+
+  it('omits unused text, fir, qcode, and non-closure loc on airspace-only records while keeping airport closure fields', () => {
+    const airspace = compactFeature(FIXTURE.danger_radius, NOW);
+    assert.equal(airspace.txt, undefined);
+    assert.equal(airspace.fir, undefined);
+    assert.equal(airspace.q, undefined);
+    assert.equal(airspace.loc, undefined);
+    assert.equal(airspace.sch, 1);
+
+    const airport = compactFeature(FIXTURE.airport_closed, NOW);
+    assert.equal(airport.a, 'closed');
+    assert.equal(airport.loc, '1V0');
+    assert.equal(airport.txt, 'AD AP CLSD');
+
+    const rows = buildAirspace({ [airspace.id]: airspace }, NOW);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].text, '', 'keeps empty string for open-tab parseNotamAirspace compatibility');
+    assert.equal(rows[0].schedule, '1');
+    assert.equal(rows[0].location, undefined);
+    assert.equal(rows[0].fir, undefined);
+    assert.equal(rows[0].qcode, undefined);
+  });
+
+  it('compactStoredRecord compacts legacy state items on delta runs without mutating input', () => {
+    const legacyRing = circleRing(11.5, 34.8667, 25);
+    const legacy = {
+      id: 'NMS_LEGACY_1',
+      k: 'restricted',
+      g: { c: [14.5, 35.9], r: 25, p: [legacyRing] },
+      loc: 'LMMM',
+      fir: 'LMMM',
+      num: 'A001/26',
+      q: 'QRTCA',
+      s: NOW - 1000,
+      e: NOW + 10_000,
+      sch: 'DAILY 0800-1600',
+      txt: 'LONG RAW NOTAM TEXT',
+    };
+    const compacted = compactStoredRecord(legacy);
+    assert.equal(compacted.g.p, undefined);
+    assert.equal(compacted.g.r, 25);
+    assert.ok(Math.abs(compacted.g.c[0] - 11.5) < 0.01);
+    assert.equal(compacted.txt, undefined);
+    assert.equal(compacted.fir, undefined);
+    assert.equal(compacted.q, undefined);
+    assert.equal(compacted.loc, undefined);
+    assert.equal(compacted.sch, 1);
+    assert.ok(Array.isArray(legacy.g.p), 'input record is not mutated');
   });
 
   it('treats malformed geometry as empty instead of aborting the sync', () => {
