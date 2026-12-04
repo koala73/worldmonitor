@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% Rabatt auf Pro Yearly",
       "srReferencePrice": "Verglichen mit:",
       "srOfferPrice": "Angebotspreis:",
-      "stripEnds": "Endet am {{date}}.",
+      "stripEnds": "Verlängert — endet am {{date}}.",
       "cancelNote": "Jederzeit kündbar. Kündigen Sie vor Ablauf des ersten Jahres, wird Ihnen nichts mehr berechnet.",
       "annualNoteShort": "{{perMonth}}/Monat, jährliche Abrechnung. Dann {{listPrice}}/Jahr.",
       "annualNoteShortYearlyOnly": "Dann {{listPrice}}/Jahr."

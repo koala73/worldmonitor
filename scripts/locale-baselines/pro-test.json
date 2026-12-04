@@ -162,7 +162,7 @@
   "pricing.promo.srReferencePrice": "Compared with:",
   "pricing.promo.stripDetail": "{{promoPrice}} for your first year instead of {{monthlyTotal}} paying monthly. Renews at {{listPrice}} a year. Cancel anytime before then and you pay nothing more.",
   "pricing.promo.stripDetailYearlyOnly": "{{promoPrice}} for your first year. Renews at {{listPrice}} a year. Cancel anytime before then and you pay nothing more.",
-  "pricing.promo.stripEnds": "Ends {{date}}.",
+  "pricing.promo.stripEnds": "Extended — ends {{date}}.",
   "pricing.promo.stripHeadline": "Black Friday: {{savings}}% off Pro. {{perMonth}} a month, billed yearly.",
   "pricing.promo.stripHeadlineYearlyOnly": "Black Friday: {{percent}}% off Pro Yearly.",
   "pricing.promo.suffixFirstYear": "first year",

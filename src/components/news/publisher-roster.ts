@@ -1,4 +1,4 @@
-import { declaredSourceTier } from '@/config/feeds';
+import { declaredSourceTier } from '@/config/source-provenance';
 import { t } from '@/services/i18n';
 import {
   TIER_DOCS_HREF,

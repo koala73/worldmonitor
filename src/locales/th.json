@@ -2819,7 +2819,7 @@
       "tagline": "รวมถึง WM Analyst, กฎการแจ้งเตือน และ MCP สำหรับ Claude",
       "cta": "อัปเกรดเป็น Pro →",
       "dismiss": "ปิด",
-      "promoBadge": "Black Friday",
+      "promoBadge": "ขยายเวลา Black Friday",
       "promoHeadline": "ลด {{savings}}% สำหรับ Pro ในปีแรก",
       "promoTagline": "{{perMonth}} ต่อเดือน แทนที่จะเป็น {{monthly}} คิดค่าบริการรายปี ยกเลิกได้ตลอดเวลา สิ้นสุด {{date}}",
       "promoHeadlineYearlyOnly": "ลด {{percent}}% สำหรับ Pro Yearly ในปีแรก",

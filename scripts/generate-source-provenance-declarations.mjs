@@ -4,11 +4,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const feedConfigPath = join(rootDir, 'src/config/feeds.ts');
 const outputPath = join(rootDir, 'shared/source-provenance-declarations.ts');
 
 const result = await build({
-  entryPoints: [feedConfigPath],
+  stdin: {
+    contents: [
+      "export { listConfiguredFeedNames } from './src/config/feeds.ts';",
+      "export { SOURCE_PROPAGANDA_RISK, SOURCE_TYPES } from './src/config/source-provenance.ts';",
+    ].join('\n'),
+    resolveDir: rootDir,
+    loader: 'ts',
+  },
   bundle: true,
   format: 'esm',
   platform: 'neutral',

@@ -135,7 +135,7 @@
       "stripDetail": "{{promoPrice}} for your first year instead of {{monthlyTotal}} paying monthly. Renews at {{listPrice}} a year. Cancel anytime before then and you pay nothing more.",
       "stripHeadlineYearlyOnly": "Black Friday: {{percent}}% off Pro Yearly.",
       "stripDetailYearlyOnly": "{{promoPrice}} for your first year. Renews at {{listPrice}} a year. Cancel anytime before then and you pay nothing more.",
-      "stripEnds": "Ends {{date}}.",
+      "stripEnds": "Extended — ends {{date}}.",
       "suffixFirstYear": "first year",
       "payingMonthly": "paying monthly",
       "badge": "{{percent}}% off",

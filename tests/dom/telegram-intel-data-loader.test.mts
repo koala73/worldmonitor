@@ -78,6 +78,7 @@ describe('Telegram loader access', () => {
       );
       const { loader, panel } = create();
       const load = loader.loadTelegramIntel();
+      await vi.waitFor(() => expect(state.fetch).toHaveBeenCalledOnce());
       state.premium = false;
       clearTelegramIntelCache();
       state.premium = true;

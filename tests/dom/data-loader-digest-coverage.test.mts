@@ -1067,6 +1067,7 @@ describe('digest coverage follows the selected browser response', () => {
     }));
 
     const pending = internal.runCorrelationAnalysis();
+    await vi.waitFor(() => expect(resolveClusters).toBeTypeOf('function'));
     internal.beginNewsLoad();
     resolveClusters([staleCluster]);
     await pending;

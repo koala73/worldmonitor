@@ -1,4 +1,19 @@
-import { getLocationName, type GeoConvergenceAlert } from './geo-convergence';
+import {
+  getLocationName as reverseGeocode,
+  type GeoConvergenceAlert,
+  type GeoPlaceDatasets,
+} from '../../shared/analysis-geo-convergence';
+import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
+
+const GEO_PLACES: GeoPlaceDatasets = {
+  conflictZones: CONFLICT_ZONES,
+  waterways: STRATEGIC_WATERWAYS,
+  hotspots: INTEL_HOTSPOTS,
+};
+
+function getLocationName(lat: number, lon: number): string {
+  return reverseGeocode(lat, lon, GEO_PLACES);
+}
 import type { CountryScore } from './country-instability';
 import { getLatestSanctionsPressure, type SanctionsPressureResult } from './sanctions-pressure';
 import { getLatestRadiationWatch, type RadiationObservation } from './radiation';

@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "ブラックフライデー: Pro 年間プランが{{percent}}%オフ",
       "srReferencePrice": "比較対象:",
       "srOfferPrice": "オファー価格:",
-      "stripEnds": "{{date}}に終了します。",
+      "stripEnds": "延長中 — {{date}}に終了します。",
       "cancelNote": "いつでもキャンセルできます。初年度終了前にキャンセルすると、再度の請求は発生しません。",
       "annualNoteShort": "{{perMonth}}/月、年間請求。その後 {{listPrice}}/年。",
       "annualNoteShortYearlyOnly": "その後 {{listPrice}}/年。"

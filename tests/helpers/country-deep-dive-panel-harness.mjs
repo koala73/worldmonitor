@@ -388,6 +388,7 @@ async function loadCountryDeepDivePanel(options = {}) {
     ['./StorageFacilityMapPanel', 'atlas-detail-stub'],
     ['./FuelShortagePanel', 'atlas-detail-stub'],
     ['@/config/feeds', 'feeds-stub'],
+    ['@/config/source-provenance', 'feeds-stub'],
     ['@/services/country-geometry', 'country-geometry-stub'],
     ['@/services/i18n', 'i18n-stub'],
     ['@/services/related-assets', 'related-assets-stub'],

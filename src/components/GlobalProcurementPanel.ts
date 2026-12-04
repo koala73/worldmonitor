@@ -687,9 +687,9 @@ export class GlobalProcurementPanel extends Panel {
       const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString()}` : '';
       return `${source.source}: ${source.state} (${source.recordCount})${lastSuccess}`;
     }).join(' · ');
-    const availability = data.availability === 'partial'
-      ? '<div class="economic-warning">Partial coverage — healthy sources remain visible while one or more sources are unavailable.</div>'
-      : data.availability === 'stale'
+    // Partial availability gets no banner: healthy sources render normally and
+    // the footer already lists each source's state.
+    const availability = data.availability === 'stale'
         ? '<div class="economic-warning">Showing stale last-good opportunities while all source refreshes are failing.</div>'
         : data.availability === 'empty'
           ? '<div class="economic-empty">Official sources returned no matching open opportunities.</div>'
@@ -1119,9 +1119,76 @@ export class GlobalProcurementPanel extends Panel {
       <div class="award-header"><span class="award-amount">${escapeHtml(tender.status.toUpperCase())}</span><span class="award-icon">${closingSoon ? '⏰' : '📄'}</span></div>
       <div class="award-recipient">${escapeHtml(tender.title)}</div>
       <div class="award-agency">${meta}</div>
-      ${tender.description ? `<div class="award-desc">${escapeHtml(tender.description.slice(0, 240))}${tender.description.length > 240 ? '…' : ''}</div>` : ''}
+      ${tender.description ? `<div class="award-desc">${renderDescription(tender.description)}</div>` : ''}
       ${relevance}
       ${safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" class="award-agency">Official notice ↗</a>` : ''}
     </article>`;
   }
+}
+
+const DESCRIPTION_MAX_CHARS = 240;
+const DESCRIPTION_URL_RE = /https?:\/\/[^\s<>"']+/g;
+const URL_TRAILING_PUNCTUATION = '.,;:!?';
+const URL_CLOSING_BRACKETS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+
+/** Drop trailing sentence punctuation and closing brackets the URL never opened. */
+function trimUrl(url: string): string {
+  let end = url.length;
+  while (end > 0) {
+    const last = url[end - 1]!;
+    if (URL_TRAILING_PUNCTUATION.includes(last)) {
+      end -= 1;
+      continue;
+    }
+    const opener = URL_CLOSING_BRACKETS[last];
+    if (!opener) break;
+    const head = url.slice(0, end);
+    if (head.split(opener).length >= head.split(last).length) break;
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
+/** Short link text for a URL: its host without "www.", plus an external-link arrow. */
+function linkLabel(url: string): string {
+  try {
+    return `${new URL(url).hostname.replace(/^www\./, '')} ↗`;
+  } catch {
+    return 'link ↗';
+  }
+}
+
+/**
+ * Escape a tender description and replace its http(s) URLs with short external
+ * links labelled by host. Text is cut at DESCRIPTION_MAX_CHARS; a link that
+ * starts before the cut is always kept.
+ */
+function renderDescription(description: string): string {
+  let html = '';
+  let used = 0;
+  let cursor = 0;
+  const appendText = (text: string): boolean => {
+    const room = Math.max(0, DESCRIPTION_MAX_CHARS - used);
+    if (text.length > room) {
+      html += `${escapeHtml(text.slice(0, room))}…`;
+      return false;
+    }
+    html += escapeHtml(text);
+    used += text.length;
+    return true;
+  };
+  for (const match of description.matchAll(DESCRIPTION_URL_RE)) {
+    if (!appendText(description.slice(cursor, match.index))) return html;
+    const url = trimUrl(match[0]);
+    cursor = match.index + url.length;
+    if (used >= DESCRIPTION_MAX_CHARS) return `${html}…`;
+    const safeUrl = sanitizeUrl(url);
+    const label = safeUrl ? linkLabel(url) : url;
+    html += safeUrl
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" title="${safeUrl}">${escapeHtml(label)}</a>`
+      : escapeHtml(url);
+    used += label.length;
+  }
+  appendText(description.slice(cursor));
+  return html;
 }

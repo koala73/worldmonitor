@@ -135,7 +135,7 @@
       "monthlyNoteYearlyOnly": "جمعه سیاه: {{percent}}% تخفیف Pro سالانه",
       "srReferencePrice": "در مقایسه با:",
       "srOfferPrice": "قیمت پیشنهادی:",
-      "stripEnds": "پایان: {{date}}.",
+      "stripEnds": "تمدید شد — پایان: {{date}}.",
       "cancelNote": "می‌توانید هر زمان لغو کنید. اگر قبل از پایان سال اول لغو کنید، دوباره شارژ نخواهید شد.",
       "annualNoteShort": "{{perMonth}}/ماه، پرداخت سالانه. سپس {{listPrice}}/سال.",
       "annualNoteShortYearlyOnly": "سپس {{listPrice}}/سال."

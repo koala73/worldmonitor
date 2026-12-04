@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { SOURCE_TYPES, SOURCE_PROPAGANDA_RISK } from '../src/config/source-provenance.ts';
 import { servedLayout, uncoveredSources } from './_lib/news-catalog-coverage.mts';
 import { VALID_VARIANTS } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { INTEL_EDITION } from '../shared/news-catalog-browser';
@@ -329,7 +330,8 @@ let serverFeeds: ServerFeedsModule;
 let regionalRollout: RegionalRolloutModule;
 
 before(async () => {
-  feeds = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  const feedsBundle = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  feeds = { ...feedsBundle, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK };
 
   const serverResult = await build({
     entryPoints: [join(repoRoot, 'server/worldmonitor/news/v1/_feeds.ts')],

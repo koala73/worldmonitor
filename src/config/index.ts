@@ -27,22 +27,12 @@ export { SECTORS, COMMODITIES, MARKET_SYMBOLS, CRYPTO_MAP, STOCK_CATALOG, AUXILI
 // search) import directly from '@/config/ai-datacenters'; related-assets lazy-
 // loads it. (#4404)
 
-// Feeds configuration (shared functions, variant-specific data)
+// Feeds configuration (shared functions, variant-specific data).
+// Source provenance & tier registries live in `@/config/source-provenance`
+// so importing the config barrel does not eagerly pull ~250 KB of provenance
+// metadata into the App chunk.
 export {
-  SOURCE_TIERS,
-  getSourceTier,
-  SOURCE_TYPES,
-  getSourceType,
-  getSourcePropagandaRisk,
-  getSourceTierBadgeTitle,
-  describePropagandaBadge,
-  hasDeclaredPropagandaRisk,
-  hasDeclaredSourceType,
-  hasReviewedPropagandaRisk,
-  hasReviewedSourceType,
   listConfiguredFeedNames,
-  getFeedProvenanceState,
-  UNREVIEWED_SOURCE_RISK,
   ALERT_KEYWORDS,
   ALERT_EXCLUSIONS,
   type SourceRiskProfile,

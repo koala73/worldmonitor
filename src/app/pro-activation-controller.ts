@@ -17,7 +17,6 @@ import {
 import {
   computeFireOnceRecord,
   computeMountClaim,
-  computePendingMarker,
   decideActivationMount,
   activationFlowRetryDelay,
   deriveActivationAccountKey,
@@ -146,11 +145,7 @@ function toSubscriptionSnapshot(
   };
 }
 
-/** Write the durable checkout-return marker without persisting a Clerk user id. */
-export function markProActivationPending(productId: string | null, now = Date.now()): void {
-  const accountKey = deriveActivationAccountKey(getAuthState().user?.id);
-  writePendingMarker(computePendingMarker(productId, accountKey, now));
-}
+export { markProActivationPending } from '@/app/pro-activation-boot';
 
 export interface ProActivationControllerOptions {
   /** Checkout-return boot reloads immediately; evaluate only on the next boot. */

@@ -415,6 +415,7 @@ const HOMEPAGE_VALID_INPUTS: Record<string, Record<string, unknown>> = {
 const WEBMCP_MAINTAINER_SOURCES = [
   'src/config/webmcp.ts',
   'src/services/webmcp.ts',
+  'src/services/webmcp-executors.ts',
   'src/services/followed-countries.ts',
   'src/services/webmcp-map-layer-catalog.ts',
   'src/services/webmcp-panel-catalog.ts',

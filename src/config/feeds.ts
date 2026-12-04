@@ -11,10 +11,6 @@ import {
   type BrowserCatalogFeed,
 } from '../../shared/news-catalog-browser';
 import { BROWSER_NEWS_CATALOG as BROWSER_CATALOG } from './news-catalog.browser.generated';
-import {
-  getSourceProvenanceState,
-  type SourceProvenanceState,
-} from '../../shared/source-provenance';
 
 // Feeds are declared once in shared/news-catalog.json; these maps are its
 // browser view, built from the generated browser slice so the bundle carries
@@ -40,32 +36,9 @@ function browserFeeds(edition: string): Record<string, Feed[]> {
   );
 }
 
-// Source tier system — canonical definition lives in server/_shared/source-tiers.ts
-// so server-side code can import it without pulling in client-only modules.
-export { SOURCE_TIERS, declaredSourceTier, getSourceTier } from '../../server/_shared/source-tiers';
-export {
-  PERSPECTIVE_LABEL_CAVEAT,
-  SOURCE_PROPAGANDA_RISK,
-  SOURCE_TYPES,
-  UNREVIEWED_SOURCE_RISK,
-  composeProvenanceSummary,
-  describePropagandaBadge,
-  getProvenanceFacts,
-  getSourcePropagandaRisk,
-  getSourceProvenanceState,
-  getSourceTierBadgeTitle,
-  getSourceType,
-  hasDeclaredPropagandaRisk,
-  hasDeclaredSourceType,
-  hasReviewedPropagandaRisk,
-  hasReviewedSourceType,
-  isStateAffiliatedSource,
-} from '../../shared/source-provenance';
-export {
-  resolveRegisteredTelegramSourceName,
-  resolveTelegramSourceName,
-} from '../../shared/telegram-channel-trust';
-export { computeCredibilityScore } from '../../shared/news-credibility.js';
+// Source tiers, propaganda/provenance registries, Telegram trust, and
+// credibility scoring live in `@/config/source-provenance` so importing feed
+// lists does not eagerly pull ~250 KB of provenance metadata into the App chunk.
 export type {
   PropagandaRisk,
   ProvenanceFact,
@@ -190,15 +163,6 @@ export function listConfiguredFeedNames(): string[] {
   }
   for (const feed of INTEL_SOURCES) names.add(feed.name);
   return [...names].sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * Provenance state for a configured feed.
- * `reviewed` = present in SOURCE_PROPAGANDA_RISK (any risk including explicit low).
- * `unknown` = not yet reviewed — API still returns a definite profile via getSourcePropagandaRisk.
- */
-export function getFeedProvenanceState(sourceName: string): SourceProvenanceState {
-  return getSourceProvenanceState(sourceName);
 }
 
 /**

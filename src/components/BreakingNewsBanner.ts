@@ -169,6 +169,10 @@ export class BreakingNewsBanner {
     return true;
   }
 
+  public deliverAlert(alert: BreakingAlert): void {
+    this.handleAlert(alert);
+  }
+
   private handleAlert(alert: BreakingAlert): void {
     if (this.isDismissedRecently(alert.id)) return;
 
