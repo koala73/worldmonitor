@@ -1361,7 +1361,7 @@ export const AI_RESEARCH_LABS: AIResearchLab[] = [
  * have only a city-level address, and separate pins at identical coordinates
  * would hide all but the top one at every zoom.
  */
-export const AI_RESEARCH_LAB_SITES: AIResearchLabSite[] = (() => {
+export const AI_RESEARCH_LAB_SITES: AIResearchLabSite[] = /*#__PURE__*/ (() => {
   const sites = new Map<string, AIResearchLabSite>();
   for (const lab of AI_RESEARCH_LABS) {
     const key = `${lab.lat},${lab.lon}`;
