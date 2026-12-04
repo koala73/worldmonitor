@@ -35,10 +35,10 @@ const techCluster: ClusteredEvent = {
 };
 
 describe('late-mounted hub activity hydration', () => {
-  it('hydrates a geopolitical hub panel from retained clusters', () => {
+  it('hydrates a geopolitical hub panel from retained clusters', async () => {
     let activities: unknown[] | undefined;
 
-    hydrateGeoHubPanelFromClusters({
+    await hydrateGeoHubPanelFromClusters({
       setActivities: (next) => { activities = next; },
     }, [geoCluster]);
 
@@ -63,7 +63,7 @@ describe('late-mounted hub activity hydration', () => {
     let geoCalls = 0;
     let techCalls = 0;
 
-    hydrateGeoHubPanelFromClusters({ setActivities: () => { geoCalls++; } }, []);
+    await hydrateGeoHubPanelFromClusters({ setActivities: () => { geoCalls++; } }, []);
     await hydrateTechHubPanelFromClusters({ setActivities: () => { techCalls++; } }, []);
 
     assert.equal(geoCalls, 0);
@@ -74,7 +74,7 @@ describe('late-mounted hub activity hydration', () => {
     let geoActivities: unknown[] | undefined;
     let techActivities: unknown[] | undefined;
 
-    hydrateGeoHubPanelFromClusters({ setActivities: (next) => { geoActivities = next; } }, [], { allowEmpty: true });
+    await hydrateGeoHubPanelFromClusters({ setActivities: (next) => { geoActivities = next; } }, [], { allowEmpty: true });
     await hydrateTechHubPanelFromClusters({ setActivities: (next) => { techActivities = next; } }, [], { allowEmpty: true });
 
     assert.deepEqual(geoActivities, []);

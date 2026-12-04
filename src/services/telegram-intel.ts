@@ -1,6 +1,13 @@
 import { isDesktopRuntime, toApiUrl, toRuntimeUrl } from '@/services/runtime';
 import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 import { normalizeTelegramUsername } from '@/services/telegram-watchlist';
+import {
+  clearTelegramIntelCache,
+  getTelegramIntelGeneration,
+  registerTelegramCacheClearer,
+} from '@/services/telegram-intel-generation';
+
+export { clearTelegramIntelCache, getTelegramIntelGeneration };
 
 export interface TelegramItem {
   id: string;
@@ -71,26 +78,17 @@ const previewInflight = new Map<string, Promise<TelegramChannelPreview>>();
 const channelCache = new Map<string, { data: TelegramFeedResponse; expiresAt: number }>();
 const channelInflight = new Map<string, Promise<TelegramFeedResponse>>();
 
-let cacheGeneration = 0;
-
-/** Stamp loader deliveries so deferred panels can reject pre-lock results. */
-export function getTelegramIntelGeneration(): number {
-  return cacheGeneration;
-}
-
-/** Invalidate cached payloads and prevent old requests from repopulating them. */
-export function clearTelegramIntelCache(): void {
-  cacheGeneration++;
+registerTelegramCacheClearer(() => {
   cachedResponse = null;
   cachedAt = 0;
   previewCache.clear();
   previewInflight.clear();
   channelCache.clear();
   channelInflight.clear();
-}
+});
 
 function assertCurrentGeneration(generation: number): void {
-  if (generation !== cacheGeneration) throw new DOMException('Telegram access changed', 'AbortError');
+  if (generation !== getTelegramIntelGeneration()) throw new DOMException('Telegram access changed', 'AbortError');
 }
 
 function setLookupCache<T>(
@@ -240,7 +238,7 @@ function applyWatchlistMetadata(items: TelegramItem[]): TelegramItem[] {
 }
 
 export async function fetchTelegramFeed(limit = 50, signal?: AbortSignal): Promise<TelegramFeedResponse> {
-  const generation = cacheGeneration;
+  const generation = getTelegramIntelGeneration();
   if (signal?.aborted) {
     throw signal.reason instanceof DOMException || signal.reason instanceof Error
       ? signal.reason
@@ -322,7 +320,7 @@ export function isUnpolledTelegramFeed(feed: TelegramFeedResponse): boolean {
 }
 
 export async function fetchTelegramChannelPreview(username: string): Promise<TelegramChannelPreview> {
-  const generation = cacheGeneration;
+  const generation = getTelegramIntelGeneration();
   // Normalize here rather than trusting callers: an un-normalized value became
   // both the cache key and the wire value, so `@foo` and `t.me/foo` would hold
   // separate entries and issue requests the edge then rejects.
@@ -352,7 +350,7 @@ export async function fetchTelegramChannelPreview(username: string): Promise<Tel
 }
 
 export async function fetchTelegramChannelFeed(username: string, limit = 20): Promise<TelegramFeedResponse> {
-  const generation = cacheGeneration;
+  const generation = getTelegramIntelGeneration();
   const safeLimit = Math.max(1, Math.min(50, limit));
   const normalizedUsername = normalizeTelegramUsername(username);
   if (!normalizedUsername) throw new TelegramLookupError('Invalid Telegram username', 400);

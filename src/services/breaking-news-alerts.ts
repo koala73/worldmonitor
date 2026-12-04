@@ -7,7 +7,7 @@ import { createTimeoutSignal } from '@/services/timeout-signal';
 //   Enforced by tests/notification-relay-payload-audit.test.mjs.
 import type { NewsItem } from '@/types';
 import type { OrefAlert } from '@/services/oref-alerts';
-import { getSourceTier } from '@/config/feeds';
+import { getSourceTier } from '@/config/source-provenance';
 import { isDesktopRuntime, getRemoteApiBaseUrl } from '@/services/runtime';
 import { getClerkToken } from '@/services/clerk';
 import { SITE_VARIANT } from '@/config/variant';
@@ -85,6 +85,7 @@ const DEFAULT_SETTINGS: AlertSettings = {
 };
 
 const dedupeMap = new Map<string, number>();
+let dedupeLoaded = false;
 let lastGlobalAlertMs = 0;
 let lastGlobalAlertLevel: 'critical' | 'high' | null = null;
 let storageListener: ((e: StorageEvent) => void) | null = null;
@@ -121,6 +122,7 @@ function makeAlertKey(headline: string, source: string, link?: string): string {
 // Prevents the same article from re-firing on every page load/refresh.
 
 function loadDedupeMap(): void {
+  dedupeLoaded = true;
   try {
     // Best effort: a dedupe map that cannot be read only means an alert the
     // reader already saw may fire once more.
@@ -134,6 +136,10 @@ function loadDedupeMap(): void {
       }
     }
   } catch {}
+}
+
+function ensureDedupeLoaded(): void {
+  if (!dedupeLoaded) loadDedupeMap();
 }
 
 function saveDedupeMap(): void {
@@ -210,6 +216,7 @@ function pruneDedupeMap(): void {
 }
 
 function isDuplicate(key: string): boolean {
+  ensureDedupeLoaded();
   const lastFired = dedupeMap.get(key);
   if (lastFired === undefined) return false;
   return (Date.now() - lastFired) < PER_EVENT_COOLDOWN_MS;
@@ -222,6 +229,7 @@ function isGlobalCooldown(candidateLevel: 'critical' | 'high'): boolean {
 }
 
 function dispatchAlert(alert: BreakingAlert): void {
+  ensureDedupeLoaded();
   console.log('[breaking-news-alerts] dispatching:', alert.origin, alert.threatLevel, alert.headline.slice(0, 60));
   pruneDedupeMap();
   dedupeMap.set(alert.id, Date.now());
@@ -377,14 +385,21 @@ export function dispatchOrefBreakingAlert(alerts: OrefAlert[]): void {
 }
 
 export function initBreakingNewsAlerts(): void {
+  if (initTimestamp > 0) return;
   initTimestamp = Date.now();
-  loadDedupeMap();
-  storageListener = (e: StorageEvent) => {
-    if (e.key === SETTINGS_KEY) {
-      cachedSettings = null;
-    }
-  };
-  window.addEventListener('storage', storageListener);
+  ensureDedupeLoaded();
+  if (!storageListener) {
+    storageListener = (e: StorageEvent) => {
+      if (e.key === SETTINGS_KEY) {
+        cachedSettings = null;
+      }
+    };
+    window.addEventListener('storage', storageListener);
+  }
+}
+
+export function ensureBreakingNewsAlertsInitialized(): void {
+  if (initTimestamp === 0) initBreakingNewsAlerts();
 }
 
 export function destroyBreakingNewsAlerts(): void {
@@ -393,6 +408,7 @@ export function destroyBreakingNewsAlerts(): void {
     storageListener = null;
   }
   dedupeMap.clear();
+  dedupeLoaded = false;
   cachedSettings = null;
   lastGlobalAlertMs = 0;
   lastGlobalAlertLevel = null;

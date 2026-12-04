@@ -6,15 +6,39 @@ import {
 } from '@/config/panels';
 import { SITE_VARIANTS, isSiteVariant, type SiteVariant } from '@/config/variant';
 import type { PanelConfig } from '@/types';
-import { DASHBOARD_PANEL_ACTION_ID_PATTERN } from '../../shared/agent-bus-contract';
+import {
+  DASHBOARD_PANEL_CATALOG_CATEGORY_KEYS,
+  DASHBOARD_PANEL_CATALOG_DEFAULT_LIMIT,
+  DASHBOARD_PANEL_CATALOG_MAX_LIMIT,
+  DASHBOARD_PANEL_CATALOG_OUTPUT_TARGET_CHARS,
+  DASHBOARD_PANEL_CATEGORY_MAX_CHARS,
+  DASHBOARD_PANEL_ID_MAX_CHARS,
+  DASHBOARD_PANEL_ID_PATTERN,
+  DASHBOARD_PANEL_LABEL_MAX_CHARS,
+  DashboardPanelCatalogError,
+  type DashboardPanelCatalogErrorReason,
+  type DashboardPanelCatalogItem,
+  type DashboardPanelCatalogPage,
+  type DashboardPanelCatalogQuery,
+  type DashboardPanelUnavailableReason,
+} from './webmcp-catalog-contracts';
 
-export const DASHBOARD_PANEL_CATALOG_DEFAULT_LIMIT = 6;
-export const DASHBOARD_PANEL_CATALOG_MAX_LIMIT = 8;
-export const DASHBOARD_PANEL_CATALOG_OUTPUT_TARGET_CHARS = 1_400;
-export const DASHBOARD_PANEL_ID_MAX_CHARS = 96;
-export const DASHBOARD_PANEL_LABEL_MAX_CHARS = 80;
-export const DASHBOARD_PANEL_CATEGORY_MAX_CHARS = 64;
-export const DASHBOARD_PANEL_ID_PATTERN = DASHBOARD_PANEL_ACTION_ID_PATTERN;
+export {
+  DASHBOARD_PANEL_CATALOG_CATEGORY_KEYS,
+  DASHBOARD_PANEL_CATALOG_DEFAULT_LIMIT,
+  DASHBOARD_PANEL_CATALOG_MAX_LIMIT,
+  DASHBOARD_PANEL_CATALOG_OUTPUT_TARGET_CHARS,
+  DASHBOARD_PANEL_CATEGORY_MAX_CHARS,
+  DASHBOARD_PANEL_ID_MAX_CHARS,
+  DASHBOARD_PANEL_ID_PATTERN,
+  DASHBOARD_PANEL_LABEL_MAX_CHARS,
+  DashboardPanelCatalogError,
+  type DashboardPanelCatalogErrorReason,
+  type DashboardPanelCatalogItem,
+  type DashboardPanelCatalogPage,
+  type DashboardPanelCatalogQuery,
+  type DashboardPanelUnavailableReason,
+};
 
 const PANEL_ID_RE = new RegExp(DASHBOARD_PANEL_ID_PATTERN);
 const CATEGORY_KEY_RE = /^[a-z][a-zA-Z0-9]*$/;
@@ -24,8 +48,7 @@ const CANONICAL_PANEL_IDS = Object.freeze(
     .sort((left, right) => left.localeCompare(right, 'en')),
 );
 const CANONICAL_PANEL_ID_SET = new Set(CANONICAL_PANEL_IDS);
-const PANEL_CATEGORY_KEYS = Object.freeze(Object.keys(PANEL_CATEGORY_MAP));
-const PANEL_CATEGORY_KEY_SET = new Set<string>([...PANEL_CATEGORY_KEYS, 'other']);
+const PANEL_CATEGORY_KEY_SET = new Set<string>(DASHBOARD_PANEL_CATALOG_CATEGORY_KEYS);
 const VARIANT_PANEL_IDS = Object.freeze(
   Object.fromEntries(
     SITE_VARIANTS.map((variant) => [
@@ -54,66 +77,11 @@ const PANEL_VARIANT_AVAILABILITY = Object.freeze(
   ),
 ) as Readonly<Record<string, readonly SiteVariant[]>>;
 
-export const DASHBOARD_PANEL_CATALOG_CATEGORY_KEYS = Object.freeze(
-  [...PANEL_CATEGORY_KEYS, 'other'],
-);
-
-export type DashboardPanelUnavailableReason =
-  | 'panel_not_entitled'
-  | 'panel_disabled'
-  | 'panel_not_live';
-
-export type DashboardPanelCatalogErrorReason =
-  | 'malformed_arguments'
-  | 'invalid_variant'
-  | 'invalid_category'
-  | 'invalid_cursor'
-  | 'invalid_limit';
-
-export interface DashboardPanelCatalogItem {
-  id: string;
-  label: string;
-  category: string;
-  variants: readonly string[];
-  enabled: boolean;
-  mounted: boolean;
-  entitled: boolean;
-  available: boolean;
-  unavailableReason?: DashboardPanelUnavailableReason;
-}
-
-export interface DashboardPanelCatalogQuery {
-  variant?: string;
-  category?: string;
-  enabled?: boolean;
-  available?: boolean;
-  cursor?: string;
-  limit?: number;
-}
-
-export interface DashboardPanelCatalogPage {
-  variant: string;
-  total: number;
-  hasMore: boolean;
-  nextCursor: string | null;
-  panels: DashboardPanelCatalogItem[];
-}
-
 export interface DashboardPanelCatalogLiveState {
   currentVariant: string;
   panelSettings: Record<string, PanelConfig>;
   mountedIds: ReadonlySet<string>;
   isPanelAllowed: (panelId: string, config: PanelConfig) => boolean;
-}
-
-export class DashboardPanelCatalogError extends Error {
-  public constructor(
-    public readonly reason: DashboardPanelCatalogErrorReason,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'DashboardPanelCatalogError';
-  }
 }
 
 export function getCanonicalDashboardPanelIds(variant?: string): readonly string[] {

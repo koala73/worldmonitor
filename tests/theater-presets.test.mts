@@ -22,6 +22,7 @@ import { rmSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { SOURCE_PROPAGANDA_RISK } from '../src/config/source-provenance.ts';
 import {
   THEATER_PRESETS,
   getTheaterPreset,
@@ -58,7 +59,8 @@ const STATE_PROPAGANDA_OPT_IN_ONLY = [
 let feeds: FeedsModule;
 
 before(async () => {
-  feeds = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  const feedsBundle = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  feeds = { ...feedsBundle, SOURCE_PROPAGANDA_RISK };
 });
 
 after(() => {

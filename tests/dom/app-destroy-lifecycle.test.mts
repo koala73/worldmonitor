@@ -125,6 +125,7 @@ type AppInternals = {
     loadIntelligenceSignals: () => Promise<void>;
   };
   initFindingsBadge: () => Promise<void>;
+  initBreakingAlerts: () => Promise<void>;
 };
 
 function makeApp(): { app: App; internals: AppInternals } {
@@ -186,6 +187,7 @@ describe('App.destroy', () => {
     await getMilitaryFlightsModule();
     enableVesselRuntime();
     await getMilitaryVesselsModule();
+    await internals.initBreakingAlerts();
     const order: string[] = [];
     internals.modules = [
       { destroy: () => { order.push('first'); } },

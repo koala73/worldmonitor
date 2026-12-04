@@ -112,10 +112,14 @@ export function isAnalyticsHost(hostname: string = typeof location === 'undefine
 }
 const UMAMI_BEFORE_SEND_HOOK = '__wmUmamiBeforeSend';
 
-const LANDING_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
-const LANDING_UTM_MAX_LENGTH = 100;
-let landingUtm: Array<[string, string]> = [];
-let landingUtmPageviewConsumed = false;
+import {
+  consumeLandingUtmPageview,
+  getLandingUtm,
+  rememberLandingUtm,
+  resetLandingUtm,
+} from './landing-utm';
+
+export { rememberLandingUtm };
 
 // ---------------------------------------------------------------------------
 // Opt-out. One localStorage flag (src/utils/analytics-opt-out.ts), cloud-synced
@@ -166,20 +170,6 @@ function onCloudPrefsApplied(event: Event): void {
   if (Array.isArray(keys) && keys.includes(ANALYTICS_OPT_OUT_KEY)) applyStoredAnalyticsChoice();
 }
 
-/** Remember the inbound utm_* values before the map URL sync rewrites the
- * address bar. The Umami tracker loads after first paint, so its first
- * pageview can see a URL with no campaign tags; the before-send hook
- * re-attaches these to that one pageview. */
-export function rememberLandingUtm(search: string): void {
-  const params = new URLSearchParams(search);
-  const next: Array<[string, string]> = [];
-  for (const key of LANDING_UTM_KEYS) {
-    const value = params.get(key);
-    if (value) next.push([key, value.slice(0, LANDING_UTM_MAX_LENGTH)]);
-  }
-  landingUtm = next;
-}
-
 /** Append the remembered utm_* params to `raw`, keeping an absolute or
  * relative URL in its original form. Returns `raw` when it cannot be parsed. */
 function withLandingUtm(raw: string): string {
@@ -191,7 +181,7 @@ function withLandingUtm(raw: string): string {
   } catch {
     return raw;
   }
-  for (const [key, value] of landingUtm) parsed.searchParams.set(key, value);
+  for (const [key, value] of getLandingUtm()) parsed.searchParams.set(key, value);
   const out = parsed.toString();
   if (wasAbsolute || !base) return out;
   return out.startsWith(parsed.origin) ? out.slice(parsed.origin.length) || '/' : out;
@@ -215,10 +205,9 @@ function redactUmamiPayload(type: string, payload: unknown): unknown {
   if (!payload || typeof payload !== 'object') return payload;
   const record = payload as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
-  if (type === 'event' && !record.name && !landingUtmPageviewConsumed) {
-    landingUtmPageviewConsumed = true;
+  if (type === 'event' && !record.name && consumeLandingUtmPageview()) {
     const url = record.url;
-    if (landingUtm.length > 0 && typeof url === 'string' && !urlHasUtmSource(url)) {
+    if (getLandingUtm().length > 0 && typeof url === 'string' && !urlHasUtmSource(url)) {
       const attached = withLandingUtm(url);
       if (attached !== url) {
         next = { ...record, url: attached };
@@ -1483,8 +1472,7 @@ export function resetAnalyticsForTesting(): void {
   proFunnelReplaysAwaitingDelivery = 0;
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
-  landingUtm = [];
-  landingUtmPageviewConsumed = false;
+  resetLandingUtm();
 }
 
 export function trackGateHit(feature: string): void {

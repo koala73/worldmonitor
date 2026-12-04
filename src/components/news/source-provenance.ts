@@ -10,7 +10,7 @@ import {
   getSourceType,
   resolveRegisteredTelegramSourceName,
   resolveTelegramSourceName,
-} from '@/config/feeds';
+} from '@/config/source-provenance';
 import type { PropagandaRisk } from '@/types';
 import { escapeHtml } from '@/utils/sanitize';
 import { publisherFamilyFor } from '../../../shared/publisher-families.js';

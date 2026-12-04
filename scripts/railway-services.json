@@ -844,6 +844,7 @@
       "scripts/shared/military-bases-data.js",
       "scripts/shared/military-surge-core.js",
       "scripts/shared/news-clustering-core.js",
+      "scripts/shared/news-item-fields.js",
       "scripts/shared/news-digest-editions.json",
       "scripts/shared/notification-dedup.cjs",
       "scripts/shared/physical-divergence-contract.js",

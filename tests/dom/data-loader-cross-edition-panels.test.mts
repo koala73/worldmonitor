@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppContext } from '@/app/app-context';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
@@ -103,7 +103,18 @@ const OPTIONS = { recordBaselineSample: false };
 const feeds = (names: string[]) => names.map(name => ({ name, url: `https://feeds.example/${encodeURIComponent(name)}` }));
 
 describe('cross-edition panels read the digests of every edition that carries them', () => {
-  beforeEach(() => {
+  beforeAll(async () => {
+    // Warm the lazy mocked modules once so fire-and-forget microtasks settle within
+    // the test that triggered them rather than bleeding across test boundaries.
+    await Promise.all([
+      import('@/services/breaking-news-alerts'),
+      import('@/services/trending-keywords'),
+    ]);
+  });
+
+  beforeEach(async () => {
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     vi.unstubAllGlobals();
     mocks.fetchCategoryFeeds.mockReset();
     mocks.checkBatchForBreakingAlerts.mockReset();
@@ -171,13 +182,15 @@ describe('cross-edition panels read the digests of every edition that carries th
 
     await loader.loadNewsCategory('podcasts', feeds(['Show']), null, true, OPTIONS);
 
-    expect(mocks.checkBatchForBreakingAlerts).toHaveBeenCalledTimes(1);
-    const alerted = mocks.checkBatchForBreakingAlerts.mock.calls[0]![0] as NewsItemLike[];
-    expect(alerted.map(i => i.source)).toEqual(['Show', 'Show']);
-    // Ingestion is async (dynamic import), so earlier tests' calls can land
-    // here too; look for this panel's batch.
-    await vi.waitFor(() => expect(mocks.ingestHeadlines.mock.calls.some(([batch]) =>
-      (batch as NewsItemLike[]).length === 2 && (batch as NewsItemLike[]).every(h => h.source === 'Show'))).toBe(true));
+    // Alerting and ingestion are async (dynamic import); look for this panel's batch
+    // and assert the alert fires exactly once for it.
+    const isShowBatch = ([batch]: unknown[]) =>
+      Array.isArray(batch) && batch.length === 2 && (batch as NewsItemLike[]).every(h => h.source === 'Show');
+    await vi.waitFor(() => expect(mocks.checkBatchForBreakingAlerts.mock.calls.some(isShowBatch)).toBe(true));
+    const showAlertCalls = mocks.checkBatchForBreakingAlerts.mock.calls.filter(isShowBatch);
+    expect(showAlertCalls).toHaveLength(1);
+    expect((showAlertCalls[0]![0] as NewsItemLike[]).map(i => i.source)).toEqual(['Show', 'Show']);
+    await vi.waitFor(() => expect(mocks.ingestHeadlines.mock.calls.some(isShowBatch)).toBe(true));
   });
 
   it('does not alert on a stale digest replay', async () => {
