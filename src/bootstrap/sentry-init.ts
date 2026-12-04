@@ -12,6 +12,7 @@ import {
   captureException,
   captureMessage,
   init,
+  setTags,
   setUser,
 } from '@sentry/browser';
 import type { SentryClient } from './sentry-defer';
@@ -1403,6 +1404,7 @@ export async function loadAndInitSentry(): Promise<SentryNs> {
     captureException,
     captureMessage,
     init,
+    setTags,
     setUser,
   };
 }
