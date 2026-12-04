@@ -26,7 +26,7 @@ import {
   type SensorObservation,
 } from '../../../../shared/physical-corroboration';
 import { readUkmtoSnapshot } from '../../../../shared/ukmto-incidents';
-import { MONITORED_AIRPORTS } from '../../../../src/config/airports';
+import { AVIATIONSTACK_AIRPORTS, FAA_AIRPORTS, MONITORED_AIRPORTS } from '../../../../src/config/airports';
 import { CHOKEPOINT_REGISTRY } from '../../../../src/config/chokepoint-registry';
 import { ORBITAL_CATALOG_KEY } from '../../../_shared/cache-keys';
 import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
@@ -541,6 +541,17 @@ async function queryThermalAdapter(
     };
   }
 
+  if (thermalRead.status === 'error') {
+    return {
+      modality: 'thermal',
+      state: 'unavailable',
+      summary: 'Thermal escalation cache read failed; cannot confirm quiet thermal conditions.',
+      sourceKey: THERMAL_ESCALATION_KEY,
+      evidenceIds: [],
+      reasonCode: 'thermal_escalation_cache_unavailable',
+    };
+  }
+
   const regionCoverage = classifyFirmsRegionCoverage(spacetime.lat, spacetime.lon, spacetime.radiusKm);
   if (regionCoverage !== 'full') {
     return {
@@ -751,6 +762,9 @@ async function queryOrbitalAdapter(
   };
 }
 
+const FAA_AIRPORT_SET = new Set(FAA_AIRPORTS);
+const INTL_AIRPORT_SET = new Set(AVIATIONSTACK_AIRPORTS);
+
 async function queryAviationAdapter(
   ctx: SensorAdapterContext,
   readCache: typeof readCachedJson,
@@ -761,7 +775,7 @@ async function queryAviationAdapter(
     return {
       modality: 'aviation',
       state: 'blind',
-      summary: 'Claim names multiple airports that conflict with target coordinates.',
+      summary: 'Claim names multiple airports and cannot be scoped to a single airport.',
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [],
       reasonCode: 'aviation_named_airport_conflict',
@@ -836,11 +850,31 @@ async function queryAviationAdapter(
         (Array.isArray(intlData.coverage) && intlData.coverage.every(isValidIntlCoverage))),
   );
   const intlAlerts = intlValid ? (intlData!.alerts as AirportDelayAlert[]) : [];
+  const intlCoverageRows =
+    intlValid && Array.isArray(intlData?.coverage) ? intlData.coverage.filter(isValidIntlCoverage) : [];
+  const intlCoveredIatas = new Set(
+    intlCoverageRows
+      .filter((hub) => hub.status === 'normal' || hub.status === 'disruption')
+      .map((hub) => hub.iata),
+  );
+  const intlFailedIatas = new Set(
+    intlCoverageRows
+      .filter((hub) => hub.status === 'failed')
+      .map((hub) => hub.iata),
+  );
 
   const notamData = notamResult.data;
   const closedIcaos = new Set(notamData?.closedIcaos ?? []);
   const restrictedIcaos = new Set(notamData?.restrictedIcaos ?? []);
   const notamCovered = new Set(notamData?.coveredIcaos ?? []);
+
+  const needsFaa = nearbyAirports.some(({ airport }) => FAA_AIRPORT_SET.has(airport.iata));
+  const needsIntl = nearbyAirports.some(({ airport }) => INTL_AIRPORT_SET.has(airport.iata));
+  const hasFailedIntlHub = nearbyAirports.some(({ airport }) => intlFailedIatas.has(airport.iata));
+  const aviationSourceDegraded =
+    notamResult.unavailable ||
+    (needsFaa && !faaValid) ||
+    (needsIntl && (!intlValid || hasFailedIntlHub));
 
   const allAlerts = [...faaAlerts, ...intlAlerts];
   const disruptionEvidence: string[] = [];
@@ -881,15 +915,18 @@ async function queryAviationAdapter(
       continue;
     }
 
+    const hasDelayCoverage = FAA_AIRPORT_SET.has(airport.iata)
+      ? faaValid
+      : INTL_AIRPORT_SET.has(airport.iata)
+        ? intlValid && intlCoveredIatas.has(airport.iata)
+        : false;
     const coveredByNotam = !notamResult.unavailable && notamCovered.has(airport.icao);
-    if (!coveredNormalEntry && coveredByNotam) {
+    if (!coveredNormalEntry && coveredByNotam && hasDelayCoverage) {
       coveredNormalEntry = { iata: airport.iata, distanceKm };
     }
   }
 
   if (disruptionEvidence.length > 0) {
-    const aviationSourceDegraded =
-      notamResult.unavailable || faaRead.status === 'error' || intlRead.status === 'error';
     return {
       modality: 'aviation',
       state: 'corroborated',
@@ -903,11 +940,11 @@ async function queryAviationAdapter(
     };
   }
 
-  if (notamResult.unavailable || (!faaValid && !intlValid)) {
+  if (aviationSourceDegraded) {
     return {
       modality: 'aviation',
       state: 'unavailable',
-      summary: 'Aviation NOTAM or airport delay caches are unavailable.',
+      summary: 'Aviation NOTAM or applicable airport delay caches are unavailable.',
       sourceKey: AVIATION_NOTAM_KEY,
       evidenceIds: [],
       reasonCode: 'aviation_feeds_unavailable',

@@ -95,6 +95,7 @@ const SITC_RPC = {
 };
 const VERIFY_PHYSICAL_MAX_URL_LENGTH = 2048;
 const VERIFY_PHYSICAL_MAX_MEDIA_URLS = 5;
+const VERIFY_PHYSICAL_MEDIA_URL_PATTERN = '^https://\\S+$';
 const BASELINE_REGION_DESCRIPTION = 'Only the global baseline is defined. Omitted or empty defaults to global.';
 
 function scorecardResponseOneOf(unavailableReasons) {
@@ -265,9 +266,15 @@ function injectVerifyClaimPhysicalJsonContract(spec) {
   if (!mediaUrls) return false;
   let changed = false;
   const items = mediaUrls.items ?? {};
-  if (items.maxLength !== VERIFY_PHYSICAL_MAX_URL_LENGTH || 'maxItems' in items || mediaUrls.maxItems !== VERIFY_PHYSICAL_MAX_MEDIA_URLS) {
+  if (
+    items.maxLength !== VERIFY_PHYSICAL_MAX_URL_LENGTH ||
+    items.pattern !== VERIFY_PHYSICAL_MEDIA_URL_PATTERN ||
+    'maxItems' in items ||
+    mediaUrls.maxItems !== VERIFY_PHYSICAL_MAX_MEDIA_URLS
+  ) {
     delete items.maxItems;
     items.maxLength = VERIFY_PHYSICAL_MAX_URL_LENGTH;
+    items.pattern = VERIFY_PHYSICAL_MEDIA_URL_PATTERN;
     mediaUrls.items = items;
     mediaUrls.maxItems = VERIFY_PHYSICAL_MAX_MEDIA_URLS;
     changed = true;
@@ -1027,6 +1034,9 @@ function injectYamlVerifyClaimPhysicalContract(lines) {
         changed = true;
       }
       if (setYamlChild(lines, items, mediaUrlsEnd(), 'maxLength', String(VERIFY_PHYSICAL_MAX_URL_LENGTH))) {
+        changed = true;
+      }
+      if (setYamlChild(lines, items, mediaUrlsEnd(), 'pattern', `'${VERIFY_PHYSICAL_MEDIA_URL_PATTERN}'`)) {
         changed = true;
       }
     }

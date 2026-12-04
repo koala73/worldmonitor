@@ -1761,22 +1761,47 @@ paths:
                     content:
                         application/json:
                             example:
-                                "caveat": "2026-01-15T12:00:00Z"
-                                "degraded": true
-                                "generatedAtMs": 75
+                                "caveat": "Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it."
+                                "degraded": false
+                                "generatedAtMs": 1775000000000
                                 "mediaOrigins":
-                                    - "canonicalUrl": "https://example.com/worldmonitor"
-                                      "firstSeenAt": "2026-01-15T12:00:00Z"
-                                      "firstSeenUploader": "example"
-                                      "itemCount": 1
-                                      "originId": "example-id"
+                                    []
                                 "observations":
-                                    - "cloudCoverPct": 1.5
-                                      "distanceKm": 1.5
+                                    - "distanceKm": 1.2
                                       "evidenceIds":
-                                          - "example"
-                                      "modality": "example"
-                                      "observedAtMs": 1
+                                          - "firms:synthetic-1"
+                                      "modality": "thermal"
+                                      "observedAtMs": 1774999940000
+                                      "reasonCode": "thermal_anomaly_matched"
+                                      "sourceKey": "wildfire:fires:v1"
+                                      "state": "corroborated"
+                                      "summary": "Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km)."
+                                "physicalState": "sensor-corroborated"
+                                "verdictTrace":
+                                    "claim": "Synthetic refinery fire claim"
+                                    "claimCategory": "fire_industrial"
+                                    "evidenceIds":
+                                        - "firms:synthetic-1"
+                                    "finalState": "sensor-corroborated"
+                                    "locationAbstained": false
+                                    "overrides":
+                                        []
+                                    "resolvedSpacetime":
+                                        "lat": 40.7128
+                                        "locationConfidence": 1
+                                        "lon": -74.006
+                                        "placeLabel": ""
+                                        "radiusKm": 35
+                                        "source": "explicit"
+                                        "windowEndMs": 1775021600000
+                                        "windowStartMs": 1774913600000
+                                    "rulesEvaluated":
+                                        - "rule:sensor_aggregation"
+                                        - "rule:location_confidence_gate"
+                                        - "rule:media_only_fallback"
+                                        - "rule:recycled_media_override"
+                                    "sensorsQueried":
+                                        - "thermal"
                             schema:
                                 $ref: '#/components/schemas/VerifyClaimPhysicalResponse'
                 "400":
@@ -3567,6 +3592,7 @@ components:
                         type: string
                         description: Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
                         maxLength: 2048
+                        pattern: '^https://\S+$'
                     maxItems: 5
             required:
                 - claim

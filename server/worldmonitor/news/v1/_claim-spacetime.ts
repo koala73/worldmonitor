@@ -315,10 +315,29 @@ function hasAviationContext(claim: string, category: ClaimCategory): boolean {
   );
 }
 
+const MONITORED_AIRPORT_CITY_COUNTS = (() => {
+  const counts = new Map<string, number>();
+  for (const airport of MONITORED_AIRPORTS) {
+    const cityKey = normalizeMatchText(airport.city);
+    if (cityKey) counts.set(cityKey, (counts.get(cityKey) ?? 0) + 1);
+  }
+  return counts;
+})();
+
 function matchesAirportIata(claim: string, iata: string, aviationContext: boolean): boolean {
   if (!aviationContext) return false;
   const escaped = escapeRegExp(iata);
   if (new RegExp(`\\b${escaped}\\b`).test(claim)) return true;
+  const explicitCodeConstruction =
+    new RegExp(
+      `\\b(?:closes|closed|closing|shuts|shut|shutting|halts|halted|halting|suspends|suspended|suspending|grounds|grounded|grounding|at|for)\\s+${escaped}\\s+(?:airport|runway|runways|airfield|tarmac|terminal|notam|notams|ground\\s+stop)\\b`,
+      'i',
+    ).test(claim) ||
+    new RegExp(
+      `\\b(?:(?:airport|airfield|terminal|runway|runways|tarmac|notam|notams|ground\\s+stop)\\s+(?:at|for)|notam\\s+(?:closes|closed|closing))\\s+${escaped}\\b`,
+      'i',
+    ).test(claim);
+  if (explicitCodeConstruction) return true;
   if (AMBIGUOUS_LOWERCASE_IATA.has(iata.toLowerCase())) return false;
   return (
     new RegExp(
@@ -326,7 +345,7 @@ function matchesAirportIata(claim: string, iata: string, aviationContext: boolea
       'i',
     ).test(claim) ||
     new RegExp(
-      `\\b(?:airport|airfield|terminal|runway|runways|notam\\s+(?:at|for|closes|closed|closing)|ground\\s+stop\\s+(?:at|for))\\s+${escaped}\\b`,
+      `\\b(?:airport|airfield|terminal|runway|runways)\\s+${escaped}\\b`,
       'i',
     ).test(claim)
   );
@@ -337,7 +356,13 @@ function matchNamedAirports(claim: string, category: ClaimCategory): readonly (t
   const aviationContext = hasAviationContext(claim, category);
   const matches: (typeof MONITORED_AIRPORTS)[number][] = [];
   for (const airport of MONITORED_AIRPORTS) {
-    const explicitAliases = [normalizeMatchText(airport.name), normalizeMatchText(`${airport.city} airport`)];
+    const cityKey = normalizeMatchText(airport.city);
+    const explicitAliases = [
+      normalizeMatchText(airport.name),
+      ...(MONITORED_AIRPORT_CITY_COUNTS.get(cityKey) === 1
+        ? [normalizeMatchText(`${airport.city} airport`)]
+        : []),
+    ];
     const matchedName = explicitAliases.some((alias) => alias.length >= 4 && containsWholePhrase(normalizedClaim, alias));
     const matchedIata = matchesAirportIata(claim, airport.iata, aviationContext);
     const matchedIcao = new RegExp(`\\b${escapeRegExp(airport.icao)}\\b`, 'i').test(claim);
@@ -444,7 +469,10 @@ async function resolveGeocoderCandidates(
   }
 
   if (deps.allowLiveGeocode === false || !deps.request) {
-    return { places: [], abstentionReason: 'geocoder_cache_miss' };
+    return {
+      places: [],
+      abstentionReason: cached.status === 'error' ? 'geocoder_unavailable' : 'geocoder_cache_miss',
+    };
   }
 
   const remainingMs = deps.deadlineMs !== undefined ? deps.deadlineMs - Date.now() : GEOCODE_TIMEOUT_MS;
@@ -561,6 +589,10 @@ export async function resolveClaimSpacetime(
 
     const primary = clusters[0]!.entry;
     if (clusters.length === 1) {
+      const namedAirports = matchNamedAirports(input.claim, claimCategory);
+      const targetAirportIata = namedAirports.length === 1 ? namedAirports[0]!.iata : null;
+      const targetAirportIcao = namedAirports.length === 1 ? namedAirports[0]!.icao : null;
+      const targetAirportConflict = namedAirports.length > 1;
       const nearest =
         primary.watchedSiteId !== null
           ? null
@@ -587,8 +619,9 @@ export async function resolveClaimSpacetime(
         countryName: primary.countryName,
         surface: primary.surface,
         nearbyWatchedSiteId: primary.watchedSiteId ?? nearest?.site.id ?? null,
-        targetAirportIata: primary.iata,
-        targetAirportIcao: primary.icao,
+        targetAirportIata,
+        targetAirportIcao,
+        targetAirportConflict,
         isCountryScoped: false,
         abstentionReason: null,
       };

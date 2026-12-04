@@ -26,7 +26,8 @@ message VerifyClaimPhysicalRequest {
   // Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
   repeated string media_urls = 5 [
     (buf.validate.field).repeated.max_items = 5,
-    (buf.validate.field).repeated.items.string.max_len = 2048
+    (buf.validate.field).repeated.items.string.max_len = 2048,
+    (buf.validate.field).repeated.items.string.pattern = "^https://\\S+$"
   ];
 }
 

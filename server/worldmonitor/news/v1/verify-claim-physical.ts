@@ -43,6 +43,11 @@ export const MAX_MEDIA_URL_LENGTH = 2048;
 const MIN_CLAIMED_AT_MS = Date.UTC(2000, 0, 1);
 const MAX_FUTURE_CLAIM_MS = 86_400_000;
 const TOTAL_HANDLER_BUDGET_MS = 8_000;
+const DEGRADED_SPACETIME_REASONS = new Set([
+  'geocoder_unavailable',
+  'geocoder_rate_limited',
+  'geocoder_budget_exhausted',
+]);
 
 export interface ValidatedVerifyClaimPhysicalInput {
   readonly claim: string;
@@ -359,6 +364,13 @@ export async function runVerifyClaimPhysical(
     : undefined;
 
   const rulesEvaluated = [...verdict.trace.rulesEvaluated];
+  const spacetimeDegraded =
+    !canQuerySensors &&
+    resolution.abstentionReason !== null &&
+    DEGRADED_SPACETIME_REASONS.has(resolution.abstentionReason);
+  if (spacetimeDegraded) {
+    rulesEvaluated.push(`rule:${resolution.abstentionReason}`);
+  }
   let caveat = verdict.caveat;
   if (media.historicalIndexUnavailable) {
     rulesEvaluated.push('rule:media_history_index_unavailable');
@@ -377,7 +389,7 @@ export async function runVerifyClaimPhysical(
     finalState: verdict.trace.finalState,
   };
 
-  const degraded = verdict.degraded || media.degraded;
+  const degraded = verdict.degraded || media.degraded || spacetimeDegraded;
 
   return {
     physicalState: verdict.state,

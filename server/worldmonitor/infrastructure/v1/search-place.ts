@@ -106,21 +106,29 @@ export async function fetchNominatimPlaces(
 
   const remainingMs = opts.deadlineMs !== undefined ? opts.deadlineMs - Date.now() : timeoutMs;
   if (remainingMs <= 50) throw new GeocoderBudgetError();
-  const clippedByDeadline = opts.deadlineMs !== undefined && remainingMs < timeoutMs;
+  const clippedByDeadline = opts.deadlineMs !== undefined && remainingMs <= timeoutMs;
   const effectiveTimeoutMs = Math.min(timeoutMs, remainingMs);
 
   const params = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(MAX_RESULTS), 'accept-language': 'en' });
   const signal = AbortSignal.timeout(effectiveTimeoutMs);
-  let body: unknown;
+  let resp: Response;
   try {
-    const resp = await fetchFn(`${NOMINATIM_SEARCH}?${params}`, {
+    resp = await fetchFn(`${NOMINATIM_SEARCH}?${params}`, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       signal,
     });
-    if (!resp.ok) throw new Error(`Nominatim search HTTP ${resp.status}`);
+  } catch (err) {
+    if (clippedByDeadline && signal.aborted) {
+      throw new GeocoderBudgetError('Geocoder lookup exceeded caller deadline');
+    }
+    throw err;
+  }
+  if (!resp.ok) throw new Error(`Nominatim search HTTP ${resp.status}`);
+  let body: unknown;
+  try {
     body = await resp.json();
   } catch (err) {
-    if (clippedByDeadline && (signal.aborted || (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs))) {
+    if (clippedByDeadline && signal.aborted) {
       throw new GeocoderBudgetError('Geocoder lookup exceeded caller deadline');
     }
     throw err;
