@@ -677,6 +677,29 @@ describe("account-wide preference keys", () => {
     expect((await rowFor(t, "full"))?.data).toEqual({ theme: "dark", [optOut]: "1" });
   });
 
+  test("a first opt-out on a new variant reaches older rows that have no choice yet", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark" }, expectedSyncVersion: 0 });
+
+    await client.mutation(api.userPreferences.setPreferences, { variant: "tech", data: { theme: "light", [optOut]: "1" }, expectedSyncVersion: 0 });
+    expect((await rowFor(t, "tech"))?.data).toEqual({ theme: "light", [optOut]: "1" });
+    const full = await rowFor(t, "full");
+    expect(full?.data).toEqual({ theme: "dark", [optOut]: "1" });
+    expect(full?.syncVersion).toBe(2);
+  });
+
+  test("a first row's opt-in is not copied to older rows that have no choice", async () => {
+    const t = convexTest(schema, modules);
+    const client = t.withIdentity(USER_A);
+    await client.mutation(api.userPreferences.setPreferences, { variant: "full", data: { theme: "dark" }, expectedSyncVersion: 0 });
+
+    await client.mutation(api.userPreferences.setPreferences, { variant: "tech", data: { theme: "light", [optOut]: "0" }, expectedSyncVersion: 0 });
+    const full = await rowFor(t, "full");
+    expect(full?.data).toEqual({ theme: "dark" });
+    expect(full?.syncVersion).toBe(1);
+  });
+
   test("an older client's blob without the key keeps the saved choice", async () => {
     const t = convexTest(schema, modules);
     const client = t.withIdentity(USER_A);

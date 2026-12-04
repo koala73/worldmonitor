@@ -152,7 +152,8 @@ function isAccountWideValue(value: unknown): value is "0" | "1" {
  * account. A change to an existing row is copied to the others. A variant's
  * first row takes the account's value instead of the upload's: that upload is
  * this browser's local storage, which can still hold the previous user's
- * choice. Sibling rows are read only for those two cases, so ordinary writes
+ * choice. When no row has a choice yet, a first row's opt-out is copied to
+ * the others. Sibling rows are read only for those cases, so ordinary writes
  * keep their one-row read set. Plans without writing, so the caller can
  * size-check every final blob first.
  */
@@ -178,17 +179,24 @@ async function planAccountWidePreferences(
     .filter((row) => row.variant !== variant);
 
   let next = data;
+  // Keys this first row sets for an account that has no choice yet. Only an
+  // opt-out is copied: a missing flag already means tracking, and a '0' this
+  // browser kept from a previous user would later outrank the account's own
+  // choice on its next new variant.
+  const seeded: string[] = [];
   for (const key of takenFromAccount) {
     const inherited = siblings
       .filter((row) => isRecord(row.data) && isAccountWideValue(row.data[key]))
       .sort((a, b) => b.updatedAt - a.updatedAt)[0];
     if (inherited) next = { ...next, [key]: (inherited.data as Record<string, string>)[key] };
+    else if (data[key] === "1") seeded.push(key);
   }
+  const propagated = [...changed, ...seeded];
 
   const siblingPatches: AccountWidePlan["siblingPatches"] = [];
   for (const row of siblings) {
     const rowData = isRecord(row.data) ? row.data : {};
-    const updates = changed.filter((key) => rowData[key] !== data[key]);
+    const updates = propagated.filter((key) => rowData[key] !== data[key]);
     if (updates.length === 0) continue;
     const patched = { ...rowData };
     for (const key of updates) patched[key] = data[key];
