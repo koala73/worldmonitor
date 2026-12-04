@@ -185,9 +185,18 @@ export const sendPassPurchaseEmails = internalAction({
   },
 });
 
-/** Whether the pass that ends at `accessUntil` is still what ends the user's Pro. */
+/**
+ * Whether the pass that ends at `accessUntil` is still what ends the user's
+ * Pro, and where to send the reminder: the account's address now (it can have
+ * changed since the purchase), else the address booked with the reminder.
+ */
 export const passReminderState = internalQuery({
-  args: { userId: v.string(), grantsPlanKey: v.string(), accessUntil: v.number() },
+  args: {
+    userId: v.string(),
+    grantsPlanKey: v.string(),
+    accessUntil: v.number(),
+    fallbackEmail: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     if (await billingDeletionForUser(ctx, args.userId)) return { send: false as const };
     const now = Date.now();
@@ -213,7 +222,11 @@ export const passReminderState = internalQuery({
       && PRODUCT_CATALOG[sub.planKey] !== undefined
       && getEntitlementFeatures(sub.planKey).tier >= passTier);
     if (continues) return { send: false as const };
-    return { send: true as const };
+    const userRow = await ctx.db.query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
+    const recipient = (userRow?.email ?? "").trim() || (args.fallbackEmail ?? "").trim();
+    if (!recipient) return { send: false as const };
+    return { send: true as const, recipient };
   },
 });
 
@@ -229,10 +242,11 @@ export const sendPassExpiryReminder = internalAction({
       userId: args.userId,
       grantsPlanKey: args.grantsPlanKey,
       accessUntil: args.accessUntil,
+      fallbackEmail: args.userEmail,
     });
     if (!state.send) return;
     const { subject, html } = passExpiryReminderEmail(args.accessUntil);
-    await send(ctx, args.userEmail, subject, html, {
+    await send(ctx, state.recipient, subject, html, {
       replyTo: ADMIN_EMAIL,
       idempotencyKey: `pass-reminder/${args.userId}/${args.accessUntil}`,
     });

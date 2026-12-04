@@ -800,7 +800,7 @@ export async function recomputeEntitlementFromAllSubs(
     return;
   }
 
-  const { candidates, eligible } = await coverageCandidatesAt(ctx, userId, entitlement, at);
+  const { candidates, eligible, passes } = await coverageCandidatesAt(ctx, userId, entitlement, at);
   let best: { planKey: string; currentPeriodEnd: number } | null = null;
   for (const candidate of eligible) {
     if (!best || compareSubscriptionsByCoverage(candidate, best) > 0) best = candidate;
@@ -821,9 +821,13 @@ export async function recomputeEntitlementFromAllSubs(
     // `validUntil` (liveAddonPlanKeys), but a subscribed client query is not
     // re-run when time passes, only when the row changes. Recheck at the
     // earliest add-on end too, so the recompute rewrites the row without it.
+    //
+    // A pass has no subscription to send an expiry webhook, so when a pass is
+    // the winner nothing else rewrites the row at its end either.
     const winnerExpiry = best.currentPeriodEnd;
     const outlived = winnerExpiry > at
-      && candidates.some((candidate) => candidate.currentPeriodEnd > winnerExpiry);
+      && (passes.includes(best)
+        || candidates.some((candidate) => candidate.currentPeriodEnd > winnerExpiry));
     const addonEnds = addonPlans.map((addon) => addon.validUntil).filter((end) => end > at);
     const recheckAt = Math.min(
       outlived ? winnerExpiry : Infinity,
@@ -858,6 +862,7 @@ async function coverageCandidatesAt(
 ): Promise<{
   candidates: Array<{ planKey: string; currentPeriodEnd: number }>;
   eligible: Array<{ planKey: string; currentPeriodEnd: number }>;
+  passes: Array<{ planKey: string; currentPeriodEnd: number }>;
 }> {
   const subscriptions = await ctx.db.query("subscriptions")
     .withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
@@ -876,22 +881,17 @@ async function coverageCandidatesAt(
 
   // Paid one-time passes (pro_pass_30d). Only live coverage is pushed: an
   // ended pass must not win through the stale-candidate fallback below.
-  candidates.push(...await passCandidatesAt(ctx, userId, at));
+  const passes = await passCandidatesAt(ctx, userId, at);
+  candidates.push(...passes);
 
   // A stale active row remains a renewal-reconciliation candidate, but must
   // not hide another source that still supplies access right now.
   const liveCandidates = candidates.filter((candidate) => candidate.currentPeriodEnd > at);
-  return { candidates, eligible: liveCandidates.length > 0 ? liveCandidates : candidates };
+  return { candidates, eligible: liveCandidates.length > 0 ? liveCandidates : candidates, passes };
 }
 
 const DAY_MS = 86_400_000;
 
-/**
- * How far back pass payments are read. A pass bought more than this long ago
- * no longer counts toward stacking, which only matters to a buyer who paid for
- * over a year of passes in advance. Keeps the read bounded: `paymentEvents`
- * rows carry the full provider payload.
- */
 type PassPaymentRow = Pick<Doc<"paymentEvents">, "dodoPaymentId" | "type" | "status" | "amount" | "planKey" | "rawPayload" | "occurredAt">;
 
 /** The pass plan a payment row bought, from the paid product first, then the checkout metadata. */
@@ -918,9 +918,20 @@ export function passCoverageFromPayments(
 ): Array<{ planKey: string; currentPeriodEnd: number }> {
   const charges = new Map<string, { planKey: string; paidAt: number; amount: number }>();
   const refunded = new Map<string, number>();
+  const fullyRefunded = new Set<string>();
+  const seenRefunds = new Set<string>();
   const disputeLost = new Set<string>();
   for (const row of rows) {
     if (row.type === "refund" && row.status === "succeeded") {
+      const refund = row.rawPayload as { refund_id?: unknown; is_partial?: unknown } | null;
+      // Partial refunds add up, but one refund delivered under two webhook
+      // IDs must count once.
+      const refundId = typeof refund?.refund_id === "string" ? refund.refund_id : null;
+      if (refundId && seenRefunds.has(refundId)) continue;
+      if (refundId) seenRefunds.add(refundId);
+      // Dodo may send a full refund with no amount (stored as 0); its flag
+      // still says the whole payment went back.
+      if (refund?.is_partial === false) fullyRefunded.add(row.dodoPaymentId);
       refunded.set(row.dodoPaymentId, (refunded.get(row.dodoPaymentId) ?? 0) + row.amount);
     } else if (row.type === "charge" && row.status === "dispute_lost") {
       disputeLost.add(row.dodoPaymentId);
@@ -932,6 +943,7 @@ export function passCoverageFromPayments(
   const endByPlan = new Map<string, number>();
   const live = [...charges].filter(([paymentId, charge]) =>
     !disputeLost.has(paymentId)
+    && !fullyRefunded.has(paymentId)
     // Same 1% tolerance as classifyRefundAlert: a refund within rounding of
     // the charge is a full refund.
     && !((refunded.get(paymentId) ?? 0) >= charge.amount * 0.99 && charge.amount > 0));
@@ -951,11 +963,26 @@ async function passCandidatesAt(
   userId: string,
   at: number,
 ): Promise<Array<{ planKey: string; currentPeriodEnd: number }>> {
-  // Every payment, not a recent window: passes stack from the end of the ones
-  // before them, so a pass bought long ago can still push today's end out.
-  const rows = await ctx.db.query("paymentEvents")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
+  // Every pass payment, not a recent window: passes stack from the end of the
+  // ones before them, so a pass bought long ago can still push today's end
+  // out. Only pass rows are read (charges carry the pass plan key, see
+  // handlePaymentOrRefundEvent), then the refunds and disputes of those
+  // payments, so a user's subscription history never enters this read.
+  const passPlanKeys = Object.keys(PRODUCT_CATALOG).filter((planKey) => PRODUCT_CATALOG[planKey]!.pass);
+  const paymentIds = new Set<string>();
+  for (const planKey of passPlanKeys) {
+    const charges = await ctx.db.query("paymentEvents")
+      .withIndex("by_userId_planKey", (q) => q.eq("userId", userId).eq("planKey", planKey))
+      .collect();
+    for (const row of charges) if (row.type === "charge") paymentIds.add(row.dodoPaymentId);
+  }
+  const rows: Array<Doc<"paymentEvents">> = [];
+  for (const paymentId of paymentIds) {
+    const related = await ctx.db.query("paymentEvents")
+      .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
+      .collect();
+    rows.push(...related.filter((row) => row.userId === userId));
+  }
   return passCoverageFromPayments(rows, at);
 }
 
@@ -1929,26 +1956,13 @@ export async function handleSubscriptionActive(
   //
   // Falls through to the checkout email when neither source yields an address
   // (pre-#6335 sessions, phone-only signups, accounts predating the users row).
-  const signedLoginEmail = await resolveSignedCheckoutLoginEmail(
+  const { loginEmail, userRow } = await freshestLoginEmail(
+    ctx,
     userId,
     data.metadata,
     eventTimestamp,
     data.subscription_id,
   );
-  const userRow = await ctx.db
-    .query("users")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .first();
-  const userRowEmail = (userRow?.email ?? "").trim();
-  const userRowIsFresher =
-    userRow !== null &&
-    userRowEmail.length > 0 &&
-    signedLoginEmail !== null &&
-    userRow.lastSeenAt > signedLoginEmail.issuedAt;
-  const loginEmail =
-    signedLoginEmail !== null && !userRowIsFresher
-      ? signedLoginEmail.email
-      : userRowEmail;
   const recipientEmail = loginEmail.length > 0 ? loginEmail : email.trim();
   const checkoutEmailDiffers =
     loginEmail.length > 0 &&
@@ -2780,8 +2794,18 @@ export async function handlePaymentOrRefundEvent(
     // Carried from the checkout-session metadata bridge (set in
     // convex/payments/checkout.ts). Lets the duplicate-payment guard resolve a
     // pending row to its tierGroup (#4438). Undefined for sessions created
-    // before the bridge shipped or events that drop session metadata.
-    planKey: data.metadata?.wm_plan_key,
+    // before the bridge shipped or events that drop session metadata. A pass
+    // charge always records its pass plan, from the paid product when the
+    // metadata is missing, because pass coverage finds charges by plan key.
+    planKey: (type === "charge" && !data.subscription_id ? passPlanForPayment({
+      dodoPaymentId: data.payment_id,
+      type: "charge",
+      status,
+      amount,
+      planKey: data.metadata?.wm_plan_key,
+      rawPayload: data,
+      occurredAt: eventTimestamp,
+    }) : null) ?? data.metadata?.wm_plan_key,
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
   });
@@ -2890,7 +2914,7 @@ async function applyPassPaymentEvent(
   const grantsPlanKey = PRODUCT_CATALOG[planKey]!.pass!.grantsPlanKey;
   const accessUntil = coverage.find((c) => c.planKey === grantsPlanKey)?.currentPeriodEnd;
   if (accessUntil === undefined) return true;
-  const userEmail = await passRecipientEmail(ctx, userId, data.customer?.email);
+  const userEmail = await passRecipientEmail(ctx, userId, data, eventTimestamp);
   await ctx.scheduler.runAfter(0, internal.payments.passEmails.sendPassPurchaseEmails, {
     userId,
     ...(userEmail ? { userEmail } : {}),
@@ -2904,14 +2928,46 @@ async function applyPassPaymentEvent(
   return true;
 }
 
+/**
+ * The account's login email, from whichever of the signed checkout stamp and
+ * the `users` row was confirmed against Clerk last (#6335, see
+ * handleSubscriptionActive). Empty when neither has one. `logRef` only labels
+ * the warnings.
+ */
+async function freshestLoginEmail(
+  ctx: MutationCtx,
+  userId: string,
+  metadata: Record<string, string> | undefined,
+  eventTimestamp: number,
+  logRef: string,
+): Promise<{ loginEmail: string; userRow: Doc<"users"> | null }> {
+  const signedLoginEmail = await resolveSignedCheckoutLoginEmail(userId, metadata, eventTimestamp, logRef);
+  const userRow = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  const userRowEmail = (userRow?.email ?? "").trim();
+  const userRowIsFresher =
+    userRow !== null &&
+    userRowEmail.length > 0 &&
+    signedLoginEmail !== null &&
+    userRow.lastSeenAt > signedLoginEmail.issuedAt;
+  const loginEmail =
+    signedLoginEmail !== null && !userRowIsFresher
+      ? signedLoginEmail.email
+      : userRowEmail;
+  return { loginEmail, userRow };
+}
+
+/** Where the pass purchase email goes: the login email, else the checkout email. */
 async function passRecipientEmail(
   ctx: MutationCtx,
   userId: string,
-  payloadEmail: string | null | undefined,
+  data: DodoPaymentData,
+  eventTimestamp: number,
 ): Promise<string> {
-  const userRow = await ctx.db.query("users")
-    .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
-  return (userRow?.email ?? "").trim() || (payloadEmail ?? "").trim();
+  const { loginEmail } = await freshestLoginEmail(ctx, userId, data.metadata, eventTimestamp, data.payment_id);
+  return loginEmail || (data.customer?.email ?? "").trim();
 }
 
 /**
@@ -2924,9 +2980,13 @@ async function passRecipientEmail(
 async function bookPassExpiryReminders(
   ctx: MutationCtx,
   userId: string,
-  payloadEmail: string | null | undefined,
+  fallbackEmail: string | null | undefined,
 ): Promise<void> {
-  const userEmail = await passRecipientEmail(ctx, userId, payloadEmail);
+  // The reminder resolves its recipient when it sends (passReminderState);
+  // this address is only used when the account has none by then.
+  const userRow = await ctx.db.query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+  const userEmail = (userRow?.email ?? "").trim() || (fallbackEmail ?? "").trim();
   if (!userEmail) return;
   const now = Date.now();
   for (const pass of await passCandidatesAt(ctx, userId, now)) {

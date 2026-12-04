@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { signUserId } from "../lib/identitySigning";
+import { signCheckoutLoginEmail, signUserId } from "../lib/identitySigning";
 import { passCoverageForUser, passCoverageFromPayments } from "../payments/subscriptionHelpers";
 import { formatAccessEndDateZh, passExpiryReminderEmail, passPurchaseEmail } from "../payments/passEmails";
 
@@ -67,6 +67,17 @@ describe("passCoverageFromPayments", () => {
     const refund = (amount: number): Row => ({ ...charge("pay_1", now), type: "refund", amount });
     expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund(19900)], now)).toEqual([]);
     expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund(5000)], now)).toHaveLength(1);
+  });
+
+  test("the same refund delivered twice counts once", () => {
+    const refund = (refundId: string): Row => ({ ...charge("pay_1", now), type: "refund", amount: 10000, rawPayload: { refund_id: refundId } });
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund("ref_1"), refund("ref_1")], now)).toHaveLength(1);
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund("ref_1"), refund("ref_2")], now)).toEqual([]);
+  });
+
+  test("a refund Dodo marks full removes the pass even with no amount", () => {
+    const refund: Row = { ...charge("pay_1", now), type: "refund", amount: 0, rawPayload: { refund_id: "ref_1", is_partial: false, amount: null } };
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund], now)).toEqual([]);
   });
 
   test("a lost dispute removes the pass", () => {
@@ -222,6 +233,49 @@ describe("pass payment webhooks", () => {
     });
   }
 
+  test("a pass found only from the cart product still grants access", async () => {
+    const t = await setup();
+    const productId = PRODUCT_CATALOG.pro_pass_30d.dodoProductId!;
+    await deliver(t, "wh_pass_cart", passPayment("payment.succeeded", {
+      metadata: { wm_user_id: USER_ID },
+      product_cart: [{ product_id: productId, quantity: 1 }],
+    }), Date.now());
+    expect((await entitlement(t))?.planKey).toBe("pro_monthly");
+  });
+
+  test("a sole pass schedules a coverage recheck at its end", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    const row = await entitlement(t);
+    expect(row?.coverageRecheckJobId).toBeDefined();
+    const job = await t.run((ctx) => ctx.db.system.get(row!.coverageRecheckJobId!));
+    expect(job?.scheduledTime).toBe(paidAt + 30 * DAY_MS);
+  });
+
+  test("the purchase email goes to the signed login email when it is newer than the users row", async () => {
+    process.env.DODO_IDENTITY_SIGNING_SECRET = "pass-email-signing-secret";
+    try {
+      const t = await setup();
+      const paidAt = Date.now();
+      await t.run((ctx) => ctx.db.insert("users", {
+        userId: USER_ID, email: "old@example.com", firstSeenAt: paidAt - 10 * DAY_MS, lastSeenAt: paidAt - 5 * DAY_MS,
+      }));
+      const metadata = {
+        wm_user_id: USER_ID,
+        wm_plan_key: "pro_pass_30d",
+        wm_login_email: "new@example.com",
+        wm_login_email_sig: await signCheckoutLoginEmail(USER_ID, "new@example.com", paidAt - 60_000),
+      };
+      await deliver(t, "wh_pass_1", passPayment("payment.succeeded", { metadata }), paidAt);
+      const purchase = (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+        .find((job) => job.name.includes("sendPassPurchaseEmails"));
+      expect((purchase?.args[0] as { userEmail?: string }).userEmail).toBe("new@example.com");
+    } finally {
+      delete process.env.DODO_IDENTITY_SIGNING_SECRET;
+    }
+  });
+
   test("a subscription payment is not mistaken for a pass", async () => {
     const t = await setup();
     await deliver(
@@ -253,9 +307,25 @@ describe("pass expiry reminder", () => {
       userId: USER_ID,
       grantsPlanKey: "pro_monthly",
       accessUntil: paidAt + 60 * DAY_MS,
+      fallbackEmail: "buyer@example.com",
     });
     expect(first.send).toBe(false);
     expect(second.send).toBe(true);
+  });
+
+  test("is sent to the address on the account when it is sent", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await t.run((ctx) => ctx.db.insert("users", {
+      userId: USER_ID, email: "changed@example.com", firstSeenAt: paidAt, lastSeenAt: paidAt + DAY_MS,
+    }));
+    const state = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID,
+      grantsPlanKey: "pro_monthly",
+      accessUntil: paidAt + 30 * DAY_MS,
+    });
+    expect(state).toEqual({ send: true, recipient: "changed@example.com" });
   });
 
   test("refunding one of two stacked passes books a reminder for the new end", async () => {
@@ -276,6 +346,7 @@ describe("pass expiry reminder", () => {
       userId: USER_ID,
       grantsPlanKey: "pro_monthly",
       accessUntil: newEnd,
+      fallbackEmail: "buyer@example.com",
     });
     expect(state.send).toBe(true);
   });
