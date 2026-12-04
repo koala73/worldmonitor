@@ -830,6 +830,7 @@ export interface LazyDepartureSnapshot {
   storedTabs?: StoredTabsSnapshot;
   capturedMarker?: string | null;
   pendingDeletes?: readonly string[];
+  pendingDeletesAccount?: string | null;
 }
 
 /**
@@ -852,18 +853,12 @@ export function signOutTabSync(
   const leaver = current && (!userId || markerAccount(current) === userId) ? current : userId || null;
   const leaverAccount = leaver ? markerAccount(leaver) : '';
 
-  if (leaverAccount && snapshot?.pendingDeletes && snapshot.pendingDeletes.length > 0) {
-    const metaRead = safeStorageGetChecked(META_KEY);
-    const meta = metaRead.ok ? parseTabSyncMeta(metaRead.value) : null;
-    const alreadyDeparted = Boolean(
-      meta
-      && current
-      && markerAccount(current) === leaverAccount
-      && meta.departed?.includes(current),
-    );
-    if (!alreadyDeparted) {
-      queuePendingTombstones(leaverAccount, snapshot.pendingDeletes);
-    }
+  // Pre-departure deletes captured by the lazy facade before this window
+  // signed out carry their own account provenance: do not discard them even
+  // if another window already recorded `meta.departed` for the same marker.
+  const deleteOwner = snapshot?.pendingDeletesAccount || leaverAccount;
+  if (deleteOwner && snapshot?.pendingDeletes && snapshot.pendingDeletes.length > 0) {
+    queuePendingTombstones(deleteOwner, snapshot.pendingDeletes);
   }
 
   let gone = { left: 0, saved: true };
@@ -874,13 +869,14 @@ export function signOutTabSync(
       gone = recordDepartures([leaver], host, snapshot?.storedTabs);
     }
   }
-  // If departure recording did not write META_KEY for `leaverAccount` (e.g.
-  // already marked departed or no leaver), still try to flush any queued
-  // tombstones durably; if storage refuses, they stay in memory for retry.
-  if (leaverAccount && (pendingTombstonesByAccount.get(leaverAccount)?.size ?? 0) > 0) {
+  // If departure recording did not write META_KEY for `deleteOwner` (e.g.
+  // another window already recorded this departure marker, or no leaver),
+  // still flush any queued tombstones durably; if storage refuses, they stay
+  // in memory for retry.
+  if (deleteOwner && (pendingTombstonesByAccount.get(deleteOwner)?.size ?? 0) > 0) {
     const metaRead = safeStorageGetChecked(META_KEY);
     const meta = metaRead.ok ? parseTabSyncMeta(metaRead.value) : null;
-    if (meta && meta.userId === leaverAccount) {
+    if (meta && meta.userId === deleteOwner) {
       saveTabSyncMeta(meta);
     }
   }

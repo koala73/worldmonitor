@@ -344,4 +344,87 @@ describe('tab-cloud-sync-lazy race guards', () => {
       setItemSpy.mockRestore();
     }
   });
+
+  it('persists pre-departure deletes even when another window already recorded departure, while ignoring post-departure deletes', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const realDriver = await vi.importActual<typeof import('@/services/tab-cloud-sync')>('@/services/tab-cloud-sync');
+    realDriver.__resetTabSyncForTests();
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return realDriver;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const signedInKey = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+
+    localStorage.setItem(signedInKey, 'user-a#1');
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: {
+        'tab-1': { version: 1, hash: 'h1' },
+        'tab-pre-del': { version: 1, hash: 'h2' },
+        'tab-post-del': { version: 1, hash: 'h3' },
+      },
+      tombstones: [],
+      carried: {},
+    }));
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    const host = makeHost(() => ({
+      activeTabId: 'tab-1',
+      tabs: [makeTab('tab-1', 'Main'), makeTab('tab-new-after-depart', 'Post Depart')],
+    }));
+
+    const startPromise = lazy.startTabSyncForUser({
+      userId: 'user-a',
+      cloudSyncEnabled: true,
+      host,
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => false,
+    });
+
+    // 1. User deletes tab-pre-del BEFORE another window marks user-a#1 departed.
+    lazy.recordTabDeleted('tab-pre-del');
+
+    // 2. Another window records user-a#1 as departed with heldBack: ['tab-1'].
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: {
+        'tab-1': { version: 1, hash: 'h1' },
+        'tab-pre-del': { version: 1, hash: 'h2' },
+        'tab-post-del': { version: 1, hash: 'h3' },
+      },
+      tombstones: [],
+      carried: {},
+      heldBack: ['tab-1'],
+      signedOut: true,
+      departed: ['user-a#1'],
+    }));
+
+    // 3. A delete AFTER user-a#1 is already departed must not be attributed to user-a.
+    lazy.recordTabDeleted('tab-post-del');
+
+    // 4. This window now signs out user-a and finishes loading the driver.
+    lazy.signOutTabSync(host, 'user-a');
+    releaseImport();
+    await startPromise;
+    await lazy.__flushPendingTabSyncDepartureForTests();
+
+    const savedMeta = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as {
+      tombstones?: string[];
+      heldBack?: string[];
+      departed?: string[];
+    };
+    expect(savedMeta.tombstones).toEqual(['tab-pre-del']);
+    // Departure recording remains idempotent: existing heldBack is not overwritten.
+    expect(savedMeta.heldBack).toEqual(['tab-1']);
+    expect(savedMeta.departed).toEqual(['user-a#1']);
+  });
 });

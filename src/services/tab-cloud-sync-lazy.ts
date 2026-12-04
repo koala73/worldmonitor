@@ -109,8 +109,26 @@ export function notifyTabsChangedLocally(): void {
   getLoadedTabCloudSyncRuntime()?.notifyTabsChangedLocally();
 }
 
+function isCurrentSignInAlreadyDeparted(userId: string): boolean {
+  const markerRead = safeStorageGetChecked(SIGNED_IN_KEY);
+  if (!markerRead.ok || !markerRead.value) return false;
+  const marker = markerRead.value;
+  if (markerAccount(marker) !== userId) return false;
+  const metaRead = safeStorageGetChecked(META_KEY);
+  if (!metaRead.ok || !metaRead.value) return false;
+  try {
+    const parsed: unknown = JSON.parse(metaRead.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const departed = (parsed as { departed?: unknown }).departed;
+    return Array.isArray(departed) && departed.includes(marker);
+  } catch {
+    return false;
+  }
+}
+
 export function recordTabDeleted(tabId: string): void {
   if (pendingSignInGen === authGeneration) {
+    if (pendingSignInUserId && isCurrentSignInAlreadyDeparted(pendingSignInUserId)) return;
     if (!pendingDeletedTabIds.includes(tabId)) pendingDeletedTabIds.push(tabId);
     return;
   }
@@ -194,13 +212,14 @@ export async function startTabSyncForUser(options: {
  */
 export function signOutTabSync(host: TabSyncHost, userId?: string | null): void {
   authGeneration += 1;
-  const departingDeletes = (
+  const departingDeletesAccount = (
     pendingSignInUserId !== null
     && (!userId || userId === pendingSignInUserId)
     && pendingDeletedTabIds.length > 0
   )
-    ? pendingDeletedTabIds.splice(0)
-    : [];
+    ? pendingSignInUserId
+    : null;
+  const departingDeletes = departingDeletesAccount ? pendingDeletedTabIds.splice(0) : [];
   clearPendingSignInMutations();
 
   const loaded = getLoadedTabCloudSyncRuntime();
@@ -240,6 +259,7 @@ export function signOutTabSync(host: TabSyncHost, userId?: string | null): void 
         storedTabs: capturedStored,
         capturedMarker,
         pendingDeletes: departingDeletes,
+        pendingDeletesAccount: departingDeletesAccount,
       });
     } catch (err) {
       console.warn('[tab-sync] Failed to load tab-cloud-sync for sign-out:', err);
