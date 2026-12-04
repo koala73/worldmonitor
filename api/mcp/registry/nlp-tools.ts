@@ -67,7 +67,15 @@ const CLASSIFY_SEVERITIES = [
   'SEVERITY_LEVEL_HIGH', 'SEVERITY_LEVEL_MEDIUM', 'SEVERITY_LEVEL_LOW',
 ];
 const EXTRACT_TEXT_MAX_CHARS = 2048; // issue #5697's 2 KB arbitrary-text cap
-const NLP_DIGEST_TIMEOUT_MS = 6_000;
+// How long a tool waits for the digest, counted from the tool's start. A cold
+// list-feed-digest answers ~15 s after its request starts: its 14 s fetcher
+// timeout (DIGEST_RESPONSE_TIMEOUT_MS) ends the build and it serves the stale
+// fallback. 18 s covers that with 3 s for network and assembly. The rest of
+// the 25 s Edge first-byte ceiling (7 s) is the MCP request's own work: auth,
+// rate limit and quota reservation before the tool (a few Redis round trips),
+// then parsing and clustering after it. A digest slower than this (its own
+// response deadline is 22 s) is reported as a retryable source outage.
+const NLP_DIGEST_TIMEOUT_MS = 18_000;
 const NLP_UA = 'worldmonitor-mcp-edge/1.0';
 /** verify_claim's published fact-checks (#9094): cited ratings, never a WorldMonitor verdict. */
 type FactCheckBlock = { state: FactCheckLookup['state']; label: string; caveat: string; items: FactCheckLookup['factChecks'] };
@@ -384,6 +392,8 @@ async function fetchNlpNewsItems(
   // the execution context fails typecheck instead of silently dropping the
   // self-hosted transport token.
   execution: McpToolExecutionContext | undefined,
+  // A caller that awaits other work first passes what is left of the budget.
+  timeoutMs = NLP_DIGEST_TIMEOUT_MS,
 ): Promise<NlpDigestFetch> {
   const pool = isPoolScope(scope);
   const scopeCategories = [...new Set(scope.editions.flatMap((edition) => NEWS_POOL_LAYOUT.editions[edition] ?? []))];
@@ -409,14 +419,29 @@ async function fetchNlpNewsItems(
   // One downstream call either way, so a widened read weighs what a default read does.
   const url = `${base}/api/news/v1/${path}?${query}`;
   const auth = await buildAuthHeaders(context, 'GET', url, null);
-  const res = await fetchMcpDownstream(url, {
-    headers: { ...auth, 'User-Agent': NLP_UA },
-    signal: AbortSignal.timeout(NLP_DIGEST_TIMEOUT_MS),
-  }, execution);
-  await assertToolFetchOk(res, path);
+  let body: unknown;
+  try {
+    const res = await fetchMcpDownstream(url, {
+      headers: { ...auth, 'User-Agent': NLP_UA },
+      signal: AbortSignal.timeout(Math.max(0, timeoutMs)),
+    }, execution);
+    await assertToolFetchOk(res, path);
+    // Inside the try: the timeout also aborts the body read.
+    body = await res.json();
+  } catch (err) {
+    // A digest that did not answer in time is a source outage the caller can
+    // retry, not an implementation failure.
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      const keys = pool
+        ? scope.editions.flatMap((edition) => scope.languages.map((lang) => `news:digest:v1:${edition}:${lang}`))
+        : [`news:digest:v1:${scope.editions[0]!}:en`];
+      throw new McpSourceUnavailableError(`${path} timed out`, [], keys);
+    }
+    throw err;
+  }
   return pool
-    ? nlpPoolFetch(await res.json() as NlpPoolBody, category)
-    : nlpDigestFetch(await res.json() as NlpDigestBody, scope.editions[0]!, category);
+    ? nlpPoolFetch(body as NlpPoolBody, category)
+    : nlpDigestFetch(body as NlpDigestBody, scope.editions[0]!, category);
 }
 
 /** One digest item, bounded field by field. The caller has checked title and source. */
@@ -1179,6 +1204,7 @@ export const NLP_TOOLS: ToolDef[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _execute: async (params, base, context, execution) => {
+      const startedAt = Date.now();
       // Not argStr: it lowercases, and the card echoes the claim as given.
       const claim = (typeof params.claim === 'string' ? params.claim : '').trim().slice(0, CLAIM_MAX_CHARS);
       const empty = { ...buildClaimCard(claim, []), generatedAt: '' };
@@ -1202,7 +1228,11 @@ export const NLP_TOOLS: ToolDef[] = [
         };
       }
       // The claim pool searches the English full edition's feeds; other languages need translation first.
-      const digest = await fetchNlpNewsItems(base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution);
+      // The pool search and fact-check lookup above already spent part of the digest budget.
+      const digest = await fetchNlpNewsItems(
+        base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution,
+        NLP_DIGEST_TIMEOUT_MS - (Date.now() - startedAt),
+      );
       return {
         ...claimCardWithOutletProfiles(claim, digest.items),
         factChecks,
