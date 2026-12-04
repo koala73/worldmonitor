@@ -641,7 +641,8 @@ export function collapseMediaProvenance(
     };
   }
 
-  const dsu = new DisjointSet(bounded.length);
+  const sightings = normalizeHistoricalSightings(options.historicalSightings);
+  const dsu = new DisjointSet(bounded.length + sightings.length);
   for (let i = 0; i < bounded.length; i++) {
     const a = bounded[i]!;
     for (let j = i + 1; j < bounded.length; j++) {
@@ -654,17 +655,28 @@ export function collapseMediaProvenance(
     }
   }
 
-  const sightings = normalizeHistoricalSightings(options.historicalSightings);
-  // Bridge distinct current items matched to the exact same historical URL/dHash identity.
-  for (const sighting of sightings) {
-    let firstMatch = -1;
+  // Group historical records sharing an exact canonical URL or dHash, then attach matching current items.
+  const histUrlOwner = new Map<string, number>();
+  const histHashOwner = new Map<string, number>();
+  for (let s = 0; s < sightings.length; s++) {
+    const sighting = sightings[s]!;
+    const histNode = bounded.length + s;
+    if (sighting.canonicalUrl !== null) {
+      const prev = histUrlOwner.get(sighting.canonicalUrl);
+      if (prev !== undefined) dsu.union(prev, histNode);
+      else histUrlOwner.set(sighting.canonicalUrl, histNode);
+    }
+    if (sighting.dHash !== null) {
+      const prev = histHashOwner.get(sighting.dHash);
+      if (prev !== undefined) dsu.union(prev, histNode);
+      else histHashOwner.set(sighting.dHash, histNode);
+    }
     for (let i = 0; i < bounded.length; i++) {
       const item = bounded[i]!;
       const exactUrl = sighting.canonicalUrl !== null && item.canonicalUrl === sighting.canonicalUrl;
       const exactHash = sighting.dHash !== null && item.dHash === sighting.dHash;
       if (exactUrl || exactHash) {
-        if (firstMatch === -1) firstMatch = i;
-        else dsu.union(firstMatch, i);
+        dsu.union(i, histNode);
       }
     }
   }
@@ -679,7 +691,7 @@ export function collapseMediaProvenance(
 
   const origins: MediaOriginGroup[] = [];
 
-  for (const members of buckets.values()) {
+  for (const [root, members] of buckets.entries()) {
     const earliest = members[0]!;
     const canonicalUrl = members.find((m) => m.canonicalUrl !== null)?.canonicalUrl ?? null;
     const representativeDHash = members.find((m) => m.dHash !== null)?.dHash ?? null;
@@ -714,7 +726,9 @@ export function collapseMediaProvenance(
     let priorSeenAtMs: number | null = null;
     let priorTitle: string | null = null;
 
-    for (const sighting of sightings) {
+    for (let s = 0; s < sightings.length; s++) {
+      const sighting = sightings[s]!;
+      const inComponent = dsu.find(bounded.length + s) === root;
       const urlMatched = sighting.canonicalUrl !== null && memberUrls.has(sighting.canonicalUrl);
       const hashMatched =
         sighting.dHash !== null &&
@@ -722,7 +736,7 @@ export function collapseMediaProvenance(
           const d = hammingDistance64(h, sighting.dHash);
           return d !== null && d <= maxHamming;
         });
-      if (urlMatched || hashMatched) {
+      if (inComponent || urlMatched || hashMatched) {
         earliestHistorical = sighting;
         if (sighting.firstSeenAtMs <= cutoffMs) {
           recycledAcrossWindows = true;

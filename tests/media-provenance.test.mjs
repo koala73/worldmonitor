@@ -394,6 +394,42 @@ describe('Perceptual repost collapse and recycled-window provenance', () => {
     assert.equal(bridged.origins[0]?.itemCount, 2);
     assert.equal(bridged.origins[0]?.firstSeenUploader, 'first_witness');
     assert.equal(bridged.origins[0]?.firstSeenAt, '2026-10-20T11:00:00.000Z');
+
+    // Also bridge two distinct URL-only current items connected across two historical rows sharing one dHash.
+    const urlOnlyCurrent = [
+      { id: 'cur-a', url: 'https://cdn.example.org/url-a.jpg', seenAtMs: tNow, uploader: 'chan_a' },
+      { id: 'cur-b', url: 'https://mirror.example.org/url-b.jpg', seenAtMs: tNow + 5_000, uploader: 'chan_b' },
+      { id: 'unrelated', url: 'https://other.example.org/distinct.jpg', seenAtMs: tNow + 10_000, uploader: 'chan_c' },
+    ];
+    const multiRowBridged = collapseMediaProvenance(urlOnlyCurrent, {
+      historicalSightings: [
+        {
+          url: 'https://cdn.example.org/url-a.jpg',
+          dHash: '0f1e2d3c4b5a6978',
+          firstSeenAtMs: tHist - 60_000,
+          firstSeenUploader: 'early_src',
+          outlet: 'Early Outlet',
+        },
+        {
+          url: 'https://mirror.example.org/url-b.jpg',
+          dHash: '0f1e2d3c4b5a6978',
+          firstSeenAtMs: tHist,
+          firstSeenUploader: 'later_src',
+          outlet: 'Later Outlet',
+        },
+        {
+          url: 'https://unrelated-archive.example.org/else.jpg',
+          dHash: 'ffffffffffffffff',
+          firstSeenAtMs: tHist - 120_000,
+          firstSeenUploader: 'other_src',
+        },
+      ],
+    });
+    assert.equal(multiRowBridged.originCount, 2);
+    assert.equal(multiRowBridged.repostCount, 1);
+    assert.equal(multiRowBridged.origins[0]?.itemCount, 2);
+    assert.equal(multiRowBridged.origins[0]?.firstSeenUploader, 'early_src');
+    assert.equal(multiRowBridged.origins[1]?.itemCount, 1);
   });
 
   it('rejects out-of-range Date timestamps, breaks title ties deterministically, and picks older batch vs historical prior', () => {
