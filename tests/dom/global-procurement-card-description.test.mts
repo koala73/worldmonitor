@@ -85,6 +85,19 @@ describe('Global procurement card description', () => {
     expect(el.querySelector('.award-desc')?.textContent).toBe('See example.org ↗. Then apply.');
   });
 
+  it('stops the text at the preview limit after a link that crosses it', () => {
+    const el = render(response(`${'a'.repeat(230)} https://example.org/ ${'b'.repeat(1000)}`));
+    const text = el.querySelector('.award-desc')?.textContent ?? '';
+    expect(text).toBe(`${'a'.repeat(230)} example.org ↗…`);
+  });
+
+  it('keeps balanced closing brackets inside the link and strips unmatched ones', () => {
+    const el = render(response('See https://example.org/tender_(2026) and (https://example.org/x).'));
+    const links = [...el.querySelectorAll('.award-desc a')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['https://example.org/tender_(2026)', 'https://example.org/x']);
+    expect(el.querySelector('.award-desc')?.textContent).toBe('See example.org ↗ and (example.org ↗).');
+  });
+
   it('does not show a partial-coverage banner', () => {
     const el = render(response('Plain text', 'partial'));
     expect(el.textContent).not.toContain('Partial coverage');

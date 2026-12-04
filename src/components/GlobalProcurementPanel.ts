@@ -1128,7 +1128,26 @@ export class GlobalProcurementPanel extends Panel {
 
 const DESCRIPTION_MAX_CHARS = 240;
 const DESCRIPTION_URL_RE = /https?:\/\/[^\s<>"']+/g;
-const URL_TRAILING_PUNCTUATION_RE = /[.,;:!?)\]}]+$/;
+const URL_TRAILING_PUNCTUATION = '.,;:!?';
+const URL_CLOSING_BRACKETS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+
+/** Drop trailing sentence punctuation and closing brackets the URL never opened. */
+function trimUrl(url: string): string {
+  let end = url.length;
+  while (end > 0) {
+    const last = url[end - 1]!;
+    if (URL_TRAILING_PUNCTUATION.includes(last)) {
+      end -= 1;
+      continue;
+    }
+    const opener = URL_CLOSING_BRACKETS[last];
+    if (!opener) break;
+    const head = url.slice(0, end);
+    if (head.split(opener).length >= head.split(last).length) break;
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
 
 /** Short link text for a URL: its host without "www.", plus an external-link arrow. */
 function linkLabel(url: string): string {
@@ -1149,7 +1168,7 @@ function renderDescription(description: string): string {
   let used = 0;
   let cursor = 0;
   const appendText = (text: string): boolean => {
-    const room = DESCRIPTION_MAX_CHARS - used;
+    const room = Math.max(0, DESCRIPTION_MAX_CHARS - used);
     if (text.length > room) {
       html += `${escapeHtml(text.slice(0, room))}…`;
       return false;
@@ -1160,7 +1179,7 @@ function renderDescription(description: string): string {
   };
   for (const match of description.matchAll(DESCRIPTION_URL_RE)) {
     if (!appendText(description.slice(cursor, match.index))) return html;
-    const url = match[0].replace(URL_TRAILING_PUNCTUATION_RE, '');
+    const url = trimUrl(match[0]);
     cursor = match.index + url.length;
     if (used >= DESCRIPTION_MAX_CHARS) return `${html}…`;
     const safeUrl = sanitizeUrl(url);
