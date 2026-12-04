@@ -1255,7 +1255,7 @@ export function shouldEnvelopeKey(key) {
 
 export async function writeExtraKey(key, data, ttl, envelopeMeta, options = {}) {
   const { url, token } = getRedisCredentials();
-  const payload = serializeExtraKeyValue(key, data, envelopeMeta);
+  const payload = serializeExtraKeyValue(key, data, envelopeMeta, options);
   // options.lockFence (runSeed only): write only while the run still holds
   // its seed lock (SM-122).
   const lockFence = options?.lockFence;
@@ -1276,14 +1276,21 @@ export async function writeExtraKey(key, data, ttl, envelopeMeta, options = {}) 
 }
 
 /** Serialize an extra key exactly as it is persisted to Redis. */
-export function serializeExtraKeyValue(key, data, envelopeMeta) {
+export function serializeExtraKeyValue(key, data, envelopeMeta, options = {}) {
   const value = envelopeMeta && shouldEnvelopeKey(key) ? buildEnvelope({ ...envelopeMeta, data }) : data;
-  return JSON.stringify(value);
+  const json = JSON.stringify(value);
+  if (options?.compressPayload) {
+    if (Buffer.byteLength(json, 'utf8') > MAX_DECODED_PAYLOAD_BYTES) {
+      throw new Error(`Extra key ${key} payload too large: ${(Buffer.byteLength(json, 'utf8') / 1024 / 1024).toFixed(1)}MB decoded > ${MAX_DECODED_PAYLOAD_BYTES / 1024 / 1024}MB decode limit`);
+    }
+    return encodeGzipPayload(json);
+  }
+  return json;
 }
 
 /** Return the UTF-8 size of an extra-key value as Redis receives it. */
-export function extraKeyPayloadBytes(key, data, envelopeMeta) {
-  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta), 'utf8');
+export function extraKeyPayloadBytes(key, data, envelopeMeta, options = {}) {
+  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta, options), 'utf8');
 }
 
 /**
@@ -1385,11 +1392,11 @@ export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaT
   return true;
 }
 
-export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra) {
+export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra, options = {}) {
   // Resolve (and reject) the meta key BEFORE the data write: a colliding pair
   // must fail the run with the previous value intact, not after erasing it.
   const metaKey = resolveSeedMetaKey(key, metaKeyOverride);
-  await writeExtraKey(key, data, ttl);
+  await writeExtraKey(key, data, ttl, undefined, options);
   // The data TTL is right here, so the meta never has to be the shorter of the
   // two. seed-economy's four EIA weekly keys (21d data, 14d health budget) rode
   // the bare 7d default and went silent-OK for the 14 days in between.

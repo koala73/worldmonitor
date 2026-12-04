@@ -160,6 +160,10 @@ export function downsamplePath(path) {
   return out;
 }
 
+function roundCoord(n) {
+  return Math.round(n * 1e5) / 1e5;
+}
+
 export function centroidOfPath(path) {
   if (!Array.isArray(path) || path.length === 0) return null;
   let lon = 0;
@@ -168,7 +172,7 @@ export function centroidOfPath(path) {
     lon += point[0];
     lat += point[1];
   }
-  return [lon / path.length, lat / path.length];
+  return [roundCoord(lon / path.length), roundCoord(lat / path.length)];
 }
 
 function textOf(...values) {
@@ -176,12 +180,6 @@ function textOf(...values) {
     if (typeof value === 'string' && value.trim()) return value.trim();
   }
   return '';
-}
-
-function epochMs(value) {
-  if (value == null || value === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
 }
 
 function restrictionType(item) {
@@ -204,34 +202,41 @@ export function normalizeTorontoRoadRecord(item) {
   const decoded = parseGeoPolyline(
     item?.geoPolyline ?? item?.GeoPolyline ?? item?.EncodedPolyline ?? item?.encodedPolyline,
   );
-  const path = downsamplePath(decoded);
-  const centroid = (lat != null && lon != null) ? [lon, lat] : centroidOfPath(decoded);
+  const rawPath = downsamplePath(decoded);
+  const path = rawPath && rawPath.length > 1
+    ? rawPath.map(([x, y]) => [roundCoord(x), roundCoord(y)])
+    : null;
+  const rawCentroid = (lat != null && lon != null) ? [lon, lat] : centroidOfPath(decoded);
+  const centroid = rawCentroid ? [roundCoord(rawCentroid[0]), roundCoord(rawCentroid[1])] : null;
   const isFullClosure = type === 'ROAD_CLOSED';
   const id = String(item?.id ?? item?.ID ?? item?.Id ?? '');
+  const lanesAffected = item?.directionsAffected ?? item?.lanesAffected ?? null;
+  const headline = textOf(item?.name, item?.road, item?.headline);
+  const roadwayName = textOf(item?.road, item?.roadwayName);
+  const currImpact = item?.currImpact ?? item?.maxImpact ?? null;
+  const district = textOf(item?.district, item?.District) || null;
   return {
     id,
     kind: 'event',
-    lat,
-    lon,
+    // Open-tab compatibility: isCanadaRoadRecord requires lat/lon (null allowed)
+    // and a string description; DeckGLMap renders strictly from centroid/path
+    // and never displays description.
+    lat: null,
+    lon: null,
     centroid,
     severity: severityOf(item, { isFullClosure, type }),
     eventType: type,
-    type,
     isFullClosure,
-    lanesAffected: item?.directionsAffected ?? item?.lanesAffected ?? null,
-    roadwayName: textOf(item?.road, item?.roadwayName),
-    headline: textOf(item?.name, item?.road, item?.headline),
-    description: textOf(item?.description, item?.name),
-    path: path && path.length > 1 ? path : null,
+    lanesAffected,
+    ...(!headline && roadwayName ? { roadwayName } : {}),
+    headline,
+    description: '',
+    ...(path ? { path } : {}),
     jurisdiction: TORONTO_ROADS_JURISDICTION,
-    source: TORONTO_ROADS_SOURCE,
-    district: textOf(item?.district, item?.District) || null,
-    currImpact: item?.currImpact ?? item?.maxImpact ?? null,
-    createdTime: epochMs(item?.createdTime ?? item?.created),
-    lastUpdated: epochMs(item?.lastUpdated ?? item?.updated),
-    startTime: epochMs(item?.startTime ?? item?.start),
-    endTime: epochMs(item?.endTime ?? item?.end),
-    resource: 'road_restrictions',
+    // DeckGLMap tooltip uses `lanesAffected || currImpact || district`, so only
+    // ship fallback fields when an earlier field is absent.
+    ...(!lanesAffected && currImpact ? { currImpact } : {}),
+    ...(!lanesAffected && !currImpact && district ? { district } : {}),
   };
 }
 
@@ -249,9 +254,10 @@ export function normalizeTorontoRoadList(body) {
 }
 
 export function rankRecord(record) {
-  if (record.isFullClosure || record.type === 'ROAD_CLOSED') return 0;
+  const eventType = record.eventType || record.type;
+  if (record.isFullClosure || eventType === 'ROAD_CLOSED') return 0;
   if (record.severity === 'Extreme') return 1;
-  if (record.type === 'HAZARD' || record.severity === 'Severe') return 2;
+  if (eventType === 'HAZARD' || record.severity === 'Severe') return 2;
   if (String(record.currImpact || '').toLowerCase() === 'high') return 3;
   if (record.centroid) return 4;
   return 5;
