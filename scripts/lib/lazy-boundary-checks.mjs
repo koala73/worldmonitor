@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import { basename, join, relative } from 'path';
+import ts from 'typescript';
 
 function walkTsFiles(dir) {
   if (!existsSync(dir)) return [];
@@ -16,61 +17,117 @@ function walkTsFiles(dir) {
   return results;
 }
 
-function isIgnored(lines, index) {
-  return (
-    lines[index].includes('boundary-ignore') ||
-    (index > 0 && lines[index - 1].includes('boundary-ignore'))
-  );
+function parseSource(filePath, text) {
+  const lines = text.split('\n');
+  const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, scriptKind);
+  return { sf, lines };
 }
 
-/**
- * Strips TypeScript type-only `import('...')` expressions (e.g., `typeof import(...)`
- * or `: import('...').Foo`) so only runtime dynamic imports remain on a line.
- */
-function stripTypeImportExpressions(line) {
-  if (/^\s*(?:export\s+)?type\s+\w/.test(line)) return '';
-  return line
-    .replace(/\btypeof\s+import\s*\([^)]*\)/g, '')
-    .replace(/:\s*import\s*\([^)]*\)/g, '')
-    .replace(/<\s*import\s*\([^)]*\)/g, '')
-    .replace(/\bas\s+import\s*\([^)]*\)/g, '');
+function getLineNumber(sf, node) {
+  return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+}
+
+function isNodeIgnored(sf, lines, node) {
+  const startLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
+  const endLine = sf.getLineAndCharacterOfPosition(node.getEnd()).line;
+  if (lines[startLine]?.includes('boundary-ignore')) return true;
+  if (startLine > 0 && lines[startLine - 1]?.includes('boundary-ignore')) return true;
+  if (endLine !== startLine && lines[endLine]?.includes('boundary-ignore')) return true;
+  return false;
+}
+
+function isTypeOnlyImportDecl(node) {
+  const clause = node.importClause;
+  if (!clause) return false; // side-effect `import '...'` is a runtime import
+  if (clause.isTypeOnly) return true;
+  if (
+    !clause.name &&
+    clause.namedBindings &&
+    ts.isNamedImports(clause.namedBindings) &&
+    clause.namedBindings.elements.length > 0 &&
+    clause.namedBindings.elements.every((el) => el.isTypeOnly)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isTypeOnlyExportDecl(node) {
+  if (node.isTypeOnly) return true;
+  if (
+    node.exportClause &&
+    ts.isNamedExports(node.exportClause) &&
+    node.exportClause.elements.length > 0 &&
+    node.exportClause.elements.every((el) => el.isTypeOnly)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getRuntimeDynamicImportSpecifier(node) {
+  if (
+    ts.isCallExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    node.arguments.length >= 1 &&
+    ts.isStringLiteralLike(node.arguments[0])
+  ) {
+    return node.arguments[0].text;
+  }
+  return null;
+}
+
+function visitAst(node, visitor) {
+  visitor(node);
+  ts.forEachChild(node, (child) => visitAst(child, visitor));
 }
 
 /**
  * Rule 4: Barrel-blocked dynamic imports.
  * Any module under `src/services/` that is dynamically imported at runtime
- * (`import('@/services/<mod>')`) must not be statically re-exported by
- * `src/services/index.ts`, or Rollup merges it back into the eager barrel chunk.
+ * (`import('@/services/<mod>')`) must not be statically re-exported as a value
+ * by `src/services/index.ts`, or Rollup merges it back into the eager barrel chunk.
  */
 export function checkBarrelBlockedDynamicImports(rootDir) {
   const barrelPath = join(rootDir, 'src', 'services', 'index.ts');
   if (!existsSync(barrelPath)) return [];
 
-  const barrelLines = readFileSync(barrelPath, 'utf8').split('\n');
+  const barrelText = readFileSync(barrelPath, 'utf8');
+  const { sf: barrelSf, lines: barrelLines } = parseSource(barrelPath, barrelText);
   const barrelExports = new Map(); // mod -> { line, text }
-  for (let i = 0; i < barrelLines.length; i++) {
-    const line = barrelLines[i];
-    if (isIgnored(barrelLines, i)) continue;
-    const match = line.match(/^\s*export\s+(?:\*|\{[^}]*\})\s+from\s+['"]\.\/([A-Za-z0-9._-]+)['"]/);
+
+  for (const stmt of barrelSf.statements) {
+    if (!ts.isExportDeclaration(stmt) || !stmt.moduleSpecifier || !ts.isStringLiteral(stmt.moduleSpecifier)) {
+      continue;
+    }
+    if (isNodeIgnored(barrelSf, barrelLines, stmt) || isTypeOnlyExportDecl(stmt)) {
+      continue;
+    }
+    const match = stmt.moduleSpecifier.text.match(/^\.\/([A-Za-z0-9._-]+)$/);
     if (match) {
-      barrelExports.set(match[1], { line: i + 1, text: line.trim() });
+      const line = getLineNumber(barrelSf, stmt);
+      barrelExports.set(match[1], { line, text: barrelLines[line - 1].trim() });
     }
   }
   if (barrelExports.size === 0) return [];
 
   const dynamicImporters = new Map(); // mod -> first relPath:line
   for (const file of walkTsFiles(join(rootDir, 'src'))) {
-    const lines = readFileSync(file, 'utf8').split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      if (isIgnored(lines, i)) continue;
-      const cleaned = stripTypeImportExpressions(lines[i]);
-      for (const m of cleaned.matchAll(/\bimport\s*\(\s*['"]@\/services\/([A-Za-z0-9._-]+)['"]\s*\)/g)) {
-        const mod = m[1];
-        if (!dynamicImporters.has(mod)) {
-          dynamicImporters.set(mod, `${relative(rootDir, file)}:${i + 1}`);
-        }
+    const text = readFileSync(file, 'utf8');
+    if (!text.includes('@/services/')) continue;
+
+    const { sf, lines } = parseSource(file, text);
+    visitAst(sf, (node) => {
+      const spec = getRuntimeDynamicImportSpecifier(node);
+      if (!spec) return;
+      const match = spec.match(/^@\/services\/([A-Za-z0-9._-]+)$/);
+      if (!match || isNodeIgnored(sf, lines, node)) return;
+      const mod = match[1];
+      if (!dynamicImporters.has(mod)) {
+        dynamicImporters.set(mod, `${relative(rootDir, file)}:${getLineNumber(sf, node)}`);
       }
-    }
+    });
   }
 
   const violations = [];
@@ -91,32 +148,11 @@ export function checkBarrelBlockedDynamicImports(rootDir) {
   return violations;
 }
 
-function findStaticImportStart(lines, endIdx) {
-  if (/^\s*import\b/.test(lines[endIdx])) return endIdx;
-  if (!/\bfrom\s+['"]/.test(lines[endIdx])) return -1;
-  for (let j = endIdx - 1; j >= 0; j--) {
-    const prev = lines[j].trim();
-    if (/^import\b/.test(prev)) return j;
-    if (prev === '' || prev.endsWith(';')) return -1;
-  }
-  return -1;
-}
-
-function countParenDelta(text) {
-  const withoutLineComment = text.replace(/\/\/.*$/, '');
-  let delta = 0;
-  for (const ch of withoutLineComment) {
-    if (ch === '(') delta++;
-    else if (ch === ')') delta--;
-  }
-  return delta;
-}
-
 /**
  * Rule 5: Single-entry lazy service wrappers (`src/services/*-lazy.ts`).
  * When `src/services/<name>-lazy.ts` owns a module's lazy lifecycle and teardown,
- * other files in `src/` must not import `@/services/<name>` as a value (static
- * or runtime dynamic), or teardown can miss timers/streams started by the bypass.
+ * other files in `src/` must not import or re-export `@/services/<name>` as a value
+ * (static or runtime dynamic), or teardown can miss timers/streams started by the bypass.
  */
 export function checkLazyWrapperBypass(rootDir) {
   const servicesDir = join(rootDir, 'src', 'services');
@@ -132,47 +168,101 @@ export function checkLazyWrapperBypass(rootDir) {
   for (const file of walkTsFiles(join(rootDir, 'src'))) {
     const rel = relative(rootDir, file);
     const inServicesRoot = relative(servicesDir, file) === basename(file);
-    const lines = readFileSync(file, 'utf8').split('\n');
+    const text = readFileSync(file, 'utf8');
 
-    for (const target of lazyWrappers) {
-      if (rel === `src/services/${target}-lazy.ts` || rel === `src/services/${target}.ts`) {
-        continue;
-      }
+    const candidateTargets = lazyWrappers.filter(
+      (target) =>
+        rel !== `src/services/${target}-lazy.ts` &&
+        rel !== `src/services/${target}.ts` &&
+        text.includes(target),
+    );
+    if (candidateTargets.length === 0) continue;
 
-      const aliasRe = new RegExp(`['"]@/services/${target}['"]`);
-      const relRe = inServicesRoot ? new RegExp(`['"]\\./${target}['"]`) : null;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!aliasRe.test(line) && !(relRe && relRe.test(line))) continue;
-
-        const importStart = findStaticImportStart(lines, i);
-        if (isIgnored(lines, i) || (importStart >= 0 && isIgnored(lines, importStart))) continue;
-
-        // Allow pure `import type` statements (single-line or multiline)
-        if (importStart >= 0 && /^\s*import\s+type\b/.test(lines[importStart])) continue;
-
-        // Check static value import (single-line or multiline)
-        const isStaticImport = importStart >= 0;
-        // Check runtime dynamic import (after stripping type expressions)
-        const cleaned = stripTypeImportExpressions(line);
-        const isRuntimeDynamic = /\bimport\s*\(/.test(cleaned) && (aliasRe.test(cleaned) || (relRe && relRe.test(cleaned)));
-
-        if (isStaticImport || isRuntimeDynamic) {
-          violations.push({
-            file: rel,
-            line: i + 1,
-            kind: 'lazy-wrapper bypass',
-            from: rel,
-            to: `@/services/${target} (bypasses ${target}-lazy.ts)`,
-            text: line.trim(),
-            remedy: `Route value imports of '@/services/${target}' through '@/services/${target}-lazy' so App.destroy() owns the module lifecycle and cleanup timers.`,
-          });
-        }
+    const specToTarget = new Map();
+    for (const target of candidateTargets) {
+      specToTarget.set(`@/services/${target}`, target);
+      if (inServicesRoot) {
+        specToTarget.set(`./${target}`, target);
       }
     }
+
+    const { sf, lines } = parseSource(file, text);
+    visitAst(sf, (node) => {
+      let spec = null;
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+        if (!isTypeOnlyImportDecl(node)) {
+          spec = node.moduleSpecifier.text;
+        }
+      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+        if (!isTypeOnlyExportDecl(node)) {
+          spec = node.moduleSpecifier.text;
+        }
+      } else {
+        spec = getRuntimeDynamicImportSpecifier(node);
+      }
+
+      if (!spec) return;
+      const target = specToTarget.get(spec);
+      if (!target || isNodeIgnored(sf, lines, node)) return;
+
+      const line = getLineNumber(sf, node);
+      violations.push({
+        file: rel,
+        line,
+        kind: 'lazy-wrapper bypass',
+        from: rel,
+        to: `@/services/${target} (bypasses ${target}-lazy.ts)`,
+        text: lines[line - 1].trim(),
+        remedy: `Route value imports of '@/services/${target}' through '@/services/${target}-lazy' so App.destroy() owns the module lifecycle and cleanup timers.`,
+      });
+    });
   }
   return violations;
+}
+
+const PROMISE_COMBINATORS = new Set(['all', 'allSettled', 'race', 'any']);
+
+function isPromiseCombinatorCall(node) {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === 'Promise' &&
+    PROMISE_COMBINATORS.has(node.expression.name.text)
+  );
+}
+
+function isCallAwaitedOrReturned(callNode) {
+  let cur = callNode;
+  let parent = cur.parent;
+  while (parent) {
+    if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) {
+      return true;
+    }
+    if (ts.isCallExpression(parent) && isPromiseCombinatorCall(parent)) {
+      cur = parent;
+      parent = cur.parent;
+      continue;
+    }
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isConditionalExpression(parent) ||
+      ts.isBinaryExpression(parent) ||
+      (ts.isPropertyAccessExpression(parent) && parent.expression === cur) ||
+      (ts.isCallExpression(parent) && parent.expression === cur)
+    ) {
+      cur = parent;
+      parent = cur.parent;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
+function hasAsyncModifier(node) {
+  return Boolean(node.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.AsyncKeyword));
 }
 
 /**
@@ -185,66 +275,52 @@ export function checkUnawaitedAsyncLayerLoaders(rootDir) {
   const loaderPath = join(rootDir, 'src', 'app', 'data-loader.ts');
   if (!existsSync(loaderPath)) return [];
 
-  const content = readFileSync(loaderPath, 'utf8');
-  const lines = content.split('\n');
+  const text = readFileSync(loaderPath, 'utf8');
+  const { sf, lines } = parseSource(loaderPath, text);
 
   const asyncLoadMethods = new Set();
-  for (const line of lines) {
-    const m = line.match(/^\s*(?:private\s+|public\s+|protected\s+)?async\s+(load\w+)\s*\(/);
-    if (m) asyncLoadMethods.add(m[1]);
-  }
-  if (asyncLoadMethods.size === 0) return [];
+  let loadDataForLayerMethod = null;
 
-  const startIdx = lines.findIndex((l) => /^\s*(?:public\s+)?async\s+loadDataForLayer\s*\(/.test(l));
-  if (startIdx === -1) return [];
-
-  // Find end of loadDataForLayer by scanning until the next top-level class method
-  let endIdx = lines.length;
-  for (let i = startIdx + 1; i < lines.length; i++) {
-    if (/^ {2}(?:private\s+|public\s+|protected\s+)?(?:async\s+)?\w+\s*\(/.test(lines[i])) {
-      endIdx = i;
-      break;
+  visitAst(sf, (node) => {
+    if (!ts.isMethodDeclaration(node) || !ts.isIdentifier(node.name)) return;
+    const name = node.name.text;
+    if (name === 'loadDataForLayer') {
+      loadDataForLayerMethod = node;
     }
-  }
+    if (hasAsyncModifier(node) && /^load\w+$/.test(name)) {
+      asyncLoadMethods.add(name);
+    }
+  });
 
-  const combinatorRe = /\b(?:await|return)\s+Promise\.(?:all|allSettled|race|any)\s*\(/;
+  if (!loadDataForLayerMethod?.body || asyncLoadMethods.size === 0) return [];
+
   const violations = [];
-  let awaitedCombinatorDepth = 0;
-
-  for (let i = startIdx + 1; i < endIdx; i++) {
-    const line = lines[i];
-    const combinatorMatch = line.match(combinatorRe);
-    const insideAwaitedCombinator = awaitedCombinatorDepth > 0 || Boolean(combinatorMatch);
-
-    if (!isIgnored(lines, i)) {
-      for (const m of line.matchAll(/\bthis\.(load\w+)\s*\(/g)) {
-        const fn = m[1];
-        if (!asyncLoadMethods.has(fn)) continue;
-        // Accept `await this.fn(`, `return this.fn(`, or an enclosing awaited Promise.all/allSettled/race/any(...)
-        const isAwaited =
-          insideAwaitedCombinator ||
-          new RegExp(`\\b(?:await|return)\\s+this\\.${fn}\\s*\\(`).test(line);
-        if (!isAwaited) {
-          violations.push({
-            file: 'src/app/data-loader.ts',
-            line: i + 1,
-            kind: 'unawaited async layer loader',
-            from: 'loadDataForLayer',
-            to: `this.${fn}() (unawaited async loader)`,
-            text: line.trim(),
-            remedy: `Await this.${fn}() inside loadDataForLayer() so loading state and dynamic-import rejections propagate cleanly.`,
-          });
-        }
-      }
+  visitAst(loadDataForLayerMethod.body, (node) => {
+    if (
+      !ts.isCallExpression(node) ||
+      !ts.isPropertyAccessExpression(node.expression) ||
+      node.expression.expression.kind !== ts.SyntaxKind.ThisKeyword
+    ) {
+      return;
     }
+    const fn = node.expression.name.text;
+    if (!asyncLoadMethods.has(fn)) return;
+    if (isNodeIgnored(sf, lines, node)) return;
 
-    if (awaitedCombinatorDepth > 0) {
-      awaitedCombinatorDepth = Math.max(0, awaitedCombinatorDepth + countParenDelta(line));
-    } else if (combinatorMatch) {
-      const fromCombinator = line.slice(combinatorMatch.index);
-      awaitedCombinatorDepth = Math.max(0, countParenDelta(fromCombinator));
+    if (!isCallAwaitedOrReturned(node)) {
+      const line = getLineNumber(sf, node);
+      violations.push({
+        file: 'src/app/data-loader.ts',
+        line,
+        kind: 'unawaited async layer loader',
+        from: 'loadDataForLayer',
+        to: `this.${fn}() (unawaited async loader)`,
+        text: lines[line - 1].trim(),
+        remedy: `Await this.${fn}() inside loadDataForLayer() so loading state and dynamic-import rejections propagate cleanly.`,
+      });
     }
-  }
+  });
+
   return violations;
 }
 

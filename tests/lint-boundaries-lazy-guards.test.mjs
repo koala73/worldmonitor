@@ -43,6 +43,30 @@ describe('lazy boundary lint guards', () => {
       assert.match(violations[0].to, /@\/services\/foo/);
     });
 
+    it('flags multiline grouped and namespace re-exports while allowing type-only barrel re-exports', () => {
+      const root = makeFixture({
+        'src/services/index.ts': [
+          'export {',
+          '  loadFoo,',
+          "} from './foo';",
+          "export * as barNs from './bar';",
+          "export type { Baz } from './baz';",
+          "export { type Qux } from './qux';",
+        ].join('\n'),
+        'src/app/loader.ts': [
+          "const pending = { foo: import('@/services/foo'), bar: import('@/services/bar') };",
+          "const ok = { baz: import('@/services/baz'), qux: import('@/services/qux') };",
+          'export { pending, ok };',
+        ].join('\n'),
+      });
+      const violations = checkBarrelBlockedDynamicImports(root);
+      assert.equal(violations.length, 2);
+      assert.deepEqual(
+        violations.map((v) => v.line).sort((a, b) => a - b),
+        [1, 4],
+      );
+    });
+
     it('ignores TypeScript type-only import() expressions', () => {
       const root = makeFixture({
         'src/services/index.ts': "export * from './foo';\n",
@@ -61,22 +85,23 @@ describe('lazy boundary lint guards', () => {
   });
 
   describe('checkLazyWrapperBypass', () => {
-    it('flags direct static or dynamic value imports that bypass a *-lazy.ts wrapper', () => {
+    it('flags direct static, dynamic, object-property, and value re-export bypasses of a *-lazy.ts wrapper', () => {
       const root = makeFixture({
         'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
         'src/services/flights.ts': 'export function fetchFlights() {}\n',
-        'src/services/orbital/ctx.ts': "const { fetchFlights } = await import('@/services/flights');\n",
+        'src/services/orbital/ctx.ts': "const pending = { flights: import('@/services/flights') };\n",
+        'src/services/bridge.ts': "export { fetchFlights } from './flights';\n",
         'src/app/bad-static.ts': "import { fetchFlights } from '@/services/flights';\n",
       });
       const violations = checkLazyWrapperBypass(root);
-      assert.equal(violations.length, 2);
+      assert.equal(violations.length, 3);
       assert.deepEqual(
         violations.map((v) => v.file).sort(),
-        ['src/app/bad-static.ts', 'src/services/orbital/ctx.ts'],
+        ['src/app/bad-static.ts', 'src/services/bridge.ts', 'src/services/orbital/ctx.ts'],
       );
     });
 
-    it('flags multiline static value imports while allowing multiline import type', () => {
+    it('flags multiline value and mixed imports while allowing type-only imports and re-exports', () => {
       const root = makeFixture({
         'src/services/flights-lazy.ts': "export const getFlights = () => import('@/services/flights');\n",
         'src/services/flights.ts': 'export type Flight = { id: string };\nexport function fetchFlights() {}\n',
@@ -85,16 +110,33 @@ describe('lazy boundary lint guards', () => {
           '  fetchFlights,',
           "} from '@/services/flights';",
         ].join('\n'),
+        'src/app/bad-mixed.ts': [
+          'import {',
+          '  type Flight,',
+          '  fetchFlights,',
+          "} from '@/services/flights';",
+        ].join('\n'),
         'src/app/good-multiline-type.ts': [
           'import type {',
           '  Flight,',
           "} from '@/services/flights';",
         ].join('\n'),
+        'src/app/good-inline-type-only.ts': [
+          'import {',
+          '  type Flight,',
+          "} from '@/services/flights';",
+        ].join('\n'),
+        'src/services/good-type-reexport.ts': [
+          "export type { Flight } from './flights';",
+          "export { type Flight as F } from './flights';",
+        ].join('\n'),
       });
       const violations = checkLazyWrapperBypass(root);
-      assert.equal(violations.length, 1);
-      assert.equal(violations[0].file, 'src/app/bad-multiline.ts');
-      assert.equal(violations[0].line, 3);
+      assert.equal(violations.length, 2);
+      assert.deepEqual(
+        violations.map((v) => v.file).sort(),
+        ['src/app/bad-mixed.ts', 'src/app/bad-multiline.ts'],
+      );
     });
 
     it('allows import type and calls routed through *-lazy.ts', () => {
@@ -108,7 +150,7 @@ describe('lazy boundary lint guards', () => {
   });
 
   describe('checkUnawaitedAsyncLayerLoaders', () => {
-    it('flags an unawaited async load* call inside loadDataForLayer', () => {
+    it('flags an unawaited async load* call inside loadDataForLayer, including same-line detached calls', () => {
       const root = makeFixture({
         'src/app/data-loader.ts': [
           'export class DataLoaderManager {',
@@ -119,6 +161,9 @@ describe('lazy boundary lint guards', () => {
           '        break;',
           "      case 'good':",
           '        await this.loadGoodData();',
+          '        break;',
+          "      case 'same-line-detached':",
+          '        await this.loadGoodData(); this.loadGoodData();',
           '        break;',
           "      case 'parallel':",
           '        await Promise.all([this.loadGoodData(), this.loadKindnessData()]);',
@@ -131,12 +176,14 @@ describe('lazy boundary lint guards', () => {
         ].join('\n'),
       });
       const violations = checkUnawaitedAsyncLayerLoaders(root);
-      assert.equal(violations.length, 1);
-      assert.equal(violations[0].line, 5);
-      assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
+      assert.equal(violations.length, 2);
+      assert.deepEqual(
+        violations.map((v) => v.line),
+        [5, 11],
+      );
     });
 
-    it('allows multiline await Promise.all while still flagging subsequent unawaited calls', () => {
+    it('allows multiline await Promise.all with URL strings while flagging subsequent unawaited calls', () => {
       const root = makeFixture({
         'src/app/data-loader.ts': [
           'export class DataLoaderManager {',
@@ -144,6 +191,7 @@ describe('lazy boundary lint guards', () => {
           '    switch (layer) {',
           "      case 'parallel':",
           '        await Promise.all([',
+          "          fetch('https://example.com'),",
           '          this.loadGoodData(),',
           '          this.loadKindnessData(),',
           '        ]);',
@@ -158,7 +206,7 @@ describe('lazy boundary lint guards', () => {
       });
       const violations = checkUnawaitedAsyncLayerLoaders(root);
       assert.equal(violations.length, 1);
-      assert.equal(violations[0].line, 9);
+      assert.equal(violations[0].line, 10);
       assert.match(violations[0].to, /this\.loadKindnessData\(\)/);
     });
 
