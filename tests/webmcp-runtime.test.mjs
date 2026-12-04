@@ -376,14 +376,29 @@ describe('WebMCP registry behavioral contract', () => {
       () => stalledChunk.promise,
     ).find(({ name }) => name === 'openSearch');
 
+    // Settle the bindings gate first so bindingsGate.wait() returns synchronously
+    // and only the executor-chunk deadline timer is armed.
+    await settlePromises();
+
+    let settled = false;
     const call = tool.execute({});
+    call.then(
+      () => { settled = true; },
+      () => { settled = true; },
+    );
     const rejected = assert.rejects(call, {
       name: 'WebMcpToolError',
       message: 'World Monitor could not open search.',
     });
-    t.mock.timers.tick(30_000);
+
+    t.mock.timers.tick(29_999);
+    await settlePromises();
+    assert.equal(settled, false, 'Executor deadline must not fire before 30s.');
+
+    t.mock.timers.tick(1);
     await rejected;
-    assert.ok(scheduled.mock.calls.length >= 1);
+    assert.equal(settled, true);
+    assert.equal(scheduled.mock.calls.length, 1, 'Only the executor deadline timer should have been armed.');
     assert.deepEqual(
       cleared.mock.calls.map((c) => c.arguments[0]),
       scheduled.mock.calls.map((c) => c.result),

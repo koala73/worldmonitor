@@ -383,6 +383,9 @@ export class DataLoaderManager implements AppModule {
   private mapFlashCache: Map<string, number> = new Map();
   private readonly MAP_FLASH_COOLDOWN_MS = 10 * 60 * 1000;
   private outageAuxGeneration = 0;
+  private geoEarthquakeGeneration = 0;
+  private geoProtestGeneration = 0;
+  private geoMilitaryGeneration = 0;
   private readonly applyTimeRangeFilterToNewsPanelsDebounced = debounce(() => {
     this.applyTimeRangeFilterToNewsPanels();
   }, 120);
@@ -587,6 +590,9 @@ export class DataLoaderManager implements AppModule {
 
   destroy(): void {
     this.newsLoadGeneration += 1;
+    this.geoEarthquakeGeneration += 1;
+    this.geoProtestGeneration += 1;
+    this.geoMilitaryGeneration += 1;
     if (import.meta.env.VITE_E2E === '1') {
       const profileWindow = window as NewsClusteringProfileWindow;
       delete profileWindow.__wmNewsClusteringProfile;
@@ -3538,8 +3544,11 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setEarthquakes(earthquakeResult.value);
       this.ctx.statusPanel?.updateApi('USGS', { status: 'ok' });
       dataFreshness.recordUpdate('usgs', earthquakeResult.value.length);
+      const geoGeneration = ++this.geoEarthquakeGeneration;
       const geoMod = await tryLoadGeoConvergenceModule();
-      geoMod?.ingestEarthquakes(earthquakeResult.value);
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoEarthquakeGeneration) {
+        geoMod.ingestEarthquakes(earthquakeResult.value);
+      }
     } else {
       this.ctx.intelligenceCache.earthquakes = [];
       this.ctx.map?.setEarthquakes([]);
@@ -3810,8 +3819,11 @@ export class DataLoaderManager implements AppModule {
         protestsUpdated = true;
         this.ctx.intelligenceCache.protests = protestData;
         this.callbacks.refreshOpenCountryTimeline?.();
+        const geoGeneration = ++this.geoProtestGeneration;
         const geoMod = await tryLoadGeoConvergenceModule();
-        geoMod?.ingestProtests(protestData.events);
+        if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoProtestGeneration) {
+          geoMod.ingestProtests(protestData.events);
+        }
         await runSignalAggregator(this.ctx.statusPanel, 'protests', (aggregator) => aggregator.ingestProtests(protestData.events));
         const protestCount = protestData.sources.acled + protestData.sources.gdelt;
         if (protestCount > 0) dataFreshness.recordUpdate('acled', protestCount);
@@ -3883,8 +3895,9 @@ export class DataLoaderManager implements AppModule {
         import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
           if (report) this.ctx.intelligenceCache.usniFleet = report;
         }).catch(() => {});
+        const geoGeneration = ++this.geoMilitaryGeneration;
         const geoMod = await tryLoadGeoConvergenceModule();
-        if (geoMod) {
+        if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoMilitaryGeneration) {
           geoMod.ingestFlights(flightData.flights);
           geoMod.ingestVessels(vesselData.vessels);
         }
@@ -4130,6 +4143,11 @@ export class DataLoaderManager implements AppModule {
       dataFreshness.recordError('worldpop', String(error));
     }
 
+    if (!this.cachedRiskScoresMod) {
+      try {
+        this.cachedRiskScoresMod = await import('@/services/cached-risk-scores');
+      } catch { /* non-fatal */ }
+    }
     this.refreshCiiAndBrief();
     console.log('[Intelligence] All signals loaded; canonical CII state refreshed');
   }
@@ -4370,8 +4388,11 @@ export class DataLoaderManager implements AppModule {
       this.callbacks.refreshOpenCountryTimeline?.();
       this.ctx.map?.setProtests(protestData.events);
       this.ctx.map?.setLayerReady('protests', protestData.events.length > 0);
+      const geoGeneration = ++this.geoProtestGeneration;
       const geoMod = await tryLoadGeoConvergenceModule();
-      geoMod?.ingestProtests(protestData.events);
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoProtestGeneration) {
+        geoMod.ingestProtests(protestData.events);
+      }
       await runSignalAggregator(this.ctx.statusPanel, 'protests', (aggregator) => aggregator.ingestProtests(protestData.events));
       const protestCount = protestData.sources.acled + protestData.sources.gdelt;
       if (protestCount > 0) dataFreshness.recordUpdate('acled', protestCount);
@@ -4508,8 +4529,9 @@ export class DataLoaderManager implements AppModule {
       }).catch(() => {});
       this.ctx.map?.setMilitaryFlights(flightData.flights, flightData.clusters);
       this.ctx.map?.setMilitaryVessels(vesselData.vessels, vesselData.clusters);
+      const geoGeneration = ++this.geoMilitaryGeneration;
       const geoMod = await tryLoadGeoConvergenceModule();
-      if (geoMod) {
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoMilitaryGeneration) {
         geoMod.ingestFlights(flightData.flights);
         geoMod.ingestVessels(vesselData.vessels);
       }

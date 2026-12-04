@@ -996,79 +996,90 @@ export class PanelLayoutManager implements AppModule {
       }
     };
 
-    this.analystHudReadyPromise = import('@/components/AnalystFloatingHud')
-      .then(({ AnalystFloatingHud }) => {
-        if (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration) {
-          clearPlaceholder();
-          return null;
-        }
-        const hud = new AnalystFloatingHud({
-          getVariant: () => SITE_VARIANT,
-          isPro: () => hasPremiumAccess(getAuthState()),
-          getTier: () => {
-            const auth = getAuthState();
-            const entitlement = getEntitlementState();
-            return bucketAnalystTier({
-              planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
-              accessGrant: readPremiumAccessGrant(auth),
-              hasUser: Boolean(auth.user),
-            });
-          },
-          resolvePanel: () => this.ensureAnalystPanelInstance(),
-          onBeforeOpen: () => {
-            const mapSection = document.getElementById('mapSection');
-            if (mapSection?.classList.contains('live-news-fullscreen')) {
-              document.getElementById('mapFullscreenBtn')?.click();
-            }
-            // Exit any other fullscreen panel (Live News / Live Webcams) so the floating window is never hidden behind it.
-            document.querySelectorAll<HTMLElement>('.panel.live-news-fullscreen').forEach((fsPanel) => {
-              const fsBtn = fsPanel.querySelector<HTMLButtonElement>(
-                '.live-news-fullscreen-btn, .webcam-fullscreen-btn, [data-action="fullscreen"]',
-              );
-              if (fsBtn) {
-                fsBtn.click();
-              } else {
-                fsPanel.classList.remove('live-news-fullscreen');
-                document.body.classList.remove('live-news-fullscreen-active');
+    const loadHud = (): Promise<AnalystFloatingHud | null> => {
+      if (this.analystFloatingHud) return Promise.resolve(this.analystFloatingHud);
+      if (this.analystHudReadyPromise) return this.analystHudReadyPromise;
+      const loadPromise = import('@/components/AnalystFloatingHud')
+        .then(({ AnalystFloatingHud }) => {
+          if (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration) {
+            clearPlaceholder();
+            return null;
+          }
+          const hud = new AnalystFloatingHud({
+            getVariant: () => SITE_VARIANT,
+            isPro: () => hasPremiumAccess(getAuthState()),
+            getTier: () => {
+              const auth = getAuthState();
+              const entitlement = getEntitlementState();
+              return bucketAnalystTier({
+                planKey: isEntitlementActive(entitlement, Date.now()) ? (entitlement?.planKey ?? null) : null,
+                accessGrant: readPremiumAccessGrant(auth),
+                hasUser: Boolean(auth.user),
+              });
+            },
+            resolvePanel: () => this.ensureAnalystPanelInstance(),
+            onBeforeOpen: () => {
+              const mapSection = document.getElementById('mapSection');
+              if (mapSection?.classList.contains('live-news-fullscreen')) {
+                document.getElementById('mapFullscreenBtn')?.click();
               }
-            });
-          },
-          onAfterRestore: (panelEl) => {
-            const enabled = Boolean(this.ctx.panelSettings['chat-analyst']?.enabled);
-            this.ctx.panels['chat-analyst']?.toggle(enabled);
-            this.mobilePanelNav?.applyToNewPanel(panelEl);
-          },
-        });
-        this.analystFloatingHud = hud;
+              // Exit any other fullscreen panel (Live News / Live Webcams) so the floating window is never hidden behind it.
+              document.querySelectorAll<HTMLElement>('.panel.live-news-fullscreen').forEach((fsPanel) => {
+                const fsBtn = fsPanel.querySelector<HTMLButtonElement>(
+                  '.live-news-fullscreen-btn, .webcam-fullscreen-btn, [data-action="fullscreen"]',
+                );
+                if (fsBtn) {
+                  fsBtn.click();
+                } else {
+                  fsPanel.classList.remove('live-news-fullscreen');
+                  document.body.classList.remove('live-news-fullscreen-active');
+                }
+              });
+            },
+            onAfterRestore: (panelEl) => {
+              const enabled = Boolean(this.ctx.panelSettings['chat-analyst']?.enabled);
+              this.ctx.panels['chat-analyst']?.toggle(enabled);
+              this.mobilePanelNav?.applyToNewPanel(panelEl);
+            },
+          });
+          this.analystFloatingHud = hud;
 
-        if (placeholder.isConnected) {
-          placeholder.replaceWith(hud.getMobileStripElement());
-          if (this.analystMobileStripPlaceholder === placeholder) {
-            this.analystMobileStripPlaceholder = null;
+          if (placeholder.isConnected) {
+            placeholder.replaceWith(hud.getMobileStripElement());
+            if (this.analystMobileStripPlaceholder === placeholder) {
+              this.analystMobileStripPlaceholder = null;
+            }
+          } else {
+            const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
+            const header = this.ctx.container.querySelector('.header');
+            if (panelsGrid) {
+              // Mount directly below #mapSection on phones so the live map and first-visit
+              // mobile mission sheet keep their exact vertical geometry without overlap.
+              panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
+            } else if (header) {
+              header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+            }
           }
-        } else {
-          const panelsGrid = this.ctx.container.querySelector('#panelsGrid');
-          const header = this.ctx.container.querySelector('.header');
-          if (panelsGrid) {
-            // Mount directly below #mapSection on phones so the live map and first-visit
-            // mobile mission sheet keep their exact vertical geometry without overlap.
-            panelsGrid.insertAdjacentElement('beforebegin', hud.getMobileStripElement());
-          } else if (header) {
-            header.insertAdjacentElement('afterend', hud.getMobileStripElement());
+          this.ctx.container.append(
+            hud.getDockElement(),
+            hud.getBackdropElement(),
+            hud.getWindowElement(),
+          );
+          return hud;
+        })
+        .catch((err) => {
+          clearPlaceholder();
+          if (this.analystHudReadyPromise === loadPromise) {
+            this.analystHudReadyPromise = null;
           }
-        }
-        this.ctx.container.append(
-          hud.getDockElement(),
-          hud.getBackdropElement(),
-          hud.getWindowElement(),
-        );
-        return hud;
-      })
-      .catch((err) => {
-        clearPlaceholder();
-        console.warn('[AnalystFloatingHud] Failed to initialize:', err);
-        return null;
-      });
+          console.warn('[AnalystFloatingHud] Failed to initialize:', err);
+          return null;
+        });
+      this.analystHudReadyPromise = loadPromise;
+      return loadPromise;
+    };
+
+    void loadHud();
 
     this.boundOpenAnalystHandler = (event: Event) => {
       event.preventDefault();
@@ -1079,10 +1090,13 @@ export class PanelLayoutManager implements AppModule {
       }>).detail;
       const surface: AnalystEntrySurface = detail?.surface ?? 'command-palette';
       const openEpoch = this.analystHudOpenEpoch;
+      const ready = this.analystFloatingHud
+        ? null
+        : (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration ? null : loadHud());
       const presentation = this.analystFloatingHud
         ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
-        : (this.analystHudReadyPromise?.then((hud) => (
-            hud && !this.ctx.isDestroyed && openEpoch === this.analystHudOpenEpoch
+        : (ready?.then((hud) => (
+            hud && !this.ctx.isDestroyed && generation === this.analystHudInitGeneration && openEpoch === this.analystHudOpenEpoch
               ? hud.open({ surface, angle: 'open', signal: detail?.signal })
               : false
           )) ?? Promise.resolve(false));

@@ -773,7 +773,7 @@ export function boundWebMcpAccessContext(
   };
 }
 
-const WEBMCP_APP_LOAD_TIMEOUT_MS = 30_000;
+export const WEBMCP_APP_LOAD_TIMEOUT_MS = 30_000;
 
 export interface WebMcpBindingsGate {
   wait(signal?: AbortSignal): Promise<WebMcpAppBindings>;

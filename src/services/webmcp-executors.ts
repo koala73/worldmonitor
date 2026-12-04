@@ -63,6 +63,7 @@ import {
   STALE_DENIAL_REASONS,
   TOOL_FAILURE_MESSAGES,
   VALIDATION_DENIAL_REASONS,
+  WEBMCP_APP_LOAD_TIMEOUT_MS,
   WEBMCP_UNSUPPORTED_CANCELLATION_MESSAGE,
   boundWebMcpAccessContext,
   boundedNumber,
@@ -1186,11 +1187,24 @@ export function createWebMcpToolExecutors(
         boundDashboardContext(await app.getDashboardContext(extra))
       ), trackEvent),
     [WEBMCP_SPA_TOOL.listMapLayers]: withBindings(WEBMCP_SPA_TOOL.listMapLayers, async (args, extra) => {
-        const { listMapLayerCatalog, parseMapLayerCatalogArgs } = await raceWebMcpAbort(
-          import('./webmcp-map-layer-catalog'),
-          extra?.signal,
-        );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let catalogMod: typeof import('./webmcp-map-layer-catalog');
+        try {
+          catalogMod = await raceWebMcpAbort(
+            new Promise<typeof import('./webmcp-map-layer-catalog')>((resolve, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('Map layer catalog did not load.')),
+                WEBMCP_APP_LOAD_TIMEOUT_MS,
+              );
+              void import('./webmcp-map-layer-catalog').then(resolve, reject);
+            }),
+            extra?.signal,
+          );
+        } finally {
+          clearTimeout(timer);
+        }
         throwIfWebMcpAborted(extra?.signal);
+        const { listMapLayerCatalog, parseMapLayerCatalogArgs } = catalogMod;
         const parsed = parseMapLayerCatalogArgs(args);
         if (!parsed.ok) return parsed;
         return listMapLayerCatalog(
