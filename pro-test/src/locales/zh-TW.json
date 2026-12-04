@@ -384,6 +384,10 @@
       "title": "自己執行，完全免費",
       "body": "World Monitor 是開源軟體（AGPL-3.0）。可免費自行託管儀表板，並連線自己的 AI：你的 OpenAI API、OpenRouter、本地 Ollama 或任何相容 OpenAI 的端點。無需帳戶和計劃。從我們雲端提供的 Pro 功能仍需 Pro 桌面金鑰。",
       "link": "自行託管指南"
+    },
+    "wechatPass": {
+      "cta": "使用微信支付",
+      "note": "Pro 30 天，一次性付款，不自動續費。"
     }
   },
   "welcome": {

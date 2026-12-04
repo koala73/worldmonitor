@@ -1,0 +1,236 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import schema from "../schema";
+import { internal } from "../_generated/api";
+import { passCoverageFromPayments } from "../payments/subscriptionHelpers";
+import { formatAccessEndDateZh, passExpiryReminderEmail, passPurchaseEmail } from "../payments/passEmails";
+
+const modules = import.meta.glob("../**/*.ts");
+
+const DAY_MS = 86_400_000;
+const USER_ID = "user_pass_buyer_001";
+const CUSTOMER_ID = "cust_pass_001";
+
+// Fake timers keep the purchase emails and the reminder in the scheduler
+// queue, where the tests read them, instead of running after the test ends.
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 4, 12) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+type Row = Parameters<typeof passCoverageFromPayments>[0][number];
+
+function charge(paymentId: string, paidAt: number, overrides: Partial<Row> = {}): Row {
+  return {
+    dodoPaymentId: paymentId,
+    type: "charge",
+    status: "succeeded",
+    amount: 19900,
+    planKey: "pro_pass_30d",
+    rawPayload: {},
+    occurredAt: paidAt,
+    ...overrides,
+  };
+}
+
+describe("passCoverageFromPayments", () => {
+  const now = Date.UTC(2026, 11, 4);
+
+  test("one pass covers 30 days of Pro Monthly from the payment", () => {
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS)], now)).toEqual([
+      { planKey: "pro_monthly", currentPeriodEnd: now + 29 * DAY_MS },
+    ]);
+  });
+
+  test("a pass bought before the last one ends extends it instead of overlapping", () => {
+    const rows = [charge("pay_1", now - 20 * DAY_MS), charge("pay_2", now - 5 * DAY_MS)];
+    expect(passCoverageFromPayments(rows, now)[0]!.currentPeriodEnd).toBe(now + 40 * DAY_MS);
+  });
+
+  test("a pass bought after a gap starts from its own payment", () => {
+    const rows = [charge("pay_1", now - 60 * DAY_MS), charge("pay_2", now - 2 * DAY_MS)];
+    expect(passCoverageFromPayments(rows, now)[0]!.currentPeriodEnd).toBe(now + 28 * DAY_MS);
+  });
+
+  test("a payment delivered twice counts once", () => {
+    const rows = [charge("pay_1", now - DAY_MS), charge("pay_1", now - DAY_MS + 5_000)];
+    expect(passCoverageFromPayments(rows, now)[0]!.currentPeriodEnd).toBe(now + 29 * DAY_MS);
+  });
+
+  test("a full refund removes the pass, a partial refund keeps it", () => {
+    const refund = (amount: number): Row => ({ ...charge("pay_1", now), type: "refund", amount });
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund(19900)], now)).toEqual([]);
+    expect(passCoverageFromPayments([charge("pay_1", now - DAY_MS), refund(5000)], now)).toHaveLength(1);
+  });
+
+  test("a lost dispute removes the pass", () => {
+    const rows = [charge("pay_1", now - DAY_MS), charge("pay_1", now, { status: "dispute_lost" })];
+    expect(passCoverageFromPayments(rows, now)).toEqual([]);
+  });
+
+  test("an ended pass is not returned", () => {
+    expect(passCoverageFromPayments([charge("pay_1", now - 31 * DAY_MS)], now)).toEqual([]);
+  });
+
+  test("subscription charges and pending pass payments grant nothing", () => {
+    const rows = [
+      charge("pay_sub", now - DAY_MS, { planKey: "pro_monthly" }),
+      charge("pay_pending", now - DAY_MS, { status: "processing" }),
+      charge("pay_failed", now - DAY_MS, { status: "failed" }),
+    ];
+    expect(passCoverageFromPayments(rows, now)).toEqual([]);
+  });
+});
+
+function passPayment(
+  eventType: "payment.succeeded" | "refund.succeeded",
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    type: eventType,
+    business_id: "biz_test",
+    timestamp: new Date().toISOString(),
+    data: {
+      payload_type: eventType === "refund.succeeded" ? "Refund" : "Payment",
+      payment_id: "pay_pass_001",
+      subscription_id: null,
+      total_amount: 19900,
+      currency: "CNY",
+      payment_method_type: "we_chat_pay",
+      customer: { customer_id: CUSTOMER_ID, email: "buyer@example.com", name: "Buyer" },
+      metadata: { wm_user_id: USER_ID, wm_plan_key: "pro_pass_30d" },
+      ...overrides,
+    },
+  };
+}
+
+async function deliver(
+  t: ReturnType<typeof convexTest>,
+  webhookId: string,
+  payload: ReturnType<typeof passPayment>,
+  timestamp: number,
+) {
+  await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+    webhookId,
+    eventType: payload.type,
+    rawPayload: payload,
+    timestamp,
+  });
+}
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("customers", {
+      userId: USER_ID,
+      dodoCustomerId: CUSTOMER_ID,
+      email: "buyer@example.com",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  });
+  return t;
+}
+
+async function entitlement(t: ReturnType<typeof convexTest>) {
+  return t.run((ctx) => ctx.db.query("entitlements")
+    .withIndex("by_userId", (q) => q.eq("userId", USER_ID)).first());
+}
+
+describe("pass payment webhooks", () => {
+  test("a succeeded pass payment grants 30 days of Pro Monthly with no subscription", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+
+    const row = await entitlement(t);
+    expect(row?.planKey).toBe("pro_monthly");
+    expect(row?.features.tier).toBe(1);
+    expect(row!.validUntil).toBe(paidAt + 30 * DAY_MS);
+    expect(await t.run((ctx) => ctx.db.query("subscriptions").collect())).toHaveLength(0);
+  });
+
+  test("the purchase mails the admin and buyer once, and books the expiry reminder", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await deliver(t, "wh_pass_1_redelivery", passPayment("payment.succeeded"), paidAt + 1_000);
+
+    const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const names = scheduled.map((job) => job.name);
+    expect(names.filter((name) => name.includes("sendPassPurchaseEmails"))).toHaveLength(1);
+    const reminder = scheduled.find((job) => job.name.includes("sendPassExpiryReminder"));
+    expect(reminder?.scheduledTime).toBe(paidAt + 27 * DAY_MS);
+    expect((await entitlement(t))!.validUntil).toBe(paidAt + 30 * DAY_MS);
+  });
+
+  test("a full refund of the pass removes the access", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await deliver(t, "wh_pass_refund", passPayment("refund.succeeded", { refund_id: "ref_1" }), paidAt + DAY_MS);
+
+    const row = await entitlement(t);
+    expect(row?.planKey).toBe("free");
+  });
+
+  test("a subscription payment is not mistaken for a pass", async () => {
+    const t = await setup();
+    await deliver(
+      t,
+      "wh_sub_payment",
+      passPayment("payment.succeeded", {
+        subscription_id: "sub_unrelated",
+        metadata: { wm_user_id: USER_ID, wm_plan_key: "pro_monthly" },
+      }),
+      Date.now(),
+    );
+    expect(await entitlement(t)).toBeNull();
+  });
+});
+
+describe("pass expiry reminder", () => {
+  test("is skipped once another pass has moved the end date", async () => {
+    const t = await setup();
+    const paidAt = Date.now();
+    await deliver(t, "wh_pass_1", passPayment("payment.succeeded"), paidAt);
+    await deliver(t, "wh_pass_2", passPayment("payment.succeeded", { payment_id: "pay_pass_002" }), paidAt + DAY_MS);
+
+    const first = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID,
+      grantsPlanKey: "pro_monthly",
+      accessUntil: paidAt + 30 * DAY_MS,
+    });
+    const second = await t.query(internal.payments.passEmails.passReminderState, {
+      userId: USER_ID,
+      grantsPlanKey: "pro_monthly",
+      accessUntil: paidAt + 60 * DAY_MS,
+    });
+    expect(first.send).toBe(false);
+    expect(second.send).toBe(true);
+  });
+});
+
+describe("pass emails", () => {
+  const end = Date.UTC(2027, 0, 3, 9);
+
+  test("the confirmation names the end date in English and Chinese and says nothing renews", () => {
+    const { subject, html } = passPurchaseEmail(end);
+    expect(subject).toContain("3 January 2027");
+    expect(subject).toContain("2027年1月3日");
+    expect(html).toContain("not be charged again");
+    expect(html).toContain("不会自动续费");
+  });
+
+  test("the reminder links to the pricing page", () => {
+    expect(passExpiryReminderEmail(end).html).toContain("https://www.worldmonitor.app/pro#pricing");
+  });
+
+  test("the Chinese date uses the UTC day", () => {
+    expect(formatAccessEndDateZh(Date.UTC(2026, 11, 31, 23, 30))).toBe("2026年12月31日");
+  });
+});

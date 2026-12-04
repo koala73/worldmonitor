@@ -384,6 +384,10 @@
       "title": "Kendiniz çalıştırın, ücretsiz",
       "body": "World Monitor açık kaynaktır (AGPL-3.0). Panoyu kendiniz barındırın hiçbir ücret ödemeden ve kendi AI'nızı bağlayın: OpenAI API'niz, OpenRouter, yerel bir Ollama veya herhangi bir OpenAI uyumlu uç nokta. Hesap ve plan gerekmez. Bulutumuzdan sunulan Pro özellikleri için yine de Pro masaüstü anahtarı gerekir.",
       "link": "Kendi barındırma kılavuzu"
+    },
+    "wechatPass": {
+      "cta": "WeChat Pay ile Ödeme Yapın",
+      "note": "30 gün Pro, bir kereye mahsus ödeme. Otomatik yenilenmez."
     }
   },
   "welcome": {

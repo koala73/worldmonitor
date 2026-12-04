@@ -12,6 +12,7 @@ import { activePromo, formatPromoEnd, type PromoCampaign } from '../../../shared
 import fallbackTiers from '../generated/tiers.json';
 import { resolveCheckoutProduct } from './pricing-billing-mode';
 import { promoPricingForTier, type PromoPricing } from './pricing-promo';
+import { currentVisitorLocale, isMainlandChinaVisitor, weChatPassProductId } from './pricing-wechat-pass';
 
 interface Tier {
   name: string;
@@ -337,6 +338,43 @@ function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }
   );
 }
 
+/**
+ * Second way to buy a plan for visitors in mainland China: 30 days paid once
+ * by WeChat Pay, which Dodo offers only on one-time checkouts. Sits under the
+ * plan's own button and is visibly the lesser choice, so the subscription stays
+ * the default. The consent line above the plan button covers both.
+ */
+function WeChatPassCta({ productId, loadingProductId, rateLimited, onCheckout }: {
+  productId: string;
+  loadingProductId: string | null;
+  rateLimited: boolean;
+  onCheckout: (productId: string) => void;
+}) {
+  const isLoading = loadingProductId === productId;
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        data-wechat-pass=""
+        onClick={() => onCheckout(productId)}
+        disabled={isLoading || rateLimited}
+        aria-busy={isLoading || undefined}
+        className={`flex w-full items-center justify-center gap-1.5 py-2 px-4 rounded-md text-sm font-medium border border-wm-border text-wm-text transition-colors hover:border-wm-green hover:text-wm-green focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wm-green/50 ${
+          isLoading ? 'cursor-wait opacity-70' : rateLimited ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+        }`}
+      >
+        {isLoading ? (
+          <>
+            <Loader2 className="w-4 h-4 shrink-0 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+            <span>{t('pricing.opening')}</span>
+          </>
+        ) : t('pricing.wechatPass.cta')}
+      </button>
+      <p className="mt-1.5 text-xs text-wm-muted text-center">{t('pricing.wechatPass.note')}</p>
+    </div>
+  );
+}
+
 export function PricingSection({
   refCode,
   attributionSource,
@@ -384,6 +422,10 @@ export function PricingSection({
   const bandTier = TIERS.find(tier => tierKey(tier) === BAND_TIER_KEY);
 
   useEffect(() => subscribeCheckoutPhase(setPhase), []);
+  // Decided after mount: the page is prerendered, and the visitor's time zone
+  // and languages exist only in the browser.
+  const [showWeChatPass, setShowWeChatPass] = useState(false);
+  useEffect(() => setShowWeChatPass(isMainlandChinaVisitor(currentVisitorLocale())), []);
 
   // checkoutInFlight in the service guards concurrent doCheckout runs.
   // The handler is fire-and-forget — no local loading state to manage.
@@ -633,6 +675,17 @@ export function PricingSection({
                     rateLimited={rateLimited}
                     onCheckout={handleCheckout}
                   />
+                  {showWeChatPass && cta.type === 'checkout' && (() => {
+                    const passProductId = weChatPassProductId(tierKey(tier));
+                    return passProductId ? (
+                      <WeChatPassCta
+                        productId={passProductId}
+                        loadingProductId={loadingProductId}
+                        rateLimited={rateLimited}
+                        onCheckout={handleCheckout}
+                      />
+                    ) : null;
+                  })()}
                 </div>
 
                 {/* Features */}

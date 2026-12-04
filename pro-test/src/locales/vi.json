@@ -384,6 +384,10 @@
       "title": "Chạy riêng của bạn, miễn phí",
       "body": "World Monitor là mã nguồn mở (AGPL-3.0). Tự lưu trữ dashboard mà không tốn chi phí và kết nối AI của riêng bạn: OpenAI API, OpenRouter, Ollama cục bộ hoặc bất kỳ endpoint tương thích OpenAI nào. Không cần tài khoản hay gói dịch vụ nào. Các tính năng Pro được phục vụ từ đám mây của chúng tôi vẫn cần khóa Pro trên máy tính để bàn.",
       "link": "Hướng dẫn tự lưu trữ"
+    },
+    "wechatPass": {
+      "cta": "Thanh toán bằng WeChat Pay",
+      "note": "30 ngày Pro, thanh toán một lần. Không tự động gia hạn."
     }
   },
   "welcome": {

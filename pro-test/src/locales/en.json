@@ -18,6 +18,10 @@
     "axisCommercialNote": "work, clients & products",
     "promoCodeNote": "Have a promo code? Enter it during checkout.",
     "cancelAnytime": "Cancel anytime from your account. You keep access until the end of the period you paid for.",
+    "wechatPass": {
+      "cta": "Pay with WeChat Pay",
+      "note": "30 days of Pro, paid once. Does not renew."
+    },
     "selfHost": {
       "title": "Run it yourself, free",
       "body": "World Monitor is open source (AGPL-3.0). Self-host the dashboard at no cost and connect your own AI: your OpenAI API, OpenRouter, a local Ollama or any OpenAI-compatible endpoint. No account and no plan needed. Pro features served from our cloud still need a Pro desktop key.",

@@ -384,6 +384,10 @@
       "title": "Rulează-l singur, gratuit",
       "body": "World Monitor este open source (AGPL-3.0). Găzduiește dashboard-ul gratuit pe propriul server și conectează propria ta IA: API-ul tău OpenAI, OpenRouter, un Ollama local sau orice punct final compatibil cu OpenAI. Nu este nevoie de cont sau plan. Funcțiile Pro servite din cloud-ul nostru necesită încă o cheie Pro desktop.",
       "link": "Ghid auto-găzduire"
+    },
+    "wechatPass": {
+      "cta": "Plătiți cu WeChat Pay",
+      "note": "30 de zile de Pro, plătite o singură dată. Nu se reînnoiește."
     }
   },
   "welcome": {

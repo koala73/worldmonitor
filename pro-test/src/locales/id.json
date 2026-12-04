@@ -144,6 +144,10 @@
       "title": "Jalankan sendiri, gratis",
       "body": "World Monitor adalah open source (AGPL-3.0). Self-host dashboard tanpa biaya dan hubungkan AI Anda sendiri: OpenAI API Anda, OpenRouter, Ollama lokal, atau endpoint apa pun yang kompatibel dengan OpenAI. Tidak perlu akun atau paket. Fitur Pro yang disajikan dari cloud kami masih memerlukan kunci desktop Pro.",
       "link": "Panduan self-hosting"
+    },
+    "wechatPass": {
+      "cta": "Bayar dengan WeChat Pay",
+      "note": "30 hari Pro, dibayar sekali. Tidak diperpanjang otomatis."
     }
   },
   "meta": {

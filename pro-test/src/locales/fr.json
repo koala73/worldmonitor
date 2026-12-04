@@ -384,6 +384,10 @@
       "title": "Exécutez-le vous-même, gratuitement",
       "body": "World Monitor est open source (AGPL-3.0). Auto-hébergez le dashboard sans frais et connectez votre propre IA : votre clé API OpenAI, OpenRouter, un Ollama local ou tout endpoint compatible OpenAI. Aucun compte ni plan nécessaire. Les fonctionnalités Pro servies depuis notre cloud nécessitent toujours une clé Pro desktop.",
       "link": "Guide d'auto-hébergement"
+    },
+    "wechatPass": {
+      "cta": "Payer avec WeChat Pay",
+      "note": "30 jours de Pro, payés une seule fois. Ne se renouvelle pas."
     }
   },
   "welcome": {
