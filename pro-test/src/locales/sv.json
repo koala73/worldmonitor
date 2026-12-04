@@ -384,6 +384,10 @@
       "title": "Kör det själv, gratis",
       "body": "World Monitor är open source (AGPL-3.0). Självhost instrumentpanelen kostnadsfritt och anslut din egen AI: din OpenAI API, OpenRouter, en lokal Ollama eller valfri OpenAI-kompatibel slutpunkt. Inget konto och ingen plan krävs. Pro-funktioner från vår molntjänst kräver fortfarande en Pro-skrivbordsnyckel.",
       "link": "Självhostingguide"
+    },
+    "wechatPass": {
+      "cta": "Betala med WeChat Pay",
+      "note": "¥199 i Fastlandskina för 30 dagars Pro, betalas en gång. Förnyas inte."
     }
   },
   "welcome": {

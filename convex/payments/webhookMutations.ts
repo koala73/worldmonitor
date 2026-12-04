@@ -23,7 +23,10 @@ import {
   compareSubscriptionsByCoverage,
   billingDeletionForEvent,
   billingDeletionForUser,
+  passCoverageForUser,
+  passPlanForPayment,
 } from "./subscriptionHelpers";
+import { PRODUCT_CATALOG } from "../config/productCatalog";
 
 const MAX_FAILURE_MESSAGE_LENGTH = 1000;
 const MAX_FAILURE_DATA_KEYS = 100;
@@ -496,6 +499,8 @@ async function dispatchWebhookEvent(
     case "dispute.opened":
     case "dispute.won":
     case "dispute.lost":
+    case "dispute.accepted":
+    case "dispute.expired":
     case "dispute.closed":
       await handleDisputeEvent(ctx, data, args.eventType, args.timestamp);
       break;
@@ -676,7 +681,29 @@ export const attributeUnattributedPayment = internalMutation({
     }
 
     const requiresAccess = record.eventType.startsWith("subscription.") || record.eventType === "payment.succeeded";
-    if (requiresAccess) {
+    // A one-time pass payment has no subscription to match. Its replay granted
+    // access when the pass coverage now runs past the present.
+    const passPlanKey = !subscription && record.eventType === "payment.succeeded"
+      ? passPlanForPayment({
+          dodoPaymentId: typeof data?.payment_id === "string" ? data.payment_id : "",
+          type: "charge",
+          status: "succeeded",
+          amount: 0,
+          planKey: typeof asRecord(data?.metadata)?.wm_plan_key === "string"
+            ? asRecord(data?.metadata)?.wm_plan_key as string
+            : undefined,
+          rawPayload: data,
+          occurredAt: record.eventTimestamp,
+        })
+      : null;
+    if (passPlanKey) {
+      const grantsPlanKey = PRODUCT_CATALOG[passPlanKey]!.pass!.grantsPlanKey;
+      const covered = (await passCoverageForUser(ctx, args.userId, Date.now()))
+        .some((coverage) => coverage.planKey === grantsPlanKey);
+      if (!covered) {
+        throw new Error("[webhook] Pass access is not confirmed; repair fulfillment before resolving this incident.");
+      }
+    } else if (requiresAccess) {
       const productId = typeof data?.product_id === "string" ? data.product_id : record.dodoProductId;
       if (subscription && productId && (subscription.dodoProductId !== productId
         || subscription.planKey !== await resolvePlanKey(ctx, productId))) {

@@ -384,6 +384,10 @@
       "title": "Futtasd magad, ingyen",
       "body": "A World Monitor nyílt forráskódú (AGPL-3.0). Önálló üzemeltetéssel ingyen futtathatod a dashboardot és csatlakoztathatsz saját AI-t: az OpenAI API-d, az OpenRouter, egy helyi Ollama vagy bármilyen OpenAI-kompatibilis végpont. Nincs szükség fiókra vagy tervre. A Pro funkciók a felhőből továbbra is Pro asztali kulcsot igényelnek.",
       "link": "Önálló üzemeltetési útmutató"
+    },
+    "wechatPass": {
+      "cta": "Fizetés WeChat Pay-vel",
+      "note": "¥199 a kontinentális Kínában 30 napra szóló Pro-hoz, egyszeri fizetés. Nem hosszabbodik meg."
     }
   },
   "welcome": {

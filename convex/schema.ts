@@ -1677,7 +1677,10 @@ export default defineSchema({
     // recent rows (within the staleness window), so it queries this index with a
     // range on occurredAt instead of collecting the user's whole (unbounded,
     // rawPayload-carrying) payment history — keeps the guard fail-open.
-    .index("by_userId_occurredAt", ["userId", "occurredAt"]),
+    .index("by_userId_occurredAt", ["userId", "occurredAt"])
+    // Pass coverage (passCandidatesAt) reads only a user's pass charges, never
+    // their whole payment history.
+    .index("by_userId_planKey", ["userId", "planKey"]),
 
   paymentReconciliationAttempts: defineTable({
     dodoPaymentId: v.string(),
