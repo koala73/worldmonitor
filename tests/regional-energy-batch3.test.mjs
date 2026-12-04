@@ -142,6 +142,27 @@ describe('Zambia ERB pump price build-up', () => {
     assert.throws(() => discoverErbBuildUps([{ ...posts[0], content: { rendered: posts[0].content.rendered.replace(/www\.erb\.org\.zm/g, 'evil.example') } }]), /Unapproved/);
   });
 
+  it('reads a release whose build-up heading carries no month', () => {
+    // December 2026 dropped the month from "PUMP PRICE BUILD UP"; the month
+    // survives only in "DECEMBER 2026 PRICE ADJUSTMENT".
+    const items = json('erb-items-2026-12.json');
+    assert.ok(!items.some(i => /^\w+ 20\d{2} PUMP PRICE BUILD UP$/i.test(i.text.trim())));
+    const points = parseErbBuildUp(items, '2026-12-01');
+    assertUnique(points);
+    assert.equal(points.length, 6);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Petrol'), 34.63029);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Diesel'), 38.17996);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Kerosene'), 33.94474);
+    assert.equal(value(points, 'fuel.wholesale_price', '2026-12-01', 'Petrol'), 21.53567);
+    assert.throws(() => parseErbBuildUp(items, '2026-11-01'), /does not match its release/);
+    // A dated heading that disagrees with another dated heading is rejected,
+    // not resolved by whichever the parser happens to read first.
+    const conflicting = [...items, { ...items[0], text: 'NOVEMBER 2026 PUMP PRICE BUILD UP' }];
+    assert.throws(() => parseErbBuildUp(conflicting, '2026-12-01'), /does not match its release/);
+    const undated = items.filter(i => !/PRICE ADJUSTMENT$/.test(i.text.trim()));
+    assert.throws(() => parseErbBuildUp(undated, '2026-12-01'), /does not match its release/);
+  });
+
   it('serves October until November starts in Lusaka', async () => {
     const routes = { [ERB_INDEX_URL]: posts, [novemberUrl]: 'pdf', [octoberUrl]: 'pdf' };
     const october = json('erb-items-2026-11.json').map(i => ({ ...i, text: i.text.replace(/NOVEMBER/g, 'OCTOBER') }));

@@ -57,6 +57,7 @@ import { startEntitlementWait } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
   trackCheckoutStart,
+  trackCheckoutUnavailable,
   type CheckoutAttribution,
   type CheckoutContext,
   type CheckoutSurface,
@@ -66,6 +67,11 @@ import {
   parseCheckoutContext,
   resolveCheckoutContext,
 } from '../../shared/checkout-attribution';
+import { resolveDashboardCheckoutFallbackUrl } from '../../shared/checkout-api-origin';
+import {
+  classifyCheckoutUnavailableHttpStatus,
+  classifyCheckoutUnavailableThrown,
+} from '../../shared/checkout-unavailable-telemetry';
 import { showDuplicateSubscriptionDialog } from './checkout-duplicate-dialog';
 import { showCheckoutConfirmDialog } from './checkout-dialog-factory';
 import { extractBillingErrorKind } from './_billing-error';
@@ -775,6 +781,7 @@ export async function startCheckout(
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
       url: '/api/create-checkout',
+      fallbackUrl: resolveDashboardCheckoutFallbackUrl(desktopRuntime),
       token,
       payload: {
         productId,
@@ -921,6 +928,9 @@ export async function startCheckout(
         openSignIn();
         return false;
       }
+      if (error.code !== 'rate_limited' && error.retryAfterSeconds === undefined) {
+        trackCheckoutUnavailable(classifyCheckoutUnavailableHttpStatus(resp.status), productId);
+      }
       renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
       return false;
     }
@@ -958,6 +968,7 @@ export async function startCheckout(
         undefined,
         snapshotUpstreamResponse(resp, rawSuccessText),
       );
+      trackCheckoutUnavailable('unparsable_body', productId);
       renderCheckoutErrorSurface(unparsableBodyError, fallbackToPricingPage, checkoutContext);
       return false;
     }
@@ -998,6 +1009,7 @@ export async function startCheckout(
             retryable: true,
           };
           reportCheckoutError(handoffError, { productId, action: 'desktop-handoff-failed' });
+          trackCheckoutUnavailable('desktop_handoff_failed', productId);
           renderCheckoutErrorSurface(handoffError, fallbackToPricingPage, checkoutContext);
           return false;
         }
@@ -1035,10 +1047,12 @@ export async function startCheckout(
       // redaction deny-list would silently outrun any schema change.
       snapshotUpstreamBodyKeys(resp, result),
     );
+    trackCheckoutUnavailable('missing_checkout_url', productId);
     renderCheckoutErrorSurface(missingUrlError, fallbackToPricingPage, checkoutContext);
     return false;
   } catch (err) {
     const error = classifyThrownCheckoutError(err);
+    trackCheckoutUnavailable(classifyCheckoutUnavailableThrown(err), productId);
     reportCheckoutError(error, { productId, action: 'exception' }, err);
     renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
     return false;

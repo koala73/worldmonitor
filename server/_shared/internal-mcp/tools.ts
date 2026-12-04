@@ -27,6 +27,7 @@ export const CLOSED_METRIC_ENUM = [
   'seo_weekly_snapshots',
   'investigations_shadow_status',
   'pro_checkout_funnel',
+  'checkout_availability',
   'analyst_usage_window',
   'live_video_failures',
 ] as const;
@@ -111,7 +112,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
   {
     name: 'query_metric',
     description:
-      'Run a bounded, read-only query against one of the nine closed metric adapters. Requires startDate and endDate (rejecting snapshotDate) for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), preclassifier_audit_days (max 16d retention), pro_checkout_funnel (max 7d, #11507), analyst_usage_window (max 7d, #11508), and live_video_failures (max 7d, #10455). Use optional snapshotDate (rejecting startDate/endDate) for seo_weekly_snapshots. Omit all date arguments for investigations_shadow_status (#11556 live shadow tables + Redis SLA).',
+      'Run a bounded, read-only query against one of the ten closed metric adapters. Requires startDate and endDate (rejecting snapshotDate) for umami_daily_events (max 7d), clerk_daily_signups (max 7d), redis_score_log_window (max 7d retention), preclassifier_audit_days (max 16d retention), pro_checkout_funnel (max 7d, #11507), checkout_availability (max 7d), analyst_usage_window (max 7d, #11508), and live_video_failures (max 7d, #10455). Use optional snapshotDate (rejecting startDate/endDate) for seo_weekly_snapshots. Omit all date arguments for investigations_shadow_status (#11556 live shadow tables + Redis SLA).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -148,6 +149,7 @@ export const INTERNAL_MCP_TOOLS: readonly InternalMcpToolDef[] = [
                 'redis_score_log_window',
                 'preclassifier_audit_days',
                 'pro_checkout_funnel',
+                'checkout_availability',
                 'analyst_usage_window',
                 'live_video_failures',
               ],

@@ -23,12 +23,12 @@ const ALLOWED_REDIRECT_URIS = new Set([
   // VS Code for the Web (desktop VS Code uses loopback)
   'https://vscode.dev/redirect',
   'https://insiders.vscode.dev/redirect',
-  // Perplexity
+  // Perplexity (https://www.perplexity.ai/.well-known/mcp-client.json)
   'https://www.perplexity.ai/rest/connections/oauth_callback',
   'https://enterprise.perplexity.ai/rest/connections/oauth_callback',
   // Mistral Le Chat
   'https://callback.mistral.ai/v1/integrations_auth/oauth2_callback',
-  // Devin
+  // Devin (CIMD: https://api.devin.ai/mcp/oauth/client-metadata.json)
   'https://api.devin.ai/mcp/oauth/callback',
   // Google Antigravity (https://antigravity.google/oauth/client-metadata.json)
   'https://antigravity.google/oauth-callback',
@@ -68,6 +68,17 @@ const ALLOWED_REDIRECT_URIS = new Set([
   'https://score.mcpjam.com/oauth/callback',
   // Manufact Cloud (https://manufact.com/oauth/client-metadata.json)
   'https://manufact.com/inspector/oauth/callback',
+  // Replit (https://replit.com/oauth/client.json)
+  'https://replit.com/connectors/oauth/callback',
+  // Dust US and EU (https://dust.tt/.well-known/oauth-client.json,
+  // https://eu.dust.tt/.well-known/oauth-client.json)
+  'https://dust.tt/oauth/mcp/finalize',
+  'https://eu.dust.tt/oauth/mcp/finalize',
+  // Amp (https://ampcode.com/oauth/client-metadata.json)
+  'https://ampcode.com/auth/mcp/callback',
+  // Postman production callbacks (https://www.postman.com/.well-known/oauth/client-metadata.json)
+  'https://oauth.pstmn.io/v1/callback',
+  'https://oauth.pstmn.io/v1/browser-callback',
 ]);
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);

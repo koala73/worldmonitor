@@ -268,6 +268,51 @@ describe('verify_claim MCP tool', () => {
     assert.deepEqual({ state: unset.factChecks.state, items: unset.factChecks.items }, { state: 'not-configured', items: [] });
   });
 
+  it('the digest read gets only what the fact-check lookup left of the budget', async () => {
+    // A cold digest needs most of the 25 s Edge ceiling; the fact-check
+    // lookup runs first, so its time comes out of the digest's wait.
+    const originalTimeout = AbortSignal.timeout;
+    const budgets = new WeakMap();
+    AbortSignal.timeout = (ms) => {
+      const signal = originalTimeout.call(AbortSignal, ms);
+      budgets.set(signal, ms);
+      return signal;
+    };
+    const mocked = globalThis.fetch;
+    let digestBudget;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).includes('/api/news/v1/list-feed-digest')) digestBudget = budgets.get(init?.signal);
+      return mocked(input, init);
+    };
+    factChecks = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return Response.json(GOOGLE_ANSWER);
+    };
+    try {
+      const result = await callTool({ claim: 'Trump strikes diesel deal with Putin', variant: 'tech' });
+      assert.equal(result.state, 'corroborated');
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+    assert.ok(digestBudget > 12_000 && digestBudget <= 18_000 - 50, `digest budget ${digestBudget}`);
+  });
+
+  it('a digest that never answers is a retryable source outage', async () => {
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (new URL(url).hostname === 'fake-upstash.test') return upstash(url, {});
+      if (url.includes('/api/news/v1/list-feed-digest')) {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      if (new URL(url).hostname === 'factchecktools.googleapis.com') return factChecks();
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    const body = await callTool({ claim: 'Trump strikes diesel deal with Putin', variant: 'tech' });
+    assert.equal(body.error?.code, -32003, JSON.stringify(body.error));
+    assert.equal(body.error?.data?.retryable, true);
+    assert.deepEqual(body.error?.data?.failed_inputs, ['news:digest:v1:tech:en']);
+  });
+
   it('found and not-found results from the digest validate against the advertised outputSchema', async () => {
     await assertAdvertisedShape(['Trump strikes diesel deal with Putin', 'Mars colony declares independence from Earth']);
   });

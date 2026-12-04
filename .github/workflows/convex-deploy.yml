@@ -143,6 +143,7 @@ jobs:
           if git diff --name-only "$BEFORE" "$AFTER" -- \
               'convex/' \
               'shared/checkout-errors.ts' \
+              'shared/checkout-unavailable-telemetry.ts' \
               'shared/chokepoint-alert-ids.ts' \
               'shared/cloud-preferences-contract.ts' \
               'shared/alert-rule-shape.ts' \

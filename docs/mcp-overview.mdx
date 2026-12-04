@@ -94,16 +94,16 @@ Dynamic Client Registration is **not** open to arbitrary redirects. A `redirect_
 | ChatGPT | `https://chatgpt.com/connector_platform_oauth_redirect` ([OpenAI auth docs](https://developers.openai.com/plugins/build/auth)) |
 | Grok | `https://grok.com/connectors-oauth-exchange-code/`, `https://console.x.ai/connectors-oauth-exchange-code/` ([Grok client metadata](https://grok.com/oauth/mcp-client.json)) |
 | VS Code for the Web | `https://vscode.dev/redirect`, `https://insiders.vscode.dev/redirect` |
-| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors)) |
+| Perplexity | `https://www.perplexity.ai/rest/connections/oauth_callback`, `https://enterprise.perplexity.ai/rest/connections/oauth_callback` ([Perplexity help](https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors), [client metadata](https://www.perplexity.ai/.well-known/mcp-client.json)) |
 | Mistral Le Chat | `https://callback.mistral.ai/v1/integrations_auth/oauth2_callback` |
-| Devin | `https://api.devin.ai/mcp/oauth/callback` ([Devin MCP docs](https://docs.devin.ai/work-with-devin/mcp)) |
+| Devin | `https://api.devin.ai/mcp/oauth/callback` ([Devin MCP docs](https://docs.devin.ai/work-with-devin/mcp), [client metadata](https://api.devin.ai/mcp/oauth/client-metadata.json)) |
 | Google Antigravity | `https://antigravity.google/oauth-callback` ([Antigravity MCP docs](https://antigravity.google/docs/mcp), [client metadata](https://antigravity.google/oauth/client-metadata.json)) |
 | Gemini (Connected Apps and custom apps) | Any path under `/r/` or `/a/` on `https://oauth-redirect.googleusercontent.com`, `https://oauth-redirect-sandbox.googleusercontent.com`, or `https://oauth-redirect-test.googleusercontent.com`. Google generates the rest of the path for each app or user. No query, fragment, port, or percent-encoding ([Google OAuth guide](https://developers.google.com/connected-apps/mcp/oauth)) |
 | Vercel Connect | `https://connect.vercel.com/callback` ([Vercel Connect provider docs](https://vercel.com/docs/connect/providers)) |
-| Glama | `https://glama.ai/api/app/mcp/oauth/callback` (connectors and test profiles), `https://glama.ai/mcp/inspector/oauth/callback` ([Glama MCP Inspector](https://glama.ai/mcp/inspector)) |
+| Glama | `https://glama.ai/api/app/mcp/oauth/callback` (connectors and test profiles, [client metadata](https://glama.ai/api/app/mcp/oauth/client-metadata.json)), `https://glama.ai/mcp/inspector/oauth/callback` ([Glama MCP Inspector](https://glama.ai/mcp/inspector), [client metadata](https://glama.ai/mcp/inspector/oauth/client-metadata.json)) |
 | Make.com | `https://www.make.com/oauth/cb/mcp` ([Make MCP client](https://apps.make.com/mcp-client)) |
 | Microsoft 365 Copilot | `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect` ([Build MCP plugins](https://learn.microsoft.com/microsoft-365/copilot/extensibility/build-mcp-plugins)) |
-| Meta Muse | `https://agent.meta.ai/api/hatch/oauth/callback` |
+| Meta Muse | `https://agent.meta.ai/api/hatch/oauth/callback` ([client metadata](https://muse.ai/oauth/client.json)) |
 | Notion | `https://www.notion.so/workflows/mcp/oauth/callback`, `https://app.notion.com/workflows/mcp/oauth/callback` ([client metadata](https://www.notion.so/oauth/mcp-client-metadata.json)) |
 | Linear | `https://linear.app/connect/mcp/callback` ([client metadata](https://linear.app/.well-known/oauth-client-metadata/mcp.json)) |
 | Lovable | `https://api.lovable.dev/workspaces/connectors/mcp/oauth/callback` ([client metadata](https://api.lovable.dev/.well-known/oauth-client)) |
@@ -112,8 +112,12 @@ Dynamic Client Registration is **not** open to arbitrary redirects. A `redirect_
 | Skydive | `https://www.skydive.com/api/v1/external-oauth/callback` ([client metadata](https://www.skydive.com/api/v1/external-oauth/client-metadata)) |
 | MCPJam | `https://app.mcpjam.com/oauth/callback`, `https://score.mcpjam.com/oauth/callback` ([client metadata](https://www.mcpjam.com/.well-known/oauth/client-metadata.json)) |
 | Manufact Cloud | `https://manufact.com/inspector/oauth/callback` ([client metadata](https://manufact.com/oauth/client-metadata.json)) |
+| Replit | `https://replit.com/connectors/oauth/callback` ([client metadata](https://replit.com/oauth/client.json)) |
+| Dust | `https://dust.tt/oauth/mcp/finalize`, `https://eu.dust.tt/oauth/mcp/finalize` ([client metadata](https://dust.tt/.well-known/oauth-client.json)) |
+| Amp | `https://ampcode.com/auth/mcp/callback` ([client metadata](https://ampcode.com/oauth/client-metadata.json)) |
+| Postman | `https://oauth.pstmn.io/v1/callback`, `https://oauth.pstmn.io/v1/browser-callback` ([client metadata](https://www.postman.com/.well-known/oauth/client-metadata.json)) |
 
-Claude Code, Cursor desktop, VS Code desktop, Codex, Gemini CLI, goose, Zed, and MCP Inspector use the loopback form. Notion, Linear, Lovable, Factory, Conductor, Skydive, MCPJam, and Manufact Cloud prefer Client ID Metadata Documents and now connect that way (see below); their callbacks stay listed for clients that still register. A registration may list up to 8 `redirect_uris`, and one unlisted entry rejects the whole request with `400 invalid_redirect_uri`. Gemini is the one prefix match, on the six prefixes Google publishes. Other clients with per-user or per-tenant callbacks, such as Microsoft Copilot Studio, cannot be exact-matched and are not supported.
+Claude Code, Cursor desktop, VS Code desktop, Codex, Gemini CLI, goose, Zed, Kiro, Hermes Agent, and MCP Inspector use the loopback form. Notion, Linear, Lovable, Factory, Conductor, Skydive, MCPJam, Manufact Cloud, Replit, Dust, Amp, and Postman prefer Client ID Metadata Documents and now connect that way (see below); their callbacks stay listed for clients that still register. A registration may list up to 8 `redirect_uris`, and one unlisted entry rejects the whole request with `400 invalid_redirect_uri`. Gemini is the one prefix match, on the six prefixes Google publishes. Other clients with per-user or per-tenant callbacks, such as Microsoft Copilot Studio, cannot be exact-matched and are not supported.
 
 ### Client ID Metadata Documents
 
@@ -136,9 +140,19 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Codex | `https://chatgpt.com/oauth/codex/client.json` |
 | Cursor | `https://cursor.com/oauth/mcp-client.json` |
 | Grok | `https://grok.com/oauth/mcp-client.json` |
-| VS Code | `https://vscode.dev/oauth/client-metadata.json` |
+| Perplexity | `https://www.perplexity.ai/.well-known/mcp-client.json` |
+| VS Code | `https://vscode.dev/oauth/client-metadata.json`, `https://insiders.vscode.dev/oauth/client-metadata.json` |
 | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` ([Antigravity MCP docs](https://antigravity.google/docs/mcp#oauth)) |
 | goose | `https://goose-docs.ai/oauth/client-metadata.json` |
+| Zed | `https://zed.dev/oauth/client-metadata.json` |
+| Kiro | `https://kiro.dev/oauth/client-metadata.json` |
+| Devin | `https://api.devin.ai/mcp/oauth/client-metadata.json` |
+| Replit | `https://replit.com/oauth/client.json` |
+| Amp | `https://ampcode.com/oauth/client-metadata.json` |
+| Dust | `https://dust.tt/.well-known/oauth-client.json`, `https://eu.dust.tt/.well-known/oauth-client.json` |
+| Postman | `https://www.postman.com/.well-known/oauth/client-metadata.json` |
+| Glama | `https://glama.ai/api/app/mcp/oauth/client-metadata.json`, `https://glama.ai/mcp/inspector/oauth/client-metadata.json` |
+| Meta Muse | `https://muse.ai/oauth/client.json` |
 | Notion | `https://www.notion.so/oauth/mcp-client-metadata.json`, `https://app.notion.com/oauth/mcp-client-metadata.json` |
 | Linear | `https://linear.app/.well-known/oauth-client-metadata/mcp.json` |
 | Lovable | `https://api.lovable.dev/.well-known/oauth-client` |
@@ -147,6 +161,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Skydive | `https://www.skydive.com/api/v1/external-oauth/client-metadata` |
 | MCPJam | `https://www.mcpjam.com/.well-known/oauth/client-metadata.json` |
 | Manufact Cloud | `https://manufact.com/oauth/client-metadata.json` |
+| Hermes Agent | `https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json` |
 | Vercel Connect | `https://connect.vercel.com/connectors/<connector id>`, one document per connector, with the callback pinned to `https://connect.vercel.com/callback` ([Vercel Connect provider docs](https://vercel.com/docs/connect/providers)) |
 
 ChatGPT's document prefers `private_key_jwt` but also lists `none`; WorldMonitor advertises only `none`, so ChatGPT uses PKCE without a client assertion. Make.com's published client URL redirects instead of serving a document, so it is not on the list. A client whose document is not listed gets an "Unknown Client" error; ask for it to be added.

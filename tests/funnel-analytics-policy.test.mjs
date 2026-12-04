@@ -38,7 +38,7 @@ test('UMAMI_DOMAINS covers the canonical www host', () => {
 
 test('funnel events exist in the typed catalog', () => {
   const src = read('src/services/analytics.ts');
-  for (const ev of ['checkout-start', 'checkout-success', 'checkout-failed', 'api-action', 'agent-connect']) {
+  for (const ev of ['checkout-start', 'checkout-success', 'checkout-failed', 'checkout-unavailable', 'api-action', 'agent-connect']) {
     assert.ok(src.includes(`'${ev}': true`), `event '${ev}' missing from EVENTS catalog`);
   }
 });
@@ -96,6 +96,10 @@ test('dashboard checkout entry fires checkout-start', () => {
     src,
     /const checkoutContext = trackCheckoutStart\(\s*productId,\s*Boolean\(user\),/,
     'startCheckout no longer fires trackCheckoutStart or preserves its checkout context',
+  );
+  assert.ok(
+    src.includes('trackCheckoutUnavailable('),
+    'dashboard checkout error paths no longer emit checkout-unavailable',
   );
 });
 

@@ -1,6 +1,7 @@
 import { type ReadoutSpecDefinition, type SpecMetadata, isReservedExperimentId } from "../types";
 import { alertPreclassifierLossSpec } from "./alertPreclassifierLoss";
 import { alertQualitySpec } from "./alertQuality";
+import { checkoutAvailabilitySpec } from "./checkoutAvailability";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
 import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
 import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
@@ -43,6 +44,7 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   seoAnswerPagesSpec,
   livingInvestigationsShadowSpec,
   proCheckoutChooserSpec,
+  checkoutAvailabilitySpec,
   wmAnalystAdoptionSpec,
   liveNewsBloombergHlsSpec,
 ]);
