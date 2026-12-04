@@ -44,6 +44,10 @@ import { CLAIM_CARD_MAX_HEADLINES, CLAIM_CARD_STATES, CLAIM_MAX_CHARS, buildClai
 import { FACT_CHECK_CAVEAT, FACT_CHECK_LABEL } from '../../../server/_shared/fact-checks';
 import { lookupFactChecks, type FactCheckLookup } from '../../../server/_shared/fact-check-search';
 import { searchClaimPool } from '../../../server/worldmonitor/news/v1/search-claim-headlines';
+import {
+  PHYSICAL_CLAIM_STATES,
+  PHYSICAL_VERDICT_CAVEAT,
+} from '../../../shared/physical-corroboration';
 import { buildAuthHeaders } from '../auth';
 import { fetchMcpDownstream } from '../downstream';
 import { assertToolFetchOk } from '../billing-denial';
@@ -708,6 +712,39 @@ function nlpRegistryEntities(titles: string[], limit: number) {
   };
 }
 
+function validateMcpPhysicalParams(claim: string, params: Record<string, unknown>, nowMs = Date.now()) {
+  const { lat, lon, claimed_at_ms: ts, media_urls: urls } = params;
+  const hasLat = lat != null;
+  if (hasLat !== (lon != null) || (hasLat && (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90 || typeof lon !== 'number' || !Number.isFinite(lon) || lon < -180 || lon > 180))) {
+    return { valid: null, error: 'lat/lon: invalid coordinates' };
+  }
+  if (ts != null && (typeof ts !== 'number' || !Number.isFinite(ts) || ts < 946684800000 || ts > nowMs + 86400000)) {
+    return { valid: null, error: 'claimed_at_ms: out of range' };
+  }
+  const mediaUrls: string[] = [];
+  if (urls !== undefined) {
+    if (!Array.isArray(urls) || urls.length > 5) return { valid: null, error: 'media_urls: max 5' };
+    for (const raw of urls) {
+      try {
+        if (typeof raw !== 'string') throw 0;
+        const trimmed = raw.trim();
+        if (trimmed.length > 2048 || new URL(trimmed).protocol !== 'https:') throw 0;
+        mediaUrls.push(trimmed);
+      } catch {
+        return { valid: null, error: 'media_urls: invalid URL' };
+      }
+    }
+  }
+  return {
+    valid: {
+      claim,
+      ...(hasLat ? { lat: lat as number, lon: lon as number } : {}),
+      ...(ts != null ? { claimedAtMs: Math.trunc(ts as number) } : {}),
+      mediaUrls,
+    },
+  };
+}
+
 export const NLP_TOOLS: ToolDef[] = [
   {
     name: 'classify_event',
@@ -1114,16 +1151,28 @@ export const NLP_TOOLS: ToolDef[] = [
   {
     name: 'verify_claim',
     title: 'Check a claim against news coverage',
+    // Up to two downstream fetches: news digest + opt-in physical verification.
+    _weight: 3,
     _outputBudgetBytes: 65536,
-    description: 'Return an evidence card for a claim or headline: how many live-headline clusters report the same event, a result state (corroborated, single-publisher, tier4-only, unknown, or not-found when the digest was searched and nothing reports it; unknown when there were no headlines to search), WorldMonitor\'s coverage verdict over the matched clusters, the publishers roster with declared tiers, matched headlines with fail-closed source provenance, a figure check (numbers and dates in the claim that no matched headline states) and first/last sighting. found=false means the claim was not matched, never that it is false; this is coverage, not accuracy. factChecks quotes ratings IFCN-verified fact-checkers published about a similar claim, each with checker, date and link; the rating is theirs and never changes state. Deterministic, no LLM. Requires a paid plan; one downstream search, weight 2 on API plans. It searches the English edition only. Read-only.',
+    description: 'Return an evidence card for a claim: cluster count, corroboration, publisher roster, headlines, figures, sightings, and IFCN factChecks (rating never changes state). include_physical adds sensor & media checks. found=false means not matched, never false; coverage, not accuracy. Deterministic, no LLM. Paid plan, weight 3 on API plans; English only. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
-        claim: { type: 'string', minLength: 1, maxLength: CLAIM_MAX_CHARS, description: 'The claim or headline to check, as one statement; its numbers and dates are checked against matched headlines in figures.' },
+        claim: { type: 'string', minLength: 1, maxLength: CLAIM_MAX_CHARS, description: 'Claim or headline to check; numbers/dates are checked in figures.' },
         variant: {
           type: 'string',
           enum: [...NLP_DIGEST_VARIANTS],
-          description: 'Headlines to search: full searches every fresh headline in the English full-edition feed caches (the full digest when that search is unavailable), tech the Tech dashboard digest. Omitted means full.',
+          description: 'Headlines to search: full (default, feed caches then digest) or tech.',
+        },
+        include_physical: { type: 'boolean', description: 'Run physical sensor and media checks.' },
+        lat: { type: 'number', minimum: -90, maximum: 90, description: 'Target latitude.' },
+        lon: { type: 'number', minimum: -180, maximum: 180, description: 'Target longitude.' },
+        claimed_at_ms: { type: 'integer', description: 'Event Unix epoch ms.' },
+        media_urls: {
+          type: 'array',
+          maxItems: 5,
+          description: 'Up to 5 HTTPS media URLs.',
+          items: { type: 'string', maxLength: 2048 },
         },
       },
       required: ['claim'],
@@ -1194,6 +1243,20 @@ export const NLP_TOOLS: ToolDef[] = [
             },
           },
         },
+        physical: {
+          type: 'object',
+          description: 'Physical verification result when include_physical is true.',
+          required: ['physicalState', 'degraded', 'caveat', 'observations', 'mediaOrigins', 'verdictTrace', 'generatedAtMs'],
+          properties: {
+            physicalState: { type: 'string', enum: [...PHYSICAL_CLAIM_STATES] },
+            degraded: { type: 'boolean' },
+            caveat: { type: 'string' },
+            observations: { type: 'array', items: { type: 'object' } },
+            mediaOrigins: { type: 'array', items: { type: 'object' } },
+            verdictTrace: { type: 'object' },
+            generatedAtMs: { type: 'number' },
+          },
+        },
         generatedAt: { type: 'string', description: 'When the searched headlines were read (ISO 8601); empty on an input error.' },
         variant: { type: 'string', enum: [...NLP_DIGEST_VARIANTS], description: 'Digest variant that was searched.' },
         digestCoverage: NLP_DIGEST_COVERAGE_OUTPUT_SCHEMA,
@@ -1209,42 +1272,130 @@ export const NLP_TOOLS: ToolDef[] = [
       const variant = resolveNlpDigestVariant(params.variant);
       if (!claim) return { ...empty, error: 'claim is required' };
       if (!variant) return { ...empty, error: `variant must be one of: ${NLP_DIGEST_VARIANTS.join(', ')}` };
+      if (params.include_physical !== undefined && typeof params.include_physical !== 'boolean') {
+        return { ...empty, error: 'include_physical must be a boolean' };
+      }
 
-      // full searches every fresh headline in the feed caches, in-process like
-      // the fact-checks, not only the ~280 the digest serves. Other variants,
-      // and a search that could not run, use the variant's digest.
+      const includePhysical = params.include_physical === true;
+      let physicalInput: ReturnType<typeof validateMcpPhysicalParams>['valid'] = null;
+      if (includePhysical) {
+        const check = validateMcpPhysicalParams(claim, params as Record<string, unknown>);
+        if (!check.valid) {
+          return {
+            ...empty,
+            error: check.error ?? 'Invalid physical verification parameters',
+          };
+        }
+        physicalInput = check.valid;
+      }
+
+      const fetchPhysicalBlock = async () => {
+        const fallback = () => ({
+          physicalState: 'unavailable',
+          observations: [] as Array<Record<string, unknown>>,
+          mediaOrigins: [] as unknown[],
+          verdictTrace: {
+            claim, claimCategory: 'general', locationAbstained: true,
+            sensorsQueried: [], evidenceIds: [], rulesEvaluated: [], overrides: [], finalState: 'unavailable',
+          },
+          degraded: true,
+          caveat: PHYSICAL_VERDICT_CAVEAT,
+          generatedAtMs: Date.now(),
+        });
+        if (!physicalInput) return null;
+        try {
+          const url = `${base}/api/news/v1/verify-claim-physical`;
+          const body = JSON.stringify(physicalInput);
+          const headers = await buildAuthHeaders(context, 'POST', url, body);
+          const resp = await fetchMcpDownstream(url, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor-MCP/1.0' },
+            body,
+            signal: AbortSignal.timeout(Math.max(1_000, Math.min(8_500, deadline - Date.now()))),
+          }, execution);
+          if (resp.status === 400) {
+            const err = await resp.json().catch(() => null) as {
+              message?: string;
+              violations?: Array<{ field?: string; description?: string }>;
+            } | null;
+            const detail =
+              err?.violations?.map((v) => `${v.field ?? 'input'}: ${v.description ?? 'invalid'}`).join('; ') ||
+              err?.message;
+            return { error: detail || 'Invalid physical parameters' };
+          }
+          const payload = resp.ok ? await resp.json().catch(() => null) as ReturnType<typeof fallback> | null : null;
+          if (!payload || typeof payload.physicalState !== 'string') return { data: fallback() };
+          return {
+            data: {
+              ...payload,
+              observations: Array.isArray(payload.observations)
+                ? payload.observations.slice(0, 8).map((o) => ({
+                    ...o,
+                    summary: String(o.summary ?? '').slice(0, 240),
+                    evidenceIds: Array.isArray(o.evidenceIds) ? (o.evidenceIds as string[]).slice(0, 6) : [],
+                  }))
+                : [],
+              mediaOrigins: Array.isArray(payload.mediaOrigins) ? payload.mediaOrigins.slice(0, 5) : [],
+            },
+          };
+        } catch {
+          return { data: fallback() };
+        }
+      };
+
+      // Start physical verification concurrently without delaying or shrinking the
+      // headline/digest budget; digest waits only on claim pool + fact-check lookup.
+      const physicalPromise = fetchPhysicalBlock();
+
       const [search, factChecks] = await Promise.all([
         variant === 'full' ? searchClaimPool(claim).catch(() => null) : null,
         factCheckBlock(claim),
       ]);
+
+      let card: Record<string, unknown>;
       if (search && search.state !== 'unavailable') {
-        return {
+        card = {
           ...claimCardWithOutletProfiles(claim, search.candidates, search.searchedHeadlines),
-          factChecks,
           generatedAt: search.readAt,
           variant,
         };
+      } else {
+        // The claim pool searches the English full edition's feeds; other languages need translation first.
+        // The pool search and fact-check lookup above already spent part of the digest budget.
+        const digest = await fetchNlpNewsItems(
+          base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution,
+          deadline - Date.now(),
+        );
+        card = {
+          ...claimCardWithOutletProfiles(claim, digest.items),
+          generatedAt: digest.generatedAt,
+          variant: digest.variant,
+          ...(digest.digestCoverage ? { digestCoverage: digest.digestCoverage } : {}),
+        };
       }
-      // The claim pool searches the English full edition's feeds; other languages need translation first.
-      // The pool search and fact-check lookup above already spent part of the digest budget.
-      const digest = await fetchNlpNewsItems(
-        base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution,
-        deadline - Date.now(),
-      );
+
+      const physicalOutcome = await physicalPromise;
+      if (physicalOutcome && 'error' in physicalOutcome) {
+        return {
+          ...empty,
+          error: physicalOutcome.error,
+        };
+      }
+
+      const physicalBlock = physicalOutcome?.data;
       return {
-        ...claimCardWithOutletProfiles(claim, digest.items),
+        ...card,
         factChecks,
-        generatedAt: digest.generatedAt,
-        variant: digest.variant,
-        ...(digest.digestCoverage ? { digestCoverage: digest.digestCoverage } : {}),
+        ...(physicalBlock ? { physical: physicalBlock } : {}),
       };
     },
-    // search-fact-checks and search-claim-headlines: covered by the same
-    // in-process lookups they serve.
+    // search-fact-checks and search-claim-headlines run in-process; verify-claim-physical
+    // proxies POST /api/news/v1/verify-claim-physical when include_physical is true.
     _apiPaths: [
       'GET /api/news/v1/list-feed-digest',
       'GET /api/news/v1/search-fact-checks',
       'GET /api/news/v1/search-claim-headlines',
+      'POST /api/news/v1/verify-claim-physical',
     ],
   },
   {

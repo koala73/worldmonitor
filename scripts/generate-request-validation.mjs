@@ -49,6 +49,7 @@ const SUPPORTED_RULES = new Set([
   'repeated.max_items',
   'repeated.unique',
   'repeated.items.string.min_len',
+  'repeated.items.string.max_len',
   'repeated.items.string.max_bytes',
   'repeated.items.string.pattern',
 ]);
@@ -286,6 +287,7 @@ function buildFieldRule(field) {
     ['repeated.max_items', 'repeatedMaxItems'],
     ['repeated.unique', 'repeatedUnique'],
     ['repeated.items.string.min_len', 'stringMinLen'],
+    ['repeated.items.string.max_len', 'stringMaxLen'],
     ['repeated.items.string.max_bytes', 'stringMaxBytes'],
     ['repeated.items.string.pattern', 'stringPattern'],
   ];

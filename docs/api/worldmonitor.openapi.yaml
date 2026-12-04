@@ -29347,6 +29347,196 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/news/v1/verify-claim-physical:
+        post:
+            parameters:
+                - name: Idempotency-Key
+                  in: header
+                  description: Optional client-generated idempotency key. Retrying a POST with the same key and an identical request body replays the original response (only the status, body, and Content-Type are reproduced) instead of re-executing; reusing the key with a different body is rejected with 422. For mutations this avoids duplicating the side effect, while for batch-read POSTs it replays a cached snapshot that can be up to 24 hours stale. Keys are scoped per authenticated caller (falling back to the source IP for unauthenticated endpoints) and retained for 24 hours.
+                  required: false
+                  example: "4f8b9c2e-1a3d-4b6f-8e0a-2c5d7f9b1e34"
+                  schema:
+                    type: string
+                    minLength: 1
+                    maxLength: 255
+                    pattern: "^[\\x21-\\x7E]{1,255}$"
+            tags:
+                - NewsService
+            summary: VerifyClaimPhysical
+            description: VerifyClaimPhysical resolves claimed spacetime and queries WorldMonitor physical sensor feeds (orbital, thermal, aviation, maritime, outages, seismic) plus media provenance, emitting a fail-closed three-way Read Outcome verdict and deterministic VerdictTrace.
+            operationId: VerifyClaimPhysical
+            security: []
+            requestBody:
+                content:
+                    application/json:
+                        example:
+                            "claim": "example"
+                            "claimedAtMs": 1775000000000
+                            "lat": 40.7128
+                            "lon": -74.006
+                            "mediaUrls":
+                                - "https://example.com/worldmonitor"
+                        schema:
+                            $ref: '#/components/schemas/worldmonitor_news_v1_VerifyClaimPhysicalRequest'
+                required: true
+            responses:
+                "200":
+                    description: Successful response
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key echoed from the request. Present only when the client opted into idempotency.
+                        Idempotent-Replayed:
+                            schema:
+                                type: boolean
+                            description: true when this response was replayed from an earlier request with the same key, false on the first (original) request. Present only when the client opted into idempotency.
+                    content:
+                        application/json:
+                            example:
+                                "caveat": "Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it."
+                                "degraded": false
+                                "generatedAtMs": 1775000000000
+                                "mediaOrigins":
+                                    []
+                                "observations":
+                                    - "evidenceIds":
+                                        []
+                                      "modality": "orbital"
+                                      "reasonCode": "orbital_no_published_acquisition"
+                                      "sourceKey": "orbital:point-passes:v1"
+                                      "state": "blind"
+                                      "summary": "1 imaging satellite pass(es) occurred in window, with no published STAC acquisition yet."
+                                    - "distanceKm": 1.2
+                                      "evidenceIds":
+                                          - "firms:synthetic-1"
+                                      "modality": "thermal"
+                                      "observedAtMs": 1774999940000
+                                      "reasonCode": "thermal_anomaly_matched"
+                                      "sourceKey": "wildfire:fires:v1"
+                                      "state": "corroborated"
+                                      "summary": "Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km)."
+                                "physicalState": "sensor-corroborated"
+                                "verdictTrace":
+                                    "claim": "Synthetic refinery fire claim"
+                                    "claimCategory": "fire_industrial"
+                                    "evidenceIds":
+                                        - "firms:synthetic-1"
+                                    "finalState": "sensor-corroborated"
+                                    "locationAbstained": false
+                                    "overrides":
+                                        []
+                                    "resolvedSpacetime":
+                                        "lat": 40.7128
+                                        "locationConfidence": 1
+                                        "lon": -74.006
+                                        "placeLabel": ""
+                                        "radiusKm": 35
+                                        "source": "explicit"
+                                        "windowEndMs": 1775021600000
+                                        "windowStartMs": 1774913600000
+                                    "rulesEvaluated":
+                                        - "rule:sensor_aggregation"
+                                        - "rule:location_confidence_gate"
+                                        - "rule:media_only_fallback"
+                                        - "rule:recycled_media_override"
+                                    "sensorsQueried":
+                                        - "orbital"
+                                        - "thermal"
+                            schema:
+                                $ref: '#/components/schemas/worldmonitor_news_v1_VerifyClaimPhysicalResponse'
+                "400":
+                    description: Validation error, invalid Idempotency-Key header, or malformed JSON request body
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - type: object
+                                      required:
+                                        - error
+                                        - message
+                                      properties:
+                                        error:
+                                            type: string
+                                        message:
+                                            type: string
+                                    - $ref: '#/components/schemas/InvalidRequestBodyError'
+                "409":
+                    description: A request with this Idempotency-Key is still being processed
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                        Retry-After:
+                            schema:
+                                type: string
+                            description: Seconds to wait before retrying the in-flight request.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "422":
+                    description: The Idempotency-Key was already used with a different request body
+                    headers:
+                        Idempotency-Key:
+                            schema:
+                                type: string
+                            description: The idempotency key supplied by the client.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required:
+                                    - error
+                                    - message
+                                properties:
+                                    error:
+                                        type: string
+                                    message:
+                                        type: string
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
     /api/news/v1/search-headlines:
         get:
             tags:
@@ -61173,6 +61363,228 @@ components:
                     format: int64
                     description: 'Publication time in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
             description: ClaimHeadline is one fresh headline from a configured feed.
+        worldmonitor_news_v1_VerifyClaimPhysicalRequest:
+            type: object
+            properties:
+                claim:
+                    type: string
+                    maxLength: 300
+                    minLength: 1
+                    description: Claim text or headline to verify, up to 300 characters.
+                lat:
+                    type: number
+                    maximum: 90
+                    minimum: -90
+                    format: double
+                    description: Optional explicit target latitude in decimal degrees [-90, 90].
+                lon:
+                    type: number
+                    maximum: 180
+                    minimum: -180
+                    format: double
+                    description: Optional explicit target longitude in decimal degrees [-180, 180].
+                claimedAtMs:
+                    type: integer
+                    examples:
+                        - 1775000000000
+                    minimum: 946684800000
+                    format: int64
+                    description: 'Optional claimed event timestamp in Unix epoch milliseconds (accepted range: 2000-01-01T00:00:00Z through now + 24h).. Warning: Values > 2^53 may lose precision in JavaScript'
+                    example: 1775000000000
+                mediaUrls:
+                    type: array
+                    items:
+                        type: string
+                        description: Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
+                        maxLength: 2048
+                        pattern: '^https://\S+$'
+                    maxItems: 5
+            required:
+                - claim
+            description: VerifyClaimPhysicalRequest supplies a claim to corroborate against live WorldMonitor physical sensors and media provenance.
+        worldmonitor_news_v1_VerifyClaimPhysicalResponse:
+            type: object
+            properties:
+                physicalState:
+                    type: string
+                    description: 'Aggregate physical state: sensor-corroborated | media-only-unconfirmed | contested-or-recycled | observed-quiet | sensors-blind | unavailable.'
+                observations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_news_v1_PhysicalSensorObservation'
+                mediaOrigins:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_news_v1_PhysicalMediaOrigin'
+                verdictTrace:
+                    $ref: '#/components/schemas/worldmonitor_news_v1_PhysicalVerdictTrace'
+                degraded:
+                    type: boolean
+                    description: True when one or more queried sensors or provenance stores were unavailable; response must not be CDN-cached when true.
+                caveat:
+                    type: string
+                    description: Fixed epistemic caveat reminding callers that verdicts reflect sensor observability rather than truth rulings.
+                generatedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Evaluation timestamp in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+            description: VerifyClaimPhysicalResponse contains the aggregated physical verification verdict, per-modality sensor reads, media provenance, and verdict trace.
+        worldmonitor_news_v1_PhysicalSensorObservation:
+            type: object
+            properties:
+                modality:
+                    type: string
+                    description: 'Physical sensor modality: orbital | thermal | maritime | aviation | outage | seismic.'
+                state:
+                    type: string
+                    description: 'Three-way Read Outcome: corroborated | quiet | blind | unavailable.'
+                summary:
+                    type: string
+                    description: Concise factual summary of what this sensor observed or why it was blind or unavailable.
+                observedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Observation timestamp in Unix epoch milliseconds when observed.. Warning: Values > 2^53 may lose precision in JavaScript'
+                distanceKm:
+                    type: number
+                    format: double
+                    description: Great-circle distance in kilometers from the resolved target coordinates to the matched reading.
+                cloudCoverPct:
+                    type: number
+                    format: double
+                    description: Cloud cover percentage [0, 100] when reported by optical orbital imagery.
+                sourceKey:
+                    type: string
+                    description: Underlying WorldMonitor cache key or upstream feed identifier.
+                evidenceIds:
+                    type: array
+                    items:
+                        type: string
+                        description: Grounding evidence identifiers emitted by this modality.
+                reasonCode:
+                    type: string
+                    description: Machine-readable Read Outcome reason code.
+            description: PhysicalSensorObservation records the three-way Read Outcome of one physical sensor modality for the claimed spacetime.
+        worldmonitor_news_v1_PhysicalMediaOrigin:
+            type: object
+            properties:
+                originId:
+                    type: string
+                    description: Deterministic media origin identifier derived from canonical URL or perceptual dHash.
+                canonicalUrl:
+                    type: string
+                    description: Canonical HTTPS media URL when available.
+                firstSeenAt:
+                    type: string
+                    description: Earliest observed appearance timestamp in ISO 8601 format.
+                firstSeenUploader:
+                    type: string
+                    description: Uploader or outlet credited with the earliest sighting.
+                itemCount:
+                    type: integer
+                    format: int32
+                    description: Number of submitted media items collapsed into this origin group.
+                repostCount:
+                    type: integer
+                    format: int32
+                    description: Number of reposts collapsed past the earliest item in this origin group.
+                recycledAcrossWindows:
+                    type: boolean
+                    description: True when a matching historical or prior-window sighting predates the claim gap.
+                priorSeenAt:
+                    type: string
+                    description: Earliest prior sighting timestamp in ISO 8601 format when recycled across windows.
+                priorTitle:
+                    type: string
+                    description: Title or label of the earliest prior sighting when available.
+            description: PhysicalMediaOrigin summarizes one deduplicated media origin group and any cross-window reuse detection.
+        worldmonitor_news_v1_PhysicalVerdictTrace:
+            type: object
+            properties:
+                claim:
+                    type: string
+                    description: Trimmed claim string evaluated.
+                claimCategory:
+                    type: string
+                    description: 'Classified physical claim category: kinetic_strike | fire_industrial | maritime_incident | airspace_closure | infra_outage | general.'
+                resolvedSpacetime:
+                    $ref: '#/components/schemas/worldmonitor_news_v1_PhysicalSpacetime'
+                locationAbstained:
+                    type: boolean
+                    description: True when location confidence was absent, ambiguous, or below the unseen-uploader floor.
+                sensorsQueried:
+                    type: array
+                    items:
+                        type: string
+                        description: Sensor modalities queried in deterministic order.
+                evidenceIds:
+                    type: array
+                    items:
+                        type: string
+                        description: Sorted union of evidence identifiers returned by queried sensors.
+                rulesEvaluated:
+                    type: array
+                    items:
+                        type: string
+                        description: Ordered rule identifiers evaluated during verdict aggregation.
+                overrides:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/worldmonitor_news_v1_PhysicalVerdictOverride'
+                finalState:
+                    type: string
+                    description: Final physical corroboration state matching physical_state.
+            description: PhysicalVerdictTrace provides a replayable audit trail of spacetime resolution, queried sensors, rules, and overrides.
+        worldmonitor_news_v1_PhysicalSpacetime:
+            type: object
+            properties:
+                lat:
+                    type: number
+                    format: double
+                    description: Center latitude in decimal degrees.
+                lon:
+                    type: number
+                    format: double
+                    description: Center longitude in decimal degrees.
+                radiusKm:
+                    type: number
+                    format: double
+                    description: Query search radius in kilometers.
+                windowStartMs:
+                    type: integer
+                    format: int64
+                    description: 'Query window start in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+                windowEndMs:
+                    type: integer
+                    format: int64
+                    description: 'Query window end in Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
+                source:
+                    type: string
+                    description: 'How the coordinates were resolved: explicit | cluster | geocoder | abstained.'
+                locationConfidence:
+                    type: number
+                    format: double
+                    description: Estimated location confidence in [0, 1]; values below the unseen-uploader floor abstain from spatial claims.
+                placeLabel:
+                    type: string
+                    description: Human-readable matched place or watched-site label, empty when unnamed.
+            description: PhysicalSpacetime describes the resolved spatial footprint and time window queried across physical sensors.
+        worldmonitor_news_v1_PhysicalVerdictOverride:
+            type: object
+            properties:
+                ruleId:
+                    type: string
+                    description: Identifier of the rule that overrode the initial sensor state.
+                fromState:
+                    type: string
+                    description: State prior to applying the override.
+                toState:
+                    type: string
+                    description: State after applying the override.
+                reason:
+                    type: string
+                    description: Explanation for the state transition.
+            description: PhysicalVerdictOverride records a deterministic rule override applied during corroboration synthesis.
         worldmonitor_news_v1_SearchHeadlinesRequest:
             type: object
             properties:
